@@ -90,6 +90,10 @@ Status FfmpegVideoEncoder::Configure(const VideoTrackInfo& track, int bitrate) {
   impl_->ctx->thread_count = 1;
   av_opt_set(impl_->ctx->priv_data, "deadline", "realtime", 0);
   av_opt_set(impl_->ctx->priv_data, "cpu-used", "8", 0);
+  // One packet per frame: libvpx looks 25 frames ahead by default, but the
+  // export writes the file header after the first packets (VP9 has no codec
+  // config to wait for), so a look-ahead would leave it with nothing to mux.
+  av_opt_set(impl_->ctx->priv_data, "lag-in-frames", "0", 0);
   const int opened = avcodec_open2(impl_->ctx, codec, nullptr);
   if (opened < 0) {
     Close();

@@ -47,7 +47,7 @@ bool PcmPlayerSession::enqueueMonoFloat32(const float *samples, int32_t numSampl
                                                              frameCapacity:(AVAudioFrameCount)numSamples];
     if (buffer == nil) {
         terminalOom.store(true);
-        RCTLogError(@"OFFLINE_OOM enqueueMonoFloat32 buffer allocation failed for playerId=%s bufferId=%s", playerId.c_str(), bufferId.c_str());
+        RCTLogError(@"PCM_PLAYER_OUT_OF_MEMORY enqueueMonoFloat32 buffer allocation failed for playerId=%s bufferId=%s", playerId.c_str(), bufferId.c_str());
         std::lock_guard<std::mutex> lock(enqueueMutex);
         bufferedFrames = std::max<int64_t>(0, bufferedFrames - numSamples);
         enqueueCv.notify_all();
@@ -129,7 +129,7 @@ void PcmPlayerSession::startPositionReporting() {
         }
         auto cb = session->onPositionCallback;
         if (cb) {
-            cb(session->getPositionMs());
+            cb(session->getPositionUs());
         }
     });
     dispatch_resume(timer);
@@ -174,20 +174,20 @@ void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumeP
     }
 }
 
-double PcmPlayerSession::getPositionMs() {
+double PcmPlayerSession::getPositionUs() {
     if (destroyed || playerNode == nil || sampleRate <= 0) return 0.0;
 
     AVAudioTime *nodeTime = [playerNode lastRenderTime];
     if (nodeTime == nil || !nodeTime.isSampleTimeValid) {
-        return (double)seekPositionSamples.load() / (double)sampleRate * 1000.0;
+        return (double)seekPositionSamples.load() / (double)sampleRate * 1e6;
     }
     AVAudioTime *playerTime = [playerNode playerTimeForNodeTime:nodeTime];
     if (playerTime == nil || !playerTime.isSampleTimeValid) {
-        return (double)seekPositionSamples.load() / (double)sampleRate * 1000.0;
+        return (double)seekPositionSamples.load() / (double)sampleRate * 1e6;
     }
     int64_t samplePos = (int64_t)playerTime.sampleTime;
     if (samplePos < 0) samplePos = 0;
-    return ((double)seekPositionSamples.load() + (double)samplePos) / (double)sampleRate * 1000.0;
+    return ((double)seekPositionSamples.load() + (double)samplePos) / (double)sampleRate * 1e6;
 }
 
 void PcmPlayerSession::destroy() {

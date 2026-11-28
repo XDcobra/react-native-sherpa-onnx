@@ -224,7 +224,7 @@ struct SttModelPaths {
     /** BPE vocabulary for hotwords tokenization (sentencepiece export bpe.vocab). Optional. */
     std::string bpeVocab;
     std::string funasrEncoderAdaptor;
-    std::string funasrLLM;
+    std::string funasrLlm;
     std::string funasrEmbedding;
     std::string funasrTokenizer;
     /** Qwen3-ASR: conv_frontend + encoder + decoder + tokenizer directory. */
@@ -264,7 +264,7 @@ struct SttCandidatePaths {
     std::string tokens;
     std::string bpeVocab;
     std::string funasrEncoderAdaptor;
-    std::string funasrLLM;
+    std::string funasrLlm;
     std::string funasrEmbedding;
     std::string funasrTokenizerDir;
     std::string qwen3ConvFrontend;
@@ -710,7 +710,7 @@ TtsDetectResult DetectTtsModel(
  *    kFileListing plus kDirName, kFallbackOrder, and/or kExplicitModelType as applicable.
  *  - If `files` is empty: name-only mode (kNameOnly). Infers kinds from the last path component of
  *    `modelDir` only; does not run ValidateTtsPaths; leaves paths empty; sets ok to false with an error
- *    explaining that a full scan is required before createTTS. Use for pre-check / UI hints only. */
+ *    explaining that a full scan is required before createTts. Use for pre-check / UI hints only. */
 TtsDetectResult DetectTtsModelFromFileList(
     const std::vector<model_detect::FileEntry>& files,
     const std::string& modelDir,

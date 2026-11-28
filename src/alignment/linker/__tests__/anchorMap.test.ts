@@ -1,6 +1,6 @@
 import {
   createAnchorTimings,
-  findAnchorIndexForTimeMs,
+  findAnchorIndexForTimeUs,
   groupAssignmentsByAnchor,
 } from '../anchorMap';
 import type { SpeechSegmentMeta } from '../../../segmentbuffer/types';
@@ -14,7 +14,7 @@ const anchors: SpeechSegmentMeta[] = [
     startSample: 0,
     endSample: 14400,
     sampleRate: 16000,
-    durationMs: 900,
+    durationUs: 900_000,
   },
   {
     id: 'seg_b',
@@ -23,19 +23,19 @@ const anchors: SpeechSegmentMeta[] = [
     startSample: 14400,
     endSample: 32000,
     sampleRate: 16000,
-    durationMs: 1100,
+    durationUs: 1_100_000,
   },
 ];
 
 describe('linker/anchorMap', () => {
   test('finds anchor by time', () => {
     const timings = createAnchorTimings(anchors);
-    expect(findAnchorIndexForTimeMs(timings, 200)).toEqual({
+    expect(findAnchorIndexForTimeUs(timings, 200_000)).toEqual({
       anchorIndex: 0,
       ambiguous: false,
       usedNearest: false,
     });
-    expect(findAnchorIndexForTimeMs(timings, 1500)).toEqual({
+    expect(findAnchorIndexForTimeUs(timings, 1_500_000)).toEqual({
       anchorIndex: 1,
       ambiguous: false,
       usedNearest: false,
@@ -63,8 +63,8 @@ describe('linker/anchorMap', () => {
         raw: 'hello',
         normalized: 'hello',
         index: 0,
-        startMs: 0,
-        endMs: 300,
+        startUs: 0,
+        endUs: 300_000,
         startCharIndex: 0,
         endCharIndex: 5,
       },
@@ -72,8 +72,8 @@ describe('linker/anchorMap', () => {
         raw: 'world',
         normalized: 'world',
         index: 1,
-        startMs: 350,
-        endMs: 700,
+        startUs: 350_000,
+        endUs: 700_000,
         startCharIndex: 6,
         endCharIndex: 11,
       },
@@ -81,8 +81,8 @@ describe('linker/anchorMap', () => {
         raw: 'again',
         normalized: 'again',
         index: 2,
-        startMs: 1200,
-        endMs: 1500,
+        startUs: 1_200_000,
+        endUs: 1_500_000,
         startCharIndex: 12,
         endCharIndex: 17,
       },

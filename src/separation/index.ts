@@ -38,7 +38,7 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import type {
-  SeparationDetectResult,
+  SeparationDetectModelResult,
   SeparationEngine,
   SeparationInitializeOptions,
   SeparationLivePipelineOptions,
@@ -54,6 +54,7 @@ import {
   runOfflineSeparationPipeline,
 } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { sdkError } from '../sdkError';
 
 let separationInstanceCounter = 0;
 
@@ -132,8 +133,9 @@ async function separateLiveOverload(
 
   const numStems = await SherpaOnnx.getSeparationNumStems(instanceId);
   if (audioOuts.length !== numStems) {
-    throw new Error(
-      `${SeparationErrorCode.INVALID_ARGUMENT}: separate() expects ${numStems} output buffers, got ${audioOuts.length}`
+    throw sdkError(
+      SeparationErrorCode.INVALID_ARGUMENT,
+      `separate() expects ${numStems} output buffers, got ${audioOuts.length}`
     );
   }
 
@@ -156,8 +158,9 @@ async function separateLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'SEPARATION_ERROR: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'SEPARATION_FAILED',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -212,17 +215,17 @@ function readNonEmptyPath(value: unknown): string | undefined {
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectSeparationModel(
   source: FileSource,
   options?: {
-    modelType?: SeparationModelType | 'auto';
+    modelType?: SeparationModelType;
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<SeparationDetectResult> {
+): Promise<SeparationDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =
@@ -286,7 +289,7 @@ export async function detectSeparationModel(
 /**
  * Create an offline source-separation engine.
  * @throws {Error} `SEPARATION_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Separation initialization failed` / `SEPARATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Separation initialization failed` / `SEPARATION_INIT_FAILED`).
  */
 export async function createSeparation(
   options: SeparationInitializeOptions
@@ -307,7 +310,8 @@ export async function createSeparation(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SEPARATION_DESTROYED',
         `Separation instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -332,15 +336,17 @@ export async function createSeparation(
         audioOuts.length > 0 && audioOuts.every(isLiveAudioSource);
 
       if (audioOuts.some(isLiveAudioSource) && !outsAreAllLive) {
-        throw new Error(
-          `${SeparationErrorCode.INVALID_ARGUMENT}: separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
+        throw sdkError(
+          SeparationErrorCode.INVALID_ARGUMENT,
+          `separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
         );
       }
 
       if (inIsLive || outsAreAllLive) {
         if (!(inIsLive && outsAreAllLive)) {
-          throw new Error(
-            `${SeparationErrorCode.INVALID_ARGUMENT}: separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
+          throw sdkError(
+            SeparationErrorCode.INVALID_ARGUMENT,
+            `separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
           );
         }
         return separateLiveOverload(
@@ -357,8 +363,9 @@ export async function createSeparation(
 
       const numStems = await SherpaOnnx.getSeparationNumStems(instanceId);
       if (audioOuts.length !== numStems) {
-        throw new Error(
-          `${SeparationErrorCode.INVALID_ARGUMENT}: separate() expects ${numStems} output buffers, got ${audioOuts.length}`
+        throw sdkError(
+          SeparationErrorCode.INVALID_ARGUMENT,
+          `separate() expects ${numStems} output buffers, got ${audioOuts.length}`
         );
       }
 
@@ -376,8 +383,9 @@ export async function createSeparation(
           inInfo.kind === 'offlinePcmBuffer' &&
           inInfo.sampleRate !== modelSampleRateHz
         ) {
-          throw new Error(
-            `${SeparationErrorCode.INVALID_ARGUMENT}: Input sample rate (${inInfo.sampleRate} Hz) must match separation model sample rate (${modelSampleRateHz} Hz) when using segmentation. Decode or resample the input before separate().`
+          throw sdkError(
+            SeparationErrorCode.INVALID_ARGUMENT,
+            `Input sample rate (${inInfo.sampleRate} Hz) must match separation model sample rate (${modelSampleRateHz} Hz) when using segmentation. Decode or resample the input before separate().`
           );
         }
       }
@@ -396,7 +404,7 @@ export async function createSeparation(
             currentSegment: fraction >= 1 ? 1 : 0,
             totalSegments: 1,
             fraction,
-            currentSegmentDurationMs: 0,
+            currentSegmentDurationUs: 0,
             elapsedMs: Date.now() - startedAtMs,
           });
         emitWhole(0);
@@ -452,6 +460,7 @@ export async function createSeparation(
           ? { failedSegment: orchestrated.failedSegment }
           : {}),
         processingTimeMs: orchestrated.processingTimeMs,
+        timeline: orchestrated.timeline,
       };
     }) as SeparationEngine['separate'],
     async getSampleRate(): Promise<number> {
@@ -465,15 +474,15 @@ export async function createSeparation(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadSeparation(instanceId);
+      await SherpaOnnx.destroySeparation(instanceId);
     },
   };
 }
 
 export type {
-  SeparationModelType,
   SeparationConcreteModelType,
-  SeparationInitOptionsShared,
+  SeparationModelType,
+  SeparationInitializeOptionsShared,
   SeparationAutoInitializeOptions,
   SeparationCustomInitializeOptions,
   SeparationInitializeOptions,
@@ -484,7 +493,6 @@ export type {
   SeparationEngineInfo,
   SeparationEngine,
   SeparationLivePipelineOptions,
-  SeparationDetectResult,
   SeparationDetectModelResult,
 } from './types';
 export type { SeparationPipelineHandle } from './streamingTypes';

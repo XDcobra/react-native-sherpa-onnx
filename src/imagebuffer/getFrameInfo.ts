@@ -5,6 +5,7 @@ import type {
   OfflineImageBufferIdSource,
   OfflineImageFrameInfo,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -22,15 +23,17 @@ function resolveImageBufferId(source: OfflineImageBufferIdSource): string {
       return (source as { bufferId: string }).bufferId;
     }
   }
-  throw new Error(
-    `${ImageErrorCode.INVALID_ARGUMENT}: invalid ImageBuffer id source`
+  throw sdkError(
+    ImageErrorCode.INVALID_ARGUMENT,
+    `invalid ImageBuffer id source`
   );
 }
 
 function assertImageBufferId(id: string): void {
   if (!IMAGE_BUFFER_ID_PATTERN.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
 }
@@ -125,9 +128,9 @@ function mapFrameInfo(raw: {
 
 /**
  * Get per-frame metadata without ensuring RGB is resident.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed id.
- * @throws {Error} `ERR_IMAGE_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native frame-info lookup failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed id.
+ * @throws {Error} `IMAGE_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native frame-info lookup failed.
  */
 export async function getOfflineImageBufferFrameInfo(
   buffer: OfflineImageBufferIdSource,

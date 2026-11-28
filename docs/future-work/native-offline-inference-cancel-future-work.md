@@ -27,8 +27,8 @@ Because the SDK is **unreleased**, we removed this surface entirely (**clean cut
 
 | Area | Removed |
 |------|---------|
-| Option types | `abortSignal?` on `SttTranscribeOptions`, `TtsSynthesisOptions`, `SeparateOptions`, `EnhanceOptions`, `VADOfflineRunOptions`, `OfflinePunctuateOptions` |
-| Result types | `'cancelled'` from `status` unions on `SttTranscribeResult`, `TtsSynthesisResult`, `SeparationResult`, `EnhancementResult`, `OfflinePunctuateResult` |
+| Option types | `abortSignal?` on `SttTranscribeOptions`, `TtsSynthesisOptions`, `SeparateOptions`, `EnhanceOptions`, `VadOfflineRunOptions`, `PunctuateOptions` |
+| Result types | `'cancelled'` from `status` unions on `SttTranscribeResult`, `TtsSynthesisResult`, `SeparationResult`, `EnhancementResult`, `PunctuateResult` |
 | VAD errors | `VAD_ABORTED` / pre-segment abort checks in `src/vad/engine.ts` |
 
 ### 2.2 Shared offline orchestrator (`src/pipeline/offlineOrchestrator.ts`)

@@ -4,7 +4,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeAudioTagging: jest.fn(),
     tagAudioOffline: jest.fn(),
     startAudioTaggingOfflineLivePipeline: jest.fn(),
-    unloadAudioTagging: jest.fn(),
+    destroyAudioTagging: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -87,7 +87,7 @@ describe('audio tagging live overload', () => {
     initializeAudioTagging: jest.Mock;
     startAudioTaggingOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
-    unloadAudioTagging: jest.Mock;
+    destroyAudioTagging: jest.Mock;
   };
 
   const LIVE_AUDIO = 'live_11111111-1111-1111-1111-111111111111';
@@ -109,7 +109,7 @@ describe('audio tagging live overload', () => {
       pipelineId: 'at_live_test',
     });
     mockNative.stopStreamingPipeline.mockResolvedValue(null);
-    mockNative.unloadAudioTagging.mockResolvedValue(null);
+    mockNative.destroyAudioTagging.mockResolvedValue(null);
 
     mockAttachSegmentationEngine.mockResolvedValue({ engineId: 'seg_eng_1' });
     mockGetSegmentationEngineInfo.mockResolvedValue({
@@ -180,9 +180,9 @@ describe('audio tagging live overload', () => {
       text: 'Speech',
       source: 'unknown',
       segmentIndex: 0,
-      timestamps: [0, 2],
+      timestampsUs: [0, 2_000_000],
       meta: {
-        durationMs: 2000,
+        durationUs: 2_000_000,
         events: [
           { name: 'Speech', index: 0, prob: 0.9 },
           { name: 'Music', index: 1, prob: 0.2 },
@@ -215,9 +215,9 @@ describe('audio tagging live overload', () => {
     expect(onSegment).toHaveBeenCalledTimes(1);
     expect(onSegment).toHaveBeenCalledWith({
       segmentIndex: 0,
-      startTime: 0,
-      endTime: 2,
-      durationMs: 2000,
+      startUs: 0,
+      endUs: 2_000_000,
+      durationUs: 2_000_000,
       result: expect.objectContaining({
         primary: { name: 'Speech', index: 0, prob: 0.9 },
         events: [
@@ -266,15 +266,15 @@ describe('audio tagging live overload', () => {
     ).rejects.toThrow(/liveText/);
   });
 
-  it('rejects missing segmentation with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects missing segmentation with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const engine = await createEngine();
     await expect(engine.tag(LIVE_AUDIO, LIVE_TEXT, {} as any)).rejects.toThrow(
-      'LIVE_OFFLINE_SEGMENTATION_REQUIRED'
+      'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED'
     );
     expect(mockAttachSegmentationEngine).not.toHaveBeenCalled();
   });
 
-  it('rejects segmentation.mode off with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects segmentation.mode off with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const engine = await createEngine();
     await expect(
       engine.tag(LIVE_AUDIO, LIVE_TEXT, {
@@ -286,7 +286,7 @@ describe('audio tagging live overload', () => {
           },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 
   it('rejects unsupported live evaluator', async () => {

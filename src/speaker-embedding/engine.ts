@@ -4,9 +4,15 @@ import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { buildSpeakerEmbeddingInitBridgeOptions } from './speakerEmbeddingNativeBridge';
 import type {
   SpeakerEmbeddingEngine,
+  SpeakerEmbeddingExtractOptions,
   SpeakerEmbeddingExtractRange,
   SpeakerEmbeddingInitializeOptions,
 } from './types';
+import {
+  runWithSpeakerEmbeddingCancel,
+  speakerEmbeddingAbortError,
+} from './cancel';
+import { sdkError } from '../sdkError';
 
 let speakerEmbeddingInstanceCounter = 0;
 
@@ -23,7 +29,7 @@ function embeddingArrayToFloat32(values: number[]): Float32Array {
  * ONNX weights are shared process-wide with other SID/diarization acquires via
  * the C++ `SpeakerEmbeddingRunner` registry (same model/provider/threads/debug).
  * @throws {Error} `SPEAKER_EMBEDDING_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} Native init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Speaker embedding initialization failed` / `SPEAKER_EMBEDDING_INIT_FAILED`).
  */
 export async function createSpeakerEmbeddingEngine(
   options: SpeakerEmbeddingInitializeOptions
@@ -46,7 +52,7 @@ export async function createSpeakerEmbeddingEngine(
 
   const dim = typeof init.dim === 'number' && init.dim > 0 ? init.dim : 0;
   if (dim <= 0) {
-    await SherpaOnnx.unloadSpeakerEmbeddingExtractor(instanceId);
+    await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
     throw new Error(
       `Speaker embedding initialization failed for ${instanceId}: invalid dim`
     );
@@ -55,7 +61,8 @@ export async function createSpeakerEmbeddingEngine(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'SPEAKER_EMBEDDING_DESTROYED',
         `Speaker embedding instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -70,35 +77,53 @@ export async function createSpeakerEmbeddingEngine(
     },
     async extractFromOfflineAudio(
       audio: OfflineAudioBufferIdSource,
-      range?: SpeakerEmbeddingExtractRange
+      range?: SpeakerEmbeddingExtractRange,
+      extractOptions?: SpeakerEmbeddingExtractOptions
     ): Promise<Float32Array> {
       guard();
       const bufferId = resolvePipelineAudioBufferId(audio);
+      const signal = extractOptions?.signal;
+      if (signal?.aborted) throw speakerEmbeddingAbortError();
 
-      if (range == null) {
+      let start: number | null = null;
+      let end: number | null = null;
+      if (range != null) {
+        start = Math.max(0, Math.floor(range.startSample));
+        end = Math.max(start, Math.floor(range.endSample));
+      }
+
+      if (signal == null) {
+        // Every spec parameter is passed: Android's TurboModule refuses a call
+        // that leaves out a trailing optional one.
         const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
           instanceId,
           bufferId,
-          null,
+          start,
+          end,
           null
         );
         return embeddingArrayToFloat32(result.embedding ?? []);
       }
 
-      const start = Math.max(0, Math.floor(range.startSample));
-      const end = Math.max(start, Math.floor(range.endSample));
-      const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
+      return runWithSpeakerEmbeddingCancel(
         instanceId,
-        bufferId,
-        start,
-        end
+        signal,
+        async (operationId) => {
+          const result = await SherpaOnnx.computeSpeakerEmbeddingOffline(
+            instanceId,
+            bufferId,
+            start,
+            end,
+            operationId
+          );
+          return embeddingArrayToFloat32(result.embedding ?? []);
+        }
       );
-      return embeddingArrayToFloat32(result.embedding ?? []);
     },
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadSpeakerEmbeddingExtractor(instanceId);
+      await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
     },
   };
 }

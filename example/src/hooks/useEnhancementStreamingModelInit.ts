@@ -7,7 +7,7 @@ import {
   type EnhancementConcreteModelType,
   type StreamingEnhancementEngine,
 } from 'react-native-sherpa-onnx/enhancement';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearEnhancementStreamingCache,
   getEnhancementStreamingCache,
@@ -189,7 +189,7 @@ export function useEnhancementStreamingModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const detectResult = await detectEnhancementModel(modelSource, {
           modelType: 'auto',
@@ -322,7 +322,7 @@ export function useEnhancementStreamingModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(folder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
         const detectResult = await detectEnhancementModel(modelSource, {
           modelType: kind,
         });
@@ -375,7 +375,7 @@ export function useEnhancementStreamingModelInit(
     try {
       const modelPath = resolveModelPath(modelFolder);
       const fillResult = await fillEnhancementCustomConfigFromModelFolder(
-        await toDetectSource(modelPath),
+        modelPath,
         { modelTypeOverride: customInitForm.modelType }
       );
       setCustomInitForm({

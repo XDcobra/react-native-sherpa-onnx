@@ -27,9 +27,9 @@ import {
 } from '../segment/runtime-state';
 import type { SpeechSegment } from '../segment/segment';
 import {
-  installJSI as installJSIBindings,
-  isJSIAvailable,
-  requireJSI,
+  installJsi as installJSIBindings,
+  isJsiAvailable,
+  requireJsi,
 } from './jsi';
 import { PipelineAudioErrorCode } from './types';
 import type {
@@ -47,7 +47,6 @@ import type {
   PipelineAudioBufferIdSource,
   LiveAudioBufferRecordingSource,
   CreateEmptyLiveAudioBufferOptions,
-  StartMicToLiveOptions,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
   OfflineFromDifferenceOptions,
@@ -61,6 +60,7 @@ import type {
   OfflineFromSamplesOptions,
   DecodeProgressEvent,
 } from './types';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -152,8 +152,9 @@ function createInvalidAudioBufferIdError(
   sourceName: string,
   rawValue: string
 ): Error {
-  return new Error(
-    `${PipelineAudioErrorCode.INVALID_ARGUMENT}: ${sourceName} must be a pipeline audio buffer id in the form off_<uuid> or live_<uuid>; received "${rawValue}".`
+  return sdkError(
+    PipelineAudioErrorCode.INVALID_ARGUMENT,
+    `${sourceName} must be a pipeline audio buffer id in the form off_<uuid> or live_<uuid>; received "${rawValue}".`
   );
 }
 
@@ -247,42 +248,6 @@ function resolveOfflineFromSamplesArgs(
     channelCount: 1,
     options: channelCountOrOptions,
   };
-}
-
-function resampleLinearFloat32Mono(
-  input: Float32Array,
-  inputRate: number,
-  outputRate: number
-): Float32Array {
-  if (!Number.isFinite(inputRate) || inputRate <= 0) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: inputSampleRateHz must be > 0.`
-    );
-  }
-  if (!Number.isFinite(outputRate) || outputRate <= 0) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: targetSampleRateHz must be > 0 when forcing resampling.`
-    );
-  }
-  if (inputRate === outputRate || input.length === 0) {
-    return input;
-  }
-
-  const ratio = outputRate / inputRate;
-  const outputLength = Math.max(1, Math.round(input.length * ratio));
-  const output = new Float32Array(outputLength);
-
-  for (let i = 0; i < outputLength; i += 1) {
-    const pos = i / ratio;
-    const left = Math.floor(pos);
-    const right = Math.min(left + 1, input.length - 1);
-    const frac = pos - left;
-    const leftValue = input[left] ?? 0;
-    const rightValue = input[right] ?? leftValue;
-    output[i] = leftValue + (rightValue - leftValue) * frac;
-  }
-
-  return output;
 }
 
 type NativeSubscription = { remove: () => void };
@@ -409,7 +374,7 @@ function ensureLiveEventSubscriptions(): void {
         startSample?: number;
         endSample?: number;
         sampleRate?: number;
-        durationMs?: number;
+        durationUs?: number;
         confidence?: number;
         reason?: string;
         source?: string;
@@ -464,7 +429,7 @@ function ensureLiveEventSubscriptions(): void {
         // Notify-only: no embedded SpeechSegment / payload. Pull SegmentMeta via
         // segmentbuffer `readLiveSegment` when needed (avoid bridge dump).
         const event: LiveAudioBufferSegmentEvent = {
-          bufferId: sourceAudioBufferId,
+          liveBufferId: sourceAudioBufferId,
           segmentBufferId:
             typeof rawEvent.segmentBufferId === 'string'
               ? rawEvent.segmentBufferId
@@ -484,8 +449,10 @@ function ensureLiveEventSubscriptions(): void {
             typeof rawEvent.sampleRate === 'number'
               ? Math.trunc(rawEvent.sampleRate)
               : 0,
-          durationMs:
-            typeof rawEvent.durationMs === 'number' ? rawEvent.durationMs : 0,
+          durationUs:
+            typeof rawEvent.durationUs === 'number'
+              ? Math.round(rawEvent.durationUs)
+              : 0,
           reason,
           source,
           createdAtMs,
@@ -519,7 +486,9 @@ export function liveAudioNotifyToSpeechSegment(
   return {
     segmentId:
       event.segmentId ||
-      `seg_${event.segmentBufferId || event.bufferId}_${event.segmentIndex}`,
+      `seg_${event.segmentBufferId || event.liveBufferId}_${
+        event.segmentIndex
+      }`,
     domain: 'speech',
     startOffset: event.startSample,
     endOffset: event.endSample,
@@ -527,9 +496,9 @@ export function liveAudioNotifyToSpeechSegment(
     source,
     createdAtMs,
     segmentIndex: event.segmentIndex,
-    sourceAudioBufferId: event.bufferId,
+    sourceAudioBufferId: event.liveBufferId,
     sampleRate: event.sampleRate,
-    durationMs: event.durationMs,
+    durationUs: event.durationUs,
     ...(typeof event.confidence === 'number'
       ? { confidence: event.confidence }
       : {}),
@@ -668,7 +637,9 @@ async function commitFinalizeSegmentIfNeeded(
     setAssociatedAudioSegmentBuffer(liveBufferId, segmentBufferId);
   }
 
-  const durationMs = ((endSample - startSample) / info.sampleRate) * 1000;
+  const durationUs = Math.round(
+    ((endSample - startSample) * 1_000_000) / info.sampleRate
+  );
   await getNative().appendLiveSegment(
     segmentBufferId,
     'speech',
@@ -676,7 +647,7 @@ async function commitFinalizeSegmentIfNeeded(
     startSample,
     endSample,
     info.sampleRate,
-    durationMs,
+    durationUs,
     undefined,
     {
       source: 'manual',
@@ -717,8 +688,8 @@ async function commitFinalizeSegmentIfNeeded(
  * @throws {Error} `DECODE_OPEN_FAILED` — FFmpeg could not open or probe the input.
  * @throws {Error} `DECODE_NO_AUDIO_STREAM` — container has no audio stream.
  * @throws {Error} `DECODE_CODEC_UNSUPPORTED` — decoder init failed (unsupported codec).
- * @throws {Error} `DECODE_DECODE_ERROR` — decode loop failed (corrupt frames or read error).
- * @throws {Error} `DECODE_RESAMPLE_ERROR` — resample or downmix setup failed.
+ * @throws {Error} `DECODE_FAILED` — decode loop failed (corrupt frames or read error).
+ * @throws {Error} `DECODE_RESAMPLE_FAILED` — resample or downmix setup failed.
  * @throws {Error} `DECODE_EMPTY` — decode produced no PCM.
  * @throws {Error} `DECODE_INVALID_SOURCE` — `FileSource` could not be opened for decode.
  * @throws {Error} `DECODE_INTERNAL_ERROR` — native decode failed internally.
@@ -797,7 +768,7 @@ export async function createOfflineAudioBufferFromFile(
  * - 0 -> keep `inputSampleRateHz`
  * - > 0 -> resample to that target rate before writing to the buffer
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — `inputSampleRateHz` or `targetSampleRateHz` is ≤ 0 when resampling.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — JSI returned unparseable buffer info.
  */
 export function createOfflineAudioBufferFromSamples(
@@ -832,28 +803,38 @@ export function createOfflineAudioBufferFromSamples(
   );
   const outputSampleRateHz =
     targetSampleRateHz > 0 ? targetSampleRateHz : inputSampleRateHz;
-  const outputSamples =
-    outputSampleRateHz === inputSampleRateHz
-      ? samples
-      : resampleLinearFloat32Mono(
-          samples,
-          inputSampleRateHz,
-          outputSampleRateHz
-        );
+  const resample = outputSampleRateHz !== inputSampleRateHz;
+  if (resample) {
+    if (!Number.isFinite(inputSampleRateHz) || inputSampleRateHz <= 0) {
+      throw sdkError(
+        PipelineAudioErrorCode.INVALID_ARGUMENT,
+        `inputSampleRateHz must be > 0.`
+      );
+    }
+    if (!Number.isFinite(outputSampleRateHz) || outputSampleRateHz <= 0) {
+      throw sdkError(
+        PipelineAudioErrorCode.INVALID_ARGUMENT,
+        `targetSampleRateHz must be > 0 when forcing resampling.`
+      );
+    }
+  }
 
-  const jsi = requireJSI();
+  // Resampling happens natively (band-limited with FFmpeg linked).
+  const jsi = requireJsi();
   const json = jsi.createOfflineFromSamples(
-    getFloat32ArrayBuffer(outputSamples),
-    outputSampleRateHz,
-    resolved.channelCount
+    getFloat32ArrayBuffer(samples),
+    inputSampleRateHz,
+    resolved.channelCount,
+    resample ? Math.trunc(outputSampleRateHz) : 0
   );
 
   let info: OfflineAudioBufferInfo;
   try {
     info = JSON.parse(json) as OfflineAudioBufferInfo;
   } catch {
-    throw new Error(
-      `${PipelineAudioErrorCode.INTERNAL_ERROR}: Failed to parse offline buffer info from JSI.`
+    throw sdkError(
+      PipelineAudioErrorCode.INTERNAL_ERROR,
+      `Failed to parse offline buffer info from JSI.`
     );
   }
 
@@ -867,12 +848,12 @@ export function createOfflineAudioBufferFromSamples(
  *   duplication when rates match). Falls back to ring snapshot if no spool.
  * - `mode: "windowSnapshot"`: always snapshots the current ring window.
  * - `targetSampleRateHz`: omit/`0` keeps the live rate; `> 0` forces that rate
- *   via native linear resample (materializes PCM; no spool zero-copy).
+ *   via the native band-limited resampler (materializes PCM; no spool zero-copy).
  *
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or native rejected the options.
- * @throws {Error} `BUFFER_INVALIDATED` — live buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is not in a transferable state.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
@@ -893,9 +874,11 @@ export async function createOfflineAudioBufferFromLive(
  * Create a new offline audio buffer from an existing offline buffer.
  *
  * The source buffer stays valid and independent. `targetSampleRateHz` omit/`0`
- * copies at the source rate; `> 0` forces that rate via native linear resample
- * (mono only).
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id or invalid target rate.
+ * copies at the source rate; `> 0` forces that rate (native band-limited
+ * resample with FFmpeg, linear without; mono only). `fromUs` / `toUs` copy only
+ * that part of the source (µs), read in place.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, invalid target rate, or
+ *   `fromUs` / `toUs` empty / outside the source.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — source buffer was released.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
@@ -904,8 +887,32 @@ export async function createOfflineAudioBufferFromOffline(
   options?: OfflineFromOfflineOptions
 ): Promise<OfflineAudioBufferRef> {
   const id = resolveOfflineAudioBufferId(offlineBufferId);
+  const fromUs = options?.fromUs;
+  const toUs = options?.toUs;
+  if (
+    fromUs !== undefined &&
+    (typeof fromUs !== 'number' || !Number.isFinite(fromUs) || fromUs < 0)
+  ) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      'fromUs must be a finite number >= 0'
+    );
+  }
+  if (
+    toUs !== undefined &&
+    (typeof toUs !== 'number' ||
+      !Number.isFinite(toUs) ||
+      toUs <= (fromUs ?? 0))
+  ) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      'toUs must be a finite number > fromUs'
+    );
+  }
   const result = await getNative().createOfflineAudioBufferFromOffline(id, {
     targetSampleRateHz: options?.targetSampleRateHz,
+    fromUs,
+    toUs,
   });
   const info = result as unknown as OfflineAudioBufferInfo;
   return { info, bufferId: info.bufferId as OfflineBufferHandle };
@@ -934,15 +941,17 @@ export async function createOfflineAudioBufferFromDifference(
   const partId = resolveOfflineAudioBufferId(part);
   for (const id of [mixId, partId]) {
     if (!id.startsWith('off_')) {
-      throw new Error(
-        `${PipelineAudioErrorCode.BUFFER_KIND_MISMATCH}: createOfflineAudioBufferFromDifference requires offline buffers; received "${id}".`
+      throw sdkError(
+        PipelineAudioErrorCode.BUFFER_KIND_MISMATCH,
+        `createOfflineAudioBufferFromDifference requires offline buffers; received "${id}".`
       );
     }
   }
   const gain = options?.gain ?? 1;
   if (typeof gain !== 'number' || !Number.isFinite(gain)) {
-    throw new Error(
-      `${PipelineAudioErrorCode.INVALID_ARGUMENT}: gain must be a finite number`
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      `gain must be a finite number`
     );
   }
   const result = await getNative().createOfflineAudioBufferFromDifference(
@@ -961,9 +970,9 @@ export async function createOfflineAudioBufferFromDifference(
  * This path always preserves the live sample rate — use
  * {@link createOfflineAudioBufferFromLive} with `targetSampleRateHz` to resample.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
- * @throws {Error} `TRANSFER_INVALID_STATE` — live buffer is not finalized or not transferable.
- * @throws {Error} `TRANSFER_SPOOL_UNAVAILABLE` — no spool to take ownership of.
- * @throws {Error} `TRANSFER_CURSORS_ACTIVE` — consumers still hold cursors on the live buffer.
+ * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — live buffer is not finalized or not transferable.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — no spool to take ownership of.
+ * @throws {Error} `AUDIO_TRANSFER_CURSORS_ACTIVE` — consumers still hold cursors on the live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native transfer failed.
  */
 export async function transferOfflineAudioBufferFromLive(
@@ -999,15 +1008,12 @@ export async function createEmptyOfflineAudioBuffer(
 
 // ==================== Live Audio Buffer ====================
 
-/** A retention cap is a finite number of seconds > 0. */
-function assertRetentionCap(seconds: unknown, label: string): void {
-  if (
-    typeof seconds !== 'number' ||
-    !Number.isFinite(seconds) ||
-    seconds <= 0
-  ) {
-    throw new Error(
-      `AUDIO_INVALID_ARGUMENT: ${label} must be a finite number > 0`
+/** A retention cap is a finite number of milliseconds > 0. */
+function assertRetentionCap(maxMs: unknown, label: string): void {
+  if (typeof maxMs !== 'number' || !Number.isFinite(maxMs) || maxMs <= 0) {
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      `${label} must be a finite number > 0`
     );
   }
 }
@@ -1015,8 +1021,8 @@ function assertRetentionCap(seconds: unknown, label: string): void {
 /**
  * Create a live audio buffer with a rolling-window ring buffer.
  * `options.sampleRate` defaults to 16000 Hz when omitted.
- * A `maxSeconds` retention (or a `path` with `trim: { maxSeconds }`) keeps at least the
- * newest seconds in the spool and deletes older samples (see {@link LiveBufferRetention}).
+ * A `maxDuration` retention (or a `path` with `trim: { maxMs }`) keeps at least the
+ * newest `maxMs` in the spool and deletes older samples (see {@link LiveBufferRetention}).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — a retention cap that is not a finite number > 0, or native rejected rate, channels, or retention.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
@@ -1039,10 +1045,10 @@ export async function createEmptyLiveAudioBuffer(
 
   // Parse retention union into flat native args
   let retentionMode: string | undefined;
-  let retentionSeconds: number | undefined;
+  let retentionMs: number | undefined;
   let retentionPath: string | undefined;
   let retentionTrim: string | undefined;
-  let retentionTrimMaxSeconds: number | undefined;
+  let retentionTrimMaxMs: number | undefined;
 
   if (retention === undefined || retention === 'auto') {
     retentionMode = 'auto';
@@ -1050,10 +1056,13 @@ export async function createEmptyLiveAudioBuffer(
     retentionMode = 'session';
   } else if (retention === 'none') {
     retentionMode = 'none';
-  } else if (typeof retention === 'object' && retention.mode === 'maxSeconds') {
-    assertRetentionCap(retention.seconds, 'retention.seconds');
-    retentionMode = 'maxSeconds';
-    retentionSeconds = retention.seconds;
+  } else if (
+    typeof retention === 'object' &&
+    retention.mode === 'maxDuration'
+  ) {
+    assertRetentionCap(retention.maxMs, 'retention.maxMs');
+    retentionMode = 'maxDuration';
+    retentionMs = retention.maxMs;
     retentionPath = retention.path;
   } else if (typeof retention === 'object' && retention.mode === 'path') {
     retentionMode = 'path';
@@ -1062,26 +1071,23 @@ export async function createEmptyLiveAudioBuffer(
       retentionTrim = retention.trim;
     } else if (
       typeof retention.trim === 'object' &&
-      'maxSeconds' in retention.trim
+      'maxMs' in retention.trim
     ) {
-      assertRetentionCap(
-        retention.trim.maxSeconds,
-        'retention.trim.maxSeconds'
-      );
-      retentionTrim = 'maxSeconds';
-      retentionTrimMaxSeconds = retention.trim.maxSeconds;
+      assertRetentionCap(retention.trim.maxMs, 'retention.trim.maxMs');
+      retentionTrim = 'maxDuration';
+      retentionTrimMaxMs = retention.trim.maxMs;
     }
   }
 
   const result = await getNative().createEmptyLiveAudioBuffer({
     sampleRate: options.sampleRate ?? DEFAULT_PIPELINE_SAMPLE_RATE_HZ,
     channelCount: options.channelCount,
-    ringSeconds: options.ringSeconds,
+    ringMs: options.ringMs,
     retentionMode,
-    retentionSeconds,
+    retentionMs,
     retentionPath,
     retentionTrim,
-    retentionTrimMaxSeconds,
+    retentionTrimMaxMs,
     emitAppendedEvents: nativeEmitAppendedEvents,
     appendEventMinIntervalMs,
   });
@@ -1147,7 +1153,7 @@ export async function createEmptyLiveAudioBuffer(
 /**
  * Append Float32 samples to a live audio buffer (recording state only).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or JSI rejected samples/rate.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
  */
@@ -1156,7 +1162,7 @@ export function appendSamplesToLiveAudioBuffer(
   samples: Float32Array,
   sampleRate: number
 ): void {
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const id = resolveLiveAudioBufferId(liveBufferId);
   jsi.appendSamplesToLive(id, getFloat32ArrayBuffer(samples), sampleRate);
 }
@@ -1164,7 +1170,7 @@ export function appendSamplesToLiveAudioBuffer(
 /**
  * Append all samples from an offline buffer to a live buffer.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live or offline id.
- * @throws {Error} `BUFFER_INVALIDATED` — live buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_ALREADY_FINALIZED` — live buffer is finished.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native append failed.
  */
@@ -1184,7 +1190,7 @@ export async function appendOfflineToLiveAudioBuffer(
  * No more appends allowed after this.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — refresh after finalize did not return a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native finalize failed.
@@ -1213,7 +1219,7 @@ export async function finalizeLiveAudioBuffer(
  * Get info for any pipeline audio buffer (offline or live).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed buffer id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native info lookup failed.
  */
 export async function getPipelineAudioBufferInfo(
@@ -1231,7 +1237,7 @@ export async function getPipelineAudioBufferInfo(
  * total session length — use `onFramesAppended` → `totalSamplesWritten` for live timers.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — id is not a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native info lookup failed.
  */
@@ -1240,8 +1246,9 @@ export async function refreshLiveAudioBufferInfo(
 ): Promise<LiveAudioBufferInfo> {
   const info = await getPipelineAudioBufferInfo(source);
   if (info.kind !== 'livePcmBuffer') {
-    throw new Error(
-      `${PipelineAudioErrorCode.BUFFER_KIND_MISMATCH}: refreshLiveAudioBufferInfo requires a live buffer`
+    throw sdkError(
+      PipelineAudioErrorCode.BUFFER_KIND_MISMATCH,
+      `refreshLiveAudioBufferInfo requires a live buffer`
     );
   }
   return info;
@@ -1251,7 +1258,7 @@ export async function refreshLiveAudioBufferInfo(
  * Same as {@link refreshLiveAudioBufferInfo}, merged into a recording ref (handle unchanged).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `BUFFER_INVALIDATED` — buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — id is not a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native info lookup failed.
  */
@@ -1289,7 +1296,7 @@ export async function releasePipelineAudioBuffer(
  * `frameCount * channelCount` floats; near the end of the buffer it is shorter, past the end empty.
  * For a mono buffer, frames and samples are the same numbers.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id or invalid slice range.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be sliced.
  */
@@ -1298,10 +1305,58 @@ export function getOfflineAudioBufferSamplesSlice(
   startFrame: number,
   frameCount: number
 ): Float32Array {
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const id = resolveOfflineAudioBufferId(offlineBufferId);
   const buffer = jsi.getOfflineBufferSamples(id, startFrame, frameCount);
   return new Float32Array(buffer);
+}
+
+/**
+ * Copy samples of an offline buffer into an existing `Float32Array`, without
+ * allocating: fills `dest` from index 0 with whole frames starting at
+ * `startFrame` (a frame is `channelCount` interleaved floats, so `dest` takes up
+ * to `dest.length / channelCount` frames), and returns how many frames were
+ * copied (fewer near the end of the buffer; the rest of `dest` is left as it
+ * was).
+ *
+ * Prefer this over {@link getOfflineAudioBufferSamplesSlice} in loops (e.g.
+ * rendering windows): reusing one array keeps memory flat, while every slice is
+ * a new native-backed array that lives until the JS garbage collector runs.
+ * Pass a `subarray()` to fill only part of a larger array.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, `dest` not a `Float32Array`, or negative / non-integer `startFrame`.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be read.
+ */
+export function copyOfflineAudioBufferSamplesInto(
+  offlineBufferId: OfflineAudioBufferIdSource,
+  startFrame: number,
+  dest: Float32Array
+): number {
+  if (!(dest instanceof Float32Array)) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      `copyOfflineAudioBufferSamplesInto needs a Float32Array dest`
+    );
+  }
+  if (!Number.isInteger(startFrame) || startFrame < 0) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      `startFrame must be an integer >= 0`
+    );
+  }
+  const id = resolveOfflineAudioBufferId(offlineBufferId);
+  if (dest.length === 0) {
+    return 0;
+  }
+  const jsi = requireJsi();
+  return jsi.copyOfflineBufferSamplesInto(
+    id,
+    startFrame,
+    dest.buffer as ArrayBuffer,
+    dest.byteOffset,
+    dest.length
+  );
 }
 
 /**
@@ -1311,7 +1366,7 @@ export function getOfflineAudioBufferSamplesSlice(
  * Live buffers are mono, so a frame is one sample: `startFrame` is counted from the oldest sample
  * the ring still holds and the result has at most `frameCount` floats.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid slice range.
- * @throws {Error} `JSI_NOT_INSTALLED` — JSI bindings are not available.
+ * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be sliced.
  */
@@ -1320,7 +1375,7 @@ export function getLiveAudioBufferSamplesSlice(
   startFrame: number,
   frameCount: number
 ): Float32Array {
-  const jsi = requireJSI();
+  const jsi = requireJsi();
   const id = resolveLiveAudioBufferId(liveBufferId);
   const buffer = jsi.getLiveBufferSamples(id, startFrame, frameCount);
   return new Float32Array(buffer);
@@ -1330,8 +1385,8 @@ export function getLiveAudioBufferSamplesSlice(
  * Install JSI bindings manually as fallback.
  * Usually not needed because native auto-installs during module setup.
  */
-export function installJSI(): boolean {
-  if (isJSIAvailable()) {
+export function installJsi(): boolean {
+  if (isJsiAvailable()) {
     return true;
   }
   return installJSIBindings();
@@ -1342,27 +1397,20 @@ export function installJSI(): boolean {
 /**
  * Start microphone capture directly into a live audio buffer (no JS roundtrip).
  * Mic audio is resampled and written directly into the live buffer's ring.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid capture options.
- * @throws {Error} `AUDIO_CAPTURE_ERROR` — microphone start failed.
+ * Append events follow the buffer's `streamEvents.framesAppended` (set at create).
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
+ * @throws {Error} `AUDIO_CAPTURE_FAILED` — microphone start failed.
  */
 export async function startMicToLiveAudioBuffer(
-  liveBufferId: LiveAudioBufferRecordingSource,
-  options?: StartMicToLiveOptions
+  liveBufferId: LiveAudioBufferRecordingSource
 ): Promise<void> {
   const id = resolveLiveAudioBufferId(liveBufferId);
-  await getNative().startMicToLiveAudioBuffer(
-    id,
-    options
-      ? {
-          emitToJs: options.emitToJs,
-        }
-      : undefined
-  );
+  await getNative().startMicToLiveAudioBuffer(id);
 }
 
 /**
  * Stop microphone capture to a live audio buffer.
- * @throws {Error} `AUDIO_CAPTURE_ERROR` — microphone stop failed.
+ * @throws {Error} `AUDIO_CAPTURE_FAILED` — microphone stop failed.
  */
 export async function stopMicToLiveAudioBuffer(): Promise<void> {
   await getNative().stopMicToLiveAudioBuffer();
@@ -1537,7 +1585,6 @@ export type {
   OfflineAudioBufferRef,
   LiveAudioBufferInfo,
   LiveAudioBufferRef,
-  LiveAudioBufferRecordingRef,
   LiveAudioBufferFinishedRef,
   PipelineAudioBufferInfo,
   OfflineAudioBufferIdSource,
@@ -1553,7 +1600,6 @@ export type {
   OfflineBufferState,
   LiveBufferState,
   CreateEmptyLiveAudioBufferOptions,
-  StartMicToLiveOptions,
   OfflineFromLiveMode,
   OfflineFromLiveOptions,
   OfflineFromOfflineOptions,
@@ -1586,7 +1632,7 @@ export type {
 export { PipelineAudioErrorCode, DecodeErrorCode } from './types';
 export { createOfflineAudioBufferFromRanges } from './ranges';
 export type { StreamEventSpec } from '../pipeline/streamEvents';
-export { isJSIAvailable } from './jsi';
+export { isJsiAvailable } from './jsi';
 
 export type {
   StreamingPipelineCompletion,

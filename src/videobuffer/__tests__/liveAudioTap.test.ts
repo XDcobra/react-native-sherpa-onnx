@@ -7,6 +7,7 @@ jest.mock('../../audiobuffer', () => ({
   createEmptyLiveAudioBuffer: jest.fn(),
   finalizeLiveAudioBuffer: jest.fn(),
   releasePipelineAudioBuffer: jest.fn(),
+  resolvePipelineAudioBufferId: jest.fn(),
 }));
 
 jest.mock('react-native', () => {
@@ -73,13 +74,13 @@ describe('createLiveAudioBufferFromLiveVideo', () => {
     }));
     audio.releasePipelineAudioBuffer.mockResolvedValue(undefined);
     rn.__mockNative.startLiveVideoAudioTap.mockResolvedValue({
-      mediaStartMs: 2133.333,
+      mediaStartUs: 2133333,
     });
   });
 
   it('reports the media start native pins, not 0', async () => {
     const tap = await createLiveAudioBufferFromLiveVideo(LIVE);
-    expect(tap.mediaStartMs).toBe(2133.333);
+    expect(tap.mediaStartUs).toBe(2133333);
     expect(rn.__mockNative.startLiveVideoAudioTap).toHaveBeenCalledWith(
       LIVE,
       AUDIO,
@@ -87,12 +88,12 @@ describe('createLiveAudioBufferFromLiveVideo', () => {
     );
   });
 
-  it('gives windowSeconds to the tap buffer as its ring', async () => {
-    await createLiveAudioBufferFromLiveVideo(LIVE, { windowSeconds: 12 });
+  it('gives ringMs to the tap buffer as its ring', async () => {
+    await createLiveAudioBufferFromLiveVideo(LIVE, { ringMs: 12_000 });
     expect(audio.createEmptyLiveAudioBuffer).toHaveBeenCalledWith({
       sampleRate: 16000,
       channelCount: 1,
-      ringSeconds: 12,
+      ringMs: 12_000,
     });
   });
 
@@ -122,8 +123,8 @@ describe('createLiveAudioBufferFromLiveVideo', () => {
     for (const options of [
       { targetSampleRateHz: -1 },
       { targetSampleRateHz: Number.NaN },
-      { windowSeconds: 0 },
-      { windowSeconds: Number.POSITIVE_INFINITY },
+      { ringMs: 0 },
+      { ringMs: Number.POSITIVE_INFINITY },
     ]) {
       await expect(
         createLiveAudioBufferFromLiveVideo(LIVE, options)
@@ -150,7 +151,7 @@ describe('createLiveAudioBufferFromLiveVideo', () => {
     rn.__emitVideo({
       type: 'audioTapGap',
       liveBufferId: LIVE,
-      payload: '{"sampleIndex":341,"mediaTimeMs":3200.5,"skippedMs":3178.5}',
+      payload: '{"sampleIndex":341,"mediaTimeUs":3200500,"skippedUs":3178500}',
     });
     rn.__emitVideo({
       type: 'gopCommitted',
@@ -161,8 +162,8 @@ describe('createLiveAudioBufferFromLiveVideo', () => {
     expect(seen[0]).toMatchObject({
       type: 'audioTapGap',
       sampleIndex: 341,
-      mediaTimeMs: 3200.5,
-      skippedMs: 3178.5,
+      mediaTimeUs: 3200500,
+      skippedUs: 3178500,
     });
     expect(seen[1]).toMatchObject({
       type: 'gopCommitted',

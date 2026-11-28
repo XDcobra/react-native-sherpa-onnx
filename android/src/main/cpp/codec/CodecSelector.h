@@ -30,7 +30,7 @@ inline Reason ReasonFromOpen(const Status& st) {
   if (st.errorCode == "reclaimed" || st.errorMessage.find("1101") != std::string::npos) {
     return Reason::Reclaimed;
   }
-  if (st.errorCode == "invalid-session") return Reason::InvalidSession;
+  if (st.errorCode == kDecoderSessionLostCode) return Reason::InvalidSession;
   if (st.errorCode == kErrVideoSwDecoderDisabled ||
       st.errorCode == kErrVideoSwEncoderDisabled) {
     return Reason::Disabled;

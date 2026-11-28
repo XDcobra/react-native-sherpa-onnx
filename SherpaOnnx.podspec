@@ -48,6 +48,7 @@ Pod::Spec.new do |s|
     # Shared audio encode primitive (WAV fast path + FFmpeg). JNI bridge excluded below.
     "android/src/main/cpp/jni/audio/AudioEncodeSession.cpp",
     "android/src/main/cpp/jni/audio/AudioEncodeSession.h",
+    "android/src/main/cpp/jni/audio/FfmpegAudioMuxer.h",
     # Native crash diagnostics (shared ring buffer + iOS signal handler).
     "android/src/main/cpp/jni/diagnostic/NativeDiagnostic.cpp",
     "android/src/main/cpp/jni/diagnostic/NativeDiagnostic.h",
@@ -136,6 +137,8 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/jni/segmentbuffer/**/*",
     "android/src/main/cpp/jni/video/**/*",
     "android/src/main/cpp/video/platform/android/**/*",
+    # The SurfaceTexture colour-probe clips (Android only).
+    "android/src/main/cpp/video/compose/probe/**/*",
     "android/src/main/cpp/image/platform/android/**/*",
     "third_party/libyuv/source/*jpeg*",
     "third_party/libyuv/source/*mjpeg*",
@@ -168,7 +171,7 @@ Pod::Spec.new do |s|
   private_headers += Dir.glob(File.join(pod_root, "third_party", "libyuv", "include", "**", "*.h"))
   s.private_header_files = private_headers.map { |path| path.sub("#{pod_root}/", "") }
 
-  s.frameworks = "Foundation", "Accelerate", "CoreML", "AVFoundation", "AudioToolbox", "ImageIO", "CoreGraphics", "UIKit", "CoreMedia", "CoreVideo", "VideoToolbox"
+  s.frameworks = "Foundation", "Accelerate", "CoreML", "AVFoundation", "AudioToolbox", "ImageIO", "CoreGraphics", "UIKit", "CoreMedia", "CoreVideo", "VideoToolbox", "Metal", "QuartzCore", "BackgroundTasks"
 
   ffmpeg_xcframework = File.join(pod_root, "ios", "Frameworks", "FFmpeg.xcframework")
   libarchive_xcframework = File.join(pod_root, "ios", "Frameworks", "libarchive.xcframework")

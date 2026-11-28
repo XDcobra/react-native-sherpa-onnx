@@ -22,6 +22,10 @@ import {
   type SeparationCustomPathKey,
 } from '../../utils/separationCustomInitLabels';
 
+const SEPARATION_CUSTOM_MODEL_TYPES = SEPARATION_MODEL_TYPES.filter(
+  (type): type is SeparationConcreteModelType => type !== 'auto'
+);
+
 export type SeparationCustomInitFormState = {
   modelType: SeparationConcreteModelType;
   fileSources: Partial<Record<SeparationCustomPathKey, FileSource>>;
@@ -106,7 +110,7 @@ export function SeparationCustomInitForm({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.typeRow}
       >
-        {SEPARATION_MODEL_TYPES.map((type) => {
+        {SEPARATION_CUSTOM_MODEL_TYPES.map((type) => {
           const active = value.modelType === type;
           return (
             <TouchableOpacity

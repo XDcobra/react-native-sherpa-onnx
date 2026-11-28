@@ -2,6 +2,7 @@
 #include "jni/jni_utf8.h"
 
 #include "AudioRegistry.h"
+#include "PaResample.h"
 
 #include <string>
 #include <vector>
@@ -87,13 +88,6 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeInstallFramesAppended
     return;
   }
   pa_set_live_frames_appended_sink(ForwardFramesAppended);
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeConfigureAppendEvents(
-    JNIEnv *env, jclass, jstring bufferId, jboolean enabled, jint minIntervalMs) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, bufferId));
-  if (live) live->configureAppendEvents(enabled == JNI_TRUE, minIntervalMs);
 }
 
 JNIEXPORT jlong JNICALL
@@ -375,6 +369,29 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCloneOffline(JNIEnv *
     return nullptr;
   }
   return utf8ToJstring(env, offlineId);
+}
+
+/**
+ * New offline buffer from frames [startFrame, endFrame) of an offline buffer at
+ * targetRate (<= 0 keeps the rate). Returns {bufferId, errorCode, errorMessage}.
+ */
+JNIEXPORT jobjectArray JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromOfflineRange(
+    JNIEnv *env, jclass, jstring sourceBufferId, jlong startFrame, jlong endFrame,
+    jint targetRate) {
+  std::string offlineId, errCode, errMsg;
+  pa_create_offline_from_offline_range(jstringToUtf8(env, sourceBufferId), startFrame,
+                                       endFrame, targetRate, &offlineId, &errCode, &errMsg);
+  jclass stringClass = env->FindClass("java/lang/String");
+  jobjectArray out = env->NewObjectArray(3, stringClass, nullptr);
+  env->DeleteLocalRef(stringClass);
+  const std::string parts[3] = {offlineId, errCode, errMsg};
+  for (int i = 0; i < 3; ++i) {
+    jstring v = utf8ToJstring(env, parts[i]);
+    env->SetObjectArrayElement(out, i, v);
+    env->DeleteLocalRef(v);
+  }
+  return out;
 }
 
 /** Returns {bufferId, "", ""} on success and {"", errorCode, errorMessage} on failure. */

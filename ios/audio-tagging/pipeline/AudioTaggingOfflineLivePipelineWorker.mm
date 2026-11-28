@@ -103,10 +103,10 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   const int frameCount = std::max(0, speech.endSample - speech.startSample);
   if (frameCount <= 0) return;
 
-  const int durationMs = speech.durationMs > 0
-      ? speech.durationMs
-      : ((speech.sampleRate > 0) ? (frameCount * 1000) / speech.sampleRate : 0);
-  if (durationMs < kMinDurationMs) {
+  const int64_t durationUs = speech.durationUs > 0
+      ? speech.durationUs
+      : seg_frames_to_us(frameCount, speech.sampleRate);
+  if (durationUs < static_cast<int64_t>(kMinDurationMs) * 1000) {
     return;
   }
 
@@ -136,23 +136,18 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
 
   if (primaryName.empty() || events.count == 0) return;
 
-  const float startTime =
-      speech.sampleRate > 0
-          ? static_cast<float>(speech.startSample) / static_cast<float>(speech.sampleRate)
-          : 0.f;
-  const float endTime =
-      speech.sampleRate > 0
-          ? static_cast<float>(speech.endSample) / static_cast<float>(speech.sampleRate)
-          : 0.f;
+  const int64_t startUs = seg_frames_to_us(speech.startSample, speech.sampleRate);
+  const int64_t endUs = seg_frames_to_us(speech.endSample, speech.sampleRate);
 
   // LiveText meta is a Fabric-safe JSON tree (nested events array).
   NSDictionary *meta = @{
-    @"durationMs": @(durationMs),
+    @"durationUs": @((double)durationUs),
     @"events": events,
   };
 
   std::vector<std::string> tokens;
-  std::vector<float> timestamps = { startTime, endTime };
+  // The span as two token times: [startUs, endUs].
+  std::vector<int64_t> timestamps = { startUs, endUs };
   std::string err;
   if (!txt_live_commit_segment(
         textOutput_,
@@ -185,7 +180,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
     speech.startSample,
     speech.endSample,
     speech.sampleRate,
-    durationMs,
+    durationUs,
     speech.hasConfidence,
     speech.confidence,
     payloadJson,

@@ -53,7 +53,7 @@ There is no single answer—it depends on the model family, quantization, and ho
 
 > **Important:** these are weight-file sizes. Peak RSS during inference may be 1.2–1.5× higher due to activation tensors, especially for encoder-decoder models (Whisper, Matcha, Kokoro). Int8/quantized models reduce weight size by ~50–70 % and the SDK supports them via `quantization: 'int8'` (or `'fp16'`, `'int4'`, etc.).
 
-**Recommendation:** prefer quantized (int8) models. Select this via `quantization: 'int8'` in `STTInitializeOptions` / `TTSInitializeOptions` / other feature options.
+**Recommendation:** prefer quantized (int8) models. Select this via `quantization: 'int8'` in `SttInitializeOptions` / `TtsInitializeOptions` / other feature options.
 
 ---
 
@@ -87,7 +87,7 @@ Each active engine holds its model weights in native memory independently. Runni
 **Guidelines:**
 - Do not load more engines than your UX needs simultaneously. Lazy-load and release eagerly.
 - If pipeline stages are sequential (e.g., transcribe file → generate speech), release the first engine before creating the second whenever latency allows.
-- Use `detectSttModel()` / `detectTtsModel()` (or unified [`detectModel`](model-detect.md) for category-unknown folders) before `createSTT()` / `createTTS()` — detection is stateless and does not load model weights. See [model-detect.md](model-detect.md).
+- Use `detectSttModel()` / `detectTtsModel()` (or unified [`detectModel`](model-detect.md) for category-unknown folders) before `createStt()` / `createTts()` — detection is stateless and does not load model weights. See [model-detect.md](model-detect.md).
 - On low-memory devices (< 3 GB) avoid Whisper base/large, Kokoro, and Zipvoice simultaneously with other engines.
 
 ---
@@ -113,7 +113,7 @@ See also: [audiobuffer-offline.md](./audiobuffer-offline.md), [audiobuffer-strea
 
 ## Segmentation engine, offline-only models, and OOM mitigation
 
-Many sherpa-onnx model bundles are **offline-only**: there is often **no streaming** variant with comparable quality, so apps naturally gravitate toward **offline engines** (`createSTT`, `createTTS`, batch enhancement, etc.). Offline inference usually works on **larger windows** of audio or text at once. Holding long recordings or big buffers in memory while the engine runs can push **peak RSS** high—especially on **low-memory devices**—and leads to **OOM** crashes that streaming-only mitigation cannot solve (because the model simply does not support online inference).
+Many sherpa-onnx model bundles are **offline-only**: there is often **no streaming** variant with comparable quality, so apps naturally gravitate toward **offline engines** (`createStt`, `createTts`, batch enhancement, etc.). Offline inference usually works on **larger windows** of audio or text at once. Holding long recordings or big buffers in memory while the engine runs can push **peak RSS** high—especially on **low-memory devices**—and leads to **OOM** crashes that streaming-only mitigation cannot solve (because the model simply does not support online inference).
 
 The SDK **segmentation engine** is introduced partly to **counter that OOM pressure**. Instead of one monolithic offline pass over an entire file or session, you **split** the workload into **smaller segments** (time- or policy-driven chunks) and run the **same offline model** on each chunk sequentially or as orchestrated by the pipeline. Peak memory then tracks **segment size** and active buffers much more than **total duration**, which makes **offline models practical on constrained hardware**.
 
@@ -133,14 +133,15 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 
 ### iOS
 
-- The OS sends memory-pressure notifications; the app is killed if it exceeds a per-device threshold (no fixed number, varies from ~1 GB on older devices to > 2 GB on newer ones).
-- Catchable C++ allocation failures (`std::bad_alloc`) on some offline paths (e.g. STT, alignment, separation) reject with **`OFFLINE_OOM`**. OS process kills and hard native aborts still terminate without a JS error — watch for silent crashes in logs.
+- The OS sends memory-pressure notifications; the app is killed if it exceeds a per-device threshold (no fixed number, varies from ~1 GB on older devices to > 2 GB on newer ones). Subscribe with `onMemoryPressure` from `react-native-sherpa-onnx/memory` to react to them — see [memory-pressure.md](memory-pressure.md).
+- Catchable C++ allocation failures (`std::bad_alloc`) on some offline paths (e.g. STT, alignment, separation) reject with **`<MODULE>_OUT_OF_MEMORY`**. OS process kills and hard native aborts still terminate without a JS error — watch for silent crashes in logs.
 - Recommendation: test on the lowest-tier device you intend to support.
 
 ### Android
 
 - The JVM + native heap share a per-process limit. Large models loaded via JNI count against native heap.
-- JVM `OutOfMemoryError` and catchable native `std::bad_alloc` on some offline paths (e.g. STT, alignment, separation) surface as **`OFFLINE_OOM`**. That does not cover the OS low-memory killer or hard aborts inside ONNX Runtime / sherpa-onnx.
+- JVM `OutOfMemoryError` and catchable native `std::bad_alloc` on some offline paths (e.g. STT, alignment, separation) surface as **`<MODULE>_OUT_OF_MEMORY`**. That does not cover the OS low-memory killer or hard aborts inside ONNX Runtime / sherpa-onnx.
+- The OS reports memory pressure through `onTrimMemory` / `onLowMemory`; `onMemoryPressure` delivers these to JS (see [memory-pressure.md](memory-pressure.md)). Test with `adb shell am send-trim-memory <package> RUNNING_CRITICAL`.
 - Use `adb shell dumpsys meminfo <package>` during testing to monitor native heap usage.
 - Devices with ≤ 2 GB RAM should use only small/int8 models and a single engine at a time.
 - **Video decoders and trim signals:** the video buffer drops idle decoders and decode sessions when the system reports memory pressure through `onTrimMemory`. Up to Android 13 the level `TRIM_MEMORY_COMPLETE` (80) and `onLowMemory` count as critical. Since Android 14 (API 34) the system sends only `TRIM_MEMORY_UI_HIDDEN` (20) and `TRIM_MEMORY_BACKGROUND` (40) and no longer calls `onLowMemory`, so on API 34 and newer `TRIM_MEMORY_BACKGROUND` (the app went to the background) counts as critical; `UI_HIDDEN` stays moderate on every version.
@@ -149,8 +150,8 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 
 | Signal | Likely cause |
 |--------|-------------|
-| Silent app crash on model load / long offline job | Model or activation tensors too large for available native heap (OS kill; not always `OFFLINE_OOM`) |
-| Promise reject `OFFLINE_OOM` | Catchable JVM/native allocation failure on a guarded offline path |
+| Silent app crash on model load / long offline job | Model or activation tensors too large for available native heap (OS kill; not always `<MODULE>_OUT_OF_MEMORY`) |
+| Promise reject `<MODULE>_OUT_OF_MEMORY` | Catchable JVM/native allocation failure on a guarded offline path |
 | `Error: cannot allocate buffer` from native | Audio buffer size exceeds OS limit |
 | JS bridge timeout during inference | Long ONNX inference blocking native thread (consider streaming) |
 | Partial results missing | LiveBuffer eviction racing with consumer |

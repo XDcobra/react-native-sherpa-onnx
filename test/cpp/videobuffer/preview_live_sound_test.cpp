@@ -45,7 +45,7 @@ std::string Field(const std::string& json, const std::string& key) {
 
 std::shared_ptr<LiveVideoEntry> NewLive() {
   LiveVideoOptions lo;
-  lo.ringSeconds = 30;
+  lo.ringUs = 30'000'000;
   lo.spool.mode = SpoolRetentionMode::None;
   auto r = VideoRegistry::Instance().CreateLive(lo);
   EXPECT_TRUE(r.ok());
@@ -64,7 +64,7 @@ struct Recorded {
     for (const auto& e : events) {
       if (e.first == "stateChanged") {
         s += Field(e.second, "state") + "@" +
-             std::to_string(static_cast<int>(std::atof(Field(e.second, "positionMs").c_str()))) +
+             std::to_string(static_cast<int>(std::atof(Field(e.second, "positionUs").c_str()) / 1000)) +
              " ";
       }
     }
@@ -124,7 +124,7 @@ TEST(LiveEdge, AFrameAfterAGapEndsOneFrameAfterItNotOneGapAfterIt) {
   // a frame interval, not the gap. The edge never goes back when the next one
   // arrives.
   LiveVideoOptions lo;
-  lo.ringSeconds = 30;
+  lo.ringUs = 30'000'000;
   lo.spool.mode = SpoolRetentionMode::None;
   auto live = LiveVideoEntry::Create(lo, "/tmp");
   ASSERT_TRUE(live->SetCodecConfig(VideoCodec::H264, {0, 0, 0, 1, 0x67}, test::DefaultTrack()).ok);
@@ -152,7 +152,7 @@ TEST(LiveEdge, WithBFramesTheEdgeIsOneFrameAfterTheNewestFrame) {
   // Decode order I0 P3 B1 B2 P6 B4 B5 ...: the newest presentation frame
   // arrives before the ones it follows; the edge is one frame after it.
   LiveVideoOptions lo;
-  lo.ringSeconds = 30;
+  lo.ringUs = 30'000'000;
   lo.spool.mode = SpoolRetentionMode::None;
   auto live = LiveVideoEntry::Create(lo, "/tmp");
   ASSERT_TRUE(live->SetCodecConfig(VideoCodec::H264, {0, 0, 0, 1, 0x67}, test::DefaultTrack()).ok);
@@ -285,16 +285,16 @@ TEST(LiveAudioStall, APreviewWithSoundHoldsAtTheStallAndPlaysOnInRealTime) {
   double heldAt = -1;
   for (const auto& e : rec.events) {
     if (e.first == "stateChanged" && Field(e.second, "state") == "\"buffering\"") {
-      const double at = std::atof(Field(e.second, "positionMs").c_str());
+      const double at = std::atof(Field(e.second, "positionUs").c_str());
       // The hold at the stall (one at the start, 50 ms behind the edge, may come first).
-      if (heldAt < 0 && at >= 1900.0) heldAt = at;
+      if (heldAt < 0 && at >= 1'900'000.0) heldAt = at;
     }
   }
   const std::string seq = rec.States();
-  const int resyncs = rec.Count("liveEdgeResync");
+  const int resyncs = rec.Count("liveEdgeResynced");
   Done(p, live);
-  EXPECT_GE(heldAt, 1900.0) << "held at the stalled frame: " << seq;
-  EXPECT_LE(heldAt, 2034.0) << seq;
+  EXPECT_GE(heldAt, 1'900'000.0) << "held at the stalled frame: " << seq;
+  EXPECT_LE(heldAt, 2'034'000.0) << seq;
   EXPECT_EQ(resyncs, 0) << seq;
   EXPECT_LE(maxPastEdgeUs, kFrameUs + 1) << "never past the edge by more than a frame";
   // The speed after it played on: from the first sample playing past the
@@ -355,14 +355,14 @@ TEST(LiveResyncWithSound, ASlowOutputFallsBehindResyncsWithSoundAndNeverPassesTh
   }
   std::string resync;
   for (const auto& e : rec.events) {
-    if (e.first == "liveEdgeResync") resync = e.second;
+    if (e.first == "liveEdgeResynced") resync = e.second;
   }
   const bool sound = p->state().audioPlayable && !p->state().noAudio;
   const int64_t finalPos = p->state().positionUs;
   const std::string seq = rec.States();
   Done(p, live);
   EXPECT_FALSE(resync.empty()) << "it fell behind and resynced: " << seq;
-  EXPECT_LE(std::atof(Field(resync, "newMs").c_str()), 3000.0 + kFrameUs / 1000.0)
+  EXPECT_LE(std::atof(Field(resync, "newUs").c_str()), 3'000'000.0 + kFrameUs)
       << resync << " " << seq;
   EXPECT_TRUE(sound) << "the resync kept the sound";
   EXPECT_LE(worstUs, kFrameUs + 1) << "past the real edge: " << worst << " " << seq;
@@ -415,7 +415,7 @@ TEST(LiveResyncWithSound, WithAViewTheResyncShowsTheNewestFrameOnceAndHolds) {
     Step(t, p.get(), &prod, start);
     worstUs = std::max(worstUs, p->state().positionUs - (prod.newestPtsUs() + kFrameUs));
   }
-  const int resyncs = rec.Count("liveEdgeResync");
+  const int resyncs = rec.Count("liveEdgeResynced");
   const int64_t finalPos = p->state().positionUs;
   const std::vector<int64_t> shown = view->shown;
   const std::string seq = rec.States();
@@ -574,8 +574,8 @@ TEST(LiveProgress, TheEventCarriesTheEdgeAtItsTime) {
   PreviewRegistry::Instance().SetEventSink(
       [&](const std::string& type, const std::string&, const std::string& json) {
         if (type != "progress") return;
-        seen.emplace_back(std::atof(Field(json, "liveEdgeMs").c_str()),
-                          live->LiveEdgeUs() / 1000.0);
+        seen.emplace_back(std::atof(Field(json, "liveEdgeUs").c_str()),
+                          static_cast<double>(live->LiveEdgeUs()));
       });
   PreviewPlayerOptions opts;
   opts.audioDecision = AudioDecision::Absent;

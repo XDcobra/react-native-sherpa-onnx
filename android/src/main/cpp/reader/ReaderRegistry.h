@@ -9,10 +9,10 @@
 namespace sherpa_onnx {
 namespace reader {
 
-inline constexpr const char* kErrReaderNotFound = "ERR_READER_NOT_FOUND";
-inline constexpr const char* kErrReaderNoStructure = "ERR_READER_NO_STRUCTURE";
-inline constexpr const char* kErrReaderUnsupportedStructure = "ERR_READER_UNSUPPORTED_STRUCTURE";
-inline constexpr const char* kErrReaderInvalidArgument = "ERR_READER_INVALID_ARGUMENT";
+inline constexpr const char* kErrReaderNotFound = "READER_NOT_FOUND";
+inline constexpr const char* kErrReaderNoStructure = "READER_NO_STRUCTURE";
+inline constexpr const char* kErrReaderUnsupportedStructure = "READER_UNSUPPORTED_STRUCTURE";
+inline constexpr const char* kErrReaderInvalidArgument = "READER_INVALID_ARGUMENT";
 
 struct ReaderError {
   std::string code;

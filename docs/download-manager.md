@@ -54,7 +54,7 @@ import {
   ensureModel,
   refreshModels,
   BUILTIN_SOURCE_IDS,
-  type EnsureModelResult,
+  type DownloadResult,
   type ModelMeta,
 } from 'react-native-sherpa-onnx/download';
 
@@ -66,7 +66,7 @@ const models: ModelMeta[] = await refreshModels(ModelCategory.Stt, {
 });
 console.log(models[0]?.id);
 
-const ready: EnsureModelResult = await ensureModel(
+const ready: DownloadResult = await ensureModel(
   ModelCategory.Stt,
   'sherpa-onnx-whisper-tiny',
   {
@@ -287,8 +287,8 @@ Most read/write operations accept optional source selection:
 function ensureModel(
   category: ModelCategory,
   id: string,
-  opts?: EnsureModelOptions
-): Promise<EnsureModelResult>;
+  opts?: DownloadOptions
+): Promise<DownloadResult>;
 ```
 
 One-call flow: ready check → resume extraction → resume download → extract archive → download. Integrity: see [table](#integrity-download--extractmodel).
@@ -312,8 +312,7 @@ flowchart LR
 - Progress continues in phase `downloading` from the archive bytes; `assetIndex` / `assetCount` include the supplements.
 - SHA-256 is checked like the archive's (`verifyChecksum`, `onChecksumMismatch`). The file is written as `<name>.part` and moved into place only after the check.
 - Cancel: the usual cleanup runs. Failure: the model is not marked ready; the archive stays, so the next `ensureModel` extracts again and retries the file.
-- A catalog cached before this existed has no `supplements`; `refreshModels` adds them.
-- Tests run both stages over every recorded upstream TTS pack (`test/fixtures/tts-models-structure.txt` with `tts-models-catalog-hints.csv`); new upstream packs show up as a snapshot change.
+- A cached catalog without `supplements` gets them with `refreshModels`.
 
 ## Registry
 
@@ -425,13 +424,13 @@ Automatic checks before/around unpack. Digests come from HF LFS (when listed) or
 | Check | When | Opt-out |
 | --- | --- | --- |
 | Archive size vs its asset `bytes` (`model.bytes` also counts supplements) | size known and on-disk size smaller | none |
-| [`probeArchiveIntegrity`](extraction.md#probearchiveintegrityfilepath-options) | path ends with `.tar.bz2` / `.tar.zst` / `.tar.gz` / `.tar.xz` | `skipIntegrityProbe: true` |
+| [`probeArchiveIntegrity`](extraction.md#probearchiveintegrityfilepath-options) | path ends with `.tar.bz2` / `.tar.zst` / `.tar.gz` / `.tar.xz` | `enableIntegrityProbe: false` |
 | SHA-256 vs `model.sha256` | digest known | `verifyChecksum: false` |
 | SHA-256 of each supplement vs its `sha256` | digest known | `verifyChecksum: false` |
 
 On a SHA-256 mismatch the model's entry is reloaded from its source once (bypassing the catalog cache). If the source replaced the file and the download matches the new digest, it is accepted; otherwise it is rejected as before.
 
-Related options: `verifyChecksum?`, `skipIntegrityProbe?`, `onChecksumMismatch?`, `deleteArchiveAfterExtract?`, `showExtractionNotifications?` (Android only).
+Related options: `verifyChecksum?`, `enableIntegrityProbe?`, `onChecksumMismatch?`, `deleteArchiveAfterExtract?`, `showExtractionNotifications?` (Android only).
 
 ## Download
 
@@ -733,8 +732,6 @@ import type {
   ModelMeta,
   Progress,
   ProgressPhase,
-  EnsureModelOptions,
-  EnsureModelResult,
   DownloadOptions,
   DownloadResult,
   DownloadState,
@@ -786,7 +783,7 @@ type Progress = {
   assetCount?: number;
 };
 
-type EnsureModelOptions = {
+type DownloadOptions = {
   source?: string | 'default';
   onProgress?: (progress: Progress) => void;
   signal?: AbortSignal;
@@ -794,15 +791,13 @@ type EnsureModelOptions = {
   verifyChecksum?: boolean;
   onChecksumMismatch?: (info: ChecksumMismatchInfo) => Promise<boolean>;
   deleteArchiveAfterExtract?: boolean;
-  skipIntegrityProbe?: boolean;
+  enableIntegrityProbe?: boolean;
   showExtractionNotifications?: boolean;
 };
 
-type DownloadOptions = EnsureModelOptions;
-type ExtractOptions = Omit<EnsureModelOptions, 'overwrite'>;
+type ExtractOptions = Omit<DownloadOptions, 'overwrite'>;
 
-type EnsureModelResult = { modelId: string; localPath: string };
-type DownloadResult = EnsureModelResult;
+type DownloadResult = { modelId: string; localPath: string };
 
 type SourceAssetLayout =
   | { kind: 'archive'; format: SourceArchiveFormat; extract: boolean }
@@ -823,7 +818,7 @@ type ChecksumMismatchInfo = {
   filePath: string;
   expected?: string;
   actual?: string;
-  reason: 'CHECKSUM_MISMATCH' | 'CHECKSUM_FAILED';
+  reason: 'DOWNLOAD_CHECKSUM_MISMATCH' | 'DOWNLOAD_CHECKSUM_FAILED';
 };
 ```
 
@@ -1093,8 +1088,10 @@ console.log(sttReady.localPath, ttsReady.localPath);
 ## Example app
 
 
-| ![Example 1](./images/example/download_1.png) | ![Example 2](./images/example/download_2.png) | ![Example 3](./images/example/download_3.png) |
+| ![Download manager: category and model id, progress bars, Start and pause buttons](./images/example/download_1.png) | ![Download manager: downloaded models listed by category with a Delete button](./images/example/download_2.png) | ![Download manager: category picker listing TTS, STT, VAD and other categories](./images/example/download_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Download manager screen — left: the download target (category and model id) with the download and extraction progress and pause buttons; middle: the downloaded models grouped by category, with a Delete button on the ready model; right: the category picker sheet.*
 
 
 The monorepo example exposes **Download manager** as a developer showcase for this API. See [example/README.md](../example/README.md#download-manager-showcase).

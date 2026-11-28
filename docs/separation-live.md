@@ -65,7 +65,7 @@ Mixed live/offline arguments throw `SEPARATION_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live separation must cut the incoming audio stream into committed chunks before each offline separate step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or invalid). Commit-only — no partial stems between segment boundaries; chunking can introduce audible artifacts at edges.
+Live separation must cut the incoming audio stream into committed chunks before each offline separate step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or invalid). Commit-only — no partial stems between segment boundaries; chunking can introduce audible artifacts at edges.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -139,7 +139,7 @@ More patterns: [feature-pipelines.md#separation-live-overload-patterns](feature-
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegment` | `SpeechSegment` | after each committed chunk is separated | feature callback — already includes span indexes / ranges (no buffer pull) |
+| `onSegment` | `SpeechSegment` (`react-native-sherpa-onnx/segment`) | after each committed chunk is separated | feature callback — already includes span indexes / ranges (no buffer pull) |
 
 `separate(..., { onSegment })` is the usual product path (maps live-audio notify → `SpeechSegment` via `liveAudioNotifyToSpeechSegment`). Stem **audio** progress uses live audio buffer events (`onFramesAppended` — scalar metadata, no PCM dump). Raw audio `onSegment` is **notify + pull**. See [audiobuffer-streaming](audiobuffer-streaming.md#live-buffer-callbacks-onframesappended-vs-onsegment).
 
@@ -173,9 +173,10 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 
 | Error code | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
 | `SEPARATION_INVALID_ARGUMENT` | Live/offline overload mismatch, wrong stem count, etc. |
-| `SEPARATION_*` / `DETECT_ERROR` / `OFFLINE_OOM` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
+| `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
+| `SEPARATION_*` / `SEPARATION_DETECT_FAILED` / `SEPARATION_OUT_OF_MEMORY` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
 
 ## Use case examples
 
@@ -270,8 +271,10 @@ for (const live of liveOuts) {
 ## Example app
 
 
-| ![Example 1](./images/example/separation_streaming_1.png) | ![Example 2](./images/example/separation_streaming_2.png) | ![Example 3](./images/example/separation_streaming_3.png) |
+| ![Live separation: live overload mode with an initialized UVR model](./images/example/separation_streaming_1.png) | ![Live separation: continuous frames segmentation and sample audio choices](./images/example/separation_streaming_2.png) | ![Live separation: selected file, decode complete and separation progress](./images/example/separation_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Source separation screen in live overload mode — left: Live overload selected with the initialized model; middle: the continuous frames segmentation settings and the live input sample choices; right: a selected file with the decode status, the separation progress and the Stop button.*
 
 
 The monorepo example exposes **Source separation (live overload)** (`example/src/screens/separation/SeparationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#source-separation-live-overload).

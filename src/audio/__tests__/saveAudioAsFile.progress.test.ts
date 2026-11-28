@@ -154,13 +154,13 @@ describe('saveAudioAsFile progress', () => {
         percent: 10,
       });
       throw Object.assign(new Error('boom'), {
-        code: 'AUDIO_SAVE_ENCODE_ERROR',
+        code: 'AUDIO_SAVE_ENCODE_FAILED',
       });
     });
     const seen: AudioSaveProgressEvent[] = [];
     await expect(
       saveAudioAsFile('off_a', OUT, 'mp3', { onProgress: (e) => seen.push(e) })
-    ).rejects.toMatchObject({ code: 'AUDIO_SAVE_ENCODE_ERROR' });
+    ).rejects.toMatchObject({ code: 'AUDIO_SAVE_ENCODE_FAILED' });
     expect(seen.map((e) => e.phase)).toEqual(['encode']);
     expect(mockRemove).toHaveBeenCalledTimes(1);
   });

@@ -40,7 +40,7 @@ static NSString *const kSttErrBufferNotFound = @"STT_BUFFER_NOT_FOUND";
 static NSString *const kSttErrBufferKindMismatch = @"STT_BUFFER_KIND_MISMATCH";
 static NSString *const kSttErrTextBufferNotFound = @"TEXT_BUFFER_NOT_FOUND";
 static NSString *const kSttErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
-static NSString *const kSttErrOfflineOom = @"OFFLINE_OOM";
+static NSString *const kSttErrOfflineOom = @"STT_OUT_OF_MEMORY";
 static NSString *const kSttErrInternalError = @"STT_INTERNAL_ERROR";
 static NSString *const kSttOfflineOomMessage =
     @"Not enough memory for offline speech-to-text. Please use a streaming mode for large inputs. "
@@ -247,14 +247,14 @@ static void FillSttModelPathsFromDict(
             NSDictionary *sv = modelOptions[@"senseVoice"];
             if ([sv isKindOfClass:[NSDictionary class]]) {
                 if (sv[@"language"] != nil) senseVoiceOpts.language = std::string([(NSString *)sv[@"language"] UTF8String]);
-                if (sv[@"useItn"] != nil) senseVoiceOpts.use_itn = [(NSNumber *)sv[@"useItn"] boolValue];
+                if (sv[@"enableItn"] != nil) senseVoiceOpts.use_itn = [(NSNumber *)sv[@"enableItn"] boolValue];
                 senseVoiceOptsPtr = &senseVoiceOpts;
             }
             NSDictionary *c = modelOptions[@"canary"];
             if ([c isKindOfClass:[NSDictionary class]]) {
                 if (c[@"srcLang"] != nil) canaryOpts.src_lang = std::string([(NSString *)c[@"srcLang"] UTF8String]);
                 if (c[@"tgtLang"] != nil) canaryOpts.tgt_lang = std::string([(NSString *)c[@"tgtLang"] UTF8String]);
-                if (c[@"usePnc"] != nil) canaryOpts.use_pnc = [(NSNumber *)c[@"usePnc"] boolValue];
+                if (c[@"enablePunctuation"] != nil) canaryOpts.use_pnc = [(NSNumber *)c[@"enablePunctuation"] boolValue];
                 canaryOptsPtr = &canaryOpts;
             }
             NSDictionary *fn = modelOptions[@"funasrNano"];
@@ -266,7 +266,7 @@ static void FillSttModelPathsFromDict(
                 if (fn[@"topP"] != nil) funasrNanoOpts.top_p = [(NSNumber *)fn[@"topP"] floatValue];
                 if (fn[@"seed"] != nil) funasrNanoOpts.seed = [(NSNumber *)fn[@"seed"] intValue];
                 if (fn[@"language"] != nil) funasrNanoOpts.language = std::string([(NSString *)fn[@"language"] UTF8String]);
-                if (fn[@"itn"] != nil) funasrNanoOpts.itn = [(NSNumber *)fn[@"itn"] boolValue];
+                if (fn[@"enableItn"] != nil) funasrNanoOpts.itn = [(NSNumber *)fn[@"enableItn"] boolValue];
                 if (fn[@"hotwords"] != nil) funasrNanoOpts.hotwords = std::string([(NSString *)fn[@"hotwords"] UTF8String]);
                 funasrNanoOptsPtr = &funasrNanoOpts;
             }
@@ -283,8 +283,8 @@ static void FillSttModelPathsFromDict(
             NSDictionary *cohere = modelOptions[@"cohereTranscribe"];
             if ([cohere isKindOfClass:[NSDictionary class]]) {
                 if (cohere[@"language"] != nil) cohereTranscribeOpts.language = std::string([(NSString *)cohere[@"language"] UTF8String]);
-                if (cohere[@"usePunct"] != nil) cohereTranscribeOpts.use_punct = [(NSNumber *)cohere[@"usePunct"] boolValue];
-                if (cohere[@"useItn"] != nil) cohereTranscribeOpts.use_itn = [(NSNumber *)cohere[@"useItn"] boolValue];
+                if (cohere[@"enablePunctuation"] != nil) cohereTranscribeOpts.use_punct = [(NSNumber *)cohere[@"enablePunctuation"] boolValue];
+                if (cohere[@"enableItn"] != nil) cohereTranscribeOpts.use_itn = [(NSNumber *)cohere[@"enableItn"] boolValue];
                 cohereTranscribeOptsPtr = &cohereTranscribeOpts;
             }
         }
@@ -424,7 +424,7 @@ static void FillSttModelPathsFromDict(
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"STT_MODEL_DETECTION_FAILED", errorMsg, nil);
+        reject(@"STT_DETECT_FAILED", errorMsg, nil);
     }
 }
 
@@ -609,7 +609,7 @@ static void FillSttModelPathsFromDict(
     }
 }
 
-- (void)unloadStt:(NSString *)instanceId
+- (void)destroyStt:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
@@ -709,8 +709,8 @@ static void FillSttModelPathsFromDict(
               textOutIdStr,
               result.text,
               result.tokens,
-              result.timestamps,
-              result.durations,
+              result.timestampsUs,
+              result.durationsUs,
               result.lang,
               result.emotion,
               result.event,

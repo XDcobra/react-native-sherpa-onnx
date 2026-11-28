@@ -169,14 +169,14 @@ ExportResult StbImageEncodeBackend::Encode(const uint8_t* rgb, int width,
                                            int height, const std::string& path,
                                            int quality, ExportFormat format) {
   if (!rgb || width <= 0 || height <= 0) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
   }
   if (path.empty()) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "empty output path");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "empty output path");
   }
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "failed to open output file");
+    return FailEncode("IMAGE_ENCODE_FAILED", "failed to open output file");
   }
   StbStreamCtx ctx;
   ctx.out = &out;
@@ -188,13 +188,13 @@ ExportResult StbImageEncodeBackend::Encode(const uint8_t* rgb, int width,
     ok = stbi_write_png_to_func(StbStreamCallback, &ctx, width, height, 3, rgb,
                                 width * 3);
   } else {
-    return FailEncode("ERR_IMAGE_SW_ENCODER_UNAVAILABLE",
+    return FailEncode("IMAGE_SW_ENCODER_UNAVAILABLE",
                       "stb does not encode this format");
   }
   if (!ok || !ctx.ok || !out) {
     out.close();
     std::remove(path.c_str());
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "stb encode failed");
+    return FailEncode("IMAGE_ENCODE_FAILED", "stb encode failed");
   }
   return OkEncode();
 }
@@ -205,23 +205,23 @@ ExportResult LibwebpImageEncodeBackend::Encode(const uint8_t* rgb, int width,
                                                int quality,
                                                ExportFormat format) {
   if (format != ExportFormat::Webp) {
-    return FailEncode("ERR_IMAGE_SW_ENCODER_UNAVAILABLE",
+    return FailEncode("IMAGE_SW_ENCODER_UNAVAILABLE",
                       "libwebp encodes WebP only");
   }
 #if defined(HAVE_LIBWEBP)
   if (!rgb || width <= 0 || height <= 0) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
   }
   uint8_t* encoded = nullptr;
   const size_t encodedSize = WebPEncodeRGB(
       rgb, width, height, width * 3, static_cast<float>(quality), &encoded);
   if (encodedSize == 0 || !encoded) {
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "WebP encode failed");
+    return FailEncode("IMAGE_ENCODE_FAILED", "WebP encode failed");
   }
   const bool written = WriteBytesToFile(path, encoded, encodedSize);
   WebPFree(encoded);
   if (!written) {
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "failed to write WebP file");
+    return FailEncode("IMAGE_ENCODE_FAILED", "failed to write WebP file");
   }
   return OkEncode();
 #else
@@ -279,10 +279,10 @@ ExportResult EncodeRgbBytesWithPolicy(const uint8_t* rgb, int width, int height,
                                       const std::string& outPath,
                                       const ExportOptions& opts) {
   if (!rgb || width <= 0 || height <= 0) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
   }
   if (outPath.empty()) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "empty output path");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "empty output path");
   }
 
   RegisterPortableImageEncodeProviders();
@@ -317,7 +317,7 @@ ExportResult EncodeRgbBytesWithPolicy(const uint8_t* rgb, int width, int height,
   bool sawHwFail = false;
   std::string fromCode;
   sherpa_onnx::codec::Reason fromReason = sherpa_onnx::codec::Reason::None;
-  ExportResult last = FailEncode("ERR_IMAGE_ENCODE_FAILED", "no encoder");
+  ExportResult last = FailEncode("IMAGE_ENCODE_FAILED", "no encoder");
 
   for (const auto& step : plan.steps) {
     const sherpa_onnx::codec::Provider* p = step.provider;

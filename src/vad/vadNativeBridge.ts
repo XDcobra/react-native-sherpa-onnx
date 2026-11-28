@@ -1,10 +1,11 @@
 import type {
-  VADAutoInitializeOptions,
-  VADCustomInitializeOptions,
-  VADInitializeOptions,
-  VADModelType,
-  VADRuntimeOptions,
-  VADRuntimeTuningOptions,
+  VadAutoInitializeOptions,
+  VadCustomInitializeOptions,
+  VadInitializeOptions,
+  VadConcreteModelType,
+  VadModelType,
+  VadRuntimeOptions,
+  VadRuntimeTuningOptions,
 } from './types';
 import type { VadInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
@@ -13,7 +14,7 @@ import { resolveVadCustomConfigPaths } from './customConfig';
 export type { VadInitBridgeOptions };
 
 function flattenRuntimeTuning(
-  tuning: VADRuntimeTuningOptions
+  tuning: VadRuntimeTuningOptions
 ): Pick<
   VadInitBridgeOptions,
   | 'threshold'
@@ -46,9 +47,9 @@ function flattenRuntimeTuning(
 }
 
 function resolveRuntimeTuningOptions(
-  runtimeOptions: VADRuntimeOptions | undefined,
-  modelType: VADModelType
-): VADRuntimeTuningOptions | undefined {
+  runtimeOptions: VadRuntimeOptions | undefined,
+  modelType: VadConcreteModelType
+): VadRuntimeTuningOptions | undefined {
   if (!runtimeOptions) {
     return undefined;
   }
@@ -75,9 +76,9 @@ function resolveRuntimeTuningOptions(
 }
 
 function runtimeTuningFromOptions(
-  runtimeOptions: VADRuntimeOptions | undefined,
-  modelType: VADModelType | 'auto'
-): VADRuntimeTuningOptions | undefined {
+  runtimeOptions: VadRuntimeOptions | undefined,
+  modelType: VadModelType
+): VadRuntimeTuningOptions | undefined {
   if (!runtimeOptions) {
     return undefined;
   }
@@ -94,8 +95,8 @@ function runtimeTuningFromOptions(
 }
 
 function appendSharedInitBridgeFields(
-  options: VADInitializeOptions,
-  modelTypeForTuning: VADModelType | 'auto'
+  options: VadInitializeOptions,
+  modelTypeForTuning: VadModelType
 ): Omit<
   VadInitBridgeOptions,
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
@@ -119,7 +120,7 @@ function appendSharedInitBridgeFields(
 }
 
 export async function buildVadInitBridgeOptions(
-  options: VADInitializeOptions
+  options: VadInitializeOptions
 ): Promise<VadInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(
     options,
@@ -129,7 +130,7 @@ export async function buildVadInitBridgeOptions(
   );
 
   if (options.initMode === 'custom') {
-    const customOptions = options as VADCustomInitializeOptions;
+    const customOptions = options as VadCustomInitializeOptions;
     const modelPaths = await resolveVadCustomConfigPaths(
       customOptions.modelType,
       customOptions.customConfig
@@ -142,7 +143,7 @@ export async function buildVadInitBridgeOptions(
     };
   }
 
-  const autoOptions = options as VADAutoInitializeOptions;
+  const autoOptions = options as VadAutoInitializeOptions;
   const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
   return {
     initMode: 'auto',

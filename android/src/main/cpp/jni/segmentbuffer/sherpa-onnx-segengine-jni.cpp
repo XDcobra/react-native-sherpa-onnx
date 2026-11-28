@@ -359,8 +359,11 @@ bool policyFromJson(const std::string &json, SegEnginePolicy *out, std::string *
   out->vadMinSpeechMs = jsonInt(root.field("vadMinSpeechMs"), out->vadMinSpeechMs);
   out->vadMinSilenceMs = jsonInt(root.field("vadMinSilenceMs"), out->vadMinSilenceMs);
   out->windowShiftRatio = jsonDouble(root.field("windowShiftRatio"), out->windowShiftRatio);
-  out->minDurationOn = jsonDouble(root.field("minDurationOn"), out->minDurationOn);
-  out->minDurationOff = jsonDouble(root.field("minDurationOff"), out->minDurationOff);
+  // Policy keys are ms; the engine policy keeps seconds (pyannote runtime).
+  out->minDurationOn =
+      jsonDouble(root.field("minDurationOnMs"), out->minDurationOn * 1000.0) / 1000.0;
+  out->minDurationOff =
+      jsonDouble(root.field("minDurationOffMs"), out->minDurationOff * 1000.0) / 1000.0;
   return true;
 }
 
@@ -390,8 +393,8 @@ std::string policyToJson(const SegEnginePolicy &p) {
   j += ",\"vadMinSpeechMs\":" + std::to_string(p.vadMinSpeechMs);
   j += ",\"vadMinSilenceMs\":" + std::to_string(p.vadMinSilenceMs);
   j += ",\"windowShiftRatio\":" + std::to_string(p.windowShiftRatio);
-  j += ",\"minDurationOn\":" + std::to_string(p.minDurationOn);
-  j += ",\"minDurationOff\":" + std::to_string(p.minDurationOff);
+  j += ",\"minDurationOnMs\":" + std::to_string(p.minDurationOn * 1000.0);
+  j += ",\"minDurationOffMs\":" + std::to_string(p.minDurationOff * 1000.0);
   j += "}";
   return j;
 }
@@ -448,7 +451,7 @@ bool ensureBridge(JNIEnv *env) {
   if (!g_bridge_class) return false;
   g_emit_from_native = env->GetStaticMethodID(
       g_bridge_class, "emitFromNative",
-      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/String;IIIIZDLjava/"
+      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/String;IIIJZDLjava/"
       "lang/String;)V");
   if (!g_emit_from_native) {
     if (env->ExceptionCheck()) env->ExceptionClear();
@@ -482,7 +485,7 @@ void emitAppended(const std::string &bufferId, const SegRecord &rec, int segment
   if (jBuffer && jId && jKind && jSrc && jPayload) {
     env->CallStaticVoidMethod(g_bridge_class, g_emit_from_native, jBuffer, jId, jKind, segmentIndex,
                               totalSegments, jSrc, rec.startSample, rec.endSample, rec.sampleRate,
-                              rec.durationMs, rec.hasConfidence ? JNI_TRUE : JNI_FALSE,
+                              static_cast<jlong>(rec.durationUs), rec.hasConfidence ? JNI_TRUE : JNI_FALSE,
                               rec.confidence, jPayload);
     if (env->ExceptionCheck()) {
       env->ExceptionDescribe();
@@ -548,7 +551,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeAttach(JNIEnv 
   SegEnginePolicy policy;
   std::string policyError;
   if (!policyFromJson(jstringToUtf8(env, policyJson), &policy, &policyError)) {
-    return utf8ToJstring(env, failJson("POLICY_INVALID", policyError));
+    return utf8ToJstring(env, failJson("SEGMENTATION_POLICY_INVALID", policyError));
   }
   SegEngineInfoSnapshot info;
   std::string code;
@@ -568,7 +571,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeDetach(JNIEnv 
                                                                         jboolean flushFinal) {
   std::string error;
   if (!seg_engine_detach(jstringToUtf8(env, engineId), flushFinal == JNI_TRUE, &error)) {
-    std::string code = "ENGINE_DETACHED";
+    std::string code = "SEGMENTATION_ENGINE_DETACHED";
     const auto colon = error.find(':');
     if (colon != std::string::npos && colon > 0) code = error.substr(0, colon);
     return utf8ToJstring(env, failJson(code, messageOnly(code, error)));
@@ -583,7 +586,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeGetInfo(JNIEnv
   std::string code;
   std::string error;
   if (!seg_engine_get_info(jstringToUtf8(env, engineId), &info, &code, &error)) {
-    return utf8ToJstring(env, failJson(code.empty() ? "ENGINE_DETACHED" : code,
+    return utf8ToJstring(env, failJson(code.empty() ? "SEGMENTATION_ENGINE_DETACHED" : code,
                                        error.empty() ? "engine not found" : error));
   }
   return utf8ToJstring(env, okInfo(info));
@@ -595,7 +598,7 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeSegmentOffline
   SegEnginePolicy policy;
   std::string policyError;
   if (!policyFromJson(jstringToUtf8(env, policyJson), &policy, &policyError)) {
-    return utf8ToJstring(env, failJson("POLICY_INVALID", policyError));
+    return utf8ToJstring(env, failJson("SEGMENTATION_POLICY_INVALID", policyError));
   }
   const std::string bid = jstringToUtf8(env, bufferId);
   const std::string domainRaw = jstringToUtf8(env, domain);

@@ -44,20 +44,20 @@ ExportResult ImageIOEncodeBackend::Encode(const uint8_t* rgb, int width,
                                           int height, const std::string& path,
                                           int quality, ExportFormat format) {
   if (!rgb || width <= 0 || height <= 0) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "invalid RGB frame");
   }
   if (path.empty()) {
-    return FailEncode("ERR_IMAGE_INVALID_ARGUMENT", "empty output path");
+    return FailEncode("IMAGE_INVALID_ARGUMENT", "empty output path");
   }
   CFStringRef type = TypeForFormat(format);
   if (!type) {
-    return FailEncode("ERR_IMAGE_HW_ENCODER_UNAVAILABLE",
+    return FailEncode("IMAGE_HW_ENCODER_UNAVAILABLE",
                       "ImageIO does not encode this format");
   }
 
   CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   if (!cs) {
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "CGColorSpaceCreate");
+    return FailEncode("IMAGE_ENCODE_FAILED", "CGColorSpaceCreate");
   }
   const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height);
   std::vector<uint8_t> rgba(n * 4u);
@@ -73,12 +73,12 @@ ExportResult ImageIOEncodeBackend::Encode(const uint8_t* rgb, int width,
       kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
   CFRelease(cs);
   if (!ctx) {
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "CGBitmapContextCreate");
+    return FailEncode("IMAGE_ENCODE_FAILED", "CGBitmapContextCreate");
   }
   CGImageRef image = CGBitmapContextCreateImage(ctx);
   CGContextRelease(ctx);
   if (!image) {
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "CGBitmapContextCreateImage");
+    return FailEncode("IMAGE_ENCODE_FAILED", "CGBitmapContextCreateImage");
   }
 
   CFURLRef url = CFURLCreateFromFileSystemRepresentation(
@@ -86,14 +86,14 @@ ExportResult ImageIOEncodeBackend::Encode(const uint8_t* rgb, int width,
       static_cast<CFIndex>(path.size()), false);
   if (!url) {
     CGImageRelease(image);
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "CFURLCreate");
+    return FailEncode("IMAGE_ENCODE_FAILED", "CFURLCreate");
   }
   CGImageDestinationRef dest =
       CGImageDestinationCreateWithURL(url, type, 1, nullptr);
   CFRelease(url);
   if (!dest) {
     CGImageRelease(image);
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "CGImageDestinationCreate");
+    return FailEncode("IMAGE_ENCODE_FAILED", "CGImageDestinationCreate");
   }
 
   const double q = static_cast<double>(quality) / 100.0;
@@ -112,7 +112,7 @@ ExportResult ImageIOEncodeBackend::Encode(const uint8_t* rgb, int width,
   CGImageRelease(image);
   if (!ok) {
     std::remove(path.c_str());
-    return FailEncode("ERR_IMAGE_ENCODE_FAILED", "CGImageDestinationFinalize");
+    return FailEncode("IMAGE_ENCODE_FAILED", "CGImageDestinationFinalize");
   }
   ExportResult r;
   r.ok = true;

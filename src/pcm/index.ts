@@ -5,4 +5,5 @@ export type {
   PcmPlayerAudioBuffer,
   PcmPlayerEndedEvent,
   PcmPlayerPositionEvent,
+  PcmPlayerStatus,
 } from './types';

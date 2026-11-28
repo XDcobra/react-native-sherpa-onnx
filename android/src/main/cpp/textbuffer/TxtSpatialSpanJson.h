@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -260,11 +262,11 @@ inline bool parseSpanObject(const char *&p, const char *end, TxtSpatialSpan *spa
       if (!parseNumber(p, end, &v)) return false;
       span->hasPageNumber = true;
       span->pageNumber = (int)v;
-    } else if (key == "ptsMs") {
+    } else if (key == "ptsUs") {
       double v = 0;
       if (!parseNumber(p, end, &v)) return false;
-      span->hasPtsMs = true;
-      span->ptsMs = v;
+      span->hasPtsUs = true;
+      span->ptsUs = static_cast<int64_t>(std::llround(v));
     } else if (key == "pageWidth") {
       double v = 0;
       if (!parseNumber(p, end, &v)) return false;
@@ -317,7 +319,7 @@ inline std::string encode(const std::vector<TxtSpatialSpan> &spans) {
     detail::appendEscaped(out, s.origin.empty() ? "ocr" : s.origin);
     if (s.hasConfidence) out << ",\"confidence\":" << s.confidence;
     if (s.hasPageNumber) out << ",\"pageNumber\":" << s.pageNumber;
-    if (s.hasPtsMs) out << ",\"ptsMs\":" << s.ptsMs;
+    if (s.hasPtsUs) out << ",\"ptsUs\":" << s.ptsUs;
     if (s.hasPageWidth) out << ",\"pageWidth\":" << s.pageWidth;
     if (s.hasPageHeight) out << ",\"pageHeight\":" << s.pageHeight;
     if (s.hasSectionIndex) out << ",\"sectionIndex\":" << s.sectionIndex;
@@ -376,7 +378,8 @@ inline std::string encodeTokensSlice(const std::vector<std::string> &tokens, int
   return out.str();
 }
 
-inline std::string encodeFloatSlice(const std::vector<float> &values, int start, int maxCount) {
+/** JSON array of a slice of whole µs values (token times). */
+inline std::string encodeInt64Slice(const std::vector<int64_t> &values, int start, int maxCount) {
   std::ostringstream out;
   out << '[';
   if (start < 0 || maxCount <= 0 || start >= (int)values.size()) {

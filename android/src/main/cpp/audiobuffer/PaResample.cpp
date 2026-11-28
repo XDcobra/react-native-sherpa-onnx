@@ -1,0 +1,294 @@
+#include "PaResample.h"
+
+#include "AudioRegistry.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#ifdef HAVE_FFMPEG
+extern "C" {
+#include <libavutil/channel_layout.h>
+#include <libavutil/opt.h>
+#include <libswresample/swresample.h>
+}
+#endif
+
+namespace {
+
+constexpr size_t kChunkFrames = 64 * 1024;
+
+int64_t OutFrames(size_t count, int inRate, int outRate) {
+  return static_cast<int64_t>(std::llround(static_cast<double>(count) * outRate /
+                                           static_cast<double>(inRate)));
+}
+
+#ifdef HAVE_FFMPEG
+/** Interleaved float swr with the output aligned to the input; caller frees. */
+SwrContext *OpenSwr(int channels, int inRate, int outRate, std::string *errorMessage) {
+  SwrContext *swr = nullptr;
+  AVChannelLayout layout;
+  av_channel_layout_default(&layout, channels);
+  const int r = swr_alloc_set_opts2(&swr, &layout, AV_SAMPLE_FMT_FLT, outRate, &layout,
+                                    AV_SAMPLE_FMT_FLT, inRate, 0, nullptr);
+  av_channel_layout_uninit(&layout);
+  if (r < 0 || swr == nullptr || swr_init(swr) < 0) {
+    if (swr) swr_free(&swr);
+    if (errorMessage) *errorMessage = "swr init failed";
+    return nullptr;
+  }
+  return swr;
+}
+
+/**
+ * Streams `count` interleaved frames through `swr` in chunks into `sink`,
+ * trimmed or padded with silence to exactly `want` frames. libswresample
+ * buffers about half its filter and releases it on flush, so frame 0 of the
+ * output lines up with frame 0 of the input.
+ */
+bool ResampleStream(SwrContext *swr, const float *in, size_t count, int channels,
+                    int64_t want, const PaResampleSink &sink, std::string *errorMessage) {
+  int64_t emitted = 0;
+  auto emit = [&](const float *data, int64_t n) {
+    n = std::min(n, want - emitted);
+    if (n <= 0) return true;
+    emitted += n;
+    if (sink(data, static_cast<size_t>(n))) return true;
+    if (errorMessage) *errorMessage = "resample sink refused the samples";
+    return false;
+  };
+  const size_t ch = static_cast<size_t>(channels);
+  std::vector<float> buf;
+  size_t pos = 0;
+  for (;;) {
+    const bool flushing = pos >= count;
+    const size_t n = flushing ? 0 : std::min(kChunkFrames, count - pos);
+    const int maxOut = std::max(swr_get_out_samples(swr, static_cast<int>(n)), 1);
+    buf.resize(static_cast<size_t>(maxOut) * ch);
+    uint8_t *o = reinterpret_cast<uint8_t *>(buf.data());
+    const uint8_t *i = flushing ? nullptr : reinterpret_cast<const uint8_t *>(in + pos * ch);
+    const int got = swr_convert(swr, &o, maxOut, flushing ? nullptr : &i, static_cast<int>(n));
+    if (got < 0) {
+      if (errorMessage) *errorMessage = "swr_convert failed";
+      return false;
+    }
+    if (got > 0 && !emit(buf.data(), got)) return false;
+    pos += n;
+    if (flushing && got == 0) {
+      break;
+    }
+  }
+  if (emitted < want) {
+    std::vector<float> zeros(std::min<size_t>(kChunkFrames, static_cast<size_t>(want - emitted)) *
+                                 ch,
+                             0.f);
+    while (emitted < want) {
+      if (!emit(zeros.data(), static_cast<int64_t>(zeros.size() / ch))) return false;
+    }
+  }
+  return true;
+}
+#endif
+
+/** The linear fallback of `pa_resample_stream`: output frames computed block by block. */
+bool ResampleLinearStream(const float *in, size_t count, int channels, int inRate, int outRate,
+                          int64_t want, const PaResampleSink &sink, std::string *errorMessage) {
+  const size_t ch = static_cast<size_t>(channels);
+  const double ratio = static_cast<double>(inRate) / outRate;
+  std::vector<float> block;
+  for (int64_t pos = 0; pos < want;) {
+    const size_t n = static_cast<size_t>(std::min<int64_t>(kChunkFrames, want - pos));
+    block.resize(n * ch);
+    for (size_t i = 0; i < n; i++) {
+      const double src = static_cast<double>(pos + static_cast<int64_t>(i)) * ratio;
+      const size_t left = std::min(static_cast<size_t>(src), count - 1);
+      const size_t right = std::min(left + 1, count - 1);
+      const float frac = static_cast<float>(src - static_cast<double>(left));
+      for (size_t c = 0; c < ch; c++) {
+        const float a = in[left * ch + c];
+        const float b = in[right * ch + c];
+        block[i * ch + c] = a + (b - a) * frac;
+      }
+    }
+    if (!sink(block.data(), n)) {
+      if (errorMessage) *errorMessage = "resample sink refused the samples";
+      return false;
+    }
+    pos += static_cast<int64_t>(n);
+  }
+  return true;
+}
+
+void SetError(std::string *code, std::string *message, const char *c, const std::string &m) {
+  if (code) *code = c;
+  if (message) *message = m;
+}
+
+bool Register(std::vector<float> &samples, int rate, int channels, std::string *bufferIdOut,
+              std::string *errorCode, std::string *errorMessage) {
+  const std::string bufferId = pa_generate_id("off");
+  auto entry = pa_create_entry_with_threshold(bufferId, rate, channels, samples);
+  if (!entry) {
+    SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR",
+             "Failed to create offline audio entry");
+    return false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_pa_mutex);
+    g_pa_offline[bufferId] = entry;
+  }
+  if (bufferIdOut) *bufferIdOut = bufferId;
+  return true;
+}
+
+}  // namespace
+
+bool pa_resampler_is_band_limited() {
+#ifdef HAVE_FFMPEG
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool pa_resample_stream(const float *in, size_t count, int channels, int inRate, int outRate,
+                        int64_t outFrames, const PaResampleSink &sink,
+                        std::string *errorMessage) {
+  if (!sink || channels < 1 || inRate <= 0 || outRate <= 0 || (count > 0 && in == nullptr)) {
+    if (errorMessage) *errorMessage = "invalid resample arguments";
+    return false;
+  }
+  if (count == 0) {
+    return true;
+  }
+  const int64_t want = outFrames >= 0 ? outFrames : OutFrames(count, inRate, outRate);
+  if (inRate == outRate) {
+    const size_t ch = static_cast<size_t>(channels);
+    for (size_t pos = 0; pos < count; pos += kChunkFrames) {
+      const size_t n = std::min(kChunkFrames, count - pos);
+      if (!sink(in + pos * ch, n)) {
+        if (errorMessage) *errorMessage = "resample sink refused the samples";
+        return false;
+      }
+    }
+    return true;
+  }
+#ifdef HAVE_FFMPEG
+  SwrContext *swr = OpenSwr(channels, inRate, outRate, errorMessage);
+  if (swr == nullptr) {
+    return false;
+  }
+  const bool ok = ResampleStream(swr, in, count, channels, want, sink, errorMessage);
+  swr_free(&swr);
+  return ok;
+#else
+  return ResampleLinearStream(in, count, channels, inRate, outRate, want, sink, errorMessage);
+#endif
+}
+
+bool pa_resample_mono(const float *in, size_t count, int inRate, int outRate,
+                      std::vector<float> *out, std::string *errorMessage) {
+  if (out == nullptr || inRate <= 0 || outRate <= 0 || (count > 0 && in == nullptr)) {
+    if (errorMessage) *errorMessage = "invalid resample arguments";
+    return false;
+  }
+  out->clear();
+  if (count == 0) {
+    return true;
+  }
+  out->reserve(static_cast<size_t>(OutFrames(count, inRate, outRate)) + 64);
+  return pa_resample_stream(
+      in, count, 1, inRate, outRate, -1,
+      [out](const float *data, size_t frames) {
+        out->insert(out->end(), data, data + frames);
+        return true;
+      },
+      errorMessage);
+}
+
+bool pa_create_offline_from_offline_range(const std::string &sourceId,
+                                          int64_t startFrame, int64_t endFrame,
+                                          int targetRate, std::string *bufferIdOut,
+                                          std::string *errorCode,
+                                          std::string *errorMessage) {
+  PaOfflineSampleView view;
+  std::string code;
+  std::string message;
+  if (!pa_acquire_offline_sample_view(sourceId, -1, -1, &view, &code, &message)) {
+    SetError(errorCode, errorMessage, code.empty() ? "AUDIO_BUFFER_NOT_FOUND" : code.c_str(),
+             message.empty() ? "Offline buffer not found" : message);
+    return false;
+  }
+  // The samples are interleaved: the range is in frames of `channels` floats each.
+  const int channels = std::max(view.entry->channelCount, 1);
+  const int64_t total = static_cast<int64_t>(view.count) / channels;
+  const int64_t start = std::clamp<int64_t>(startFrame < 0 ? 0 : startFrame, 0, total);
+  const int64_t end = std::clamp<int64_t>(endFrame < 0 ? total : endFrame, 0, total);
+  if (end <= start || view.data == nullptr) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
+             "range lies outside the source audio");
+    return false;
+  }
+  const int srcRate = view.sampleRate;
+  const int rate = targetRate > 0 ? targetRate : srcRate;
+  if (rate != srcRate && channels != 1) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
+             "a new sample rate needs a mono source (this one has " + std::to_string(channels) +
+                 " channels); copy the range at the source rate or downmix first");
+    return false;
+  }
+  const float *in = view.data + start * channels;
+  const size_t count = static_cast<size_t>(end - start) * static_cast<size_t>(channels);
+  std::vector<float> out;
+  if (rate == srcRate) {
+    out.assign(in, in + count);
+  } else if (!pa_resample_mono(in, count, srcRate, rate, &out, &message)) {
+    SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR", message);
+    return false;
+  }
+  if (out.empty()) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT", "range is too short");
+    return false;
+  }
+  return Register(out, rate, channels, bufferIdOut, errorCode, errorMessage);
+}
+
+bool pa_create_offline_from_samples_resampled(const float *samples, size_t count,
+                                              int sampleRate, int targetRate,
+                                              std::string *json,
+                                              std::string *errorCode,
+                                              std::string *errorMessage) {
+  if (samples == nullptr || count == 0 || sampleRate <= 0) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
+             "Invalid audio samples or format");
+    return false;
+  }
+  const int rate = targetRate > 0 ? targetRate : sampleRate;
+  if (rate == sampleRate) {
+    return pa_create_offline_from_samples(samples, count, sampleRate, 1, json, errorCode,
+                                          errorMessage);
+  }
+  std::vector<float> out;
+  std::string message;
+  if (!pa_resample_mono(samples, count, sampleRate, rate, &out, &message)) {
+    SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR", message);
+    return false;
+  }
+  if (out.empty()) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT", "too few samples to resample");
+    return false;
+  }
+  std::string bufferId;
+  if (!Register(out, rate, 1, &bufferId, errorCode, errorMessage)) {
+    return false;
+  }
+  if (json) {
+    auto entry = pa_get_offline_entry(bufferId);
+    *json = std::string("{\"bufferId\":\"") + bufferId +
+            "\",\"kind\":\"offlinePcmBuffer\",\"state\":\"immutable\",\"sampleRate\":" +
+            std::to_string(rate) + ",\"channelCount\":1,\"numSamples\":" +
+            std::to_string(entry ? entry->numSamples() : 0) + ",\"durationUs\":" +
+            std::to_string(entry ? entry->durationUs() : int64_t{0}) + "}";
+  }
+  return true;
+}

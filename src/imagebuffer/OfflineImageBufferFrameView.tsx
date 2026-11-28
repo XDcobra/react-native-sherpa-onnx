@@ -5,6 +5,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { ImageFrameResizeMode, OfflineImageBufferIdSource } from './types';
+import { sdkError } from '../sdkError';
 
 type NativeProps = {
   bufferId: string;
@@ -23,7 +24,7 @@ function resolveBufferId(source: OfflineImageBufferIdSource): string {
   if (source && typeof source === 'object' && 'bufferId' in source) {
     return String((source as { bufferId: string }).bufferId);
   }
-  throw new Error('ERR_IMAGE_INVALID_ARGUMENT: invalid OfflineImageBuffer id');
+  throw sdkError('IMAGE_INVALID_ARGUMENT', 'invalid OfflineImageBuffer id');
 }
 
 export type OfflineImageBufferFrameViewProps = {

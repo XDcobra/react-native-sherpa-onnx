@@ -37,7 +37,7 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
         sherpaonnx::DetectSpeakerEmbeddingModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
     resolve(sherpaonnx::speaker_embedding::bridge::SpeakerEmbeddingDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"SPEAKER_EMBEDDING_DETECT_ERROR",
+    reject(@"SPEAKER_EMBEDDING_DETECT_FAILED",
            [NSString stringWithFormat:@"Speaker embedding detect failed: %@", exception.reason],
            nil);
   }

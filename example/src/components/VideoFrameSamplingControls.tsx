@@ -1,5 +1,5 @@
 import { Text, TextInput, TouchableOpacity, View } from 'react-native';
-import type { CreateOfflineImageFromVideoOptions } from 'react-native-sherpa-onnx/videobuffer';
+import type { CreateOfflineImageBufferFromVideoOptions } from 'react-native-sherpa-onnx/videobuffer';
 import { styles } from './VideoFrameSamplingControls.styles';
 
 export const VIDEO_FRAME_SAMPLING_MODES = [
@@ -37,9 +37,9 @@ const MODE_LABELS: Record<VideoFrameSamplingMode, string> = {
 
 export function samplingValueToOptions(
   value: VideoFrameSamplingValue
-): CreateOfflineImageFromVideoOptions {
+): CreateOfflineImageBufferFromVideoOptions {
   const sampling = value.sampling;
-  const options: CreateOfflineImageFromVideoOptions = {
+  const options: CreateOfflineImageBufferFromVideoOptions = {
     sampling,
     maxSide: 1280,
   };

@@ -59,7 +59,7 @@ static NSDictionary *segRecordToDict(const SegRecord &r) {
   dict[@"startSample"] = @(r.startSample);
   dict[@"endSample"] = @(r.endSample);
   dict[@"sampleRate"] = @(r.sampleRate);
-  dict[@"durationMs"] = @(r.durationMs);
+  dict[@"durationUs"] = @((double)r.durationUs);
   std::string annReason;
   std::string annSource;
   int64_t annCreatedAtMs = 0;
@@ -163,11 +163,12 @@ static SegEnginePolicy seg_policy_from_dict(NSDictionary *policy) {
   if ([p[@"windowShiftRatio"] respondsToSelector:@selector(doubleValue)]) {
     out.windowShiftRatio = [p[@"windowShiftRatio"] doubleValue];
   }
-  if ([p[@"minDurationOn"] respondsToSelector:@selector(doubleValue)]) {
-    out.minDurationOn = [p[@"minDurationOn"] doubleValue];
+  // Policy keys are ms; the engine policy keeps seconds (pyannote runtime).
+  if ([p[@"minDurationOnMs"] respondsToSelector:@selector(doubleValue)]) {
+    out.minDurationOn = [p[@"minDurationOnMs"] doubleValue] / 1000.0;
   }
-  if ([p[@"minDurationOff"] respondsToSelector:@selector(doubleValue)]) {
-    out.minDurationOff = [p[@"minDurationOff"] doubleValue];
+  if ([p[@"minDurationOffMs"] respondsToSelector:@selector(doubleValue)]) {
+    out.minDurationOff = [p[@"minDurationOffMs"] doubleValue] / 1000.0;
   }
   return out;
 }
@@ -188,8 +189,8 @@ static NSDictionary *seg_engine_policy_to_dict(const SegEnginePolicy &p) {
     @"vadMinSpeechMs": @(p.vadMinSpeechMs),
     @"vadMinSilenceMs": @(p.vadMinSilenceMs),
     @"windowShiftRatio": @(p.windowShiftRatio),
-    @"minDurationOn": @(p.minDurationOn),
-    @"minDurationOff": @(p.minDurationOff),
+    @"minDurationOnMs": @(p.minDurationOn * 1000.0),
+    @"minDurationOffMs": @(p.minDurationOff * 1000.0),
   } mutableCopy];
   if (!p.sentenceBoundaryChars.empty()) {
     NSMutableArray *arr = [NSMutableArray array];
@@ -259,7 +260,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     body[@"startSample"] = @(rec.startSample);
     body[@"endSample"] = @(rec.endSample);
     body[@"sampleRate"] = @(rec.sampleRate);
-    body[@"durationMs"] = @(rec.durationMs);
+    body[@"durationUs"] = @((double)rec.durationUs);
     std::string annReason;
     std::string annSource;
     int64_t annCreatedAtMs = 0;
@@ -326,7 +327,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
 #ifdef __cplusplus
   std::string error;
   if (!seg_engine_detach(seg_std_from_ns(engineId), flushFinal.boolValue, &error)) {
-    std::string code = "ENGINE_DETACHED";
+    std::string code = "SEGMENTATION_ENGINE_DETACHED";
     const auto colon = error.find(':');
     if (colon != std::string::npos && colon > 0) code = error.substr(0, colon);
     seg_reject_coded(reject, code, error);
@@ -347,7 +348,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
   std::string code;
   std::string error;
   if (!seg_engine_get_info(seg_std_from_ns(engineId), &info, &code, &error)) {
-    seg_reject_coded(reject, code.empty() ? std::string("ENGINE_DETACHED") : code, error);
+    seg_reject_coded(reject, code.empty() ? std::string("SEGMENTATION_ENGINE_DETACHED") : code, error);
     return;
   }
   resolve(seg_engine_info_to_dict(info));
@@ -527,7 +528,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
               startSample:(double)startSample
                 endSample:(double)endSample
                sampleRate:(double)sampleRate
-               durationMs:(NSNumber *)durationMs
+               durationUs:(NSNumber *)durationUs
                confidence:(NSNumber *)confidence
                   payload:(NSDictionary *)payload
                   resolve:(RCTPromiseResolveBlock)resolve
@@ -540,10 +541,8 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     if (pd) payloadJson.assign((const char *)pd.bytes, (size_t)pd.length);
   }
   const std::string kindStr = kind.length > 0 ? kind.UTF8String : "speech";
-  const int duration =
-      durationMs != nil
-          ? durationMs.intValue
-          : (int)((((int)endSample - (int)startSample) * 1000.0) / std::max(1, (int)sampleRate));
+  // 0 = the registry derives µs from the samples.
+  const int64_t duration = durationUs != nil ? (int64_t)llround(durationUs.doubleValue) : 0;
   std::string segmentId;
   int segmentIndex = -1;
   std::string err;

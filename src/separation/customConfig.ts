@@ -4,9 +4,11 @@ import {
   assertCustomModelConfig,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import type { SeparationModelType } from './types';
+import type { SeparationConcreteModelType } from './types';
 
 export const SeparationErrorCode = {
+  /** A method was called after `destroy()`. */
+  DESTROYED: 'SEPARATION_DESTROYED',
   INVALID_ARGUMENT: 'SEPARATION_INVALID_ARGUMENT',
 } as const;
 
@@ -60,7 +62,7 @@ export async function resolveUvrCustomConfigPaths(
 }
 
 export async function resolveSeparationCustomConfigPaths(
-  modelType: SeparationModelType,
+  modelType: SeparationConcreteModelType,
   customConfig: SpleeterCustomConfig | UvrCustomConfig
 ): Promise<Record<string, string>> {
   if (modelType === 'spleeter') {

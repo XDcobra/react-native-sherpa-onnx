@@ -28,7 +28,7 @@ import {
   stopMicToLiveAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -39,7 +39,7 @@ const audioIn = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
   channelCount: 1,
 });
-const labeledOut = await createLiveSegmentBuffer({
+const labeledOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
@@ -64,7 +64,7 @@ const pipeline = await sid.labelLiveSegments(audioIn, labeledOut, {
   },
   threshold: 0.5,
   onLabeled: (e) => {
-    console.log('[sid labeled]', e.segmentIndex, e.speakerName, `${e.durationMs}ms`);
+    console.log('[sid labeled]', e.segmentIndex, e.speakerName, `${e.durationUs / 1000} ms`);
   },
 });
 
@@ -88,15 +88,15 @@ await releasePipelineAudioBuffer(audioIn);
 | **Segments in** | — (live) | Not used on live — SID attaches its own speech policy; offline `labelOfflineSegments` requires segments in |
 | **Segments out** | [`LiveSegmentBuffer`](segmentbuffer-streaming.md) | Append while recording; offline uses `OfflineSegmentBuffer` |
 | **Return** | `SpeakerIdentificationPipelineHandle` | Offline label returns `{ labeledCount, unknownCount }` |
-| **Per-span callback** | `onLabeled` | Live: `SidLiveLabeledSegmentEvent` (no `totalSegments`); offline: `SidLabeledSegmentEvent` |
+| **Per-span callback** | `onLabeled` | Live: `SpeakerIdentificationLiveLabeledSegmentEvent` (no `totalSegments`); offline: `SpeakerIdentificationLabeledSegmentEvent` |
 | **Engine** | Same `SpeakerIdentificationEngine` as offline | Enroll offline first, then `labelLiveSegments` |
 | **Pipeline handle** | `SpeakerIdentificationPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
-Mixed live/offline arguments throw `SID_INVALID_ARGUMENT`.
+Mixed live/offline arguments throw `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live speaker identification must cut the incoming audio stream into committed utterances before each offline extract + search step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SID owns the segmentation attach — you do not pass a pre-built VAD segment buffer.
+Live speaker identification must cut the incoming audio stream into committed utterances before each offline extract + search step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). SID owns the segmentation attach — you do not pass a pre-built VAD segment buffer.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -132,7 +132,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Label **already-committed** spans. Does not force a mid-utterance cut; the open tail is emitted on `stop` / input finalize. |
 | `reset()` | Clears progress counters on the handle (`chunksProcessed` / `unitsRead` / `unitsWritten`) while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` (`unitsRead` = samples consumed for extract, `unitsWritten` = labeled segments appended). |
-| `completed` | Resolves on graceful input finalize (`reason: 'completed'`) or `stop()` (`reason: 'stopped'`); rejects on fatal labeling errors (`code: 'STREAMING_PIPELINE_ERROR'`). |
+| `completed` | Resolves on graceful input finalize (`reason: 'completed'`) or `stop()` (`reason: 'stopped'`); rejects on fatal labeling errors (`code: 'PIPELINE_FAILED'`). |
 
 ## API reference
 
@@ -164,13 +164,13 @@ const pipeline = await sid.labelLiveSegments(audioIn, labeledOut, {
 
 ## Optional `targetSegmentBuffer`
 
-Pass a **live** segment buffer (`seg_live_*`) as `segmentsOut` to append labeled speech. Offline segment buffer ids are rejected (`SID_INVALID_ARGUMENT`).
+Pass a **live** segment buffer (`seg_live_*`) as `segmentsOut` to append labeled speech. Offline segment buffer ids are rejected (`SPEAKER_IDENTIFICATION_INVALID_ARGUMENT`).
 
 ## Speech payload (`source: 'sid'`)
 
 Same contract as offline — each labeled utterance appended to `segmentsOut` is `kind: 'speech'` with `{ source: 'sid', speakerName }` (`speakerName` is `null` when unknown). Full shape: [speaker-identification-offline.md#speech-payload-source-sid](speaker-identification-offline.md#speech-payload-source-sid).
 
-You can also subscribe via `createLiveSegmentBuffer({ onSegmentAppended })` in addition to `options.onLabeled`.
+You can also subscribe via `createEmptyLiveSegmentBuffer({ onSegmentAppended })` in addition to `options.onLabeled`.
 
 ## Pipeline composition
 
@@ -193,8 +193,8 @@ More patterns: [feature-pipelines.md#speaker-identification-live-patterns](featu
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onLabeled` | `SidLiveLabeledSegmentEvent` | after each committed span is identified | feature callback — already includes `speakerName` / ranges (no buffer pull) |
-| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | labeled segment appended to `labeledOut` | optional; set on `createLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
+| `onLabeled` | `SpeakerIdentificationLiveLabeledSegmentEvent` | after each committed span is identified | feature callback — already includes `speakerName` / ranges (no buffer pull) |
+| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | labeled segment appended to `labeledOut` | optional; set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 
 `onLabeled` is the usual product path (already materializes the SID fields you need). Raw buffer observation is **notify + pull**. Canonical detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
 
@@ -202,11 +202,11 @@ Shapes: [Types](#types) · offline result fields: [speaker-identification-offlin
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const labeledOut = await createLiveSegmentBuffer({
+const labeledOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
@@ -225,7 +225,7 @@ await sid.labelLiveSegments(audioIn, labeledOut, {
   segmentation: { policy: { evaluator: 'speech_energy_silence', minSegmentMs: 1000 } },
   threshold: 0.5,
   // feature callback — already includes speakerName (no pull):
-  onLabeled: (e) => console.log(e.segmentIndex, e.speakerName, e.durationMs),
+  onLabeled: (e) => console.log(e.segmentIndex, e.speakerName, e.durationUs),
 });
 ```
 
@@ -236,7 +236,7 @@ await sid.labelLiveSegments(audioIn, labeledOut, {
 | Type | Description |
 | --- | --- |
 | `SpeakerIdentificationLiveLabelOptions` | Mandatory `segmentation.policy`; optional `threshold`, `onLabeled` |
-| `SidLiveLabeledSegmentEvent` | Per-span live callback: `segmentIndex`, ranges, `durationMs`, `speakerName`, `confidence?` (no `totalSegments`) |
+| `SpeakerIdentificationLiveLabeledSegmentEvent` | Per-span live callback: `segmentIndex`, ranges, `durationUs`, `speakerName`, `confidence?` (no `totalSegments`) |
 | `SpeakerIdentificationPipelineHandle` | Extends `StreamingPipelineHandle` + `instanceId` — live run control surface |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
@@ -247,11 +247,12 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 
 | Code / token | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
-| `SID_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
-| `SID_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
-| `SID_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during labeling; `completed` rejects with this `code`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
+| `SPEAKER_IDENTIFICATION_DESTROYED` | A method was called after `destroy()`. |
+| `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
+| `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
+| `PIPELINE_FAILED` | Fatal error during labeling; `completed` rejects with this `code`. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |
 
 ## Use case examples
@@ -271,14 +272,14 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
 // Assume `sid` is created and speakers were enrolled offline.
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const labeledOut = await createLiveSegmentBuffer({
+const labeledOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   spooling: { mode: 'on' },
   onSegmentAppended: async (e) => {
@@ -301,7 +302,7 @@ const pipeline = await sid.labelLiveSegments(audioIn, labeledOut, {
     },
   },
   threshold: 0.5,
-  onLabeled: (e) => console.log('labeled', e.speakerName, e.durationMs),
+  onLabeled: (e) => console.log('labeled', e.speakerName, e.durationUs),
 });
 
 await startMicToLiveAudioBuffer(audioIn);
@@ -359,8 +360,10 @@ await sid.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/speaker_identification_1.png) | ![Example 2](./images/example/speaker_identification_2.png) | ![Example 3](./images/example/speaker_identification_3.png) |
+| ![Speaker identification: offline batch mode with embedding model choices](./images/example/speaker_identification_1.png) | ![Speaker identification: enrolled speakers and Enroll, Identify and Verify buttons](./images/example/speaker_identification_2.png) | ![Speaker identification: JSON export and import of enrolled speakers](./images/example/speaker_identification_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker identification screen (same screenshots as the offline page, shown in offline batch mode) — left: the processing mode switch with the embedding model choices and the initialized model; middle: the loaded audio buffer, the speaker name field, the Enroll, Identify and Verify buttons and the identify result; right: the export and import controls with the JSON buffer of the enrolled speakers.*
 
 
 The monorepo example exposes **Speaker identification** (`example/src/screens/speaker-identification/SpeakerIdentificationScreen.tsx`, live overload toggle) as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-identification).

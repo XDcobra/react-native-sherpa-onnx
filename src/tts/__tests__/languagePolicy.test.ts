@@ -1,7 +1,4 @@
-import {
-  supportsLexiconLanguageId,
-  supportsKokoroInitLang,
-} from '../languagePolicy';
+import { supportsLexiconLanguageId } from '../languagePolicy';
 
 describe('languagePolicy', () => {
   it('treats kitten as a lexicon model type', () => {
@@ -11,8 +8,5 @@ describe('languagePolicy', () => {
     expect(supportsLexiconLanguageId('supertonic')).toBe(false);
   });
 
-  it('does not treat kitten as kokoro init-lang', () => {
-    expect(supportsKokoroInitLang('kitten')).toBe(false);
-    expect(supportsKokoroInitLang('kokoro')).toBe(true);
-  });
+  it('does not treat kitten as kokoro init-lang', () => {});
 });

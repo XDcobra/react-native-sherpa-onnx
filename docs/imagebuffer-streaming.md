@@ -11,7 +11,7 @@ For lazy file-backed albums, see [Pipeline image buffers — offline](imagebuffe
 | Constraint | Effect on API use |
 | --- | --- |
 | **Compressed frames only** | Append/ingest stores JPEG/WebP/HEIC bytes. There is no public JS RGB pixel push. |
-| **OCR / FrameView / export after finish** | Recording rejects with `ERR_IMAGE_INVALID_STATE`. Same C++ kernel as offline (`GetFrameRgbPtr`). |
+| **OCR / FrameView / export after finish** | Recording rejects with `IMAGE_INVALID_STATE`. Same C++ kernel as offline (`GetFrameRgbPtr`). |
 | **No native camera ingest yet** | Use `appendLiveImageFrame` (camera JPEG from JS) or `ingestFileToLiveImageBuffer`. ImageReader / AVFoundation is a follow-up, as with VideoBuffer camera. |
 
 ---
@@ -40,7 +40,7 @@ For lazy file-backed albums, see [Pipeline image buffers — offline](imagebuffe
 | **`finalizeLiveImageBuffer`** | Returns **`LiveImageBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`). Use this — not the recording ref’s cached `info`. |
 | **Any time** | `getPipelineImageBufferInfo` re-queries native metadata. |
 
-While `state === 'recording'`, the window is the **ring** (and spool when retention is `session`). Evicted ring frames with `retention: 'none'` → `ERR_IMAGE_FRAME_EVICTED`.
+While `state === 'recording'`, the window is the **ring** (and spool when retention is `session`). Evicted ring frames with `retention: 'none'` → `IMAGE_FRAME_EVICTED`.
 
 ---
 
@@ -86,7 +86,7 @@ Pattern: **create empty → subscribe → append/ingest → finalize → offline
 
 ## API reference
 
-Exported from `react-native-sherpa-onnx/imagebuffer`. Create returns **`LiveImageBufferRef`** (`info` + recording handle). Live arguments accept **`LiveImageBufferIdSource`**: ref, recording/finished handle, or string id. Prefer the buffer ref; malformed string ids reject with `ERR_IMAGE_INVALID_ARGUMENT`.
+Exported from `react-native-sherpa-onnx/imagebuffer`. Create returns **`LiveImageBufferRef`** (`info` + recording handle). Live arguments accept **`LiveImageBufferIdSource`**: ref, recording/finished handle, or string id. Prefer the buffer ref; malformed string ids reject with `IMAGE_INVALID_ARGUMENT`.
 
 ### Offline APIs on a live buffer
 
@@ -94,13 +94,13 @@ After **`finalizeLiveImageBuffer`**, the same `img_live_*` id is a valid **`Offl
 
 | Function | On a live buffer |
 | --- | --- |
-| [`getOfflineImageBufferFrameInfo`](imagebuffer-offline.md#getofflineimagebufferframeinfobuffer-frameindex) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
-| [`ensureOfflineImageBufferFrame`](imagebuffer-offline.md#ensureofflineimagebufferframebuffer-frameindex) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
-| [`exportOfflineImageBufferFrame`](imagebuffer-offline.md#exportofflineimagebufferframebuffer-frameindex-output-options) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
-| [`OfflineImageBufferFrameView`](imagebuffer-offline.md#offlineimagebufferframeview) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
-| [`OfflineImageBufferAnnotatedView`](imagebuffer-offline.md#offlineimagebufferannotatedview) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
-| [`releaseOfflineImageBuffer`](imagebuffer-offline.md#releaseofflineimagebufferbuffer) | Recording or finished (same as `releasePipelineImageBuffer`). |
-| [Offline OCR `recognize`](ocr-offline.md) | Finished only. Recording → `ERR_IMAGE_INVALID_STATE`. |
+| [`getOfflineImageBufferFrameInfo`](imagebuffer-offline.md#getofflineimagebufferframeinfobuffer-frameindex) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
+| [`ensureOfflineImageBufferFrame`](imagebuffer-offline.md#ensureofflineimagebufferframebuffer-frameindex) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
+| [`exportOfflineImageBufferFrame`](imagebuffer-offline.md#exportofflineimagebufferframebuffer-frameindex-output-options) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
+| [`OfflineImageBufferFrameView`](imagebuffer-offline.md#offlineimagebufferframeview) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
+| [`OfflineImageBufferAnnotatedView`](imagebuffer-offline.md#offlineimagebufferannotatedview) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
+| [`releasePipelineImageBuffer`](#releasepipelineimagebufferbuffer) | Recording or finished. |
+| [Offline OCR `recognize`](ocr-offline.md) | Finished only. Recording → `IMAGE_INVALID_STATE`. |
 
 `getOfflineImageBufferInfo` is **offline-only** (`img_off_*`). For live ids use [`getPipelineImageBufferInfo`](#getpipelineimagebufferinfobuffer).
 
@@ -121,7 +121,7 @@ const live = await createEmptyLiveImageBuffer({
 });
 ```
 
-Opens an empty live buffer (`img_live_*`, `state: 'recording'`, `frameCount: 0`). `ringFrames` (default `16`) is how many last compressed frames stay in RAM. `retention: 'session'` (default) keeps earlier frames so finish / OCR can see more than the ring; `'none'` keeps only the ring — evicted indexes then reject with `ERR_IMAGE_FRAME_EVICTED`.
+Opens an empty live buffer (`img_live_*`, `state: 'recording'`, `frameCount: 0`). `ringFrames` (default `16`) is how many last compressed frames stay in RAM. `retention: 'session'` (default) keeps earlier frames so finish / OCR can see more than the ring; `'none'` keeps only the ring — evicted indexes then reject with `IMAGE_FRAME_EVICTED`.
 
 #### `appendLiveImageFrame(live, compressedBase64)`
 
@@ -137,7 +137,7 @@ const info = await appendLiveImageFrame(live, jpegBase64);
 console.log(info.frameCount, info.totalFramesWritten);
 ```
 
-Adds one compressed JPEG/WebP/HEIC still (base64) to a **recording** buffer and returns a fresh info snapshot. Empty blobs reject with `ERR_IMAGE_INVALID_ARGUMENT`. After finalize this rejects with `ERR_IMAGE_INVALID_STATE`. There is no public RGB pixel push.
+Adds one compressed JPEG/WebP/HEIC still (base64) to a **recording** buffer and returns a fresh info snapshot. Empty blobs reject with `IMAGE_INVALID_ARGUMENT`. After finalize this rejects with `IMAGE_INVALID_STATE`. There is no public RGB pixel push.
 
 #### `ingestFileToLiveImageBuffer(source, live)`
 
@@ -172,7 +172,7 @@ const finished = await finalizeLiveImageBuffer(live);
 console.log(finished.info.state, finished.info.frameCount);
 ```
 
-Ends recording **once** (`recording` → `finished`). The id stays `img_live_*`. Use the returned ref (fresh `info`) as an [`OfflineImageBufferIdSource`](imagebuffer-offline.md) for OCR / FrameView / export. A second finish, or append/ingest after finish, rejects with `ERR_IMAGE_INVALID_STATE`.
+Ends recording **once** (`recording` → `finished`). The id stays `img_live_*`. Use the returned ref (fresh `info`) as an [`OfflineImageBufferIdSource`](imagebuffer-offline.md) for OCR / FrameView / export. A second finish, or append/ingest after finish, rejects with `IMAGE_INVALID_STATE`.
 
 #### `subscribeLiveImageBufferEvents(live, onEvent)`
 
@@ -230,7 +230,7 @@ function releasePipelineImageBuffer(
 await releasePipelineImageBuffer(finished);
 ```
 
-Releases an offline or live buffer. [`releaseOfflineImageBuffer`](imagebuffer-offline.md#releaseofflineimagebufferbuffer) does the same for both prefixes. Call when you are done with the id.
+Releases an offline or live buffer. Call when you are done with the id.
 
 ---
 
@@ -238,15 +238,9 @@ Releases an offline or live buffer. [`releaseOfflineImageBuffer`](imagebuffer-of
 
 | Code | When |
 | --- | --- |
-| `ERR_IMAGE_INVALID_ARGUMENT` | Malformed id, empty blob, missing FileSource. |
-| `ERR_IMAGE_INVALID_STATE` | Ensure/OCR/export while recording; finish twice; append after finish. |
-| `ERR_IMAGE_FRAME_EVICTED` | Index left the ring and there is no spool (`retention: 'none'`). |
-| `ERR_IMAGE_BUFFER_NOT_FOUND` | Unknown or already released id. |
-| `ERR_IMAGE_WEBP_DISABLED` | WebP decode after finish when libwebp is not linked. |
-| `ERR_IMAGE_FORMAT_UNSUPPORTED` | HEIC without the platform hook (host tests). |
-
----
-
-## Host tests
-
-`imagebuffer_host_test` (`test/cpp/imagebuffer/imagebuffer_live_test.cpp`) is the contract: `img_live_` prefix, ring eviction, finish-once, `GetFrameRgbPtr` decode-once, session vs `none` retention, recording Ensure/GetPtr rejected.
+| `IMAGE_INVALID_ARGUMENT` | Malformed id, empty blob, missing FileSource. |
+| `IMAGE_INVALID_STATE` | Ensure/OCR/export while recording; finish twice; append after finish. |
+| `IMAGE_FRAME_EVICTED` | Index left the ring and there is no spool (`retention: 'none'`). |
+| `IMAGE_BUFFER_NOT_FOUND` | Unknown or already released id. |
+| `IMAGE_WEBP_DISABLED` | WebP decode after finish when libwebp is not linked. |
+| `IMAGE_FORMAT_UNSUPPORTED` | HEIC on a platform without a HEIC decoder. |

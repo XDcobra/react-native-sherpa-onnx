@@ -53,7 +53,7 @@ jest.mock('../../textbuffer', () => ({
 jest.mock('../../segmentbuffer', () => ({
   appendLiveSegment: jest.fn(),
   createEmptyOfflineSegmentBuffer: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   createOfflineSegmentBufferFromLive: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   getLiveSegmentBufferSegmentCount: jest.fn(),
@@ -152,7 +152,7 @@ describe('segmentation engine continuous_frames', () => {
   it('rejects continuous_frames for offline segmentation', async () => {
     native.segmentOfflineBuffer.mockRejectedValue(
       new Error(
-        "POLICY_INVALID_FOR_OFFLINE: Policy evaluator 'continuous_frames' is streaming-only"
+        "SEGMENTATION_POLICY_INVALID_FOR_OFFLINE: Policy evaluator 'continuous_frames' is streaming-only"
       )
     );
 
@@ -161,7 +161,7 @@ describe('segmentation engine continuous_frames', () => {
         evaluator: 'continuous_frames',
         checkpointIntervalMs: 250,
       })
-    ).rejects.toThrow('POLICY_INVALID_FOR_OFFLINE');
+    ).rejects.toThrow('SEGMENTATION_POLICY_INVALID_FOR_OFFLINE');
 
     expect(native.segmentOfflineBuffer).toHaveBeenCalledWith(
       OFFLINE_AUDIO_ID,

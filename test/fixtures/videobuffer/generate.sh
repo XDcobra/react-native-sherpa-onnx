@@ -48,6 +48,12 @@ ffmpeg -y -hide_banner -loglevel error -f lavfi \
   -c:v libx264 -g 15 -pix_fmt yuv420p "$OUT/wide_plain.mp4"
 "${FFMPEG[@]}" -display_rotation 90 -i "$OUT/wide_plain.mp4" -c copy \
   "$OUT/h264_rot90_wide.mp4"
+# The other rotations of the same clip (E23 geometry on every rotation).
+cp "$OUT/wide_plain.mp4" "$OUT/h264_rot0_wide.mp4"
+for r in 180 270; do
+  "${FFMPEG[@]}" -display_rotation $r -i "$OUT/wide_plain.mp4" -c copy \
+    "$OUT/h264_rot${r}_wide.mp4"
+done
 rm -f "$OUT/wide.y4m" "$OUT/wide_plain.mp4" "$OUT/rot90_plain.mp4"
 
 # 1280x720, 5 s, GOP 30 with 3 B-frames (pyramid): long enough that an
@@ -381,6 +387,55 @@ PY
 }
 range_clip "$OUT/range_full.mp4" yuvj420p pc 0,32,224,255
 range_clip "$OUT/range_limited.mp4" yuv420p tv 16,32,224,235
+
+# GPU input fixtures (G3): colourful moving content (testsrc2) tagged per
+# matrix and range, so a wrong matrix or range shows; 160x120 has a crop (120
+# rows of a 128-row coded picture). gpu_1080p.mp4 is the 1088-row case of
+# hardware decoders. setparams tags the frames without converting them; the
+# encoder writes the VUI from those tags.
+gpu_clip() { # out size frames pixfmt setparams codec-args...
+  local out="$1" size="$2" frames="$3" pix="$4" sp="$5"; shift 5
+  "${FFMPEG[@]}" -f lavfi -i "testsrc2=s=${size}:r=30,format=${pix},setparams=${sp}" \
+    -frames:v "$frames" -pix_fmt "$pix" -g 30 "$@" "$out"
+}
+gpu_clip "$OUT/gpu_colour_bt601.mp4" 160x120 10 yuv420p \
+  "colorspace=smpte170m:color_primaries=smpte170m:color_trc=smpte170m:range=tv" \
+  -c:v libx264 -crf 16 -bf 2
+gpu_clip "$OUT/gpu_colour_bt709.mp4" 160x120 10 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264 -crf 16 -bf 2
+gpu_clip "$OUT/gpu_colour_bt2020.mp4" 160x120 10 yuv420p \
+  "colorspace=bt2020nc:color_primaries=bt2020:color_trc=bt2020-10:range=tv" \
+  -c:v libx264 -crf 16 -bf 2
+gpu_clip "$OUT/gpu_colour_bt709_full.mp4" 160x120 10 yuvj420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc" \
+  -c:v libx264 -crf 16 -bf 2 -color_range pc
+gpu_clip "$OUT/gpu_hevc_bt709.mp4" 160x120 10 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" \
+  -c:v libx265 -tag:v hvc1 -x265-params log-level=error:bframes=2
+gpu_clip "$OUT/gpu_hevc10_bt2020.mp4" 160x120 10 yuv420p10le \
+  "colorspace=bt2020nc:color_primaries=bt2020:color_trc=bt2020-10:range=tv" \
+  -c:v libx265 -tag:v hvc1 -profile:v main10 -x265-params log-level=error:bframes=2
+gpu_clip "$OUT/gpu_vp9_bt709.webm" 160x120 10 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libvpx-vp9 -crf 20 -b:v 0
+gpu_clip "$OUT/gpu_1080p.mp4" 1920x1080 3 yuv420p \
+  "colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" -c:v libx264 -crf 30 -bf 0
+
+# E25 HDR / Log detection fixtures (test pattern of known display light):
+# HLG, PQ with the HDR metadata in the SEI only / in mdcv + clli boxes only /
+# tagged in the VUI only, a Dolby Vision 8.4-style HLG base with a dvvC box.
+HDR_TMP="$(mktemp -d)"
+python3 -I "$(dirname "$0")/../../../scripts/compose/make_hdr_clips.py" "$HDR_TMP" >/dev/null
+cp "$HDR_TMP/hlg10.mp4" "$OUT/hdr_hlg10.mp4"
+cp "$HDR_TMP/pq10.mp4" "$OUT/hdr_pq10_sei.mp4"
+cp "$HDR_TMP/pq10_box.mp4" "$OUT/hdr_pq10_box.mp4"
+cp "$HDR_TMP/pq10_vui.mp4" "$OUT/hdr_pq10_vui.mp4"
+cp "$HDR_TMP/dv84.mp4" "$OUT/hdr_dv84.mp4"
+# hdr_applelog.mov: the same pattern as Apple Log signal, written on macOS 27
+# with VideoToolbox's LogTransferFunction (scripts/compose/applelog_writer.mm):
+#   clang++ -std=c++17 -fobjc-arc scripts/compose/applelog_writer.mm -framework AVFoundation \
+#     -framework CoreMedia -framework CoreVideo -framework VideoToolbox -o applelog_writer
+#   ./applelog_writer "$HDR_TMP/applelog_signal.yuv" 640 360 "$OUT/hdr_applelog.mov" 2020
+rm -rf "$HDR_TMP"
 
 rm -f "$OUT/identity.y4m"
 echo "fixtures written under $OUT"

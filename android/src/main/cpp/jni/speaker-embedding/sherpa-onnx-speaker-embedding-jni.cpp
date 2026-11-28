@@ -231,7 +231,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
                   ? "Speaker embedding compute failed"
                   : extractor->lastError();
       errorCode = extractor->lastErrorCode().empty()
-                      ? "SPEAKER_EMBEDDING_COMPUTE_ERROR"
+                      ? "SPEAKER_EMBEDDING_COMPUTE_FAILED"
                       : extractor->lastErrorCode();
     } else {
       ok = true;
@@ -260,11 +260,21 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   return map;
 }
 
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeCancelCompute(
+    JNIEnv* env, jclass /* clazz */, jstring operationId) {
+  sherpaonnx::speaker_embedding::CancelRegistry::Instance().Cancel(
+      CopyRequiredJstring(env, operationId));
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeComputeEmbeddingFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
-    jint startSample, jint endSampleExclusive) {
+    jint startSample, jint endSampleExclusive, jstring operationId) {
   const std::string id = CopyRequiredJstring(env, instanceId);
+  // An empty operation id registers nothing and can never be cancelled.
+  sherpaonnx::speaker_embedding::ScopedOperation operation(
+      CopyRequiredJstring(env, operationId));
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -300,13 +310,13 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   } else {
     embedding = extractor->computeFromSamples(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-        view.sampleRate);
+        view.sampleRate, operation.token());
     if (embedding.empty()) {
       error = extractor->lastError().empty()
                   ? "Speaker embedding compute failed"
                   : extractor->lastError();
       errorCode = extractor->lastErrorCode().empty()
-                      ? "SPEAKER_EMBEDDING_COMPUTE_ERROR"
+                      ? "SPEAKER_EMBEDDING_COMPUTE_FAILED"
                       : extractor->lastErrorCode();
     } else {
       ok = true;
@@ -375,7 +385,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     sherpaonnx::PutString(env, map, mapPut, "error",
                           "Failed to create speaker embedding manager");
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "SPEAKER_EMBEDDING_MANAGER_ERROR");
+                          "SPEAKER_EMBEDDING_MANAGER_FAILED");
   }
   return map;
 }

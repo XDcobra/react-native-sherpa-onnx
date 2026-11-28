@@ -35,14 +35,17 @@ describe('linker/normalize', () => {
   });
 
   test('builds hypothesis spans from tokens and timestamps', () => {
-    const spans = buildHypothesisTokenSpans(['hello', 'world'], [0, 0.5, 1.0]);
+    const spans = buildHypothesisTokenSpans(
+      ['hello', 'world'],
+      [0, 500_003, 1_000_000]
+    );
     expect(spans).toEqual([
       {
         raw: 'hello',
         normalized: 'hello',
         index: 0,
-        startMs: 0,
-        endMs: 500,
+        startUs: 0,
+        endUs: 500_003,
         startCharIndex: 0,
         endCharIndex: 5,
       },
@@ -50,8 +53,8 @@ describe('linker/normalize', () => {
         raw: 'world',
         normalized: 'world',
         index: 1,
-        startMs: 500,
-        endMs: 1000,
+        startUs: 500_003,
+        endUs: 1_000_000,
         startCharIndex: 6,
         endCharIndex: 11,
       },

@@ -46,7 +46,7 @@ describe('SpeakerEmbeddingManager.getEmbedding', () => {
   it('rejects an empty name', async () => {
     const manager = await createSpeakerEmbeddingManager(4);
     await expect(manager.getEmbedding('')).rejects.toThrow(
-      /SPEAKER_EMBEDDING_MANAGER_ERROR/
+      /SPEAKER_EMBEDDING_MANAGER_FAILED/
     );
     expect(native.speakerEmbeddingManagerGetEmbedding).not.toHaveBeenCalled();
   });

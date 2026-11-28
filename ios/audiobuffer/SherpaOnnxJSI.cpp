@@ -1,9 +1,12 @@
 #include "SherpaOnnxJSI.h"
 
 #include "AudioRegistry.h"
+#include "PaResample.h"
+#include "peaks/PeaksStore.h"
 #include "AudioVisualization.h"
 
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,7 +18,7 @@ std::string requireStringArg(jsi::Runtime &rt, const jsi::Value *args,
                              size_t index, const char *name) {
   if (!args[index].isString()) {
     throw jsi::JSError(rt,
-                       std::string("[INVALID_ARGS] Expected string for ") + name);
+                       std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected string for ") + name);
   }
   return args[index].asString(rt).utf8(rt);
 }
@@ -24,7 +27,7 @@ int requireIntArg(jsi::Runtime &rt, const jsi::Value *args, size_t index,
                   const char *name) {
   if (!args[index].isNumber()) {
     throw jsi::JSError(rt,
-                       std::string("[INVALID_ARGS] Expected number for ") + name);
+                       std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected number for ") + name);
   }
   return static_cast<int>(args[index].asNumber());
 }
@@ -33,13 +36,13 @@ jsi::ArrayBuffer requireArrayBufferArg(jsi::Runtime &rt, const jsi::Value *args,
                                        size_t index, const char *name) {
   if (!args[index].isObject()) {
     throw jsi::JSError(
-        rt, std::string("[INVALID_ARGS] Expected ArrayBuffer for ") + name);
+        rt, std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected ArrayBuffer for ") + name);
   }
 
   auto obj = args[index].asObject(rt);
   if (!obj.isArrayBuffer(rt)) {
     throw jsi::JSError(
-        rt, std::string("[INVALID_ARGS] Expected ArrayBuffer for ") + name);
+        rt, std::string("[DOWNLOAD_INVALID_ARGUMENT] Expected ArrayBuffer for ") + name);
   }
 
   return obj.getArrayBuffer(rt);
@@ -51,7 +54,7 @@ std::vector<float> copyArrayBufferToFloatVector(jsi::Runtime &rt,
   if ((byte_len % sizeof(float)) != 0) {
     throw jsi::JSError(
         rt,
-        "[INVALID_ARGS] ArrayBuffer byte length must be a multiple of 4 bytes");
+        "[DOWNLOAD_INVALID_ARGUMENT] ArrayBuffer byte length must be a multiple of 4 bytes");
   }
 
   const size_t sample_count = byte_len / sizeof(float);
@@ -72,11 +75,25 @@ std::string joinError(const std::string &code, const std::string &message) {
   return code + " " + message;
 }
 
+// Returns `buf` as an ArrayBuffer and tells the runtime how much native memory
+// it holds. Without this a slice looks tiny to the garbage collector, so
+// dropped slices pile up (hundreds of MB in a render loop) before any
+// collection runs.
+jsi::Value arrayBufferWithPressure(jsi::Runtime &rt,
+                                   std::shared_ptr<sherpa::OwnedBuffer> buf,
+                                   size_t bytes) {
+  jsi::ArrayBuffer ab(rt, std::move(buf));
+  if (bytes > 0) {
+    ab.setExternalMemoryPressure(rt, bytes);
+  }
+  return jsi::Value(std::move(ab));
+}
+
 jsi::Value jsiGetOfflineSamples(jsi::Runtime &rt, const jsi::Value &,
                                 const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] getOfflineBufferSamples requires 3 arguments");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] getOfflineBufferSamples requires 3 arguments");
   }
 
   const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
@@ -107,15 +124,16 @@ jsi::Value jsiGetOfflineSamples(jsi::Runtime &rt, const jsi::Value &,
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
+  const size_t allocated = out->size();
   out->resize(static_cast<size_t>(copied) * static_cast<size_t>(channels) * sizeof(float));
-  return jsi::ArrayBuffer(rt, std::move(out));
+  return arrayBufferWithPressure(rt, std::move(out), allocated);
 }
 
 jsi::Value jsiGetLiveSamples(jsi::Runtime &rt, const jsi::Value &,
                              const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(rt,
-                       "[INVALID_ARGS] getLiveBufferSamples requires 3 arguments");
+                       "[DOWNLOAD_INVALID_ARGUMENT] getLiveBufferSamples requires 3 arguments");
   }
 
   const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
@@ -136,15 +154,16 @@ jsi::Value jsiGetLiveSamples(jsi::Runtime &rt, const jsi::Value &,
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
+  const size_t allocated = out->size();
   out->resize(static_cast<size_t>(copied) * sizeof(float));
-  return jsi::ArrayBuffer(rt, std::move(out));
+  return arrayBufferWithPressure(rt, std::move(out), allocated);
 }
 
 jsi::Value jsiCreateOfflineFromSamples(jsi::Runtime &rt, const jsi::Value &,
                                        const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] createOfflineFromSamples requires 3 arguments");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] createOfflineFromSamples requires 3 or 4 arguments");
   }
 
   const auto array_buffer =
@@ -152,14 +171,29 @@ jsi::Value jsiCreateOfflineFromSamples(jsi::Runtime &rt, const jsi::Value &,
   const int sample_rate = requireIntArg(rt, args, 1, "sampleRate");
   const int channel_count = requireIntArg(rt, args, 2, "channelCount");
 
+  // Optional 4th argument: target rate (0 / absent = keep). Mono only when resampling.
+  const int target_rate =
+      count >= 4 && args[3].isNumber() ? static_cast<int>(args[3].asNumber()) : 0;
+
   auto samples = copyArrayBufferToFloatVector(rt, array_buffer);
 
   std::string json;
   std::string error_code;
   std::string error_message;
-  const bool ok = pa_create_offline_from_samples(
-      samples.data(), samples.size(), sample_rate, channel_count, &json,
-      &error_code, &error_message);
+  bool ok = false;
+  if (target_rate > 0 && target_rate != sample_rate) {
+    if (channel_count != 1) {
+      throw jsi::JSError(
+          rt, "AUDIO_INVALID_ARGUMENT: resampling requires mono (channelCount=1)");
+    }
+    ok = pa_create_offline_from_samples_resampled(
+        samples.data(), samples.size(), sample_rate, target_rate, &json,
+        &error_code, &error_message);
+  } else {
+    ok = pa_create_offline_from_samples(samples.data(), samples.size(),
+                                        sample_rate, channel_count, &json,
+                                        &error_code, &error_message);
+  }
   if (!ok) {
     throw jsi::JSError(rt, joinError(error_code, error_message));
   }
@@ -171,7 +205,7 @@ jsi::Value jsiAppendSamplesToLive(jsi::Runtime &rt, const jsi::Value &,
                                   const jsi::Value *args, size_t count) {
   if (count < 3) {
     throw jsi::JSError(rt,
-                       "[INVALID_ARGS] appendSamplesToLive requires 3 arguments");
+                       "[DOWNLOAD_INVALID_ARGUMENT] appendSamplesToLive requires 3 arguments");
   }
 
   const std::string buffer_id = requireStringArg(rt, args, 0, "liveBufferId");
@@ -197,7 +231,7 @@ jsi::Value jsiTakeVisualizationFrames(jsi::Runtime &rt, const jsi::Value &,
                                       const jsi::Value *args, size_t count) {
   if (count < 1) {
     throw jsi::JSError(
-        rt, "[INVALID_ARGS] takeVisualizationFrames requires 1 argument");
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] takeVisualizationFrames requires 1 argument");
   }
 
   const std::string transfer_id = requireStringArg(rt, args, 0, "transferId");
@@ -214,7 +248,90 @@ jsi::Value jsiTakeVisualizationFrames(jsi::Runtime &rt, const jsi::Value &,
   if (!frames.empty()) {
     std::memcpy(out->data(), frames.data(), frames.size() * sizeof(float));
   }
-  return jsi::ArrayBuffer(rt, std::move(out));
+  const size_t bytes = out->size();
+  return arrayBufferWithPressure(rt, std::move(out), bytes);
+}
+
+// Copies whole frames of an offline buffer straight into a caller-owned
+// ArrayBuffer (the memory of a Float32Array): no allocation, so a render loop
+// can reuse one array. `destFloats` is the room in `dest` (floats); a frame is
+// `channelCount` interleaved floats and at most `destFloats / channelCount`
+// frames are copied. Returns the frames copied.
+jsi::Value jsiCopyOfflineSamplesInto(jsi::Runtime &rt, const jsi::Value &,
+                                     const jsi::Value *args, size_t count) {
+  if (count < 5) {
+    throw jsi::JSError(
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyOfflineBufferSamplesInto requires 5 arguments");
+  }
+  const std::string buffer_id = requireStringArg(rt, args, 0, "bufferId");
+  const int start_frame = requireIntArg(rt, args, 1, "startFrame");
+  jsi::ArrayBuffer dest = requireArrayBufferArg(rt, args, 2, "dest");
+  const int byte_offset = requireIntArg(rt, args, 3, "byteOffset");
+  const int dest_floats = requireIntArg(rt, args, 4, "destFloats");
+  const size_t dest_size = dest.size(rt);
+  if (byte_offset < 0 || dest_floats < 0 ||
+      (static_cast<size_t>(byte_offset) % sizeof(float)) != 0 ||
+      static_cast<size_t>(byte_offset) +
+              static_cast<size_t>(dest_floats) * sizeof(float) >
+          dest_size) {
+    throw jsi::JSError(
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyOfflineBufferSamplesInto: dest range is outside the ArrayBuffer");
+  }
+  if (dest_floats == 0) {
+    return jsi::Value(0);
+  }
+  float *out = reinterpret_cast<float *>(dest.data(rt) + byte_offset);
+  int64_t copied = 0;
+  std::string error_code;
+  std::string error_message;
+  if (!pa_copy_offline_frames(buffer_id, start_frame, out, dest_floats, &copied, &error_code,
+                              &error_message)) {
+    throw jsi::JSError(rt, joinError(error_code, error_message));
+  }
+  return jsi::Value(static_cast<double>(copied));
+}
+
+// Audio peaks (E11): copies buckets of a native peaks result straight into a
+// caller-owned ArrayBuffer (the memory of a Float32Array), `channels * 2`
+// floats per bucket: min, max per channel. `mergeBuckets` > 1 gives a coarser
+// zoom level. Returns the buckets written.
+jsi::Value jsiCopyAudioPeaksInto(jsi::Runtime &rt, const jsi::Value &,
+                                 const jsi::Value *args, size_t count) {
+  if (count < 6) {
+    throw jsi::JSError(
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyAudioPeaksInto requires 6 arguments");
+  }
+  const std::string peaks_id = requireStringArg(rt, args, 0, "peaksId");
+  const int from_bucket = requireIntArg(rt, args, 1, "fromBucket");
+  jsi::ArrayBuffer dest = requireArrayBufferArg(rt, args, 2, "dest");
+  const int byte_offset = requireIntArg(rt, args, 3, "byteOffset");
+  const int bucket_count = requireIntArg(rt, args, 4, "bucketCount");
+  const int merge = requireIntArg(rt, args, 5, "mergeBuckets");
+  const auto data = sherpa_onnx::video::peaks::PeaksStore::Instance().Get(peaks_id);
+  if (!data) {
+    throw jsi::JSError(
+        rt, "[AUDIO_PEAKS_NOT_FOUND] Peaks " + peaks_id + " were released or never existed");
+  }
+  const size_t dest_size = dest.size(rt);
+  if (byte_offset < 0 || (static_cast<size_t>(byte_offset) % sizeof(float)) != 0 ||
+      static_cast<size_t>(byte_offset) > dest_size) {
+    throw jsi::JSError(
+        rt, "[DOWNLOAD_INVALID_ARGUMENT] copyAudioPeaksInto: byteOffset is outside the ArrayBuffer");
+  }
+  const size_t dest_floats = (dest_size - static_cast<size_t>(byte_offset)) / sizeof(float);
+  if (bucket_count == 0) {
+    return jsi::Value(0);
+  }
+  float dummy = 0.f;
+  float *out = dest_floats > 0 ? reinterpret_cast<float *>(dest.data(rt) + byte_offset) : &dummy;
+  std::string error_code;
+  std::string error_message;
+  const int64_t copied = sherpa_onnx::video::peaks::CopyPeaksInto(
+      *data, from_bucket, bucket_count, merge, out, dest_floats, &error_code, &error_message);
+  if (copied < 0) {
+    throw jsi::JSError(rt, joinError(error_code, error_message));
+  }
+  return jsi::Value(static_cast<double>(copied));
 }
 
 }  // namespace
@@ -229,6 +346,12 @@ void installJSIBindings(jsi::Runtime &rt) {
       jsi::Function::createFromHostFunction(
           rt, jsi::PropNameID::forAscii(rt, "getOfflineBufferSamples"), 3,
           jsiGetOfflineSamples));
+
+  obj.setProperty(
+      rt, "copyOfflineBufferSamplesInto",
+      jsi::Function::createFromHostFunction(
+          rt, jsi::PropNameID::forAscii(rt, "copyOfflineBufferSamplesInto"), 5,
+          jsiCopyOfflineSamplesInto));
 
   obj.setProperty(
       rt, "createOfflineFromSamples",
@@ -253,6 +376,12 @@ void installJSIBindings(jsi::Runtime &rt) {
       jsi::Function::createFromHostFunction(
           rt, jsi::PropNameID::forAscii(rt, "takeVisualizationFrames"), 1,
           jsiTakeVisualizationFrames));
+
+  obj.setProperty(
+      rt, "copyAudioPeaksInto",
+      jsi::Function::createFromHostFunction(
+          rt, jsi::PropNameID::forAscii(rt, "copyAudioPeaksInto"), 6,
+          jsiCopyAudioPeaksInto));
 
   rt.global().setProperty(rt, "__SherpaOnnxJSI", std::move(obj));
 }

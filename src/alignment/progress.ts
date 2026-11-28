@@ -11,13 +11,13 @@ export interface AlignmentProgressSession {
   emitStep(
     currentSegment: number,
     totalSegments: number,
-    currentSegmentDurationMs: number,
+    currentSegmentDurationUs: number,
     range?: AlignmentProgressRange
   ): void;
 }
 
-function sampleToMs(sample: number, sampleRate: number): number {
-  return (sample / sampleRate) * 1000;
+function sampleToUs(sample: number, sampleRate: number): number {
+  return Math.round((sample * 1_000_000) / sampleRate);
 }
 
 export function createAlignmentProgressSession(
@@ -28,7 +28,7 @@ export function createAlignmentProgressSession(
     emitStep(
       currentSegment: number,
       totalSegments: number,
-      currentSegmentDurationMs: number,
+      currentSegmentDurationUs: number,
       range?: AlignmentProgressRange
     ): void {
       if (!onProgress) {
@@ -40,15 +40,15 @@ export function createAlignmentProgressSession(
         currentSegment,
         totalSegments,
         fraction,
-        currentSegmentDurationMs,
+        currentSegmentDurationUs,
         elapsedMs: Date.now() - startedAtMs,
         ...(range != null && range.sampleRate > 0
           ? {
-              currentSegmentStartMs: sampleToMs(
+              currentSegmentStartUs: sampleToUs(
                 range.startSample,
                 range.sampleRate
               ),
-              currentSegmentEndMs: sampleToMs(
+              currentSegmentEndUs: sampleToUs(
                 range.endSample,
                 range.sampleRate
               ),

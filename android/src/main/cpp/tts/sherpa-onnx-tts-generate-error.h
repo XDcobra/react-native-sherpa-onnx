@@ -20,9 +20,9 @@
 namespace sherpaonnx {
 
 /** Generation ran out of memory (std::bad_alloc or an ONNX Runtime allocation failure). */
-inline constexpr const char* kTtsErrorOom = "OFFLINE_OOM";
+inline constexpr const char* kTtsErrorOom = "TTS_OUT_OF_MEMORY";
 /** Generation threw, or the engine was not ready. */
-inline constexpr const char* kTtsErrorGenerate = "TTS_GENERATE_ERROR";
+inline constexpr const char* kTtsErrorGenerate = "TTS_GENERATE_FAILED";
 /** The model ran without an error but returned no audio for non-empty input. */
 inline constexpr const char* kTtsErrorEmptyOutput = "TTS_EMPTY_OUTPUT";
 

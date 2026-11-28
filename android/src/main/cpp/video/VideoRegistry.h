@@ -35,7 +35,8 @@ class VideoRegistry {
   std::shared_ptr<LiveVideoEntry> GetLive(const std::string& id);
 
   bool Release(const std::string& id);
-  void OnMemoryPressure(MemoryPressureLevel level);
+  /** Applies the pressure to every buffer and sums up what was dropped. */
+  MemoryPressureReport OnMemoryPressure(MemoryPressureLevel level);
   int SweepOrphans(int64_t maxAgeMs = 3'600'000);
 
   using EventFn = std::function<void(const std::string& type,

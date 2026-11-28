@@ -6,6 +6,7 @@ import type {
   VideoPreviewEventType,
   VideoPreviewSeekResult,
 } from './types';
+import { toPreviewErrorCode } from './validate';
 
 const SEEK_STATUSES: ReadonlyArray<VideoPreviewSeekResult['status']> = [
   'completed',
@@ -16,7 +17,7 @@ const SEEK_STATUSES: ReadonlyArray<VideoPreviewSeekResult['status']> = [
 /**
  * A native seek result (`seekTo` / `seekBy` / `stepFrame` / `seekToLiveEdge`,
  * and `seekCompleted.result`) as `VideoPreviewSeekResult`: the status as
- * native says it, the times as numbers (milliseconds, fractions kept).
+ * native says it, the times as numbers (microseconds).
  */
 export function parseSeekResult(raw: unknown): VideoPreviewSeekResult {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<
@@ -28,8 +29,8 @@ export function parseSeekResult(raw: unknown): VideoPreviewSeekResult {
     : 'completed';
   return {
     status,
-    requestedMs: Number(r.requestedMs ?? 0),
-    actualMs: Number(r.actualMs ?? 0),
+    requestedUs: Number(r.requestedUs ?? 0),
+    actualUs: Number(r.actualUs ?? 0),
   };
 }
 
@@ -117,27 +118,33 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
           ? S
           : never,
         previousState: String(p.previousState) as never,
-        positionMs: Number(p.positionMs ?? 0),
+        positionUs: Number(p.positionUs ?? 0),
       };
     case 'progress':
       return {
         type: 'progress',
-        positionMs: Number(p.positionMs ?? 0),
+        positionUs: Number(p.positionUs ?? 0),
         seekableRange: {
-          startMs: Number(
-            (p.seekableRange as { startMs?: number } | undefined)?.startMs ?? 0
+          startUs: Number(
+            (p.seekableRange as { startUs?: number } | undefined)?.startUs ?? 0
           ),
-          endMs: Number(
-            (p.seekableRange as { endMs?: number } | undefined)?.endMs ?? 0
+          endUs: Number(
+            (p.seekableRange as { endUs?: number } | undefined)?.endUs ?? 0
           ),
         },
-        liveEdgeMs: p.liveEdgeMs == null ? null : Number(p.liveEdgeMs),
+        liveEdgeUs: p.liveEdgeUs == null ? null : Number(p.liveEdgeUs),
         nativeTimestampMs: Number(p.nativeTimestampMs ?? 0),
       };
     case 'firstFrameRendered':
       return {
         type: 'firstFrameRendered',
-        positionMs: Number(p.positionMs ?? 0),
+        positionUs: Number(p.positionUs ?? 0),
+      };
+    case 'videoSizeChanged':
+      return {
+        type: 'videoSizeChanged',
+        width: Number(p.width ?? 0),
+        height: Number(p.height ?? 0),
       };
     case 'seekCompleted':
       return {
@@ -148,21 +155,21 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
     case 'seekClamped':
       return {
         type: 'seekClamped',
-        requestedMs: Number(p.requestedMs ?? 0),
-        actualMs: Number(p.actualMs ?? 0),
+        requestedUs: Number(p.requestedUs ?? 0),
+        actualUs: Number(p.actualUs ?? 0),
         reason: (p.reason as never) ?? 'beforeStart',
       };
     case 'positionEvicted':
       return {
         type: 'positionEvicted',
-        previousMs: Number(p.previousMs ?? 0),
-        newMs: Number(p.newMs ?? 0),
+        previousUs: Number(p.previousUs ?? 0),
+        newUs: Number(p.newUs ?? 0),
       };
-    case 'liveEdgeResync':
+    case 'liveEdgeResynced':
       return {
-        type: 'liveEdgeResync',
+        type: 'liveEdgeResynced',
         lagMs: Number(p.lagMs ?? 0),
-        newMs: Number(p.newMs ?? 0),
+        newUs: Number(p.newUs ?? 0),
       };
     case 'audioUnavailable':
       return {
@@ -171,7 +178,7 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
         code: (p.code as never) ?? 'VIDEO_NO_AUDIO_TRACK',
         message: String(p.message ?? ''),
         codec: p.codec == null ? null : String(p.codec),
-        atMs: Number(p.atMs ?? 0),
+        atUs: Number(p.atUs ?? 0),
         videoContinues: true,
       };
     case 'audioInterrupted':
@@ -184,7 +191,7 @@ function mapNative(raw: unknown): VideoPreviewEvent | null {
     case 'error':
       return {
         type: 'error',
-        code: (p.code as never) ?? 'VIDEO_PREVIEW_INVALID_STATE',
+        code: toPreviewErrorCode(p.code),
         message: String(p.message ?? ''),
       };
     default:

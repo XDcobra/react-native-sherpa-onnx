@@ -2,9 +2,10 @@
 #include "jni/jni_utf8.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
+#include "compose/text/MiniJson.h"
+#include "compose/text/TextSpec.h"
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
-#include "preview/PreviewTime.h"
 
 #ifdef __ANDROID__
 #include "platform/android/JniAudioTrackRenderer.h"
@@ -13,7 +14,10 @@
 
 #include <jni.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <vector>
 #include <memory>
 #include <string>
 
@@ -27,7 +31,6 @@ using sherpa_onnx::video::preview::ParsePreviewCreateOptions;
 using sherpa_onnx::video::preview::PreviewPlayerOptions;
 using sherpa_onnx::video::preview::PreviewSeekOutcome;
 using sherpa_onnx::video::preview::SeekDone;
-using sherpa_onnx::video::preview::UsFromMs;
 using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::PreviewStateName;
 using sherpa_onnx::video::SeekMode;
@@ -210,7 +213,64 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     return ErrorMap(env, "VIDEO_BUFFER_NOT_FOUND", "buffer not found");
   }
   auto info = entry->Info();
+  // The options both platforms share (sound, loop, start, live following,
+  // progress, decode policy), read by one parser.
   PreviewPlayerOptions popts = ParsePreviewCreateOptions(opt, info);
+  if (opt.find("\"renderer\":\"compositor\"") != std::string::npos) {
+    popts.renderer = sherpa_onnx::video::preview::RendererMode::Compositor;
+  } else if (opt.find("\"renderer\":\"legacy\"") != std::string::npos) {
+    popts.renderer = sherpa_onnx::video::preview::RendererMode::Legacy;
+  }
+  {
+    // E23: "framing":[w, h, bg, radius, fit, x, y, zoom, hasCrop] (and "canvasColor" below).
+    const auto pos = opt.find("\"framing\":[");
+    if (pos != std::string::npos) {
+      const char* base = opt.c_str();
+      const char* p = base + pos + 11;
+      while (*p != '\0' && *p != ']') {
+        char* end = nullptr;
+        const double v = std::strtod(p, &end);
+        if (end == p) {
+          ++p;
+          continue;
+        }
+        popts.framing.numbers.push_back(v);
+        p = end;
+      }
+    }
+  }
+  {
+    // E26 texts: one JSON string inside the options (`textsJson`).
+    auto parsed = sherpa_onnx::video::compose::text::ParseJson(opt);
+    if (parsed.ok()) {
+      // E25: `dynamicRange: 'keepHdr'` (HDR on an HDR display; SDR by default).
+      if (const auto* dr = parsed.value.find("dynamicRange"); dr != nullptr && dr->isString()) {
+        popts.keepHdr = dr->string == "keepHdr";
+      }
+      // E23: `canvas.background.color` as written; `ParseFraming` parses it.
+      if (const auto* cc = parsed.value.find("canvasColor"); cc != nullptr && cc->isString()) {
+        popts.framing.canvasColor = cc->string;
+      }
+      const auto* t = parsed.value.find("textsJson");
+      if (t != nullptr && t->isString() && !t->string.empty()) {
+        auto texts = sherpa_onnx::video::compose::text::ParseTexts(t->string);
+        if (!texts.ok()) {
+          return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage.c_str());
+        }
+        if (!texts.value.empty()) {
+          if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {
+            return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT",
+                            "texts are drawn by the compositor renderer, not renderer: 'legacy'");
+          }
+          popts.textsJson = t->string;
+        }
+      }
+    }
+  }
+  {
+    auto fst = sherpa_onnx::video::preview::ValidatePreviewFraming(popts.framing);
+    if (!fst.ok) return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", fst.errorMessage.c_str());
+  }
   if (popts.controller.audioRequired &&
       popts.audioDecision != AudioDecision::Track) {
     return ErrorMap(env, "VIDEO_PREVIEW_AUDIO_UNSUPPORTED",
@@ -280,13 +340,13 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
-    JNIEnv* env, jclass, jstring jId, jdouble positionMs, jstring jMode,
+    JNIEnv* env, jclass, jstring jId, jdouble positionUs, jstring jMode,
     jboolean relative, jstring jRequestId) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
   const SeekMode mode = ParseMode(JstringToStd(env, jMode));
-  // Fractional milliseconds from JS, rounded once to µs (as on iOS).
-  const int64_t tUs = UsFromMs(positionMs);
+  // µs from JS (a double on the bridge), rounded once.
+  const int64_t tUs = std::isfinite(positionUs) ? std::llround(positionUs) : 0;
   SeekDone done = SeekSettler(JstringToStd(env, jRequestId));
   const PreviewSeekOutcome o = relative == JNI_TRUE
                                    ? p->SeekBy(tUs, mode, std::move(done))
@@ -337,11 +397,97 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetMuted(
   if (p) p->SetMuted(muted == JNI_TRUE);
 }
 
+/** E23: the size of the picture the preview shows, `[width, height]`, or null. */
+JNIEXPORT jintArray JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeVideoSize(
+    JNIEnv* env, jclass, jstring jId) {
+  auto p = Player(env, jId);
+  int w = 0;
+  int h = 0;
+  if (!p || !p->VideoSize(&w, &h)) return nullptr;
+  jintArray out = env->NewIntArray(2);
+  const jint v[2] = {w, h};
+  env->SetIntArrayRegion(out, 0, 2, v);
+  return out;
+}
+
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetLoop(
     JNIEnv* env, jclass, jstring jId, jboolean loop) {
   auto p = Player(env, jId);
   if (p) p->SetLoop(loop == JNI_TRUE);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
+    JNIEnv* env, jclass, jstring jId, jdoubleArray jSegments, jdoubleArray jOverlayNumbers,
+    jobjectArray jOverlayPaths, jstring jAudio, jdoubleArray jFraming, jstring jCanvasColor,
+    jstring jCompositionJson) {
+  auto p = Player(env, jId);
+  if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
+  auto spec = std::make_shared<sherpa_onnx::video::preview::PreviewCompositionSpec>();
+  if (jSegments != nullptr) {
+    const jsize n = env->GetArrayLength(jSegments);
+    std::vector<jdouble> v(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jSegments, 0, n, v.data());
+    // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+    for (jsize i = 0; i + 2 < n; i += 3) {
+      sherpa_onnx::video::ExportRange r;
+      r.fromUs = static_cast<int64_t>(v[i]);
+      r.toUs = static_cast<int64_t>(v[i + 1]);
+      r.blankUs = static_cast<int64_t>(v[i + 2]);
+      spec->segments.push_back(r);
+    }
+  }
+  if (jOverlayNumbers != nullptr && jOverlayPaths != nullptr) {
+    const jsize n = env->GetArrayLength(jOverlayNumbers);
+    std::vector<jdouble> v(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jOverlayNumbers, 0, n, v.data());
+    const jsize count = std::min<jsize>(n / 7, env->GetArrayLength(jOverlayPaths));
+    for (jsize i = 0; i < count; ++i) {
+      sherpa_onnx::video::ExportOverlaySpec o;
+      jstring path = static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
+      o.imagePath = JstringToStd(env, path);
+      if (path != nullptr) env->DeleteLocalRef(path);
+      // [fromUs, toUs, x, y, w, h, opacity]
+      o.fromUs = static_cast<int64_t>(v[i * 7]);
+      o.toUs = static_cast<int64_t>(v[i * 7 + 1]);
+      o.x = v[i * 7 + 2];
+      o.y = v[i * 7 + 3];
+      o.w = v[i * 7 + 4];
+      o.h = v[i * 7 + 5];
+      o.opacity = v[i * 7 + 6];
+      spec->overlays.push_back(std::move(o));
+    }
+  }
+  if (jFraming != nullptr) {
+    const jsize n = env->GetArrayLength(jFraming);
+    spec->framing.numbers.resize(static_cast<size_t>(n));
+    if (n > 0) env->GetDoubleArrayRegion(jFraming, 0, n, spec->framing.numbers.data());
+  }
+  spec->framing.canvasColor = JstringToStd(env, jCanvasColor);
+  // As the export reads it: standard UTF-8 (file names with an emoji, texts).
+  spec->compositionJson = sherpaonnx::JStringToUtf8(env, jCompositionJson);
+  const std::string audio = JstringToStd(env, jAudio);
+  if (audio == "none") {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;
+  } else if (audio == "mix") {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::Mix;
+  }
+  auto st = p->SetComposition(spec);
+  if (!st.ok) return ErrorMap(env, st.errorCode.c_str(), st.errorMessage.c_str());
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  PutString(env, map, put, "snapshotJson", p->SnapshotJson());
+  int rate = 0;
+  int channels = 0;
+  const bool playable = p->CompositionAudioFormat(&rate, &channels);
+  PutString(env, map, put, "audioPlayable", playable ? "true" : "false");
+  if (playable) {
+    PutString(env, map, put, "audioSampleRate", std::to_string(rate));
+    PutString(env, map, put, "audioChannels", std::to_string(channels));
+  }
+  return map;
 }
 
 JNIEXPORT jstring JNICALL
@@ -350,6 +496,17 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSnapshot(
   auto p = Player(env, jId);
   if (!p) return env->NewStringUTF("{\"errorCode\":\"VIDEO_PREVIEW_NOT_FOUND\"}");
   return sherpaonnx::NewJStringUtf8(env, p->SnapshotJson());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCaptureFrame(
+    JNIEnv* env, jclass, jstring jId, jstring jCompareTo) {
+  auto p = Player(env, jId);
+  if (!p) {
+    return env->NewStringUTF(
+        "{\"errorCode\":\"VIDEO_PREVIEW_NOT_FOUND\",\"message\":\"player not found\"}");
+  }
+  return sherpaonnx::NewJStringUtf8(env, p->CaptureFrameJson(JstringToStd(env, jCompareTo)));
 }
 
 JNIEXPORT jboolean JNICALL

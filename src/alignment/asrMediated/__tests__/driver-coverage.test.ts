@@ -81,10 +81,10 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 16000,
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
     },
   ]),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
     info: {
       bufferId: 'seg_live_out',
@@ -118,7 +118,7 @@ jest.mock('../../linker/linker', () => ({
         referenceEndToken: 1,
         refRange: { startCharIndex: 0, endCharIndex: 5 },
         hypRange: { startCharIndex: 0, endCharIndex: 5 },
-        audioRangeMs: { startMs: 0, endMs: 300 },
+        audioRange: { startUs: 0, endUs: 300_000 },
         confidence: 0.41,
       },
     ],

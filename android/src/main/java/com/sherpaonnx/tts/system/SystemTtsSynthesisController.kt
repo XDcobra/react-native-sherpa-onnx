@@ -278,7 +278,6 @@ class SystemTtsSynthesisController(
           maxNumSentences = 1,
           silenceScale = 0.2f,
           provider = "cpu",
-          kokoroLang = null,
         )
       )
       if (err != null) {

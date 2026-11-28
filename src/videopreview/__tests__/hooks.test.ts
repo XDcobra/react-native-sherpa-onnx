@@ -1,33 +1,37 @@
-import type { VideoPreviewSnapshot } from '../types';
+import type { VideoPreviewStatus } from '../types';
 import { snapshotForStatusHook } from '../statusSnapshot';
 
-function snap(over: Partial<VideoPreviewSnapshot> = {}): VideoPreviewSnapshot {
+function snap(over: Partial<VideoPreviewStatus> = {}): VideoPreviewStatus {
   return {
-    playerId: 'vprev_1' as VideoPreviewSnapshot['playerId'],
+    playerId: 'vprev_1' as VideoPreviewStatus['playerId'],
     bufferId: 'vid_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     bufferKind: 'offlineVideoBuffer',
     state: 'ready',
-    positionMs: 0,
-    durationMs: 5000,
-    seekableRange: { startMs: 0, endMs: 5000 },
-    liveEdgeMs: null,
+    positionUs: 0,
+    durationUs: 5_000_000,
+    seekableRange: { startUs: 0, endUs: 5_000_000 },
+    liveEdgeUs: null,
     atLiveEdge: false,
     playbackRate: 1,
     videoAttached: false,
+    videoSize: null,
     audio: { status: 'playing', codec: 'aac', sampleRate: 48000, channels: 2 },
     stats: {
       framesRendered: 0,
       framesDropped: 0,
       audioUnderruns: 0,
       avOffsetMs: 0,
+      renderer: null,
+      sync: null,
     },
+    composition: null,
     ...over,
   };
 }
 
 describe('snapshotForStatusHook', () => {
-  it('returns the same object on repeated getSnapshot calls', () => {
-    const base = snap({ state: 'paused', positionMs: 1200 });
+  it('returns the same object on repeated getStatus calls', () => {
+    const base = snap({ state: 'paused', positionUs: 1200 });
     const cache = { base: null, out: null };
     const a = snapshotForStatusHook(base, 0, 10_000, true, cache);
     const b = snapshotForStatusHook(base, 0, 10_016, true, cache);
@@ -36,8 +40,8 @@ describe('snapshotForStatusHook', () => {
   });
 
   it('returns a new identity when the event-sourced snap reference changes', () => {
-    const first = snap({ state: 'paused', positionMs: 100 });
-    const second = snap({ state: 'ready', positionMs: 100 });
+    const first = snap({ state: 'paused', positionUs: 100 });
+    const second = snap({ state: 'ready', positionUs: 100 });
     const cache = { base: null, out: null };
     const a = snapshotForStatusHook(first, 1000, 1100, true, cache);
     const b = snapshotForStatusHook(second, 1000, 1500, true, cache);
@@ -49,25 +53,25 @@ describe('snapshotForStatusHook', () => {
 
 /** The hook's snapshot of a non-null `s` (smoothPosition on). */
 function smooth(
-  s: VideoPreviewSnapshot,
+  s: VideoPreviewStatus,
   positionAtMs: number,
   now: number,
   cache: Parameters<typeof snapshotForStatusHook>[4],
   on = true
-): VideoPreviewSnapshot {
+): VideoPreviewStatus {
   return snapshotForStatusHook(s, positionAtMs, now, on, cache)!;
 }
 
 describe('snapshotForStatusHook smoothPosition', () => {
   it('moves the position on by the time since it was reported while playing', () => {
-    const base = snap({ state: 'playing', positionMs: 1000 });
+    const base = snap({ state: 'playing', positionUs: 1_000_000 });
     const cache = { base: null, out: null };
-    expect(smooth(base, 5000, 5120, cache).positionMs).toBe(1120);
-    expect(smooth(base, 5000, 5250, cache).positionMs).toBe(1250);
+    expect(smooth(base, 5000, 5120, cache).positionUs).toBe(1_120_000);
+    expect(smooth(base, 5000, 5250, cache).positionUs).toBe(1_250_000);
   });
 
   it('returns the same object until the next frame tick', () => {
-    const base = snap({ state: 'playing', positionMs: 1000 });
+    const base = snap({ state: 'playing', positionUs: 1_000_000 });
     const cache = { base: null, out: null };
     const a = smooth(base, 5000, 5100, cache);
     expect(smooth(base, 5000, 5100, cache)).toBe(a);
@@ -77,26 +81,26 @@ describe('snapshotForStatusHook smoothPosition', () => {
 
   it('does not interpolate when off, paused, seeking or buffering', () => {
     const cache = { base: null, out: null };
-    const playing = snap({ state: 'playing', positionMs: 1000 });
+    const playing = snap({ state: 'playing', positionUs: 1_000_000 });
     expect(smooth(playing, 5000, 5300, cache, false)).toBe(playing);
     for (const state of ['paused', 'seeking', 'buffering', 'ended'] as const) {
-      const s = snap({ state, positionMs: 1000 });
-      expect(smooth(s, 5000, 5300, cache).positionMs).toBe(1000);
+      const s = snap({ state, positionUs: 1_000_000 });
+      expect(smooth(s, 5000, 5300, cache).positionUs).toBe(1_000_000);
     }
   });
 
   it('stops at the end of the clip and at the live edge', () => {
     const cache = { base: null, out: null };
-    const nearEnd = snap({ state: 'playing', positionMs: 4950 });
-    expect(smooth(nearEnd, 5000, 5300, cache).positionMs).toBe(5000);
+    const nearEnd = snap({ state: 'playing', positionUs: 4_950_000 });
+    expect(smooth(nearEnd, 5000, 5300, cache).positionUs).toBe(5_000_000);
     const live = snap({
       state: 'playing',
-      positionMs: 7900,
-      durationMs: null,
-      liveEdgeMs: 8000,
-      seekableRange: { startMs: 0, endMs: 8000 },
+      positionUs: 7_900_000,
+      durationUs: null,
+      liveEdgeUs: 8_000_000,
+      seekableRange: { startUs: 0, endUs: 8_000_000 },
     });
-    expect(smooth(live, 5000, 5400, cache).positionMs).toBe(8000);
+    expect(smooth(live, 5000, 5400, cache).positionUs).toBe(8_000_000);
   });
 
   it('glides on near the edge of a recording buffer that grows', () => {
@@ -105,10 +109,10 @@ describe('snapshotForStatusHook smoothPosition', () => {
     // last reported edge and jump at the next event.
     const live = snap({
       state: 'playing',
-      positionMs: 7950,
-      durationMs: null,
-      liveEdgeMs: 8000,
-      seekableRange: { startMs: 0, endMs: 8000 },
+      positionUs: 7_950_000,
+      durationUs: null,
+      liveEdgeUs: 8_000_000,
+      seekableRange: { startUs: 0, endUs: 8_000_000 },
     });
     const edge = { atMs: 5000, growing: true };
     const positions = [5020, 5100, 5200, 5240].map(
@@ -120,35 +124,39 @@ describe('snapshotForStatusHook smoothPosition', () => {
           true,
           { base: null, out: null },
           edge
-        )!.positionMs
+        )!.positionUs
     );
-    expect(positions).toEqual([7970, 8050, 8150, 8190]);
+    expect(positions).toEqual([7_970_000, 8_050_000, 8_150_000, 8_190_000]);
   });
 
   it('stops at the edge of a recording buffer that does not grow', () => {
     const live = snap({
       state: 'playing',
-      positionMs: 7950,
-      durationMs: null,
-      liveEdgeMs: 8000,
-      seekableRange: { startMs: 0, endMs: 8000 },
+      positionUs: 7_950_000,
+      durationUs: null,
+      liveEdgeUs: 8_000_000,
+      seekableRange: { startUs: 0, endUs: 8_000_000 },
     });
     const cache = { base: null, out: null };
     const still = { atMs: 5000, growing: false };
     expect(
-      snapshotForStatusHook(live, 5000, 5200, true, cache, still)!.positionMs
-    ).toBe(8000);
+      snapshotForStatusHook(live, 5000, 5200, true, cache, still)!.positionUs
+    ).toBe(8_000_000);
   });
 
   it('runs at most one second past the last report', () => {
     const cache = { base: null, out: null };
-    const s = snap({ state: 'playing', positionMs: 1000, durationMs: 60000 });
-    expect(smooth(s, 5000, 9000, cache).positionMs).toBe(2000);
+    const s = snap({
+      state: 'playing',
+      positionUs: 1_000_000,
+      durationUs: 60_000_000,
+    });
+    expect(smooth(s, 5000, 9000, cache).positionUs).toBe(2_000_000);
   });
 
   it('never goes back before the reported position', () => {
     const cache = { base: null, out: null };
-    const s = snap({ state: 'playing', positionMs: 1000 });
-    expect(smooth(s, 5000, 4990, cache).positionMs).toBe(1000);
+    const s = snap({ state: 'playing', positionUs: 1_000_000 });
+    expect(smooth(s, 5000, 4990, cache).positionUs).toBe(1_000_000);
   });
 });

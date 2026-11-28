@@ -56,7 +56,7 @@
         future.get(); // Block until flush completes
         resolve(nil);
     } catch (const std::exception &e) {
-        reject(@"PIPELINE_FLUSH_ERROR",
+        reject(@"PIPELINE_FLUSH_FAILED",
                [NSString stringWithUTF8String:e.what()], nil);
     }
 }
@@ -82,7 +82,7 @@
         future.get(); // Block until reset completes
         resolve(nil);
     } catch (const std::exception &e) {
-        reject(@"PIPELINE_RESET_ERROR",
+        reject(@"PIPELINE_RESET_FAILED",
                [NSString stringWithUTF8String:e.what()], nil);
     }
 }

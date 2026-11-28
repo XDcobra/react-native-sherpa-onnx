@@ -102,7 +102,7 @@ DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
   const DecodeFormat format = ImageDecoder::DetectFormat(data, size);
   if (format == DecodeFormat::Unknown) {
     DecodeResult r;
-    r.errorCode = "ERR_IMAGE_DECODE_FAILED";
+    r.errorCode = "IMAGE_DECODE_FAILED";
     r.errorMessage = "unknown format";
     return r;
   }
@@ -153,7 +153,7 @@ DecodeResult DecodeWithPolicy(const uint8_t* data, size_t size,
     }
     DecodeResult r;
     r.errorCode = selected.status.errorCode.empty()
-                      ? "ERR_IMAGE_DECODE_FAILED"
+                      ? "IMAGE_DECODE_FAILED"
                       : selected.status.errorCode;
     r.errorMessage = selected.status.errorMessage;
     return r;

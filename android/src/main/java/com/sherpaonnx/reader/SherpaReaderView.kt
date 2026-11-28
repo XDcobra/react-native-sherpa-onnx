@@ -544,8 +544,8 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
           MarkerSpec(
             id = m.getString("id") ?: "",
             blockId = m.getString("blockId") ?: "",
-            start = if (m.hasKey("start")) m.getInt("start") else -1,
-            end = if (m.hasKey("end")) m.getInt("end") else -1,
+            start = if (m.hasKey("utf16Start")) m.getInt("utf16Start") else -1,
+            end = if (m.hasKey("utf16End")) m.getInt("utf16End") else -1,
           )
       }
     }
@@ -633,7 +633,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     followBlock = fb
     followOffset = fo
     if (invalid.isNotEmpty() && invalid != reportedInvalid) {
-      dispatchError("ERR_READER_INVALID_ARGUMENT", "Unknown highlight range: ${invalid.joinToString()}")
+      dispatchError("READER_INVALID_ARGUMENT", "Unknown highlight range: ${invalid.joinToString()}")
     }
     reportedInvalid = invalid
     return changed
@@ -783,7 +783,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     for (block in markersByBlock.keys) if (block !in next) changed += block
     markersByBlock = next
     if (invalid.isNotEmpty() && invalid != reportedInvalidMarkers) {
-      dispatchError("ERR_READER_INVALID_ARGUMENT", "Unknown marker block or range: ${invalid.joinToString()}")
+      dispatchError("READER_INVALID_ARGUMENT", "Unknown marker block or range: ${invalid.joinToString()}")
     }
     reportedInvalidMarkers = invalid
     return changed
@@ -946,11 +946,11 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     ReaderEvents.dispatch(this, ReaderEvents.SELECTION_ACTION) {
       putString("itemId", itemId)
       putString("blockId", blockIdOf(block))
-      putInt("start", start)
-      putInt("end", end)
+      putInt("utf16Start", start)
+      putInt("utf16End", end)
       putString("text", text.substring(start, end))
-      putInt("sentenceStart", sentence.getOrElse(0) { start })
-      putInt("sentenceEnd", sentence.getOrElse(1) { end })
+      putInt("sentenceUtf16Start", sentence.getOrElse(0) { start })
+      putInt("sentenceUtf16End", sentence.getOrElse(1) { end })
     }
   }
 
@@ -1326,7 +1326,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
         else -> 0L
       }
     if (documentId.isNotEmpty() && next == 0L) {
-      dispatchError("ERR_READER_NOT_FOUND", "Reader document not found: $documentId")
+      dispatchError("READER_NOT_FOUND", "Reader document not found: $documentId")
     }
     // Flat indices shift with app sections: carry the frontier over by block ID.
     var frontierId: String? = null
@@ -1747,7 +1747,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
       if (s >= 0 && sectionBlockCount(s) > 0) block = sectionFirstBlock(s)
     }
     if (block < 0) {
-      dispatchError("ERR_READER_INVALID_ARGUMENT", "Unknown locator: $blockId")
+      dispatchError("READER_INVALID_ARGUMENT", "Unknown locator: $blockId")
       return
     }
     if (animated && offset <= 0) {

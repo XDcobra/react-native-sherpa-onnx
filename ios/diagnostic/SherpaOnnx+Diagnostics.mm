@@ -22,7 +22,7 @@ void sherpa_diag_init(int installSignalHandler);
     }
     resolve([NSString stringWithUTF8String:json]);
   } @catch (NSException* exception) {
-    reject(@"DIAGNOSTIC_ERROR", exception.reason, nil);
+    reject(@"DIAGNOSTICS_SNAPSHOT_FAILED", exception.reason, nil);
   }
 }
 
@@ -41,7 +41,7 @@ void sherpa_diag_init(int installSignalHandler);
     sherpa_diag_init(installHandler ? 1 : 0);
     resolve(nil);
   } @catch (NSException* exception) {
-    reject(@"DIAGNOSTIC_ERROR", exception.reason, nil);
+    reject(@"DIAGNOSTICS_CONFIGURE_FAILED", exception.reason, nil);
   }
 }
 

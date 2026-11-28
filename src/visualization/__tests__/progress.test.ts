@@ -35,11 +35,11 @@ describe('visualization progress', () => {
     mockAddListener.mockClear();
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       barCount: 96,
       levels: Array.from({ length: 96 }, () => 0.1),
       frameCount: 0,
-      frameDurationMs: 0,
+      frameDurationUs: 0,
     });
   });
 

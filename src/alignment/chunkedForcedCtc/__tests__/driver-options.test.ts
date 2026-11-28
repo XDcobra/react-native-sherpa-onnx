@@ -69,10 +69,10 @@ jest.mock('../../../segmentbuffer', () => ({
       startSample: 0,
       endSample: 1000,
       sampleRate: 16000,
-      durationMs: 62.5,
+      durationUs: 62_500,
     },
   ]),
-  createLiveSegmentBuffer: jest.fn().mockResolvedValue({
+  createEmptyLiveSegmentBuffer: jest.fn().mockResolvedValue({
     bufferId: 'seg_live_out',
   }),
   appendLiveSegment: jest.fn().mockResolvedValue({
@@ -146,7 +146,7 @@ describe('chunkedForcedCtc/driver options', () => {
         startSample: 0,
         endSample: 64000,
         sampleRate: 16000,
-        durationMs: 4000,
+        durationUs: 4_000_000,
       },
     ]);
 
@@ -209,7 +209,7 @@ describe('chunkedForcedCtc/driver options', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
     ]);
 
@@ -260,7 +260,7 @@ describe('chunkedForcedCtc/driver options', () => {
         startSample: 0,
         endSample: 16000,
         sampleRate: 16000,
-        durationMs: 1000,
+        durationUs: 1_000_000,
       },
     ]);
 

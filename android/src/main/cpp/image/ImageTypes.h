@@ -163,7 +163,7 @@ inline const char* DecodeFormatName(DecodeFormat f) {
 
 struct DecodeResult {
   bool ok = false;
-  std::string errorCode;     // e.g. ERR_IMAGE_DECODE_FAILED
+  std::string errorCode;     // e.g. IMAGE_DECODE_FAILED
   std::string errorMessage;
   DecodeFormat format = DecodeFormat::Unknown;
   int orientationApplied = 1;  // EXIF 1..8; 1 = identity

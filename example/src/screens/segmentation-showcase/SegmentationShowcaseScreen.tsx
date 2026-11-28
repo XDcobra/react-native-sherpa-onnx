@@ -612,12 +612,12 @@ export default function SegmentationShowcaseScreen() {
                   <View style={styles.timeline}>
                     {audioSegments.map((segment) => {
                       const totalDuration = audioSegments.reduce(
-                        (sum, current) => sum + current.durationMs,
+                        (sum, current) => sum + current.durationUs,
                         0
                       );
                       const width =
                         totalDuration > 0
-                          ? (segment.durationMs / totalDuration) * 100
+                          ? (segment.durationUs / totalDuration) * 100
                           : 0;
                       const color = getColorForSegmentReason(segment.reason);
 
@@ -628,7 +628,9 @@ export default function SegmentationShowcaseScreen() {
                             styles.timelineSegment,
                             { width: `${width}%`, backgroundColor: color },
                           ]}
-                          accessibilityLabel={`${segment.reason}: ${segment.durationMs}ms`}
+                          accessibilityLabel={`${segment.reason}: ${Math.round(
+                            segment.durationUs / 1000
+                          )}ms`}
                         />
                       );
                     })}
@@ -661,7 +663,7 @@ export default function SegmentationShowcaseScreen() {
                             </Text>
                           </View>
                           <Text style={styles.segmentMeta}>
-                            {item.durationMs}ms
+                            {Math.round(item.durationUs / 1000)}ms
                           </Text>
                         </View>
                         {item.energy !== undefined && (

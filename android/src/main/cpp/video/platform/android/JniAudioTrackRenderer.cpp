@@ -4,6 +4,8 @@
 
 #include "VideoLog.h"
 
+#include <pthread.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <chrono>
@@ -17,6 +19,19 @@ JniAudioTrackRenderer::JniAudioTrackRenderer() = default;
 
 JniAudioTrackRenderer::~JniAudioTrackRenderer() { Close(); }
 
+namespace {
+
+JavaVM* gDetachVm = nullptr;
+pthread_key_t gDetachKey;
+pthread_once_t gDetachOnce = PTHREAD_ONCE_INIT;
+
+void DetachAtExit(void*) {
+  if (gDetachVm != nullptr) gDetachVm->DetachCurrentThread();
+}
+
+}  // namespace
+
+// A pump or mixer thread attaches once and is detached when it exits.
 JNIEnv* JniAudioTrackRenderer::Env() {
   if (vm_ == nullptr) return nullptr;
   JNIEnv* env = nullptr;
@@ -24,6 +39,9 @@ JNIEnv* JniAudioTrackRenderer::Env() {
     return env;
   }
   if (vm_->AttachCurrentThread(&env, nullptr) != 0) return nullptr;
+  gDetachVm = vm_;
+  pthread_once(&gDetachOnce, [] { pthread_key_create(&gDetachKey, DetachAtExit); });
+  pthread_setspecific(gDetachKey, reinterpret_cast<void*>(1));
   return env;
 }
 
@@ -45,8 +63,17 @@ void JniAudioTrackRenderer::Bind(JNIEnv* env, jobject track) {
   bufferFrames_ = env->GetMethodID(cls, "bufferFrames", "()J");
   setVolume_ = env->GetMethodID(cls, "setVolume", "(F)V");
   release_ = env->GetMethodID(cls, "release", "()V");
-  underruns_ = env->GetMethodID(cls, "underrunCount", "()I");
-  if (underruns_ == nullptr && env->ExceptionCheck()) env->ExceptionClear();
+  // Optional members (an older app class may not have them).
+  configure_ = env->GetMethodID(cls, "configure", "(II)V");
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    configure_ = nullptr;
+  }
+  underruns_ = env->GetMethodID(cls, "underrunCount", "()J");
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    underruns_ = nullptr;
+  }
   env->DeleteLocalRef(cls);
 }
 
@@ -68,6 +95,10 @@ Status JniAudioTrackRenderer::Open(int sampleRate, int channels) {
     directPtr_ = static_cast<float*>(env->GetDirectBufferAddress(local));
     directBuf_ = env->NewGlobalRef(local);
     env->DeleteLocalRef(local);
+  }
+  if (configure_ != nullptr) {
+    env->CallVoidMethod(track_, configure_, static_cast<jint>(sampleRate),
+                        static_cast<jint>(channels));
   }
   const jboolean ok = env->CallBooleanMethod(track_, open_);
   if (!ok) {
@@ -189,7 +220,7 @@ bool JniAudioTrackRenderer::Timestamp(int64_t* framePosition, int64_t* nanoTime)
 int64_t JniAudioTrackRenderer::UnderrunCount() {
   JNIEnv* env = Env();
   if (env == nullptr || track_ == nullptr || underruns_ == nullptr) return -1;
-  return static_cast<int64_t>(env->CallIntMethod(track_, underruns_));
+  return static_cast<int64_t>(env->CallLongMethod(track_, underruns_));
 }
 
 int64_t JniAudioTrackRenderer::HeadPosition() {

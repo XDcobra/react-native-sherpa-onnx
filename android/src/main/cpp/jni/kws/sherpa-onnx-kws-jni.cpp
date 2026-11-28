@@ -66,18 +66,18 @@ jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   return list;
 }
 
-bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-              jfloat value) {
-  jclass floatClass = env->FindClass("java/lang/Float");
-  if (!floatClass) return false;
+bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
+             jlong value) {
+  jclass longClass = env->FindClass("java/lang/Long");
+  if (!longClass) return false;
   jmethodID valueOf =
-      env->GetStaticMethodID(floatClass, "valueOf", "(F)Ljava/lang/Float;");
+      env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
   if (!valueOf) {
-    env->DeleteLocalRef(floatClass);
+    env->DeleteLocalRef(longClass);
     return false;
   }
-  jobject boxed = env->CallStaticObjectMethod(floatClass, valueOf, value);
-  env->DeleteLocalRef(floatClass);
+  jobject boxed = env->CallStaticObjectMethod(longClass, valueOf, value);
+  env->DeleteLocalRef(longClass);
   if (!boxed) return false;
   jstring jkey = env->NewStringUTF(key);
   env->CallObjectMethod(map, putId, jkey, boxed);
@@ -212,7 +212,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
   }
 
   sherpaonnx::PutString(env, map, mapPut, "keyword", result.keyword);
-  PutFloat(env, map, mapPut, "startTime", result.startTime);
+  PutLong(env, map, mapPut, "startUs", static_cast<jlong>(result.startUs));
 
   jmethodID listAdd = nullptr;
   jobject tokens = NewArrayList(env, &listAdd);
@@ -228,14 +228,13 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
     env->DeleteLocalRef(tokens);
   }
 
-  jfloatArray ts = env->NewFloatArray(static_cast<jsize>(result.timestamps.size()));
-  if (ts) {
-    if (!result.timestamps.empty()) {
-      env->SetFloatArrayRegion(ts, 0,
-                               static_cast<jsize>(result.timestamps.size()),
-                               result.timestamps.data());
-    }
-    jstring key = env->NewStringUTF("timestamps");
+  jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
+    if (ts) {
+      if (!result.timestampsUs.empty()) {
+        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
+                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
+      }
+      jstring key = env->NewStringUTF("timestampsUs");
     env->CallObjectMethod(map, mapPut, key, ts);
     env->DeleteLocalRef(key);
     env->DeleteLocalRef(ts);

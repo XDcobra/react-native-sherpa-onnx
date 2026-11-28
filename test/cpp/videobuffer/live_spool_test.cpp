@@ -94,7 +94,7 @@ TEST(PacketSpool, InjectedEnospcRingOnly) {
   }
 }
 
-// ---- retention { mode: 'maxSeconds' }: the spool keeps the newest seconds ----
+// ---- retention { mode: 'maxDuration' }: the spool keeps the newest maxMs ----
 
 namespace {
 
@@ -214,7 +214,7 @@ std::shared_ptr<LiveVideoEntry> CappedLive(const std::string& dir,
                                            SpoolRetentionMode mode,
                                            double maxSeconds) {
   LiveVideoOptions opts;
-  opts.ringSeconds = 1;
+  opts.ringUs = 1000000;
   opts.spool.mode = mode;
   opts.spool.maxSeconds = maxSeconds;
   auto e = LiveVideoEntry::Create(opts, dir);
@@ -249,24 +249,25 @@ TEST(LiveVideoRetention, AMaxSecondsBufferMovesItsSeekableStartAndEvicts) {
 
 TEST(LiveVideoRetention, TheBridgeOptionsCarryTheCapAndRejectABadOne) {
   LiveVideoOptions o;
-  ASSERT_TRUE(ParseLiveVideoOptions(4, 2, 2.5, "", &o).ok);
-  EXPECT_EQ(o.ringSeconds, 4);
+  // The bridges pass ms (ring and maxDuration cap); the spool keeps seconds.
+  ASSERT_TRUE(ParseLiveVideoOptions(4000, 2, 2500, "", &o).ok);
+  EXPECT_EQ(o.ringUs, 4000000);
   EXPECT_EQ(o.spool.mode, SpoolRetentionMode::MaxSeconds);
   EXPECT_DOUBLE_EQ(o.spool.maxSeconds, 2.5);
-  EXPECT_EQ(ParseLiveVideoOptions(10, 2, 0, "", &o).errorCode,
+  EXPECT_EQ(ParseLiveVideoOptions(10000, 2, 0, "", &o).errorCode,
             std::string(kErrInvalidArgument));
-  EXPECT_EQ(ParseLiveVideoOptions(10, 2, -1, "", &o).errorCode,
+  EXPECT_EQ(ParseLiveVideoOptions(10000, 2, -1, "", &o).errorCode,
             std::string(kErrInvalidArgument));
-  EXPECT_EQ(ParseLiveVideoOptions(10, 2, std::nan(""), "", &o).errorCode,
+  EXPECT_EQ(ParseLiveVideoOptions(10000, 2, std::nan(""), "", &o).errorCode,
             std::string(kErrInvalidArgument));
-  EXPECT_EQ(ParseLiveVideoOptions(10, 3, 0, "", &o).errorCode,
+  EXPECT_EQ(ParseLiveVideoOptions(10000, 3, 0, "", &o).errorCode,
             std::string(kErrInvalidArgument));
-  EXPECT_EQ(ParseLiveVideoOptions(10, 7, 0, "", &o).errorCode,
+  EXPECT_EQ(ParseLiveVideoOptions(10000, 7, 0, "", &o).errorCode,
             std::string(kErrInvalidArgument));
   ASSERT_TRUE(ParseLiveVideoOptions(0, 0, 0, "", &o).ok);
-  EXPECT_EQ(o.ringSeconds, 10);
+  EXPECT_EQ(o.ringUs, 10000000);
   EXPECT_EQ(o.spool.mode, SpoolRetentionMode::Session);
-  ASSERT_TRUE(ParseLiveVideoOptions(10, 3, 0, "/tmp/x", &o).ok);
+  ASSERT_TRUE(ParseLiveVideoOptions(10000, 3, 0, "/tmp/x", &o).ok);
   EXPECT_EQ(o.spool.directory, "/tmp/x");
 }
 

@@ -75,13 +75,13 @@ export type ReaderDocument = {
 };
 
 /**
- * Inline style over `[start, end)` UTF-16 units of a block's `text` (relative
+ * Inline style over `[utf16Start, utf16End)` UTF-16 units of a block's `text` (relative
  * to the block). Runs are sorted and do not overlap; bold inside italic is one
  * run with both flags. Only file blocks of EPUB, MOBI / AZW3 and FB2 have them.
  */
 export type ReaderTextStyleRun = {
-  start: number;
-  end: number;
+  utf16Start: number;
+  utf16End: number;
   italic?: boolean;
   bold?: boolean;
 };
@@ -105,7 +105,7 @@ export type ReaderBlock = {
    * UTF-16 range of the block in the document's text buffer (file text blocks
    * only). The shown text is exactly this slice.
    */
-  textRange?: { start: number; end: number };
+  textRange?: { utf16Start: number; utf16End: number };
   /**
    * Inline italic / bold of the block text (with `includeText` only; absent
    * when the block has none). The text itself carries no markers.
@@ -127,9 +127,9 @@ export type ReaderSentence = {
   /** Position of the sentence in its block, from 0. */
   index: number;
   /** UTF-16 offset in the block text (inclusive). */
-  start: number;
+  utf16Start: number;
   /** UTF-16 offset in the block text (exclusive). */
-  end: number;
+  utf16End: number;
 };
 
 /** A range in the reading flow: `from` inclusive, `to` exclusive. */
@@ -258,13 +258,13 @@ export type ReaderMarker = {
   id: string;
   blockId: string;
   /**
-   * UTF-16 range in the block text. Without `start` / `end` the marker belongs
+   * UTF-16 range in the block text. Without `utf16Start` / `utf16End` the marker belongs
    * to the block and sits at its first line; with a range it sits at the line
    * of the range's last character.
    */
-  start?: number;
+  utf16Start?: number;
   /** Exclusive. */
-  end?: number;
+  utf16End?: number;
   /** Read by VoiceOver / TalkBack (e.g. "3 notes"). Default: the text inside the marker view. */
   accessibilityLabel?: string;
 };
@@ -285,13 +285,13 @@ export type ReaderSelectionAction = {
   itemId: string;
   blockId: string;
   /** Selected UTF-16 range in the block text (after snapping). */
-  start: number;
-  end: number;
+  utf16Start: number;
+  utf16End: number;
   /** The selected text. */
   text: string;
   /** The sentences the selection touches, as one UTF-16 range in the block. */
-  sentenceStart: number;
-  sentenceEnd: number;
+  sentenceUtf16Start: number;
+  sentenceUtf16End: number;
 };
 
 /** A tap on the text (`onTap`). */

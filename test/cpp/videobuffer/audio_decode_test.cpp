@@ -177,7 +177,7 @@ TEST(LiveAudioTapEvicted, ATapStartedAfterTheRingDroppedTheFirstAudioStillDelive
     GTEST_SKIP() << "missing av_h264_aac.mp4";
   }
   LiveVideoOptions opts;
-  opts.ringSeconds = 1;
+  opts.ringUs = 1000000;
   opts.spool.mode = SpoolRetentionMode::None;
   auto created = VideoRegistry::Instance().CreateLive(opts);
   ASSERT_TRUE(created.ok());
@@ -241,8 +241,8 @@ struct ManualFeed {
 
 struct TapGap {
   int64_t sampleIndex = 0;
-  double mediaTimeMs = 0;
-  double skippedMs = 0;
+  double mediaTimeUs = 0;
+  double skippedUs = 0;
 };
 
 double JsonNumber(const std::string& json, const std::string& name) {
@@ -262,7 +262,7 @@ class GapSink {
           std::lock_guard<std::mutex> lock(mu_);
           gaps_[id].push_back(
               {static_cast<int64_t>(JsonNumber(json, "sampleIndex")),
-               JsonNumber(json, "mediaTimeMs"), JsonNumber(json, "skippedMs")});
+               JsonNumber(json, "mediaTimeUs"), JsonNumber(json, "skippedUs")});
         });
   }
   ~GapSink() { VideoRegistry::Instance().SetEventSink(nullptr); }
@@ -303,7 +303,7 @@ std::shared_ptr<LiveVideoEntry> IngestedLive(int64_t ringSeconds,
                                              SpoolRetentionMode mode,
                                              double maxSeconds = 0) {
   LiveVideoOptions opts;
-  opts.ringSeconds = ringSeconds;
+  opts.ringUs = ringSeconds * 1000000;
   opts.spool.mode = mode;
   opts.spool.maxSeconds = maxSeconds;
   auto created = VideoRegistry::Instance().CreateLive(opts);
@@ -410,7 +410,7 @@ TEST(LiveAudioTapTiming, AudioTheTapSkipsIsReportedAsAGap) {
   if (!Exists(Fixture("av_h264_aac.mp4"))) GTEST_SKIP() << "missing fixture";
   GapSink gaps;
   LiveVideoOptions opts;
-  opts.ringSeconds = 1;
+  opts.ringUs = 1000000;
   opts.spool.mode = SpoolRetentionMode::None;
   auto created = VideoRegistry::Instance().CreateLive(opts);
   ASSERT_TRUE(created.ok());
@@ -462,14 +462,15 @@ TEST(LiveAudioTapTiming, AudioTheTapSkipsIsReportedAsAGap) {
   const TapGap& g = found[0];
   EXPECT_EQ(g.sampleIndex, beforeGap)
       << "the gap sits after the PCM delivered so far";
-  EXPECT_NEAR(g.mediaTimeMs, oldest / 1000.0, 0.001)
+  EXPECT_NEAR(g.mediaTimeUs, static_cast<double>(oldest), 1.0)
       << "the tap resumed at the oldest kept audio";
   // Media time of sample `sampleIndex` without the gap, versus with it.
-  const double expectedNoGapMs = mediaStartUs / 1000.0 + beforeGap / 16.0;
-  EXPECT_NEAR(g.skippedMs, g.mediaTimeMs - expectedNoGapMs, 1.0);
-  EXPECT_GT(g.skippedMs, 500.0);
-  // After the gap the PCM runs to the end of the clip.
-  EXPECT_NEAR((got - g.sampleIndex) / 16.0, 5000.0 - g.mediaTimeMs, 50.0);
+  const double expectedNoGapUs =
+      static_cast<double>(mediaStartUs) + beforeGap * 1e6 / 16000.0;
+  EXPECT_NEAR(g.skippedUs, g.mediaTimeUs - expectedNoGapUs, 1000.0);
+  EXPECT_GT(g.skippedUs, 500000.0);
+  // After the gap the PCM runs to the end of the clip (ms).
+  EXPECT_NEAR((got - g.sampleIndex) / 16.0, 5000.0 - g.mediaTimeUs / 1000.0, 50.0);
   VideoRegistry::Instance().Release(live->id());
 }
 

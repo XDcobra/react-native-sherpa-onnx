@@ -4,8 +4,10 @@ import type {
   PcmPlayer,
   PcmPlayerOptions,
   PcmPlayerAudioBuffer,
+  PcmPlayerStatus,
 } from './types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer/index';
+import { sdkError } from '../sdkError';
 
 let pcmPlayerCounter = 0;
 
@@ -29,34 +31,32 @@ function getEventEmitter(): NativeEventEmitter {
 }
 
 function invalidConfig(message: string): Error {
-  return Object.assign(new Error(`PCM_PLAYER_INVALID_CONFIG: ${message}`), {
-    code: 'PCM_PLAYER_INVALID_CONFIG',
-  });
+  return sdkError('PCM_PLAYER_INVALID_CONFIG', message);
 }
 
 /**
- * Validate `startMs` / `autoplay` and map them to the native arguments.
- * A missing `startMs` becomes `-1` ("not set"), so native keeps its default
+ * Validate `startAtUs` / `autoplay` and map them to the native arguments.
+ * A missing `startAtUs` becomes `-1` ("not set"), so native keeps its default
  * start position (0 for offline buffers, the cursor default for live ones).
  */
 function resolveStartOptions(options?: PcmPlayerOptions): {
-  startMs: number;
+  startAtUs: number;
   autoplay: boolean;
 } {
-  const startMs = options?.startMs;
-  if (startMs !== undefined) {
-    if (typeof startMs !== 'number' || !Number.isFinite(startMs)) {
-      throw invalidConfig('startMs must be a finite number');
+  const startAtUs = options?.startAtUs;
+  if (startAtUs !== undefined) {
+    if (typeof startAtUs !== 'number' || !Number.isFinite(startAtUs)) {
+      throw invalidConfig('startAtUs must be a finite number');
     }
-    if (startMs < 0) {
-      throw invalidConfig('startMs must be >= 0');
+    if (startAtUs < 0) {
+      throw invalidConfig('startAtUs must be >= 0');
     }
   }
   const autoplay = options?.autoplay;
   if (autoplay !== undefined && typeof autoplay !== 'boolean') {
     throw invalidConfig('autoplay must be a boolean');
   }
-  return { startMs: startMs ?? -1, autoplay: autoplay ?? true };
+  return { startAtUs: startAtUs ?? -1, autoplay: autoplay ?? true };
 }
 
 /**
@@ -66,17 +66,17 @@ function resolveStartOptions(options?: PcmPlayerOptions): {
  * and plays them via native audio backend (AudioTrack on Android, AVAudioEngine on iOS).
  *
  * By default playback starts at once from the start of the buffer. Pass
- * `startMs` to start at a later position (nothing before it is heard) and
+ * `startAtUs` to start at a later position (nothing before it is heard) and
  * `autoplay: false` to create the player paused there; `resume()` starts it.
  *
  * @param audioBuffer - Live or offline audio buffer to play from
- * @param options - Player configuration (volume, startMs, autoplay, onEnded, onPosition)
+ * @param options - Player configuration (volume, startAtUs, autoplay, onEnded, onPosition)
  * @returns Promise resolving to a PcmPlayer handle
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — audio buffer id is malformed.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer is not in the native registry.
  * @throws {Error} `PCM_PLAYER_INVALID_CONFIG` — player config or backend setup is invalid
- *   (also: `startMs` is negative or not finite, `autoplay` is not a boolean).
- * @throws {Error} `PCM_PLAYER_ERROR` — native player create failed.
+ *   (also: `startAtUs` is negative or not finite, `autoplay` is not a boolean).
+ * @throws {Error} `PCM_PLAYER_FAILED` — native player create failed.
  */
 export async function createPcmPlayer(
   audioBuffer: PcmPlayerAudioBuffer,
@@ -85,7 +85,7 @@ export async function createPcmPlayer(
   const playerId = `pcm_player_${++pcmPlayerCounter}`;
   const bufferId = resolvePipelineAudioBufferId(audioBuffer);
   const volume = options?.volume ?? 1.0;
-  const { startMs, autoplay } = resolveStartOptions(options);
+  const { startAtUs, autoplay } = resolveStartOptions(options);
 
   // Subscribe before create to avoid missing the first events.
   let endedSubscription: ReturnType<NativeEventEmitter['addListener']> | null =
@@ -114,13 +114,13 @@ export async function createPcmPlayer(
       const event = rawEvent as {
         playerId: string;
         bufferId: string;
-        positionMs: number;
+        positionUs: number;
       };
       if (event.playerId === playerId) {
         onPosition({
           playerId: event.playerId,
           bufferId: event.bufferId,
-          positionMs: event.positionMs,
+          positionUs: event.positionUs,
         });
       }
     }) as any);
@@ -131,7 +131,7 @@ export async function createPcmPlayer(
       playerId,
       bufferId,
       volume,
-      startMs,
+      startAtUs,
       autoplay
     );
   } catch (e) {
@@ -142,7 +142,12 @@ export async function createPcmPlayer(
 
   let destroyed = false;
   const guard = () => {
-    if (destroyed) throw new Error(`PcmPlayer ${playerId} has been destroyed`);
+    if (destroyed) {
+      throw sdkError(
+        'PCM_PLAYER_DESTROYED',
+        `PcmPlayer ${playerId} has been destroyed`
+      );
+    }
   };
 
   return {
@@ -160,9 +165,12 @@ export async function createPcmPlayer(
       return SherpaOnnx.resumePcmPlayer(playerId);
     },
 
-    async seekToMs(positionMs: number): Promise<void> {
+    async seekTo(positionUs: number): Promise<void> {
       guard();
-      return SherpaOnnx.seekPcmPlayerToMs(playerId, positionMs);
+      if (typeof positionUs !== 'number' || !Number.isFinite(positionUs)) {
+        throw invalidConfig('positionUs must be a finite number');
+      }
+      return SherpaOnnx.seekPcmPlayer(playerId, positionUs);
     },
 
     async restart(): Promise<void> {
@@ -170,9 +178,16 @@ export async function createPcmPlayer(
       return SherpaOnnx.restartPcmPlayer(playerId);
     },
 
-    async getPlaybackPositionMs(): Promise<number> {
+    async getStatus(): Promise<PcmPlayerStatus> {
       guard();
-      return SherpaOnnx.getPcmPlayerPositionMs(playerId);
+      const raw = await SherpaOnnx.getPcmPlayerStatus(playerId);
+      const state = raw.state;
+      return {
+        playerId: String(raw.playerId ?? playerId),
+        bufferId: String(raw.bufferId ?? bufferId),
+        state: state === 'playing' || state === 'ended' ? state : 'paused',
+        positionUs: Number(raw.positionUs ?? 0),
+      };
     },
 
     async destroy(): Promise<void> {

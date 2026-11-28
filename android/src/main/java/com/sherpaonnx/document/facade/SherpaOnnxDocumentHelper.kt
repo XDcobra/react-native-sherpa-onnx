@@ -216,7 +216,7 @@ class SherpaOnnxDocumentHelper(
 
   companion object {
     private const val TAG = "SherpaOnnx:doc"
-    const val ERR_INVALID = "ERR_DOC_INVALID_ARGUMENT"
-    const val ERR_OPEN = "ERR_DOC_OPEN_FAILED"
+    const val ERR_INVALID = "DOCUMENT_INVALID_ARGUMENT"
+    const val ERR_OPEN = "DOCUMENT_OPEN_FAILED"
   }
 }

@@ -126,10 +126,10 @@ std::vector<uint8_t> encodeAudioVisualizationSidecar(
     }
     return {};
   }
-  if (profile.durationMs < 0) {
+  if (profile.durationUs < 0) {
     if (errorOut) {
       *errorOut =
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: durationMs must be >= 0";
+          "AUDIO_VISUALIZATION_INVALID_PROFILE: durationUs must be >= 0";
     }
     return {};
   }
@@ -137,7 +137,7 @@ std::vector<uint8_t> encodeAudioVisualizationSidecar(
   const bool writeFrames = options.includeFrames && profile.frameCount > 0 &&
                            !profile.frames.empty();
   int frameCount = 0;
-  double frameDurationMs = 0.0;
+  double frameDurationUs = 0.0;
   if (writeFrames) {
     frameCount = profile.frameCount;
     if (frameCount <= 0 || frameCount > kMaxFrameCount) {
@@ -163,12 +163,12 @@ std::vector<uint8_t> encodeAudioVisualizationSidecar(
       }
       return {};
     }
-    frameDurationMs = profile.frameDurationMs;
-    if (!(frameDurationMs >= 0.0) ||
-        frameDurationMs > static_cast<double>(std::numeric_limits<float>::max())) {
+    frameDurationUs = profile.frameDurationUs;
+    if (!(frameDurationUs >= 0.0) ||
+        frameDurationUs > static_cast<double>(std::numeric_limits<float>::max())) {
       if (errorOut) {
         *errorOut =
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: frameDurationMs invalid";
+            "AUDIO_VISUALIZATION_INVALID_PROFILE: frameDurationUs invalid";
       }
       return {};
     }
@@ -194,9 +194,9 @@ std::vector<uint8_t> encodeAudioVisualizationSidecar(
   appendU32(out, flags);
   appendU32(out, static_cast<uint32_t>(profile.barCount));
   appendU32(out, static_cast<uint32_t>(profile.sampleRate));
-  appendF64(out, static_cast<double>(profile.durationMs));
+  appendF64(out, static_cast<double>(profile.durationUs));
   appendU32(out, static_cast<uint32_t>(frameCount));
-  appendF64(out, frameDurationMs);
+  appendF64(out, frameDurationUs);
   appendU32(out, 0);  // reserved
   appendU32(out, 0);  // reserved
 
@@ -250,9 +250,9 @@ bool decodeAudioVisualizationSidecar(
   uint32_t flags = 0;
   uint32_t barCountU = 0;
   uint32_t sampleRateU = 0;
-  double durationMs = 0.0;
+  double durationUs = 0.0;
   uint32_t frameCountU = 0;
-  double frameDurationMs = 0.0;
+  double frameDurationUs = 0.0;
   uint32_t reserved0 = 0;
   uint32_t reserved1 = 0;
 
@@ -261,9 +261,9 @@ bool decodeAudioVisualizationSidecar(
       !readU32(data, size, &offset, &flags) ||
       !readU32(data, size, &offset, &barCountU) ||
       !readU32(data, size, &offset, &sampleRateU) ||
-      !readF64(data, size, &offset, &durationMs) ||
+      !readF64(data, size, &offset, &durationUs) ||
       !readU32(data, size, &offset, &frameCountU) ||
-      !readF64(data, size, &offset, &frameDurationMs) ||
+      !readF64(data, size, &offset, &frameDurationUs) ||
       !readU32(data, size, &offset, &reserved0) ||
       !readU32(data, size, &offset, &reserved1)) {
     if (errorOut) {
@@ -273,7 +273,7 @@ bool decodeAudioVisualizationSidecar(
   }
 
   if (version != kAudioVisualizationSidecarVersion) {
-    if (strict || version == 0) {
+    if (strict || version <= 1) {
       if (errorOut) {
         *errorOut = "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED: version";
       }
@@ -325,7 +325,7 @@ bool decodeAudioVisualizationSidecar(
 
   AudioVisualizationProfile profile;
   profile.sampleRate = static_cast<int>(sampleRateU);
-  profile.durationMs = durationMs > 0.0 ? static_cast<int64_t>(durationMs) : 0;
+  profile.durationUs = durationUs > 0.0 ? static_cast<int64_t>(durationUs) : 0;
   profile.barCount = static_cast<int>(barCountU);
   profile.levels.assign(static_cast<size_t>(barCountU), 0.0F);
 
@@ -344,7 +344,7 @@ bool decodeAudioVisualizationSidecar(
     const size_t expected =
         static_cast<size_t>(frameCountU) * static_cast<size_t>(barCountU);
     profile.frameCount = static_cast<int>(frameCountU);
-    profile.frameDurationMs = frameDurationMs > 0.0 ? frameDurationMs : 0.0;
+    profile.frameDurationUs = frameDurationUs > 0.0 ? frameDurationUs : 0.0;
     profile.frames.resize(expected);
     for (size_t i = 0; i < expected; ++i) {
       float value = 0.0F;
@@ -358,7 +358,7 @@ bool decodeAudioVisualizationSidecar(
     }
   } else {
     profile.frameCount = 0;
-    profile.frameDurationMs = 0.0;
+    profile.frameDurationUs = 0.0;
     profile.frames.clear();
   }
 

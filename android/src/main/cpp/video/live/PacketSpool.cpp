@@ -254,7 +254,7 @@ void PacketSpool::EvictLocked() {
     evicted = true;
   }
   if (evicted) {
-    events_.push_back({"spoolOverflow", "maxSeconds"});
+    events_.push_back({"spoolOverflow", "maxDuration"});
   }
 }
 

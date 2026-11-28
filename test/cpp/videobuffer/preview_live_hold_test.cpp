@@ -6,7 +6,6 @@
 #include "live/LiveVideoEntry.h"
 #include "preview/PlaybackController.h"
 #include "preview/PreviewPlayer.h"
-#include "preview/PreviewTime.h"
 #include "preview/Renderers.h"
 #include "synth.h"
 
@@ -94,7 +93,7 @@ std::shared_ptr<VideoEntry> Clip(int frames) {
 
 std::shared_ptr<LiveVideoEntry> LiveBuffer(int64_t ringSeconds = 10) {
   LiveVideoOptions opts;
-  opts.ringSeconds = ringSeconds;
+  opts.ringUs = ringSeconds * 1'000'000;
   opts.spool.mode = SpoolRetentionMode::None;
   auto e = LiveVideoEntry::Create(opts, "/tmp");
   VideoTrackInfo t = test::DefaultTrack();
@@ -252,13 +251,13 @@ TEST(PreviewLiveHold, AFollowingPlayerBuffersAtTheEdgeInsteadOfRunningPast) {
   EXPECT_LE(p->state().positionUs, edge + kFrameUs) << "held at the edge";
   const std::string snap = p->SnapshotJson();
   EXPECT_NE(snap.find("\"state\":\"buffering\""), std::string::npos) << snap;
-  EXPECT_LE(JsonNumber(snap, "positionMs"), (edge + kFrameUs) / 1000.0) << snap;
+  EXPECT_LE(JsonNumber(snap, "positionUs"), edge + kFrameUs) << snap;
   // A second of new frames: it plays on from where it held.
   AppendFrames(live.get(), 30, 60);
   Pump(p.get(), 2);
   EXPECT_EQ(p->state().state, PreviewState::Playing);
   EXPECT_LE(p->state().positionUs, edge + kFrameUs);
-  EXPECT_EQ(ev->Count("liveEdgeResync"), 0);
+  EXPECT_EQ(ev->Count("liveEdgeResynced"), 0);
   Done(p.get());
 }
 
@@ -367,8 +366,8 @@ TEST(PreviewLiveEvict, APausedPlayerOvertakenByTheRingJumpsToTheOldestFrame) {
   Pump(p.get(), 4);
   ASSERT_EQ(ev->Count("positionEvicted"), 1) << ev->Dump();
   const std::string j = ev->Last("positionEvicted");
-  EXPECT_EQ(JsonNumber(j, "previousMs"), 0) << j;
-  EXPECT_EQ(JsonNumber(j, "newMs"), oldest / 1000.0) << j;
+  EXPECT_EQ(JsonNumber(j, "previousUs"), 0) << j;
+  EXPECT_EQ(JsonNumber(j, "newUs"), oldest) << j;
   EXPECT_EQ(p->state().state, PreviewState::Paused) << "the play state is kept";
   EXPECT_GE(p->state().positionUs, oldest);
   Done(p.get());
@@ -477,7 +476,7 @@ TEST(PreviewSeekOutcomeKinds, SeekCompletedCarriesTheRequestAndTheMode) {
   Pump(p.get(), 3);
   std::string j = ev->Last("seekCompleted");
   ASSERT_FALSE(j.empty());
-  EXPECT_EQ(JsonNumber(j, "requestedMs"), 1010) << j;
+  EXPECT_EQ(JsonNumber(j, "requestedUs"), 1010000) << j;
   EXPECT_EQ(JsonText(j, "status"), "\"completed\"") << j;
   ASSERT_TRUE(p->SeekTo(2'000'000, SeekMode::Keyframe).status.ok);
   Pump(p.get(), 3);
@@ -496,16 +495,16 @@ TEST(PreviewSeekOutcomeKinds, TimesKeepTheirMicroseconds) {
   Pump(p.get(), 3);
   ASSERT_TRUE(p->SeekTo(46 * kFrameUs, SeekMode::Accurate).status.ok);
   Pump(p.get(), 3);
-  // Frame 46 at 30 fps: 1533.318 ms.
+  // Frame 46 at 30 fps: 1533318 µs, an integer on both platforms.
   const std::string j = ev->Last("seekCompleted");
-  EXPECT_EQ(JsonText(j, "actualMs"), "1533.318") << j;
-  EXPECT_EQ(JsonText(j, "requestedMs"), "1533.318") << j;
-  EXPECT_EQ(JsonText(p->SnapshotJson(), "positionMs"), "1533.318");
+  EXPECT_EQ(JsonText(j, "actualUs"), "1533318") << j;
+  EXPECT_EQ(JsonText(j, "requestedUs"), "1533318") << j;
+  EXPECT_EQ(JsonText(p->SnapshotJson(), "positionUs"), "1533318");
   Done(p.get());
   VideoRegistry::Instance().Release(entry->id());
 }
 
-TEST(PreviewSeekOutcomeKinds, AReleaseRejectsThePendingSeek) {
+TEST(PreviewSeekOutcomeKinds, ADestroyRejectsThePendingSeek) {
   auto entry = Clip(90);
   PreviewPlayerOptions opts;
   opts.audioDecision = AudioDecision::Absent;
@@ -519,7 +518,7 @@ TEST(PreviewSeekOutcomeKinds, AReleaseRejectsThePendingSeek) {
   p->Post({PreviewInputKind::Release}, 0);
   ASSERT_EQ(got.size(), 1u);
   EXPECT_FALSE(got[0].status.ok);
-  EXPECT_EQ(got[0].status.errorCode, kErrPreviewReleased);
+  EXPECT_EQ(got[0].status.errorCode, kErrPreviewDestroyed);
   VideoRegistry::Instance().Release(entry->id());
 }
 
@@ -608,31 +607,6 @@ TEST(PreviewControllerResume, StepFrameWhileBufferingIsLegal) {
   EXPECT_TRUE(r.status.ok);
   EXPECT_EQ(r.state.state, PreviewState::Seeking);
   EXPECT_FALSE(r.state.resumeAfter);
-}
-
-// ---- one millisecond representation on both platforms ----
-
-TEST(PreviewTime, MillisecondsKeepTheMicroseconds) {
-  EXPECT_EQ(MsJson(1'533'318), "1533.318");
-  EXPECT_EQ(MsJson(1'500'000), "1500");
-  EXPECT_EQ(MsJson(1'500'500), "1500.5");
-  EXPECT_EQ(MsJson(1), "0.001");
-  EXPECT_EQ(MsJson(0), "0");
-  EXPECT_EQ(MsJson(-1'200'000), "-1200");
-  EXPECT_EQ(MsJson(-500), "-0.5");
-  EXPECT_EQ(MsJson(-1'533'333), "-1533.333");
-  EXPECT_DOUBLE_EQ(MsValue(1'533'333), 1533.333);
-  EXPECT_DOUBLE_EQ(std::atof(MsJson(1'533'333).c_str()), MsValue(1'533'333))
-      << "the JSON number and the bridge number are the same double";
-}
-
-TEST(PreviewTime, AFractionalRequestIsRoundedOnce) {
-  EXPECT_EQ(UsFromMs(1533.333), 1'533'333);
-  EXPECT_EQ(UsFromMs(1533.3334), 1'533'333);
-  EXPECT_EQ(UsFromMs(0.0005), 1);
-  EXPECT_EQ(UsFromMs(-300), -300'000);
-  // 1000.001 * 1000 is just under 1000001 in doubles: truncating loses a µs.
-  EXPECT_EQ(UsFromMs(1000.001), 1'000'001);
 }
 
 TEST(PreviewAudioInterrupted, ThePreviewPausesAndTheSnapshotSaysInterrupted) {

@@ -98,7 +98,7 @@ class LiveAudioHeld : public ::testing::Test {
                                          int64_t ringSeconds, double maxSeconds = 0,
                                          IngestPacing pacing = IngestPacing::AsFast) {
     LiveVideoOptions opts;
-    opts.ringSeconds = ringSeconds;
+    opts.ringUs = ringSeconds * 1000000;
     opts.spool.mode = mode;
     opts.spool.maxSeconds = maxSeconds;
     auto created = VideoRegistry::Instance().CreateLive(opts);
@@ -284,7 +284,7 @@ std::shared_ptr<LiveVideoEntry> HoldPackets(const std::shared_ptr<OfflineVideoEn
     pk.push_back(std::move(p));
   }
   LiveVideoOptions opts;
-  opts.ringSeconds = 60;
+  opts.ringUs = 60000000;
   // The audio ring's byte cap is a quarter of the ring's: the packets from `first` fit, the one before does not.
   const int64_t firstSize = static_cast<int64_t>(pk[static_cast<size_t>(first - 1)].payload.size());
   opts.ringMaxBytes = (held + firstSize / 2) * 4;

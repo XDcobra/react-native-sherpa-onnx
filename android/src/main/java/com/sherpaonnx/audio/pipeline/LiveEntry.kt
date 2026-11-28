@@ -81,8 +81,8 @@ class LiveEntry(
     val inWindow = AudioBufferNative.nativeLiveNumSamples(bufferId).coerceAtLeast(0)
     map.putDouble("numSamples", inWindow.toDouble())
     map.putDouble(
-      "durationMs",
-      if (sampleRate > 0) (inWindow.toDouble() / sampleRate) * 1000.0 else 0.0,
+      "durationUs",
+      if (sampleRate > 0) (inWindow * 1_000_000L / sampleRate).toDouble() else 0.0,
     )
     map.putDouble("totalSamplesWritten", totalSamplesWritten.toDouble())
     map.putDouble("ringEvictedSamples", AudioBufferNative.nativeLiveRingEvictedSamples(bufferId).coerceAtLeast(0).toDouble())
@@ -143,13 +143,6 @@ class LiveEntry(
     check(state == State.RECORDING) { "Cannot enable spool on finalized buffer" }
     AudioBufferNative.nativeEnableSpool(bufferId, config.filePath, temporary)
     isTemporarySpool = temporary
-  }
-
-  fun configureAppendEvents(enabled: Boolean? = null, minIntervalMs: Int? = null) {
-    if (enabled != null) appendEventsEnabled = enabled
-    if (minIntervalMs != null) appendEventsMinIntervalMs = minIntervalMs.coerceAtLeast(0)
-    // The C++ entry sends the events of the appends that bypass Kotlin.
-    AudioBufferNative.nativeConfigureAppendEvents(bufferId, appendEventsEnabled, appendEventsMinIntervalMs)
   }
 
   /**

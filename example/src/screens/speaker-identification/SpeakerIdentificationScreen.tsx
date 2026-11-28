@@ -47,7 +47,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -531,6 +531,60 @@ export default function SpeakerIdentificationScreen() {
     }
   };
 
+  /**
+   * Cancel during embedding: times one identify, then runs it again and
+   * aborts a quarter of the way in. The readout shows how long the reject took
+   * after the abort and the error's name and code.
+   */
+  const handleIdentifyCancel = async () => {
+    beginBusy('identify', 'Identify, then cancel at 25%…');
+    try {
+      const engine = requireEngine();
+      const audio = requirePreparedAudio();
+      const t0 = Date.now();
+      await engine.identify(audio.bufferId, { threshold: resolveThreshold() });
+      const fullMs = Date.now() - t0;
+
+      const controller = new AbortController();
+      const abortAfterMs = Math.max(1, Math.round(fullMs * 0.25));
+      let abortedAt = 0;
+      const timer = setTimeout(() => {
+        abortedAt = Date.now();
+        controller.abort();
+      }, abortAfterMs);
+      const t1 = Date.now();
+      try {
+        await engine.identify(audio.bufferId, {
+          threshold: resolveThreshold(),
+          signal: controller.signal,
+        });
+        showActionSuccess(
+          `Identify finished before the cancel (full ${fullMs} ms, abort at ${abortAfterMs} ms)`
+        );
+      } catch (err) {
+        const name = (err as { name?: string })?.name;
+        const code = (err as { code?: string })?.code;
+        const rejectedAt = Date.now();
+        showActionSuccess(
+          [
+            `full identify: ${fullMs} ms`,
+            `abort issued at: ${abortedAt - t1} ms`,
+            `rejected at: ${rejectedAt - t1} ms (${
+              rejectedAt - abortedAt
+            } ms after the abort)`,
+            `error: ${name} / ${code}`,
+          ].join('\n')
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      showActionError('action', normalizeErrorMessage(err));
+    } finally {
+      endBusy();
+    }
+  };
+
   const handleVerify = async () => {
     beginBusy('verify', 'Verifying…');
     try {
@@ -576,7 +630,7 @@ export default function SpeakerIdentificationScreen() {
             onVerified: (e) => {
               const line = `#${e.segmentIndex} ${e.expectedName} → ${
                 e.matched ? 'match' : 'no match'
-              } (${e.durationMs}ms)`;
+              } (${Math.round(e.durationUs / 1000)}ms)`;
               lines.push(line);
               setLabeledLog([...lines]);
             },
@@ -626,7 +680,9 @@ export default function SpeakerIdentificationScreen() {
               },
               onLabeled: (e) => {
                 const name = e.speakerName ?? 'unknown';
-                const line = `#${e.segmentIndex} ${name} (${e.durationMs}ms)`;
+                const line = `#${e.segmentIndex} ${name} (${Math.round(
+                  e.durationUs / 1000
+                )}ms)`;
                 lines.push(line);
                 labelNames.push(name);
                 setLabeledLog([...lines]);
@@ -721,12 +777,12 @@ export default function SpeakerIdentificationScreen() {
       const liveIn = await createEmptyLiveAudioBuffer({
         sampleRate: LIVE_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
       });
       liveInRef.current = liveIn;
 
-      const labeledOut = await createLiveSegmentBuffer({
+      const labeledOut = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: liveIn.bufferId,
         spooling: { mode: 'on' },
         streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
@@ -756,7 +812,9 @@ export default function SpeakerIdentificationScreen() {
             const speakerName = e.speakerName ?? 'unknown';
             const startTime = formatSecondsToMMSS(e.startSample / e.sampleRate);
             const endTime = formatSecondsToMMSS(e.endSample / e.sampleRate);
-            const left = `#${e.segmentIndex}: ${speakerName} (${e.durationMs}ms)`;
+            const left = `#${e.segmentIndex}: ${speakerName} (${Math.round(
+              e.durationUs / 1000
+            )}ms)`;
             const line = `${left}  ${startTime} - ${endTime}`;
             lines.push(line);
             events.push({
@@ -765,7 +823,7 @@ export default function SpeakerIdentificationScreen() {
               startSample: e.startSample,
               endSample: e.endSample,
               sampleRate: e.sampleRate,
-              durationMs: e.durationMs,
+              durationMs: Math.round(e.durationUs / 1000),
               confidence: e.confidence,
             });
             setLiveLabelLog([...lines.slice(-20)]);
@@ -1382,6 +1440,24 @@ export default function SpeakerIdentificationScreen() {
                         Identify
                       </Text>
                     )}
+                  </TouchableOpacity>
+                </View>
+                <View style={screenStyles.buttonRow}>
+                  <TouchableOpacity
+                    style={[
+                      screenStyles.primaryButton,
+                      screenStyles.flexButton,
+                      !canRunBatch && screenStyles.buttonDisabled,
+                    ]}
+                    onPress={() => {
+                      handleIdentifyCancel().catch(() => {});
+                    }}
+                    disabled={!canRunBatch}
+                    accessibilityLabel="Identify and cancel"
+                  >
+                    <Text style={screenStyles.primaryButtonText}>
+                      Identify, cancel at 25%
+                    </Text>
                   </TouchableOpacity>
                 </View>
                 <View style={screenStyles.buttonRow}>

@@ -20,7 +20,7 @@ DecodeResult ImageIODecodeBackend::Decode(const uint8_t* data, size_t size,
   DecodeResult out;
   CFDataRef cfdata = CFDataCreate(kCFAllocatorDefault, data, (CFIndex)size);
   if (!cfdata) {
-    out.errorCode = "ERR_IMAGE_DECODE_FAILED";
+    out.errorCode = "IMAGE_DECODE_FAILED";
     out.errorMessage = "CFDataCreate";
     return out;
   }
@@ -28,7 +28,7 @@ DecodeResult ImageIODecodeBackend::Decode(const uint8_t* data, size_t size,
       CGImageSourceCreateWithData(cfdata, nullptr);
   CFRelease(cfdata);
   if (!src) {
-    out.errorCode = "ERR_IMAGE_DECODE_FAILED";
+    out.errorCode = "IMAGE_DECODE_FAILED";
     out.errorMessage = "CGImageSource";
     return out;
   }
@@ -46,7 +46,7 @@ DecodeResult ImageIODecodeBackend::Decode(const uint8_t* data, size_t size,
   }
   CFRelease(src);
   if (!image) {
-    out.errorCode = "ERR_IMAGE_DECODE_FAILED";
+    out.errorCode = "IMAGE_DECODE_FAILED";
     out.errorMessage = "CGImage";
     return out;
   }
@@ -60,7 +60,7 @@ DecodeResult ImageIODecodeBackend::Decode(const uint8_t* data, size_t size,
   CFRelease(cs);
   if (!ctx) {
     CGImageRelease(image);
-    out.errorCode = "ERR_IMAGE_DECODE_FAILED";
+    out.errorCode = "IMAGE_DECODE_FAILED";
     out.errorMessage = "CGBitmapContext";
     return out;
   }

@@ -388,7 +388,7 @@ Platform renderers own their threads (Android) or dispatch queues (iOS); feeders
 Rules:
 - Only `ctl` mutates controller state. Media threads report via `PostInput(input)` (lock-free MPSC queue → `ctl`).
 - Cancellation is by **generation** (`std::atomic<uint64_t>`): `FlushAll` bumps it; feeders/renderers compare before every submit/render and drop stale work. No mutex is held across a codec call or a JNI call.
-- `PreviewPlayer` holds `shared_ptr<VideoEntry>`; `releaseVideoBuffer` while a player exists is safe: the entry outlives its registry slot and playback continues until the player is released (documented; same rule as frame leases). New players on that id fail with `VIDEO_BUFFER_NOT_FOUND`.
+- `PreviewPlayer` holds `shared_ptr<VideoEntry>`; `releasePipelineVideoBuffer` while a player exists is safe: the entry outlives its registry slot and playback continues until the player is released (documented; same rule as frame leases). New players on that id fail with `VIDEO_BUFFER_NOT_FOUND`.
 - Surface detach (Android `surfaceDestroyed`) is a **synchronous** call into the video thread: it flushes, stops the codec, releases the `ANativeWindow`, then returns.
 - JS commands never block the JS thread: TurboModule → enqueue on `ctl` → promise resolved by the effect that completes the command (§6.4).
 
@@ -417,7 +417,7 @@ States: `idle`, `preparing`, `ready`, `playing`, `paused`, `seeking{resumeAfter}
 | playing | `AppBackground` ∧ pauseOnBackground | paused | as Pause |
 | any | `RendererFailed` (first) | seeking{resumeAfter} | re-feed from keyframe at current position (one retry) |
 | any | `RendererFailed` (second within 5 s) / fatal | error | emit `error`, reject pending promises, release decoder |
-| any except released | `Release` | released | stop all, release decoder + session; all later commands → `VIDEO_PREVIEW_RELEASED` |
+| any except released | `Release` | released | stop all, release decoder + session; all later commands → `VIDEO_PREVIEW_DESTROYED` |
 
 Illegal combinations (e.g. `StepFrame` while playing, `SeekToLiveEdge` on offline, any command in `error` except `Release`) → `VIDEO_PREVIEW_INVALID_STATE`, state unchanged. `Play` in `ended` = `Seek(start)` + resumeAfter. The controller is a pure function `Handle(state, input, nowMediaUs) → (state', effects[])`; `PreviewPlayer` executes effects. This is what the host tests drive.
 
@@ -705,7 +705,7 @@ export interface VideoPreviewPlayer {
   setLoop(loop: boolean): Promise<void>;
   getSnapshot(): Promise<VideoPreviewSnapshot>;
   addListener<T extends VideoPreviewEventType>(type: T, listener: (e: VideoPreviewEventOf<T>) => void): () => void;
-  release(): Promise<void>;                        // idempotent; afterwards every method rejects VIDEO_PREVIEW_RELEASED
+  release(): Promise<void>;                        // idempotent; afterwards every method rejects VIDEO_PREVIEW_DESTROYED
 }
 
 export function createVideoPreviewPlayer(
@@ -760,7 +760,7 @@ Control mapping: play → `play()`; pause → `pause()`; resume → `play()` (on
 | Code | Where |
 |---|---|
 | `VIDEO_PREVIEW_NOT_FOUND` | unknown player id |
-| `VIDEO_PREVIEW_RELEASED` | any call after `release()` |
+| `VIDEO_PREVIEW_DESTROYED` | any call after `release()` |
 | `VIDEO_PREVIEW_INVALID_STATE` | command not valid in the current state |
 | `VIDEO_PREVIEW_INVALID_ARGUMENT` | TS or native validation |
 | `VIDEO_PREVIEW_DECODER_BUSY` | display budget exhausted |

@@ -7,15 +7,15 @@ Two APIs, one buffer type per call:
 
 `detectDocumentFormat` tells the container format by content before either call, e.g. to check a picked file whose name says `.txt`.
 
-Source adapter like [`pdf/`](pdf-offline.md), not OCR. To display a book, build a reader document from these buffers with the [reader API](reader.md) (`loadReaderDocument`). Recognize stays `createOCR().recognize` on the ImageBuffer. The usual sink is TTS on whatever text the **app** concatenated; any feature that takes an `OfflineTextBuffer` can sit there instead.
+Source adapter like [`pdf/`](pdf-offline.md), not OCR. To display a book, build a reader document from these buffers with the [reader API](reader.md) (`loadReaderDocument`). Recognize stays `createOcr().recognize` on the ImageBuffer. The usual sink is TTS on whatever text the **app** concatenated; any feature that takes an `OfflineTextBuffer` can sit there instead.
 
-libarchive is **default-on**. Disable at build time → `ERR_DOC_ARCHIVE_DISABLED` (no `isLibarchiveEnabled()`). Log tag `[SherpaOnnx:doc]`.
+libarchive is **default-on**. Disable at build time → `DOCUMENT_ARCHIVE_DISABLED` (no `isLibarchiveEnabled()`). Log tag `[SherpaOnnx:doc]`.
 
-**lexbor is opt-in (default off).** EPUB/MOBI HTML text extract needs it. Enable with `sherpaOnnxEnableLexbor=true` (Android) or `SHERPA_ONNX_ENABLE_LEXBOR=1` (iOS); otherwise `extractDocumentText` for those formats returns `ERR_DOC_LEXBOR_DISABLED`. FB2 (pugixml) and CBZ/CBR image extract do not require lexbor.
+**lexbor is opt-in (default off).** EPUB/MOBI HTML text extract needs it. Enable with `sherpaOnnxEnableLexbor=true` (Android) or `SHERPA_ONNX_ENABLE_LEXBOR=1` (iOS); otherwise `extractDocumentText` for those formats returns `DOCUMENT_LEXBOR_DISABLED`. FB2 (pugixml) and CBZ/CBR image extract do not require lexbor.
 
 ## Typical pipeline
 
-The SDK does not sniff-then-dispatch. Start with `extractDocumentText` unless you already know it is a comic. Every branch ends on an `OfflineTextBuffer` (markup, OCR, or app-joined). **Typical goal is TTS** (`createTTS().synthesize`). Because buffers are the pipeline contract, any other feature that takes that TextBuffer works the same way — offline punctuation, alignment, and so on. See [feature-pipelines.md](feature-pipelines.md).
+The SDK does not sniff-then-dispatch. Start with `extractDocumentText` unless you already know it is a comic. Every branch ends on an `OfflineTextBuffer` (markup, OCR, or app-joined). **Typical goal is TTS** (`createTts().synthesize`). Because buffers are the pipeline contract, any other feature that takes that TextBuffer works the same way — offline punctuation, alignment, and so on. See [feature-pipelines.md](feature-pipelines.md).
 
 Example **Read aloud** follows the `document/` branch into TTS; scan-PDF raster lives on Vision → OCR.
 
@@ -27,21 +27,21 @@ flowchart TD
 
   DT -->|"ok, imageOnly empty — hello.epub / hello.fb2 / hello.mobi / hello.azw3"| TTS1["TTS / any TextBuffer feature"]
   DT -->|"ok + imageOnly — mixed.epub / MOBI scan part"| DI1["extractDocumentImages"]
-  DI1 --> OCR1["createOCR().recognize"]
+  DI1 --> OCR1["createOcr().recognize"]
   OCR1 --> JOIN["app: concat markup + OCR by sectionIndex"]
   DT -.-> JOIN
   JOIN --> TTS2["TTS / any TextBuffer feature"]
-  DT -->|"ERR_DOC_NO_TEXT — manga.cbz / CBR"| DI2["extractDocumentImages"]
-  DI2 --> OCR2["createOCR().recognize"]
+  DT -->|"DOCUMENT_NO_TEXT — manga.cbz / CBR"| DI2["extractDocumentImages"]
+  DI2 --> OCR2["createOcr().recognize"]
   OCR2 --> TTS3["TTS / any TextBuffer feature"]
 
   PT -->|"ok — digital PDF"| TTS4["TTS / any TextBuffer feature"]
-  PT -->|"ERR_PDF_NO_TEXT_LAYER — scan PDF"| RZ["rasterizePdfPages"]
-  RZ --> OCR3["createOCR().recognize"]
+  PT -->|"PDF_NO_TEXT_LAYER — scan PDF"| RZ["rasterizePdfPages"]
+  RZ --> OCR3["createOcr().recognize"]
   OCR3 --> TTS5["TTS / any TextBuffer feature"]
 ```
 
-`extractDocumentImages` first is valid for a known CBZ/CBR. Pure-text books must not take that shortcut (`ERR_DOC_NO_IMAGES`).
+`extractDocumentImages` first is valid for a known CBZ/CBR. Pure-text books must not take that shortcut (`DOCUMENT_NO_IMAGES`).
 
 ## Quick start — text
 
@@ -58,7 +58,7 @@ const result = await extractDocumentText(
 // result.buffer === textOut. origin on spans is 'markup'.
 console.log(result.format, result.sectionCount, result.imageOnlySections.length);
 // imageOnlySections.length > 0 → mixed book: also run extractDocumentImages (below).
-// CBZ/CBR throw ERR_DOC_NO_TEXT here — catch and go to images, not a generic failure.
+// CBZ/CBR throw DOCUMENT_NO_TEXT here — catch and go to images, not a generic failure.
 ```
 
 ## Quick start — images
@@ -67,7 +67,7 @@ console.log(result.format, result.sectionCount, result.imageOnlySections.length)
 import {
   getOfflineImageBufferFrameInfo,
   OfflineImageBufferFrameView,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import { extractDocumentImages } from 'react-native-sherpa-onnx/document';
 
@@ -88,7 +88,7 @@ console.log(images.format, images.frameCount, f0.href, f0.pageNumber);
 />
 
 // Optional: await ocr.recognize(images.buffer, ocrOut); then TTS on OCR text.
-await releaseOfflineImageBuffer(images.buffer);
+await releasePipelineImageBuffer(images.buffer);
 ```
 
 ## Mixed books (app, not SDK)
@@ -106,13 +106,13 @@ const markupOut = await createEmptyOfflineTextBuffer();
 const text = await extractDocumentText(src, markupOut);
 
 if (text.imageOnlySections.length === 0) {
-  // Pure text: TTS markupOut. extractDocumentImages would be ERR_DOC_NO_IMAGES.
+  // Pure text: TTS markupOut. extractDocumentImages would be DOCUMENT_NO_IMAGES.
 } else {
   // Mixed: markupOut is incomplete for read-aloud until OCR fills the gaps.
   const images = await extractDocumentImages(src);
   const ocrOut = await createEmptyOfflineTextBuffer();
   await ocr.recognize(images.buffer, ocrOut);
-  // Join markup + OCR blocks by sectionIndex in the app, then createTTS().synthesize(joined).
+  // Join markup + OCR blocks by sectionIndex in the app, then createTts().synthesize(joined).
 }
 ```
 
@@ -137,7 +137,7 @@ function extractDocumentText(
 | `fs` / `app` (`cache`, `files`, …) / `pad` / iOS `appBundle` / iOS `securityScoped` | Direct seekable path. |
 | Android `app` + `apkAsset` | APK zip entry has no fd. Copied to `<cache>/fileio_apkasset/…` on first open; later opens are a cache hit. |
 | Android `contentUri` with ParcelFileDescriptor | Opened via `/proc/self/fd/N` (seekable). |
-| Android `contentUri` stream (no PFD) | `ERR_DOC_OPEN_FAILED` (not `fileio_nofd`). |
+| Android `contentUri` stream (no PFD) | `DOCUMENT_OPEN_FAILED` (not `fileio_nofd`). |
 
 ```ts
 type ExtractDocumentTextResult = {
@@ -180,7 +180,7 @@ type DocumentStructure = {
 
 For EPUB, FB2 and MOBI / AZW3, the buffer also carries a **reading structure**: sections with TOC titles, and blocks (paragraph, heading, image, separator) with their text ranges. It stays in native memory next to the text; `structure` is its summary. The [reader API](reader.md) builds on it, and its decomposition rules (including whitespace handling) are described there, versioned per format. CBZ / CBR have no `structure`. PDFs get one from `extractPdfTextLayer(…, { layout: 'paragraphs' })` ([pdf-offline.md](pdf-offline.md#reading-text-and-structure)).
 
-`sectionCount` / `sections` are linear spine items (`linear="yes"` or missing). `imageOnlySections` is a subset. Whole document without markup → `ERR_DOC_NO_TEXT`. Mixed EPUB is not an error.
+`sectionCount` / `sections` are linear spine items (`linear="yes"` or missing). `imageOnlySections` is a subset. Whole document without markup → `DOCUMENT_NO_TEXT`. Mixed EPUB is not an error.
 
 Progress: `SherpaOnnxDocProgress` `{ done, total, phase }` (`open` / `section` / `entry` / `done`).
 
@@ -214,9 +214,9 @@ type ExtractDocumentImagesResult = {
 | CBZ / CBR | Image files, natural sort; skip `ComicInfo.xml` / thumbs / `.` files; skip undecodable codecs |
 | EPUB / FB2 / MOBI image-only sections | Those sections only, order = `sectionIndex` |
 | EPUB with `scope: 'all'` | Every image referenced in reading order (image-only sections and inline `img` / SVG `image`), each path once |
-| Pure text document | `ERR_DOC_NO_IMAGES` |
+| Pure text document | `DOCUMENT_NO_IMAGES` |
 
-Text extract first is optional. After a successful text extract with empty `imageOnlySections`, images still return `ERR_DOC_NO_IMAGES`. Zero decodable frames after skips → `ERR_DOC_NO_IMAGES`.
+Text extract first is optional. After a successful text extract with empty `imageOnlySections`, images still return `DOCUMENT_NO_IMAGES`. Zero decodable frames after skips → `DOCUMENT_NO_IMAGES`.
 
 CBZ/CBR `pageNumber` is 1-based **after** sort; `href` is the archive path. EPUB/FB2 frames use `sectionIndex` + `href`. MOBI image frames use `href` like `recindex:1`.
 
@@ -228,7 +228,7 @@ function detectDocumentFormat(
 ): Promise<'epub' | 'fb2' | 'mobi' | 'cbz' | 'cbr' | 'pdf' | null>;
 ```
 
-Reads the file signature and, for ZIP / RAR, the archive entries. Nothing is extracted and lexbor is not needed. `null` for any other content (plain text, HTML, unknown). Also reports `'pdf'`, which this module does not extract (use [`pdf/`](pdf-offline.md)). Errors: `ERR_DOC_INVALID_ARGUMENT`, `ERR_DOC_OPEN_FAILED` (unreadable file or broken archive), `ERR_DOC_ARCHIVE_DISABLED` (ZIP / RAR without libarchive).
+Reads the file signature and, for ZIP / RAR, the archive entries. Nothing is extracted and lexbor is not needed. `null` for any other content (plain text, HTML, unknown). Also reports `'pdf'`, which this module does not extract (use [`pdf/`](pdf-offline.md)). Errors: `DOCUMENT_INVALID_ARGUMENT`, `DOCUMENT_OPEN_FAILED` (unreadable file or broken archive), `DOCUMENT_ARCHIVE_DISABLED` (ZIP / RAR without libarchive).
 
 ## Formats
 
@@ -238,13 +238,13 @@ Sniff is by file signature / container, not extension. `format` is on the result
 |--------|----------------------|-------------------------|
 | EPUB 2 / 3 | Spine XHTML, reading order; `linear="no"` skipped | Spine items **without** extractable text |
 | FB2 / FB2.ZIP / FBZ | XML document order (`format: 'fb2'` even inside a zip) | Sections without accompanying text (`<binary>`) |
-| CBZ | `ERR_DOC_NO_TEXT` | ZIP images, natural sort of archive paths |
-| CBR | `ERR_DOC_NO_TEXT` | Same as CBZ; RAR/RAR5 via libarchive |
+| CBZ | `DOCUMENT_NO_TEXT` | ZIP images, natural sort of archive paths |
+| CBR | `DOCUMENT_NO_TEXT` | Same as CBZ; RAR/RAR5 via libarchive |
 | MOBI / PRC / AZW / AZW3 (KF8), no DRM | PalmDOC / HUFF/CDIC HTML in reading order | Image-only parts (`recindex`), not cover art |
 
-Successful text + empty `imageOnlySections` → later images call is `ERR_DOC_NO_IMAGES`. Successful text + `imageOnlySections.length > 0` is a **mixed book**, not an error. Whole-document no markup (CBZ/CBR, scan EPUB) → `ERR_DOC_NO_TEXT`; images still work (undecodable files skipped).
+Successful text + empty `imageOnlySections` → later images call is `DOCUMENT_NO_IMAGES`. Successful text + `imageOnlySections.length > 0` is a **mixed book**, not an error. Whole-document no markup (CBZ/CBR, scan EPUB) → `DOCUMENT_NO_TEXT`; images still work (undecodable files skipped).
 
-Out of scope: PDF ([`pdf/`](pdf-offline.md)), KFX / AZW4 / Topaz, DRM Kindle files (`ERR_DOC_DRM`), Office, TXT, loose HTML, DjVu, audio/dictionary MOBI. Font-only EPUB `encryption.xml` is **not** DRM.
+Out of scope: PDF ([`pdf/`](pdf-offline.md)), KFX / AZW4 / Topaz, DRM Kindle files (`DOCUMENT_DRM`), Office, TXT, loose HTML, DjVu, audio/dictionary MOBI. Font-only EPUB `encryption.xml` is **not** DRM.
 
 ## Markup spans
 
@@ -268,16 +268,16 @@ Blocks joined with `\n\n`; `<br>` → `\n`; ruby keeps `rb`, drops `rt`/`rp`; `s
 
 | Code | When |
 |------|------|
-| `ERR_DOC_ARCHIVE_DISABLED` | libarchive built out |
-| `ERR_DOC_LEXBOR_DISABLED` | lexbor not linked (`sherpaOnnxEnableLexbor=true` / `SHERPA_ONNX_ENABLE_LEXBOR=1`); EPUB/MOBI HTML text |
-| `ERR_DOC_UNSUPPORTED_FORMAT` | PDF, HTML file, KFX / AZW4 / Topaz / audio / dictionary MOBI, unknown |
-| `ERR_DOC_DRM` | Content encryption / password-protected archive |
-| `ERR_DOC_OPEN_FAILED` | Unreadable, non-seekable stream, or archive over **10 000** entries / **64 MiB** per file / **512 MiB** uncompressed |
-| `ERR_DOC_NO_TEXT` | No markup in the whole document |
-| `ERR_DOC_NO_IMAGES` | No image-only sections / no decodable image |
-| `ERR_DOC_INVALID_ARGUMENT` | Bad source / missing or already populated `textOut` |
-| `ERR_DOC_CANCELLED` | AbortSignal |
-| `ERR_DOC_PARSE_FAILED` | Broken OPF / XHTML / FB2 / MOBI |
+| `DOCUMENT_ARCHIVE_DISABLED` | libarchive built out |
+| `DOCUMENT_LEXBOR_DISABLED` | lexbor not linked (`sherpaOnnxEnableLexbor=true` / `SHERPA_ONNX_ENABLE_LEXBOR=1`); EPUB/MOBI HTML text |
+| `DOCUMENT_UNSUPPORTED_FORMAT` | PDF, HTML file, KFX / AZW4 / Topaz / audio / dictionary MOBI, unknown |
+| `DOCUMENT_DRM` | Content encryption / password-protected archive |
+| `DOCUMENT_OPEN_FAILED` | Unreadable, non-seekable stream, or archive over **10 000** entries / **64 MiB** per file / **512 MiB** uncompressed |
+| `DOCUMENT_NO_TEXT` | No markup in the whole document |
+| `DOCUMENT_NO_IMAGES` | No image-only sections / no decodable image |
+| `DOCUMENT_INVALID_ARGUMENT` | Bad source / missing or already populated `textOut` |
+| `DOCUMENT_CANCELLED` | AbortSignal |
+| `DOCUMENT_PARSE_FAILED` | Broken OPF / XHTML / FB2 / MOBI |
 
 ## See also
 

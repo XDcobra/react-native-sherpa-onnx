@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { DiarizationErrorCode } from './types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { sdkError } from '../sdkError';
 
 const DEFAULT_THRESHOLD = 0.5;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -28,10 +29,10 @@ function resolveThreshold(options?: MapDiarizationToNamesOptions): number {
  * Does not mutate the segment buffer. Prefer the same embedding model for SID
  * enroll and `createDiarization({ embedding })`.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — `diar` or `sid` is missing the required methods.
- * @throws {Error} `DIARIZATION_ERROR` — native cluster embedding read failed.
+ * @throws {Error} `DIARIZATION_FAILED` — native cluster embedding read failed.
  * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — diarization engine is not initialized.
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — segment buffer id is malformed.
- * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_ERROR` — SID `search` failed.
+ * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — SID `search` failed.
  * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted.
  */
 export async function mapDiarizationToNames(
@@ -41,13 +42,15 @@ export async function mapDiarizationToNames(
   options?: MapDiarizationToNamesOptions
 ): Promise<MapDiarizationToNamesResult> {
   if (diar == null || typeof diar.getClusterEmbeddings !== 'function') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: diar must expose getClusterEmbeddings()`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `diar must expose getClusterEmbeddings()`
     );
   }
   if (sid == null || typeof sid.search !== 'function') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: sid must expose search(embedding, options?)`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `sid must expose search(embedding, options?)`
     );
   }
   resolveOfflineSegmentBufferId(diarizationSegments);
@@ -85,14 +88,20 @@ export async function mapDiarizationToNames(
         continue;
       }
       const sampleRate = seg.sampleRate > 0 ? seg.sampleRate : 0;
-      const startSec = sampleRate > 0 ? seg.startSample / sampleRate : 0;
-      const endSec = sampleRate > 0 ? seg.endSample / sampleRate : 0;
+      const startUs =
+        sampleRate > 0
+          ? Math.round((seg.startSample * 1_000_000) / sampleRate)
+          : 0;
+      const endUs =
+        sampleRate > 0
+          ? Math.round((seg.endSample * 1_000_000) / sampleRate)
+          : 0;
       timeline.push({
         startSample: seg.startSample,
         endSample: seg.endSample,
         sampleRate: seg.sampleRate,
-        startSec,
-        endSec,
+        startUs,
+        endUs,
         clusterId,
         name: clusterToName.has(clusterId)
           ? clusterToName.get(clusterId) ?? null

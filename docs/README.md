@@ -12,6 +12,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 | Guide | Description |
 |-------|-------------|
 | [memory-and-models.md](./memory-and-models.md) | OOM awareness, model sizing, concurrent engine budgets, buffer planning |
+| [memory-pressure.md](./memory-pressure.md) | `onMemoryPressure`: the OS memory signals as a JS event, what the SDK drops first, native usage in the payload |
 | [feature-pipelines.md](./feature-pipelines.md) | Named end-to-end pipeline recipes across offline/streaming features |
 | [model-setup.md](./model-setup.md) | `FileSource`, bundled/PAD/downloaded paths, discovery APIs, expected folder layouts |
 | [model-delivery-pad-odr.md](./model-delivery-pad-odr.md) | Ship models: PAD (install-time / fast-follow / on-demand) & iOS ODR / bundle |
@@ -47,7 +48,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 
 | Guide | Description |
 |-------|-------------|
-| [vad-streaming.md](./vad-streaming.md) | Streaming VAD — `createStreamingVAD`, Silero / Ten VAD models |
+| [vad-streaming.md](./vad-streaming.md) | Streaming VAD — `createStreamingVad`, Silero / Ten VAD models |
 
 ---
 
@@ -55,7 +56,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 
 | Guide | Description |
 |-------|-------------|
-| [kws-streaming.md](./kws-streaming.md) | Streaming keyword spotting / wake-word — `createKeywordSpotting`, `keywords.txt`, live buffers |
+| [kws-streaming.md](./kws-streaming.md) | Streaming keyword spotting / wake-word — `createKws`, `keywords.txt`, live buffers |
 
 > Offline/batch KWS is not available. `kws-streaming.md` is the sole KWS surface.
 
@@ -111,7 +112,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 
 | Guide | Description |
 |-------|-------------|
-| [ocr-offline.md](./ocr-offline.md) | Offline OCR — `createOCR` / `recognize` (ImageBuffer → TextBuffer + spatial spans); family `ppocr` · `doctr` · `doc_vlm` |
+| [ocr-offline.md](./ocr-offline.md) | Offline OCR — `createOcr` / `recognize` (ImageBuffer → TextBuffer + spatial spans); `modelType` `ppocr` · `doctr` · `doc_vlm` |
 | [pdf-offline.md](./pdf-offline.md) | Offline PDF text-layer extract + page raster → ImageBuffer (opt-in PDFium); OCR stays explicit |
 | [document-offline.md](./document-offline.md) | Offline e-documents (EPUB/FB2/MOBI markup → TextBuffer; CBZ/CBR / image-only → ImageBuffer); OCR stays explicit |
 
@@ -161,9 +162,11 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 | [segmentbuffer-streaming.md](./segmentbuffer-streaming.md) | Live segment buffer — streaming segment linking |
 | [imagebuffer-offline.md](./imagebuffer-offline.md) | Offline image buffer — lazy file create, multi-frame, spatial OCR input |
 | [imagebuffer-streaming.md](./imagebuffer-streaming.md) | Live image buffer — compressed ring/spool, FileSource ingest, events, finalize → OCR |
-| [videobuffer-offline.md](./videobuffer-offline.md) | Offline video buffer — probe, FileSource open, image/audio extract, frame export, OCR `ptsMs`, [budgets](./videobuffer-offline.md#budgets) |
+| [videobuffer-offline.md](./videobuffer-offline.md) | Offline video buffer — probe, FileSource open, image/audio extract, frame export, OCR `ptsUs`, [budgets](./videobuffer-offline.md#budgets) |
 | [videobuffer-streaming.md](./videobuffer-streaming.md) | Live video buffer — ring/spool, FileSource ingest, events, live audio tap |
 | [videopreview.md](./videopreview.md) | Player object + `<VideoPreviewView>` for VideoBuffer preview (A/V, seek, live edge) |
+| [audiomix.md](./audiomix.md) | Native audio mixer — mix plans (fades, automation, ducking, crossfades, pan), live playback with plan changes, render, `exportVideo` sound |
+| [audiopeaks.md](./audiopeaks.md) | Audio peaks — streaming min / max per bucket for waveforms, copied into a reused `Float32Array` (JSI), bounded memory for long files |
 
 ---
 

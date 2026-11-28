@@ -3,7 +3,7 @@ package com.sherpaonnx.enhancement.config
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.bridge.InitModeModelPathsParser
 
-/** Parse `initializeEnhancement` / `initializeOnlineEnhancement` TurboModule maps. */
+/** Parse `initializeEnhancement` / `initializeStreamingEnhancement` TurboModule maps. */
 internal object EnhancementInitOptionsParser {
   data class Parsed(
     val initMode: String,

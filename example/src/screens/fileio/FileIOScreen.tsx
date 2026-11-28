@@ -60,6 +60,44 @@ import {
   describeFileioActiveInputSummary,
   runFileioBatch,
 } from './fileioBatch';
+import {
+  FILEIO_EXPORT_PRESETS,
+  type FileioExportPresetId,
+} from './fileioExportPresets';
+import {
+  buildCanvas,
+  CANVAS_BACKGROUNDS,
+  CANVAS_FITS,
+  CANVAS_PRESETS,
+  type CanvasBackgroundId,
+  type CanvasPresetId,
+} from './canvasPresets';
+import type { ExportVideoFit } from 'react-native-sherpa-onnx/videobuffer';
+import { TEST_LUT_FILES } from '../../videoConfig';
+
+type LutChoiceId = 'none' | 'warm' | 'logTo709';
+
+/** E25: the bundled LUTs of the encode step. */
+const LUT_CHOICES: {
+  id: LutChoiceId;
+  label: string;
+  path?: string;
+  inputSpace?: 'rec709' | 'source';
+}[] = [
+  { id: 'none', label: 'No LUT' },
+  {
+    id: 'warm',
+    label: 'LUT: warm look (Rec.709)',
+    path: TEST_LUT_FILES.warm,
+    inputSpace: 'rec709',
+  },
+  {
+    id: 'logTo709',
+    label: 'LUT: log → 709 (source signal)',
+    path: TEST_LUT_FILES.logTo709,
+    inputSpace: 'source',
+  },
+];
 
 const FILE_DESTINATION_OPTIONS: {
   kind: FileDestination['kind'];
@@ -189,6 +227,14 @@ export default function FileIOScreen() {
   const [imageOutputFormat, setImageOutputFormat] =
     useState<ImageExportFormat>('jpeg');
   const [maxSide, setMaxSide] = useState(0);
+  const [canvasPreset, setCanvasPreset] = useState<CanvasPresetId>('off');
+  const [canvasFit, setCanvasFit] = useState<ExportVideoFit>('fill');
+  const [canvasBackground, setCanvasBackground] =
+    useState<CanvasBackgroundId>('blur');
+  const [exportPreset, setExportPreset] =
+    useState<FileioExportPresetId>('plain');
+  const [keepHdr, setKeepHdr] = useState(false);
+  const [lutChoice, setLutChoice] = useState<LutChoiceId>('none');
   const [keepChannels, setKeepChannels] = useState(false);
   const [videoStill, setVideoStill] = useState<FileioDecodedStill | null>(null);
   const videoStillRef = useRef<FileioDecodedStill | null>(null);
@@ -435,7 +481,11 @@ export default function FileIOScreen() {
             decodePolicy: codecPolicy,
             encodePolicy: codecPolicy,
             maxSide,
+            canvas: buildCanvas(canvasPreset, canvasBackground),
+            fit: canvasPreset === 'off' ? undefined : canvasFit,
             keepStill: mediaMode === 'video',
+            preset: mediaMode === 'video' ? exportPreset : undefined,
+            container: videoOutputFormat,
             keepChannels,
           },
           mediaMode
@@ -460,8 +510,15 @@ export default function FileIOScreen() {
               outputFormat: videoOutputFormat,
               codec: videoExportCodec,
               maxSide,
+              canvas: buildCanvas(canvasPreset, canvasBackground),
+              fit: canvasPreset === 'off' ? undefined : canvasFit,
               decodePolicy: codecPolicy,
               encodePolicy: codecPolicy,
+              preset: exportPreset,
+              keepHdr,
+              lutPath: LUT_CHOICES.find((l) => l.id === lutChoice)?.path,
+              lutInputSpace: LUT_CHOICES.find((l) => l.id === lutChoice)
+                ?.inputSpace,
             })
           : mediaMode === 'image'
           ? await runFileioImageEncode({
@@ -519,6 +576,12 @@ export default function FileIOScreen() {
     codecPolicy,
     batchAllImageSamples,
     maxSide,
+    canvasPreset,
+    keepHdr,
+    lutChoice,
+    canvasFit,
+    canvasBackground,
+    exportPreset,
     keepChannels,
     replaceVideoStill,
   ]);
@@ -1279,6 +1342,180 @@ export default function FileIOScreen() {
                       style={[styles.chipText, active && styles.chipTextActive]}
                     >
                       {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {mediaMode === 'video' && operation !== 'probe' && !isBatch && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Canvas</Text>
+            <Text style={styles.sectionHint}>
+              The picture's frame (E23) for exportVideo (Encode) and
+              exportVideoFrame (Decode): the output has the canvas size (maxSide
+              applies). Fill covers it, Fit letterboxes the whole picture onto
+              the background.
+            </Text>
+            <View style={styles.chipRow}>
+              {CANVAS_PRESETS.map((preset) => {
+                const active = canvasPreset === preset.id;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setCanvasPreset(preset.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Canvas ${preset.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {canvasPreset !== 'off' && (
+              <>
+                <View style={styles.chipRow}>
+                  {CANVAS_FITS.map((f) => {
+                    const active = canvasFit === f.id;
+                    return (
+                      <Pressable
+                        key={f.id}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setCanvasFit(f.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Canvas fit ${f.label}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {f.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.chipRow}>
+                  {CANVAS_BACKGROUNDS.map((b) => {
+                    const active = canvasBackground === b.id;
+                    return (
+                      <Pressable
+                        key={b.id}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setCanvasBackground(b.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Canvas background ${b.label}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            active && styles.chipTextActive,
+                          ]}
+                        >
+                          {b.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+          </View>
+        )}
+
+        {encodingVideo && !isBatch && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Export preset</Text>
+            <Text style={styles.sectionHint}>
+              {FILEIO_EXPORT_PRESETS.find((p) => p.id === exportPreset)?.hint}
+            </Text>
+            <View style={styles.chipRow}>
+              {FILEIO_EXPORT_PRESETS.map((preset) => {
+                const active = exportPreset === preset.id;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setExportPreset(preset.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Export preset ${preset.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {encodingVideo && !isBatch && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>Colour (E25)</Text>
+            <Text style={styles.sectionHint}>
+              HDR and Log clips are tone mapped to SDR by default. Keep HDR
+              writes 10-bit HEVC (HLG / PQ) where getHdrExportSupport() says so
+              (the readout shows its answer). A LUT is a bundled synthetic
+              `.cube` (the SDK bundles no looks).
+            </Text>
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { id: false, label: 'SDR' },
+                  { id: true, label: 'Keep HDR' },
+                ] as const
+              ).map((o) => {
+                const active = keepHdr === o.id;
+                return (
+                  <Pressable
+                    key={o.label}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setKeepHdr(o.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Dynamic range ${o.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {o.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.chipRow}>
+              {LUT_CHOICES.map((o) => {
+                const active = lutChoice === o.id;
+                return (
+                  <Pressable
+                    key={o.id}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setLutChoice(o.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`LUT ${o.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {o.label}
                     </Text>
                   </Pressable>
                 );

@@ -33,12 +33,12 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 
 | Public concept | Typical producers | Typical consumers | Notes |
 | --- | --- | --- | --- |
-| `OfflineAudioBuffer` (`off_*`) | `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, offline feature outputs | `createSTT().transcribe`, `createEnhancement().enhance`, `createSeparation().separate`, `createAlignment().alignTextToAudio`, `saveAudioAsFile` | Batch input/output; deterministic completion |
-| `LiveAudioBuffer` (`live_*`) | `createEmptyLiveAudioBuffer`, mic capture, file ingest, streaming feature outputs | `createStreamingSTT().transcribe`, `createStreamingEnhancement().enhance`, `createSeparation().separate` (live overload), VAD `process`, `labelLiveSegments`, PCM player | Continuous stream; supports running pipelines |
-| `OfflineTextBuffer` (`txt_off_*`) | `createOfflineTextBufferFromText`, offline STT output, offline punctuation output, offline OCR output, `extractDocumentText`, `extractPdfTextLayer` | `createTTS().synthesize`, `createAlignment().alignTextToAudio`, offline punctuation input | Batch text handoff; OCR / PDF / markup also write spatial spans |
-| `OfflineImageBuffer` (`img_off_*`) | `createOfflineImageBufferFromFiles` (lazy), `rasterizePdfPages`, `extractDocumentImages` | `createOCR().recognize`, FrameView, export | File create stays compressed until ensure / OCR |
+| `OfflineAudioBuffer` (`off_*`) | `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, offline feature outputs | `createStt().transcribe`, `createEnhancement().enhance`, `createSeparation().separate`, `createAlignment().alignTextToAudio`, `saveAudioAsFile` | Batch input/output; deterministic completion |
+| `LiveAudioBuffer` (`live_*`) | `createEmptyLiveAudioBuffer`, mic capture, file ingest, streaming feature outputs | `createStreamingStt().transcribe`, `createStreamingEnhancement().enhance`, `createSeparation().separate` (live overload), VAD `process`, `labelLiveSegments`, PCM player | Continuous stream; supports running pipelines |
+| `OfflineTextBuffer` (`txt_off_*`) | `createOfflineTextBufferFromText`, offline STT output, offline punctuation output, offline OCR output, `extractDocumentText`, `extractPdfTextLayer` | `createTts().synthesize`, `createAlignment().alignTextToAudio`, offline punctuation input | Batch text handoff; OCR / PDF / markup also write spatial spans |
+| `OfflineImageBuffer` (`img_off_*`) | `createOfflineImageBufferFromFiles` (lazy), `rasterizePdfPages`, `extractDocumentImages` | `createOcr().recognize`, FrameView, export | File create stays compressed until ensure / OCR |
 | `LiveImageBuffer` (`img_live_*`) | `createEmptyLiveImageBuffer`, `appendLiveImageFrame`, `ingestFileToLiveImageBuffer` | OCR / FrameView / export **after** `finalizeLiveImageBuffer` | Compressed JPEG/WebP/HEIC ring; recording → finished; same id |
-| `LiveTextBuffer` (`txt_live_*`) | app commits, streaming STT output, streaming punctuation output | `createTTS().synthesize` (live overload), streaming punctuation input | Partial + committed segments |
+| `LiveTextBuffer` (`txt_live_*`) | app commits, streaming STT output, streaming punctuation output | `createTts().synthesize` (live overload), streaming punctuation input | Partial + committed segments |
 | `OfflineSegmentBuffer` (`seg_off_*`) | offline alignment output, offline VAD/segmentation outputs, SID `labelOfflineSegments` | subtitle/timestamp export, anchor input for advanced alignment modes | Segment metadata for post-processing |
 | `LiveSegmentBuffer` (`seg_live_*`) | streaming VAD output, live segmentation attachments, SID `labelLiveSegments` | gating, timeline UI, downstream orchestration | Event-driven segment stream |
 | Segmentation engine (`react-native-sherpa-onnx/segment`) | attached to text/audio streams or offline orchestrators | STT/TTS/enhancement/separation/punctuation/alignment chunk orchestration | Use to bound peak memory on offline-heavy workloads |
@@ -48,7 +48,7 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 ```mermaid
 flowchart LR
   A[FileSource or samples] --> B[OfflineAudioBuffer]
-  B --> C[createSTT().transcribe]
+  B --> C[createStt().transcribe]
   C --> D[OfflineTextBuffer]
   D --> E[Read text or pass to offline punctuation or offline TTS]
 ```
@@ -67,7 +67,7 @@ Related docs:
 ```mermaid
 flowchart LR
   A[Mic or file ingest] --> B[LiveAudioBuffer]
-  B --> C[createStreamingSTT().transcribe]
+  B --> C[createStreamingStt().transcribe]
   C --> D[LiveTextBuffer]
   D --> E[Partial or committed transcript UI]
 ```
@@ -85,7 +85,7 @@ Related docs:
 
 ```mermaid
 flowchart LR
-  A[OfflineTextBuffer] --> B[createTTS().synthesize]
+  A[OfflineTextBuffer] --> B[createTts().synthesize]
   B --> C[OfflineAudioBuffer]
   C --> D[PCM playback or saveAudioAsFile]
 ```
@@ -104,7 +104,7 @@ Related docs:
 ```mermaid
 flowchart LR
   A[App commits text segments] --> B[LiveTextBuffer]
-  B --> C[createTTS().synthesize Live overload]
+  B --> C[createTts().synthesize Live overload]
   C --> D[LiveAudioBuffer]
   D --> E[PCM playback or finalize to offline audio]
 ```
@@ -200,7 +200,7 @@ Related docs:
 
 ```mermaid
 flowchart LR
-  A[OfflineTextBuffer plain text] --> B[createOfflinePunctuation().punctuate]
+  A[OfflineTextBuffer plain text] --> B[createPunctuation().punctuate]
   B --> C[OfflineTextBuffer punctuated]
   C --> D[Offline TTS or alignment]
 ```
@@ -236,12 +236,12 @@ Related docs:
 ```mermaid
 flowchart LR
   A[FileSource images] --> B[OfflineImageBuffer]
-  B --> C["createOCR().recognize"]
+  B --> C["createOcr().recognize"]
   C --> D[OfflineTextBuffer text + spatial spans]
   D --> E[UI overlay or offline TTS]
 ```
 
-`ppocr`, `doctr`, `doc_vlm`, `nemotron_parse`, and `paddleocr_vl` use the same `createOCR` → `recognize` pipeline. `modelType: 'auto'` resolves from the manifest `family`, then from pack layout. `OcrRecognizeResult` is discriminated on `family`: VLM families share `raw` / `content` / `elements` / `instruction` / `complete` / `stopReason` on the promise (not on the text buffer).
+`ppocr`, `doctr`, `doc_vlm`, `nemotron_parse`, and `paddleocr_vl` use the same `createOcr` → `recognize` pipeline. `modelType: 'auto'` resolves from the manifest `family`, then from pack layout. `OcrRecognizeResult` is discriminated on `family`: VLM families share `raw` / `content` / `elements` / `instruction` / `complete` / `stopReason` on the promise (not on the text buffer).
 
 When to use:
 - Batch page/document OCR with deterministic completion.
@@ -261,7 +261,7 @@ Live stills follow the same OCR call after finalize (no live-OCR-while-recording
 flowchart LR
   A[createEmptyLiveImageBuffer] --> B[append / ingest JPEG WebP HEIC]
   B --> C[finalizeLiveImageBuffer]
-  C --> D["createOCR().recognize"]
+  C --> D["createOcr().recognize"]
   D --> E[OfflineTextBuffer]
 ```
 
@@ -273,13 +273,13 @@ flowchart LR
   B --> C[OfflineTextBuffer markup]
   A --> D[extractDocumentImages]
   D --> E[OfflineImageBuffer]
-  E --> F["createOCR().recognize"]
+  E --> F["createOcr().recognize"]
   F --> G[OfflineTextBuffer ocr]
   C --> H[App TTS concat]
   G --> H
 ```
 
-`extractDocumentText` never runs OCR. Image-only spine items, MOBI `recindex` parts, and CBZ/CBR pages go through `extractDocumentImages`, then the existing `createOCR().recognize` path. Mixed books: the app concatenates markup and OCR slices by `sectionIndex`.
+`extractDocumentText` never runs OCR. Image-only spine items, MOBI `recindex` parts, and CBZ/CBR pages go through `extractDocumentImages`, then the existing `createOcr().recognize` path. Mixed books: the app concatenates markup and OCR slices by `sectionIndex`.
 
 When to use:
 - EPUB/FB2/MOBI flowing text for TTS without a reader widget.
@@ -295,9 +295,9 @@ Related docs:
 
 ```mermaid
 flowchart LR
-  A[LiveAudioBuffer] --> B[createStreamingVAD().process]
+  A[LiveAudioBuffer] --> B[createStreamingVad().process]
   B --> C[LiveSegmentBuffer speech events]
-  A --> D[createStreamingSTT().transcribe]
+  A --> D[createStreamingStt().transcribe]
   D --> E[LiveTextBuffer]
 ```
 
@@ -383,7 +383,7 @@ flowchart LR
 
 When to use:
 - Offline-only or offline-first models on mobile devices with limited memory.
-- Long recordings or large text jobs that risk `OFFLINE_OOM` in one-shot runs.
+- Long recordings or large text jobs that risk `<MODULE>_OUT_OF_MEMORY` in one-shot runs.
 
 Read the full segmentation and memory guidance:
 - [segmentation-engine.md](segmentation-engine.md)
@@ -392,9 +392,11 @@ Read the full segmentation and memory guidance:
 ## Example app
 
 
-| ![Example 1](./images/example/pipeline_offline_1.png) | ![Example 2](./images/example/pipeline_offline_2.png) | ![Example 3](./images/example/pipeline_offline_3.png) |
+| ![Offline pipeline: audio source, Whisper Tiny and VITS TTS models, segmentation off](./images/example/pipeline_offline_1.png) | ![Offline pipeline: auto segmentation evaluators for the STT and TTS stages](./images/example/pipeline_offline_2.png) | ![Offline pipeline: transcript, synthesized audio and STT and TTS pipeline segments](./images/example/pipeline_offline_3.png) |
 | --- | --- | --- |
-| ![Example 4](./images/example/pipeline_streaming_1.png) | ![Example 5](./images/example/pipeline_streaming_2.png) | ![Example 6](./images/example/pipeline_streaming_3.png) |
+| ![Live pipeline: file to STT to TTS flow and live overload STT model](./images/example/pipeline_streaming_1.png) | ![Live pipeline: TTS live overload model, text segmentation and Start Live Pipeline](./images/example/pipeline_streaming_2.png) | ![Live pipeline: committed transcript, segment events and captured TTS output](./images/example/pipeline_streaming_3.png) |
+
+*Screenshots: the example app's Offline Pipeline Showcase (first row) and Live Pipeline Showcase (second row) screens — first row, left: the audio source buttons with the STT and TTS model choices and segmentation switched off; middle: the same screen with auto segmentation and its evaluator settings for both stages; right: the transcript, the synthesized audio with Play, and the list of pipeline segments. Second row, left: the pipeline flow, input source and the live overload STT model with speech segmentation; middle: the live overload TTS model, the shared text segmentation settings and the Start Live Pipeline button; right: the live transcript, the segment events and the captured TTS output buffer.*
 
 
 The monorepo example exposes **Offline Pipeline Showcase** and **Live Pipeline Showcase** as developer compositions across STT/TTS buffers. See [example/README.md](../example/README.md#offline-pipeline-showcase-file---stt---tts---playback) and [Live Pipeline Showcase](../example/README.md#live-pipeline-showcase-micfile---stt---tts---playback).

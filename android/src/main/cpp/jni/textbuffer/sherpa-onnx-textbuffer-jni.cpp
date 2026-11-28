@@ -110,7 +110,7 @@ std::string segmentsToJson(const std::vector<TextSegment> &segments) {
       if (t > 0) out << ',';
       appendJsonEscaped(out, seg.tokens[t]);
     }
-    out << "],\"timestamps\":[";
+    out << "],\"timestampsUs\":[";
     for (size_t t = 0; t < seg.timestamps.size(); ++t) {
       if (t > 0) out << ',';
       out << seg.timestamps[t];
@@ -134,14 +134,16 @@ std::vector<std::string> jstringArrayToContentUtf8(JNIEnv *env, jobjectArray arr
   return out;
 }
 
-std::vector<float> jfloatArrayToVector(JNIEnv *env, jfloatArray arr) {
-  std::vector<float> out;
+/** Token times in µs (Kotlin `LongArray`). */
+std::vector<int64_t> jlongArrayToVector(JNIEnv *env, jlongArray arr) {
+  std::vector<int64_t> out;
   if (!arr) return out;
   const jsize n = env->GetArrayLength(arr);
-  out.resize((size_t)n);
+  std::vector<jlong> raw((size_t)n);
   if (n > 0) {
-    env->GetFloatArrayRegion(arr, 0, n, out.data());
+    env->GetLongArrayRegion(arr, 0, n, raw.data());
   }
+  out.assign(raw.begin(), raw.end());
   return out;
 }
 
@@ -220,14 +222,14 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeAppendText(JNIEnv *env,
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCommitSegment(
-    JNIEnv *env, jclass, jstring liveId, jstring text, jobjectArray tokens, jfloatArray timestamps,
+    JNIEnv *env, jclass, jstring liveId, jstring text, jobjectArray tokens, jlongArray timestampsUs,
     jstring source, jstring metaJson) {
   auto live = txt_get_live_entry(jstringToUtf8(env, liveId));
   if (!live) return -1;
   try {
     return live->commitSegment(jstringToContentUtf8(env, text),
                                jstringArrayToContentUtf8(env, tokens),
-                               jfloatArrayToVector(env, timestamps), jstringToUtf8(env, source),
+                               jlongArrayToVector(env, timestampsUs), jstringToUtf8(env, source),
                                jstringToContentUtf8(env, metaJson));
   } catch (...) {
     return -1;
@@ -321,10 +323,10 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReadOfflineText(JNIEnv 
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReadOfflineTextSlice(
-    JNIEnv *env, jclass, jstring bufferId, jint startUtf16, jint maxUtf16) {
+    JNIEnv *env, jclass, jstring bufferId, jint utf16Start, jint maxUtf16) {
   std::vector<uint16_t> units;
   std::string err;
-  if (!txt_copy_offline_text_utf16_units(jstringToUtf8(env, bufferId), startUtf16, maxUtf16, &units,
+  if (!txt_copy_offline_text_utf16_units(jstringToUtf8(env, bufferId), utf16Start, maxUtf16, &units,
                                          &err)) {
     return nullptr;
   }
@@ -333,10 +335,10 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReadOfflineTextSlice(
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeSnapshotTextSlice(
-    JNIEnv *env, jclass, jstring liveId, jint startUtf16, jint maxUtf16) {
+    JNIEnv *env, jclass, jstring liveId, jint utf16Start, jint maxUtf16) {
   std::vector<uint16_t> units;
   std::string err;
-  if (!txt_copy_live_snapshot_utf16_units(jstringToUtf8(env, liveId), startUtf16, maxUtf16, &units,
+  if (!txt_copy_live_snapshot_utf16_units(jstringToUtf8(env, liveId), utf16Start, maxUtf16, &units,
                                           &err)) {
     return nullptr;
   }
@@ -346,7 +348,7 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeSnapshotTextSlice(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativePopulateIfEmpty(
     JNIEnv *env, jclass, jstring bufferId, jstring text, jobjectArray tokens,
-    jfloatArray timestamps, jfloatArray durations, jstring lang, jstring emotion, jstring event,
+    jlongArray timestampsUs, jlongArray durationsUs, jstring lang, jstring emotion, jstring event,
     jstring spatialSpansJson) {
   std::vector<TxtSpatialSpan> spans;
   const std::string spansRaw = jstringToContentUtf8(env, spatialSpansJson);
@@ -356,8 +358,8 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativePopulateIfEmpty(
   std::string err;
   return txt_populate_offline_if_empty(
              jstringToUtf8(env, bufferId), jstringToContentUtf8(env, text),
-             jstringArrayToContentUtf8(env, tokens), jfloatArrayToVector(env, timestamps),
-             jfloatArrayToVector(env, durations), jstringToContentUtf8(env, lang),
+             jstringArrayToContentUtf8(env, tokens), jlongArrayToVector(env, timestampsUs),
+             jlongArrayToVector(env, durationsUs), jstringToContentUtf8(env, lang),
              jstringToContentUtf8(env, emotion), jstringToContentUtf8(env, event), spans, &err)
              ? JNI_TRUE
              : JNI_FALSE;
@@ -378,7 +380,7 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeOfflineTimestampsSlice(
     JNIEnv *env, jclass, jstring bufferId, jint start, jint maxCount) {
   auto off = txt_get_offline_entry(jstringToUtf8(env, bufferId));
   if (!off) return nullptr;
-  return contentUtf8ToJstring(env, txt_span_json::encodeFloatSlice(off->timestamps, start, maxCount));
+  return contentUtf8ToJstring(env, txt_span_json::encodeInt64Slice(off->timestamps, start, maxCount));
 }
 
 JNIEXPORT jstring JNICALL
@@ -386,7 +388,7 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeOfflineDurationsSlice(
     JNIEnv *env, jclass, jstring bufferId, jint start, jint maxCount) {
   auto off = txt_get_offline_entry(jstringToUtf8(env, bufferId));
   if (!off) return nullptr;
-  return contentUtf8ToJstring(env, txt_span_json::encodeFloatSlice(off->durations, start, maxCount));
+  return contentUtf8ToJstring(env, txt_span_json::encodeInt64Slice(off->durations, start, maxCount));
 }
 
 JNIEXPORT jstring JNICALL

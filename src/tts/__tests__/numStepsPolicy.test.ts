@@ -3,7 +3,7 @@ import {
   requiresVoiceCloneForNumSteps,
   supportsNumSteps,
 } from '../numStepsPolicy';
-import type { TTSModelType, TtsVoiceClone } from '../types';
+import type { TtsModelType, TtsVoiceClone } from '../types';
 
 describe('numStepsPolicy', () => {
   describe('supportsNumSteps', () => {
@@ -18,7 +18,7 @@ describe('numStepsPolicy', () => {
       ['auto', false],
       [undefined, false],
     ] as const)('%s → %s', (modelType, expected) => {
-      expect(supportsNumSteps(modelType as TTSModelType | undefined)).toBe(
+      expect(supportsNumSteps(modelType as TtsModelType | undefined)).toBe(
         expected
       );
     });
@@ -33,7 +33,7 @@ describe('numStepsPolicy', () => {
       [undefined, false],
     ] as const)('%s → %s', (modelType, expected) => {
       expect(
-        requiresVoiceCloneForNumSteps(modelType as TTSModelType | undefined)
+        requiresVoiceCloneForNumSteps(modelType as TtsModelType | undefined)
       ).toBe(expected);
     });
   });

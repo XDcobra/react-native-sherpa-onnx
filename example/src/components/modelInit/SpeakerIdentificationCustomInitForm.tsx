@@ -10,7 +10,7 @@ import {
 import {
   SPEAKER_EMBEDDING_MODEL_TYPES,
   type SpeakerEmbeddingCustomPathKey,
-  type SpeakerEmbeddingModelType,
+  type SpeakerEmbeddingConcreteModelType,
 } from 'react-native-sherpa-onnx/speaker-identification';
 import {
   getCustomModelPathRequirements,
@@ -21,8 +21,13 @@ import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 import { labelForSidCustomPathKey } from '../../utils/sidCustomInitLabels';
 
+const SPEAKER_EMBEDDING_CUSTOM_MODEL_TYPES =
+  SPEAKER_EMBEDDING_MODEL_TYPES.filter(
+    (type): type is SpeakerEmbeddingConcreteModelType => type !== 'auto'
+  );
+
 export type SpeakerIdentificationCustomInitFormState = {
-  modelType: SpeakerEmbeddingModelType;
+  modelType: SpeakerEmbeddingConcreteModelType;
   fileSources: Partial<Record<SpeakerEmbeddingCustomPathKey, FileSource>>;
 };
 
@@ -83,7 +88,7 @@ export function SpeakerIdentificationCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: SpeakerEmbeddingModelType) => {
+  const setModelType = (modelType: SpeakerEmbeddingConcreteModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 
@@ -108,7 +113,7 @@ export function SpeakerIdentificationCustomInitForm({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.typeRow}
       >
-        {SPEAKER_EMBEDDING_MODEL_TYPES.map((type) => {
+        {SPEAKER_EMBEDDING_CUSTOM_MODEL_TYPES.map((type) => {
           const active = value.modelType === type;
           return (
             <TouchableOpacity

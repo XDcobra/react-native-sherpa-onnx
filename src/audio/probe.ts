@@ -2,7 +2,8 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 
 export type AudioFileDurationProbe = {
-  durationMs: number;
+  /** Duration in microseconds (from the frames for WAV, the container otherwise). */
+  durationUs: number;
   isExact: boolean;
 };
 
@@ -23,14 +24,14 @@ export async function probeAudioFileDuration(
     const result = await SherpaOnnx.probeAudioFileDuration(source as object);
     if (
       !result ||
-      typeof result.durationMs !== 'number' ||
-      !Number.isFinite(result.durationMs) ||
-      result.durationMs <= 0
+      typeof result.durationUs !== 'number' ||
+      !Number.isFinite(result.durationUs) ||
+      result.durationUs <= 0
     ) {
       return null;
     }
     return {
-      durationMs: result.durationMs,
+      durationUs: result.durationUs,
       isExact: Boolean(result.isExact),
     };
   } catch {

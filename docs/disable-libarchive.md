@@ -49,7 +49,7 @@ When libarchive is disabled, the following APIs **in this SDK** are built but re
 |-----|-------------|
 | **`extractArchive(archive, targetPath, options?)`** (`react-native-sherpa-onnx/extraction`) | Extracts a `.tar.bz2` or `.tar.zst` archive (for example a downloaded model bundle) to a target folder. Implemented in native code via libarchive; when disabled, the native implementation is not linked and the promise is rejected with an error message. |
 | **`extractArchive(…, { signal })`** cancel | Cancels an ongoing extraction through the `AbortSignal`. When libarchive is disabled, there is no extraction implementation to cancel. |
-| **`extractDocumentText` / `extractDocumentImages`** (`react-native-sherpa-onnx/document`) | EPUB, FB2.ZIP/FBZ, CBZ, and CBR go through libarchive (ZIP/RAR). MOBI/AZW3 does not use zip, but when libarchive is disabled both APIs still reject with **`ERR_DOC_ARCHIVE_DISABLED`** (same gate as uncompressed `.fb2`; no half-path). See [document-offline.md](document-offline.md). |
+| **`extractDocumentText` / `extractDocumentImages`** (`react-native-sherpa-onnx/document`) | EPUB, FB2.ZIP/FBZ, CBZ, and CBR go through libarchive (ZIP/RAR). MOBI/AZW3 does not use zip, but when libarchive is disabled both APIs still reject with **`DOCUMENT_ARCHIVE_DISABLED`** (same gate as uncompressed `.fb2`; no half-path). See [document-offline.md](document-offline.md). |
 
 The extraction helpers are exposed from `react-native-sherpa-onnx/extraction`. Progress events for extraction (`options.onProgress` of `extractArchive`) will not be emitted when extraction is disabled, because extraction never runs.
 
@@ -67,7 +67,7 @@ The [Model Download Manager](download-manager.md) uses native archive extraction
 
 | API | Effect when libarchive is disabled |
 |-----|-------------------------------------|
-| **`downloadModel(category, id, opts?)`** | For **archive models** (`.tar.bz2`, `.tar.zst`): the file download completes, but the extraction step fails (the native extraction is stubbed). The returned promise **rejects**; the model is not usable. For **single-file models** (`.onnx`): no extraction is used; download and usage work as normal. |
+| **`downloadModel(category, id, options?)`** | For **archive models** (`.tar.bz2`, `.tar.zst`): the file download completes, but the extraction step fails (the native extraction is stubbed). The returned promise **rejects**; the model is not usable. For **single-file models** (`.onnx`): no extraction is used; download and usage work as normal. |
 | **`getModelPath(category, id, options?)`** | Archive models are only considered “downloaded” after extraction and manifest write. When extraction never succeeds, they never appear; this returns `null` for archive models that were not previously extracted with libarchive enabled. Single-file models are unaffected. |
 | **`listDownloadedModels(category, options?)`** | Only lists models that have a complete manifest (download + extraction done). Archive models whose extraction failed will not appear. Single-file models work as usual. |
 | **`isModelDownloaded(category, id, options?)`** | Returns `true` only when the model is fully downloaded and (for archives) extracted. Archive models fail extraction when libarchive is disabled, so they will not be reported as downloaded. |

@@ -202,7 +202,7 @@ export async function extractArchive(
 
   // Filesystem: probe unless skipped. Do not pass archive.fileSize as
   // expectedBytes (usually on-disk size). Catalog size → probeArchiveIntegrity.
-  if (options?.skipIntegrityProbe !== true) {
+  if (options?.enableIntegrityProbe !== false) {
     await probeArchiveIntegrity(archive.archivePath);
   }
 
@@ -215,7 +215,7 @@ export async function extractArchive(
     notification,
     {
       ...nativeExtra,
-      skipIntegrityProbe: options?.skipIntegrityProbe === true,
+      skipIntegrityProbe: options?.enableIntegrityProbe === false,
     }
   );
 }

@@ -53,7 +53,7 @@ class LiveSegmentEntry(
     startSample: Int,
     endSample: Int,
     sampleRate: Int,
-    durationMs: Int?,
+    durationUs: Long?,
     confidence: Double?,
     payloadJson: String?,
     annotationReason: String? = null,
@@ -74,9 +74,8 @@ class LiveSegmentEntry(
         "Live segment buffer is finalized: $bufferId",
       )
     }
-    val effectiveDurationMs =
-      durationMs
-        ?: (((endSample - startSample).coerceAtLeast(0) * 1000L) / sampleRate.coerceAtLeast(1)).toInt()
+    val effectiveDurationUs =
+      durationUs ?: SegmentRecord.framesToUs((endSample - startSample).toLong(), sampleRate)
     val outIds = arrayOfNulls<String>(2)
     val ok =
       SegmentBufferNative.nativeAppendSegment(
@@ -86,7 +85,7 @@ class LiveSegmentEntry(
         startSample,
         endSample,
         sampleRate,
-        effectiveDurationMs,
+        effectiveDurationUs,
         confidence != null,
         confidence ?: 0.0,
         payloadJson,
@@ -108,7 +107,7 @@ class LiveSegmentEntry(
         startSample = startSample,
         endSample = endSample,
         sampleRate = sampleRate,
-        durationMs = effectiveDurationMs,
+        durationUs = effectiveDurationUs,
         confidence = confidence,
         payloadJson = payloadJson,
       )

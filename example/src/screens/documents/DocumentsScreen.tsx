@@ -36,7 +36,7 @@ import {
   type OfflineTextBufferRef,
   type TextSpatialSpan,
 } from 'react-native-sherpa-onnx/textbuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import type { OcrProgress } from 'react-native-sherpa-onnx/ocr';
 import {
   extractPdfTextLayer,
@@ -303,7 +303,7 @@ export default function DocumentsScreen() {
     imageBufIdRef.current = null;
     setImageInfo(null);
     if (id) {
-      await releaseOfflineImageBuffer(id).catch(() => {});
+      await releasePipelineImageBuffer(id).catch(() => {});
     }
   }, []);
 
@@ -356,7 +356,7 @@ export default function DocumentsScreen() {
         releasePipelineTextBuffer(speakId).catch(() => {});
       }
       if (imageId) {
-        releaseOfflineImageBuffer(imageId).catch(() => {});
+        releasePipelineImageBuffer(imageId).catch(() => {});
       }
       if (audioId) {
         releasePipelineAudioBuffer(audioId).catch(() => {});
@@ -566,7 +566,7 @@ export default function DocumentsScreen() {
           docDebug({
             phase: 'extract',
             kind: 'document',
-            branch: 'ERR_DOC_NO_TEXT',
+            branch: 'DOCUMENT_NO_TEXT',
             sourceKind: source.kind,
           });
           await runExtractImages(source);
@@ -584,7 +584,7 @@ export default function DocumentsScreen() {
           docDebug({
             phase: 'extract',
             kind: 'pdf',
-            branch: 'ERR_PDF_NO_TEXT_LAYER',
+            branch: 'PDF_NO_TEXT_LAYER',
           });
           return;
         }
@@ -596,7 +596,7 @@ export default function DocumentsScreen() {
           docDebug({
             phase: 'extract',
             kind: 'document',
-            branch: 'ERR_DOC_DRM',
+            branch: 'DOCUMENT_DRM',
             sourceKind: source.kind,
           });
           return;
@@ -761,14 +761,14 @@ export default function DocumentsScreen() {
           return;
         }
         player
-          .getPlaybackPositionMs()
-          .then((positionMs) => {
+          .getStatus()
+          .then(({ positionUs }) => {
             if (!speakText) {
               return;
             }
             const fraction = Math.min(
               1,
-              Math.max(0, positionMs / durationMsRef.current)
+              Math.max(0, positionUs / 1000 / durationMsRef.current)
             );
             const cursor = Math.floor(fraction * speakText.length);
             if (readingBlocks.length > 0) {
@@ -1181,7 +1181,7 @@ export default function DocumentsScreen() {
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Recognize</Text>
               <Text style={styles.sectionHint}>
-                Runs createOCR().recognize into a second text buffer. Markup and
+                Runs createOcr().recognize into a second text buffer. Markup and
                 OCR stay separate until this screen joins them by sectionIndex.
               </Text>
               <View style={styles.actionRow}>

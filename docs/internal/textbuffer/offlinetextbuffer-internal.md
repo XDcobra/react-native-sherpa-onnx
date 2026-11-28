@@ -45,7 +45,7 @@ Key characteristics:
 │  spatialSpanCount: number                                    │
 │  hasSpatialSpans: boolean                                    │
 │  (utf16 range + level + sourceImageBufferId + frameIndex +   │
-│   quad[8] + origin + optional confidence/pageNumber/ptsMs)   │
+│   quad[8] + origin + optional confidence/pageNumber/ptsUs)   │
 │                                                              │
 │  ─── Scalar Metadata (optional) ───                          │
 │  lang: string (e.g. "en", "de")                              │
@@ -120,9 +120,9 @@ All reads use **slice-based APIs** to avoid crossing the JS bridge with large pa
 
 ### Text Slices
 ```ts
-getOfflineTextBufferTextSlice(buffer, startUtf16, maxUtf16): Promise<string>
+getOfflineTextBufferTextSlice(buffer, utf16Start, maxUtf16): Promise<string>
 ```
-- Reads a substring from `startUtf16` to `startUtf16 + maxUtf16`.
+- Reads a substring from `utf16Start` to `utf16Start + maxUtf16`.
 - UTF-16 indices match JavaScript `string.substring()` semantics.
 - To read the full text: `getOfflineTextBufferTextSlice(buffer, 0, info.utf16Length)`.
 

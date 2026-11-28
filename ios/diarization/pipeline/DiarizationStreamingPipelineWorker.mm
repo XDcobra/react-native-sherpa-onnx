@@ -212,7 +212,8 @@ void DiarizationStreamingPipelineWorker::handleSegments(
   for (const auto &seg : segments) {
     int startSample = static_cast<int>(std::round(seg.start * sampleRate));
     int endSample = static_cast<int>(std::round(seg.end * sampleRate));
-    int durationMs = static_cast<int>(std::round((seg.end - seg.start) * 1000.0f));
+    const int64_t durationUs =
+        seg_frames_to_us(static_cast<int64_t>(endSample) - startSample, sampleRate);
 
     std::string payloadJson =
         "{\"source\":\"diarization\",\"speaker\":" + std::to_string(seg.speaker) + "}";
@@ -225,7 +226,7 @@ void DiarizationStreamingPipelineWorker::handleSegments(
         startSample,
         endSample,
         sampleRate,
-        durationMs,
+        durationUs,
         false,
         0.0,
         payloadJson,

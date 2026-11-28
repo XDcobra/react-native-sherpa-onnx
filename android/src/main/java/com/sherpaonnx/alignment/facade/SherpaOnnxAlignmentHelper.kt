@@ -421,8 +421,8 @@ internal class SherpaOnnxAlignmentHelper {
                     .coerceAtLeast(localStart)
                   val startSample = (start + localStart).coerceAtMost(end)
                   val endSample = (start + localEnd).coerceAtLeast(startSample).coerceAtMost(end)
-                  val durationMs =
-                    (((endSample - startSample).coerceAtLeast(0) * 1000L) / audioEntry.sampleRate.toLong()).toInt()
+                  val durationUs =
+                    SegmentRecord.framesToUs((endSample - startSample).toLong(), audioEntry.sampleRate)
                   val tokenMetadata = JSONObject().apply {
                     put("constraintSource", "vad")
                     put("constraintMode", "hard")
@@ -441,7 +441,7 @@ internal class SherpaOnnxAlignmentHelper {
                       startSample = startSample,
                       endSample = endSample,
                       sampleRate = audioEntry.sampleRate,
-                      durationMs = durationMs,
+                      durationUs = durationUs,
                       payloadJson = JSONObject().apply {
                         put("text", item.text)
                         put("timingMode", "accurate")
@@ -506,8 +506,8 @@ internal class SherpaOnnxAlignmentHelper {
               }.trim()
               if (joined.isEmpty()) continue
               val anchor = anchors[i]
-              val durationMs =
-                (((anchor.endSample - anchor.startSample).coerceAtLeast(0) * 1000L) / audioEntry.sampleRate.toLong()).toInt()
+              val durationUs =
+                SegmentRecord.framesToUs((anchor.endSample - anchor.startSample).toLong(), audioEntry.sampleRate)
               val tokenMetadata = JSONObject().apply {
                 put("mappingStrategy", "vadMonotonicWeightDP")
                 put("textUnitCount", units.size)
@@ -523,7 +523,7 @@ internal class SherpaOnnxAlignmentHelper {
                   startSample = anchor.startSample,
                   endSample = anchor.endSample,
                   sampleRate = audioEntry.sampleRate,
-                  durationMs = durationMs,
+                  durationUs = durationUs,
                   payloadJson = JSONObject().apply {
                     put("text", joined)
                     put("timingMode", "vad")
@@ -552,8 +552,8 @@ internal class SherpaOnnxAlignmentHelper {
           val endSample = (item.endSec * audioEntry.sampleRate.toDouble())
             .roundToInt()
             .coerceAtLeast(startSample)
-          val durationMs =
-            (((endSample - startSample).coerceAtLeast(0) * 1000L) / audioEntry.sampleRate.toLong()).toInt()
+          val durationUs =
+                    SegmentRecord.framesToUs((endSample - startSample).toLong(), audioEntry.sampleRate)
           SegmentRecord(
             id = "seg_align_${index}_${startSample}_$endSample",
             kind = "alignment",
@@ -561,7 +561,7 @@ internal class SherpaOnnxAlignmentHelper {
             startSample = startSample,
             endSample = endSample,
             sampleRate = audioEntry.sampleRate,
-            durationMs = durationMs,
+            durationUs = durationUs,
             payloadJson = JSONObject().apply {
               put("text", item.text)
               put("timingMode", timingMode)
@@ -579,14 +579,14 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: SegmentPipelineException) {
         promise.reject(e.code, e.message, e)
       } catch (e: OutOfMemoryError) {
-        Log.e(AlignmentErrorCodes.TAG, "OFFLINE_OOM: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
-          AlignmentErrorCodes.OFFLINE_OOM,
+          AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
           OfflineOomError.message("alignment"),
           e
         )
       } catch (e: Exception) {
-        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_ERROR: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_FAILED: ${e.message}", e)
         AlignmentPromiseUtils.rejectWithEmbeddedCode(
           promise,
           AlignmentErrorCodes.ERR_ALIGNMENT,
@@ -609,7 +609,7 @@ internal class SherpaOnnxAlignmentHelper {
       AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
       AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
       AlignmentErrorCodes.ERR_NATIVE_UNKNOWN,
-      AlignmentErrorCodes.OFFLINE_OOM,
+      AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
       AlignmentErrorCodes.ERR_ALIGNMENT,
       AlignmentErrorCodes.ERR_CONSTRAINED_ACCURATE -> prefix
       else -> null
@@ -709,9 +709,9 @@ internal class SherpaOnnxAlignmentHelper {
 
         promise.resolve(AlignmentResultMapper.alignmentResultToWritable(raw))
       } catch (e: OutOfMemoryError) {
-        Log.e(AlignmentErrorCodes.TAG, "OFFLINE_OOM: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
-          AlignmentErrorCodes.OFFLINE_OOM,
+          AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
           OfflineOomError.message("alignment"),
           e,
         )
@@ -790,9 +790,9 @@ internal class SherpaOnnxAlignmentHelper {
 
         promise.resolve(AlignmentResultMapper.forcedCtcResultToWritable(raw))
       } catch (e: OutOfMemoryError) {
-        Log.e(AlignmentErrorCodes.TAG, "OFFLINE_OOM: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
-          AlignmentErrorCodes.OFFLINE_OOM,
+          AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
           OfflineOomError.message("alignment"),
           e,
         )
@@ -865,7 +865,7 @@ internal class SherpaOnnxAlignmentHelper {
         val (segments, timingMode) = AlignmentResultMapper.parseSttSegments(raw)
         onSuccess(segments, timingMode)
       } catch (e: Exception) {
-        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_ERROR: ${e.message}", e)
+        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_FAILED: ${e.message}", e)
         onError(e.message ?: "Alignment failed", e)
       }
     }

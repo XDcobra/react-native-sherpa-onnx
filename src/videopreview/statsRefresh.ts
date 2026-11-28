@@ -1,4 +1,4 @@
-import type { VideoPreviewPlayer, VideoPreviewSnapshot } from './types';
+import type { VideoPreviewPlayer, VideoPreviewStatus } from './types';
 
 /** Minimum gap between two native snapshot reads from progress ticks (about 4 Hz). */
 export const STATS_REFRESH_INTERVAL_MS = 250;
@@ -8,11 +8,11 @@ export const STATS_REFRESH_INTERVAL_MS = 250;
  * seekable range stay event-sourced.
  */
 export type StatsPatch = Pick<
-  VideoPreviewSnapshot,
+  VideoPreviewStatus,
   'stats' | 'videoAttached' | 'audio' | 'atLiveEdge'
 >;
 
-export function statsPatchFrom(s: VideoPreviewSnapshot): StatsPatch {
+export function statsPatchFrom(s: VideoPreviewStatus): StatsPatch {
   return {
     stats: s.stats,
     videoAttached: s.videoAttached,
@@ -22,7 +22,7 @@ export function statsPatchFrom(s: VideoPreviewSnapshot): StatsPatch {
 }
 
 /**
- * Rate-limited refetch of `player.getSnapshot()` for the fields the preview
+ * Rate-limited refetch of `player.getStatus()` for the fields the preview
  * events do not carry (frame counters, A/V offset, renderer readouts, attach
  * state). `request()` is for high-rate triggers such as progress ticks and
  * reads at most once per `intervalMs`; `request(true)` is for state changes,
@@ -31,7 +31,7 @@ export function statsPatchFrom(s: VideoPreviewSnapshot): StatsPatch {
  * nothing is applied after `dispose()`.
  */
 export function createStatsRefresher(
-  player: Pick<VideoPreviewPlayer, 'getSnapshot'>,
+  player: Pick<VideoPreviewPlayer, 'getStatus'>,
   apply: (patch: StatsPatch) => void,
   intervalMs: number = STATS_REFRESH_INTERVAL_MS
 ): { request(immediate?: boolean): void; dispose(): void } {
@@ -46,7 +46,7 @@ export function createStatsRefresher(
     if (disposed) return;
     inFlight = true;
     lastStartMs = Date.now();
-    player.getSnapshot().then(
+    player.getStatus().then(
       (s) => {
         inFlight = false;
         if (disposed) return;

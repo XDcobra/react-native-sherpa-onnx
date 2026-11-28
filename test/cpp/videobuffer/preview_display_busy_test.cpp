@@ -244,3 +244,56 @@ TEST_F(PreviewDisplayBusy, ADetachEndsTheWait) {
   EXPECT_TRUE(platform.opened.empty());
   EXPECT_TRUE(player_->Post({PreviewInputKind::Play}, 0).status.ok);
 }
+
+namespace {
+
+/** A compositor whose decoder finds the pool full when it opens (on its own thread). */
+class BusyCompositor : public IVideoRenderer {
+ public:
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t) override {
+    if (!failed_ && onFailed) {
+      failed_ = true;
+      onFailed(Status::Fail(kErrPreviewDecoderBusy, "pool-full"));
+    }
+    return Status::Ok();
+  }
+  bool ReadyForMore() const override { return true; }
+  void Flush(uint64_t) override {}
+  void SignalEos(uint64_t) override {}
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+
+ private:
+  bool failed_ = false;
+};
+
+}  // namespace
+
+TEST_F(PreviewDisplayBusy, ACompositorHandingABusyViewToTheLegacyRendererLeavesItWaiting) {
+  // `renderer: 'auto'`: the compositor attaches, its decoder finds every
+  // display slot taken, and the view goes to the legacy renderer, which waits
+  // for a decoder. Until one frees the view has no renderer (videoAttached
+  // false) and play() rejects with the code; then the legacy renderer attaches.
+  TakeSlot(codec::ResourceClass::HwVideoDecodeDisplay);
+  TakeSlot(codec::ResourceClass::SwVideoDecode);
+  MakePlayer("vprev_busy_compositor");
+  Platform platform;
+  const Status attached = player_->AttachCompositor(
+      [](bool) -> std::unique_ptr<IVideoRenderer> { return std::make_unique<BusyCompositor>(); },
+      [this, &platform]() { return player_->AttachVideo(platform.Make()); });
+  ASSERT_TRUE(attached.ok) << attached.errorMessage;
+  PumpMs(100);
+  EXPECT_FALSE(player_->state().videoAttached) << "the busy view has no renderer";
+  EXPECT_TRUE(player_->videoWaitsForDecoder());
+  EXPECT_NE(player_->state().state, PreviewState::Error);
+  EXPECT_NE(player_->state().state, PreviewState::Seeking) << "the attach seek settled";
+  const auto play = player_->Post({PreviewInputKind::Play}, player_->state().positionUs);
+  EXPECT_EQ(play.status.errorCode, kErrPreviewDecoderBusy);
+  EXPECT_TRUE(platform.opened.empty());
+  other_.erase(other_.begin());
+  PumpMs(300);
+  ASSERT_EQ(platform.opened.size(), 1u);
+  EXPECT_TRUE(player_->state().videoAttached);
+  EXPECT_TRUE(player_->Post({PreviewInputKind::Play}, player_->state().positionUs).status.ok);
+}

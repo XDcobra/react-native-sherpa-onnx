@@ -27,6 +27,10 @@ inline const char* kErrNoVideoTrack = "VIDEO_NO_VIDEO_TRACK";
 inline const char* kErrCodecUnsupported = "VIDEO_CODEC_UNSUPPORTED";
 inline const char* kErrDecoderUnavailable = "VIDEO_DECODER_UNAVAILABLE";
 inline const char* kErrDecoderBusy = "VIDEO_DECODER_BUSY";
+/** E24: a composition needs more video decoders at once than the device runs (`DecoderBudget`). */
+inline const char* kErrDecoderBudget = "VIDEO_DECODER_BUDGET_EXCEEDED";
+/** E25: `dynamicRange: 'keepHdr'` on a device without a 10-bit HEVC encoder path (`getHdrExportSupport`). */
+inline const char* kErrHdrExportUnsupported = "VIDEO_HDR_EXPORT_UNSUPPORTED";
 inline const char* kErrDecodeFailed = "VIDEO_DECODE_FAILED";
 inline const char* kErrFrameOutOfRange = "VIDEO_FRAME_OUT_OF_RANGE";
 inline const char* kErrFrameEvicted = "VIDEO_FRAME_EVICTED";
@@ -37,7 +41,7 @@ inline const char* kErrFileCorrupt = "VIDEO_FILE_CORRUPT";
 inline const char* kErrDurationUnknown = "VIDEO_DURATION_UNKNOWN";
 inline const char* kErrPreviewDecoderBusy = "VIDEO_PREVIEW_DECODER_BUSY";
 inline const char* kErrPreviewNotFound = "VIDEO_PREVIEW_NOT_FOUND";
-inline const char* kErrPreviewReleased = "VIDEO_PREVIEW_RELEASED";
+inline const char* kErrPreviewDestroyed = "VIDEO_PREVIEW_DESTROYED";
 inline const char* kErrPreviewInvalidState = "VIDEO_PREVIEW_INVALID_STATE";
 inline const char* kErrPreviewInvalidArgument = "VIDEO_PREVIEW_INVALID_ARGUMENT";
 inline const char* kErrPreviewRenderFailed = "VIDEO_PREVIEW_RENDER_FAILED";
@@ -52,6 +56,19 @@ inline const char* kErrEncoderBusy = "VIDEO_ENCODER_BUSY";
 inline const char* kErrEncodeFailed = "VIDEO_ENCODE_FAILED";
 inline const char* kErrSwDecoderDisabled = "VIDEO_SW_DECODER_DISABLED";
 inline const char* kErrSwEncoderDisabled = "VIDEO_SW_ENCODER_DISABLED";
+/** The GPU compositor cannot run: no OpenGL ES 3.0 context, no Metal device. */
+inline const char* kErrGpuUnavailable = "VIDEO_GPU_UNAVAILABLE";
+/** Internal (G5): the GPU refused work (iOS background); the export pauses. */
+inline const char* kErrGpuPaused = "VIDEO_GPU_PAUSED";
+/** Internal (G5): an export broken by a pause starts over (one retry). */
+inline const char* kErrExportRestart = "VIDEO_EXPORT_RESTART";
+/** The platform text engine is missing or failed on a text (E26): change or drop the texts. */
+inline const char* kErrComposeTextFailed = "VIDEO_COMPOSE_TEXT_FAILED";
+/**
+ * A compositor or encoder pipeline invariant failed (a sink, a readback ring, an encoder
+ * input or a source that is not open): an SDK bug; retrying may help.
+ */
+inline const char* kErrComposeInternal = "VIDEO_COMPOSE_INTERNAL_ERROR";
 
 struct Status {
   bool ok = true;
@@ -226,6 +243,37 @@ struct AudioPacketEntry {
   int64_t fileOffset = -1;
 };
 
+/**
+ * E25: HDR static metadata of a stream (SMPTE ST 2086 mastering display,
+ * CTA-861.3 content light level), from the container (mp4 `mdcv` / `clli`,
+ * Matroska `MasteringMetadata`) or the bitstream's SEI.
+ */
+struct HdrStaticInfo {
+  bool hasMastering = false;
+  /** CIE 1931 x, y of the display's red, green, blue and white point. */
+  double primaries[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  double maxLuminance = 0;  // cd/m2
+  double minLuminance = 0;  // cd/m2
+  bool hasContentLight = false;
+  int maxCll = 0;   // cd/m2
+  int maxFall = 0;  // cd/m2
+};
+
+/** E25: a Dolby Vision configuration record (`dvcC` / `dvvC` / Matroska block addition). */
+struct DolbyVisionConfig {
+  /** -1 = no Dolby Vision. */
+  int profile = -1;
+  int level = 0;
+  /** `dv_bl_signal_compatibility_id`: 1 HDR10, 2 SDR, 4 HLG, 0 none (profile 5). */
+  int compatibility = 0;
+  bool rpu = false;
+  bool enhancementLayer = false;
+  bool baseLayer = false;
+};
+
+/** E25: a log curve the stream declares outside H.273 (Apple's log transfer function key). */
+enum class StreamLogCurve { None, AppleLog, AppleLog2 };
+
 struct VideoTrackInfo {
   VideoCodec codec = VideoCodec::H264;
   int codedWidth = 0;
@@ -239,6 +287,10 @@ struct VideoTrackInfo {
   ColorDescription color;
   /** Bits per luma sample of the coded stream (8 or 10). */
   int bitDepth = 8;
+  /** E25: HDR metadata, Dolby Vision, log curve (detection; none by default). */
+  HdrStaticInfo hdr;
+  DolbyVisionConfig dolbyVision;
+  StreamLogCurve log = StreamLogCurve::None;
   Rational nominalFps;
   bool variableFrameRate = false;
   std::vector<uint8_t> codecConfig;

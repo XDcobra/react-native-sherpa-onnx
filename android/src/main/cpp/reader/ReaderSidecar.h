@@ -10,8 +10,8 @@
 namespace sherpa_onnx {
 namespace reader {
 
-inline constexpr const char* kErrReaderSidecarInvalid = "ERR_READER_SIDECAR_INVALID";
-inline constexpr const char* kErrReaderSidecarMismatch = "ERR_READER_SIDECAR_MISMATCH";
+inline constexpr const char* kErrReaderSidecarInvalid = "READER_SIDECAR_INVALID";
+inline constexpr const char* kErrReaderSidecarMismatch = "READER_SIDECAR_MISMATCH";
 
 /** Sidecar file format version (`sherpa_reader_ocr_v1`). */
 inline constexpr uint32_t kReaderSidecarVersion = 1;

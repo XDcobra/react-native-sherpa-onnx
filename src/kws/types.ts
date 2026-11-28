@@ -8,8 +8,15 @@ import type { KwsCustomConfig } from './customConfig';
 /** Concrete KWS pack family (online zipformer2 transducer). */
 export type KwsConcreteModelType = 'transducer';
 
+export type KwsModelType = KwsConcreteModelType | 'auto';
+
+export const KWS_MODEL_TYPES: readonly KwsModelType[] = [
+  'transducer',
+  'auto',
+] as const;
+
 /** Shared tuning / runtime fields for auto and custom init. */
-export type KeywordSpottingInitOptionsShared = {
+export type KwsInitializeOptionsShared = {
   /**
    * Optional absolute keyword-file path. Tokens must match the pack `tokens.txt`.
    * Applied on each `spot` via `createStream` (not KeywordSpotter construction —
@@ -34,30 +41,28 @@ export type KeywordSpottingInitOptionsShared = {
 };
 
 /** Auto mode: scan a model directory for encoder/decoder/joiner/tokens/keywords. */
-export type KeywordSpottingAutoInitializeOptions =
-  KeywordSpottingInitOptionsShared & {
-    initMode?: 'auto';
-    /** Directory-backed KWS model source. */
-    modelSource: FileSource;
-    /** Quantization preference used while detecting model files. */
-    quantization?: QuantizationPreference;
-  };
+export type KwsAutoInitializeOptions = KwsInitializeOptionsShared & {
+  initMode?: 'auto';
+  /** Directory-backed KWS model source. */
+  modelSource: FileSource;
+  /** Quantization preference used while detecting model files. */
+  quantization?: QuantizationPreference;
+};
 
 /** Custom mode: supply explicit FileSources for each required pack path. */
-export type KeywordSpottingCustomInitializeOptions =
-  KeywordSpottingInitOptionsShared & {
-    initMode: 'custom';
-    modelType: KwsConcreteModelType;
-    customConfig: KwsCustomConfig;
-  };
+export type KwsCustomInitializeOptions = KwsInitializeOptionsShared & {
+  initMode: 'custom';
+  modelType: KwsConcreteModelType;
+  customConfig: KwsCustomConfig;
+};
 
 /**
  * Configuration for KWS initialization. Discriminated by `initMode`:
  * auto mode scans a model directory; custom mode supplies explicit paths.
  */
-export type KeywordSpottingInitOptions =
-  | KeywordSpottingAutoInitializeOptions
-  | KeywordSpottingCustomInitializeOptions;
+export type KwsInitializeOptions =
+  | KwsAutoInitializeOptions
+  | KwsCustomInitializeOptions;
 
 /** One keyword hit emitted by `spot` / `onKeyword` (also committed to LiveTextBuffer). */
 export interface KeywordDetection {
@@ -66,20 +71,20 @@ export interface KeywordDetection {
   /** Token sequence for the hit (model inventory pieces). Empty when native omits tokens. */
   tokens: string[];
   /**
-   * Per-token timestamps in seconds when the native result exposes them.
-   * Empty when native omits timestamps.
+   * Start time of each token in µs on the stream. Empty when native omits
+   * timestamps.
    */
-  timestamps: number[];
+  timestampsUs: number[];
   /**
-   * Keyword start time in seconds when the native result exposes it.
+   * Keyword start in µs on the stream when the native result exposes it.
    * Present on iOS (sherpa C-API `start_time`). On Android the Kotlin
    * `KeywordSpotterResult` has no start-time field, so this is usually omitted.
    */
-  startTime?: number;
+  startUs?: number;
 }
 
 /** Options for a single `spot(...)` streaming session. */
-export interface KeywordSpottingPipelineOptions {
+export interface KwsPipelineOptions {
   /** Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz). */
   chunkSize?: number;
   /**
@@ -99,7 +104,7 @@ export interface KeywordSpottingPipelineOptions {
 /**
  * Initialized native KWS engine with real streaming `spot(...)`.
  */
-export interface KeywordSpottingEngine {
+export interface KwsEngine {
   /** Native instance id for this engine (TurboModule / unload key). */
   readonly instanceId: string;
   /**
@@ -119,13 +124,13 @@ export interface KeywordSpottingEngine {
    * @throws {Error} `KWS_PIPELINE_BUFFER_NOT_RECORDING` — live buffer is not recording.
    * @throws {Error} `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` — audio sample rate does not match the model.
    * @throws {Error} `KWS_PIPELINE_ALREADY_RUNNING` — another spot pipeline is already active.
-   * @throws {Error} `BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
-   * @throws {Error} `STREAMING_PIPELINE_ERROR` — native pipeline worker failed.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
+   * @throws {Error} `PIPELINE_FAILED` — native pipeline worker failed.
    */
   spot(
     audioIn: LiveAudioBufferIdSource,
     textOut: LiveTextBufferIdSource,
-    options?: KeywordSpottingPipelineOptions
+    options?: KwsPipelineOptions
   ): Promise<StreamingPipelineHandle & { instanceId: string }>;
   /** Stop any active pipeline and unload the native KeywordSpotter. Idempotent. */
   destroy(): Promise<void>;

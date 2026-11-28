@@ -74,6 +74,14 @@ jobs:
         run: |
           yarn prepare
 
+      # The iOS pod compiles against the ONNX Runtime headers of the pinned
+      # submodule commit; the package ships them (third_party/onnxruntime/include).
+      - name: Fetch ONNX Runtime headers (pinned submodule, include/ only)
+        run: bash scripts/fetch-onnxruntime-headers.sh
+
+      - name: Check package contents
+        run: node scripts/check-package-files.mjs
+
       - name: Create package tarball
         id: create_package_tarball
         run: |

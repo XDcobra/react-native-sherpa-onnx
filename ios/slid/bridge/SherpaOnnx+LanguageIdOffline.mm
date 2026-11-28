@@ -41,7 +41,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
   NSString *encoder = options.encoder();
   NSString *decoder = options.decoder();
   if (encoder == nil || [encoder length] == 0 || decoder == nil || [decoder length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_ERROR", @"encoder and decoder paths are required", nil);
+    reject(@"LANGUAGE_ID_INIT_FAILED", @"encoder and decoder paths are required", nil);
     return;
   }
 
@@ -70,7 +70,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = init.error.empty()
             ? @"Failed to create SpokenLanguageIdWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"LANGUAGE_ID_INIT_ERROR", msg, nil);
+        reject(@"LANGUAGE_ID_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -87,7 +87,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
 
       resolve(@{ @"success": @YES });
     } @catch (NSException *exception) {
-      reject(@"LANGUAGE_ID_INIT_ERROR",
+      reject(@"LANGUAGE_ID_INIT_FAILED",
              [NSString stringWithFormat:@"Language ID init failed: %@", exception.reason],
              nil);
     }
@@ -166,7 +166,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
         if (end <= start) {
           resolve(@{
             @"lang": @"",
-            @"audioDuration": @(0.0),
+            @"audioDurationUs": @(0.0),
             @"elapsedMs": @(0.0),
           });
           return;
@@ -197,9 +197,8 @@ dispatch_queue_t LanguageIdSerialQueue() {
       sampleRate = pcmView.sampleRate;
 
       const auto t0 = std::chrono::steady_clock::now();
-      const double audioDuration = (sampleRate > 0)
-          ? static_cast<double>(pcmView.count) / static_cast<double>(sampleRate)
-          : 0.0;
+      const int64_t audioDurationUs =
+          seg_frames_to_us(static_cast<int64_t>(pcmView.count), sampleRate);
 
       const auto computed = state->wrapper->compute(
           pcmView.data, static_cast<int32_t>(pcmView.count), sampleRate);
@@ -219,7 +218,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
 
       resolve(@{
         @"lang": langStr ?: @"",
-        @"audioDuration": @(audioDuration),
+        @"audioDurationUs": @((double)audioDurationUs),
         @"elapsedMs": @(elapsedMs),
       });
     } @catch (NSException *exception) {
@@ -230,7 +229,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
   });
 }
 
-- (void)unloadLanguageId:(NSString *)instanceId
+- (void)destroyLanguageId:(NSString *)instanceId
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
@@ -378,7 +377,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
       NSMutableArray *segmentsArray = [NSMutableArray arrayWithCapacity:speechSpans.size()];
       NSMutableArray *switchesArray = [NSMutableArray array];
       std::unordered_map<std::string, double> durationByLang;
-      double totalSpeechDurationMs = 0.0;
+      double totalSpeechDurationUs = 0.0;
       NSString *previousLang = nil;
 
       for (size_t i = 0; i < speechSpans.size(); ++i) {
@@ -415,11 +414,11 @@ dispatch_queue_t LanguageIdSerialQueue() {
           }
         }
 
-        const int durationMs = span.durationMs > 0
-            ? span.durationMs
-            : ((inSampleRate > 0) ? ((span.endSample - span.startSample) * 1000) / inSampleRate : 0);
-        const double startTime = inSampleRate > 0 ? static_cast<double>(span.startSample) / inSampleRate : 0.0;
-        const double endTime = inSampleRate > 0 ? static_cast<double>(span.endSample) / inSampleRate : 0.0;
+        const int64_t durationUs = span.durationUs > 0
+            ? span.durationUs
+            : seg_frames_to_us(static_cast<int64_t>(span.endSample) - span.startSample, inSampleRate);
+        const int64_t startUs = seg_frames_to_us(span.startSample, inSampleRate);
+        const int64_t endUs = seg_frames_to_us(span.endSample, inSampleRate);
 
         SegRecord r = span;
         r.payloadJson = std::string("{\"source\":\"languageId\",\"lang\":\"") + [langStr UTF8String] + "\"}";
@@ -427,20 +426,20 @@ dispatch_queue_t LanguageIdSerialQueue() {
 
         [segmentsArray addObject:@{
           @"segmentIndex": @(i),
-          @"startTime": @(startTime),
-          @"endTime": @(endTime),
-          @"durationMs": @(durationMs),
+          @"startUs": @((double)startUs),
+          @"endUs": @((double)endUs),
+          @"durationUs": @((double)durationUs),
           @"lang": langStr,
         }];
 
         if ([langStr length] > 0) {
           std::string lStr = [langStr UTF8String];
-          durationByLang[lStr] += durationMs;
-          totalSpeechDurationMs += durationMs;
+          durationByLang[lStr] += static_cast<double>(durationUs);
+          totalSpeechDurationUs += static_cast<double>(durationUs);
 
           if (previousLang == nil || ![langStr isEqualToString:previousLang]) {
             [switchesArray addObject:@{
-              @"timestamp": @(startTime),
+              @"atUs": @((double)startUs),
               @"from": previousLang ?: [NSNull null],
               @"to": langStr,
               @"segmentIndex": @(i),
@@ -465,13 +464,13 @@ dispatch_queue_t LanguageIdSerialQueue() {
       std::string dominantLanguage = "";
       double maxDuration = -1.0;
       NSMutableDictionary *distDict = [NSMutableDictionary dictionary];
-      if (totalSpeechDurationMs > 0.0) {
+      if (totalSpeechDurationUs > 0.0) {
         for (const auto &pair : durationByLang) {
           if (pair.second > maxDuration) {
             maxDuration = pair.second;
             dominantLanguage = pair.first;
           }
-          const double fraction = std::round((pair.second / totalSpeechDurationMs) * 10000.0) / 10000.0;
+          const double fraction = std::round((pair.second / totalSpeechDurationUs) * 10000.0) / 10000.0;
           [distDict setObject:@(fraction) forKey:[NSString stringWithUTF8String:pair.first.c_str()]];
         }
       }

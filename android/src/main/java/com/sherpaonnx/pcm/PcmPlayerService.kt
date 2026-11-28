@@ -28,13 +28,13 @@ internal class PcmPlayerService(
   var onPlayerEnded: ((playerId: String, bufferId: String) -> Unit)? = null
 
   /** Callback to emit pcmPlayerPosition events to JS while playing. */
-  var onPlayerPosition: ((playerId: String, bufferId: String, positionMs: Double) -> Unit)? = null
+  var onPlayerPosition: ((playerId: String, bufferId: String, positionUs: Double) -> Unit)? = null
 
   fun create(
     playerId: String,
     audioBufferId: String,
     volume: Double,
-    startMs: Double,
+    startAtUs: Double,
     autoplay: Boolean,
     promise: Promise
   ) {
@@ -71,7 +71,7 @@ internal class PcmPlayerService(
         return
       }
       val clampedVolume = volume.toFloat().coerceIn(0f, 1f)
-      val startSample = resolveStartSample(startMs, sr, offlineEntry, liveEntry)
+      val startSample = resolveStartSample(startAtUs, sr, offlineEntry, liveEntry)
 
       val channelConfig = AudioFormat.CHANNEL_OUT_MONO
       val audioFormat = AudioFormat.Builder()
@@ -121,8 +121,8 @@ internal class PcmPlayerService(
       session.onEnded = {
         onPlayerEnded?.invoke(session.playerId, session.bufferId)
       }
-      session.onPosition = { positionMs ->
-        onPlayerPosition?.invoke(session.playerId, session.bufferId, positionMs)
+      session.onPosition = { positionUs ->
+        onPlayerPosition?.invoke(session.playerId, session.bufferId, positionUs)
       }
       session.onTerminalError = fun(code, message) {
         Log.e(TAG, "PCM player terminal error playerId=$playerId code=$code message=$message")
@@ -185,7 +185,7 @@ internal class PcmPlayerService(
       }
       Log.e(TAG, "Failed to create PCM player due to OOM: $playerId", e)
       promise.reject(
-        OfflineOomError.CODE,
+        "PCM_PLAYER_OUT_OF_MEMORY",
         OfflineOomError.message("playback"),
         e
       )
@@ -238,7 +238,7 @@ internal class PcmPlayerService(
 
       promise.resolve(out)
     } catch (e: Exception) {
-      promise.reject("PCM_PLAYER_ERROR", "Failed to list output devices: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to list output devices: ${e.message}", e)
     }
   }
 
@@ -251,7 +251,7 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to pause PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to pause PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to pause PCM player: ${e.message}", e)
     }
   }
 
@@ -264,16 +264,16 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to resume PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to resume PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to resume PCM player: ${e.message}", e)
     }
   }
 
-  fun seekToMs(playerId: String, positionMs: Double, promise: Promise) {
+  fun seekTo(playerId: String, positionUs: Double, promise: Promise) {
     val session = registry[playerId] ?: return rejectNotFound(playerId, promise)
     if (rejectIfTerminalError(session, promise)) return
     if (session.destroyed) return rejectDestroyed(playerId, promise)
     try {
-      val sampleIndex = ((positionMs / 1000.0) * session.sampleRate).toLong().coerceAtLeast(0)
+      val sampleIndex = ((positionUs / 1_000_000.0) * session.sampleRate).toLong().coerceAtLeast(0)
 
       // Validate seek range for live buffers
       val live = session.liveEntry
@@ -282,7 +282,7 @@ internal class PcmPlayerService(
         val newest = live.totalSamplesWritten
         if (sampleIndex < oldest || sampleIndex > newest) {
           promise.reject("PCM_PLAYER_SEEK_OUT_OF_RANGE",
-            "Seek position $positionMs ms (sample $sampleIndex) is outside available range [$oldest, $newest]")
+            "Seek position $positionUs us (sample $sampleIndex) is outside available range [$oldest, $newest]")
           return
         }
       }
@@ -292,7 +292,7 @@ internal class PcmPlayerService(
       if (offline != null && sampleIndex > offline.numSamples) {
         // Clamp to end rather than reject for offline
         if (!session.seekToSample(offline.numSamples.toLong())) {
-          promise.reject("PCM_PLAYER_ERROR", "Seek failed for player: $playerId")
+          promise.reject("PCM_PLAYER_FAILED", "Seek failed for player: $playerId")
           return
         }
         promise.resolve(null)
@@ -300,13 +300,13 @@ internal class PcmPlayerService(
       }
 
       if (!session.seekToSample(sampleIndex)) {
-        promise.reject("PCM_PLAYER_ERROR", "Seek failed for player: $playerId")
+        promise.reject("PCM_PLAYER_FAILED", "Seek failed for player: $playerId")
         return
       }
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to seek PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to seek PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to seek PCM player: ${e.message}", e)
     }
   }
 
@@ -321,25 +321,30 @@ internal class PcmPlayerService(
         0L
       }
       if (!session.seekToSample(startPos)) {
-        promise.reject("PCM_PLAYER_ERROR", "Restart failed for player: $playerId")
+        promise.reject("PCM_PLAYER_FAILED", "Restart failed for player: $playerId")
         return
       }
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to restart PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to restart PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to restart PCM player: ${e.message}", e)
     }
   }
 
-  fun getPositionMs(playerId: String, promise: Promise) {
+  fun getStatus(playerId: String, promise: Promise) {
     val session = registry[playerId] ?: return rejectNotFound(playerId, promise)
     if (rejectIfTerminalError(session, promise)) return
     if (session.destroyed) return rejectDestroyed(playerId, promise)
     try {
-      promise.resolve(session.getPositionMs())
+      val map = Arguments.createMap()
+      map.putString("playerId", session.playerId)
+      map.putString("bufferId", session.bufferId)
+      map.putString("state", session.statusState())
+      map.putDouble("positionUs", session.getPositionUs())
+      promise.resolve(map)
     } catch (e: Exception) {
-      Log.e(TAG, "Failed to get position for PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to get position: ${e.message}", e)
+      Log.e(TAG, "Failed to get status for PCM player: $playerId", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to get status: ${e.message}", e)
     }
   }
 
@@ -356,7 +361,7 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to destroy PCM player: $playerId", e)
-      promise.reject("PCM_PLAYER_ERROR", "Failed to destroy PCM player: ${e.message}", e)
+      promise.reject("PCM_PLAYER_FAILED", "Failed to destroy PCM player: ${e.message}", e)
     }
   }
 
@@ -377,18 +382,18 @@ internal class PcmPlayerService(
   }
 
   /**
-   * Map a create-time start position in ms to a sample index, or null when
+   * Map a create-time start position in microseconds to a sample index, or null when
    * not set (negative or NaN). Offline buffers clamp to `[0, numSamples]`,
    * live buffers to the retained ring window `[oldest, totalSamplesWritten]`.
    */
   private fun resolveStartSample(
-    startMs: Double,
+    startAtUs: Double,
     sampleRate: Int,
     offlineEntry: OfflineEntry?,
     liveEntry: LiveEntry?,
   ): Long? {
-    if (startMs.isNaN() || startMs < 0.0) return null
-    val requested = ((startMs / 1000.0) * sampleRate).toLong().coerceAtLeast(0L)
+    if (startAtUs.isNaN() || startAtUs < 0.0) return null
+    val requested = ((startAtUs / 1_000_000.0) * sampleRate).toLong().coerceAtLeast(0L)
     if (liveEntry != null) {
       val oldest = liveEntry.oldestAvailablePos()
       val newest = maxOf(oldest, liveEntry.totalSamplesWritten)

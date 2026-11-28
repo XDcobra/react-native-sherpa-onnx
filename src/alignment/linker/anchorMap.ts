@@ -4,8 +4,8 @@ import type { HypothesisTokenSpan, TokenSpan } from './normalize';
 export interface AnchorTiming {
   anchorIndex: number;
   anchorSegmentId: string;
-  startMs: number;
-  endMs: number;
+  startUs: number;
+  endUs: number;
   startSample: number;
   endSample: number;
 }
@@ -25,7 +25,7 @@ export interface GroupedAnchorAssignment {
   referenceEndToken: number;
   refRange: { startCharIndex: number; endCharIndex: number };
   hypRange: { startCharIndex: number; endCharIndex: number };
-  audioRangeMs: { startMs: number; endMs: number };
+  audioRange: { startUs: number; endUs: number };
   overlapRatio: number;
   tokenCosts: number[];
   matchedTokenCount: number;
@@ -42,17 +42,19 @@ function toAnchorTiming(
   anchor: SpeechSegmentMeta,
   anchorIndex: number
 ): AnchorTiming {
-  const startMs =
-    anchor.sampleRate > 0 ? (anchor.startSample / anchor.sampleRate) * 1000 : 0;
-  const endMs =
+  const startUs =
     anchor.sampleRate > 0
-      ? (anchor.endSample / anchor.sampleRate) * 1000
-      : startMs;
+      ? Math.round((anchor.startSample * 1_000_000) / anchor.sampleRate)
+      : 0;
+  const endUs =
+    anchor.sampleRate > 0
+      ? Math.round((anchor.endSample * 1_000_000) / anchor.sampleRate)
+      : startUs;
   return {
     anchorIndex,
     anchorSegmentId: anchor.id,
-    startMs,
-    endMs,
+    startUs,
+    endUs,
     startSample: anchor.startSample,
     endSample: anchor.endSample,
   };
@@ -63,26 +65,26 @@ export function createAnchorTimings(
 ): AnchorTiming[] {
   return anchors
     .map(toAnchorTiming)
-    .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    .sort((a, b) => a.startUs - b.startUs || a.endUs - b.endUs);
 }
 
 function clampOverlap(
-  startMs: number,
-  endMs: number,
+  startUs: number,
+  endUs: number,
   anchor: AnchorTiming
 ): number {
-  const overlapStart = Math.max(startMs, anchor.startMs);
-  const overlapEnd = Math.min(endMs, anchor.endMs);
+  const overlapStart = Math.max(startUs, anchor.startUs);
+  const overlapEnd = Math.min(endUs, anchor.endUs);
   if (overlapEnd <= overlapStart) {
     return 0;
   }
-  const duration = Math.max(1, endMs - startMs);
+  const duration = Math.max(1, endUs - startUs);
   return Math.max(0, Math.min(1, (overlapEnd - overlapStart) / duration));
 }
 
-export function findAnchorIndexForTimeMs(
+export function findAnchorIndexForTimeUs(
   anchorTimings: AnchorTiming[],
-  timeMs: number
+  timeUs: number
 ): { anchorIndex: number; ambiguous: boolean; usedNearest: boolean } {
   if (anchorTimings.length === 0) {
     return { anchorIndex: -1, ambiguous: false, usedNearest: false };
@@ -94,7 +96,7 @@ export function findAnchorIndexForTimeMs(
     if (!anchor) {
       continue;
     }
-    if (timeMs >= anchor.startMs && timeMs <= anchor.endMs) {
+    if (timeUs >= anchor.startUs && timeUs <= anchor.endUs) {
       containing.push(i);
     }
   }
@@ -121,10 +123,10 @@ export function findAnchorIndexForTimeMs(
       continue;
     }
     const distance =
-      timeMs < anchor.startMs
-        ? anchor.startMs - timeMs
-        : timeMs > anchor.endMs
-        ? timeMs - anchor.endMs
+      timeUs < anchor.startUs
+        ? anchor.startUs - timeUs
+        : timeUs > anchor.endUs
+        ? timeUs - anchor.endUs
         : 0;
     if (distance < bestDistance) {
       bestDistance = distance;
@@ -171,8 +173,8 @@ export function groupAssignmentsByAnchor(
       continue;
     }
 
-    const midpointMs = (hyp.startMs + hyp.endMs) / 2;
-    const mapped = findAnchorIndexForTimeMs(anchorTimings, midpointMs);
+    const midpointUs = (hyp.startUs + hyp.endUs) / 2;
+    const mapped = findAnchorIndexForTimeUs(anchorTimings, midpointUs);
     if (mapped.anchorIndex < 0) {
       unmatchedReferenceTokenCount += 1;
       continue;
@@ -210,11 +212,11 @@ export function groupAssignmentsByAnchor(
           startCharIndex: hyp.startCharIndex,
           endCharIndex: hyp.endCharIndex,
         },
-        audioRangeMs: {
-          startMs: hyp.startMs,
-          endMs: hyp.endMs,
+        audioRange: {
+          startUs: hyp.startUs,
+          endUs: hyp.endUs,
         },
-        overlapRatio: clampOverlap(hyp.startMs, hyp.endMs, anchor),
+        overlapRatio: clampOverlap(hyp.startUs, hyp.endUs, anchor),
         tokenCosts: [assignment.cost],
         matchedTokenCount: 1,
         totalTokenCount: 1,
@@ -231,21 +233,14 @@ export function groupAssignmentsByAnchor(
     current.referenceEndToken = assignment.refIndex + 1;
     current.refRange.endCharIndex = ref.endCharIndex;
     current.hypRange.endCharIndex = hyp.endCharIndex;
-    current.audioRangeMs.startMs = Math.min(
-      current.audioRangeMs.startMs,
-      hyp.startMs
+    current.audioRange.startUs = Math.min(
+      current.audioRange.startUs,
+      hyp.startUs
     );
-    current.audioRangeMs.endMs = Math.max(
-      current.audioRangeMs.endMs,
-      hyp.endMs
-    );
+    current.audioRange.endUs = Math.max(current.audioRange.endUs, hyp.endUs);
     current.overlapRatio = Math.max(
       current.overlapRatio,
-      clampOverlap(
-        current.audioRangeMs.startMs,
-        current.audioRangeMs.endMs,
-        anchor
-      )
+      clampOverlap(current.audioRange.startUs, current.audioRange.endUs, anchor)
     );
     current.tokenCosts.push(assignment.cost);
     current.matchedTokenCount += 1;

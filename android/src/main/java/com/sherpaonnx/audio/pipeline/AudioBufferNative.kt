@@ -22,8 +22,6 @@ internal object AudioBufferNative {
   /** Routes the C++ live entries' framesAppended events to [onNativeFramesAppended]. */
   @JvmStatic external fun nativeInstallFramesAppendedSink()
 
-  @JvmStatic external fun nativeConfigureAppendEvents(bufferId: String, enabled: Boolean, minIntervalMs: Int)
-
   /**
    * Called by C++ for appends no Kotlin LiveEntry made (JS append, offline append, the
    * live video tap). Enum values in the C++ order (PaLiveAppendKind, PaLiveIngressSource,
@@ -146,6 +144,19 @@ internal object AudioBufferNative {
    * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
    */
   @JvmStatic external fun nativeCloneOffline(sourceBufferId: String): String?
+
+  /**
+   * Frames `[startFrame, endFrame)` (`endFrame < 0`: to the end) into a new offline buffer at
+   * `targetRate` (`<= 0`: same rate); band-limited resample with FFmpeg.
+   * Returns `[bufferId, errorCode, errorMessage]`; `bufferId` is empty on failure.
+   */
+  @JvmStatic
+  external fun nativeCreateOfflineFromOfflineRange(
+    sourceBufferId: String,
+    startFrame: Long,
+    endFrame: Long,
+    targetRate: Int,
+  ): Array<String>
 
   /**
    * New offline buffer with `mix - gain * part` (same SR/channels; shorter source padded with

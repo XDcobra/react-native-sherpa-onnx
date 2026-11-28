@@ -7,7 +7,7 @@ import type {
 } from '../textbuffer/types';
 import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
-import type { OfflinePunctuateOptions } from './types';
+import type { PunctuateOptions } from './types';
 import { resolveTextInputNormalization } from './textInputNormalization';
 
 const DEFAULT_PUNCTUATION_SEGMENTATION_POLICY: SegmentationPolicy = {
@@ -16,10 +16,10 @@ const DEFAULT_PUNCTUATION_SEGMENTATION_POLICY: SegmentationPolicy = {
   maxLengthChars: 500,
 };
 
-export async function runOfflinePunctuationPipeline(
+export async function runPunctuationPipeline(
   input: OfflineTextBufferIdSource,
   instanceId: string,
-  options: OfflinePunctuateOptions = {}
+  options: PunctuateOptions = {}
 ): Promise<OrchestrationResult<OfflineTextBufferRef>> {
   const segmentation = validateSegmentationConfig({
     mode: options.segmentation?.mode,

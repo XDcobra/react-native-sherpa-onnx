@@ -22,13 +22,13 @@ import {
   onModelsListUpdated,
 } from 'react-native-sherpa-onnx/download';
 import {
-  createStreamingSTT,
+  createStreamingStt,
   detectSttModel,
-  type LiveSttEngine,
+  type StreamingSttEngine,
   type SttPipelineHandle,
 } from 'react-native-sherpa-onnx/stt';
 import {
-  createTTS,
+  createTts,
   detectTtsModel,
   type TtsEngine,
   type TtsLivePipelineOptions,
@@ -46,7 +46,7 @@ import {
   type LiveAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -61,11 +61,7 @@ import {
   resolveAudioFileDisplayName,
   toFileSource,
 } from '../../utils/fileSourceFromUri';
-import {
-  getBundledModelFileSource,
-  getFileModelPath,
-  toDetectSource,
-} from '../../modelConfig';
+import { getBundledModelFileSource, getFileModelPath } from '../../modelConfig';
 import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import {
@@ -166,7 +162,7 @@ export default function LivePipelineShowcaseScreen() {
   } | null>(null);
 
   // ── refs ───────────────────────────────────────────────────────────────────
-  const sttEngineRef = useRef<LiveSttEngine | null>(null);
+  const sttEngineRef = useRef<StreamingSttEngine | null>(null);
   const ttsEngineRef = useRef<TtsEngine | null>(null);
   const sttInputAudioRef = useRef<LiveAudioBufferRef | null>(null);
   const ttsOutputAudioRef = useRef<LiveAudioBufferRef | null>(null);
@@ -260,12 +256,9 @@ export default function LivePipelineShowcaseScreen() {
               : sttAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Stt);
-            const detected = await detectSttModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectSttModel(source, {
+              modelType: 'auto',
+            });
             if (!detected.success) {
               return { folder, streaming: false, offline: false };
             }
@@ -288,12 +281,9 @@ export default function LivePipelineShowcaseScreen() {
               : ttsAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
-            const detected = await detectTtsModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectTtsModel(source, {
+              modelType: 'auto',
+            });
             return detected.success
               ? { folder, isStreaming: !!detected.isStreaming }
               : null;
@@ -430,7 +420,7 @@ export default function LivePipelineShowcaseScreen() {
         : sttDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Stt)
         : getBundledModelFileSource(folder);
-      return toDetectSource(source);
+      return source;
     },
     [sttPadIds, sttPadPath, sttDownloadedIds]
   );
@@ -444,7 +434,7 @@ export default function LivePipelineShowcaseScreen() {
         : ttsDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Tts)
         : getBundledModelFileSource(folder);
-      return toDetectSource(source);
+      return source;
     },
     [ttsPadIds, ttsPadPath, ttsDownloadedIds]
   );
@@ -483,7 +473,7 @@ export default function LivePipelineShowcaseScreen() {
           bufferId: offline.bufferId,
           sourceLabel: 'Pipeline TTS output',
           sampleRate: offline.info.sampleRate,
-          durationMs: offline.info.durationMs,
+          durationMs: offline.info.durationUs / 1000,
         });
       } catch {
         /* ignore snapshot errors */
@@ -756,7 +746,7 @@ export default function LivePipelineShowcaseScreen() {
       // ── Init STT engine ────────────────────────────────────────────────────
       if (sttEngineMode === 'streaming') {
         setStatusText('Initializing streaming STT…');
-        const sttEngine = await createStreamingSTT({
+        const sttEngine = await createStreamingStt({
           modelSource: sttSource,
           modelType: 'auto',
           numThreads: NUM_THREADS,
@@ -764,8 +754,8 @@ export default function LivePipelineShowcaseScreen() {
         sttEngineRef.current = sttEngine;
       } else {
         setStatusText('Initializing offline STT (Live Overload)…');
-        const { createSTT } = require('react-native-sherpa-onnx/stt');
-        const sttEngine = await createSTT({
+        const { createStt } = require('react-native-sherpa-onnx/stt');
+        const sttEngine = await createStt({
           modelSource: sttSource,
           modelType: 'auto',
           numThreads: NUM_THREADS,
@@ -778,7 +768,7 @@ export default function LivePipelineShowcaseScreen() {
       await ensureEnUsTtsLexiconForFileSource(ttsSource, selectedTtsModel);
 
       setStatusText('Initializing TTS…');
-      const ttsEngine = await createTTS({
+      const ttsEngine = await createTts({
         modelSource: ttsSource,
         modelType: 'auto',
         numThreads: NUM_THREADS,
@@ -791,7 +781,7 @@ export default function LivePipelineShowcaseScreen() {
       const sttInputAudio = await createEmptyLiveAudioBuffer({
         sampleRate: STT_INPUT_SAMPLE_RATE,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });
@@ -800,7 +790,7 @@ export default function LivePipelineShowcaseScreen() {
       const ttsOutputAudio = await createEmptyLiveAudioBuffer({
         sampleRate: ttsSampleRate,
         channelCount: 1,
-        ringSeconds: 240,
+        ringMs: 240_000,
         retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });
@@ -810,7 +800,7 @@ export default function LivePipelineShowcaseScreen() {
       // STT commits segments here; `synthesize(LiveText, LiveAudio)` attaches text-domain
       // segmentation and drains commits natively — no second buffer or JS append chain.
       // Showcase UI: notify+pull (no setInterval polling).
-      const sharedSttTtsText = await createLiveTextBuffer({
+      const sharedSttTtsText = await createEmptyLiveTextBuffer({
         streamEvents: {
           partial: {
             enabled: true,
@@ -864,7 +854,7 @@ export default function LivePipelineShowcaseScreen() {
 
       // ── Start source ───────────────────────────────────────────────────────
       if (sourceMode === 'mic') {
-        await startMicToLiveAudioBuffer(sttInputAudio, { emitToJs: false });
+        await startMicToLiveAudioBuffer(sttInputAudio);
         setStatusText(
           'Microphone active. Speech → STT → TTS (no live playback; use TTS output below after stop).'
         );

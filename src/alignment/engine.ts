@@ -10,6 +10,7 @@ import type {
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
+import { sdkError } from '../sdkError';
 
 type AlignmentEngineError = Error & { code: AlignmentErrorCode };
 
@@ -138,8 +139,9 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
     return;
   }
   if (segmentation.mode === 'manual') {
-    throw new Error(
-      'SEGMENTATION_POLICY_INVALID: alignment does not support segmentation.mode=manual'
+    throw sdkError(
+      'SEGMENTATION_POLICY_INVALID',
+      'alignment does not support segmentation.mode=manual'
     );
   }
   if (segmentation.mode !== 'auto') {
@@ -256,8 +258,9 @@ function validateAlignTextToAudioOptions(
     if (options.segmentation != null) {
       const segMode = (options.segmentation as any).mode;
       if (segMode === 'manual') {
-        throw new Error(
-          'SEGMENTATION_POLICY_INVALID: alignment does not support segmentation.mode=manual'
+        throw sdkError(
+          'SEGMENTATION_POLICY_INVALID',
+          'alignment does not support segmentation.mode=manual'
         );
       }
       throw createAlignmentError(
@@ -272,8 +275,9 @@ function validateAlignTextToAudioOptions(
     if (options.segmentation != null) {
       const segMode = (options.segmentation as any).mode;
       if (segMode === 'manual') {
-        throw new Error(
-          'SEGMENTATION_POLICY_INVALID: alignment does not support segmentation.mode=manual'
+        throw sdkError(
+          'SEGMENTATION_POLICY_INVALID',
+          'alignment does not support segmentation.mode=manual'
         );
       }
       throw createAlignmentError(
@@ -318,7 +322,7 @@ export function createAlignment(
   const guardNotDestroyed = () => {
     if (destroyed) {
       throw createAlignmentError(
-        'ALIGNMENT_ENGINE_DESTROYED',
+        'ALIGNMENT_DESTROYED',
         'AlignmentEngine has been destroyed and cannot be reused.'
       );
     }

@@ -49,7 +49,7 @@ internal object TextBufferNative {
     liveId: String,
     text: String,
     tokens: Array<String>?,
-    timestamps: FloatArray?,
+    timestampsUs: LongArray?,
     source: String,
     metaJson: String?,
   ): Int
@@ -74,18 +74,18 @@ internal object TextBufferNative {
   @JvmStatic external fun nativeReadOfflineText(bufferId: String): String?
 
   @JvmStatic
-  external fun nativeReadOfflineTextSlice(bufferId: String, startUtf16: Int, maxUtf16: Int): String?
+  external fun nativeReadOfflineTextSlice(bufferId: String, utf16Start: Int, maxUtf16: Int): String?
 
   @JvmStatic
-  external fun nativeSnapshotTextSlice(liveId: String, startUtf16: Int, maxUtf16: Int): String?
+  external fun nativeSnapshotTextSlice(liveId: String, utf16Start: Int, maxUtf16: Int): String?
 
   @JvmStatic
   external fun nativePopulateIfEmpty(
     bufferId: String,
     text: String,
     tokens: Array<String>?,
-    timestamps: FloatArray?,
-    durations: FloatArray?,
+    timestampsUs: LongArray?,
+    durationsUs: LongArray?,
     lang: String,
     emotion: String,
     event: String,

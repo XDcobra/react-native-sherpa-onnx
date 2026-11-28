@@ -29,7 +29,7 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
   createEmptyOfflineSegmentBuffer,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   getPipelineSegmentBufferInfo,
   getLiveSegmentBufferSegmentCount,
@@ -43,10 +43,10 @@ import {
   type SegmentMeta,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import {
-  type VADOfflineRunOptions,
-  type VADPipelineHandle,
-  type VADPipelineStatus,
-  type VADSummary,
+  type VadOfflineRunOptions,
+  type VadPipelineHandle,
+  type VadPipelineStatus,
+  type VadSummary,
 } from 'react-native-sherpa-onnx/vad';
 import {
   buildSegmentationOption,
@@ -132,14 +132,14 @@ export default function VADScreen() {
   const [pipelineId, setPipelineId] = useState<string | null>(null);
   const [isSpeechDetected, setIsSpeechDetected] = useState(false);
   const [pipelineStatus, setPipelineStatus] =
-    useState<VADPipelineStatus | null>(null);
-  const [summary, setSummary] = useState<VADSummary | null>(null);
+    useState<VadPipelineStatus | null>(null);
+  const [summary, setSummary] = useState<VadSummary | null>(null);
   const [segments, setSegments] = useState<SegmentMeta[]>([]);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [timelineExpanded, setTimelineExpanded] = useState(true);
   const [segmentsExpanded, setSegmentsExpanded] = useState(true);
 
-  const livePipelineRef = useRef<VADPipelineHandle | null>(null);
+  const livePipelineRef = useRef<VadPipelineHandle | null>(null);
   const liveAudioRef = useRef<LiveAudioBufferRef | null>(null);
   const liveSegmentRef = useRef<LiveSegmentBufferRef | null>(null);
   const offlineWidgetRef = useRef<OfflineAudioBufferWidgetHandle | null>(null);
@@ -407,7 +407,7 @@ export default function VADScreen() {
         `bufferId=${liveAudio.bufferId}, sampleRate=${sampleRate}`
       );
 
-      const liveSegment = await createLiveSegmentBuffer({
+      const liveSegment = await createEmptyLiveSegmentBuffer({
         sourceAudioBufferId: liveAudio.bufferId,
         maxSegments: 2048,
         spooling: { mode: 'on' },
@@ -415,11 +415,13 @@ export default function VADScreen() {
         onSegmentAppended: (event: LiveSegmentBufferSegmentAppendedEvent) => {
           logLiveLifecycle(
             'segment.appended',
-            `index=${event.segmentIndex}, id=${event.segmentId}, samples=${event.startSample}-${event.endSample}, durationMs=${event.durationMs}`
+            `index=${event.segmentIndex}, id=${event.segmentId}, samples=${event.startSample}-${event.endSample}, durationUs=${event.durationUs}`
           );
           pushTimeline(
             'segment.appended',
-            `#${event.segmentIndex} ${event.startSample}-${event.endSample} (${event.durationMs}ms)`
+            `#${event.segmentIndex} ${event.startSample}-${
+              event.endSample
+            } (${Math.round(event.durationUs / 1000)}ms)`
           );
           readLiveSegment(event)
             .then((meta) => {
@@ -682,12 +684,16 @@ export default function VADScreen() {
       const result = await pipeline.completed;
       logLiveLifecycle(
         'stop.graceful.completed',
-        `segments=${result.segmentCount}, speechMs=${result.speechDurationMs}`
+        `segments=${result.segmentCount}, speechMs=${Math.round(
+          result.speechDurationUs / 1000
+        )}`
       );
       setSummary(result);
       pushTimeline(
         'run.completed',
-        `segments=${result.segmentCount}, speechMs=${result.speechDurationMs}`
+        `segments=${result.segmentCount}, speechMs=${Math.round(
+          result.speechDurationUs / 1000
+        )}`
       );
 
       const segBuffer = liveSegmentRef.current;
@@ -795,7 +801,7 @@ export default function VADScreen() {
       );
 
       const builtSeg = buildSegmentationOption(offlineSegConfig);
-      let processOptions: VADOfflineRunOptions | undefined;
+      let processOptions: VadOfflineRunOptions | undefined;
       if (builtSeg?.mode === 'auto' && builtSeg.policy) {
         processOptions = {
           segmentation: { mode: 'auto', policy: builtSeg.policy },
@@ -823,7 +829,9 @@ export default function VADScreen() {
       setSummary(run.summary);
       pushTimeline(
         'run.completed',
-        `segments=${run.summary.segmentCount}, speechMs=${run.summary.speechDurationMs}`
+        `segments=${run.summary.segmentCount}, speechMs=${Math.round(
+          run.summary.speechDurationUs / 1000
+        )}`
       );
       const afterInfo = await getPipelineSegmentBufferInfo(segment);
       logOfflineLifecycle(
@@ -1199,7 +1207,7 @@ export default function VADScreen() {
           {summary ? (
             <Text style={styles.monoText}>
               summary: segments={summary.segmentCount}, speechMs=
-              {summary.speechDurationMs}
+              {Math.round(summary.speechDurationUs / 1000)}
             </Text>
           ) : null}
           <Text style={styles.statusText}>{status}</Text>
@@ -1263,7 +1271,7 @@ export default function VADScreen() {
                   </Text>
                   <Text style={styles.segmentMeta}>
                     {segment.startSample}-{segment.endSample} (
-                    {segment.durationMs}ms)
+                    {Math.round(segment.durationUs / 1000)}ms)
                   </Text>
                   <Text style={styles.segmentMeta}>
                     sampleRate={segment.sampleRate}

@@ -47,6 +47,20 @@ void DownmixToMono(const PcmChunk& chunk, std::vector<float>* mono) {
   }
 }
 
+/** Interleaved stereo; a mono chunk is duplicated into both channels. */
+void ToStereo(const PcmChunk& chunk, std::vector<float>* out) {
+  out->resize(static_cast<size_t>(chunk.frames) * 2);
+  if (chunk.channels == 2) {
+    std::copy(chunk.data, chunk.data + chunk.frames * 2, out->begin());
+    return;
+  }
+  for (int i = 0; i < chunk.frames; ++i) {
+    const float* f = chunk.data + i * chunk.channels;
+    (*out)[static_cast<size_t>(i) * 2] = f[0];
+    (*out)[static_cast<size_t>(i) * 2 + 1] = chunk.channels > 1 ? f[1] : f[0];
+  }
+}
+
 int64_t UsToFrame(int64_t us, int rate) {
   return static_cast<int64_t>(
       std::llround(static_cast<double>(us) * static_cast<double>(rate) / 1e6));
@@ -123,6 +137,10 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   if (targetRate <= 0) {
     return Status::Fail(kErrInvalidArgument, "target sample rate");
   }
+  if (opts.channels != 1 && opts.channels != 2) {
+    return Status::Fail(kErrInvalidArgument, "extract channels must be 1 or 2");
+  }
+  const int outCh = opts.channels;
 
   // The range as source-rate frame indices [startFrame, endFrame): the trim
   // below counts whole frames, so a range of N frames delivers N frames.
@@ -163,8 +181,8 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   SwrContext* swr = nullptr;
   AVChannelLayout inLayout;
   AVChannelLayout outLayout;
-  av_channel_layout_default(&inLayout, 1);
-  av_channel_layout_default(&outLayout, 1);
+  av_channel_layout_default(&inLayout, outCh);
+  av_channel_layout_default(&outLayout, outCh);
   const int swrRet = swr_alloc_set_opts2(
       &swr, &outLayout, AV_SAMPLE_FMT_FLT, targetRate, &inLayout,
       AV_SAMPLE_FMT_FLT, track->sampleRate, 0, nullptr);
@@ -178,8 +196,10 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   }
 
   FileIo& io = DefaultFileIo();
-  const int fd = io.Open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
-  if (fd < 0) {
+  const bool toSink = static_cast<bool>(opts.sink);
+  const int fd =
+      toSink ? -1 : io.Open(outPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  if (!toSink && fd < 0) {
     swr_free(&swr);
     return Status::Fail(kErrSpoolIo, "open extract f32");
   }
@@ -193,6 +213,28 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   Status fail = Status::Ok();
   bool eos = false;
 
+  // The one place converted frames leave: the file, or the caller's sink.
+  auto emit = [&](const float* frames, int count, const char* what) -> bool {
+    if (toSink) {
+      if (!opts.sink(frames, count)) {
+        fail = Status::Fail(kErrCancelled, "extract sink stopped");
+        return false;
+      }
+      written += count;
+      return true;
+    }
+    const size_t bytes =
+        static_cast<size_t>(count) * static_cast<size_t>(outCh) * sizeof(float);
+    const int64_t n = io.Pwrite(fd, frames, bytes, writeOff);
+    if (n != static_cast<int64_t>(bytes)) {
+      fail = Status::Fail(kErrSpoolIo, what);
+      return false;
+    }
+    writeOff += n;
+    written += count;
+    return true;
+  };
+
   auto writeConverted = [&](const float* in, int inFrames) -> bool {
     if (inFrames <= 0) {
       return true;
@@ -202,7 +244,8 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
     if (maxOut < 0) {
       maxOut = inFrames;
     }
-    resampled.resize(static_cast<size_t>(std::max(maxOut, 1)));
+    resampled.resize(static_cast<size_t>(std::max(maxOut, 1)) *
+                     static_cast<size_t>(outCh));
     uint8_t* outPtr = reinterpret_cast<uint8_t*>(resampled.data());
     int got =
         swr_convert(swr, &outPtr, maxOut, &inPtr, inFrames);
@@ -217,22 +260,17 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
     if (got <= 0) {
       return true;
     }
-    const size_t bytes = static_cast<size_t>(got) * sizeof(float);
-    const int64_t n =
-        io.Pwrite(fd, resampled.data(), bytes, writeOff);
-    if (n != static_cast<int64_t>(bytes)) {
-      fail = Status::Fail(kErrSpoolIo, "extract pwrite");
-      return false;
-    }
-    writeOff += n;
-    written += got;
-    return true;
+    return emit(resampled.data(), got, "extract pwrite");
   };
 
   auto drainDecoder = [&]() {
     PcmChunk chunk;
     while (decoder.Receive(&chunk)) {
-      DownmixToMono(chunk, &mono);
+      if (outCh == 1) {
+        DownmixToMono(chunk, &mono);
+      } else {
+        ToStereo(chunk, &mono);
+      }
       // Whole-frame trim against the range's frame indices. The chunk's start
       // pts is in whole microseconds; rounding it back recovers its frame.
       const int64_t chunkStart = UsToFrame(chunk.ptsUs, chunk.sampleRate);
@@ -245,7 +283,8 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
         if (!started) {
           started = true;
         }
-        if (!writeConverted(mono.data() + begin, end - begin)) {
+        if (!writeConverted(mono.data() + static_cast<size_t>(begin) * outCh,
+                            end - begin)) {
           decoder.ReturnChunk(&chunk);
           return false;
         }
@@ -287,7 +326,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
             std::clamp((now - rangeStart) * 100 / (rangeEnd - rangeStart),
                        static_cast<int64_t>(0), static_cast<int64_t>(100)));
       }
-      progress(pct, (now - mediaStartUs) / 1000);
+      progress(pct, now - mediaStartUs);
     }
   }
 
@@ -295,39 +334,34 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
   // the audio): the frames fed so far are only complete with it. Capped, so
   // nothing past the range leaves.
   if (fail.ok && !Cancelled(cancel)) {
-    resampled.resize(1024);
+    resampled.resize(1024 * static_cast<size_t>(outCh));
     uint8_t* outPtr = reinterpret_cast<uint8_t*>(resampled.data());
     int got = 0;
     do {
       got = swr_convert(swr, &outPtr, 1024, nullptr, 0);
       got = static_cast<int>(
           std::min<int64_t>(std::max(got, 0), maxOutFrames - written));
-      if (got > 0) {
-        const size_t bytes = static_cast<size_t>(got) * sizeof(float);
-        const int64_t n = io.Pwrite(fd, resampled.data(), bytes, writeOff);
-        if (n != static_cast<int64_t>(bytes)) {
-          fail = Status::Fail(kErrSpoolIo, "extract pwrite flush");
-          break;
-        }
-        writeOff += n;
-        written += got;
+      if (got > 0 && !emit(resampled.data(), got, "extract pwrite flush")) {
+        break;
       }
     } while (got > 0);
   }
 
-  io.Close(fd);
+  if (!toSink) io.Close(fd);
   swr_free(&swr);
 
   if (!fail.ok) {
-    io.Unlink(outPath.c_str());
+    if (!toSink) io.Unlink(outPath.c_str());
     return fail;
   }
   if (written <= 0) {
-    io.Unlink(outPath.c_str());
+    if (!toSink) io.Unlink(outPath.c_str());
+    out->noSamplesInRange = true;
     return Status::Fail(kErrAudioDecodeFailed, "no samples in range");
   }
 
   out->numSamples = written;
+  out->channels = outCh;
   out->sampleRate = targetRate;
   out->mediaStartUs = mediaStartUs;
   out->sourceCodec =
@@ -341,7 +375,7 @@ Status VideoAudioExtractor::Run(std::shared_ptr<VideoEntry> entry,
       static_cast<long long>(mediaStartUs), out->sourceCodec.c_str(),
       outPath.c_str());
   if (progress) {
-    progress(100, (rangeEnd - mediaStartUs) / 1000);
+    progress(100, rangeEnd - mediaStartUs);
   }
   return Status::Ok();
 #endif

@@ -1,7 +1,11 @@
 {
   "referenceText": "hello world this works",
-  "hypothesisTokens": ["hello", "world", "this", "works"],
-  "hypothesisTimestampsSec": [0, 0.3, 0.7, 1.25, 1.7],
+  "hypothesisTokens": [
+    "hello",
+    "world",
+    "this",
+    "works"
+  ],
   "anchors": [
     {
       "id": "seg_a",
@@ -10,7 +14,7 @@
       "startSample": 0,
       "endSample": 14400,
       "sampleRate": 16000,
-      "durationMs": 900
+      "durationUs": 900000
     },
     {
       "id": "seg_b",
@@ -19,7 +23,14 @@
       "startSample": 14400,
       "endSample": 32000,
       "sampleRate": 16000,
-      "durationMs": 1100
+      "durationUs": 1100000
     }
+  ],
+  "hypothesisTimestampsUs": [
+    0,
+    300000,
+    700000,
+    1250000,
+    1700000
   ]
 }

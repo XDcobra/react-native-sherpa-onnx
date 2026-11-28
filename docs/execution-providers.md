@@ -37,7 +37,7 @@ Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPA
 | Provider list | ✅ | `getAvailableProviders()` — compiled ONNX Runtime EPs |
 | SoC detection | ✅ | `getDeviceQnnSoc()` — Android 12+ |
 
-All `get*Support()` methods return the same `AccelerationSupport` shape. Use `provider` in `createSTT()`/`createTTS()`/`createOCR()` options to select a backend.
+All `get*Support()` methods return the same `AccelerationSupport` shape. Use `provider` in `createStt()`/`createTts()`/`createOcr()` options to select a backend.
 
 ---
 
@@ -70,7 +70,7 @@ if (Platform.OS === 'android') {
 }
 
 // Pass to engine creation
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-stt-model' },
   provider,
 });
@@ -309,8 +309,10 @@ console.log('Available EPs:', providers);
 ## Example app
 
 
-| ![Example 1](./images/example/settings_1.png) | ![Example 2](./images/example/settings_2.png) | ![Example 3](./images/example/settings_3.png) |
+| ![Settings: QNN, NNAPI and XNNPACK support check buttons](./images/example/settings_1.png) | ![Settings: QNN and NNAPI check results with providerCompiled and canInit](./images/example/settings_2.png) | ![Settings: XNNPACK and Core ML results and the list of available providers](./images/example/settings_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Settings screen with execution provider diagnostics — left: the app and SDK version with the QNN, NNAPI and XNNPACK check buttons; middle: the QNN and NNAPI check results; right: the XNNPACK and Core ML check results and the available execution providers list.*
 
 
 The monorepo example exposes **Settings** (provider diagnostics) as a developer showcase for execution-provider checks. See [example/README.md](../example/README.md#settings-and-provider-diagnostics).
@@ -319,9 +321,9 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 
 ## See also
 
-- [STT](stt-offline.md) — `provider` option in `createSTT()`
-- [TTS](tts-offline.md) — `provider` option in `createTTS()`
-- [OCR](ocr-offline.md) — `provider` option in `createOCR()`
+- [STT](stt-offline.md) — `provider` option in `createStt()`
+- [TTS](tts-offline.md) — `provider` option in `createTts()`
+- [OCR](ocr-offline.md) — `provider` option in `createOcr()`
 - [Alignment](alignment-offline.md) — `provider` option on accurate `alignTextToAudio`
 - [Diarization streaming](diarization-streaming.md) — `provider` option in `createStreamingDiarization()`
 - [Download Manager](download-manager.md) — QNN model category

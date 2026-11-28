@@ -18,12 +18,12 @@ Recognize options and tasks are per family: [Recognize options by family](#recog
 
 ```ts
 import {
-  createOCR,
+  createOcr,
   detectOcrModel,
 } from 'react-native-sherpa-onnx/ocr';
 import {
   createOfflineImageBufferFromFiles,
-  releaseOfflineImageBuffer,
+  releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyOfflineTextBuffer,
@@ -45,7 +45,7 @@ if (!det.success) {
 }
 
 // Step 2: create engine
-const ocr = await createOCR({
+const ocr = await createOcr({
   modelSource: modelDir,
   modelType: 'auto',
   provider: 'cpu',
@@ -75,12 +75,12 @@ try {
       )
     : [];
   console.log(text, spans.length, page.spanCount);
-  // if (page.family === 'doc_vlm' || page.family === 'nemotron_parse' || page.family === 'paddleocr_vl') {
+  // if (page.modelType === 'doc_vlm' || page.modelType === 'nemotron_parse' || page.modelType === 'paddleocr_vl') {
   //   console.log(page.complete, page.stopReason, page.raw, page.content, page.elements, page.instruction);
   // }
 } finally {
   // Step 6: release buffers + engine
-  await releaseOfflineImageBuffer(image);
+  await releasePipelineImageBuffer(image);
   await releasePipelineTextBuffer(textOut);
   await ocr.destroy();
 }
@@ -104,9 +104,9 @@ try {
       console.log(phase, done, '/', total, 'frame', frameIndex, '/', frameCount),
     signal: ac.signal, // abort at phase / decode / box hooks → OCR_CANCELLED
   });
-  console.log(page.family, page.spanCount);
+  console.log(page.modelType, page.spanCount);
 } finally {
-  await releaseOfflineImageBuffer(pages);
+  await releasePipelineImageBuffer(pages);
   await releasePipelineTextBuffer(textOut);
 }
 ```
@@ -119,7 +119,7 @@ try {
 | --- | --- | --- |
 | **Image in** | [`OfflineImageBuffer`](imagebuffer-offline.md) | Populated frames (`img_off_*`); decode once, reuse across recognizes |
 | **Text out** | [`OfflineTextBuffer`](textbuffer-offline.md) | Empty before the call; filled once with plain text + spatial spans |
-| **Engine** | `OcrEngine` via `createOCR` | `recognize` resolves `OcrRecognizeResult` (extras are not on the text buffer); `destroy`; readonly `instanceId` |
+| **Engine** | `OcrEngine` via `createOcr` | `recognize` resolves `OcrRecognizeResult` (extras are not on the text buffer); `destroy`; readonly `instanceId` |
 
 ---
 
@@ -140,7 +140,7 @@ Validate category: **`ocr`**. Detection: [model-detect.md](model-detect.md) · l
 
 ## Recognize options by family
 
-`engine.recognize(image, textOut, options?)` takes `OcrRecognizeOptionsOf<F>` for the loaded family. Omit `instruction` → `OCR_DEFAULT_INSTRUCTIONS[family]`.
+`engine.recognize(image, textOut, options?)` takes `OcrRecognizeOptionsOf<F>` for the loaded family. Omit `instruction` → `OCR_DEFAULT_INSTRUCTIONS[modelType]`.
 
 Shared on every family (`OcrRecognizeOptionsBase`):
 
@@ -279,7 +279,7 @@ type OcrRecognizeOptionsOf<'nemotron_parse'> = {
 
 ### `paddleocr_vl`
 
-Use **`provider: 'cpu'`** for `paddleocr-vl-1.6-fp16` (`createOCR` rejects `xnnpack`).
+Use **`provider: 'cpu'`** for `paddleocr-vl-1.6-fp16` (`createOcr` rejects `xnnpack`).
 
 ```ts
 type OcrRecognizeOptionsOf<'paddleocr_vl'> = {
@@ -341,14 +341,14 @@ const det = await detectOcrModel(
 if (!det.success) throw new Error(det.error ?? 'OCR detection failed');
 ```
 
-### `createOCR(options)`
+### `createOcr(options)`
 
 ```ts
-function createOCR(options: OcrInitializeOptions): Promise<OcrEngine>;
+function createOcr(options: OcrInitializeOptions): Promise<OcrEngine>;
 ```
 
 ```ts
-const ocr = await createOCR({
+const ocr = await createOcr({
   modelSource: { kind: 'fs', path: '/models/ppocrv6-tiny' },
   modelType: 'auto',
   quantization: 'auto',
@@ -357,11 +357,11 @@ const ocr = await createOCR({
 });
 ```
 
-A missing or unusable `provider` logs and stays on CPU (no throw). If the EP attaches but session create fails, `createOCR` rejects `OCR_INTERNAL_ERROR` — it does not silently retry CPU. See [execution-providers.md](execution-providers.md). Init fields: [Types](#types).
+A missing or unusable `provider` logs and stays on CPU (no throw). If the EP attaches but session create fails, `createOcr` rejects `OCR_INTERNAL_ERROR` — it does not silently retry CPU. See [execution-providers.md](execution-providers.md). Init fields: [Types](#types).
 
 ### `engine.recognize(imageBuffer, textOut, options?)`
 
-Reads a populated image buffer; writes text (+ spatial spans) into an empty text buffer. Resolves `OcrRecognizeResult` (discriminated on `family`). Per-family `options`: [Recognize options by family](#recognize-options-by-family).
+Reads a populated image buffer; writes text (+ spatial spans) into an empty text buffer. Resolves `OcrRecognizeResult` (discriminated on `modelType`). Per-family `options`: [Recognize options by family](#recognize-options-by-family).
 
 ```ts
 recognize(
@@ -379,11 +379,11 @@ const page = await ocr.recognize(image, textOut, {
   onProgress: (p) => console.log(p.phase, p.done, p.total),
   signal: ac.signal,
 });
-if (ocr.family === 'paddleocr_vl') {
+if (ocr.modelType === 'paddleocr_vl') {
   await ocr.recognize(image, textOut2, {
     instruction: { task: 'spotting' },
   });
-} else if (ocr.family === 'doc_vlm') {
+} else if (ocr.modelType === 'doc_vlm') {
   await ocr.recognize(image, textOut2, {
     instruction: { task: 'element', element: 'table' },
   });
@@ -424,7 +424,7 @@ console.log(ocr.instanceId);
 
 ```mermaid
 flowchart LR
-  A[OfflineImageBuffer] --> B["createOCR().recognize"]
+  A[OfflineImageBuffer] --> B["createOcr().recognize"]
   B --> C[OfflineTextBuffer text + spans]
   C --> D[UI overlay or TTS]
 ```
@@ -460,15 +460,15 @@ const page = await ocr.recognize(image, textOut, {
 | --- | --- |
 | `OcrModelType` | `'auto' \| 'ppocr' \| 'doctr' \| 'doc_vlm' \| 'nemotron_parse' \| 'paddleocr_vl'` |
 | `OcrConcreteModelType` | Exclude `auto` |
-| `OcrFamily` | Concrete backend family after load |
-| `OcrGranularity` | `'line' \| 'word' \| 'block'` |
+| `OcrConcreteModelType` | Concrete backend family after load |
+| `TextSpatialSpanLevel` | `'line' \| 'word' \| 'block'` |
 | `OcrInitializeOptions` | Discriminated on `modelType`; shared `provider?`, `numThreads?`; VLM-only `maxNewTokens?` (`0` / omit → 8192) |
 | `OcrPaddleocrVlTask` | `'ocr' \| 'table' \| 'formula' \| 'chart' \| 'seal' \| 'spotting'` |
-| `OcrInstructionOf<F>` / `OcrTaskOf<F>` | Family-discriminated recognize instruction. Omit → `OCR_DEFAULT_INSTRUCTIONS[family]` |
-| `OcrDbDetectorOptions` | Shared `detBoxThresh?` / `detBoxScoreThresh?` / `detUnclipRatio?` for ppocr and doctr |
-| `OcrPpocrOptions` / `OcrDoctrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init bags (`paddleocrVl.maxPixels` is a cap; task is recognize-time only) |
+| `OcrInstructionOf<F>` / `OcrTaskOf<F>` | Family-discriminated recognize instruction. Omit → `OCR_DEFAULT_INSTRUCTIONS[modelType]` |
+| `OcrDbDetectorOptions` | Shared `detBoxThresh?` / `detBoxScoreThresh?` / `detUnclipRatio?` for ppocr and doctr (the `doctr` bag) |
+| `OcrPpocrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init bags (`paddleocrVl.maxPixels` is a cap; task is recognize-time only) |
 | `OcrRecognizeOptionsOf<F>` | `frames?`, `granularity?`, `crop?`, `onProgress?`, `progressMinIntervalMs?` (default 200), `signal?`, plus `instruction?` and `raw?` (`'accepted'` \| `'full'`) on instruction families |
-| `OcrRecognizeResult` | Discriminated on `family`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`) |
+| `OcrRecognizeResult` | Discriminated on `modelType`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`) |
 | `OcrContent` | `{ format: 'markdown' \| 'plain' \| 'latex' \| 'code', value }` (`code` also has `language`) |
 | `OcrElement` | `{ kind, frameIndex, quad, utf16Start, utf16End, headingLevel, checked }` |
 | `OCR_CAPABILITIES` | Per-family `tasks`, `granularities`, `supportsCrop`, `producesElements` |
@@ -500,12 +500,12 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_NOT_INITIALIZED` | Native engine not ready. |
 | `OCR_INSTANCE_NOT_FOUND` | `instanceId` missing or already **destroyed**. |
 | `OCR_INVALID_ARGUMENT` | Bad options (e.g. invalid frame index, a non-integer / negative `maxNewTokens` or `paddleocrVl.maxPixels`). |
-| `OCR_INSTRUCTION_FAMILY_MISMATCH` | Recognize spec family does not match the loaded engine. |
+| `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH` | Recognize spec `modelType` does not match the loaded engine. |
 | `OCR_INSTRUCTION_UNSUPPORTED` | Task / combination not in `capabilities.tasks` (or crop + Granite region). |
 | `OCR_INVALID_REGION` | Region is empty or outside the (cropped) frame. |
 | `OCR_UNSUPPORTED_GRANULARITY` | Requested span level is not in `capabilities.granularities`. |
 | `OCR_INVALID_RECOGNIZE_SPEC` | Spec string failed to parse. |
-| `OCR_PARSE_UNKNOWN_KIND` | Markup emitted an unmapped element kind. Parsers still throw this in host tests; `recognize` keeps `raw` and leaves `content`/`elements` empty. |
+| `OCR_PARSE_UNKNOWN_KIND` | Markup emitted an unmapped element kind; `recognize` keeps `raw` and leaves `content`/`elements` empty. |
 | `OCR_CAPABILITIES_MISMATCH` | Native reported a task TypeScript does not know (init). |
 | `OCR_IMAGE_BUFFER_NOT_FOUND` | Image buffer id missing from registry. |
 | `OCR_IMAGE_BUFFER_EMPTY` | Image buffer has no frames. |
@@ -514,7 +514,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |
 | `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box). |
 | `OCR_BUSY` | Concurrent recognize on the same instance. |
-| `OCR_INTERNAL_ERROR` | Unexpected native failure. Also a recognize payload missing `family` or a finite `spanCount`; for VLM families, missing `raw` / `complete` / `stopReason`; and a `createOCR` failure when session create fails (unsupported EP ops, missing contrib ops such as `GroupQueryAttention`, `paddleocr-vl-1.6-fp16` + `xnnpack`, OOM). |
+| `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result; and a `createOcr` failure when session create fails (unsupported EP ops, missing contrib ops such as `GroupQueryAttention`, `paddleocr-vl-1.6-fp16` + `xnnpack`, OOM). |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
 
 ---
@@ -527,7 +527,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 ```ts
 import { ModelCategory, ensureModel } from 'react-native-sherpa-onnx/download';
 import {
-  createOCR,
+  createOcr,
   detectOcrModel,
 } from 'react-native-sherpa-onnx/ocr';
 
@@ -537,7 +537,7 @@ const det = await detectOcrModel(source);
 if (!det.success) {
   throw new Error(det.error ?? 'bad OCR pack');
 }
-const ocr = await createOCR({ modelSource: source, modelType: 'ppocr' });
+const ocr = await createOcr({ modelSource: source, modelType: 'ppocr' });
 // … recognize as in Quick start …
 await ocr.destroy();
 ```
@@ -550,7 +550,7 @@ await ocr.destroy();
 ```ts
 import { ModelCategory, ensureModel } from 'react-native-sherpa-onnx/download';
 import {
-  createOCR,
+  createOcr,
   detectOcrModel,
 } from 'react-native-sherpa-onnx/ocr';
 
@@ -560,7 +560,7 @@ const det = await detectOcrModel(source);
 if (!det.success) {
   throw new Error(det.error ?? 'bad DocTR pack');
 }
-const ocr = await createOCR({ modelSource: source, modelType: 'doctr' });
+const ocr = await createOcr({ modelSource: source, modelType: 'doctr' });
 // … recognize as in Quick start …
 await ocr.destroy();
 ```
@@ -573,7 +573,7 @@ await ocr.destroy();
 ```ts
 import { ModelCategory, ensureModel } from 'react-native-sherpa-onnx/download';
 import {
-  createOCR,
+  createOcr,
   detectOcrModel,
 } from 'react-native-sherpa-onnx/ocr';
 
@@ -583,13 +583,13 @@ const det = await detectOcrModel(source);
 if (!det.success) {
   throw new Error(det.error ?? 'bad doc_vlm pack');
 }
-const ocr = await createOCR({
+const ocr = await createOcr({
   modelSource: source,
   modelType: 'doc_vlm',
   maxNewTokens: 512,
 });
 const page = await ocr.recognize(image, textOut, { granularity: 'line' });
-if (page.family === 'doc_vlm') {
+if (page.modelType === 'doc_vlm') {
   console.log(page.complete, page.stopReason, page.raw, page.content, page.elements, page.instruction);
 }
 await ocr.destroy();
@@ -602,7 +602,7 @@ await ocr.destroy();
 
 ```ts
 import {
-  createOCR,
+  createOcr,
   detectOcrModel,
 } from 'react-native-sherpa-onnx/ocr';
 
@@ -614,13 +614,13 @@ const det = await detectOcrModel(source, { modelType: 'nemotron_parse' });
 if (!det.success) {
   throw new Error(det.error ?? 'bad nemotron_parse pack');
 }
-const ocr = await createOCR({
+const ocr = await createOcr({
   modelSource: source,
   modelType: 'nemotron_parse',
   maxNewTokens: 512,
 });
 const page = await ocr.recognize(image, textOut, { granularity: 'line' });
-if (page.family === 'nemotron_parse') {
+if (page.modelType === 'nemotron_parse') {
   console.log(page.complete, page.stopReason, page.raw, page.content, page.elements, page.instruction);
 }
 await ocr.destroy();
@@ -683,7 +683,7 @@ if (info.hasSpatialSpans) {
 
 ```ts
 import { createEmptyOfflineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   extractPdfTextLayer,
   PdfErrorCode,
@@ -713,7 +713,7 @@ try {
   const page = await ocr.recognize(pages, textOut, { granularity: 'line' });
   console.log(page.spanCount);
 
-  await releaseOfflineImageBuffer(pages);
+  await releasePipelineImageBuffer(pages);
 }
 ```
 

@@ -24,7 +24,6 @@ internal object TtsNative {
     maxNumSentences: Int,
     silenceScale: Float,
     provider: String?,
-    kokoroLang: String?,
   ): HashMap<String, Any>?
 
   @JvmStatic
@@ -126,12 +125,12 @@ internal object TtsNative {
 
   /**
    * Code and message for a generate result without audio. The code comes from the
-   * shared C++ wrapper (e.g. `OFFLINE_OOM`, `TTS_EMPTY_OUTPUT`); `TTS_GENERATE_ERROR`
+   * shared C++ wrapper (e.g. `TTS_OUT_OF_MEMORY`, `TTS_EMPTY_OUTPUT`); `TTS_GENERATE_FAILED`
    * when native gave none.
    */
   fun generateError(raw: HashMap<String, Any>?): Pair<String, String> {
-    if (raw == null) return "TTS_GENERATE_ERROR" to "native generate returned null"
-    val code = (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: "TTS_GENERATE_ERROR"
+    if (raw == null) return "TTS_GENERATE_FAILED" to "native generate returned null"
+    val code = (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: "TTS_GENERATE_FAILED"
     val message = (raw["error"] as? String)?.takeIf { it.isNotBlank() } ?: "TTS generated empty audio"
     return code to message
   }

@@ -28,9 +28,9 @@
 namespace sherpaonnx {
 namespace {
 
-int32_t SamplesToMs(int32_t samples, int32_t sampleRate) {
-  return static_cast<int32_t>((static_cast<int64_t>(samples) * 1000LL) /
-                              std::max(1, sampleRate));
+int64_t SamplesToUs(int32_t samples, int32_t sampleRate) {
+  if (samples <= 0 || sampleRate <= 0) return 0;
+  return (static_cast<int64_t>(samples) * 1000000LL + sampleRate / 2) / sampleRate;
 }
 
 }  // namespace
@@ -136,7 +136,7 @@ class VadEngineWrapper::Impl {
         VadEngineSegment item;
         item.startSample = segment->start;
         item.endSample = segment->start + segment->n;
-        item.durationMs = SamplesToMs(segment->n, sampleRate_);
+        item.durationUs = SamplesToUs(segment->n, sampleRate_);
         out.push_back(item);
         SherpaOnnxDestroySpeechSegment(segment);
       }

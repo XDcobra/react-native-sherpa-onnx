@@ -1,9 +1,7 @@
 package com.sherpaonnx.video
 
 import android.app.ActivityManager
-import android.content.ComponentCallbacks2
 import android.content.Context
-import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
@@ -11,7 +9,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
 import org.json.JSONObject
 
-internal object VideoBufferService : ComponentCallbacks2 {
+internal object VideoBufferService {
   private const val TAG = "SherpaOnnx:video"
   @Volatile private var initialized = false
   @Volatile private var reactContext: ReactApplicationContext? = null
@@ -42,13 +40,14 @@ internal object VideoBufferService : ComponentCallbacks2 {
         VideoBufferNative.nativeRegisterVideoCodec(
           e.name, codec, e.encoder, e.hardware,
           e.minW, e.minH, e.maxW, e.maxH, e.alignW, e.alignH,
-          e.maxBlocks, e.blockW, e.blockH, e.maxInstances, e.fps1080,
+          e.maxBlocks, e.blockW, e.blockH, e.maxInstances, e.fps1080, e.profiles,
+          e.hdrEditing,
+          e.hlgEditing,
         )
       }
       if (debug) {
         VideoCodecCatalog.dumpAll()
       }
-      context.applicationContext.registerComponentCallbacks(this)
       initialized = true
       Log.i(TAG, "VideoBufferService initialized cacheDir=${cacheDir.absolutePath}")
     }
@@ -64,13 +63,13 @@ internal object VideoBufferService : ComponentCallbacks2 {
   }
 
   fun createLive(
-    ringSeconds: Double,
+    ringMs: Long,
     retentionMode: Int,
-    retentionSeconds: Double,
+    retentionMs: Double,
     path: String?,
     decodePolicy: String? = null,
   ): Map<String, Any>? {
-    val map = VideoBufferNative.nativeCreateLive(ringSeconds, retentionMode, retentionSeconds, path)
+    val map = VideoBufferNative.nativeCreateLive(ringMs.toDouble(), retentionMode, retentionMs, path)
     val id = map?.get("bufferId") as? String
     if (!decodePolicy.isNullOrEmpty() && !id.isNullOrEmpty()) {
       VideoBufferNative.nativeSetDecodePolicy(id, decodePolicy)
@@ -164,14 +163,32 @@ internal object VideoBufferService : ComponentCallbacks2 {
     toUs: Long,
     maxSide: Int,
     cancelFlagAddr: Long,
-    progress: Any?,
+    progress: VideoExportProgress?,
     decodePolicy: String? = null,
     encodePolicy: String? = null,
-    includeAudio: Boolean = true,
+    audioSource: String = "track",
+    audioBufferId: String? = null,
+    segments: LongArray? = null,
+    overlayPaths: Array<String>? = null,
+    overlayTimes: LongArray? = null,
+    overlayRects: DoubleArray? = null,
+    textTracks: VideoExportTextTracks? = null,
+    textsJson: String? = null,
+    framing: DoubleArray? = null,
+    canvasColor: String? = null,
+    compositionJson: String? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
       bufferId, outPath, format, codec, bitrate, fromUs, toUs, maxSide,
-      cancelFlagAddr, progress, decodePolicy, encodePolicy, includeAudio,
+      cancelFlagAddr, progress, decodePolicy, encodePolicy, audioSource,
+      audioBufferId, segments, overlayPaths, overlayTimes, overlayRects,
+      textTracks?.codecs, textTracks?.languages, textTracks?.titles,
+      textTracks?.defaults, textTracks?.cueCounts, textTracks?.cueTimes,
+      textTracks?.cueTexts,
+      textsJson,
+      framing,
+      canvasColor,
+      compositionJson,
     )
 
   fun probeVideoFile(path: String): Map<String, Any>? =
@@ -217,14 +234,13 @@ internal object VideoBufferService : ComponentCallbacks2 {
     }
   }
 
-  override fun onTrimMemory(level: Int) {
-    VideoBufferNative.nativeOnTrimMemory(level, Build.VERSION.SDK_INT)
-  }
-
-  override fun onConfigurationChanged(newConfig: Configuration) {}
-
-  @Deprecated("Deprecated in Java")
-  override fun onLowMemory() {
-    VideoBufferNative.nativeOnTrimMemory(80, Build.VERSION.SDK_INT)
+  /**
+   * Applies an Android trim level to the video buffers (called by the
+   * module-level `MemoryPressureMonitor`). Returns the native report, or null
+   * when the video core was never initialised and nothing was dropped.
+   */
+  fun onTrimMemory(level: Int): LongArray? {
+    if (!initialized) return null
+    return VideoBufferNative.nativeOnTrimMemory(level, Build.VERSION.SDK_INT)
   }
 }

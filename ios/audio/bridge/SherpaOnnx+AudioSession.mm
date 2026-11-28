@@ -25,7 +25,7 @@
   NSError *error = nil;
   BOOL ok = [[PaAudioSessionCoordinator shared] configurePolicy:policy error:&error];
   if (!ok && error) {
-    reject(@"AUDIO_SESSION_CONFIG_ERROR", error.localizedDescription, error);
+    reject(@"AUDIO_SESSION_CONFIG_FAILED", error.localizedDescription, error);
   } else {
     resolve(nil);
   }
@@ -45,7 +45,7 @@
                                                                  output:normalizedOutputDeviceId
                                                                    error:&error];
   if (!ok && error) {
-    reject(@"AUDIO_SESSION_ROUTE_ERROR", error.localizedDescription, error);
+    reject(@"AUDIO_SESSION_ROUTE_FAILED", error.localizedDescription, error);
   } else {
     resolve(nil);
   }

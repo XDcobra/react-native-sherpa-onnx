@@ -2,19 +2,20 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
 import type { LiveOfflineSegmentationConfig } from './livePipelineOptions';
 
-export const LIVE_OFFLINE_SEGMENTATION_REQUIRED =
-  'LIVE_OFFLINE_SEGMENTATION_REQUIRED' as const;
+export const PIPELINE_OFFLINE_SEGMENTATION_REQUIRED =
+  'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED' as const;
 
-export type LiveOfflineErrorCode = typeof LIVE_OFFLINE_SEGMENTATION_REQUIRED;
+export type LiveOfflineErrorCode =
+  typeof PIPELINE_OFFLINE_SEGMENTATION_REQUIRED;
 
 export class LiveOfflinePipelineError extends Error {
   readonly code: LiveOfflineErrorCode;
   readonly feature: string;
 
   constructor(feature: string, message: string, options?: ErrorOptions) {
-    super(`${LIVE_OFFLINE_SEGMENTATION_REQUIRED}: ${message}`, options);
+    super(`${PIPELINE_OFFLINE_SEGMENTATION_REQUIRED}: ${message}`, options);
     this.name = 'LiveOfflinePipelineError';
-    this.code = LIVE_OFFLINE_SEGMENTATION_REQUIRED;
+    this.code = PIPELINE_OFFLINE_SEGMENTATION_REQUIRED;
     this.feature = feature;
   }
 }
@@ -27,7 +28,7 @@ export interface ValidateLiveOfflinePipelineOptions {
 }
 
 function stripKnownPrefix(input: string): string {
-  const prefix = `${LIVE_OFFLINE_SEGMENTATION_REQUIRED}: `;
+  const prefix = `${PIPELINE_OFFLINE_SEGMENTATION_REQUIRED}: `;
   return input.startsWith(prefix) ? input.slice(prefix.length) : input;
 }
 
@@ -82,7 +83,7 @@ export function validateLiveOfflinePipelineOptions(
       domain,
       supportsManual: false,
       supportedEvaluators,
-      errorPrefix: LIVE_OFFLINE_SEGMENTATION_REQUIRED,
+      errorPrefix: PIPELINE_OFFLINE_SEGMENTATION_REQUIRED,
     });
   } catch (err) {
     const message =

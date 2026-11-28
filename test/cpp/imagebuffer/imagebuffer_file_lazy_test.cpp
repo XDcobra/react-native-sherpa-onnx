@@ -173,7 +173,7 @@ TEST_F(FileLazyFixture, HeicWithoutHook_EnsureFails) {
   ASSERT_TRUE(result.ok) << result.errorMessage;
   auto ensured = reg.EnsureFrame(result.bufferId, 0);
   EXPECT_FALSE(ensured.ok);
-  EXPECT_EQ(ensured.errorCode, "ERR_IMAGE_FORMAT_UNSUPPORTED");
+  EXPECT_EQ(ensured.errorCode, "IMAGE_FORMAT_UNSUPPORTED");
   EXPECT_TRUE(reg.Release(result.bufferId));
 }
 
@@ -310,7 +310,7 @@ TEST_F(FileLazyFixture, LazyFromBackend_FailingLoaderReportsError) {
   auto backend = std::make_shared<ImageFileLazyBackend>(DecodeOptions{});
   backend->AddLoader(
       [](std::vector<uint8_t>*, std::string* code, std::string* msg) {
-        *code = "ERR_DOC_OPEN_FAILED";
+        *code = "DOCUMENT_OPEN_FAILED";
         *msg = "gone";
         return false;
       },
@@ -320,7 +320,7 @@ TEST_F(FileLazyFixture, LazyFromBackend_FailingLoaderReportsError) {
   ASSERT_TRUE(created.ok);
   auto ensured = reg.EnsureFrame(created.bufferId, 0);
   EXPECT_FALSE(ensured.ok);
-  EXPECT_EQ(ensured.errorCode, "ERR_DOC_OPEN_FAILED");
+  EXPECT_EQ(ensured.errorCode, "DOCUMENT_OPEN_FAILED");
   EXPECT_TRUE(reg.Release(created.bufferId));
 }
 

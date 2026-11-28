@@ -7,7 +7,7 @@
  *
  * WebP is opt-in: rebuild with `sherpaOnnxEnableLibwebp=true` (Android) or
  * `SHERPA_ONNX_ENABLE_LIBWEBP=1` (iOS). Default builds reject WebP decode and
- * software WebP export with `ERR_IMAGE_WEBP_DISABLED`. Android API 30+ can
+ * software WebP export with `IMAGE_WEBP_DISABLED`. Android API 30+ can
  * still export WebP via platform encode when libwebp is off.
  */
 
@@ -58,6 +58,7 @@ import {
   OfflineImageBufferFrameView,
   type OfflineImageBufferFrameViewProps,
 } from './OfflineImageBufferFrameView';
+import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -89,22 +90,24 @@ function resolveImageBufferId(source: OfflineImageBufferIdSource): string {
       return id;
     }
   }
-  throw new Error(
-    `${ImageErrorCode.INVALID_ARGUMENT}: invalid ImageBuffer id source`
+  throw sdkError(
+    ImageErrorCode.INVALID_ARGUMENT,
+    `invalid ImageBuffer id source`
   );
 }
 
 /**
  * Resolve ref/handle/string to a native offline image buffer id.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — missing or malformed `img_off_*` / `img_live_*` id.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — missing or malformed `img_off_*` / `img_live_*` id.
  */
 export function resolveOfflineImageBufferId(
   source: OfflineImageBufferIdSource
 ): string {
   const id = resolveImageBufferId(source);
   if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
   return id;
@@ -112,15 +115,16 @@ export function resolveOfflineImageBufferId(
 
 /**
  * Resolve a live image buffer source to a native id.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — missing or malformed `img_live_*` id.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — missing or malformed `img_live_*` id.
  */
 export function resolveLiveImageBufferId(
   source: LiveImageBufferIdSource
 ): string {
   const id = resolveImageBufferId(source as OfflineImageBufferIdSource);
   if (!LIVE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed live image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed live image buffer id: ${id}`
     );
   }
   return id;
@@ -128,15 +132,16 @@ export function resolveLiveImageBufferId(
 
 /**
  * Resolve an offline or live image buffer source to a native id.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — missing or malformed `img_off_*` / `img_live_*` id.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — missing or malformed `img_off_*` / `img_live_*` id.
  */
 export function resolvePipelineImageBufferId(
   source: PipelineImageBufferIdSource
 ): string {
   const id = resolveImageBufferId(source as OfflineImageBufferIdSource);
   if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
   return id;
@@ -144,8 +149,9 @@ export function resolvePipelineImageBufferId(
 
 function assertImageBufferId(id: string): void {
   if (!IMAGE_BUFFER_ID_PATTERN.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed image buffer id: ${id}`
     );
   }
 }
@@ -290,7 +296,7 @@ function toRef(info: OfflineImageBufferInfo): OfflineImageBufferRef {
 }
 
 function cancelledError(): Error {
-  return Object.assign(new Error(`${ImageErrorCode.CANCELLED}: cancelled`), {
+  return Object.assign(sdkError(ImageErrorCode.CANCELLED, `cancelled`), {
     code: ImageErrorCode.CANCELLED,
   });
 }
@@ -375,8 +381,9 @@ function mapWebpDisabled(err: unknown): never {
     msg.includes('libwebp is not linked')
   ) {
     throw Object.assign(
-      new Error(
-        `${ImageErrorCode.WEBP_DISABLED}: libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true (Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp prebuilts resolve.`
+      sdkError(
+        ImageErrorCode.WEBP_DISABLED,
+        `libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true (Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp prebuilts resolve.`
       ),
       { code: ImageErrorCode.WEBP_DISABLED, cause: err }
     );
@@ -387,7 +394,7 @@ function mapWebpDisabled(err: unknown): never {
 function mapCreateError(err: unknown): never {
   const msg = err instanceof Error ? err.message : String(err);
   if (
-    msg.includes('ERR_IMAGE_CANCELLED') ||
+    msg.includes('IMAGE_CANCELLED') ||
     msg.includes(ImageErrorCode.CANCELLED) ||
     /\bcancelled\b/i.test(msg)
   ) {
@@ -398,8 +405,8 @@ function mapCreateError(err: unknown): never {
 
 /**
  * Create an empty offline image buffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — native returned a malformed id.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native create failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — native returned a malformed id.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyOfflineImageBuffer(): Promise<OfflineImageBufferRef> {
   const raw = await getNative().createEmptyOfflineImageBuffer();
@@ -414,7 +421,7 @@ export async function createEmptyOfflineImageBuffer(): Promise<OfflineImageBuffe
 /**
  * Probe format and coded size without opening a buffer or decoding RGB.
  * Native failures return `null`. WebP is reported even when libwebp is off.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — `source` is not a `FileSource`.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — `source` is not a `FileSource`.
  */
 export async function probeImageFileContainer(
   source: FileSource
@@ -451,11 +458,11 @@ export async function probeImageFileContainer(
  * Index one or more images from {@link FileSource}(s) into a lazy offline ImageBuffer.
  * RGB is decoded on {@link ensureOfflineImageBufferFrame}, FrameView, or OCR.
  * Pass `onProgress` and/or `signal` in options for create progress and cancellation.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — empty list or a source is not a `FileSource`.
- * @throws {Error} `ERR_IMAGE_CANCELLED` — `signal` aborted or native create was cancelled.
- * @throws {Error} `ERR_IMAGE_WEBP_DISABLED` — WebP input and libwebp is not linked.
- * @throws {Error} `ERR_IMAGE_DECODE_FAILED` — a source image could not be decoded.
- * @throws {Error} `ERR_IMAGE_FORMAT_UNSUPPORTED` — a source format is not supported.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — empty list or a source is not a `FileSource`.
+ * @throws {Error} `IMAGE_CANCELLED` — `signal` aborted or native create was cancelled.
+ * @throws {Error} `IMAGE_WEBP_DISABLED` — WebP input and libwebp is not linked.
+ * @throws {Error} `IMAGE_DECODE_FAILED` — a source image could not be decoded.
+ * @throws {Error} `IMAGE_FORMAT_UNSUPPORTED` — a source format is not supported.
  */
 export async function createOfflineImageBufferFromFiles(
   sources: FileSource | FileSource[],
@@ -463,7 +470,7 @@ export async function createOfflineImageBufferFromFiles(
 ): Promise<OfflineImageBufferRef> {
   const list = Array.isArray(sources) ? sources : [sources];
   if (list.length === 0) {
-    throw new Error(`${ImageErrorCode.INVALID_ARGUMENT}: sources required`);
+    throw sdkError(ImageErrorCode.INVALID_ARGUMENT, `sources required`);
   }
   for (const s of list) {
     if (
@@ -471,8 +478,9 @@ export async function createOfflineImageBufferFromFiles(
       typeof s !== 'object' ||
       typeof (s as FileSource).kind !== 'string'
     ) {
-      throw new Error(
-        `${ImageErrorCode.INVALID_ARGUMENT}: each source must be a FileSource`
+      throw sdkError(
+        ImageErrorCode.INVALID_ARGUMENT,
+        `each source must be a FileSource`
       );
     }
   }
@@ -507,18 +515,18 @@ export async function createOfflineImageBufferFromFiles(
 
 /**
  * Index base64-encoded images into a lazy offline ImageBuffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — `base64List` is empty.
- * @throws {Error} `ERR_IMAGE_CANCELLED` — `signal` aborted or native create was cancelled.
- * @throws {Error} `ERR_IMAGE_WEBP_DISABLED` — WebP input and libwebp is not linked.
- * @throws {Error} `ERR_IMAGE_DECODE_FAILED` — a frame could not be decoded.
- * @throws {Error} `ERR_IMAGE_FORMAT_UNSUPPORTED` — a source format is not supported.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — `base64List` is empty.
+ * @throws {Error} `IMAGE_CANCELLED` — `signal` aborted or native create was cancelled.
+ * @throws {Error} `IMAGE_WEBP_DISABLED` — WebP input and libwebp is not linked.
+ * @throws {Error} `IMAGE_DECODE_FAILED` — a frame could not be decoded.
+ * @throws {Error} `IMAGE_FORMAT_UNSUPPORTED` — a source format is not supported.
  */
 export async function createOfflineImageBufferFromBase64(
   base64List: string[],
   options?: CreateOfflineImageBufferOptions
 ): Promise<OfflineImageBufferRef> {
   if (!Array.isArray(base64List) || base64List.length === 0) {
-    throw new Error(`${ImageErrorCode.INVALID_ARGUMENT}: base64List required`);
+    throw sdkError(ImageErrorCode.INVALID_ARGUMENT, `base64List required`);
   }
 
   const { nativeOptions, cleanup } = beginCreateProgressCancel(options);
@@ -539,17 +547,18 @@ export async function createOfflineImageBufferFromBase64(
 
 /**
  * Get metadata for an offline image buffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed offline id.
- * @throws {Error} `ERR_IMAGE_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native info lookup failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed offline id.
+ * @throws {Error} `IMAGE_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native info lookup failed.
  */
 export async function getOfflineImageBufferInfo(
   buffer: OfflineImageBufferIdSource
 ): Promise<OfflineImageBufferInfo> {
   const id = resolveImageBufferId(buffer);
   if (!OFFLINE_ID.test(id)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed offline image buffer id: ${id}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed offline image buffer id: ${id}`
     );
   }
   return mapInfo(await getNative().getOfflineImageBufferInfo(id));
@@ -581,9 +590,9 @@ function mapPipelineInfo(raw: {
 
 /**
  * Get metadata for any pipeline image buffer (offline or live).
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed buffer id.
- * @throws {Error} `ERR_IMAGE_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native info lookup failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed buffer id.
+ * @throws {Error} `IMAGE_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native info lookup failed.
  */
 export async function getPipelineImageBufferInfo(
   buffer: PipelineImageBufferIdSource
@@ -594,14 +603,14 @@ export async function getPipelineImageBufferInfo(
 
 /**
  * Release any pipeline image buffer (offline or live).
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed buffer id.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native release failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed buffer id.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native release failed.
  */
 export async function releasePipelineImageBuffer(
   buffer: PipelineImageBufferIdSource
 ): Promise<void> {
   const id = resolvePipelineImageBufferId(buffer);
-  await getNative().releaseOfflineImageBuffer(id);
+  await getNative().releasePipelineImageBuffer(id);
   if (__DEV__) {
     console.log('[SherpaOnnx:image] release', id);
   }
@@ -613,16 +622,17 @@ function assertFileSource(source: FileSource): void {
     typeof source !== 'object' ||
     typeof (source as FileSource).kind !== 'string'
   ) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: source must be a FileSource`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `source must be a FileSource`
     );
   }
 }
 
 /**
  * Create a recording live image ring (optional spool).
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — native returned a malformed live id.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native create failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — native returned a malformed live id.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveImageBuffer(
   options?: CreateEmptyLiveImageBufferOptions
@@ -633,8 +643,9 @@ export async function createEmptyLiveImageBuffer(
   });
   const info = mapLiveInfo(raw);
   if (!LIVE_ID.test(info.bufferId)) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: malformed live image buffer id: ${info.bufferId}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `malformed live image buffer id: ${info.bufferId}`
     );
   }
   if (__DEV__) {
@@ -656,10 +667,10 @@ export async function createEmptyLiveImageBuffer(
 
 /**
  * Append a compressed JPEG/WebP/HEIC frame to a recording live image buffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed live id or empty base64.
- * @throws {Error} `ERR_IMAGE_INVALID_STATE` — buffer is not recording.
- * @throws {Error} `ERR_IMAGE_DECODE_FAILED` — compressed frame could not be decoded.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native append failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed live id or empty base64.
+ * @throws {Error} `IMAGE_INVALID_STATE` — buffer is not recording.
+ * @throws {Error} `IMAGE_DECODE_FAILED` — compressed frame could not be decoded.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native append failed.
  */
 export async function appendLiveImageFrame(
   live: LiveImageBufferIdSource,
@@ -667,8 +678,9 @@ export async function appendLiveImageFrame(
 ): Promise<LiveImageBufferInfo> {
   const id = resolveLiveImageBufferId(live);
   if (typeof compressedBase64 !== 'string' || compressedBase64.length === 0) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: compressedBase64 required`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `compressedBase64 required`
     );
   }
   const info = mapLiveInfo(
@@ -691,12 +703,12 @@ export async function appendLiveImageFrame(
 
 /**
  * Decode an image file and append it to a recording live image buffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — source is not a `FileSource`, or malformed live id.
- * @throws {Error} `ERR_IMAGE_DECODE_FAILED` — file could not be decoded.
- * @throws {Error} `ERR_IMAGE_FORMAT_UNSUPPORTED` — format is not supported.
- * @throws {Error} `ERR_IMAGE_WEBP_DISABLED` — WebP input and libwebp is not linked.
- * @throws {Error} `ERR_IMAGE_INVALID_STATE` — buffer is not recording.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native ingest failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — source is not a `FileSource`, or malformed live id.
+ * @throws {Error} `IMAGE_DECODE_FAILED` — file could not be decoded.
+ * @throws {Error} `IMAGE_FORMAT_UNSUPPORTED` — format is not supported.
+ * @throws {Error} `IMAGE_WEBP_DISABLED` — WebP input and libwebp is not linked.
+ * @throws {Error} `IMAGE_INVALID_STATE` — buffer is not recording.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native ingest failed.
  */
 export async function ingestFileToLiveImageBuffer(
   source: FileSource,
@@ -722,9 +734,9 @@ export async function ingestFileToLiveImageBuffer(
 
 /**
  * Finalize a live image buffer (recording → finished).
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed live id.
- * @throws {Error} `ERR_IMAGE_INVALID_STATE` — buffer is not recording.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native finalize failed.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed live id.
+ * @throws {Error} `IMAGE_INVALID_STATE` — buffer is not recording.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native finalize failed.
  */
 export async function finalizeLiveImageBuffer(
   live: LiveImageBufferIdSource
@@ -742,7 +754,7 @@ export async function finalizeLiveImageBuffer(
 
 /**
  * Subscribe to live image-buffer events.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed live id.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed live id.
  */
 export function subscribeLiveImageBufferEvents(
   live: LiveImageBufferIdSource,
@@ -776,16 +788,16 @@ export { getOfflineImageBufferFrameInfo } from './getFrameInfo';
  * Ensure frame RGB is resident. No-op (returns frame info) for immutable buffers.
  * For lazy file and PDF buffers: decode/rasterize cold slots, update LRU, may prefetch ±1.
  * Finished live buffers decode a compressed ring/spool frame into the hot RGB cache.
- * Recording live buffers reject with `ERR_IMAGE_INVALID_STATE`.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed id or negative `frameIndex`.
- * @throws {Error} `ERR_IMAGE_INVALID_STATE` — still-recording live buffer.
- * @throws {Error} `ERR_IMAGE_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `ERR_IMAGE_FRAME_EVICTED` — compressed frame is no longer in ring/spool.
- * @throws {Error} `ERR_IMAGE_DECODE_FAILED` — RGB decode failed.
- * @throws {Error} `ERR_IMAGE_FORMAT_UNSUPPORTED` — frame format is not supported.
- * @throws {Error} `ERR_IMAGE_WEBP_DISABLED` — WebP frame and libwebp is not linked.
- * @throws {Error} `ERR_IMAGE_HW_DECODER_UNAVAILABLE` — hardware decode required but unavailable.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native ensure failed.
+ * Recording live buffers reject with `IMAGE_INVALID_STATE`.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed id or negative `frameIndex`.
+ * @throws {Error} `IMAGE_INVALID_STATE` — still-recording live buffer.
+ * @throws {Error} `IMAGE_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `IMAGE_FRAME_EVICTED` — compressed frame is no longer in ring/spool.
+ * @throws {Error} `IMAGE_DECODE_FAILED` — RGB decode failed.
+ * @throws {Error} `IMAGE_FORMAT_UNSUPPORTED` — frame format is not supported.
+ * @throws {Error} `IMAGE_WEBP_DISABLED` — WebP frame and libwebp is not linked.
+ * @throws {Error} `IMAGE_HW_DECODER_UNAVAILABLE` — hardware decode required but unavailable.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native ensure failed.
  */
 export async function ensureOfflineImageBufferFrame(
   buffer: OfflineImageBufferIdSource,
@@ -794,8 +806,9 @@ export async function ensureOfflineImageBufferFrame(
   const id = resolveImageBufferId(buffer);
   assertImageBufferId(id);
   if (!Number.isFinite(frameIndex) || frameIndex < 0) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: frameIndex must be a non-negative integer`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `frameIndex must be a non-negative integer`
     );
   }
   const raw = await getNative().ensureOfflineImageBufferFrame(
@@ -811,22 +824,6 @@ export async function ensureOfflineImageBufferFrame(
   return mapFrameInfo(raw);
 }
 
-/**
- * Release an offline image buffer.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed buffer id.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native release failed.
- */
-export async function releaseOfflineImageBuffer(
-  buffer: OfflineImageBufferIdSource
-): Promise<void> {
-  const id = resolveImageBufferId(buffer);
-  assertImageBufferId(id);
-  await getNative().releaseOfflineImageBuffer(id);
-  if (__DEV__) {
-    console.log('[SherpaOnnx:image] release', id);
-  }
-}
-
 function parseResolvedFileRef(result: {
   outputKind: string;
   outputPath: string;
@@ -840,14 +837,14 @@ function parseResolvedFileRef(result: {
 /**
  * Encode one frame to a {@link FileDestination} (same write model as `saveAudioAsFile`).
  * Returns a {@link ResolvedFileRef} for the written file.
- * @throws {Error} `ERR_IMAGE_INVALID_ARGUMENT` — malformed id, negative `frameIndex`, or bad format.
+ * @throws {Error} `IMAGE_INVALID_ARGUMENT` — malformed id, negative `frameIndex`, or bad format.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — destination kind is not valid on this OS.
- * @throws {Error} `ERR_IMAGE_WEBP_DISABLED` — software WebP export and libwebp is not linked.
- * @throws {Error} `ERR_IMAGE_ENCODE_FAILED` — encode or write failed.
- * @throws {Error} `ERR_IMAGE_HW_ENCODER_UNAVAILABLE` — hardware encode required but unavailable.
- * @throws {Error} `ERR_IMAGE_SW_ENCODER_UNAVAILABLE` — software encode required but unavailable.
- * @throws {Error} `ERR_IMAGE_BUFFER_NOT_FOUND` — buffer was released.
- * @throws {Error} `ERR_IMAGE_INTERNAL` — native export failed.
+ * @throws {Error} `IMAGE_WEBP_DISABLED` — software WebP export and libwebp is not linked.
+ * @throws {Error} `IMAGE_ENCODE_FAILED` — encode or write failed.
+ * @throws {Error} `IMAGE_HW_ENCODER_UNAVAILABLE` — hardware encode required but unavailable.
+ * @throws {Error} `IMAGE_SW_ENCODER_UNAVAILABLE` — software encode required but unavailable.
+ * @throws {Error} `IMAGE_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `IMAGE_INTERNAL_ERROR` — native export failed.
  */
 export async function exportOfflineImageBufferFrame(
   buffer: OfflineImageBufferIdSource,
@@ -858,8 +855,9 @@ export async function exportOfflineImageBufferFrame(
   const id = resolveImageBufferId(buffer);
   assertImageBufferId(id);
   if (!Number.isFinite(frameIndex) || frameIndex < 0) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: frameIndex must be a non-negative integer`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `frameIndex must be a non-negative integer`
     );
   }
   assertFileDestinationSupportedOnPlatform(output);
@@ -871,10 +869,9 @@ export async function exportOfflineImageBufferFrame(
     format !== 'webp' &&
     format !== 'heic'
   ) {
-    throw new Error(
-      `${ImageErrorCode.INVALID_ARGUMENT}: unsupported export format: ${String(
-        format
-      )}`
+    throw sdkError(
+      ImageErrorCode.INVALID_ARGUMENT,
+      `unsupported export format: ${String(format)}`
     );
   }
 

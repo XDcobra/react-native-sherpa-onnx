@@ -58,7 +58,7 @@ All modes share the same offline buffer setup:
 
 ```ts
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import { segmentOfflineBuffer } from 'react-native-sherpa-onnx/segment';
 import {
   createOfflineAudioBufferFromFile,
@@ -74,7 +74,7 @@ import {
   createOfflineTextBufferFromText,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 
 // 0) App-level model configuration: alignment + STT use FileSource;
@@ -159,7 +159,7 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 ### `accurate + auto` asrMediated (`asr_mediated`)
 
 ```ts
-const stt = await createSTT({
+const stt = await createStt({
   modelSource: STT_MODEL,
   modelType: 'auto',
 });
@@ -263,8 +263,8 @@ Derive subtitle rows from `alignment` segments:
 ```ts
 const subtitleRows = alignmentSegments.map((segment) => ({
   text: segment.payload?.text ?? '',
-  startSec: segment.startSample / Math.max(1, segment.sampleRate),
-  endSec: segment.endSample / Math.max(1, segment.sampleRate),
+  startUs: Math.round((segment.startSample * 1e6) / Math.max(1, segment.sampleRate)),
+  endUs: Math.round((segment.endSample * 1e6) / Math.max(1, segment.sampleRate)),
 }));
 ```
 
@@ -294,7 +294,7 @@ Alignment-specific layout detection **without** initializing the engine. For cat
 ```ts
 function detectAlignmentModel(
   source: FileSource,
-  options?: { modelType?: AlignmentModelFamily; quantization?: QuantizationPreference }
+  options?: { modelType?: AlignmentModelType; quantization?: QuantizationPreference }
 ): Promise<AlignmentDetectModelResult>;
 ```
 
@@ -364,7 +364,7 @@ const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 
 ### `engine.destroy()`
 
-Marks the engine as destroyed. Methods throw `ALIGNMENT_ENGINE_DESTROYED` after this call.
+Marks the engine as destroyed. Methods throw `ALIGNMENT_DESTROYED` after this call.
 
 ```ts
 destroy(): Promise<void>;
@@ -444,7 +444,7 @@ The callback payload is `OrchestrationProgress` and follows offline orchestrator
 - The event fires at the start of step `i` (before heavy work for that step).
 - `fraction` follows `totalSegments > 0 ? currentSegment / totalSegments : 1`.
 - This is not waveform-level progress and does not replace alignment warnings.
-- In the multi-step paths (`chunked_forced_ctc`, `asr_mediated`) each event also carries `currentSegmentStartMs` and `currentSegmentEndMs`: the range of the current anchor in the input audio. Use them to place the progress on the audio timeline. The single-shot paths leave them out.
+- In the multi-step paths (`chunked_forced_ctc`, `asr_mediated`) each event also carries `currentSegmentStartUs` and `currentSegmentEndUs`: the range of the current anchor in the input audio. Use them to place the progress on the audio timeline. The single-shot paths leave them out.
 
 Quick per-mode summary:
 
@@ -490,8 +490,8 @@ Caveats:
 
 | Type | Description |
 | --- | --- |
-| `AlignmentModelFamily` | `'wav2vec2' \| 'auto'` |
-| `AlignmentConcreteModelFamily` | `'wav2vec2'` |
+| `AlignmentModelType` | `AlignmentConcreteModelType \| 'auto'` |
+| `AlignmentConcreteModelType` | `'wav2vec2'` |
 | `AlignmentGranularity` | `'sentence' \| 'word' \| 'character'` |
 | `AlignmentTimingMode` | `'proportional' \| 'estimated' \| 'aligned' \| 'accurate' \| 'vad'` |
 | `AlignmentMappingStrategy` | `'asr_mediated' \| 'chunked_forced_ctc'` |
@@ -507,7 +507,7 @@ Caveats:
 | `AlignmentAsrConfig` | `{ hypothesisTextBuffer: OfflineTextBufferIdSource }` |
 | `AlignmentWarning` | `{ code: AlignmentWarningCode; message: string }` |
 | `AlignmentWarningCode` | `'ALIGNMENT_PARTIAL_COVERAGE' \| 'ALIGNMENT_LOW_CONFIDENCE_UNIT_PRESENT' \| 'ALIGNMENT_ANCHOR_NO_PROGRESS' \| 'ALIGNMENT_UNALIGNABLE_TEXT_SKIPPED' \| 'ALIGNMENT_RESIDUAL_TOKENS_REMAINING'` |
-| `AlignmentDetectResult` | Return of `detectAlignmentModel()` |
+| `AlignmentDetectModelResult` | Return of `detectAlignmentModel()` |
 | `AlignmentEngine` | `alignTextToAudio`, `destroy` |
 | `AlignmentProgressCallbacks` | `{ onProgress?: (progress: OrchestrationProgress) => void }` |
 | `AlignmentCancelOptions` | `{ signal?: AbortSignal }` (part of every `AlignTextToAudioOptions` variant) |
@@ -545,7 +545,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ALIGNMENT_FORCED_CTC_STUCK` | `chunkedForcedCtc` had no progress on three consecutive anchors |
 | `ALIGNMENT_NATIVE_UNKNOWN` | native bridge returned unknown error shape |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
-| `OFFLINE_OOM` | Not enough memory for offline alignment; native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
+| `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment; native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
 
 ## Use case examples
 
@@ -556,7 +556,7 @@ Use alignment `mode: 'accurate'` with segmentation `mode: 'auto'` and anchor seg
 
 ```ts
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
-import { createStreamingVAD } from 'react-native-sherpa-onnx/vad';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import {
   createOfflineAudioBufferFromFile,
   releasePipelineAudioBuffer,
@@ -575,7 +575,7 @@ const transcript = await createOfflineTextBufferFromText('long transcript text .
 const vadAnchors = await createEmptyOfflineSegmentBuffer({ sourceAudioBufferId: audio });
 const alignedOut = await createEmptyOfflineSegmentBuffer({ sourceAudioBufferId: audio });
 
-const vad = await createStreamingVAD({
+const vad = await createStreamingVad({
   modelSource: { kind: 'fs', path: '/path/to/vad-model' },
   modelType: 'auto',
   sampleRate: 16000,
@@ -641,12 +641,12 @@ await releasePipelineAudioBuffer(audio);
 Transcribe first, then align the resulting text buffer to audio in `accurate` mode so timings follow the ASR hypothesis.
 
 ```ts
-import { createSTT } from 'react-native-sherpa-onnx/stt';
+import { createStt } from 'react-native-sherpa-onnx/stt';
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import { createEmptyOfflineTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 import { createEmptyOfflineSegmentBuffer, releasePipelineSegmentBuffer } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const stt = await createSTT({ modelSource: { kind: 'fs', path: '/path/to/whisper' }, modelType: 'whisper' });
+const stt = await createStt({ modelSource: { kind: 'fs', path: '/path/to/whisper' }, modelType: 'whisper' });
 const hypothesis = await createEmptyOfflineTextBuffer();
 await stt.transcribe(audio, hypothesis);
 
@@ -669,13 +669,15 @@ await releasePipelineTextBuffer(hypothesis);
 
 ### What does OOM look like?
 
-Native OOM is passed through as `OFFLINE_OOM`. The SDK does not add extra guardrail warnings or hidden fallback behavior.
+Native OOM is passed through as `ALIGNMENT_OUT_OF_MEMORY`. The SDK does not add extra guardrail warnings or hidden fallback behavior.
 
 ## Example app
 
 
-| ![Example 1](./images/example/alignment_1.png) | ![Example 2](./images/example/alignment_2.png) | ![Example 3](./images/example/alignment_3.png) |
+| ![Alignment timing modes: proportional, estimated, accurate and vad cards](./images/example/alignment_1.png) | ![Alignment shared inputs: example or own audio and a reference transcript](./images/example/alignment_2.png) | ![Alignment result: pipeline I/O, write result, segments and derived subtitles](./images/example/alignment_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Offline alignment screen — left: the four timing mode cards (proportional, estimated, accurate, vad) with their granularities; middle: the shared inputs, an audio source choice and the reference transcript field; right: the result with pipeline buffer ids, write result, alignment segments and derived subtitles.*
 
 
 The monorepo example exposes **Alignment** (`example/src/screens/generate-timestamp/GenerateTimestampScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#alignment-subtitlestimestamps).

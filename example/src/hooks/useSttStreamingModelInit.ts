@@ -3,16 +3,16 @@ import { Alert } from 'react-native';
 import {
   assertStreamingSttCustomConfig,
   assertSttCustomConfig,
-  createSTT,
-  createStreamingSTT,
+  createStt,
+  createStreamingStt,
   detectSttModel,
-  type LiveSttEngine,
-  type OnlineSTTModelType,
+  type StreamingSttEngine,
+  type StreamingSttConcreteModelType,
   type StreamingSttCustomConfig,
   type SttCustomConfig,
   type SttEngine,
 } from 'react-native-sherpa-onnx/stt';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSttStreamingCache,
   getSttStreamingCache,
@@ -106,7 +106,7 @@ export function useSttStreamingModelInit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const streamingEngineRef = useRef<LiveSttEngine | null>(null);
+  const streamingEngineRef = useRef<StreamingSttEngine | null>(null);
   const offlineOverloadEngineRef = useRef<SttEngine | null>(null);
 
   const isEngineInitialized = initializedSummary != null;
@@ -204,7 +204,7 @@ export function useSttStreamingModelInit(
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const detection = await detectSttModel(detectSource, {
           modelType: 'auto',
         });
@@ -223,7 +223,7 @@ export function useSttStreamingModelInit(
           return;
         }
 
-        const engine = await createStreamingSTT({
+        const engine = await createStreamingStt({
           modelSource: modelPath,
           modelType: 'auto',
           numThreads: STT_NUM_THREADS,
@@ -241,7 +241,8 @@ export function useSttStreamingModelInit(
           engine,
           modelFolder,
           message,
-          (detection.modelType as OnlineSTTModelType | undefined) ?? null
+          (detection.modelType as StreamingSttConcreteModelType | undefined) ??
+            null
         );
         onEngineReadyRef.current?.();
       } catch (err) {
@@ -272,7 +273,7 @@ export function useSttStreamingModelInit(
         customConfig as unknown as Record<string, unknown>
       );
 
-      const engine = await createStreamingSTT({
+      const engine = await createStreamingStt({
         initMode: 'custom',
         modelType: customInitForm.modelType,
         customConfig,
@@ -313,7 +314,7 @@ export function useSttStreamingModelInit(
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
-        const detectSource = await toDetectSource(modelPath);
+        const detectSource = modelPath;
         const detection = await detectSttModel(detectSource, {
           modelType: 'auto',
         });
@@ -332,7 +333,7 @@ export function useSttStreamingModelInit(
           return;
         }
 
-        const engine = await createSTT({
+        const engine = await createStt({
           modelSource: modelPath,
           modelType: 'auto',
           numThreads: STT_NUM_THREADS,
@@ -375,7 +376,7 @@ export function useSttStreamingModelInit(
       } as SttCustomConfig;
       assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
 
-      const engine = await createSTT({
+      const engine = await createStt({
         initMode: 'custom',
         modelType: offlineCustomInitForm.modelType,
         customConfig,
@@ -505,7 +506,7 @@ export function useSttStreamingModelInit(
   ]);
 
   const getTranscribeEngine = useCallback(():
-    | LiveSttEngine
+    | StreamingSttEngine
     | SttEngine
     | null => {
     if (activeEngineKind === 'offline-overload') {

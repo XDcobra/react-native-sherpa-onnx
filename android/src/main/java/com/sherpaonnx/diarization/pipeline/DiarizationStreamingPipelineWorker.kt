@@ -147,7 +147,10 @@ class DiarizationStreamingPipelineWorker(
 
       val startSample = (start * sampleRate).toInt().coerceAtLeast(0)
       val endSample = (end * sampleRate).toInt().coerceAtLeast(startSample)
-      val durationMs = if (sampleRate > 0) (((endSample - startSample) * 1000) / sampleRate) else 0
+      val durationUs = com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(
+        (endSample - startSample).toLong(),
+        sampleRate,
+      )
 
       outputEntry.appendSegment(
         kind = "diarization",
@@ -155,7 +158,7 @@ class DiarizationStreamingPipelineWorker(
         startSample = startSample,
         endSample = endSample,
         sampleRate = sampleRate,
-        durationMs = durationMs,
+        durationUs = durationUs,
         confidence = null,
         payloadJson = """{"source":"diarization","speaker":$speaker}""",
       )

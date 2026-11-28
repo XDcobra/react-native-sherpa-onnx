@@ -4,14 +4,16 @@
 #import "SherpaOnnx.h"
 #import "PaAudioSessionCoordinator.h"
 #import "videobuffer/SherpaOnnx+VideoModule.h"
+#import "../../fileio/FileIOResolver.h"
 
 #include "SampleBufferAudioRenderer.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
+#include "compose/text/TextSpec.h"
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
-#include "preview/PreviewTime.h"
 
+#include <cmath>
 #include <string>
 
 using sherpa_onnx::video::VideoRegistry;
@@ -25,8 +27,6 @@ using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::SampleBufferAudioRenderer;
 using sherpa_onnx::video::preview::SeekDone;
 using sherpa_onnx::video::preview::SynchronizerClock;
-using sherpa_onnx::video::preview::MsValue;
-using sherpa_onnx::video::preview::UsFromMs;
 using sherpa_onnx::video::SeekMode;
 
 namespace {
@@ -42,12 +42,12 @@ std::string OptionsJson(NSDictionary *options) {
   return std::string(static_cast<const char *>(data.bytes), data.length);
 }
 
-// Milliseconds with the microseconds kept, as the events, the snapshot and Android.
+// µs, as the events, the status and Android.
 NSDictionary *SeekOutcomeDict(const PreviewSeekOutcome &o) {
   return @{
     @"status" : @(o.result),
-    @"requestedMs" : @(MsValue(o.requestedUs)),
-    @"actualMs" : @(MsValue(o.actualUs)),
+    @"requestedUs" : @(static_cast<double>(o.requestedUs)),
+    @"actualUs" : @(static_cast<double>(o.actualUs)),
   };
 }
 
@@ -154,7 +154,53 @@ void RemoveBackgroundObserverIfIdle() {
     return;
   }
   auto info = entry->Info();
+  // The options both platforms share (sound, loop, start, live following,
+  // progress, decode policy), read by one parser.
   PreviewPlayerOptions popts = ParsePreviewCreateOptions(OptionsJson(options), info);
+  if ([options[@"renderer"] isKindOfClass:[NSString class]]) {
+    popts.renderer =
+        sherpa_onnx::video::preview::ParseRendererMode([options[@"renderer"] UTF8String]);
+  }
+  if ([options[@"framing"] isKindOfClass:[NSArray class]]) {
+    for (id n in (NSArray *)options[@"framing"]) {
+      popts.framing.numbers.push_back([n respondsToSelector:@selector(doubleValue)] ? [n doubleValue]
+                                                                                    : 0.0);
+    }
+  }
+  if ([options[@"canvasColor"] isKindOfClass:[NSString class]]) {
+    popts.framing.canvasColor = [options[@"canvasColor"] UTF8String];
+  }
+  {
+    sherpa_onnx::video::Status fst =
+        sherpa_onnx::video::preview::ValidatePreviewFraming(popts.framing);
+    if (!fst.ok) {
+      reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
+             [NSString stringWithUTF8String:fst.errorMessage.c_str()], nil);
+      return;
+    }
+  }
+  // E25: `dynamicRange: 'keepHdr'` (HDR on an EDR display; SDR by default).
+  popts.keepHdr = [options[@"dynamicRange"] isKindOfClass:[NSString class]] &&
+                  [options[@"dynamicRange"] isEqualToString:@"keepHdr"];
+  if ([options[@"textsJson"] isKindOfClass:[NSString class]] &&
+      [options[@"textsJson"] length] > 0) {
+    // E26 texts: validated here, drawn by the compositor.
+    std::string textsJson = [options[@"textsJson"] UTF8String];
+    auto texts = sherpa_onnx::video::compose::text::ParseTexts(textsJson);
+    if (!texts.ok()) {
+      reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
+             [NSString stringWithUTF8String:texts.status.errorMessage.c_str()], nil);
+      return;
+    }
+    if (!texts.value.empty()) {
+      if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {
+        reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
+               @"texts are drawn by the compositor renderer, not renderer: 'legacy'", nil);
+        return;
+      }
+      popts.textsJson = textsJson;
+    }
+  }
   if (popts.controller.audioRequired && popts.audioDecision != AudioDecision::Track) {
     reject(@"VIDEO_PREVIEW_AUDIO_UNSUPPORTED", @"audio required but not playable",
            nil);
@@ -191,6 +237,120 @@ void RemoveBackgroundObserverIfIdle() {
   prepared.kind = PreviewInputKind::Prepared;
   player->Post(prepared, 0);
   resolve(JsonToId([NSString stringWithUTF8String:player->SnapshotJson().c_str()]));
+}
+
+- (void)videoPreviewSetComposition:(NSString *)playerId
+                      composition:(NSDictionary *)composition
+                          resolve:(RCTPromiseResolveBlock)resolve
+                           reject:(RCTPromiseRejectBlock)reject {
+  auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
+  if (!p) {
+    reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
+    return;
+  }
+  auto spec = std::make_shared<sherpa_onnx::video::preview::PreviewCompositionSpec>();
+  NSArray *segments = [composition[@"segments"] isKindOfClass:[NSArray class]]
+                          ? composition[@"segments"]
+                          : nil;
+  // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
+  for (NSUInteger i = 0; i + 2 < segments.count; i += 3) {
+    sherpa_onnx::video::ExportRange r;
+    r.fromUs = [segments[i] longLongValue];
+    r.toUs = [segments[i + 1] longLongValue];
+    r.blankUs = [segments[i + 2] longLongValue];
+    spec->segments.push_back(r);
+  }
+  // Overlay images are decoded during this call: resolve every FileSource to a path.
+  NSMutableArray<FileIOReadHandle *> *handles = [NSMutableArray array];
+  NSArray *overlays = [composition[@"overlays"] isKindOfClass:[NSArray class]]
+                          ? composition[@"overlays"]
+                          : nil;
+  for (NSUInteger i = 0; i < overlays.count; ++i) {
+    NSDictionary *o = [overlays[i] isKindOfClass:[NSDictionary class]] ? overlays[i] : nil;
+    NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
+    NSString *oCode = nil;
+    NSString *oMsg = nil;
+    FileIOReadHandle *rh =
+        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
+    NSString *imagePath = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
+                                                                    source:image
+                                                                     error:&oCode
+                                                                   message:&oMsg]
+                             : nil;
+    if (imagePath.length == 0) {
+      [rh cleanup];
+      for (FileIOReadHandle *h in handles) [h cleanup];
+      reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
+             oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
+                                                (unsigned long)i],
+             nil);
+      return;
+    }
+    [handles addObject:rh];
+    auto num = ^double(NSString *key, double def) {
+      id v = o[key];
+      return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
+    };
+    sherpa_onnx::video::ExportOverlaySpec ov;
+    ov.imagePath = [imagePath UTF8String];
+    ov.fromUs = static_cast<int64_t>(num(@"fromUs", 0));
+    ov.toUs = static_cast<int64_t>(num(@"toUs", 0));
+    ov.x = num(@"x", 0);
+    ov.y = num(@"y", 0);
+    ov.w = num(@"w", 1);
+    ov.h = num(@"h", 1);
+    ov.opacity = num(@"opacity", 1);
+    spec->overlays.push_back(std::move(ov));
+  }
+  NSString *audio = [composition[@"audio"] isKindOfClass:[NSString class]] ? composition[@"audio"]
+                                                                          : @"track";
+  if ([audio isEqualToString:@"none"]) {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;
+  } else if ([audio isEqualToString:@"mix"]) {
+    spec->audio = sherpa_onnx::video::preview::CompositionAudio::Mix;
+  }
+  // E23: the canvas and one look per segment, as exportVideo's `framing`.
+  NSArray *framing = [composition[@"framing"] isKindOfClass:[NSArray class]] ? composition[@"framing"] : nil;
+  for (id v in framing) {
+    if ([v respondsToSelector:@selector(doubleValue)]) spec->framing.numbers.push_back([v doubleValue]);
+  }
+  if ([composition[@"canvasColor"] isKindOfClass:[NSString class]]) {
+    spec->framing.canvasColor = [composition[@"canvasColor"] UTF8String];
+  }
+  {
+    // E24: further sources and layers; images decoded during this call.
+    NSString *cCode = nil;
+    NSString *cMsg = nil;
+    NSString *cjson = SherpaVideoCompositionJson(composition[@"composition"], handles, &cCode, &cMsg);
+    if (cjson == nil) {
+      for (FileIOReadHandle *h in handles) [h cleanup];
+      reject(cCode, cMsg, nil);
+      return;
+    }
+    spec->compositionJson = [cjson UTF8String];
+  }
+  auto st = p->SetComposition(spec);
+  for (FileIOReadHandle *h in handles) [h cleanup];
+  if (!st.ok) {
+    reject(@(st.errorCode.c_str()), @(st.errorMessage.c_str()), nil);
+    return;
+  }
+  int rate = 0;
+  int channels = 0;
+  if (p->CompositionAudioFormat(&rate, &channels) && p->audioRenderer() == nullptr) {
+    // A clip without sound plays a composition's: the audio output (and its
+    // synchronizer, the clock) opens now, in the mixer's format.
+    auto ar = std::make_unique<SampleBufferAudioRenderer>();
+    (void)ar->Open(rate, channels);
+    p->SetClock(std::make_unique<SynchronizerClock>(ar->synchronizer()));
+    NSString *owner = [NSString stringWithFormat:@"vprev:%s", p->id().c_str()];
+    [[PaAudioSessionCoordinator shared]
+        acquireIntent:[PaAudioSessionIntent intentWithOwnerId:owner
+                                                   needsInput:NO
+                                                  needsOutput:YES]];
+    p->TakeAudioRenderer(std::move(ar));
+  }
+  resolve(JsonToId([NSString stringWithUTF8String:p->SnapshotJson().c_str()]));
 }
 
 - (void)videoPreviewPlay:(NSString *)playerId
@@ -232,7 +392,7 @@ void RemoveBackgroundObserverIfIdle() {
 }
 
 - (void)videoPreviewSeek:(NSString *)playerId
-              positionMs:(double)positionMs
+              positionUs:(double)positionUs
                     mode:(NSString *)mode
                 relative:(BOOL)relative
                requestId:(NSString *)requestId
@@ -243,8 +403,8 @@ void RemoveBackgroundObserverIfIdle() {
     reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
     return;
   }
-  // Fractional milliseconds rounded once to µs (as on Android).
-  const int64_t tUs = UsFromMs(positionMs);
+  // µs from JS (a double on the bridge), rounded once (as on Android).
+  const int64_t tUs = std::isfinite(positionUs) ? std::llround(positionUs) : 0;
   SeekDone done = SeekSettler(resolve, reject);
   const PreviewSeekOutcome o = relative
                                    ? p->SeekBy(tUs, ParseMode(mode), std::move(done))
@@ -325,7 +485,7 @@ void RemoveBackgroundObserverIfIdle() {
   resolve(nil);
 }
 
-- (void)videoPreviewSnapshot:(NSString *)playerId
+- (void)getVideoPreviewPlayerStatus:(NSString *)playerId
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject {
   auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
@@ -336,7 +496,26 @@ void RemoveBackgroundObserverIfIdle() {
   resolve(JsonToId([NSString stringWithUTF8String:p->SnapshotJson().c_str()]));
 }
 
-- (void)releaseVideoPreviewPlayer:(NSString *)playerId
+// G6: the compositor's last presented canvas into a new image buffer.
+- (void)videoPreviewCaptureFrame:(NSString *)playerId
+                         options:(NSDictionary *)options
+                         resolve:(RCTPromiseResolveBlock)resolve
+                          reject:(RCTPromiseRejectBlock)reject {
+  auto p = PreviewRegistry::Instance().Get(playerId ? [playerId UTF8String] : "");
+  if (!p) {
+    reject(@"VIDEO_PREVIEW_NOT_FOUND", @"player not found", nil);
+    return;
+  }
+  NSString *compareTo =
+      [options[@"compareTo"] isKindOfClass:[NSString class]] ? options[@"compareTo"] : @"";
+  // The capture waits for the render thread; off the module's queue.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const std::string json = p->CaptureFrameJson([compareTo UTF8String]);
+    resolve(JsonToId([NSString stringWithUTF8String:json.c_str()]));
+  });
+}
+
+- (void)destroyVideoPreviewPlayer:(NSString *)playerId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
   if (playerId.length > 0) {

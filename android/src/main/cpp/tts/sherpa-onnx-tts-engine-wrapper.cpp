@@ -137,8 +137,7 @@ TtsInitializeResult TtsWrapper::initialize(
     const std::optional<int32_t>& maxNumSentences,
     const std::optional<float>& silenceScale,
     const std::optional<std::string>& provider,
-    const std::optional<std::string>& lexiconLanguageId,
-    const std::optional<std::string>& kokoroLang
+    const std::optional<std::string>& lexiconLanguageId
 ) {
     TtsInitializeResult result;
     result.success = false;
@@ -228,9 +227,6 @@ TtsInitializeResult TtsWrapper::initialize(
                 }
                 if (lengthScale.has_value()) {
                     config.model.kokoro.length_scale = *lengthScale;
-                }
-                if (kokoroLang.has_value() && !kokoroLang->empty()) {
-                    config.model.kokoro.lang = *kokoroLang;
                 }
                 break;
             case TtsModelKind::kKitten:
@@ -339,8 +335,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
     const std::optional<std::string>& ruleFars,
     const std::optional<int32_t>& maxNumSentences,
     const std::optional<float>& silenceScale,
-    const std::optional<std::string>& provider,
-    const std::optional<std::string>& kokoroLang
+    const std::optional<std::string>& provider
 ) {
     TtsInitializeResult result;
     result.success = false;
@@ -411,9 +406,6 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 }
                 if (lengthScale.has_value()) {
                     config.model.kokoro.length_scale = *lengthScale;
-                }
-                if (kokoroLang.has_value() && !kokoroLang->empty()) {
-                    config.model.kokoro.lang = *kokoroLang;
                 }
                 break;
             case TtsModelKind::kKitten:

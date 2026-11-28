@@ -52,7 +52,7 @@
     resolve(@(numSpeakers));
 }
 
-- (void)so_unloadTts:(NSString *)instanceId
+- (void)so_destroyTts:(NSString *)instanceId
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {
@@ -93,7 +93,7 @@
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS cleanup: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
-        reject(@"TTS_CLEANUP_ERROR", errorMsg, nil);
+        reject(@"TTS_CLEANUP_FAILED", errorMsg, nil);
     }
 }
 

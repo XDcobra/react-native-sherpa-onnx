@@ -143,7 +143,7 @@ void FillSenseVoiceOpts(JNIEnv* env, jobject map,
   if (!map || !out) return;
   auto m = HashMapToStringMap(env, map);
   if (m.count("language")) out->language = m["language"];
-  if (m.count("useItn")) out->use_itn = m["useItn"] == "true";
+  if (m.count("enableItn")) out->use_itn = m["enableItn"] == "true";
 }
 
 void FillCanaryOpts(JNIEnv* env, jobject map,
@@ -152,7 +152,7 @@ void FillCanaryOpts(JNIEnv* env, jobject map,
   auto m = HashMapToStringMap(env, map);
   if (m.count("srcLang")) out->src_lang = m["srcLang"];
   if (m.count("tgtLang")) out->tgt_lang = m["tgtLang"];
-  if (m.count("usePnc")) out->use_pnc = m["usePnc"] == "true";
+  if (m.count("enablePunctuation")) out->use_pnc = m["enablePunctuation"] == "true";
 }
 
 void FillFunasrOpts(JNIEnv* env, jobject map,
@@ -166,7 +166,7 @@ void FillFunasrOpts(JNIEnv* env, jobject map,
   if (m.count("topP")) out->top_p = std::stof(m["topP"]);
   if (m.count("seed")) out->seed = std::stoi(m["seed"]);
   if (m.count("language")) out->language = m["language"];
-  if (m.count("itn")) out->itn = m["itn"] == "true";
+  if (m.count("enableItn")) out->itn = m["enableItn"] == "true";
   if (m.count("hotwords")) out->hotwords = m["hotwords"];
 }
 
@@ -187,8 +187,8 @@ void FillCohereOpts(JNIEnv* env, jobject map,
   if (!map || !out) return;
   auto m = HashMapToStringMap(env, map);
   if (m.count("language")) out->language = m["language"];
-  if (m.count("usePunct")) out->use_punct = m["usePunct"] == "true";
-  if (m.count("useItn")) out->use_itn = m["useItn"] == "true";
+  if (m.count("enablePunctuation")) out->use_punct = m["enablePunctuation"] == "true";
+  if (m.count("enableItn")) out->use_itn = m["enableItn"] == "true";
 }
 
 }  // namespace
@@ -304,28 +304,24 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(tokens);
     }
-    jfloatArray ts =
-        env->NewFloatArray(static_cast<jsize>(result.timestamps.size()));
+    jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
     if (ts) {
-      if (!result.timestamps.empty()) {
-        env->SetFloatArrayRegion(ts, 0,
-                                 static_cast<jsize>(result.timestamps.size()),
-                                 result.timestamps.data());
+      if (!result.timestampsUs.empty()) {
+        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
+                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
       }
-      jstring key = env->NewStringUTF("timestamps");
+      jstring key = env->NewStringUTF("timestampsUs");
       env->CallObjectMethod(map, mapPut, key, ts);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(ts);
     }
-    jfloatArray dur =
-        env->NewFloatArray(static_cast<jsize>(result.durations.size()));
+    jlongArray dur = env->NewLongArray(static_cast<jsize>(result.durationsUs.size()));
     if (dur) {
-      if (!result.durations.empty()) {
-        env->SetFloatArrayRegion(dur, 0,
-                                 static_cast<jsize>(result.durations.size()),
-                                 result.durations.data());
+      if (!result.durationsUs.empty()) {
+        env->SetLongArrayRegion(dur, 0, static_cast<jsize>(result.durationsUs.size()),
+                                reinterpret_cast<const jlong*>(result.durationsUs.data()));
       }
-      jstring key = env->NewStringUTF("durations");
+      jstring key = env->NewStringUTF("durationsUs");
       env->CallObjectMethod(map, mapPut, key, dur);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(dur);
@@ -385,28 +381,24 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(tokens);
     }
-    jfloatArray ts =
-        env->NewFloatArray(static_cast<jsize>(result.timestamps.size()));
+    jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
     if (ts) {
-      if (!result.timestamps.empty()) {
-        env->SetFloatArrayRegion(ts, 0,
-                                 static_cast<jsize>(result.timestamps.size()),
-                                 result.timestamps.data());
+      if (!result.timestampsUs.empty()) {
+        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
+                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
       }
-      jstring key = env->NewStringUTF("timestamps");
+      jstring key = env->NewStringUTF("timestampsUs");
       env->CallObjectMethod(map, mapPut, key, ts);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(ts);
     }
-    jfloatArray dur =
-        env->NewFloatArray(static_cast<jsize>(result.durations.size()));
+    jlongArray dur = env->NewLongArray(static_cast<jsize>(result.durationsUs.size()));
     if (dur) {
-      if (!result.durations.empty()) {
-        env->SetFloatArrayRegion(dur, 0,
-                                 static_cast<jsize>(result.durations.size()),
-                                 result.durations.data());
+      if (!result.durationsUs.empty()) {
+        env->SetLongArrayRegion(dur, 0, static_cast<jsize>(result.durationsUs.size()),
+                                reinterpret_cast<const jlong*>(result.durationsUs.data()));
       }
-      jstring key = env->NewStringUTF("durations");
+      jstring key = env->NewStringUTF("durationsUs");
       env->CallObjectMethod(map, mapPut, key, dur);
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(dur);

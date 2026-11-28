@@ -272,7 +272,6 @@ Import from `react-native-sherpa-onnx/utils`:
 ```typescript
 import {
   getAssetPackPath,
-  getPlayAssetDeliveryModelsPath, // alias
   fetchAssetPack,
   ensureAssetPackReady,
   getAssetPackState,
@@ -309,8 +308,6 @@ if (!dir) throw new Error('pack not ready');
 | Android `STORAGE_FILES` | `assetsPath/models` |
 | Android `APK_ASSETS` | `null` — use `listBundledArchivesFromApkAssets('models')` |
 | iOS ODR | `pathForResource(packName)/models` while access is held |
-
-Alias: `getPlayAssetDeliveryModelsPath(packName)`.
 
 ### `fetchAssetPack(packName)`
 

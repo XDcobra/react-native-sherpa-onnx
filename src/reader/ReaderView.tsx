@@ -32,6 +32,7 @@ import type {
   ReaderJumpCause,
   ReaderLocator,
   ReaderMarker,
+  ReaderSelectionAction,
   ReaderSelectionMenuItem,
   ReaderTap,
   ReaderViewHandle,
@@ -96,12 +97,14 @@ export function highlightSpecFor(h: ReaderHighlight): {
 export function markerSpecFor(m: ReaderMarker): {
   id: string;
   blockId: string;
-  start: number;
-  end: number;
+  utf16Start: number;
+  utf16End: number;
 } {
-  const start = m.start != null && m.start >= 0 ? Math.trunc(m.start) : -1;
-  const end = m.end != null && m.end >= 0 ? Math.trunc(m.end) : -1;
-  return { id: m.id, blockId: m.blockId, start, end };
+  const utf16Start =
+    m.utf16Start != null && m.utf16Start >= 0 ? Math.trunc(m.utf16Start) : -1;
+  const utf16End =
+    m.utf16End != null && m.utf16End >= 0 ? Math.trunc(m.utf16End) : -1;
+  return { id: m.id, blockId: m.blockId, utf16Start, utf16End };
 }
 
 /**
@@ -261,6 +264,27 @@ export function selectionMenuItemSpecFor(item: ReaderSelectionMenuItem): {
     id: item.id,
     title: item.title,
     systemImage: item.systemImage ?? '',
+  };
+}
+
+/** `onSelectionAction` payload from the native event. */
+export function selectionActionFromNative(n: {
+  itemId: string;
+  blockId: string;
+  utf16Start: number;
+  utf16End: number;
+  text: string;
+  sentenceUtf16Start: number;
+  sentenceUtf16End: number;
+}): ReaderSelectionAction {
+  return {
+    itemId: n.itemId,
+    blockId: n.blockId,
+    utf16Start: n.utf16Start,
+    utf16End: n.utf16End,
+    text: n.text,
+    sentenceUtf16Start: n.sentenceUtf16Start,
+    sentenceUtf16End: n.sentenceUtf16End,
   };
 }
 
@@ -459,18 +483,8 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
       [onTap]
     );
     const handleSelectionAction = useCallback(
-      (e: NativeSyntheticEvent<NativeEvent<'onSelectionAction'>>) => {
-        const n = e.nativeEvent;
-        onSelectionAction?.({
-          itemId: n.itemId,
-          blockId: n.blockId,
-          start: n.start,
-          end: n.end,
-          text: n.text,
-          sentenceStart: n.sentenceStart,
-          sentenceEnd: n.sentenceEnd,
-        });
-      },
+      (e: NativeSyntheticEvent<NativeEvent<'onSelectionAction'>>) =>
+        onSelectionAction?.(selectionActionFromNative(e.nativeEvent)),
       [onSelectionAction]
     );
     const handleMarkerWindow = useCallback(

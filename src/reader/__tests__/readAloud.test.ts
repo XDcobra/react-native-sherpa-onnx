@@ -36,7 +36,7 @@ const DOC = { id: 'rdr_1' } as never;
 const TEXT = 'Hello, big world. Second one!';
 //            0123456789012345678901234567890
 const TTS = {
-  sampleRate: 1000, // 1 sample = 1 ms
+  sampleRate: 1000, // 1 sample = 1000 µs
   exact: true,
   segments: [
     {
@@ -71,18 +71,39 @@ describe('read aloud timeline', () => {
     ]);
   });
 
+  it('computes µs from the samples at a real rate', async () => {
+    const tts16k = {
+      sampleRate: 16000,
+      exact: true,
+      segments: [
+        {
+          utf16Start: 0,
+          utf16End: 29,
+          startSample: 0,
+          numSamples: 16001,
+          skipped: false,
+        },
+      ],
+    };
+    const t = await createReadAloudTimeline(DOC, { text: 'txt', tts: tts16k });
+    // 16001 samples at 16 kHz = 1 000 062.5 µs -> 1 000 062.
+    expect(t.durationUs).toBe(1_000_062);
+    expect(Number.isInteger(t.sentences[0]!.endUs)).toBe(true);
+    expect(t.at(1_000_061).sentence).not.toBeNull();
+  });
+
   it('builds trimmed sentences with exact times and estimated words', async () => {
     const t = await createReadAloudTimeline(DOC, { text: 'txt', tts: TTS });
-    expect(t.durationMs).toBe(1500);
-    expect(t.sentences.map((s) => [s.textStart, s.textEnd])).toEqual([
+    expect(t.durationUs).toBe(1_500_000);
+    expect(t.sentences.map((s) => [s.utf16Start, s.utf16End])).toEqual([
       [0, 17],
       [18, 29],
     ]);
-    expect(t.sentences.map((s) => [s.startMs, s.endMs])).toEqual([
-      [0, 1000],
-      [1000, 1500],
+    expect(t.sentences.map((s) => [s.startUs, s.endUs])).toEqual([
+      [0, 1_000_000],
+      [1_000_000, 1_500_000],
     ]);
-    expect(t.words.map((w) => TEXT.slice(w.textStart, w.textEnd))).toEqual([
+    expect(t.words.map((w) => TEXT.slice(w.utf16Start, w.utf16End))).toEqual([
       'Hello',
       'big',
       'world',
@@ -91,14 +112,14 @@ describe('read aloud timeline', () => {
     ]);
     // Words fill their sentence; "Hello," gets a pause bonus over "big".
     const [hello, big, world] = t.words;
-    expect(hello!.startMs).toBe(0);
-    expect(world!.endMs).toBe(1000);
-    expect(hello!.endMs - hello!.startMs).toBeGreaterThan(
-      big!.endMs - big!.startMs
+    expect(hello!.startUs).toBe(0);
+    expect(world!.endUs).toBe(1_000_000);
+    expect(hello!.endUs - hello!.startUs).toBeGreaterThan(
+      big!.endUs - big!.startUs
     );
-    expect(t.at(1200).sentence?.index).toBe(1);
-    expect(t.at(1200).word?.sentenceIndex).toBe(1);
-    expect(t.at(1600)).toEqual({ sentence: null, word: null });
+    expect(t.at(1_200_000).sentence?.index).toBe(1);
+    expect(t.at(1_200_000).word?.sentenceIndex).toBe(1);
+    expect(t.at(1_600_000)).toEqual({ sentence: null, word: null });
     // One mapping call for all units.
     expect(mockMap).toHaveBeenCalledTimes(1);
   });
@@ -112,7 +133,7 @@ describe('read aloud timeline', () => {
     });
     expect(t.words).toEqual([]);
     expect(t.sentences[0]!.range.from.offset).toBe(500);
-    expect(t.sentences[1]!.textEnd).toBe(529);
+    expect(t.sentences[1]!.utf16End).toBe(529);
   });
 
   it('reads a text slice and maps through it', async () => {
@@ -132,10 +153,10 @@ describe('read aloud timeline', () => {
     expect(mockText.slice).toHaveBeenLastCalledWith('txt_off_slice', 0, 29);
     expect(mockMap.mock.calls[0]![1]![0]).toEqual([0, 17]);
     expect(mockMap.mock.calls[0]![2]).toEqual({ slice });
-    expect(t.sentences[0]!.textStart).toBe(0);
+    expect(t.sentences[0]!.utf16Start).toBe(0);
     await expect(
       createReadAloudTimeline(DOC, { tts: TTS } as never)
-    ).rejects.toMatchObject({ code: 'ERR_READER_INVALID_ARGUMENT' });
+    ).rejects.toMatchObject({ code: 'READER_INVALID_ARGUMENT' });
   });
 
   it('uses aligned word times in order and keeps estimates for misses', async () => {
@@ -153,9 +174,9 @@ describe('read aloud timeline', () => {
       },
     });
     const [hello, big, world] = t.words;
-    expect([hello!.startMs, hello!.endMs]).toEqual([10, 300]);
-    expect([world!.startMs, world!.endMs]).toEqual([600, 950]);
-    expect(big!.startMs).toBeGreaterThan(0); // estimate kept
+    expect([hello!.startUs, hello!.endUs]).toEqual([10_000, 300_000]);
+    expect([world!.startUs, world!.endUs]).toEqual([600_000, 950_000]);
+    expect(big!.startUs).toBeGreaterThan(0); // estimate kept
   });
 
   it('accepts a custom word splitter (e.g. CJK)', async () => {
@@ -166,8 +187,8 @@ describe('read aloud timeline', () => {
       words: { split: (s) => [[0, Math.min(2, s.length)]] },
     });
     expect(t.words).toHaveLength(2);
-    expect(t.words[0]!.startMs).toBe(0);
-    expect(t.words[0]!.endMs).toBe(1000);
+    expect(t.words[0]!.startUs).toBe(0);
+    expect(t.words[0]!.endUs).toBe(1_000_000);
   });
 
   it('turns the spoken units into highlights', async () => {

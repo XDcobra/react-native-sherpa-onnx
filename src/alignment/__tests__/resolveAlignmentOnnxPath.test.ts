@@ -58,7 +58,7 @@ describe('resolveAlignmentOnnxPath', () => {
     });
     expect(resolved.modelPath).toBe('/models/alignment/model.onnx');
     expect(resolved.vocabPath).toBe('/models/alignment/vocab.json');
-    expect(resolved.family).toBe('wav2vec2');
+    expect(resolved.modelType).toBe('wav2vec2');
     expect(mockResolveInit).toHaveBeenCalledWith(fsPath('/models/alignment'));
     expect(mockDetect).toHaveBeenCalledWith('/models/alignment', 'auto', null);
     expect(mockResolveCustom).not.toHaveBeenCalled();

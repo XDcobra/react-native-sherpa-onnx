@@ -74,7 +74,7 @@ void VadPipelineWorker::runLoop() {
         {"unitsRead", static_cast<double>(unitsRead_)},
         {"unitsWritten", static_cast<double>(unitsWritten_)},
         {"segmentCount", static_cast<double>(segmentCount_)},
-        {"speechDurationMs", static_cast<double>(speechDurationMs_)},
+        {"speechDurationUs", static_cast<double>(speechDurationUs_)},
       }
     );
   } catch (const std::exception &e) {
@@ -187,7 +187,7 @@ void VadPipelineWorker::appendDetectedSegments() {
       segment.startSample,
       segment.endSample,
       config_.sampleRate,
-      segment.durationMs,
+      segment.durationUs,
       true,
       1.0,
       "{\"source\":\"vad\",\"engine\":\"vad\",\"decision\":\"model\"}",
@@ -204,7 +204,7 @@ void VadPipelineWorker::appendDetectedSegments() {
       std::lock_guard<std::mutex> lock(statusMutex_);
       unitsWritten_++;
       segmentCount_++;
-      speechDurationMs_ += static_cast<int64_t>(segment.durationMs);
+      speechDurationUs_ += segment.durationUs;
     }
   }
 }
@@ -231,7 +231,7 @@ void VadPipelineWorker::processCommands() {
           unitsRead_ = 0;
           unitsWritten_ = 0;
           segmentCount_ = 0;
-          speechDurationMs_ = 0;
+          speechDurationUs_ = 0;
           error_.clear();
         }
         cmd.completion.set_value();
@@ -333,9 +333,9 @@ int64_t VadPipelineWorker::segmentCountNow() const {
   return segmentCount_;
 }
 
-int64_t VadPipelineWorker::speechDurationMsNow() const {
+int64_t VadPipelineWorker::speechDurationUsNow() const {
   std::lock_guard<std::mutex> lock(statusMutex_);
-  return speechDurationMs_;
+  return speechDurationUs_;
 }
 
 void VadPipelineWorker::emit(

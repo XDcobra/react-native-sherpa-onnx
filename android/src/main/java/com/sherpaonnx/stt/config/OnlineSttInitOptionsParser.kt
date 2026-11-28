@@ -3,7 +3,7 @@ package com.sherpaonnx.stt.config
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.bridge.InitModeModelPathsParser
 
-/** Parse `initializeOnlineStt(instanceId, options)` TurboModule map. */
+/** Parse `initializeStreamingStt(instanceId, options)` TurboModule map. */
 internal object OnlineSttInitOptionsParser {
   data class Parsed(
     val initMode: String,
@@ -24,6 +24,7 @@ internal object OnlineSttInitOptionsParser {
     val dither: Double?,
     val blankPenalty: Double?,
     val debug: Boolean?,
+    /** Endpoint rule times in seconds (sherpa); the bridge carries ms (`…Ms` keys). */
     val rule1MustContainNonSilence: Boolean?,
     val rule1MinTrailingSilence: Double?,
     val rule1MinUtteranceLength: Double?,
@@ -58,14 +59,14 @@ internal object OnlineSttInitOptionsParser {
       blankPenalty = if (options.hasKey("blankPenalty")) options.getDouble("blankPenalty") else null,
       debug = if (options.hasKey("debug")) options.getBoolean("debug") else null,
       rule1MustContainNonSilence = if (options.hasKey("rule1MustContainNonSilence")) options.getBoolean("rule1MustContainNonSilence") else null,
-      rule1MinTrailingSilence = if (options.hasKey("rule1MinTrailingSilence")) options.getDouble("rule1MinTrailingSilence") else null,
-      rule1MinUtteranceLength = if (options.hasKey("rule1MinUtteranceLength")) options.getDouble("rule1MinUtteranceLength") else null,
+      rule1MinTrailingSilence = if (options.hasKey("rule1MinTrailingSilenceMs")) options.getDouble("rule1MinTrailingSilenceMs") / 1000.0 else null,
+      rule1MinUtteranceLength = if (options.hasKey("rule1MinUtteranceLengthMs")) options.getDouble("rule1MinUtteranceLengthMs") / 1000.0 else null,
       rule2MustContainNonSilence = if (options.hasKey("rule2MustContainNonSilence")) options.getBoolean("rule2MustContainNonSilence") else null,
-      rule2MinTrailingSilence = if (options.hasKey("rule2MinTrailingSilence")) options.getDouble("rule2MinTrailingSilence") else null,
-      rule2MinUtteranceLength = if (options.hasKey("rule2MinUtteranceLength")) options.getDouble("rule2MinUtteranceLength") else null,
+      rule2MinTrailingSilence = if (options.hasKey("rule2MinTrailingSilenceMs")) options.getDouble("rule2MinTrailingSilenceMs") / 1000.0 else null,
+      rule2MinUtteranceLength = if (options.hasKey("rule2MinUtteranceLengthMs")) options.getDouble("rule2MinUtteranceLengthMs") / 1000.0 else null,
       rule3MustContainNonSilence = if (options.hasKey("rule3MustContainNonSilence")) options.getBoolean("rule3MustContainNonSilence") else null,
-      rule3MinTrailingSilence = if (options.hasKey("rule3MinTrailingSilence")) options.getDouble("rule3MinTrailingSilence") else null,
-      rule3MinUtteranceLength = if (options.hasKey("rule3MinUtteranceLength")) options.getDouble("rule3MinUtteranceLength") else null,
+      rule3MinTrailingSilence = if (options.hasKey("rule3MinTrailingSilenceMs")) options.getDouble("rule3MinTrailingSilenceMs") / 1000.0 else null,
+      rule3MinUtteranceLength = if (options.hasKey("rule3MinUtteranceLengthMs")) options.getDouble("rule3MinUtteranceLengthMs") / 1000.0 else null,
     )
   }
 }

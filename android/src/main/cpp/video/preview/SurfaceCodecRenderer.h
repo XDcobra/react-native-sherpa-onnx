@@ -38,7 +38,6 @@ class SurfaceCodecRenderer : public IVideoRenderer {
   void SetPortFactory(PortFactory f) { makePort_ = std::move(f); }
   /** Monotonic clock for the silence watchdog; tests replace it. */
   void SetClock(std::function<int64_t()> now) { now_ = std::move(now); }
-  void SetSilenceTimeoutNs(int64_t ns) { watchdog_ = SilenceWatchdog(ns); }
 
   Status Configure(const VideoTrackInfo& track) override;
   Status Submit(const EncodedPacket& pkt, bool displayFlag,
@@ -52,7 +51,6 @@ class SurfaceCodecRenderer : public IVideoRenderer {
   void Close() override;
 
   /** Packets accepted since the codec started (diagnostics, tests). */
-  int64_t inputsQueued() const;
 
  protected:
   Status EnsurePort();
@@ -79,7 +77,6 @@ class SurfaceCodecRenderer : public IVideoRenderer {
   bool heldDisplay_ = true;
   int64_t prerollUntilUs_ = 0;
   std::unordered_map<int64_t, bool> displayByPts_;
-  int64_t inputsQueued_ = 0;
   int64_t inputsSinceOutput_ = 0;
   int64_t firstInputNs_ = 0;
   bool loggedFirstOutput_ = false;

@@ -5,7 +5,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     identifyLanguageOffline: jest.fn(),
     labelLanguageIdOfflineSegments: jest.fn(),
     startLanguageIdOfflineLivePipeline: jest.fn(),
-    unloadLanguageId: jest.fn(),
+    destroyLanguageId: jest.fn(),
     stopStreamingPipeline: jest.fn(),
     flushStreamingPipeline: jest.fn(),
     resetStreamingPipeline: jest.fn(),
@@ -80,15 +80,15 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createLanguageIdentification } from '../createLanguageIdentification';
-import type { LanguageIdentificationPipelineHandle } from '../streamingTypes';
+import { createLanguageId } from '../createLanguageId';
+import type { LanguageIdPipelineHandle } from '../streamingTypes';
 
 describe('language identification live overload', () => {
   const mockNative = SherpaOnnx as unknown as {
     initializeLanguageId: jest.Mock;
     startLanguageIdOfflineLivePipeline: jest.Mock;
     stopStreamingPipeline: jest.Mock;
-    unloadLanguageId: jest.Mock;
+    destroyLanguageId: jest.Mock;
   };
 
   const LIVE_AUDIO = 'live_11111111-1111-1111-1111-111111111111';
@@ -107,7 +107,7 @@ describe('language identification live overload', () => {
       pipelineId: 'slid_live_test',
     });
     mockNative.stopStreamingPipeline.mockResolvedValue(null);
-    mockNative.unloadLanguageId.mockResolvedValue(null);
+    mockNative.destroyLanguageId.mockResolvedValue(null);
 
     mockAttachSegmentationEngine.mockResolvedValue({ engineId: 'seg_eng_1' });
     mockGetSegmentationEngineInfo.mockResolvedValue({
@@ -126,7 +126,7 @@ describe('language identification live overload', () => {
   });
 
   async function createEngine() {
-    return createLanguageIdentification({
+    return createLanguageId({
       customConfig: {
         encoder: { kind: 'fs', path: '/models/encoder.onnx' },
         decoder: { kind: 'fs', path: '/models/decoder.onnx' },
@@ -149,7 +149,7 @@ describe('language identification live overload', () => {
         },
       },
       targetSegmentBuffer: TARGET_SEG,
-    })) as LanguageIdentificationPipelineHandle;
+    })) as LanguageIdPipelineHandle;
 
     expect(mockAttachSegmentationEngine).toHaveBeenCalled();
     expect(mockNative.startLanguageIdOfflineLivePipeline).toHaveBeenCalledWith(
@@ -178,22 +178,22 @@ describe('language identification live overload', () => {
         text: 'en',
         source: 'unknown',
         segmentIndex: 0,
-        timestamps: [0, 2],
-        meta: { durationMs: 2000 },
+        timestampsUs: [0, 2_000_000],
+        meta: { durationUs: 2_000_000 },
       })
       .mockResolvedValueOnce({
         text: 'en',
         source: 'unknown',
         segmentIndex: 1,
-        timestamps: [2.5, 4],
-        meta: { durationMs: 1500 },
+        timestampsUs: [2_500_000, 4_000_000],
+        meta: { durationUs: 1_500_000 },
       })
       .mockResolvedValueOnce({
         text: 'de',
         source: 'unknown',
         segmentIndex: 2,
-        timestamps: [5, 7],
-        meta: { durationMs: 2000 },
+        timestampsUs: [5_000_000, 7_000_000],
+        meta: { durationUs: 2_000_000 },
       });
 
     const engine = await createEngine();
@@ -241,13 +241,13 @@ describe('language identification live overload', () => {
     expect(onLanguageChanged).toHaveBeenNthCalledWith(1, {
       previousLang: null,
       currentLang: 'en',
-      timestamp: 0,
+      atUs: 0,
       segmentIndex: 0,
     });
     expect(onLanguageChanged).toHaveBeenNthCalledWith(2, {
       previousLang: 'en',
       currentLang: 'de',
-      timestamp: 5,
+      atUs: 5_000_000,
       segmentIndex: 2,
     });
   });
@@ -259,7 +259,7 @@ describe('language identification live overload', () => {
         mode: 'auto',
         policy: { evaluator: 'speech_energy_silence', minSegmentMs: 1500 },
       },
-    })) as LanguageIdentificationPipelineHandle;
+    })) as LanguageIdPipelineHandle;
 
     const stopPromise = handle.stop();
     completionResolve?.({
@@ -289,15 +289,15 @@ describe('language identification live overload', () => {
     ).rejects.toThrow(/liveText/);
   });
 
-  it('rejects missing segmentation with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects missing segmentation with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const engine = await createEngine();
     await expect(
       engine.identify(LIVE_AUDIO, LIVE_TEXT, {} as any)
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
     expect(mockAttachSegmentationEngine).not.toHaveBeenCalled();
   });
 
-  it('rejects segmentation.mode off with LIVE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
+  it('rejects segmentation.mode off with PIPELINE_OFFLINE_SEGMENTATION_REQUIRED', async () => {
     const engine = await createEngine();
     await expect(
       engine.identify(LIVE_AUDIO, LIVE_TEXT, {
@@ -309,6 +309,6 @@ describe('language identification live overload', () => {
           },
         },
       })
-    ).rejects.toThrow('LIVE_OFFLINE_SEGMENTATION_REQUIRED');
+    ).rejects.toThrow('PIPELINE_OFFLINE_SEGMENTATION_REQUIRED');
   });
 });

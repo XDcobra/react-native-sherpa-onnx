@@ -14,7 +14,7 @@ import {
   ModelCategory,
 } from 'react-native-sherpa-onnx/download';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import type { OcrFamily } from 'react-native-sherpa-onnx/ocr';
+import type { OcrConcreteModelType } from 'react-native-sherpa-onnx/ocr';
 import {
   getBundledModelFileSource,
   getFileModelPath,
@@ -83,7 +83,9 @@ export function isPaddleocrVlOcrPack(id: string): boolean {
 }
 
 /** Resolve the public OCR family from a pack folder / catalog id. */
-export function inferOcrFamilyFromFolder(folder: string): OcrFamily | null {
+export function inferOcrModelTypeFromFolder(
+  folder: string
+): OcrConcreteModelType | null {
   const normalized = folder.toLowerCase();
   if (
     normalized.includes('paddleocr-vl') ||
@@ -114,14 +116,14 @@ export function inferOcrFamilyFromFolder(folder: string): OcrFamily | null {
   return null;
 }
 
-export function isDbDetectorOcrFamily(
-  family: OcrFamily | null | undefined
+export function isDbDetectorOcrModelType(
+  family: OcrConcreteModelType | null | undefined
 ): family is 'ppocr' | 'doctr' {
   return family === 'ppocr' || family === 'doctr';
 }
 
-export function isVlmOcrFamily(
-  family: OcrFamily | null | undefined
+export function isVlmOcrModelType(
+  family: OcrConcreteModelType | null | undefined
 ): family is 'doc_vlm' | 'nemotron_parse' | 'paddleocr_vl' {
   return (
     family === 'doc_vlm' ||

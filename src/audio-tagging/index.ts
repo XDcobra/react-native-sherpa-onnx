@@ -13,19 +13,6 @@ export type {
 } from './customConfig';
 export { buildAudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
 export type { AudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
-export {
-  isLiveAudioSource,
-  isLiveSegmentSource,
-  isLiveTextSource,
-  assertAudioTaggingLiveSpanPolicy,
-  tagLiveOverload,
-} from './live';
-export {
-  collectSpeechSpans,
-  normalizeAudioTaggingNativeResult,
-  runOfflineAudioTaggingSegmentation,
-  spanDurationMs,
-} from './orchestrate';
 export type {
   AudioTaggingPipelineHandle,
   StreamingPipelineCompletion,
@@ -41,13 +28,13 @@ export type {
   AudioTaggingAutoInitializeOptions,
   AudioTaggingConcreteModelType,
   AudioTaggingCustomInitializeOptions,
+  AudioTaggingModelType,
   AudioTaggingEngine,
   AudioTaggingEvent,
-  AudioTaggingInitOptionsShared,
+  AudioTaggingInitializeOptionsShared,
   AudioTaggingInitializeOptions,
   AudioTaggingLivePipelineOptions,
   AudioTaggingLiveSegmentEvent,
-  AudioTaggingModelType,
   AudioTaggingResult,
   AudioTaggingSegmentEvent,
   AudioTaggingTagOptions,

@@ -53,7 +53,7 @@ jest.mock('../../diarization', () => ({
 jest.mock('../../segmentbuffer', () => ({
   appendLiveSegment: jest.fn(),
   createEmptyOfflineSegmentBuffer: jest.fn(),
-  createLiveSegmentBuffer: jest.fn(),
+  createEmptyLiveSegmentBuffer: jest.fn(),
   createOfflineSegmentBufferFromLive: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
   getLiveSegmentBufferSegmentCount: jest.fn(),
@@ -136,7 +136,7 @@ describe('segmentation engine pyannote (speech_pyannote_segmentation)', () => {
     expect(native.attachSegmentationEngine).not.toHaveBeenCalled();
   });
 
-  it('throws POLICY_MODEL_UNAVAILABLE when detectDiarizationModel fails', async () => {
+  it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when detectDiarizationModel fails', async () => {
     mockDetectDiarizationModel.mockResolvedValueOnce({
       success: false,
       error: 'missing pyannote onnx',
@@ -145,7 +145,7 @@ describe('segmentation engine pyannote (speech_pyannote_segmentation)', () => {
     await expect(
       segmentOfflineBuffer(OFF_AUDIO_ID, pyannotePolicy)
     ).rejects.toMatchObject({
-      code: 'POLICY_MODEL_UNAVAILABLE',
+      code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
       message: expect.stringContaining('missing pyannote onnx'),
     });
     expect(native.segmentOfflineBuffer).not.toHaveBeenCalled();

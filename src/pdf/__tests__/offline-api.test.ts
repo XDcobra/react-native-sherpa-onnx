@@ -61,7 +61,7 @@ describe('pdf offline api', () => {
     await expect(isPdfiumEnabled()).resolves.toBe(true);
   });
 
-  it('maps message-only no-text-layer reject to ERR_PDF_NO_TEXT_LAYER', async () => {
+  it('maps message-only no-text-layer reject to PDF_NO_TEXT_LAYER', async () => {
     mockNative.extractPdfTextLayer.mockRejectedValue(
       Object.assign(
         new Error(
@@ -78,9 +78,9 @@ describe('pdf offline api', () => {
     ).rejects.toMatchObject({ code: PdfErrorCode.NO_TEXT_LAYER });
   });
 
-  it('maps disabled native error to ERR_PDF_PDFIUM_DISABLED', async () => {
+  it('maps disabled native error to PDF_PDFIUM_DISABLED', async () => {
     mockNative.extractPdfTextLayer.mockRejectedValue(
-      new Error('ERR_PDF_PDFIUM_DISABLED: PDFium is not linked')
+      new Error('PDF_PDFIUM_DISABLED: PDFium is not linked')
     );
     await expect(
       extractPdfTextLayer(
@@ -231,7 +231,7 @@ describe('pdf offline api', () => {
 
   it('rasterizePdfPages maps disabled error', async () => {
     mockNative.rasterizePdfPages.mockRejectedValue(
-      new Error('ERR_PDF_PDFIUM_DISABLED: PDFium is not linked')
+      new Error('PDF_PDFIUM_DISABLED: PDFium is not linked')
     );
     await expect(
       rasterizePdfPages({ kind: 'fs', path: '/tmp/a.pdf' })

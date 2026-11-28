@@ -370,7 +370,7 @@ ImageRegistry::CreateResult ImageRegistry::CreateFromRgbFrames(
     std::vector<RgbFrame> frames, ImageThresholdPathType pathType) {
   CreateResult r;
   if (frames.empty()) {
-    r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+    r.errorCode = "IMAGE_INVALID_ARGUMENT";
     r.errorMessage = "no frames";
     return r;
   }
@@ -381,7 +381,7 @@ ImageRegistry::CreateResult ImageRegistry::CreateFromRgbFrames(
   e.state = ImageBufferState::Immutable;
   for (auto& rf : frames) {
     if (!rf.valid()) {
-      r.errorCode = "ERR_IMAGE_DECODE_FAILED";
+      r.errorCode = "IMAGE_DECODE_FAILED";
       r.errorMessage = "invalid RGB frame";
       return r;
     }
@@ -405,7 +405,7 @@ ImageRegistry::CreateResult ImageRegistry::CreateLazyPdfSlots(
     int hotFrames) {
   CreateResult r;
   if (!backend) {
-    r.errorCode = "ERR_PDF_INTERNAL";
+    r.errorCode = "PDF_INTERNAL_ERROR";
     r.errorMessage = "PdfLazyBackend required";
     return r;
   }
@@ -421,13 +421,13 @@ ImageRegistry::CreateResult ImageRegistry::CreateLazyPdfSlots(
   }
   for (int p : pages) {
     if (p < 1 || p > page_count) {
-      r.errorCode = "ERR_PDF_INVALID_ARGUMENT";
+      r.errorCode = "PDF_INVALID_ARGUMENT";
       r.errorMessage = "page index out of range (1-based)";
       return r;
     }
   }
   if (pages.empty()) {
-    r.errorCode = "ERR_PDF_INVALID_ARGUMENT";
+    r.errorCode = "PDF_INVALID_ARGUMENT";
     r.errorMessage = "no pages to rasterize";
     return r;
   }
@@ -579,7 +579,7 @@ ImageRegistry::EnsureResult ImageRegistry::EnsureFrameImpl(const std::string& bu
       std::lock_guard<std::mutex> lock(mu_);
       auto it = liveEntries_.find(bufferId);
       if (it == liveEntries_.end()) {
-        r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+        r.errorCode = "IMAGE_INVALID_ARGUMENT";
         r.errorMessage = "unknown bufferId";
         return r;
       }
@@ -607,13 +607,13 @@ ImageRegistry::EnsureResult ImageRegistry::EnsureFrameImpl(const std::string& bu
     std::lock_guard<std::mutex> lock(mu_);
     auto it = entries_.find(bufferId);
     if (it == entries_.end()) {
-      r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+      r.errorCode = "IMAGE_INVALID_ARGUMENT";
       r.errorMessage = "unknown bufferId";
       return r;
     }
     Entry& entry = it->second;
     if (frameIndex < 0 || frameIndex >= static_cast<int>(entry.frames.size())) {
-      r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+      r.errorCode = "IMAGE_INVALID_ARGUMENT";
       r.errorMessage = "frameIndex out of range";
       return r;
     }
@@ -635,7 +635,7 @@ ImageRegistry::EnsureResult ImageRegistry::EnsureFrameImpl(const std::string& bu
       frameCount = static_cast<int>(entry.frames.size());
     } else {
       if (!entry.pdfLazy && !entry.fileLazy) {
-        r.errorCode = "ERR_PDF_INTERNAL";
+        r.errorCode = "PDF_INTERNAL_ERROR";
         r.errorMessage = "lazy session missing";
         return r;
       }
@@ -671,19 +671,19 @@ ImageRegistry::EnsureResult ImageRegistry::EnsureFrameImpl(const std::string& bu
   if (session) {
     decoded = session->RasterizePage(pageNumber, &rgb, &errCode, &errMsg);
     if (!decoded) {
-      r.errorCode = errCode.empty() ? "ERR_PDF_RENDER_FAILED" : errCode;
+      r.errorCode = errCode.empty() ? "PDF_RENDER_FAILED" : errCode;
       r.errorMessage = errMsg.empty() ? "lazy rasterize failed" : errMsg;
       return r;
     }
   } else if (fileLazy) {
     decoded = fileLazy->DecodeFrame(frameIndex, &rgb, &errCode, &errMsg);
     if (!decoded) {
-      r.errorCode = errCode.empty() ? "ERR_IMAGE_DECODE_FAILED" : errCode;
+      r.errorCode = errCode.empty() ? "IMAGE_DECODE_FAILED" : errCode;
       r.errorMessage = errMsg.empty() ? "lazy file decode failed" : errMsg;
       return r;
     }
   } else {
-    r.errorCode = "ERR_PDF_INTERNAL";
+    r.errorCode = "PDF_INTERNAL_ERROR";
     r.errorMessage = "lazy session missing";
     return r;
   }
@@ -692,13 +692,13 @@ ImageRegistry::EnsureResult ImageRegistry::EnsureFrameImpl(const std::string& bu
     std::lock_guard<std::mutex> lock(mu_);
     auto it = entries_.find(bufferId);
     if (it == entries_.end() || it->second.generation != generation) {
-      r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+      r.errorCode = "IMAGE_INVALID_ARGUMENT";
       r.errorMessage = "buffer released during ensure";
       return r;
     }
     Entry& entry = it->second;
     if (frameIndex < 0 || frameIndex >= static_cast<int>(entry.frames.size())) {
-      r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+      r.errorCode = "IMAGE_INVALID_ARGUMENT";
       r.errorMessage = "frameIndex out of range";
       return r;
     }
@@ -776,7 +776,7 @@ ImageRegistry::CreateResult ImageRegistry::CreateFromFiles(
     ProgressFn progress, CancelFn cancel) {
   CreateResult r;
   if (paths.empty()) {
-    r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+    r.errorCode = "IMAGE_INVALID_ARGUMENT";
     r.errorMessage = "no paths";
     return r;
   }
@@ -785,20 +785,20 @@ ImageRegistry::CreateResult ImageRegistry::CreateFromFiles(
   const int total = static_cast<int>(paths.size());
   for (int i = 0; i < total; ++i) {
     if (cancel && cancel()) {
-      r.errorCode = "ERR_IMAGE_CANCELLED";
+      r.errorCode = "IMAGE_CANCELLED";
       r.errorMessage = "cancelled";
       return r;
     }
     if (progress) progress(i, total, "index");
     const std::string& path = paths[static_cast<size_t>(i)];
     if (path.empty()) {
-      r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+      r.errorCode = "IMAGE_INVALID_ARGUMENT";
       r.errorMessage = "empty path";
       return r;
     }
     std::error_code ec;
     if (!fs::exists(path, ec) || !fs::is_regular_file(path, ec)) {
-      r.errorCode = "ERR_IMAGE_DECODE_FAILED";
+      r.errorCode = "IMAGE_DECODE_FAILED";
       r.errorMessage = "cannot open file: " + path;
       return r;
     }
@@ -837,7 +837,7 @@ ImageRegistry::CreateResult ImageRegistry::CreateFromBytesList(
     ImageThresholdPathType pathType, ProgressFn progress, CancelFn cancel) {
   CreateResult r;
   if (blobs.empty()) {
-    r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+    r.errorCode = "IMAGE_INVALID_ARGUMENT";
     r.errorMessage = "no blobs";
     return r;
   }
@@ -846,14 +846,14 @@ ImageRegistry::CreateResult ImageRegistry::CreateFromBytesList(
   const int total = static_cast<int>(blobs.size());
   for (int i = 0; i < total; ++i) {
     if (cancel && cancel()) {
-      r.errorCode = "ERR_IMAGE_CANCELLED";
+      r.errorCode = "IMAGE_CANCELLED";
       r.errorMessage = "cancelled";
       return r;
     }
     if (progress) progress(i, total, "index");
     const auto& blob = blobs[static_cast<size_t>(i)];
     if (blob.empty()) {
-      r.errorCode = "ERR_IMAGE_DECODE_FAILED";
+      r.errorCode = "IMAGE_DECODE_FAILED";
       r.errorMessage = "empty image bytes";
       return r;
     }
@@ -892,7 +892,7 @@ ImageRegistry::CreateResult ImageRegistry::CreateLazyFromBackend(
     ImageThresholdPathType pathType, int hotFrames) {
   CreateResult r;
   if (!backend || backend->frame_count() <= 0) {
-    r.errorCode = "ERR_IMAGE_INVALID_ARGUMENT";
+    r.errorCode = "IMAGE_INVALID_ARGUMENT";
     r.errorMessage = "no frames";
     return r;
   }
@@ -1194,7 +1194,7 @@ LiveImageEntry::Status ImageRegistry::AppendLiveCompressed(
     auto it = liveEntries_.find(bufferId);
     if (it == liveEntries_.end()) {
       LiveImageEntry::Status s;
-      s.errorCode = "ERR_IMAGE_BUFFER_NOT_FOUND";
+      s.errorCode = "IMAGE_BUFFER_NOT_FOUND";
       s.errorMessage = "unknown live bufferId";
       return s;
     }
@@ -1221,7 +1221,7 @@ LiveImageEntry::Status ImageRegistry::FinishLive(const std::string& bufferId) {
     auto it = liveEntries_.find(bufferId);
     if (it == liveEntries_.end()) {
       LiveImageEntry::Status s;
-      s.errorCode = "ERR_IMAGE_BUFFER_NOT_FOUND";
+      s.errorCode = "IMAGE_BUFFER_NOT_FOUND";
       s.errorMessage = "unknown live bufferId";
       return s;
     }

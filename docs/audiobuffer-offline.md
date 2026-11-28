@@ -38,8 +38,8 @@ When this buffer is used in a playback or mic+playback pipeline, choose input/ou
 - `createEmptyOfflineAudioBuffer`, `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromOffline`
 - `createOfflineAudioBufferFromRanges` (copy time ranges into a new buffer, with a time mapping)
 - `createOfflineAudioBufferFromDifference` (`mix − part`, sample by sample, into a new buffer)
-- `getOfflineAudioBufferSamplesSlice`
-- `installJSI`, `isJSIAvailable`
+- `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`
+- `installJsi`, `isJsiAvailable`
 
 Types: see [`src/audiobuffer/types.ts`](../src/audiobuffer/types.ts). Offline create helpers return **`OfflineAudioBufferRef`** (`info` + `OfflineBufferHandle`). Buffer parameters use **`OfflineAudioBufferIdSource`** or **`PipelineAudioBufferIdSource`**: pass the ref, last **`PipelineAudioBufferInfo`**, a branded handle, or a raw string id.
 
@@ -72,7 +72,7 @@ console.log(head.length);
 
 // 4) Inspect metadata and release when done.
 const info = await getPipelineAudioBufferInfo(fromFile);
-console.log(info.kind, info.sampleRate, info.durationMs);
+console.log(info.kind, info.sampleRate, info.durationUs);
 
 const fromSamples = createOfflineAudioBufferFromSamples(new Float32Array([0.1, 0.2, 0.3]), 16000);
 await releasePipelineAudioBuffer(fromFile);
@@ -172,7 +172,7 @@ Options:
   - omit / `undefined` → `16000` Hz
   - `0` → keep source rate
   - `> 0` → resample to that exact rate
-- `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationMs` is `numSamples / channelCount / sampleRate`. Offline resample, range merge, speech segmentation (`segmentOfflineBuffer`, and so the offline audio pipelines and offline VAD built on it) accept mono buffers only: a multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT` (there is no downmix of a finished buffer, decode with the default `forceMono: true`). `getOfflineAudioBufferSamplesSlice` counts frames, not interleaved samples
+- `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationUs` is `numSamples / channelCount / sampleRate` in µs (computed natively from the frames). Offline resample, range merge, speech segmentation (`segmentOfflineBuffer`, and so the offline audio pipelines and offline VAD built on it) accept mono buffers only: a multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT` (there is no downmix of a finished buffer, decode with the default `forceMono: true`). `getOfflineAudioBufferSamplesSlice` counts frames, not interleaved samples
 - `onProgress`: receives `DecodeProgressEvent`
 - `signal`: aborts decode and rejects with `DECODE_CANCELLED`
 
@@ -239,6 +239,34 @@ const head = getOfflineAudioBufferSamplesSlice(offline, 0, 320);
 
 Supports both in-memory offline buffers (`info.storageKind === 'ram'`) and file-backed offline buffers (`info.storageKind === 'mmap'`).
 
+Each call returns a **new** array backed by native memory; it is freed when the JS garbage collector collects the array. The size is reported to the JS engine, so dropped slices are collected in time, but code that reads many windows in a loop should reuse one array with `copyOfflineAudioBufferSamplesInto`.
+
+#### `copyOfflineAudioBufferSamplesInto(offlineBuffer, startFrame, dest)`
+
+```ts
+function copyOfflineAudioBufferSamplesInto(
+  offlineBuffer: OfflineAudioBufferIdSource,
+  startFrame: number,
+  dest: Float32Array
+): number; // frames copied
+```
+
+```ts
+const n = copyOfflineAudioBufferSamplesInto(offline, 0, window);
+```
+
+Reads samples into an array you own, for loops over many windows (waveforms, meters, custom DSP) without a new array per read. It copies whole frames from `startFrame` into `dest` (from index 0) and returns how many frames were copied. A frame is `channelCount` interleaved floats, so `dest` takes up to `dest.length / channelCount` frames (a mono buffer: `dest.length`); fewer near the end of the buffer, and the rest of `dest` keeps its old values. Pass `dest.subarray(a, b)` to fill part of a larger array. A non-`Float32Array` `dest` or a negative / non-integer `startFrame` → `AUDIO_INVALID_ARGUMENT`.
+
+Reusing one array for every window:
+
+```ts
+const window = new Float32Array(48_000); // one array for every window
+for (let start = 0; start < info.numSamples; start += window.length) {
+  const n = copyOfflineAudioBufferSamplesInto(offline, start, window);
+  render(window.subarray(0, n));
+}
+```
+
 #### Convert offline buffer to file
 
 Use the audio save module for all output formats, including WAV:
@@ -250,11 +278,11 @@ await saveAudioAsFile(offline, { kind: 'fs', path: '/tmp/offline.wav' }, 'wav');
 await saveAudioAsWav16k(offline, { kind: 'fs', path: '/tmp/offline_16k.wav' });
 await saveAudioAsFile(offline, { kind: 'fs', path: '/tmp/offline.flac' }, 'flac');
 
-// Multi-range export (native concat; no JS Float32 merge). `endMs` is exclusive.
+// Multi-range export (native concat; no JS Float32 merge). Times in µs, `toUs` is exclusive.
 await saveAudioAsFile(offline, { kind: 'fs', path: '/tmp/selection.wav' }, 'wav', {
   ranges: [
-    { startMs: 0, endMs: 1500 },
-    { startMs: 4000, endMs: 5200 },
+    { fromUs: 0, toUs: 1_500_000 },
+    { fromUs: 4_000_000, toUs: 5_200_000 },
   ],
 });
 
@@ -263,7 +291,7 @@ await saveAudioAsFile(
   { kind: 'fs', path: '/tmp/archive.opus' },
   { kind: 'fs', path: '/tmp/selection.m4a' },
   'm4a',
-  { ranges: [{ startMs: 12000, endMs: 18000 }] }
+  { ranges: [{ fromUs: 12_000_000, toUs: 18_000_000 }] }
 );
 ```
 
@@ -298,7 +326,7 @@ const offline48k = await createOfflineAudioBufferFromLive(live, {
 | --- | --- |
 | omitted / `undefined` | Keep the live buffer's sample rate (fast path: spool/snapshot) |
 | `0` | Keep the live buffer's sample rate |
-| `> 0` | Force that rate via native linear resample when different |
+| `> 0` | Force that rate when different (band-limited native resample, see [Resampling](#resampling)) |
 
 When the target rate differs from the live rate, PCM is materialized and resampled (mono only). Matching rates keep the existing zero-copy / spool path.
 
@@ -315,6 +343,10 @@ function createOfflineAudioBufferFromOffline(
 ): Promise<OfflineAudioBufferRef>;
 ```
 
+```ts
+const forEnhancement = await createOfflineAudioBufferFromOffline(offline16k, { targetSampleRateHz: 48000 });
+```
+
 Creates a **new** offline buffer; the source stays valid and independent (no adopt/transfer). Use this to copy at the same rate or resample for a downstream model (e.g. 16 kHz STT snapshot → 48 kHz enhancement input).
 
 `targetSampleRateHz` semantics match from-live / fromSamples keep-source default:
@@ -323,7 +355,9 @@ Creates a **new** offline buffer; the source stays valid and independent (no ado
 | --- | --- |
 | omitted / `undefined` | Keep the source offline buffer's sample rate (PCM copy) |
 | `0` | Keep the source sample rate |
-| `> 0` | Force that rate via native linear resample when different (mono only) |
+| `> 0` | Force that rate when different (band-limited, mono only; see [Resampling](#resampling)) |
+
+`fromUs` / `toUs` (µs; either alone: from the start / to the end) copy only that part of the source (clamped to its length; outside it → `AUDIO_INVALID_ARGUMENT`). The source is read in place, without a full copy. A multi-channel source keeps its channels (whole frames are copied); a range of it at a new rate is refused (`AUDIO_INVALID_ARGUMENT`, mono only).
 
 ```ts
 // Same-rate copy (new buffer id; source unchanged)
@@ -333,23 +367,38 @@ const copy = await createOfflineAudioBufferFromOffline(offline16k);
 const forEnhancement = await createOfflineAudioBufferFromOffline(offline16k, {
   targetSampleRateHz: 48000,
 });
+
+// 16 kHz copy of 1:20–1:35 of a 48 kHz clip, for STT on that range
+const range16k = await createOfflineAudioBufferFromOffline(clip48k, {
+  targetSampleRateHz: 16000,
+  fromUs: 80_000_000,
+  toUs: 95_000_000,
+});
 ```
+
+#### Resampling
+
+`createOfflineAudioBufferFromOffline`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromSamples` and `createOfflineAudioBufferFromRanges` convert rates natively with a band-limited (windowed-sinc) resampler: sound above the new Nyquist frequency is filtered out instead of folding back as aliasing, the output has exactly `round(frames × newRate / oldRate)` frames, and frame 0 of input and output is the same instant. With FFmpeg compiled out the same calls fall back to linear interpolation (no anti-alias filter). Appending to a live buffer at another rate (`appendSamplesToLiveAudioBuffer`, microphone capture) still resamples linearly per chunk.
 
 #### `createOfflineAudioBufferFromRanges(offlineBuffer, ranges, options?)`
 
 ```ts
 function createOfflineAudioBufferFromRanges(
   offlineBuffer: OfflineAudioBufferIdSource,
-  ranges: ReadonlyArray<AudioTimeRange>, // { startMs, endMs }, endMs exclusive
+  ranges: ReadonlyArray<AudioTimeRange>, // { fromUs, toUs } in µs, toUs exclusive
   options?: OfflineFromRangesOptions
 ): Promise<OfflineAudioBufferFromRangesRef>; // OfflineAudioBufferRef & { mapping }
+```
+
+```ts
+const speech = await createOfflineAudioBufferFromRanges(recording, [{ fromUs: 0, toUs: 4_000_000 }]);
 ```
 
 Copies only some time ranges of an offline buffer into a **new** offline buffer, for example only the speech parts, or only the parts in one language, so they can be handed to another engine. The source stays valid.
 
 The ranges are normalised first:
 
-1. Each range is clamped to the source length; ranges that are empty afterwards (`endMs <= startMs`, or fully outside the source) are dropped.
+1. Each range is clamped to the source length; ranges that are empty afterwards (`toUs <= fromUs`, or fully outside the source) are dropped.
 2. The rest are sorted by start and merged where they overlap or touch (touching ranges get no gap between them).
 3. If nothing is left, the call rejects with `AUDIO_INVALID_ARGUMENT` before anything is created.
 
@@ -364,18 +413,18 @@ flowchart LR
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `gapMs` | `0` | Silence inserted between two merged ranges |
+| `gapUs` | `0` | Silence inserted between two merged ranges, in µs |
 | `targetSampleRateHz` | keep source | `0` keeps the source rate; `> 0` resamples the result (one more native pass over the result, see `createOfflineAudioBufferFromOffline`) |
 | `signal` | — | Stops the copy between two chunks; rejects with `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) |
 | `onProgress` | — | `fraction` (`0`–`1`) after each copied chunk, `1` at the end |
 
-`mapping` has one entry per merged range, in output order: `{ sourceStartMs, sourceEndMs, outputStartMs, outputEndMs }`. The values come from the clamped sample positions, so `outputEndMs - outputStartMs` is exactly the copied length; they stay valid after a resample because they are in ms.
+`mapping` has one entry per merged range, in output order: `{ sourceStartUs, sourceEndUs, outputStartUs, outputEndUs }`. The values come from the clamped sample positions (whole µs, floor), so `outputEndUs - outputStartUs` is the copied length; they stay valid after a resample because they are times, not samples.
 
-Memory: the source is read in chunks of at most 5 seconds of audio and appended to a live accumulator that spools to a file in the app's temp directory; the finished spool is handed over to the result without a copy. Memory use does not grow with the range lengths (a resample with `targetSampleRateHz` holds the resampled result in one pass).
+Memory: the copy is written to a file in the app's temp directory as it goes, so memory use does not grow with the range lengths (a resample with `targetSampleRateHz` holds the resampled result in memory once).
 
 Only **mono** sources are supported (`channelCount` other than `1` rejects with `AUDIO_INVALID_ARGUMENT`); decode with `forceMono: true` (the default of `createOfflineAudioBufferFromFile`).
 
-On error or abort the accumulator is released and its spool file deleted. On success the result owns the spool; release it with `releasePipelineAudioBuffer` when done.
+On error or abort nothing is left behind (the temp file is deleted). Release the result with `releasePipelineAudioBuffer` when done.
 
 ```ts
 import {
@@ -385,13 +434,13 @@ import {
 
 // e.g. the parts of a recording where one language is spoken
 const parts = [
-  { startMs: 12_000, endMs: 47_500 },
-  { startMs: 95_200, endMs: 130_000 },
+  { fromUs: 12_000_000, toUs: 47_500_000 },
+  { fromUs: 95_200_000, toUs: 130_000_000 },
 ];
 
 const controller = new AbortController();
 const selected = await createOfflineAudioBufferFromRanges(recording, parts, {
-  gapMs: 300,
+  gapUs: 300_000,
   targetSampleRateHz: 16000,
   signal: controller.signal,
   onProgress: (fraction) => console.log(Math.round(fraction * 100), '%'),
@@ -400,11 +449,11 @@ const selected = await createOfflineAudioBufferFromRanges(recording, parts, {
 // ... run another engine on `selected`, get times in the result ...
 
 // Translate a time in the result back to the source
-function toSourceMs(outputMs: number): number | undefined {
+function toSourceUs(outputUs: number): number | undefined {
   const m = selected.mapping.find(
-    (e) => outputMs >= e.outputStartMs && outputMs < e.outputEndMs
+    (e) => outputUs >= e.outputStartUs && outputUs < e.outputEndUs
   );
-  return m ? m.sourceStartMs + (outputMs - m.outputStartMs) : undefined; // undefined: inside a gap
+  return m ? m.sourceStartUs + (outputUs - m.outputStartUs) : undefined; // undefined: inside a gap
 }
 
 await releasePipelineAudioBuffer(selected);
@@ -420,6 +469,10 @@ function createOfflineAudioBufferFromDifference(
 ): Promise<OfflineAudioBufferRef>;
 ```
 
+```ts
+const rest = await createOfflineAudioBufferFromDifference(mix, voice);
+```
+
 Creates a **new** offline buffer that holds `mix − gain × part`, sample by sample. Both sources stay valid. A typical use: everything except an isolated voice is the original mix minus the extracted voice.
 
 - Both sources must have the same sample rate (`AUDIO_SAMPLE_RATE_MISMATCH` otherwise) and the same channel count (`AUDIO_CHANNEL_COUNT_MISMATCH` otherwise). Resample one of them first with `createOfflineAudioBufferFromOffline` when the rates differ.
@@ -427,7 +480,7 @@ Creates a **new** offline buffer that holds `mix − gain × part`, sample by sa
 - `gain` (default `1`) scales `part` before it is subtracted; it must be a finite number (`AUDIO_INVALID_ARGUMENT` otherwise).
 - Values are not clamped; they can leave `[-1, 1]` when `part` is not a component of `mix`.
 
-The subtraction runs in the shared native audio buffer code in one pass and holds the result in memory once before it is stored like any other offline buffer.
+The result is held in memory once before it is stored like any other offline buffer.
 
 ```ts
 import {
@@ -442,20 +495,6 @@ const rest = await createOfflineAudioBufferFromDifference(mix, voice);
 
 await releasePipelineAudioBuffer(rest);
 ```
-
-### Rate-conversion matrix tests (JVM)
-
-Android unit tests cover the buffer rate matrix with committed mono WAV fixtures
-(`test/fixtures/audiobuffer/tone-{16,48}k-mono.wav`):
-
-| Path | Same rate | 16→48 | 48→16 |
-| --- | --- | --- | --- |
-| `Resampler` linear | yes | yes | yes |
-| offline → offline | yes | yes | yes |
-| live → offline (`windowSnapshot`) | yes | yes | yes |
-| offline → live (`appendOfflineToLive`) | yes | yes | yes |
-
-Assertions check output sample rate, sample count (exact `Resampler` length formula), and duration. **Not** covered here: FFmpeg file decode / ingest, or real microphone capture (those need instrumented / device tests).
 
 ## Formats
 
@@ -512,10 +551,10 @@ import type {
   OfflineFromLiveOptions, // mode + optional targetSampleRateHz
   OfflineFromOfflineOptions, // optional targetSampleRateHz
   OfflineFromDifferenceOptions, // optional gain for createOfflineAudioBufferFromDifference
-  AudioTimeRange, // { startMs, endMs } for createOfflineAudioBufferFromRanges
-  OfflineFromRangesOptions, // gapMs, targetSampleRateHz, signal, onProgress
+  AudioTimeRange, // { fromUs, toUs } for createOfflineAudioBufferFromRanges and saveAudioAsFile
+  OfflineFromRangesOptions, // gapUs, targetSampleRateHz, signal, onProgress
   OfflineAudioBufferFromRangesRef, // OfflineAudioBufferRef + mapping
-  AudioRangeMapping, // { sourceStartMs, sourceEndMs, outputStartMs, outputEndMs }
+  AudioRangeMapping, // { sourceStartUs, sourceEndUs, outputStartUs, outputEndUs }
   AudioDecodeOptions, // decode options for createOfflineAudioBufferFromFile
   DecodeProgressEvent, // progress payload during decode
   PipelineAudioErrorCodeValue, // string union of audio error codes
@@ -523,7 +562,7 @@ import type {
 
 import {
   PipelineAudioErrorCode, // runtime constants for error-code checks
-  isJSIAvailable, // check whether JSI path is available
+  isJsiAvailable, // check whether JSI path is available
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```
 
@@ -539,14 +578,14 @@ import {
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
 | `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
 | `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
-| `AUDIO_SPOOL_NOT_AVAILABLE` | `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
+| `AUDIO_SPOOL_UNAVAILABLE` | `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
 | `ORCHESTRATION_CANCELLED` | `createOfflineAudioBufferFromRanges` stopped through `signal` (`name: 'AbortError'`) |
 | `DECODE_NOT_FOUND` | Source file not found or not accessible |
 | `DECODE_OPEN_FAILED` | Input could not be opened/probed by native decode |
 | `DECODE_NO_AUDIO_STREAM` | Input file/container has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Codec could not be initialized/decoded |
-| `DECODE_DECODE_ERROR` | Decode loop failed while reading audio frames |
-| `DECODE_RESAMPLE_ERROR` | Resample/downmix stage failed |
+| `DECODE_FAILED` | Decode loop failed while reading audio frames |
+| `DECODE_RESAMPLE_FAILED` | Resample/downmix stage failed |
 | `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode failure |
@@ -555,7 +594,6 @@ import {
 
 ## See also
 
-- [Pipeline audio buffers — live / streaming](audiobuffer-streaming.md)
 - [Pipeline audio buffers — live / streaming](audiobuffer-streaming.md)
 - [Offline STT](stt-offline.md)
 - [PCM Player (`react-native-sherpa-onnx/pcm`)](pcm-player.md)
@@ -587,7 +625,7 @@ const snapshot = await createOfflineAudioBufferFromLive(live, {
   mode: 'fullIfSpooled',
 });
 const info = await getPipelineAudioBufferInfo(snapshot);
-console.log(info.durationMs, info.sampleRate);
+console.log(info.durationUs, info.sampleRate);
 await releasePipelineAudioBuffer(snapshot);
 ```
 

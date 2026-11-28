@@ -20,12 +20,12 @@ import {
   onModelsListUpdated,
 } from 'react-native-sherpa-onnx/download';
 import {
-  createSTT,
+  createStt,
   detectSttModel,
   type SttEngine,
 } from 'react-native-sherpa-onnx/stt';
 import {
-  createTTS,
+  createTts,
   detectTtsModel,
   type TtsEngine,
 } from 'react-native-sherpa-onnx/tts';
@@ -46,7 +46,6 @@ import {
   getBundledModelFileSource,
   getFileModelPath,
   getModelDisplayName,
-  toDetectSource,
 } from '../../modelConfig';
 import { AUDIO_FILES } from '../../audioConfig';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
@@ -209,12 +208,9 @@ export default function OfflinePipelineShowcaseScreen() {
               : sttAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Stt);
-            const detected = await detectSttModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectSttModel(source, {
+              modelType: 'auto',
+            });
             return detected.success && !detected.isStreaming ? folder : null;
           } catch {
             return null;
@@ -230,12 +226,9 @@ export default function OfflinePipelineShowcaseScreen() {
               : ttsAssetSet.has(folder)
               ? getBundledModelFileSource(folder)
               : getFileModelPath(folder, ModelCategory.Tts);
-            const detected = await detectTtsModel(
-              await toDetectSource(source),
-              {
-                modelType: 'auto',
-              }
-            );
+            const detected = await detectTtsModel(source, {
+              modelType: 'auto',
+            });
             return detected.success ? folder : null;
           } catch {
             return null;
@@ -317,7 +310,7 @@ export default function OfflinePipelineShowcaseScreen() {
         : sttDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Stt)
         : getFileModelPath(folder, ModelCategory.Stt);
-      return toDetectSource(source);
+      return source;
     },
     [sttPadIds, sttPadPath, sttDownloadedIds]
   );
@@ -331,7 +324,7 @@ export default function OfflinePipelineShowcaseScreen() {
         : ttsDownloadedIds.includes(folder)
         ? getFileModelPath(folder, ModelCategory.Tts)
         : getFileModelPath(folder, ModelCategory.Tts);
-      return toDetectSource(source);
+      return source;
     },
     [ttsPadIds, ttsPadPath, ttsDownloadedIds]
   );
@@ -391,7 +384,7 @@ export default function OfflinePipelineShowcaseScreen() {
       // ─── init engines ───────────────────────────────────────────────────────
       setStatusText('Initializing STT…');
       const sttSource = await resolveSttSource(selectedSttModel);
-      const sttEngine = await createSTT({
+      const sttEngine = await createStt({
         modelSource: sttSource,
         modelType: 'auto',
         numThreads: NUM_THREADS,
@@ -401,7 +394,7 @@ export default function OfflinePipelineShowcaseScreen() {
       setStatusText('Initializing TTS…');
       const ttsSource = await resolveTtsSource(selectedTtsModel);
       await ensureEnUsTtsLexiconForFileSource(ttsSource, selectedTtsModel);
-      const ttsEngine = await createTTS({
+      const ttsEngine = await createTts({
         modelSource: ttsSource,
         modelType: 'auto',
         numThreads: NUM_THREADS,
@@ -430,7 +423,7 @@ export default function OfflinePipelineShowcaseScreen() {
             index: p.currentSegment,
             phase: 'stt',
             label: `STT Audio-Chunk ${p.currentSegment + 1}/${p.totalSegments}`,
-            durationMs: p.currentSegmentDurationMs ?? 0,
+            durationMs: Math.round((p.currentSegmentDurationUs ?? 0) / 1000),
           };
           sttEvents.push(ev);
           setSegmentEvents([...sttEvents]);
@@ -469,7 +462,7 @@ export default function OfflinePipelineShowcaseScreen() {
             index: i,
             phase: 'stt',
             label: `STT Audio-Chunk ${i + 1}/${detailedCount}`,
-            durationMs: speech?.durationMs ?? 0,
+            durationMs: Math.round((speech?.durationUs ?? 0) / 1000),
             reason: textSeg?.reason ?? speech?.reason,
             text: textSeg?.text,
             speechStartMs,
@@ -562,7 +555,7 @@ export default function OfflinePipelineShowcaseScreen() {
             index: ttsEventsBase + i,
             phase: 'tts',
             label: `TTS Audio-Chunk ${i + 1}/${detailedCount}`,
-            durationMs: speech?.durationMs ?? 0,
+            durationMs: Math.round((speech?.durationUs ?? 0) / 1000),
             reason: textSeg?.reason ?? speech?.reason,
             text: textSeg?.text,
             speechStartMs,

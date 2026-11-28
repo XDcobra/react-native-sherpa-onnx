@@ -7,9 +7,9 @@
 namespace sherpa_onnx {
 namespace video {
 
-void EncodedPacketRing::Configure(int64_t ringSeconds, int64_t ringMaxBytes) {
+void EncodedPacketRing::Configure(int64_t ringUs, int64_t ringMaxBytes) {
   std::lock_guard<std::mutex> lock(mu_);
-  ringSeconds_ = ringSeconds > 0 ? ringSeconds : 10;
+  ringUs_ = ringUs > 0 ? ringUs : 10000000;
   ringMaxBytes_ = ringMaxBytes > 0 ? ringMaxBytes : 32LL * 1024 * 1024;
 }
 
@@ -67,7 +67,7 @@ Status EncodedPacketRing::Read(int64_t decodeIndex, EncodedPacket* out) const {
   return Status::Ok();
 }
 
-void EncodedPacketRing::EvictLocked(int64_t keepSeconds, int64_t keepBytes) {
+void EncodedPacketRing::EvictLocked(int64_t keepUs, int64_t keepBytes) {
   if (packets_.empty()) {
     return;
   }
@@ -77,7 +77,7 @@ void EncodedPacketRing::EvictLocked(int64_t keepSeconds, int64_t keepBytes) {
     }
     // From the first frame held (a keyframe) to the latest one.
     const int64_t span = maxPtsUs_ - packets_.front().ptsUs;
-    return span > keepSeconds * 1000000;
+    return span > keepUs;
   };
   while (over() && packets_.size() > 1) {
     // Evict a whole GOP from the front (up to next key after the first).
@@ -147,7 +147,7 @@ Status EncodedPacketRing::Append(const EncodedPacket& pkt, Timeline* timeline) {
     s.size = static_cast<uint32_t>(pkt.payload.size());
     timeline->Append(s);
   }
-  EvictLocked(ringSeconds_, ringMaxBytes_);
+  EvictLocked(ringUs_, ringMaxBytes_);
   return Status::Ok();
 }
 

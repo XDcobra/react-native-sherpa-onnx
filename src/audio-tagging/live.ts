@@ -45,6 +45,7 @@ import type {
   AudioTaggingLiveSegmentEvent,
   AudioTaggingResult,
 } from './types';
+import { sdkError } from '../sdkError';
 
 export function isLiveAudioSource(
   buffer: unknown
@@ -96,8 +97,9 @@ export function isLiveSegmentSource(
 
 function assertLiveOptions(options: AudioTaggingLivePipelineOptions): void {
   if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: options.onSegment must be a function`
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `options.onSegment must be a function`
     );
   }
 }
@@ -140,8 +142,9 @@ export function assertAudioTaggingLiveSpanPolicy(
       !Number.isFinite(intervalMs) ||
       intervalMs < floor
     ) {
-      throw new Error(
-        `${AudioTaggingErrorCode.INVALID_ARGUMENT}: continuous_frames requires ` +
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `continuous_frames requires ` +
           `checkpointIntervalMs >= ${floor}ms for live audio tagging ` +
           `(received ${String(
             intervalMs
@@ -168,22 +171,25 @@ export function assertAudioTaggingLiveSpanPolicy(
       : defaults.maxSegmentMs ?? floor;
 
   if (minMs < floor) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: speech_energy_silence ` +
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `speech_energy_silence ` +
         `minSegmentMs=${minMs} is below the live audio tagging minimum span of ` +
         `${floor}ms (shorter windows are skipped by the worker).`
     );
   }
   if (maxMs < floor) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: speech_energy_silence ` +
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `speech_energy_silence ` +
         `maxSegmentMs=${maxMs} is below the live audio tagging minimum span of ` +
         `${floor}ms (energy windows would be skipped with no tags).`
     );
   }
   if (maxMs < minMs) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: speech_energy_silence ` +
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `speech_energy_silence ` +
         `maxSegmentMs=${maxMs} must be >= minSegmentMs=${minMs}.`
     );
   }
@@ -196,27 +202,28 @@ function mapTextSegmentToLiveEvent(
     typeof textSeg.text === 'string' ? textSeg.text.trim() : '';
   if (!primaryName) return null;
 
-  const timestamps = Array.isArray(textSeg.timestamps)
-    ? textSeg.timestamps
+  // The worker writes the span as two token times: [startUs, endUs].
+  const timestamps = Array.isArray(textSeg.timestampsUs)
+    ? textSeg.timestampsUs
     : [];
-  const startTime =
+  const startUs =
     typeof timestamps[0] === 'number' && Number.isFinite(timestamps[0])
       ? timestamps[0]
       : 0;
-  const endTime =
+  const endUs =
     typeof timestamps[1] === 'number' && Number.isFinite(timestamps[1])
       ? timestamps[1]
-      : startTime;
+      : startUs;
   const meta =
     textSeg.meta && typeof textSeg.meta === 'object'
       ? (textSeg.meta as Record<string, unknown>)
       : {};
   const metaDuration =
-    typeof meta.durationMs === 'number' ? meta.durationMs : undefined;
-  const durationMs =
+    typeof meta.durationUs === 'number' ? meta.durationUs : undefined;
+  const durationUs =
     typeof metaDuration === 'number' && Number.isFinite(metaDuration)
       ? metaDuration
-      : Math.max(0, Math.round((endTime - startTime) * 1000));
+      : Math.max(0, endUs - startUs);
 
   const events = parseEventsFromMeta(meta);
   const primary =
@@ -227,16 +234,16 @@ function mapTextSegmentToLiveEvent(
   const result: AudioTaggingResult = {
     events: events.length > 0 ? events : [primary],
     primary,
-    audioDuration: durationMs / 1000,
+    audioDurationUs: durationUs,
     elapsedMs: 0,
     topK: events.length > 0 ? events.length : 1,
   };
 
   return {
     segmentIndex: textSeg.segmentIndex,
-    startTime,
-    endTime,
-    durationMs,
+    startUs,
+    endUs,
+    durationUs,
     result,
   };
 }
@@ -326,8 +333,9 @@ export async function tagLiveOverload(
   assertLiveOptions(options);
 
   if (!isLiveAudioSource(audioIn) || !isLiveTextSource(textOut)) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: tag(liveAudio, liveText, options) requires live buffers. ` +
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `tag(liveAudio, liveText, options) requires live buffers. ` +
         'For offline tagging use tag(OfflineAudio, options?).'
     );
   }
@@ -336,8 +344,9 @@ export async function tagLiveOverload(
     options.targetSegmentBuffer != null &&
     !isLiveSegmentSource(options.targetSegmentBuffer)
   ) {
-    throw new Error(
-      `${AudioTaggingErrorCode.INVALID_ARGUMENT}: options.targetSegmentBuffer must be a live segment buffer (seg_live_*)`
+    throw sdkError(
+      AudioTaggingErrorCode.INVALID_ARGUMENT,
+      `options.targetSegmentBuffer must be a live segment buffer (seg_live_*)`
     );
   }
 
@@ -379,8 +388,9 @@ export async function tagLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      `${AudioTaggingErrorCode.TAG_FAILED}: segmentation engine did not produce a segment buffer for speech domain`
+    throw sdkError(
+      AudioTaggingErrorCode.TAG_FAILED,
+      `segmentation engine did not produce a segment buffer for speech domain`
     );
   }
 

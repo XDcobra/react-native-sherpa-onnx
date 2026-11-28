@@ -68,7 +68,7 @@ describe('checksum of a file the source replaced', () => {
     mockValidateChecksum.mockImplementation(async (_p: string, sha: string) =>
       sha === NEW
         ? { success: true }
-        : { success: false, error: 'CHECKSUM_MISMATCH' }
+        : { success: false, error: 'DOWNLOAD_CHECKSUM_MISMATCH' }
     );
   });
 

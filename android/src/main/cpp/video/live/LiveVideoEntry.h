@@ -19,18 +19,20 @@ namespace sherpa_onnx {
 namespace video {
 
 struct LiveVideoOptions {
-  int64_t ringSeconds = 10;
+  /** How much media the packet ring keeps (µs, default 10 s). */
+  int64_t ringUs = 10000000;
   int64_t ringMaxBytes = 0;  // 0 = ram-class default
   SpoolOptions spool;
 };
 
 /**
- * The bridges' `createEmptyLiveVideoBuffer` options. `retentionMode`: 0
- * session, 1 none, 2 maxSeconds (`retentionSeconds` finite and > 0), 3 path
- * (`retentionPath` not empty). `kErrInvalidArgument` for anything else.
+ * The bridges' `createEmptyLiveVideoBuffer` options. `ringMs` (> 0, else the
+ * 10 s default). `retentionMode`: 0 session, 1 none, 2 maxDuration
+ * (`retentionMs` finite and > 0), 3 path (`retentionPath` not empty).
+ * `kErrInvalidArgument` for anything else.
  */
-Status ParseLiveVideoOptions(double ringSeconds, int retentionMode,
-                             double retentionSeconds,
+Status ParseLiveVideoOptions(double ringMs, int retentionMode,
+                             double retentionMs,
                              const std::string& retentionPath,
                              LiveVideoOptions* out);
 

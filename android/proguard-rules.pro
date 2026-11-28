@@ -17,6 +17,40 @@
 -keep class com.sherpaonnx.tts.system.SherpaOnnxTextToSpeechService { *; }
 -keep class com.sherpaonnx.tts.system.** { *; }
 
+# JNI: exportVideo calls VideoExportProgress.onProgress(int, long, String) by name.
+-keep class com.sherpaonnx.video.VideoExportProgress { *; }
+
+# JNI looks these classes up by name (FindClass) and calls their static
+# methods (live video / preview events, image events, OCR progress, segment
+# events). Renamed or removed classes make those calls fail at runtime.
+-keep class com.sherpaonnx.video.VideoBufferService { *; }
+# JNI: the compositor's text stage calls TextRaster.run and reads TextRaster$Out's fields (E26).
+-keep class com.sherpaonnx.video.text.TextRaster { *; }
+-keep class com.sherpaonnx.video.text.TextRaster$Out { *; }
+# JNI: E24 layer images and the decoder budget call LayerMedia's static methods by name.
+-keep class com.sherpaonnx.video.image.LayerMedia { *; }
+-keep class com.sherpaonnx.image.ImageBufferService { *; }
+-keep class com.sherpaonnx.ocr.OcrNative { *; }
+-keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge { *; }
+
+# JNI calls back into Kotlin callback objects by method name (GetObjectClass +
+# GetMethodID): decoded chunks and progress (also visualization progress). Nothing in Kotlin calls these
+# methods, so without this R8 removes them and the callbacks never run.
+-keepclassmembers class com.sherpaonnx.** {
+  *** onChunk(...);
+  *** onProgress(...);
+  *** onVisualizationProgress(...);
+}
+
+# Room databases are created by reflection (generated *_Impl class and its
+# no-arg constructor), e.g. WorkManager's WorkDatabase_Impl that comes in
+# through Play asset delivery. Keep them whole under R8 full mode.
+-keep class * extends androidx.room.RoomDatabase { *; }
+
+# GPU compositor input (G3): native code creates DecoderSurfaceTexture and
+# calls its methods by name through JNI.
+-keep class com.sherpaonnx.video.gpu.DecoderSurfaceTexture { *; }
+
 # ---------------------------------------------------------------------------
 # JNI: members that native code resolves by name (GetMethodID /
 # GetStaticMethodID) and calls back into. R8 renames or removes members that
@@ -32,6 +66,8 @@
 # nativeBindAudioTrack and calls these members through GetMethodID.
 -keepclassmembers class com.sherpaonnx.video.preview.VideoPreviewAudioTrack {
     boolean open();
+    void configure(int, int);
+    long underrunCount();
     int write(java.nio.ByteBuffer, int);
     void play();
     void pause();
@@ -40,7 +76,6 @@
     boolean timestamp(long[]);
     long headPosition();
     long bufferFrames();
-    int underrunCount();
     void setVolume(float);
     void release();
 }

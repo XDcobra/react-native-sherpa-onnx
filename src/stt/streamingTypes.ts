@@ -9,7 +9,7 @@ import type { QuantizationPreference } from '../download/types';
  * These models use OnlineRecognizer + OnlineStream in sherpa-onnx.
  * Must match the native OnlineRecognizer model config (transducer, nemo_transducer, paraformer, zipformer2_ctc, nemo_ctc, tone_ctc).
  */
-export type OnlineSTTModelType =
+export type StreamingSttConcreteModelType =
   | 'transducer'
   | 'nemo_transducer'
   | 'paraformer'
@@ -17,14 +17,18 @@ export type OnlineSTTModelType =
   | 'nemo_ctc'
   | 'tone_ctc';
 
-/** Runtime list of supported online STT model types. */
-export const ONLINE_STT_MODEL_TYPES: readonly OnlineSTTModelType[] = [
+/** Online model type, or `'auto'` to detect it from the model directory. */
+export type StreamingSttModelType = StreamingSttConcreteModelType | 'auto';
+
+/** Runtime list of every `StreamingSttModelType` (`'auto'` last). */
+export const STREAMING_STT_MODEL_TYPES: readonly StreamingSttModelType[] = [
   'transducer',
   'nemo_transducer',
   'paraformer',
   'zipformer2_ctc',
   'nemo_ctc',
   'tone_ctc',
+  'auto',
 ] as const;
 
 /**
@@ -34,10 +38,10 @@ export const ONLINE_STT_MODEL_TYPES: readonly OnlineSTTModelType[] = [
 export interface EndpointRule {
   /** If true, rule only matches when the segment contains non-silence. */
   mustContainNonSilence: boolean;
-  /** Minimum trailing silence in seconds. */
-  minTrailingSilence: number;
-  /** Minimum utterance length in seconds (e.g. max length cap). */
-  minUtteranceLength: number;
+  /** Minimum trailing silence, in ms. */
+  minTrailingSilenceMs: number;
+  /** Minimum utterance length, in ms (e.g. max length cap). */
+  minUtteranceLengthMs: number;
 }
 
 /**
@@ -56,7 +60,7 @@ export interface EndpointConfig {
 /**
  * Options shared by auto and custom streaming STT initialization.
  */
-export interface StreamingSttInitOptionsBase {
+export interface StreamingSttInitializeOptionsBase {
   /** Enable endpoint detection. Default: true. */
   enableEndpoint?: boolean;
   /** Endpoint rules. Defaults match Kotlin (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). */
@@ -103,32 +107,32 @@ export interface StreamingSttInitOptionsBase {
 }
 
 /** Auto-detect model files from a directory-backed {@link FileSource}. */
-export interface StreamingSttAutoInitOptions
-  extends StreamingSttInitOptionsBase {
+export interface StreamingSttAutoInitializeOptions
+  extends StreamingSttInitializeOptionsBase {
   initMode?: 'auto';
   /** Model source configuration. */
   modelSource: FileSource;
   /** Quantization preference ('int8', 'fp16', etc.). */
   quantization?: QuantizationPreference;
   /** Online model type. Use 'auto' to detect from model directory. */
-  modelType: OnlineSTTModelType | 'auto';
+  modelType: StreamingSttModelType;
 }
 
 /** Explicit per-file paths; skips directory scan / detect. */
-export interface StreamingSttCustomInitOptions
-  extends StreamingSttInitOptionsBase {
+export interface StreamingSttCustomInitializeOptions
+  extends StreamingSttInitializeOptionsBase {
   initMode: 'custom';
   /** Concrete online model type (not `'auto'`). */
-  modelType: OnlineSTTModelType;
+  modelType: StreamingSttConcreteModelType;
   customConfig: import('./streamingCustomConfig').StreamingSttCustomConfig;
 }
 
 /**
  * Options for initializing the streaming (online) STT engine.
  */
-export type StreamingSttInitOptions =
-  | StreamingSttAutoInitOptions
-  | StreamingSttCustomInitOptions;
+export type StreamingSttInitializeOptions =
+  | StreamingSttAutoInitializeOptions
+  | StreamingSttCustomInitializeOptions;
 
 /** Options for starting a native **streaming (online)** STT pipeline worker. */
 export interface SttPipelineOptions {
@@ -136,14 +140,14 @@ export interface SttPipelineOptions {
   chunkSize?: number;
 }
 
-/** Pipeline handle returned by LiveSttEngine.transcribe(). */
+/** Pipeline handle returned by StreamingSttEngine.transcribe(). */
 export interface SttPipelineHandle extends StreamingPipelineHandle {
   /** STT engine instance id driving this pipeline. */
   readonly instanceId: string;
 }
 
 /** Streaming STT engine in pipeline mode (live audio -> live text). */
-export interface LiveSttEngine {
+export interface StreamingSttEngine {
   readonly instanceId: string;
 
   /**

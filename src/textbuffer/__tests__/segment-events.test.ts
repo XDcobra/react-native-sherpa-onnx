@@ -56,7 +56,7 @@ jest.mock('react-native', () => {
 
 import {
   appendLiveTextSegment,
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   readLiveTextPartial,
   readLiveTextSegment,
@@ -108,7 +108,7 @@ describe('textbuffer segment event wiring', () => {
 
   it('dispatches onSegment notify after text segment commit', async () => {
     const onSegment = jest.fn();
-    const ref = await createLiveTextBuffer({ onSegment });
+    const ref = await createEmptyLiveTextBuffer({ onSegment });
 
     await appendLiveTextSegment(ref.bufferId, 'hello');
 
@@ -125,7 +125,7 @@ describe('textbuffer segment event wiring', () => {
   });
 
   it('auto-commits remaining partial on finalize when segmentation is active', async () => {
-    const ref = await createLiveTextBuffer();
+    const ref = await createEmptyLiveTextBuffer();
 
     mockNative.getLiveTextBufferPartialSlice.mockResolvedValue('tail partial');
     mockNative.appendLiveTextSegment.mockResolvedValue({ segmentIndex: 1 });
@@ -153,7 +153,7 @@ describe('textbuffer segment event wiring', () => {
 
   it('dispatches onSegment notify from native worker segment events', async () => {
     const onSegment = jest.fn();
-    const ref = await createLiveTextBuffer({ onSegment });
+    const ref = await createEmptyLiveTextBuffer({ onSegment });
 
     emitEvent('pipelineLiveTextSegmentAppended', {
       liveBufferId,
@@ -177,7 +177,7 @@ describe('textbuffer segment event wiring', () => {
 
   it('dispatches onPartial notify without partialText payload', async () => {
     const onPartial = jest.fn();
-    const ref = await createLiveTextBuffer({ onPartial });
+    const ref = await createEmptyLiveTextBuffer({ onPartial });
 
     emitEvent('pipelineLiveTextPartial', {
       liveBufferId,
@@ -249,7 +249,7 @@ describe('textbuffer segment event wiring', () => {
       state: 'recording',
     });
     const onSegment = jest.fn();
-    const ref = await createLiveTextBuffer(); // No initial callbacks
+    const ref = await createEmptyLiveTextBuffer(); // No initial callbacks
 
     const unsubscribe = subscribeLiveTextBufferEvents(ref.bufferId, {
       onSegment,
@@ -287,7 +287,7 @@ describe('textbuffer segment event wiring', () => {
     const cb1 = jest.fn();
     const cb2 = jest.fn();
 
-    const ref = await createLiveTextBuffer();
+    const ref = await createEmptyLiveTextBuffer();
 
     const unsub1 = subscribeLiveTextBufferEvents(ref.bufferId, {
       onSegment: cb1,
@@ -332,7 +332,7 @@ describe('textbuffer segment event wiring', () => {
     const createCb = jest.fn();
     const subCb = jest.fn();
 
-    const ref = await createLiveTextBuffer({ onSegment: createCb });
+    const ref = await createEmptyLiveTextBuffer({ onSegment: createCb });
     const unsub = subscribeLiveTextBufferEvents(ref.bufferId, {
       onSegment: subCb,
     });

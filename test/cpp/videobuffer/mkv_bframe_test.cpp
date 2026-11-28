@@ -101,7 +101,7 @@ class MkvBFrameTest : public ::testing::TestWithParam<ClipCase> {
     unlink(path.c_str());
     VideoExportOptions opts;
     opts.bitrate = 500000;
-    opts.includeAudio = false;
+    opts.audioSource = ExportAudioSource::None;
     opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
     opts.fromUs = fromUs;
     opts.toUs = toUs;

@@ -35,7 +35,6 @@ Status SurfaceCodecRenderer::EnsurePort() {
     return st.ok ? Status::Fail(kErrDecoderUnavailable, "decoder") : st;
   }
   queuedSinceStart_ = false;
-  inputsQueued_ = 0;
   inputsSinceOutput_ = 0;
   loggedFirstOutput_ = false;
   return Status::Ok();
@@ -92,7 +91,6 @@ Status SurfaceCodecRenderer::Submit(const EncodedPacket& pkt, bool displayFlag,
   displayByPts_[pkt.ptsUs] = displayFlag;
   queuedSinceStart_ = true;
   if (inputsSinceOutput_ == 0) firstInputNs_ = now_();
-  ++inputsQueued_;
   ++inputsSinceOutput_;
   watchdog_.OnInput(now_());
   return Status::Ok();
@@ -101,11 +99,6 @@ Status SurfaceCodecRenderer::Submit(const EncodedPacket& pkt, bool displayFlag,
 bool SurfaceCodecRenderer::ReadyForMore() const {
   std::lock_guard<std::mutex> lock(mu_);
   return port_ != nullptr;
-}
-
-int64_t SurfaceCodecRenderer::inputsQueued() const {
-  std::lock_guard<std::mutex> lock(mu_);
-  return inputsQueued_;
 }
 
 void SurfaceCodecRenderer::SetPrerollUntil(int64_t tUs) {

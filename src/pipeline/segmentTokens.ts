@@ -1,8 +1,8 @@
-/** Token metadata of one audio part; timestamps are in whole-input seconds. */
+/** Token metadata of one audio part; times are µs from the start of the whole input. */
 export interface PartTokenInfo {
   tokens?: string[];
-  timestamps?: number[];
-  durations?: number[];
+  timestampsUs?: number[];
+  durationsUs?: number[];
 }
 
 /**
@@ -12,8 +12,8 @@ export interface PartTokenInfo {
  */
 export function joinSegmentTokenInfo(parts: ReadonlyArray<PartTokenInfo>): {
   tokens: string[];
-  timestamps: number[];
-  durations: number[];
+  timestampsUs: number[];
+  durationsUs: number[];
 } {
   const tokens: string[] = [];
   const timestamps: number[] = [];
@@ -24,21 +24,21 @@ export function joinSegmentTokenInfo(parts: ReadonlyArray<PartTokenInfo>): {
     const partTokens = part.tokens ?? [];
     if (partTokens.length === 0) continue;
     tokens.push(...partTokens);
-    if (part.timestamps?.length === partTokens.length) {
-      timestamps.push(...part.timestamps);
+    if (part.timestampsUs?.length === partTokens.length) {
+      timestamps.push(...part.timestampsUs);
     } else {
       allTimestamps = false;
     }
-    if (part.durations?.length === partTokens.length) {
-      durations.push(...part.durations);
+    if (part.durationsUs?.length === partTokens.length) {
+      durations.push(...part.durationsUs);
     } else {
       allDurations = false;
     }
   }
   return {
     tokens,
-    timestamps: allTimestamps ? timestamps : [],
-    durations: allDurations ? durations : [],
+    timestampsUs: allTimestamps ? timestamps : [],
+    durationsUs: allDurations ? durations : [],
   };
 }
 
@@ -51,11 +51,11 @@ export interface PartLabelInfo {
 
 /**
  * Picks the lang / emotion / event of the whole result from the parts: for each
- * field the value that covers the most audio time (`durationMs`), the earliest
+ * field the value that covers the most audio time (`durationUs`), the earliest
  * part on a tie. A field no part has is left out.
  */
 export function pickDominantLabels(
-  parts: ReadonlyArray<PartLabelInfo & { durationMs?: number }>
+  parts: ReadonlyArray<PartLabelInfo & { durationUs?: number }>
 ): PartLabelInfo {
   const out: PartLabelInfo = {};
   for (const key of ['lang', 'emotion', 'event'] as const) {
@@ -63,7 +63,7 @@ export function pickDominantLabels(
     for (const part of parts) {
       const value = part[key];
       if (!value) continue;
-      totals.set(value, (totals.get(value) ?? 0) + (part.durationMs ?? 0));
+      totals.set(value, (totals.get(value) ?? 0) + (part.durationUs ?? 0));
     }
     let best: string | undefined;
     let bestTotal = -1;

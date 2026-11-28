@@ -132,7 +132,7 @@ class OfflineResampleRegistryTest(
     val expectedSamples =
       WavFixtureLoader.expectedResampledLength(fixture.numSamples, sourceRate, effective)
     // appendOfflineToLive resamples per read chunk (8192), so length can differ
-    // by a few samples from a single whole-buffer Resampler pass.
+    // by a few samples from a single whole-buffer resample pass.
     val delta = kotlin.math.abs(live.numSamples - expectedSamples.toLong())
     assertTrue(
       "$caseName live numSamples expected≈$expectedSamples actual=${live.numSamples} (Δ=$delta)",

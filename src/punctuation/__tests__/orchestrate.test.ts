@@ -11,9 +11,9 @@ jest.mock('../../pipeline/offlineOrchestrator', () => ({
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { runOfflineTextPipeline } from '../../pipeline/offlineOrchestrator';
-import { runOfflinePunctuationPipeline } from '../orchestrate';
+import { runPunctuationPipeline } from '../orchestrate';
 
-describe('runOfflinePunctuationPipeline', () => {
+describe('runPunctuationPipeline', () => {
   const native = SherpaOnnx as unknown as {
     punctuateOfflineTextBuffers: jest.Mock;
   };
@@ -34,7 +34,7 @@ describe('runOfflinePunctuationPipeline', () => {
   });
 
   it('uses text_synthetic_auto as the default segmented policy', async () => {
-    await runOfflinePunctuationPipeline('txt_off_in', 'punc_off_1', {
+    await runPunctuationPipeline('txt_off_in', 'punc_off_1', {
       segmentation: { mode: 'auto' },
     });
 
@@ -56,7 +56,7 @@ describe('runOfflinePunctuationPipeline', () => {
 
   it('passes signal through to the text orchestrator', async () => {
     const controller = new AbortController();
-    await runOfflinePunctuationPipeline('txt_off_in', 'punc_off_1', {
+    await runPunctuationPipeline('txt_off_in', 'punc_off_1', {
       segmentation: { mode: 'auto' },
       signal: controller.signal,
     });
@@ -70,7 +70,7 @@ describe('runOfflinePunctuationPipeline', () => {
 
   it('passes recovery, overlap and policy overrides through to the text orchestrator', async () => {
     const linkMap = { linkMapId: 'link_map_1' };
-    await runOfflinePunctuationPipeline('txt_off_in', 'punc_off_1', {
+    await runPunctuationPipeline('txt_off_in', 'punc_off_1', {
       segmentation: {
         mode: 'auto',
         policy: {
@@ -107,7 +107,7 @@ describe('runOfflinePunctuationPipeline', () => {
   });
 
   it('wires the segment consumer to native punctuateOfflineTextBuffers', async () => {
-    await runOfflinePunctuationPipeline('txt_off_in', 'punc_off_1', {
+    await runPunctuationPipeline('txt_off_in', 'punc_off_1', {
       segmentation: { mode: 'auto' },
     });
 

@@ -37,9 +37,9 @@ Live audio buffers are the usual **operand** for native workers (STT, enhancemen
 
 | When | What `info` means |
 | --- | --- |
-| **`createEmptyLiveAudioBuffer`** | Snapshot at creation (`state: 'recording'`, usually `durationMs: 0`). |
+| **`createEmptyLiveAudioBuffer`** | Snapshot at creation (`state: 'recording'`, usually `durationUs: 0`). |
 | **While recording** | Stale unless you call `refreshLiveAudioBufferInfo` / `refreshLiveAudioBufferRef`. For timers and meters, prefer **`onFramesAppended`** → `totalSamplesWritten` (and `sampleRate`). |
-| **`finalizeLiveAudioBuffer`** | Returns **`LiveAudioBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`, full-session `durationMs` / `numSamples`). Use this — not the recording ref’s cached `info`. |
+| **`finalizeLiveAudioBuffer`** | Returns **`LiveAudioBufferFinishedRef`** with **fresh** `info` (`state: 'finished'`, full-session `durationUs` / `numSamples`). Use this — not the recording ref’s cached `info`. |
 | **Any time** | `getPipelineAudioBufferInfo` or `refreshLiveAudioBufferInfo` re-query native metadata. |
 
 While `state === 'recording'`, `info.numSamples` reflects the **ring window** (`min(totalSamplesWritten, windowCapacity)`), not always total session length.
@@ -59,10 +59,10 @@ Both are **optional**, **push-based** callbacks on `createEmptyLiveAudioBuffer` 
 
 Live speech commits are **notify + pull** (same contract as live segment buffers). Timing/routing scalars come on the event; embedded `SpeechSegment` / `payload` do **not**.
 
-- `bufferId` — live audio buffer id
+- `liveBufferId` — live audio buffer id
 - `segmentBufferId` — associated live segment buffer (for `readLiveSegment`)
 - `segmentId` / `segmentIndex` / `totalSegments`
-- `startSample` / `endSample` / `sampleRate` / `durationMs` / optional `confidence`
+- `startSample` / `endSample` / `sampleRate` / `durationUs` / optional `confidence`
 - optional annotation scalars: `reason` / `source` / `createdAtMs`
 
 Map to a domain [`SpeechSegment`](../src/segment/segment.ts) with **`liveAudioNotifyToSpeechSegment(event)`**. Pull `SegmentMeta` (including `payload`) with segmentbuffer **`getLiveSegmentBufferSegments(segmentBufferId, segmentIndex, 1)`** (or `readLiveSegment` when you already have a segment-buffer notify). **No PCM** on the event — read samples with `getLiveAudioBufferSamplesSlice` if needed. Canonical segment detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
@@ -79,7 +79,7 @@ const live = await createEmptyLiveAudioBuffer({
   segmentation: { mode: 'auto', policy: { evaluator: 'speech_energy_silence' } },
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // product SpeechSegment from notify scalars (no pull):
     const speech = liveAudioNotifyToSpeechSegment(e);
@@ -97,7 +97,7 @@ const live = await createEmptyLiveAudioBuffer({
 
 **Requirements:** `onSegment` is only meaningful when **live audio segmentation** is active — set `segmentation.mode` to `'auto'` (policy-driven) or `'manual'` (you or native code commits segments). With `segmentation.mode === 'off'` (default), there are **no** speech segment commits, so **`onSegment` will not fire**. See [Segmentation engine](segmentation-engine.md) for policy evaluators.
 
-**Streaming STT transcript segments** live on the **`LiveTextBuffer`**, not on the live audio buffer: use **`createLiveTextBuffer({ onSegment })`** or `subscribeLiveTextBufferEvents` — see [Pipeline text buffers — live / committed segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
+**Streaming STT transcript segments** live on the **`LiveTextBuffer`**, not on the live audio buffer: use **`createEmptyLiveTextBuffer({ onSegment })`** or `subscribeLiveTextBufferEvents` — see [Pipeline text buffers — live / committed segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
 
 **Advanced:** attach extra listeners after creation with `subscribeLiveAudioBufferEvents(live, { onSegment, ... })`; the unsub function removes only that subscription.
 
@@ -120,21 +120,21 @@ Live buffers are **window-first streaming buffers**:
 - old frames are dropped from active reads once they leave the window
 - no hidden full-history replay is implied by default behavior
 
-`ringSeconds` (default 60) sizes the ring in RAM. `retention` decides what a spool on disk keeps behind it:
+`ringMs` (default 60 000) sizes the ring in RAM. `retention` decides what a spool on disk keeps behind it:
 
 | `retention` | Spool |
 | --- | --- |
 | omitted / `'auto'` | A temporary file that keeps the whole session; deleted on release. |
 | `'session'` | Keeps the whole session (a temporary file, or `path` when given). |
-| `'none'` | No spool: reads and drains see the ring only, so a consumer that lags more than `ringSeconds` loses audio. |
-| `{ mode: 'maxSeconds', seconds, path? }` | Keeps at least the newest `seconds` (a finite number > 0). Older samples are deleted once a quarter of the cap more has piled up, so the spool holds between `seconds` and 1.25 × `seconds`. |
-| `{ mode: 'path', path, trim? }` | Your file at `path`, kept after release. `trim: { maxSeconds }` caps it like `maxSeconds`; `'auto'` / `'session'` keep the whole session. |
+| `'none'` | No spool: reads and drains see the ring only, so a consumer that lags more than `ringMs` loses audio. |
+| `{ mode: 'maxDuration', maxMs, path? }` | Keeps at least the newest `maxMs` (a finite number > 0). Older samples are deleted once a quarter of the cap more has piled up, so the spool holds between `maxMs` and 1.25 × `maxMs`. |
+| `{ mode: 'path', path, trim? }` | Your file at `path`, kept after release. `trim: { maxMs }` caps it like `maxDuration`; `'auto'` / `'session'` keep the whole session. |
 
 ```ts
 const live = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
-  ringSeconds: 10,
-  retention: { mode: 'maxSeconds', seconds: 120 },
+  ringMs: 10_000,
+  retention: { mode: 'maxDuration', maxMs: 120_000 },
 });
 ```
 
@@ -157,9 +157,9 @@ import {
   stopMicToLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   readLiveTextPartial,
@@ -175,11 +175,11 @@ import {
 const SAMPLE_RATE = 16000;
 
 // Online recognizer + text sink (same sample rate as `live` below).
-const recognizer = await createStreamingSTT({
+const recognizer = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-streaming-model' },
   modelType: 'transducer',
 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
@@ -206,7 +206,7 @@ const textOut = await createLiveTextBuffer({
 const live = await createEmptyLiveAudioBuffer({
   sampleRate: SAMPLE_RATE,
   channelCount: 1,
-  ringSeconds: 120,
+  ringMs: 120_000,
   streamEvents: { framesAppended: { enabled: true, minIntervalMs: 0 } },
   onFramesAppended: (e) => {
     // cheap: enough for meters / progress (no PCM on the bridge)
@@ -319,7 +319,7 @@ await releasePipelineAudioBuffer(live);
 - `startMicToLiveAudioBuffer`, `stopMicToLiveAudioBuffer`
 - `appendSamplesToLiveAudioBuffer`, `appendOfflineToLiveAudioBuffer`, `ingestFileToLiveAudioBuffer`, `finalizeLiveAudioBuffer` (returns `LiveAudioBufferFinishedRef`)
 - `getLiveAudioBufferSamplesSlice`
-- `installJSI`, `isJSIAvailable`
+- `installJsi`, `isJsiAvailable`
 - Callbacks: `onFramesAppended` / **`onSegment`** / `onError` on `createEmptyLiveAudioBuffer`, or `subscribeLiveAudioBufferEvents` (see [Live buffer callbacks](#live-buffer-callbacks-onframesappended-vs-onsegment))
 - High-frequency native → JS for appends: optional `streamEvents.framesAppended` (`enabled` + `minIntervalMs`); if omitted, registering `onFramesAppended` opts in to events (see [`CreateEmptyLiveAudioBufferOptions`](../src/audiobuffer/types.ts))
 
@@ -460,7 +460,7 @@ await ingest.done.catch(() => {
   // DECODE_CANCELLED is expected after cancel
 });
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 Call `finalizeLiveAudioBuffer` only after ingest reached a terminal state. This avoids
@@ -492,21 +492,22 @@ Use this for the **advanced "two-level" event story** (shared with `textbuffer`)
 1. **Default:** Pass callbacks to `createEmptyLiveAudioBuffer` and use `live.unsubscribeEvents()`.
 2. **Advanced:** Attach additional listeners later (e.g. from a different UI component) using `subscribeLiveAudioBufferEvents`. The returned function unregisters **only** the listeners from that specific call.
 
-#### `startMicToLiveAudioBuffer(liveBuffer, options?)` / `stopMicToLiveAudioBuffer()`
+#### `startMicToLiveAudioBuffer(liveBuffer)` / `stopMicToLiveAudioBuffer()`
 
 ```ts
 function startMicToLiveAudioBuffer(
-  liveBuffer: LiveAudioBufferRecordingSource,
-  options?: StartMicToLiveOptions
+  liveBuffer: LiveAudioBufferRecordingSource
 ): Promise<void>;
 
 function stopMicToLiveAudioBuffer(): Promise<void>;
 ```
 
 ```ts
-await startMicToLiveAudioBuffer(live, { emitToJs: false });
+await startMicToLiveAudioBuffer(live);
 await stopMicToLiveAudioBuffer();
 ```
+
+Append events of the mic follow the buffer's `streamEvents.framesAppended` (or `onFramesAppended`) from `createEmptyLiveAudioBuffer`.
 
 Use `setPipelineAudioRoutePreference(...)` from `react-native-sherpa-onnx/audio` for global input/output preference.
 
@@ -534,7 +535,7 @@ function finalizeLiveAudioBuffer(
 
 ```ts
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs, finished.info.state); // 'finished'
+console.log(finished.info.durationUs, finished.info.state); // 'finished'
 // finished.bufferId — same native id, branded as LiveBufferHandleFinished
 ```
 
@@ -627,7 +628,6 @@ See [segmentation-engine.md](segmentation-engine.md) for the shared policy model
 import type {
   LiveAudioBufferRef, // live buffer ref with info + recording handle
   LiveAudioBufferFinishedRef, // bufferId + info after finalizeLiveAudioBuffer
-  LiveAudioBufferRecordingRef, // alias for LiveAudioBufferRef (recording state)
   LiveAudioBufferInfo, // metadata for live ring/spool buffer
   LiveAudioBufferIdSource, // ref/handle/id accepted by live APIs
   LiveAudioBufferRecordingSource, // recording-only source accepted by append/finalize APIs
@@ -655,30 +655,23 @@ import {
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
 | `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API |
-| `AUDIO_CAPTURE_ERROR` | Microphone capture failed to start or continue |
+| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue |
 | `AUDIO_INVALID_STATE` | Live buffer is not in required state (`recording`/`finished`) |
 | `AUDIO_ALREADY_FINALIZED` | Operation expects recording buffer but buffer is already finalized |
 | `DECODE_NOT_FOUND` | Ingest source file not found or not accessible |
 | `DECODE_OPEN_FAILED` | Ingest source could not be opened/probed |
 | `DECODE_NO_AUDIO_STREAM` | Ingest source has no audio stream |
 | `DECODE_CODEC_UNSUPPORTED` | Ingest source codec could not be initialized/decoded |
-| `DECODE_DECODE_ERROR` | Ingest decode loop failed while reading frames |
-| `DECODE_RESAMPLE_ERROR` | Ingest resample/downmix stage failed |
+| `DECODE_FAILED` | Ingest decode loop failed while reading frames |
+| `DECODE_RESAMPLE_FAILED` | Ingest resample/downmix stage failed |
 | `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
 | `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode/ingest failure |
 
 ---
 
-## Migration from removed `createPcmLiveStream`
-
-The previous **`react-native-sherpa-onnx/audio`** helper **`createPcmLiveStream`** (events `pcmLiveStreamData` / `pcmLiveStreamError`) has been **removed**. Use **`audiobuffer`**: create a **live buffer** with `onFramesAppended` (and optional `streamEvents.framesAppended` for throttling), optional **`onSegment`** when `segmentation` is not `off`, start mic capture (or append from other producers), and consume those callbacks.
-
----
-
 ## See also
 
-- [Pipeline audio buffers — offline](audiobuffer-offline.md)
 - [Pipeline audio buffers — offline](audiobuffer-offline.md)
 - [Streaming STT](stt-streaming.md)
 - [Offline STT / buffers](stt-offline.md)
@@ -691,7 +684,7 @@ The previous **`react-native-sherpa-onnx/audio`** helper **`createPcmLiveStream`
 
 ```ts
 const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -701,7 +694,7 @@ const textOut = await createLiveTextBuffer({
     console.log('[stt segment]', seg?.text);
   },
 });
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-stt' },
   modelType: 'auto',
 });
@@ -728,7 +721,7 @@ const offline = await createOfflineAudioBufferFromFile({ kind: 'fs', path: '/tmp
 const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
 await appendOfflineToLiveAudioBuffer(live, offline);
 const finished = await finalizeLiveAudioBuffer(live);
-console.log(finished.info.durationMs);
+console.log(finished.info.durationUs);
 ```
 
 </details>
@@ -736,4 +729,3 @@ console.log(finished.info.durationMs);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

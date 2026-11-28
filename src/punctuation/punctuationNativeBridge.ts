@@ -1,7 +1,7 @@
 import type {
-  OfflinePunctuationAutoInitializeOptions,
-  OfflinePunctuationCustomInitializeOptions,
-  OfflinePunctuationInitializeOptions,
+  PunctuationAutoInitializeOptions,
+  PunctuationCustomInitializeOptions,
+  PunctuationInitializeOptions,
 } from './types';
 import type {
   StreamingPunctuationAutoInitializeOptions,
@@ -11,7 +11,7 @@ import type {
 import type { PunctuationInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
-  resolveOfflinePunctuationCustomConfigPaths,
+  resolvePunctuationCustomConfigPaths,
   resolveStreamingPunctuationCustomConfigPaths,
 } from './customConfig';
 
@@ -23,9 +23,7 @@ type PunctuationInitScalars = Pick<
 >;
 
 function appendSharedInitBridgeFields(
-  options:
-    | OfflinePunctuationInitializeOptions
-    | StreamingPunctuationInitializeOptions
+  options: PunctuationInitializeOptions | StreamingPunctuationInitializeOptions
 ): PunctuationInitScalars {
   return {
     ...(options.numThreads !== undefined
@@ -36,14 +34,14 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildOfflinePunctuationInitBridgeOptions(
-  options: OfflinePunctuationInitializeOptions
+export async function buildPunctuationInitBridgeOptions(
+  options: PunctuationInitializeOptions
 ): Promise<PunctuationInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
 
   if (options.initMode === 'custom') {
-    const customOptions = options as OfflinePunctuationCustomInitializeOptions;
-    const modelPaths = await resolveOfflinePunctuationCustomConfigPaths(
+    const customOptions = options as PunctuationCustomInitializeOptions;
+    const modelPaths = await resolvePunctuationCustomConfigPaths(
       customOptions.modelType,
       customOptions.customConfig
     );
@@ -55,7 +53,7 @@ export async function buildOfflinePunctuationInitBridgeOptions(
     };
   }
 
-  const autoOptions = options as OfflinePunctuationAutoInitializeOptions;
+  const autoOptions = options as PunctuationAutoInitializeOptions;
   const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
   return {
     initMode: 'auto',

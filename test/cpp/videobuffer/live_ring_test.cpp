@@ -10,7 +10,7 @@ using namespace sherpa_onnx::video;
 
 TEST(EncodedPacketRing, DropsUntilFirstKey) {
   EncodedPacketRing ring;
-  ring.Configure(10, 1024 * 1024);
+  ring.Configure(10000000, 1024 * 1024);  // 10 s in µs
   Timeline tl;
   auto p = FakeDecoderBackend::MakePacket(0, 0, 0, 0);
   ASSERT_TRUE(ring.Append(p, &tl).ok);
@@ -22,7 +22,7 @@ TEST(EncodedPacketRing, DropsUntilFirstKey) {
 
 TEST(EncodedPacketRing, GopEvictionByBytesNeverSplits) {
   EncodedPacketRing ring;
-  ring.Configure(1000, 400);  // tiny byte budget
+  ring.Configure(int64_t{1000} * 1000000, 400);  // tiny byte budget
   Timeline tl;
   for (int g = 0; g < 6; ++g) {
     for (int i = 0; i < 4; ++i) {
@@ -43,7 +43,7 @@ TEST(EncodedPacketRing, GopEvictionByBytesNeverSplits) {
 
 TEST(LiveVideoEntry, FrameEvictedRange) {
   LiveVideoOptions opts;
-  opts.ringSeconds = 1;
+  opts.ringUs = 1000000;
   opts.ringMaxBytes = 200;
   opts.spool.mode = SpoolRetentionMode::None;
   auto live = LiveVideoEntry::Create(opts, "/tmp");

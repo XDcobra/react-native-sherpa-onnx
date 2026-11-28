@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   type LanguageIdCustomPathKey,
-  type LanguageIdModelType,
+  type LanguageIdConcreteModelType,
 } from 'react-native-sherpa-onnx/language-identification';
 import {
   getCustomModelPathRequirements,
@@ -20,7 +20,7 @@ import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 
 export type LanguageIdentificationCustomInitFormState = {
-  modelType: LanguageIdModelType;
+  modelType: LanguageIdConcreteModelType;
   fileSources: Partial<Record<LanguageIdCustomPathKey, FileSource>>;
 };
 

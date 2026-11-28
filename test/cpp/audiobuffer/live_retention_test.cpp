@@ -1,6 +1,7 @@
 /**
- * Live audio buffer spool retention: `{ mode: 'maxSeconds' }` and
- * `{ mode: 'path', trim: { maxSeconds } }` keep the newest seconds on disk;
+ * Live audio buffer spool retention: `{ mode: 'maxDuration', maxMs }` and
+ * `{ mode: 'path', trim: { maxMs } }` keep the newest `maxMs` on disk (the native
+ * spool cap is in seconds: `PaLiveSpoolOptions::maxSeconds`);
  * a spool turned on mid-session and a temporary spool keep their bookkeeping.
  */
 #include "AudioRegistry.h"

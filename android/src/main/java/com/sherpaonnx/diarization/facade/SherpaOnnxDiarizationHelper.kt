@@ -45,7 +45,7 @@ internal class SherpaOnnxDiarizationHelper(
         nativeDetectDiarizationModel(modelDir, assetName, modelType ?: "auto", quantization)
       if (result == null) {
         promise.reject(
-          DiarizationErrorCodes.DETECT_ERROR,
+          DiarizationErrorCodes.DIARIZATION_DETECT_FAILED,
           "Diarization model detection returned null",
         )
         return
@@ -54,7 +54,7 @@ internal class SherpaOnnxDiarizationHelper(
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "Diarization detection failed", e)
       promise.reject(
-        DiarizationErrorCodes.DETECT_ERROR,
+        DiarizationErrorCodes.DIARIZATION_DETECT_FAILED,
         "Diarization model detection failed: ${e.message}",
         e,
       )
@@ -74,7 +74,7 @@ internal class SherpaOnnxDiarizationHelper(
     val embeddingModel = options.getString("embeddingModel")?.trim().orEmpty()
     if (segmentationModel.isEmpty() || embeddingModel.isEmpty()) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_INIT_ERROR,
+        DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
         "segmentationModel and embeddingModel are required",
       )
       return
@@ -87,8 +87,9 @@ internal class SherpaOnnxDiarizationHelper(
       options.hasKey("computeConfidence") &&
         !options.isNull("computeConfidence") &&
         options.getBoolean("computeConfidence")
-    val minDurationOn = optDouble(options, "minDurationOn", 0.3).toFloat()
-    val minDurationOff = optDouble(options, "minDurationOff", 0.5).toFloat()
+    // Policy thresholds cross the bridge in ms; sherpa takes seconds.
+    val minDurationOn = (optDouble(options, "minDurationOnMs", 300.0) / 1000.0).toFloat()
+    val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
     val numThreads = optDouble(options, "numThreads", 1.0).toInt().coerceAtLeast(1)
     val provider = options.getString("provider")?.trim()?.takeIf { it.isNotEmpty() }
     val debug =
@@ -112,7 +113,7 @@ internal class SherpaOnnxDiarizationHelper(
         )
         if (result == null) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_INIT_ERROR,
+            DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
             "Diarization initialization returned null",
           )
           return@execute
@@ -121,7 +122,7 @@ internal class SherpaOnnxDiarizationHelper(
         if (!success) {
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
-            ?: DiarizationErrorCodes.DIARIZATION_INIT_ERROR
+            ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED
           Log.e(
             DiarizationErrorCodes.TAG,
             "initializeDiarization failed: instanceId=$instanceId error=$error",
@@ -140,7 +141,7 @@ internal class SherpaOnnxDiarizationHelper(
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "Failed to initialize diarization", e)
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_INIT_ERROR,
+          DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
           "Failed to initialize diarization: ${e.message}",
           e,
         )
@@ -169,14 +170,14 @@ internal class SherpaOnnxDiarizationHelper(
     }
     if (!audioInBufferId.startsWith("off_")) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_ERROR,
+        DiarizationErrorCodes.DIARIZATION_FAILED,
         "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
       )
       return
     }
     if (segmentsOutBufferId.isBlank() || !segmentsOutBufferId.startsWith("seg_off_")) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_ERROR,
+        DiarizationErrorCodes.DIARIZATION_FAILED,
         "Expected empty offline segment buffer (seg_off_*) for segmentsOut, got: $segmentsOutBufferId",
       )
       return
@@ -194,7 +195,7 @@ internal class SherpaOnnxDiarizationHelper(
         }
         if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_ERROR,
+            DiarizationErrorCodes.DIARIZATION_FAILED,
             "Input offline audio buffer is empty: $audioInBufferId",
           )
           return@execute
@@ -210,7 +211,7 @@ internal class SherpaOnnxDiarizationHelper(
         }
         if (offlineOut.snapshotSegments().isNotEmpty()) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_ERROR,
+            DiarizationErrorCodes.DIARIZATION_FAILED,
             "segmentOut must be an empty offline segment buffer",
           )
           return@execute
@@ -230,7 +231,7 @@ internal class SherpaOnnxDiarizationHelper(
         )
         if (result == null) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_ERROR,
+            DiarizationErrorCodes.DIARIZATION_FAILED,
             "Diarization process returned null",
           )
           return@execute
@@ -239,7 +240,7 @@ internal class SherpaOnnxDiarizationHelper(
         if (!success) {
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
-            ?: DiarizationErrorCodes.DIARIZATION_ERROR
+            ?: DiarizationErrorCodes.DIARIZATION_FAILED
           val code =
             if (errorCode == DiarizationErrorCodes.DIARIZATION_CANCELLED ||
               error?.contains("cancel", ignoreCase = true) == true
@@ -277,12 +278,7 @@ internal class SherpaOnnxDiarizationHelper(
               .round(endSec * sampleRate)
               .toInt()
               .coerceAtLeast(startSample)
-          val durationMs =
-            if (sampleRate > 0) {
-              ((endSample - startSample) * 1000) / sampleRate
-            } else {
-              0
-            }
+          val durationUs = SegmentRecord.framesToUs((endSample - startSample).toLong(), sampleRate)
           records.add(
             SegmentRecord(
               id = "seg_off_${startSample}_${endSample}",
@@ -291,7 +287,7 @@ internal class SherpaOnnxDiarizationHelper(
               startSample = startSample,
               endSample = endSample,
               sampleRate = sampleRate,
-              durationMs = durationMs,
+              durationUs = durationUs,
               confidence = confidence,
               payloadJson = """{"source":"diarization","speaker":$speaker}""",
             ),
@@ -312,7 +308,7 @@ internal class SherpaOnnxDiarizationHelper(
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "diarizeOffline failed", e)
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Failed to diarize audio: ${e.message}",
           e,
         )
@@ -341,7 +337,7 @@ internal class SherpaOnnxDiarizationHelper(
         )
         if (result == null) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_ERROR,
+            DiarizationErrorCodes.DIARIZATION_FAILED,
             "Diarization recluster returned null",
           )
           return@execute
@@ -361,7 +357,7 @@ internal class SherpaOnnxDiarizationHelper(
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "reclusterDiarization failed", e)
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Failed to recluster: ${e.message}",
           e,
         )
@@ -403,7 +399,7 @@ internal class SherpaOnnxDiarizationHelper(
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "getDiarizationClusterEmbeddings failed", e)
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Failed to get cluster embeddings: ${e.message}",
           e,
         )
@@ -423,14 +419,14 @@ internal class SherpaOnnxDiarizationHelper(
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "cancelDiarization failed", e)
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_ERROR,
+        DiarizationErrorCodes.DIARIZATION_FAILED,
         "Failed to cancel diarization: ${e.message}",
         e,
       )
     }
   }
 
-  fun unloadDiarization(instanceId: String, promise: Promise) {
+  fun destroyDiarization(instanceId: String, promise: Promise) {
     if (instanceId.isBlank()) {
       promise.resolve(null)
       return
@@ -440,9 +436,9 @@ internal class SherpaOnnxDiarizationHelper(
         nativeUnloadDiarization(instanceId)
         promise.resolve(null)
       } catch (e: Exception) {
-        Log.e(DiarizationErrorCodes.TAG, "unloadDiarization failed", e)
+        Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Failed to unload diarization: ${e.message}",
           e,
         )
@@ -623,7 +619,7 @@ internal class SherpaOnnxDiarizationHelper(
     }
     val model = options.getString("model")?.trim().orEmpty()
     if (model.isEmpty()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_ERROR, "model path is required")
+      promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_FAILED, "model path is required")
       return
     }
     val metadata = options.getString("metadata")?.trim()?.takeIf { it.isNotEmpty() }
@@ -632,10 +628,11 @@ internal class SherpaOnnxDiarizationHelper(
     val debug = options.hasKey("debug") && !options.isNull("debug") && options.getBoolean("debug")
     val onset = optDouble(options, "onset", 0.5).toFloat()
     val offset = optDouble(options, "offset", 0.5).toFloat()
-    val padOnset = optDouble(options, "padOnset", 0.0).toFloat()
-    val padOffset = optDouble(options, "padOffset", 0.0).toFloat()
-    val minDurationOn = optDouble(options, "minDurationOn", 0.0).toFloat()
-    val minDurationOff = optDouble(options, "minDurationOff", 0.5).toFloat()
+    // Padding crosses in µs, thresholds in ms; sherpa takes seconds.
+    val padOnset = (optDouble(options, "padOnsetUs", 0.0) / 1_000_000.0).toFloat()
+    val padOffset = (optDouble(options, "padOffsetUs", 0.0) / 1_000_000.0).toFloat()
+    val minDurationOn = (optDouble(options, "minDurationOnMs", 0.0) / 1000.0).toFloat()
+    val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
     val medianWindow = optDouble(options, "medianWindow", 11.0).toInt().coerceAtLeast(1)
     val chunkLen = if (options.hasKey("chunkLen") && !options.isNull("chunkLen")) options.getInt("chunkLen") else -1
     val rightContext = if (options.hasKey("rightContext") && !options.isNull("rightContext")) options.getInt("rightContext") else -1
@@ -665,7 +662,7 @@ internal class SherpaOnnxDiarizationHelper(
         )
         if (result == null) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_INIT_ERROR,
+            DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
             "Streaming diarization initialization returned null",
           )
           return@execute
@@ -674,7 +671,7 @@ internal class SherpaOnnxDiarizationHelper(
         if (!success) {
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
-            ?: DiarizationErrorCodes.DIARIZATION_INIT_ERROR
+            ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED
           promise.reject(errorCode, error?.takeIf { it.isNotBlank() } ?: "Failed to initialize streaming diarization")
           return@execute
         }
@@ -688,7 +685,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(map)
       } catch (e: Exception) {
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_INIT_ERROR,
+          DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
           "Failed to initialize streaming diarization: ${e.message}",
           e,
         )
@@ -766,7 +763,7 @@ internal class SherpaOnnxDiarizationHelper(
       promise.resolve(map)
     } catch (e: Exception) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_ERROR,
+        DiarizationErrorCodes.DIARIZATION_FAILED,
         "Failed to start streaming diarization pipeline: ${e.message}",
         e,
       )
@@ -795,14 +792,14 @@ internal class SherpaOnnxDiarizationHelper(
       try {
         val result = nativeFeedStreamingDiarizationFromBuffer(instanceId, audioInBufferId)
         if (result == null) {
-          promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "Feed returned null")
+          promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Feed returned null")
           return@execute
         }
         if (rejectMissingStreamingInstance(result, promise)) return@execute
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: Exception) {
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Feed failed: ${e.message}",
           e,
         )
@@ -815,14 +812,14 @@ internal class SherpaOnnxDiarizationHelper(
       try {
         val result = nativeFlushStreamingDiarization(instanceId)
         if (result == null) {
-          promise.reject(DiarizationErrorCodes.DIARIZATION_ERROR, "Flush returned null")
+          promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Flush returned null")
           return@execute
         }
         if (rejectMissingStreamingInstance(result, promise)) return@execute
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: Exception) {
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Flush failed: ${e.message}",
           e,
         )
@@ -837,7 +834,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(null)
       } catch (e: Exception) {
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Reset failed: ${e.message}",
           e,
         )
@@ -845,14 +842,14 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
-  fun releaseStreamingDiarization(instanceId: String, promise: Promise) {
+  fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
     executor.execute {
       try {
         nativeReleaseStreamingDiarization(instanceId)
         promise.resolve(null)
       } catch (e: Exception) {
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_ERROR,
+          DiarizationErrorCodes.DIARIZATION_FAILED,
           "Release failed: ${e.message}",
           e,
         )

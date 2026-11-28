@@ -1,5 +1,5 @@
 /**
- * Phase 1a Segmentation Contract: cross-domain linkage types.
+ * Segmentation contract: cross-domain linkage types.
  *
  * SegmentLink connects text and speech segments and is feature-agnostic
  * (alignment, TTS tracking, STT attribution, subtitle timing, etc.).
@@ -25,7 +25,7 @@ export interface SegmentLink {
 
 /**
  * Handle-only contract for native-held link maps.
- * Phase 1a intentionally defines types only; runtime APIs arrive in later phases.
+ * Defines types only.
  */
 export interface SegmentLinkMapRef {
   linkMapId: string;

@@ -71,7 +71,7 @@ const result = await tagger.tag(audio, {
   onProgress: (p) =>
     console.log(`${p.currentSegment + 1}/${p.totalSegments}`),
   onSegment: (e) =>
-    console.log('#', e.segmentIndex, e.result.primary?.name, e.durationMs),
+    console.log('#', e.segmentIndex, e.result.primary?.name, e.durationUs),
 });
 
 console.log(result.totalSegments, result.processingTimeMs, result.segments.length);
@@ -121,7 +121,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live pa
 | `ced` | CED ONNX + `class_labels_indices.csv` | `model`, `labels` |
 | `zipformer` | Zipformer AT ONNX + `class_labels_indices.csv` | `model`, `labels` |
 
-Validate category: **`audioTagging`**. Overview: [README — Audio Tagging](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.AudioTagging`).
+Validate category: **`audioTagging`**. Overview: [README — Audio Tagging](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.AudioTagging`).
 
 ## API reference
 
@@ -200,7 +200,7 @@ const result = await tagger.tag(audio, {
 });
 ```
 
-**Per-segment results.** `onSegment` gets each tagged span with its position in the input audio: `segmentIndex`, `segmentCount`, `startMs`, `endMs`, `durationMs` and `result`.
+**Per-segment results.** `onSegment` gets each tagged span with its position in the input audio: `segmentIndex`, `segmentCount`, `startUs`, `endUs`, `durationUs` and `result`.
 
 **Cancel.** Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment. A segment that is already running in native code finishes first, so a run stops at segment granularity; in oneshot mode only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary segment buffers and `targetSegmentBuffer` stays empty. No `onProgress` or `onSegment` call follows the rejection. If the signal aborts while the last segment runs, the call still resolves.
 
@@ -275,7 +275,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each offline segment step | segmented only; oneshot: none. `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio (ms) |
+| `onProgress` | `OrchestrationProgress` | start of each offline segment step | segmented only; oneshot: none. `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs) |
 | `onSegment` | `AudioTaggingSegmentEvent` | after each committed span is tagged | feature callback — already includes `result` / ranges in ms (no buffer pull); order: progress → tag → `onSegment` → optional segment append |
 
 Shapes: [Types](#types).
@@ -286,7 +286,7 @@ await tagger.tag(audio, {
   onProgress: (p) => console.log(p.currentSegment, p.totalSegments),
   // feature callback — already includes result (no pull):
   onSegment: (e) =>
-    console.log(e.segmentIndex, e.startMs, e.endMs, e.result.primary?.name),
+    console.log(e.segmentIndex, e.startUs, e.endUs, e.result.primary?.name),
 });
 ```
 
@@ -298,22 +298,22 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 
 | Type | Description |
 | --- | --- |
-| `AudioTaggingModelType` | `'ced' \| 'zipformer'` |
-| `AUDIO_TAGGING_MODEL_TYPES` | Readonly runtime list of model types |
-| `AudioTaggingConcreteModelType` | Alias of `AudioTaggingModelType` (non-`auto`) |
+| `AudioTaggingModelType` | `AudioTaggingConcreteModelType \| 'auto'` |
+| `AudioTaggingConcreteModelType` | `'ced' \| 'zipformer'` |
+| `AUDIO_TAGGING_MODEL_TYPES` | Readonly runtime list of every `AudioTaggingModelType` (`'auto'` last) |
 | `AudioTaggingDetectOptions` | Options for `detectAudioTaggingModel` (`modelType?`, `assetName?`, `quantization?`) |
 | `AudioTaggingDetectModelResult` | Return of `detectAudioTaggingModel()` |
 | `AudioTaggingInitializeOptions` | Auto or custom init union for `createAudioTagging` |
 | `AudioTaggingCustomConfig` | `{ model, labels }` `FileSource` paths for custom init |
 | `AudioTaggingTagOptions` | Optional `topK`, segmentation, `onProgress`, `onSegment`, `targetSegmentBuffer`, `errorRecovery`, `signal` |
 | `AudioTaggingEvent` | `{ name: string; index: number; prob: number }` |
-| `AudioTaggingResult` | `{ events, primary?, audioDuration, elapsedMs, topK }` |
-| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startMs, endMs, durationMs, result }` |
+| `AudioTaggingResult` | `{ events, primary?, audioDurationUs, elapsedMs, topK }` |
+| `AudioTaggingSegmentEvent` | Per-span offline result: `{ segmentIndex, segmentCount, startUs, endUs, durationUs, result }` |
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
 | `AudioTaggingErrorCode` | Offline/live error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Live-only types (`AudioTaggingLivePipelineOptions`, `AudioTaggingLiveSegmentEvent`, `AudioTaggingPipelineHandle`, `AUDIO_TAGGING_LIVE_MIN_SPAN_MS`): [audio-tagging-live.md](audio-tagging-live.md#types).
@@ -338,8 +338,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `AUDIO_TAGGING_NOT_INITIALIZED` | Native instance missing (native path). |
 | `AUDIO_TAGGING_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry (native). |
 | `AUDIO_TAGGING_BUFFER_EMPTY` | Offline audio has no samples (native). |
-| `AUDIO_TAGGING_INIT_ERROR` | Native init error token (native). |
-| `AUDIO_TAGGING_OFFLINE_OOM` | Offline compute ran out of memory (native). |
+| `AUDIO_TAGGING_OUT_OF_MEMORY` | Offline compute ran out of memory (native). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
 
@@ -417,8 +416,10 @@ await releasePipelineSegmentBuffer(segOut);
 ## Example app
 
 
-| ![Example 1](./images/example/audio_tagging_offline_1.png) | ![Example 2](./images/example/audio_tagging_offline_2.png) | ![Example 3](./images/example/audio_tagging_offline_3.png) |
+| ![Audio tagging: offline batch mode with an initialized zipformer model](./images/example/audio_tagging_offline_1.png) | ![Audio tagging: topK choice and auto segmentation checkpoint interval](./images/example/audio_tagging_offline_2.png) | ![Audio tagging: oneshot result Whistling with top-K score bars](./images/example/audio_tagging_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Audio tagging screen in offline batch mode — left: Offline batch selected with the model picker and the initialized model; middle: the topK choice and the auto segmentation settings; right: the loaded buffer with Play Buffer and Tag, and the oneshot result with its top-K scores.*
 
 
 The monorepo example exposes **Audio tagging (offline)** (`example/src/screens/audio-tagging/AudioTaggingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#audio-tagging-offline).

@@ -59,17 +59,17 @@ describe('resolveSpeechVadModelForPolicy', () => {
     expect(mockDetect).not.toHaveBeenCalled();
   });
 
-  it('throws POLICY_MODEL_UNAVAILABLE when auto detect fails', async () => {
+  it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when auto detect fails', async () => {
     mockDetect.mockResolvedValue({ success: false, error: 'missing onnx' });
     await expect(
       resolveSpeechVadModelForPolicy({ modelPath: fsPath('/bad') })
     ).rejects.toMatchObject({
-      code: 'POLICY_MODEL_UNAVAILABLE',
+      code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
       message: expect.stringContaining('missing onnx'),
     });
   });
 
-  it('throws POLICY_MODEL_UNAVAILABLE when custom path is empty', async () => {
+  it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when custom path is empty', async () => {
     mockResolveCustom.mockResolvedValue({ model: '' });
     await expect(
       resolveSpeechVadModelForPolicy({
@@ -77,7 +77,7 @@ describe('resolveSpeechVadModelForPolicy', () => {
         modelType: 'ten_vad',
         customConfig: { model: fsPath('/empty.onnx') },
       })
-    ).rejects.toMatchObject({ code: 'POLICY_MODEL_UNAVAILABLE' });
+    ).rejects.toMatchObject({ code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE' });
   });
 });
 

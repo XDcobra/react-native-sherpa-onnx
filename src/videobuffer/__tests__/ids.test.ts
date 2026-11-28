@@ -1,6 +1,14 @@
 jest.mock('../../imagebuffer', () => ({
   exportOfflineImageBufferFrame: jest.fn(),
-  releaseOfflineImageBuffer: jest.fn(),
+  releasePipelineImageBuffer: jest.fn(),
+  getOfflineImageBufferInfo: jest.fn(async (id: string) => ({
+    bufferId: id,
+    kind: 'offlineImageBuffer',
+    state: 'immutable',
+    frameCount: 2,
+    totalBytes: 4096,
+    storageKind: 'ram',
+  })),
 }));
 
 jest.mock('react-native', () => {
@@ -12,7 +20,7 @@ jest.mock('react-native', () => {
     finalizeLiveVideoBuffer: jest.fn(),
     getVideoBufferInfo: jest.fn(),
     getVideoKeyframeTimes: jest.fn(),
-    releaseVideoBuffer: jest.fn(),
+    releasePipelineVideoBuffer: jest.fn(),
     createOfflineImageBufferFromVideo: jest.fn(),
     createOfflineAudioBufferFromVideo: jest.fn(),
     configureCodecs: jest.fn(),
@@ -59,11 +67,13 @@ import {
   probeVideoFileContainer,
   probeVideoFileDuration,
   ingestFileToLiveVideoBuffer,
+  subscribeLiveVideoBufferEvents,
+} from '../index';
+import {
   resolveLiveVideoBufferId,
   resolveOfflineVideoBufferId,
   resolvePipelineVideoBufferId,
-  subscribeLiveVideoBufferEvents,
-} from '../index';
+} from '../ids';
 
 const OFF = 'vid_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const LIVE = 'vid_live_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -198,7 +208,7 @@ describe('videobuffer public API mapping', () => {
     expect(resolveOfflineVideoBufferId(done)).toBe(LIVE);
   });
 
-  it('sends the maxSeconds retention cap to native', async () => {
+  it('sends the maxDuration retention cap to native', async () => {
     rn.__mockNative.createEmptyLiveVideoBuffer.mockResolvedValue({
       bufferId: LIVE,
       kind: 'liveVideoBuffer',
@@ -207,14 +217,14 @@ describe('videobuffer public API mapping', () => {
       hasActiveSpool: 'true',
     });
     await createEmptyLiveVideoBuffer({
-      ringSeconds: 4,
-      retention: { mode: 'maxSeconds', seconds: 2.5 },
+      ringMs: 4000,
+      retention: { mode: 'maxDuration', maxMs: 2500 },
     });
     expect(rn.__mockNative.createEmptyLiveVideoBuffer).toHaveBeenCalledWith(
       expect.objectContaining({
-        ringSeconds: 4,
+        ringMs: 4000,
         retentionMode: 2,
-        retentionSeconds: 2.5,
+        retentionMs: 2500,
       })
     );
   });
@@ -303,17 +313,18 @@ describe('videobuffer public API mapping', () => {
       sampleRate: 16000,
       channelCount: 1,
       numSamples: 16000,
-      durationMs: 1000,
-      mediaStartMs: 12.5,
+      durationUs: 1_000_000,
+      mediaStartUs: 12500,
       sourceCodec: 'aac',
       sourceSampleRate: 48000,
       sourceChannels: 2,
     });
     const result = await createOfflineAudioBufferFromVideo(OFF, {
-      rangeMs: { startMs: 0, endMs: 1000 },
+      fromUs: 0,
+      toUs: 1000000,
     });
     expect(result.audio.info.kind).toBe('offlinePcmBuffer');
-    expect(result.mediaStartMs).toBe(12.5);
+    expect(result.mediaStartUs).toBe(12500);
     expect(result.sourceCodec).toBe('aac');
     expect(
       rn.__mockNative.createOfflineAudioBufferFromVideo
@@ -327,12 +338,53 @@ describe('videobuffer public API mapping', () => {
     );
   });
 
-  it('rejects inverted extract range', async () => {
+  it('extracts from fromUs to the end when toUs is omitted', async () => {
+    rn.__mockNative.createOfflineAudioBufferFromVideo.mockResolvedValue({
+      bufferId: 'off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      sampleRate: 16000,
+      numSamples: 16000,
+    });
+    await createOfflineAudioBufferFromVideo(OFF, { fromUs: 250000 });
+    expect(
+      rn.__mockNative.createOfflineAudioBufferFromVideo
+    ).toHaveBeenLastCalledWith(
+      OFF,
+      expect.objectContaining({ startUs: 250000, endUs: -1 })
+    );
+  });
+
+  it('reports extraction progress in microseconds', async () => {
+    rn.__mockNative.createOfflineAudioBufferFromVideo.mockImplementation(
+      async (_id: string, opts: { operationId: string }) => {
+        rn.__emitVideo({
+          operationId: opts.operationId,
+          percent: 40,
+          decodedUs: 2000000,
+        });
+        return {
+          bufferId: 'off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+          sampleRate: 16000,
+          numSamples: 16000,
+        };
+      }
+    );
+    const events: Array<{ percent: number; decodedUs: number }> = [];
+    await createOfflineAudioBufferFromVideo(OFF, {
+      onProgress: (e) => events.push(e),
+    });
+    expect(events).toEqual([{ percent: 40, decodedUs: 2000000 }]);
+  });
+
+  it('rejects an inverted or negative extract range', async () => {
     await expect(
-      createOfflineAudioBufferFromVideo(OFF, {
-        rangeMs: { startMs: 5, endMs: 1 },
-      })
-    ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT/);
+      createOfflineAudioBufferFromVideo(OFF, { fromUs: 5000, toUs: 1000 })
+    ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT: toUs must be > fromUs/);
+    await expect(
+      createOfflineAudioBufferFromVideo(OFF, { fromUs: -1 })
+    ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT: fromUs/);
+    await expect(
+      createOfflineAudioBufferFromVideo(OFF, { toUs: Number.NaN })
+    ).rejects.toThrow(/VIDEO_INVALID_ARGUMENT: toUs/);
   });
 
   it('rejects unsupported export format and codec', async () => {
@@ -465,7 +517,15 @@ describe('videobuffer public API mapping', () => {
     const result = await createOfflineImageBufferFromVideo(OFF, {
       onProgress: (e) => events.push(e),
     });
-    expect(result).toEqual({ imageBufferId: 'img_off_1', frameCount: 2 });
+    expect(result.bufferId).toBe('img_off_1');
+    expect(result.info).toEqual({
+      bufferId: 'img_off_1',
+      kind: 'offlineImageBuffer',
+      state: 'immutable',
+      frameCount: 2,
+      totalBytes: 4096,
+      storageKind: 'ram',
+    });
     expect(events).toEqual([
       { percent: 50, completed: 1, total: 2, ptsUs: 33333 },
     ]);

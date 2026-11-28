@@ -13,16 +13,16 @@
 namespace sherpa_onnx {
 namespace document {
 
-inline constexpr const char* kErrArchiveDisabled = "ERR_DOC_ARCHIVE_DISABLED";
-inline constexpr const char* kErrLexborDisabled = "ERR_DOC_LEXBOR_DISABLED";
-inline constexpr const char* kErrUnsupportedFormat = "ERR_DOC_UNSUPPORTED_FORMAT";
-inline constexpr const char* kErrDrm = "ERR_DOC_DRM";
-inline constexpr const char* kErrOpenFailed = "ERR_DOC_OPEN_FAILED";
-inline constexpr const char* kErrNoText = "ERR_DOC_NO_TEXT";
-inline constexpr const char* kErrNoImages = "ERR_DOC_NO_IMAGES";
-inline constexpr const char* kErrInvalidArgument = "ERR_DOC_INVALID_ARGUMENT";
-inline constexpr const char* kErrCancelled = "ERR_DOC_CANCELLED";
-inline constexpr const char* kErrParseFailed = "ERR_DOC_PARSE_FAILED";
+inline constexpr const char* kErrArchiveDisabled = "DOCUMENT_ARCHIVE_DISABLED";
+inline constexpr const char* kErrLexborDisabled = "DOCUMENT_LEXBOR_DISABLED";
+inline constexpr const char* kErrUnsupportedFormat = "DOCUMENT_UNSUPPORTED_FORMAT";
+inline constexpr const char* kErrDrm = "DOCUMENT_DRM";
+inline constexpr const char* kErrOpenFailed = "DOCUMENT_OPEN_FAILED";
+inline constexpr const char* kErrNoText = "DOCUMENT_NO_TEXT";
+inline constexpr const char* kErrNoImages = "DOCUMENT_NO_IMAGES";
+inline constexpr const char* kErrInvalidArgument = "DOCUMENT_INVALID_ARGUMENT";
+inline constexpr const char* kErrCancelled = "DOCUMENT_CANCELLED";
+inline constexpr const char* kErrParseFailed = "DOCUMENT_PARSE_FAILED";
 
 inline constexpr int kMaxArchiveEntries = 10000;
 inline constexpr int64_t kMaxEntryBytes = 64LL * 1024 * 1024;

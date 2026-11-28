@@ -18,6 +18,7 @@
 #include "sherpa-onnx/c-api/cxx-api.h"
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
+#include "PaResample.h"
 #include "AudioDecodeSession.h"
 #include "AudioEncodeSession.h"
 #include "AudioVisualization.h"
@@ -74,13 +75,13 @@ static NSString *const kPAErrInvalidState     = @"AUDIO_INVALID_STATE";
 static NSString *const kPAErrSampleRateMismatch = @"AUDIO_SAMPLE_RATE_MISMATCH";
 static NSString *const kPAErrChannelCountMismatch = @"AUDIO_CHANNEL_COUNT_MISMATCH";
 static NSString *const kPAErrFileNotFound     = @"AUDIO_FILE_NOT_FOUND";
-static NSString *const kPAErrFileReadError    = @"AUDIO_FILE_READ_ERROR";
-static NSString *const kPAErrFileWriteError   = @"AUDIO_FILE_WRITE_ERROR";
+static NSString *const kPAErrFileReadError    = @"AUDIO_FILE_READ_FAILED";
+static NSString *const kPAErrFileWriteError   = @"AUDIO_FILE_WRITE_FAILED";
 static NSString *const kPAErrAlreadyFinalized = @"AUDIO_ALREADY_FINALIZED";
-static NSString *const kPAErrTransferInvalidState = @"TRANSFER_INVALID_STATE";
-static NSString *const kPAErrTransferSpoolUnavailable = @"TRANSFER_SPOOL_UNAVAILABLE";
-static NSString *const kPAErrTransferCursorsActive = @"TRANSFER_CURSORS_ACTIVE";
-static NSString *const kPAErrBufferInvalidated = @"BUFFER_INVALIDATED";
+static NSString *const kPAErrTransferInvalidState = @"AUDIO_TRANSFER_INVALID_STATE";
+static NSString *const kPAErrTransferSpoolUnavailable = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
+static NSString *const kPAErrTransferCursorsActive = @"AUDIO_TRANSFER_CURSORS_ACTIVE";
+static NSString *const kPAErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
 static NSString *const kPAErrInternalError    = @"AUDIO_INTERNAL_ERROR";
 
 // Source constants, pa_resampleLinear, pa_writeWavHeaderToStream, and PaLiveEntry are defined in PaLiveEntry.h (included above).
@@ -197,8 +198,8 @@ struct PaVisualizationOptions {
   int hopSize = 1024;
   bool includeTimeline = false;
   int frameCount = 0;
-  double frameDurationMs = 0.0;
-  double maxAnalysisDurationMs = 0.0;
+  double frameDurationUs = 0.0;
+  double maxAnalysisDurationUs = 0.0;
   int levelsMaxStftFrames = 1024;
   int analysisSampleRateHz = 0;
   NSString *progressOperationId = nil;
@@ -278,11 +279,11 @@ static bool pa_parseVisualizationOptions(
   }
 
   NSNumber *frameCount = options[@"frameCount"];
-  NSNumber *frameDurationMs = options[@"frameDurationMs"];
+  NSNumber *frameDurationUs = options[@"frameDurationUs"];
   NSNumber *includeTimeline = options[@"includeTimeline"];
 
   const bool hasFrameCount = frameCount != nil && [frameCount intValue] > 0;
-  const bool hasFrameDuration = frameDurationMs != nil;
+  const bool hasFrameDuration = frameDurationUs != nil;
   out.includeTimeline =
     (includeTimeline != nil && [includeTimeline boolValue]) ||
     hasFrameCount ||
@@ -295,23 +296,23 @@ static bool pa_parseVisualizationOptions(
       if (errMsg) *errMsg = @"frameCount must be between 8 and 512";
       return false;
     }
-    out.frameDurationMs = 0.0;
+    out.frameDurationUs = 0.0;
   } else if (hasFrameDuration) {
-    out.frameDurationMs = [frameDurationMs doubleValue];
-    if (out.frameDurationMs < 50.0 || out.frameDurationMs > 10000.0) {
+    out.frameDurationUs = [frameDurationUs doubleValue];
+    if (out.frameDurationUs < 50000.0 || out.frameDurationUs > 10000000.0) {
       if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
-      if (errMsg) *errMsg = @"frameDurationMs must be between 50 and 10000";
+      if (errMsg) *errMsg = @"frameDurationUs must be between 50000 and 10000000";
       return false;
     }
   }
 
-  if (out.includeTimeline && out.frameCount <= 0 && out.frameDurationMs <= 0.0) {
-    out.frameDurationMs = 500.0;
+  if (out.includeTimeline && out.frameCount <= 0 && out.frameDurationUs <= 0.0) {
+    out.frameDurationUs = 500000.0;
   }
 
-  NSNumber *maxAnalysisDurationMs = options[@"maxAnalysisDurationMs"];
-  if (maxAnalysisDurationMs != nil) {
-    out.maxAnalysisDurationMs = std::max(0.0, [maxAnalysisDurationMs doubleValue]);
+  NSNumber *maxAnalysisDurationUs = options[@"maxAnalysisDurationUs"];
+  if (maxAnalysisDurationUs != nil) {
+    out.maxAnalysisDurationUs = std::max(0.0, [maxAnalysisDurationUs doubleValue]);
   }
 
   NSNumber *levelsMaxStftFrames = options[@"levelsMaxStftFrames"];
@@ -357,12 +358,12 @@ static sherpa::AudioVisualizationConfig pa_makeVisualizationConfig(
   cfg.fftSize = options.fftSize;
   cfg.hopSize = options.hopSize;
   cfg.aggregateMode = options.aggregateMode;
-  cfg.timeline.enabled = options.includeTimeline || options.frameCount > 0 || options.frameDurationMs > 0.0;
+  cfg.timeline.enabled = options.includeTimeline || options.frameCount > 0 || options.frameDurationUs > 0.0;
   cfg.timeline.frameCount = options.frameCount;
-  cfg.timeline.frameDurationMs = options.frameDurationMs;
+  cfg.timeline.frameDurationUs = options.frameDurationUs;
   cfg.timeline.maxAnalysisSamples =
-    options.maxAnalysisDurationMs > 0.0
-      ? static_cast<int64_t>((cfg.sampleRate * options.maxAnalysisDurationMs) / 1000.0)
+    options.maxAnalysisDurationUs > 0.0
+      ? static_cast<int64_t>((cfg.sampleRate * options.maxAnalysisDurationUs) / 1000000.0)
       : 0;
   cfg.levels.maxStftFrames =
     cfg.timeline.enabled ? 0 : std::max(0, options.levelsMaxStftFrames);
@@ -416,12 +417,12 @@ static sherpa::AudioVisualizationProfile pa_computeVisualizationFromFile(
   decodeConfig.chunkSize = 8192;
   decodeConfig.allowDemuxerAutoProbe = true;
 
-  int64_t probedDurationMs = -1;
+  int64_t probedDurationUs = -1;
   try {
     const auto probeResult = sherpa::probeFileDuration(path.c_str(), -1);
-    probedDurationMs = probeResult.durationMs;
+    probedDurationUs = probeResult.durationUs;
   } catch (...) {
-    probedDurationMs = -1;
+    probedDurationUs = -1;
   }
 
   std::atomic<bool> cancelFlag(false);
@@ -456,9 +457,9 @@ static sherpa::AudioVisualizationProfile pa_computeVisualizationFromFile(
       : (sourceSampleRate > 0 ? sourceSampleRate : 16000);
     auto cfg = pa_makeVisualizationConfig(outputSampleRate, options);
     accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
-    if (probedDurationMs > 0 && !options.includeTimeline) {
+    if (probedDurationUs > 0 && !options.includeTimeline) {
       const int64_t expectedSamples =
-          (probedDurationMs * static_cast<int64_t>(outputSampleRate)) / 1000;
+          (probedDurationUs * static_cast<int64_t>(outputSampleRate)) / 1000000;
       accumulator->setExpectedTotalSamples(expectedSamples);
     }
     attachAnalysisProgress(*accumulator);
@@ -532,11 +533,11 @@ static NSDictionary *pa_visualizationProfileToDict(
   NSMutableDictionary *out = [@{
     @"kind": @"spectrum_bars",
     @"sampleRate": @(std::max(0, profile.sampleRate)),
-    @"durationMs": @(std::max<int64_t>(0, profile.durationMs)),
+    @"durationUs": @(std::max<int64_t>(0, profile.durationUs)),
     @"barCount": @(profile.barCount),
     @"levels": levels,
     @"frameCount": @(std::max(0, profile.frameCount)),
-    @"frameDurationMs": @(std::max(0.0, profile.frameDurationMs)),
+    @"frameDurationUs": @(std::max(0.0, profile.frameDurationUs)),
   } mutableCopy];
 
   if (framesTransferId != nil && framesTransferId.length > 0) {
@@ -946,7 +947,7 @@ static std::string pa_tempDir() {
           [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
         }
 
-        if (result.durationMs < 0) {
+        if (result.durationUs < 0) {
           dispatch_async(dispatch_get_main_queue(), ^{
             reject(@"PROBE_DURATION_UNKNOWN", @"Could not determine duration", nil);
           });
@@ -955,7 +956,7 @@ static std::string pa_tempDir() {
 
         dispatch_async(dispatch_get_main_queue(), ^{
           resolve(@{
-            @"durationMs": @(result.durationMs),
+            @"durationUs": @((double)result.durationUs),
             @"isExact": @(result.isExact),
           });
         });
@@ -1094,18 +1095,18 @@ static std::string pa_tempDir() {
                                   reject:(RCTPromiseRejectBlock)reject
 {
   if (!input || ![input isKindOfClass:[NSDictionary class]]) {
-    reject(@"VISUALIZATION_INVALID_INPUT", @"input object is required", nil);
+    reject(@"AUDIO_VISUALIZATION_INVALID_INPUT", @"input object is required", nil);
     return;
   }
 
   if (!options || ![options isKindOfClass:[NSDictionary class]]) {
-    reject(@"VISUALIZATION_INVALID_OPTIONS", @"options object is required", nil);
+    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"options object is required", nil);
     return;
   }
 
   NSString *kind = input[@"kind"];
   if (![kind isKindOfClass:[NSString class]] || kind.length == 0) {
-    reject(@"VISUALIZATION_INVALID_INPUT", @"input.kind is required", nil);
+    reject(@"AUDIO_VISUALIZATION_INVALID_INPUT", @"input.kind is required", nil);
     return;
   }
 
@@ -1113,7 +1114,7 @@ static std::string pa_tempDir() {
   NSString *optionsErrCode = nil;
   NSString *optionsErrMsg = nil;
   if (!pa_parseVisualizationOptions(options, parsedOptions, &optionsErrCode, &optionsErrMsg)) {
-    reject(optionsErrCode ?: @"VISUALIZATION_INVALID_OPTIONS", optionsErrMsg ?: @"Invalid visualization options", nil);
+    reject(optionsErrCode ?: @"AUDIO_VISUALIZATION_INVALID_OPTIONS", optionsErrMsg ?: @"Invalid visualization options", nil);
     return;
   }
 
@@ -1129,7 +1130,7 @@ static std::string pa_tempDir() {
         if ([kindCopy isEqualToString:@"offline"]) {
           NSString *bufferId = inputCopy[@"bufferId"];
           if (![bufferId isKindOfClass:[NSString class]] || bufferId.length == 0) {
-            throw std::runtime_error("VISUALIZATION_INVALID_INPUT: offline input requires bufferId");
+            throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: offline input requires bufferId");
           }
 
           std::shared_ptr<PaOfflineEntry> entry;
@@ -1154,7 +1155,7 @@ static std::string pa_tempDir() {
         } else if ([kindCopy isEqualToString:@"live"]) {
           NSString *handle = inputCopy[@"handle"];
           if (![handle isKindOfClass:[NSString class]] || handle.length == 0) {
-            throw std::runtime_error("VISUALIZATION_INVALID_INPUT: live input requires handle");
+            throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: live input requires handle");
           }
 
           std::shared_ptr<PaLiveEntry> liveEntry;
@@ -1163,7 +1164,7 @@ static std::string pa_tempDir() {
             auto it = g_pa_live.find([handle UTF8String]);
             if (it == g_pa_live.end()) {
               if (g_pa_invalidated_live_ids.find([handle UTF8String]) != g_pa_invalidated_live_ids.end()) {
-                throw std::runtime_error("BUFFER_INVALIDATED: Live buffer is invalidated after transfer");
+                throw std::runtime_error("AUDIO_BUFFER_INVALIDATED: Live buffer is invalidated after transfer");
               }
               throw std::runtime_error("AUDIO_BUFFER_NOT_FOUND: Live buffer not found");
             }
@@ -1192,7 +1193,7 @@ static std::string pa_tempDir() {
         } else if ([kindCopy isEqualToString:@"file"]) {
           NSDictionary *source = inputCopy[@"source"];
           if (![source isKindOfClass:[NSDictionary class]] || source.count == 0) {
-            throw std::runtime_error("VISUALIZATION_INVALID_INPUT: file input requires source");
+            throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: file input requires source");
           }
 
           NSString *errCode = nil;
@@ -1246,7 +1247,7 @@ static std::string pa_tempDir() {
             [[NSFileManager defaultManager] removeItemAtPath:tmpPath error:nil];
           }
         } else {
-          throw std::runtime_error("VISUALIZATION_INVALID_INPUT: unsupported input kind");
+          throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: unsupported input kind");
         }
 
         NSDictionary *result = pa_visualizationProfileToDict(profile);
@@ -1256,12 +1257,10 @@ static std::string pa_tempDir() {
       } catch (const std::runtime_error &e) {
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"VISUALIZATION_INTERNAL_ERROR";
+        NSString *nsCode = @"AUDIO_VISUALIZATION_INTERNAL_ERROR";
 
         if (
-          msg.rfind("VISUALIZATION_", 0) == 0 ||
           msg.rfind("AUDIO_", 0) == 0 ||
-          msg.rfind("BUFFER_", 0) == 0 ||
           msg.rfind("DECODE_", 0) == 0
         ) {
           auto colonPos = msg.find(':');
@@ -1274,7 +1273,7 @@ static std::string pa_tempDir() {
         });
       } catch (...) {
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(@"VISUALIZATION_INTERNAL_ERROR", @"Unknown visualization error", nil);
+          reject(@"AUDIO_VISUALIZATION_INTERNAL_ERROR", @"Unknown visualization error", nil);
         });
       }
     }
@@ -1315,8 +1314,8 @@ static std::string pa_tempDir() {
         nativeProfile.sampleRate = [profile[@"sampleRate"] respondsToSelector:@selector(intValue)]
           ? [profile[@"sampleRate"] intValue]
           : 0;
-        nativeProfile.durationMs = [profile[@"durationMs"] respondsToSelector:@selector(longLongValue)]
-          ? [profile[@"durationMs"] longLongValue]
+        nativeProfile.durationUs = [profile[@"durationUs"] respondsToSelector:@selector(longLongValue)]
+          ? [profile[@"durationUs"] longLongValue]
           : 0;
         nativeProfile.barCount = [profile[@"barCount"] respondsToSelector:@selector(intValue)]
           ? [profile[@"barCount"] intValue]
@@ -1324,8 +1323,8 @@ static std::string pa_tempDir() {
         nativeProfile.frameCount = [profile[@"frameCount"] respondsToSelector:@selector(intValue)]
           ? [profile[@"frameCount"] intValue]
           : 0;
-        nativeProfile.frameDurationMs = [profile[@"frameDurationMs"] respondsToSelector:@selector(doubleValue)]
-          ? [profile[@"frameDurationMs"] doubleValue]
+        nativeProfile.frameDurationUs = [profile[@"frameDurationUs"] respondsToSelector:@selector(doubleValue)]
+          ? [profile[@"frameDurationUs"] doubleValue]
           : 0.0;
 
         if (nativeProfile.barCount <= 0) {
@@ -1365,7 +1364,7 @@ static std::string pa_tempDir() {
           }
         } else {
           nativeProfile.frameCount = 0;
-          nativeProfile.frameDurationMs = 0.0;
+          nativeProfile.frameDurationUs = 0.0;
           nativeProfile.frames.clear();
         }
 
@@ -1389,7 +1388,7 @@ static std::string pa_tempDir() {
                                                            message:&errMsg];
         if (!wh) {
           dispatch_async(dispatch_get_main_queue(), ^{
-            reject(errCode ?: @"FILEIO_RESOLVE_ERROR", errMsg ?: @"Failed to resolve destination", nil);
+            reject(errCode ?: @"FILEIO_RESOLVE_FAILED", errMsg ?: @"Failed to resolve destination", nil);
           });
           return;
         }
@@ -1400,7 +1399,7 @@ static std::string pa_tempDir() {
           if (![data writeToFile:wh.filePath options:NSDataWritingAtomic error:&writeErr]) {
             [wh cleanup];
             dispatch_async(dispatch_get_main_queue(), ^{
-              reject(@"FILEIO_WRITE_ERROR",
+              reject(@"FILEIO_WRITE_FAILED",
                      writeErr.localizedDescription ?: @"Write failed",
                      writeErr);
             });
@@ -1420,10 +1419,10 @@ static std::string pa_tempDir() {
         [wh cleanup];
 
         NSDictionary *result = @{
-          @"format": @"sherpa_viz_v1",
+          @"format": @"sherpa_viz_v2",
           @"kind": @"spectrum_bars",
           @"barCount": @(nativeProfile.barCount),
-          @"durationMs": @(nativeProfile.durationMs),
+          @"durationUs": @(nativeProfile.durationUs),
           @"sampleRate": @(nativeProfile.sampleRate),
           @"hasFrames": @(wantFrames),
           @"output": @{
@@ -1437,7 +1436,7 @@ static std::string pa_tempDir() {
       } catch (const std::runtime_error &e) {
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"VISUALIZATION_INTERNAL_ERROR";
+        NSString *nsCode = @"AUDIO_VISUALIZATION_INTERNAL_ERROR";
         if (msg.rfind("AUDIO_VISUALIZATION_", 0) == 0 || msg.rfind("FILEIO_", 0) == 0) {
           auto colonPos = msg.find(':');
           std::string code = colonPos == std::string::npos ? msg : msg.substr(0, colonPos);
@@ -1448,7 +1447,7 @@ static std::string pa_tempDir() {
         });
       } catch (...) {
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(@"VISUALIZATION_INTERNAL_ERROR", @"Unknown sidecar save error", nil);
+          reject(@"AUDIO_VISUALIZATION_INTERNAL_ERROR", @"Unknown sidecar save error", nil);
         });
       }
     }
@@ -1486,7 +1485,7 @@ static std::string pa_tempDir() {
                                                    message:&errMsg];
       if (!rh) {
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(errCode ?: @"FILEIO_RESOLVE_ERROR", errMsg ?: @"Failed to resolve source", nil);
+          reject(errCode ?: @"FILEIO_RESOLVE_FAILED", errMsg ?: @"Failed to resolve source", nil);
         });
         return;
       }
@@ -1538,7 +1537,7 @@ static std::string pa_tempDir() {
       } catch (const std::runtime_error &e) {
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"VISUALIZATION_INTERNAL_ERROR";
+        NSString *nsCode = @"AUDIO_VISUALIZATION_INTERNAL_ERROR";
         if (msg.rfind("AUDIO_VISUALIZATION_", 0) == 0 || msg.rfind("FILEIO_", 0) == 0) {
           auto colonPos = msg.find(':');
           std::string code = colonPos == std::string::npos ? msg : msg.substr(0, colonPos);
@@ -1549,7 +1548,7 @@ static std::string pa_tempDir() {
         });
       } catch (...) {
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(@"VISUALIZATION_INTERNAL_ERROR", @"Unknown sidecar load error", nil);
+          reject(@"AUDIO_VISUALIZATION_INTERNAL_ERROR", @"Unknown sidecar load error", nil);
         });
       }
     }
@@ -1632,7 +1631,17 @@ static std::string pa_tempDir() {
       if (pcm.empty()) {
         pcm = live->snapshotRing();
       }
-      auto resampled = pa_resampleLinear(pcm.data(), pcm.size(), live->sampleRate, effectiveTarget);
+      std::vector<float> resampled;
+      std::string resampleErr;
+      if (!pa_resample_mono(pcm.data(), pcm.size(), live->sampleRate, effectiveTarget,
+                            &resampled, &resampleErr) ||
+          resampled.empty()) {
+        reject(kPAErrInvalidArgument,
+               [NSString stringWithFormat:@"Resample live→offline failed: %s",
+                                          resampleErr.c_str()],
+               nil);
+        return;
+      }
       entry = pa_create_entry_with_threshold(bufferId, effectiveTarget, 1, resampled);
     }
 
@@ -1679,53 +1688,53 @@ static std::string pa_tempDir() {
       reject(kPAErrInvalidArgument, @"Resampling offline→offline requires mono (channelCount=1)", nil);
       return;
     }
+    int64_t startFrame = 0;
+    int64_t endFrame = -1;
+    if ([options[@"fromUs"] respondsToSelector:@selector(doubleValue)]) {
+      startFrame = llround([options[@"fromUs"] doubleValue] * source->sampleRate / 1000000.0);
+    }
+    if ([options[@"toUs"] respondsToSelector:@selector(doubleValue)]) {
+      endFrame = llround([options[@"toUs"] doubleValue] * source->sampleRate / 1000000.0);
+    }
+    const bool fullRange = startFrame <= 0 && endFrame < 0;
 
-    // Same-SR clone = one PCM copy via floatPtr (not readAllSamples + recreate).
-    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
-    if (effectiveTarget == source->sampleRate) {
+    // A range, or a new rate: shared C++ copy reading the source in place,
+    // band-limited resample (libswresample) when FFmpeg is linked.
+    if (!fullRange || effectiveTarget != source->sampleRate) {
       std::string offlineId, errCode, errMsg;
-      if (!pa_clone_offline(sourceId, &offlineId, &errCode, &errMsg)) {
+      if (!pa_create_offline_from_offline_range(sourceId, startFrame, endFrame, effectiveTarget,
+                                                &offlineId, &errCode, &errMsg)) {
         NSString *nsCode = errCode.empty() ? kPAErrInternalError
                                            : [NSString stringWithUTF8String:errCode.c_str()];
-        NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from offline"
-                                         : [NSString stringWithUTF8String:errMsg.c_str()];
-        reject(nsCode, nsMsg, nil);
+        reject(nsCode, [NSString stringWithUTF8String:errMsg.c_str()], nil);
         return;
       }
-      auto cloned = pa_get_offline_entry(offlineId);
-      if (!cloned) {
-        reject(kPAErrInternalError, @"Offline missing after clone", nil);
+      auto created = pa_get_offline_entry(offlineId);
+      if (!created) {
+        reject(kPAErrInternalError, @"Offline missing after range copy", nil);
         return;
       }
-      resolve(cloned->toDict());
+      resolve(created->toDict());
       return;
     }
 
-    const float *ptr = source->floatPtr();
-    const int n = source->numSamples();
-    if (n < 0 || (n > 0 && !ptr)) {
-      reject(kPAErrInternalError, @"Offline floatPtr unavailable", nil);
+    // Same rate, whole buffer: one PCM copy via floatPtr (not readAllSamples + recreate).
+    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
+    std::string offlineId, errCode, errMsg;
+    if (!pa_clone_offline(sourceId, &offlineId, &errCode, &errMsg)) {
+      NSString *nsCode = errCode.empty() ? kPAErrInternalError
+                                         : [NSString stringWithUTF8String:errCode.c_str()];
+      NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from offline"
+                                       : [NSString stringWithUTF8String:errMsg.c_str()];
+      reject(nsCode, nsMsg, nil);
       return;
     }
-    auto output = pa_resampleLinear(ptr, static_cast<size_t>(n), source->sampleRate, effectiveTarget);
-
-    std::string bufferId = pa_generate_id("off");
-    auto entry = pa_create_entry_with_threshold(
-      bufferId,
-      effectiveTarget,
-      source->channelCount,
-      output
-    );
-    if (!entry) {
-      reject(kPAErrInternalError, @"Failed to create offline buffer from offline", nil);
+    auto cloned = pa_get_offline_entry(offlineId);
+    if (!cloned) {
+      reject(kPAErrInternalError, @"Offline missing after clone", nil);
       return;
     }
-
-    {
-      std::lock_guard<std::mutex> lock(g_pa_mutex);
-      g_pa_offline[bufferId] = entry;
-    }
-    resolve(entry->toDict());
+    resolve(cloned->toDict());
   } @catch (NSException *e) {
     if ([e.name isEqualToString:@"InvalidArgument"]) {
       reject(kPAErrInvalidArgument, e.reason, nil);
@@ -1903,15 +1912,16 @@ static std::string pa_tempDir() {
     int sr = (int)options.sampleRate();
     if (sr <= 0) { sr = 16000; }
     int ch = options.channelCount().has_value() ? (int)options.channelCount().value() : 1;
-    double ringSec = options.ringSeconds().has_value() ? options.ringSeconds().value() : 60.0;
-    if (ringSec <= 0) { reject(kPAErrInvalidArgument, @"ringSeconds must be > 0", nil); return; }
+    // Capacities cross in ms (policy); the ring is sized in seconds internally.
+    double ringSec = (options.ringMs().has_value() ? options.ringMs().value() : 60000.0) / 1000.0;
+    if (ringSec <= 0) { reject(kPAErrInvalidArgument, @"ringMs must be > 0", nil); return; }
 
     // Parse retention options
     NSString *retentionModeNS = options.retentionMode();
     std::string retentionMode = retentionModeNS ? [retentionModeNS UTF8String] : "auto";
     NSString *retentionPathNS = options.retentionPath();
     std::string retentionPath = retentionPathNS ? [retentionPathNS UTF8String] : "";
-    double retentionSec = options.retentionSeconds().has_value() ? options.retentionSeconds().value() : 0.0;
+    double retentionMs = options.retentionMs().has_value() ? options.retentionMs().value() : 0.0;
 
     std::string spoolPath;
     bool isTemporary = false;
@@ -1922,13 +1932,13 @@ static std::string pa_tempDir() {
     if (retentionMode == "none") {
       // No spool
       spoolPath = "";
-    } else if (retentionMode == "auto" || retentionMode == "session" || retentionMode == "maxSeconds") {
-      if (retentionMode == "maxSeconds") {
-        if (!validCap(retentionSec)) {
-          reject(kPAErrInvalidArgument, @"retention.mode 'maxSeconds' requires a finite seconds > 0", nil);
+    } else if (retentionMode == "auto" || retentionMode == "session" || retentionMode == "maxDuration") {
+      if (retentionMode == "maxDuration") {
+        if (!validCap(retentionMs)) {
+          reject(kPAErrInvalidArgument, @"retention.mode 'maxDuration' requires a finite maxMs > 0", nil);
           return;
         }
-        spoolMaxSeconds = retentionSec;
+        spoolMaxSeconds = retentionMs / 1000.0;
       }
       // 'auto' and 'session' keep the whole session.
       if (!retentionPath.empty()) {
@@ -1944,15 +1954,15 @@ static std::string pa_tempDir() {
       spoolPath = retentionPath;
       NSString *retentionTrimNS = options.retentionTrim();
       std::string retentionTrim = retentionTrimNS ? [retentionTrimNS UTF8String] : "session";
-      if (retentionTrim == "maxSeconds") {
-        double trimMaxSec = options.retentionTrimMaxSeconds().has_value() ? options.retentionTrimMaxSeconds().value() : 0.0;
-        if (!validCap(trimMaxSec)) {
-          reject(kPAErrInvalidArgument, @"retention.trim.maxSeconds must be a finite number > 0", nil);
+      if (retentionTrim == "maxDuration") {
+        double trimMaxMs = options.retentionTrimMaxMs().has_value() ? options.retentionTrimMaxMs().value() : 0.0;
+        if (!validCap(trimMaxMs)) {
+          reject(kPAErrInvalidArgument, @"retention.trim.maxMs must be a finite number > 0", nil);
           return;
         }
-        spoolMaxSeconds = trimMaxSec;
+        spoolMaxSeconds = trimMaxMs / 1000.0;
       } else if (retentionTrim != "auto" && retentionTrim != "session") {
-        reject(kPAErrInvalidArgument, @"retention.trim must be 'auto', 'session', or {maxSeconds}", nil);
+        reject(kPAErrInvalidArgument, @"retention.trim must be 'auto', 'session', or {maxMs}", nil);
         return;
       }
     } else {
@@ -2128,9 +2138,9 @@ static void pa_cleanupOutputFile(NSString *path) {
   }
 }
 
-struct PaMsRange {
-  double startMs = 0;
-  double endMs = 0;
+struct PaUsRange {
+  double fromUs = 0;
+  double toUs = 0;
 };
 
 struct PaFrameSpan {
@@ -2139,64 +2149,64 @@ struct PaFrameSpan {
   int64_t length() const { return std::max<int64_t>(0, endFrame - startFrame); }
 };
 
-static bool pa_parseMsRanges(NSArray *ranges, std::vector<PaMsRange> *out, NSString **errMsg) {
+static bool pa_parseUsRanges(NSArray *ranges, std::vector<PaUsRange> *out, NSString **errMsg) {
   out->clear();
   if (ranges == nil || ranges.count == 0) return true;
   for (NSUInteger i = 0; i < ranges.count; ++i) {
     id item = ranges[i];
     if (![item isKindOfClass:[NSDictionary class]]) {
       if (errMsg) {
-        *errMsg = @"AUDIO_SAVE_INVALID_RANGE: ranges must be objects with startMs/endMs";
+        *errMsg = @"AUDIO_SAVE_INVALID_RANGE: ranges must be objects with fromUs/toUs";
       }
       return false;
     }
     NSDictionary *map = (NSDictionary *)item;
-    double startMs = [map[@"startMs"] respondsToSelector:@selector(doubleValue)]
-                         ? [map[@"startMs"] doubleValue]
-                         : NAN;
-    double endMs = [map[@"endMs"] respondsToSelector:@selector(doubleValue)]
-                       ? [map[@"endMs"] doubleValue]
-                       : NAN;
-    if (!std::isfinite(startMs) || !std::isfinite(endMs) || endMs <= startMs) {
+    double fromUs = [map[@"fromUs"] respondsToSelector:@selector(doubleValue)]
+                        ? [map[@"fromUs"] doubleValue]
+                        : NAN;
+    double toUs = [map[@"toUs"] respondsToSelector:@selector(doubleValue)]
+                      ? [map[@"toUs"] doubleValue]
+                      : NAN;
+    if (!std::isfinite(fromUs) || !std::isfinite(toUs) || toUs <= fromUs) {
       if (errMsg) {
-        *errMsg = @"AUDIO_SAVE_INVALID_RANGE: each range requires finite startMs < endMs (exclusive end)";
+        *errMsg = @"AUDIO_SAVE_INVALID_RANGE: each range requires finite fromUs < toUs (exclusive end)";
       }
       return false;
     }
-    out->push_back(PaMsRange{startMs, endMs});
+    out->push_back(PaUsRange{fromUs, toUs});
   }
   return true;
 }
 
-static std::vector<PaMsRange> pa_normalizeMsRanges(std::vector<PaMsRange> ranges) {
+static std::vector<PaUsRange> pa_normalizeUsRanges(std::vector<PaUsRange> ranges) {
   if (ranges.empty()) return ranges;
-  std::sort(ranges.begin(), ranges.end(), [](const PaMsRange &a, const PaMsRange &b) {
-    if (a.startMs != b.startMs) return a.startMs < b.startMs;
-    return a.endMs < b.endMs;
+  std::sort(ranges.begin(), ranges.end(), [](const PaUsRange &a, const PaUsRange &b) {
+    if (a.fromUs != b.fromUs) return a.fromUs < b.fromUs;
+    return a.toUs < b.toUs;
   });
-  std::vector<PaMsRange> merged;
+  std::vector<PaUsRange> merged;
   for (const auto &r : ranges) {
-    if (merged.empty() || r.startMs > merged.back().endMs) {
+    if (merged.empty() || r.fromUs > merged.back().toUs) {
       merged.push_back(r);
-    } else if (r.endMs > merged.back().endMs) {
-      merged.back().endMs = r.endMs;
+    } else if (r.toUs > merged.back().toUs) {
+      merged.back().toUs = r.toUs;
     }
   }
   return merged;
 }
 
-static int64_t pa_msToFrame(double ms, int sampleRate) {
-  if (!std::isfinite(ms) || sampleRate <= 0) return 0;
-  return std::max<int64_t>(0, (int64_t)std::floor(ms * (double)sampleRate / 1000.0));
+static int64_t pa_usToFrame(double us, int sampleRate) {
+  if (!std::isfinite(us) || sampleRate <= 0) return 0;
+  return std::max<int64_t>(0, (int64_t)std::floor(us * (double)sampleRate / 1000000.0));
 }
 
 static std::vector<PaFrameSpan> pa_toFrameSpans(
-    const std::vector<PaMsRange> &rangesMs, int sampleRate, int64_t totalFrames) {
+    const std::vector<PaUsRange> &rangesUs, int sampleRate, int64_t totalFrames) {
   std::vector<PaFrameSpan> spans;
-  if (rangesMs.empty() || sampleRate <= 0 || totalFrames <= 0) return spans;
-  for (const auto &r : rangesMs) {
-    int64_t start = std::clamp(pa_msToFrame(r.startMs, sampleRate), (int64_t)0, totalFrames);
-    int64_t end = std::clamp(pa_msToFrame(r.endMs, sampleRate), (int64_t)0, totalFrames);
+  if (rangesUs.empty() || sampleRate <= 0 || totalFrames <= 0) return spans;
+  for (const auto &r : rangesUs) {
+    int64_t start = std::clamp(pa_usToFrame(r.fromUs, sampleRate), (int64_t)0, totalFrames);
+    int64_t end = std::clamp(pa_usToFrame(r.toUs, sampleRate), (int64_t)0, totalFrames);
     if (end > start) spans.push_back(PaFrameSpan{start, end});
   }
   if (spans.empty()) return spans;
@@ -2293,7 +2303,7 @@ static std::string pa_encodeViaPcm(
     const float *samples, int numSamples, int sampleRate, int channelCount,
     const char *outputPath, const char *format, int outputSampleRateHz,
     int bitrate, int quality, std::atomic<bool> &cancelFlag,
-    const std::vector<PaMsRange> &rangesMs = {},
+    const std::vector<PaUsRange> &rangesUs = {},
     PaSaveProgressThrottle *progress = nullptr) {
   sherpa::AudioEncodeConfig config{};
   config.outputPath = outputPath;
@@ -2307,10 +2317,10 @@ static std::string pa_encodeViaPcm(
   std::string errorOut;
   int64_t totalFrames = channelCount > 0 ? (numSamples / channelCount) : 0;
   std::vector<PaFrameSpan> spans;
-  if (rangesMs.empty()) {
+  if (rangesUs.empty()) {
     spans.push_back(PaFrameSpan{0, totalFrames});
   } else {
-    spans = pa_toFrameSpans(pa_normalizeMsRanges(rangesMs), sampleRate, totalFrames);
+    spans = pa_toFrameSpans(pa_normalizeUsRanges(rangesUs), sampleRate, totalFrames);
   }
   int64_t selectedFrames = 0;
   for (const auto &s : spans) selectedFrames += s.length();
@@ -2340,15 +2350,15 @@ static std::string pa_encodeViaDecodeFile(
     const char *inputPath, const char *outputPath, const char *format,
     int outputSampleRateHz, int bitrate, int quality,
     std::atomic<bool> &cancelFlag,
-    const std::vector<PaMsRange> &rangesMs = {},
+    const std::vector<PaUsRange> &rangesUs = {},
     PaSaveProgressThrottle *progress = nullptr) {
   sherpa::AudioDecodeConfig decConfig{};
   decConfig.targetSampleRate = 0; // keep source rate
   decConfig.forceMono = true;
   decConfig.chunkSize = 8192;
 
-  const bool useRanges = !rangesMs.empty();
-  std::vector<PaMsRange> normalized = useRanges ? pa_normalizeMsRanges(rangesMs) : std::vector<PaMsRange>{};
+  const bool useRanges = !rangesUs.empty();
+  std::vector<PaUsRange> normalized = useRanges ? pa_normalizeUsRanges(rangesUs) : std::vector<PaUsRange>{};
   std::vector<float> allSamples;
   std::unique_ptr<sherpa::AudioEncodeSession> session;
   int srcRate = 0;
@@ -2400,7 +2410,7 @@ static std::string pa_encodeViaDecodeFile(
       if (take <= 0) continue;
       if (!ensureSession(srcRate, std::max<int64_t>(1, fedFrames + take))) {
         throw std::runtime_error(encodeCreateError.empty()
-                                     ? "AUDIO_SAVE_ENCODE_ERROR: Failed to create encode session"
+                                     ? "AUDIO_SAVE_ENCODE_FAILED: Failed to create encode session"
                                      : encodeCreateError);
       }
       const int localStart = (int)(from - chunkStart);
@@ -2474,7 +2484,7 @@ static std::string pa_encodeViaDecodeFile(
   }
 
   if (fedFrames <= 0) return "AUDIO_SAVE_BUFFER_EMPTY: Buffer is empty";
-  if (!session) return "AUDIO_SAVE_ENCODE_ERROR: Encode session was not created";
+  if (!session) return "AUDIO_SAVE_ENCODE_FAILED: Encode session was not created";
   return session->finish();
 }
 
@@ -2498,9 +2508,9 @@ static std::string pa_encodeViaDecodeFile(
 
   if (!pa_validateSaveParams(fmt, rate, reject)) return;
 
-  std::vector<PaMsRange> rangesMs;
+  std::vector<PaUsRange> rangesUs;
   NSString *rangeErr = nil;
-  if (!pa_parseMsRanges(ranges, &rangesMs, &rangeErr)) {
+  if (!pa_parseUsRanges(ranges, &rangesUs, &rangeErr)) {
     reject(@"AUDIO_SAVE_INVALID_RANGE", rangeErr, nil);
     return;
   }
@@ -2607,20 +2617,20 @@ static std::string pa_encodeViaDecodeFile(
           err = pa_encodeViaPcm(offline->floatPtr(), offline->numSamples(),
                                 offline->sampleRate, offline->channelCount,
                                 outputPathStr.c_str(), fmt.c_str(), rate,
-                                bitrateKbps, qualityLevel, *cancelFlag, rangesMs, &progress);
+                                bitrateKbps, qualityLevel, *cancelFlag, rangesUs, &progress);
         } else if (!spoolPath.empty()) {
           err = pa_encodeViaDecodeFile(spoolPath.c_str(), outputPathStr.c_str(), fmt.c_str(),
-                                       rate, bitrateKbps, qualityLevel, *cancelFlag, rangesMs,
+                                       rate, bitrateKbps, qualityLevel, *cancelFlag, rangesUs,
                                        &progress);
         } else {
           std::vector<float> snapshot = liveHold->snapshotRing();
           liveHold.reset();
           err = pa_encodeViaPcm(snapshot.data(), (int)snapshot.size(), liveSampleRate, 1,
                                 outputPathStr.c_str(), fmt.c_str(), rate,
-                                bitrateKbps, qualityLevel, *cancelFlag, rangesMs, &progress);
+                                bitrateKbps, qualityLevel, *cancelFlag, rangesUs, &progress);
         }
       } catch (const std::exception &e) {
-        err = std::string("AUDIO_SAVE_ENCODE_ERROR: ") + e.what();
+        err = std::string("AUDIO_SAVE_ENCODE_FAILED: ") + e.what();
       }
       liveHold.reset();
 
@@ -2632,7 +2642,7 @@ static std::string pa_encodeViaDecodeFile(
       if (!err.empty()) {
         [wh cleanup]; pa_cleanupOutputFile(outputPath);
         NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
-        NSString *code = @"AUDIO_SAVE_ENCODE_ERROR";
+        NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_BUFFER_EMPTY"]) code = @"AUDIO_SAVE_BUFFER_EMPTY";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_INVALID_RANGE"]) code = @"AUDIO_SAVE_INVALID_RANGE";
@@ -2669,9 +2679,9 @@ static std::string pa_encodeViaDecodeFile(
 
   if (!pa_validateSaveParams(fmt, rate, reject)) return;
 
-  std::vector<PaMsRange> rangesMs;
+  std::vector<PaUsRange> rangesUs;
   NSString *rangeErr = nil;
-  if (!pa_parseMsRanges(ranges, &rangesMs, &rangeErr)) {
+  if (!pa_parseUsRanges(ranges, &rangesUs, &rangeErr)) {
     reject(@"AUDIO_SAVE_INVALID_RANGE", rangeErr, nil);
     return;
   }
@@ -2731,10 +2741,10 @@ static std::string pa_encodeViaDecodeFile(
       std::string err;
       try {
         err = pa_encodeViaDecodeFile(inputPathStr.c_str(), outputPathStr.c_str(), fmt.c_str(),
-                                     rate, bitrateKbps, qualityLevel, *cancelFlag, rangesMs,
+                                     rate, bitrateKbps, qualityLevel, *cancelFlag, rangesUs,
                                      &progress);
       } catch (const std::exception &e) {
-        err = std::string("AUDIO_SAVE_ENCODE_ERROR: ") + e.what();
+        err = std::string("AUDIO_SAVE_ENCODE_FAILED: ") + e.what();
       }
 
       {
@@ -2747,7 +2757,7 @@ static std::string pa_encodeViaDecodeFile(
       if (!err.empty()) {
         [wh cleanup]; pa_cleanupOutputFile(outputPath);
         NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
-        NSString *code = @"AUDIO_SAVE_ENCODE_ERROR";
+        NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_BUFFER_EMPTY"]) code = @"AUDIO_SAVE_BUFFER_EMPTY";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_INVALID_RANGE"]) code = @"AUDIO_SAVE_INVALID_RANGE";
@@ -2870,7 +2880,7 @@ static std::string pa_encodeViaDecodeFile(
       [NSString stringWithFormat:@"ingest_spool_%@.wav", [[NSUUID UUID] UUIDString]]];
     liveEntry->enableSpool([tmpSpoolPath UTF8String], true);
     if (!liveEntry->hasActiveSpool) {
-      reject(@"AUDIO_SPOOL_ERROR", @"Failed to create temporary spool for file ingest", nil);
+      reject(@"AUDIO_SPOOL_CREATE_FAILED", @"Failed to create temporary spool for file ingest", nil);
       return;
     }
   }

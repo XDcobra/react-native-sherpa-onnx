@@ -8,7 +8,7 @@ Import path: **`react-native-sherpa-onnx/stt`**.
 
 For full-file/batch transcription, see [Offline STT](stt-offline.md).
 
-**Naming in this doc:** **`engine`** = `LiveSttEngine`; **`pipeline`** = `SttPipelineHandle` from `engine.transcribe(...)`.
+**Naming in this doc:** **`engine`** = `StreamingSttEngine`; **`pipeline`** = `SttPipelineHandle` from `engine.transcribe(...)`.
 
 ## Streaming pipeline system
 
@@ -18,7 +18,7 @@ For full-file/batch transcription, see [Offline STT](stt-offline.md).
 
 ```ts
 import {
-  createStreamingSTT,
+  createStreamingStt,
   detectSttModel,
 } from 'react-native-sherpa-onnx/stt';
 import {
@@ -28,7 +28,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferPartialSlice,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
@@ -45,7 +45,7 @@ if (!det.isStreaming) {
   throw new Error('Detected model is not streaming-capable');
 }
 
-const engine = await createStreamingSTT({
+const engine = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/my-streaming-model' },
   modelType: 'auto',
   enableEndpoint: true,
@@ -54,10 +54,10 @@ const engine = await createStreamingSTT({
 const audioIn = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
   channelCount: 1,
-  ringSeconds: 120,
+  ringMs: 120_000,
 });
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   onSegment: async (e) => {
@@ -113,24 +113,24 @@ All buffer parameters accept refs directly. Raw string ids are optional; malform
 ## Endpoint tuning
 
 ```ts
-const engine = await createStreamingSTT({
+const engine = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
   modelType: 'zipformer2_ctc',
   endpointConfig: {
     rule1: {
       mustContainNonSilence: false,
-      minTrailingSilence: 1.2,
-      minUtteranceLength: 0,
+      minTrailingSilenceMs: 1200,
+      minUtteranceLengthMs: 0,
     },
     rule2: {
       mustContainNonSilence: true,
-      minTrailingSilence: 0.8,
-      minUtteranceLength: 0,
+      minTrailingSilenceMs: 800,
+      minUtteranceLengthMs: 0,
     },
     rule3: {
       mustContainNonSilence: false,
-      minTrailingSilence: 0,
-      minUtteranceLength: 25,
+      minTrailingSilenceMs: 0,
+      minUtteranceLengthMs: 25000,
     },
   },
 });
@@ -142,7 +142,7 @@ const engine = await createStreamingSTT({
 | --- | --- | --- |
 | **Audio in** | [`LiveAudioBuffer`](audiobuffer-streaming.md) | One live PCM buffer the native worker reads |
 | **Text out** | [`LiveTextBuffer`](textbuffer-streaming.md) | Partial hypotheses and committed text segments |
-| **Engine** | `LiveSttEngine` via `createStreamingSTT` | `transcribe(audioIn, textOut)` returns `SttPipelineHandle` |
+| **Engine** | `StreamingSttEngine` via `createStreamingStt` | `transcribe(audioIn, textOut)` returns `SttPipelineHandle` |
 | **Pipeline handle** | `SttPipelineHandle` | `stop` / `flush` / `reset` / `getStatus` / `completed` |
 
 ## Models
@@ -153,12 +153,12 @@ const engine = await createStreamingSTT({
 | `paraformer` | `encoder*.onnx`, `decoder*.onnx`, `tokens.txt` | `encoder`, `decoder`, `tokens` |
 | `zipformer2_ctc`, `nemo_ctc`, `tone_ctc` | `model*.onnx`, `tokens.txt` | `model`, `tokens` |
 
-Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
+Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
 ```ts
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 
-const engine = await createStreamingSTT({
+const engine = await createStreamingStt({
   initMode: 'custom',
   modelType: 'transducer',
   customConfig: {
@@ -177,12 +177,12 @@ All signatures below are exported from `react-native-sherpa-onnx/stt`. Use **`de
 
 ### `detectSttModel(source, options?)`
 
-Shared with offline STT. Check `det.isStreaming === true` for streaming-capable packs before using `createStreamingSTT`.
+Shared with offline STT. Check `det.isStreaming === true` for streaming-capable packs before using `createStreamingStt`.
 
 ```ts
 function detectSttModel(
   source: FileSource,
-  options?: { quantization?: QuantizationPreference; modelType?: STTModelType; assetName?: string; debug?: boolean }
+  options?: { quantization?: QuantizationPreference; modelType?: SttModelType; assetName?: string; debug?: boolean }
 ): Promise<SttDetectModelResult>;
 ```
 
@@ -191,27 +191,19 @@ const det = await detectSttModel({ kind: 'fs', path: '/absolute/path/to/streamin
 if (!det.isStreaming) throw new Error('Detected model is not streaming-capable');
 ```
 
-### `createStreamingSTT(options)`
+### `createStreamingStt(options)`
 
-Creates a `LiveSttEngine` backed by the sherpa-onnx `OnlineRecognizer`. Each engine gets a unique `instanceId`.
+Creates a `StreamingSttEngine` backed by the sherpa-onnx `OnlineRecognizer`. Each engine gets a unique `instanceId`.
 
 ```ts
-function createStreamingSTT(options: StreamingSttInitOptions): Promise<LiveSttEngine>;
+function createStreamingStt(options: StreamingSttInitializeOptions): Promise<StreamingSttEngine>;
 ```
 
 ```ts
-const engine = await createStreamingSTT({
+const engine = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
   modelType: 'zipformer2_ctc',
 });
-```
-
-### `createLiveSTT(options)`
-
-Alias of `createStreamingSTT`.
-
-```ts
-function createLiveSTT(options: StreamingSttInitOptions): Promise<LiveSttEngine>;
 ```
 
 ### `engine.transcribe(audioIn, textOut, options?)`
@@ -301,11 +293,11 @@ readonly completed: Promise<StreamingPipelineCompletion>;
 | --- | --- | --- |
 | Live transcript UI | `LiveTextBuffer` (`txt_live_*`) | Read partial and committed segments while pipeline runs. |
 | Streaming punctuation | `LiveTextBuffer` (`txt_live_*`) | Add punctuation before downstream use. |
-| Streaming TTS input | `LiveTextBuffer` (`txt_live_*`) | Feed committed text into `createTTS().synthesize(LiveText, LiveAudio, { segmentation })`. |
+| Streaming TTS input | `LiveTextBuffer` (`txt_live_*`) | Feed committed text into `createTts().synthesize(LiveText, LiveAudio, { segmentation })`. |
 
 ```mermaid
 flowchart LR
-  A[LiveAudioBuffer] --> B[createStreamingSTT().transcribe]
+  A[LiveAudioBuffer] --> B[createStreamingStt().transcribe]
   B --> C[LiveTextBuffer]
   C --> D[UI or streaming punctuation or streaming TTS]
 ```
@@ -317,7 +309,7 @@ More end-to-end patterns: [feature-pipelines.md#stt-streaming-patterns](feature-
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onPartial` | `LiveTextBufferPartialEvent` (notify scalars) | hypothesis / endpoint update on `textOut` | set on `createLiveTextBuffer`; **no text on the event** — pull with `readLiveTextPartial` |
+| `onPartial` | `LiveTextBufferPartialEvent` (notify scalars) | hypothesis / endpoint update on `textOut` | set on `createEmptyLiveTextBuffer`; **no text on the event** — pull with `readLiveTextPartial` |
 | `onSegment` | `LiveTextBufferSegmentEvent` (notify scalars) | text segment committed to `textOut` | Prefer over polling; **no text/`meta` on the event** — pull with `readLiveTextSegment` |
 
 Committed transcripts are **text segments** on the output `LiveTextBuffer`. Live text events are **notify + pull**. Canonical detail: [textbuffer-streaming — Committed text segments](textbuffer-streaming.md#committed-text-segments-onsegment-no-polling).
@@ -326,12 +318,12 @@ Live **audio** segment commits (`onSegment` on `createEmptyLiveAudioBuffer`) are
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextPartial,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (e) => {
     // cheap: enough to know a hypothesis changed (an endpoint commits a segment: onSegment)
@@ -355,15 +347,16 @@ const textOut = await createLiveTextBuffer({
 
 | Type | Description |
 | --- | --- |
-| `OnlineSTTModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'zipformer2_ctc' \| 'nemo_ctc' \| 'tone_ctc'` |
-| `ONLINE_STT_MODEL_TYPES` | Readonly runtime list of online model types |
-| `StreamingSttInitOptions` | Auto or custom init union for `createStreamingSTT` |
-| `StreamingSttInitOptionsBase` | Shared fields: `enableEndpoint?`, `endpointConfig?`, `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `numThreads?`, `provider?`, `debug?`, … ([hotwords.md](hotwords.md)) |
+| `StreamingSttModelType` | `StreamingSttConcreteModelType \| 'auto'` |
+| `StreamingSttConcreteModelType` | `'transducer' \| 'nemo_transducer' \| 'paraformer' \| 'zipformer2_ctc' \| 'nemo_ctc' \| 'tone_ctc'` |
+| `STREAMING_STT_MODEL_TYPES` | Readonly runtime list of every `StreamingSttModelType` (`'auto'` last) |
+| `StreamingSttInitializeOptions` | Auto or custom init union for `createStreamingStt` |
+| `StreamingSttInitializeOptionsBase` | Shared fields: `enableEndpoint?`, `endpointConfig?`, `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `modelingUnit?`, `bpeVocab?`, `numThreads?`, `provider?`, `debug?`, … ([hotwords.md](hotwords.md)) |
 | `EndpointConfig` | `{ rule1?, rule2?, rule3? }` — three endpoint rules |
-| `EndpointRule` | `{ mustContainNonSilence, minTrailingSilence, minUtteranceLength }` |
+| `EndpointRule` | `{ mustContainNonSilence, minTrailingSilenceMs, minUtteranceLengthMs }` |
 | `SttPipelineOptions` | `{ chunkSize? }` — samples drained per worker loop |
 | `SttPipelineHandle` | Extends `StreamingPipelineHandle` — adds `instanceId` |
-| `LiveSttEngine` | `transcribe(audioIn, textOut, options?)`, `destroy` |
+| `StreamingSttEngine` | `transcribe(audioIn, textOut, options?)`, `destroy` |
 | `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
@@ -374,21 +367,17 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | Code | Typical reason |
 | --- | --- |
 | `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load) |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
+| `STT_INVALID_ARGUMENT` | iOS: `instanceId` missing on create |
 | `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
 | `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is missing or unknown |
 | `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is missing or unknown |
-| `STT_PIPELINE_BUFFER_KIND_MISMATCH` | The input buffer is not a live audio buffer |
-| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
-| `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The input buffer sample rate does not match the recognizer |
+| `STT_PIPELINE_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
+| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer is not recording |
+| `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
 | `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
-| `BUFFER_INVALIDATED` | iOS: the input live audio buffer was transferred and is invalidated |
-| `STREAMING_PIPELINE_ERROR` | Android: the native stream or worker could not be started; for a running pipeline `completed` rejects with this `code` when the worker fails |
-| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id (status on both platforms; iOS also stop, flush and reset) |
-| `PIPELINE_ERROR`, `PIPELINE_FLUSH_ERROR`, `PIPELINE_RESET_ERROR` | Stop, flush or reset of the pipeline failed natively |
+| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id |
+| `STT_DESTROYED` | A method was called after `destroy()`. |
 | `STT_INTERNAL_ERROR` | The native destroy failed |
-
-Calling a method after `destroy()` throws a plain `Error` (no `code`).
 
 ## Use case examples
 
@@ -398,7 +387,7 @@ Calling a method after `destroy()` throws a plain `Error` (no `code`).
 Start STT first, then feed the mic — partial/final text arrives on `onSegment` long before you await `pipeline.completed`.
 
 ```ts
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -406,18 +395,18 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const engine = await createStreamingSTT({
+const engine = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-stt' },
   modelType: 'auto',
   enableEndpoint: true,
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -452,7 +441,7 @@ await releasePipelineAudioBuffer(audioIn);
 Kick off ingest and let STT drain the live ring concurrently; await completion only after the file has been fully pushed and finalized.
 
 ```ts
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   ingestFileToLiveAudioBuffer,
@@ -460,17 +449,17 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const engine = await createStreamingSTT({
+const engine = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-stt' },
   modelType: 'auto',
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 4096,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -502,22 +491,22 @@ await releasePipelineAudioBuffer(audioIn);
 Point punctuation at the same `LiveTextBuffer` STT writes. Punctuated segments appear as soon as STT commits — you await both pipelines only at stop.
 
 ```ts
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import { createStreamingPunctuation } from 'react-native-sherpa-onnx/punctuation';
 import { createEmptyLiveAudioBuffer, startMicToLiveAudioBuffer, finalizeLiveAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const stt = await createStreamingSTT({ modelSource: { kind: 'fs', path: '/path/to/streaming-stt' }, modelType: 'auto' });
+const stt = await createStreamingStt({ modelSource: { kind: 'fs', path: '/path/to/streaming-stt' }, modelType: 'auto' });
 const punct = await createStreamingPunctuation({ modelSource: { kind: 'fs', path: '/path/to/punct-cnn-bilstm' }, modelType: 'auto' });
 
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const asrText = await createLiveTextBuffer({ maxSegments: 2048 });
-const punctText = await createLiveTextBuffer({
+const asrText = await createEmptyLiveTextBuffer({ maxSegments: 2048 });
+const punctText = await createEmptyLiveTextBuffer({
   maxSegments: 2048,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -553,8 +542,10 @@ await releasePipelineAudioBuffer(audioIn);
 ## Example app
 
 
-| ![Example 1](./images/example/stt_streaming_1.png) | ![Example 2](./images/example/stt_streaming_2.png) | ![Example 3](./images/example/stt_streaming_3.png) |
+| ![Streaming STT: engine switch, input source and Start streaming button](./images/example/stt_streaming_1.png) | ![Streaming STT: live overload engine with auto speech segmentation settings](./images/example/stt_streaming_2.png) | ![Streaming STT: file input and committed live transcript](./images/example/stt_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speech-to-Text (streaming) screen — left: the Streaming engine with its model, the microphone input source and the Start streaming button; middle: the Live Overload engine with the Whisper Tiny model and the auto speech segmentation settings; right: a selected file with the committed and partial live transcript after the run.*
 
 
 The monorepo example exposes **Speech-to-Text (streaming)** (`example/src/screens/stt-streaming/STTStreamingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#speech-to-text-streaming).

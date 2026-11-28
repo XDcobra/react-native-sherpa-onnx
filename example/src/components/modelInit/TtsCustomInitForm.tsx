@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   TTS_MODEL_TYPES,
-  type TTSConcreteModelType,
+  type TtsConcreteModelType,
   type TtsCustomPathKey,
 } from 'react-native-sherpa-onnx/tts';
 import {
@@ -21,11 +21,11 @@ import { FileSourceSlotPicker } from './FileSourceSlotPicker';
 import { labelForTtsCustomPathKey } from '../../utils/ttsCustomInitLabels';
 
 const TTS_CUSTOM_MODEL_TYPES = TTS_MODEL_TYPES.filter(
-  (type): type is TTSConcreteModelType => type !== 'auto'
+  (type): type is TtsConcreteModelType => type !== 'auto'
 );
 
 export type TtsCustomInitFormState = {
-  modelType: TTSConcreteModelType;
+  modelType: TtsConcreteModelType;
   fileSources: Partial<Record<TtsCustomPathKey, FileSource>>;
 };
 
@@ -85,7 +85,7 @@ export function TtsCustomInitForm({
     [schema.fields]
   );
 
-  const setModelType = (modelType: TTSConcreteModelType) => {
+  const setModelType = (modelType: TtsConcreteModelType) => {
     onChange({ modelType, fileSources: {} });
   };
 

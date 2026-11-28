@@ -1,4 +1,4 @@
-import type { TTSModelType } from './types';
+import type { TtsModelType } from './types';
 import type { TtsLexiconLanguage } from '../types/modelDetect';
 
 /**
@@ -6,8 +6,6 @@ import type { TtsLexiconLanguage } from '../types/modelDetect';
  *
  * - **`lexiconLanguageId` (init):** selects which `lexicon.txt` / `lexicon-*.txt` is loaded
  *   (vits, matcha, kokoro, kitten, zipvoice). Re-init to change.
- * - **`modelOptions.kokoro.lang` (init):** Kokoro-only. Ignored by sherpa-onnx 2.0.1 as an
- *   espeak substitute.
  * - **`synthesize({ lang })` (runtime):** `extra["lang"]`. Effective: kokoro and supertonic only.
  * - **Detect `languages`:** catalog/name hints for UI — not an engine switch.
  *
@@ -15,12 +13,9 @@ import type { TtsLexiconLanguage } from '../types/modelDetect';
  * `espeak-ng-data` is ignored. vits/matcha/kitten do not honor runtime `lang`.
  */
 
-export type TtsLanguageMechanism =
-  | 'lexiconReinit'
-  | 'kokoroInitLang'
-  | 'synthesisLang';
+export type TtsLanguageMechanism = 'lexiconReinit' | 'synthesisLang';
 
-const LEXICON_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
+const LEXICON_MODEL_TYPES: ReadonlySet<TtsModelType> = new Set([
   'vits',
   'matcha',
   'kokoro',
@@ -28,14 +23,14 @@ const LEXICON_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
   'zipvoice',
 ]);
 
-const SYNTHESIS_LANG_MODEL_TYPES: ReadonlySet<TTSModelType> = new Set([
+const SYNTHESIS_LANG_MODEL_TYPES: ReadonlySet<TtsModelType> = new Set([
   'kokoro',
   'supertonic',
 ]);
 
 /** Init can select a lexicon file by id (vits, matcha, kokoro, kitten, zipvoice). */
 export function supportsLexiconLanguageId(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType != null &&
@@ -44,19 +39,12 @@ export function supportsLexiconLanguageId(
   );
 }
 
-/** Init `modelOptions.kokoro.lang` is wired in native config (kokoro only). */
-export function supportsKokoroInitLang(
-  modelType: TTSModelType | undefined
-): boolean {
-  return modelType === 'kokoro';
-}
-
 /**
  * `synthesize({ lang })` is honored by sherpa-onnx (not merely forwarded) for kokoro and supertonic.
  * Other types may still accept the option in the SDK, but upstream ignores it.
  */
 export function supportsSynthesisLang(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType != null &&
@@ -67,7 +55,7 @@ export function supportsSynthesisLang(
 
 /** True when `synthesize({ lang })` is passed through but upstream documents no effect. */
 export function synthesisLangIgnoredByUpstream(
-  modelType: TTSModelType | undefined
+  modelType: TtsModelType | undefined
 ): boolean {
   return (
     modelType === 'vits' || modelType === 'matcha' || modelType === 'kitten'
@@ -81,7 +69,7 @@ export function synthesisLangIgnoredByUpstream(
 export const runtimeLangDoesNotReplaceLexiconFile = true as const;
 
 export function resolveTtsLanguageMechanisms(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   opts?: { hasLexiconLanguages?: boolean }
 ): TtsLanguageMechanism[] {
   const mechanisms: TtsLanguageMechanism[] = [];
@@ -90,9 +78,6 @@ export function resolveTtsLanguageMechanisms(
     opts?.hasLexiconLanguages !== false
   ) {
     mechanisms.push('lexiconReinit');
-  }
-  if (supportsKokoroInitLang(modelType)) {
-    mechanisms.push('kokoroInitLang');
   }
   if (supportsSynthesisLang(modelType)) {
     mechanisms.push('synthesisLang');
@@ -124,7 +109,7 @@ export type TtsLanguagePolicy = {
 };
 
 export function resolveTtsLanguagePolicy(
-  modelType: TTSModelType | undefined,
+  modelType: TtsModelType | undefined,
   detection?: { lexiconLanguages?: ReadonlyArray<TtsLexiconLanguage> }
 ): TtsLanguagePolicy {
   const lexiconLanguages = detection?.lexiconLanguages ?? [];

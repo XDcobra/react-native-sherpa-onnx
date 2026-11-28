@@ -4,7 +4,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     computeAudioVisualizationProfile: jest.fn(),
     saveAudioVisualizationProfile: jest.fn(),
     loadAudioVisualizationProfile: jest.fn(),
-    installJSI: jest.fn(() => true),
+    installJsi: jest.fn(() => true),
   },
 }));
 
@@ -21,13 +21,13 @@ describe('visualization native spec shape', () => {
       computeAudioVisualizationProfile?: unknown;
       saveAudioVisualizationProfile?: unknown;
       loadAudioVisualizationProfile?: unknown;
-      installJSI?: unknown;
+      installJsi?: unknown;
     };
 
     expect(typeof native.computeAudioVisualizationProfile).toBe('function');
     expect(typeof native.saveAudioVisualizationProfile).toBe('function');
     expect(typeof native.loadAudioVisualizationProfile).toBe('function');
-    expect(typeof native.installJSI).toBe('function');
+    expect(typeof native.installJsi).toBe('function');
   });
 
   test('uses JSI takeVisualizationFrames when installed', () => {

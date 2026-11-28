@@ -176,7 +176,7 @@ describe('detect resolver bundled and pad FileSources', () => {
         path: 'models/foo',
       })
     ).rejects.toMatchObject({
-      code: 'FILEIO_RESOLVE_ERROR',
+      code: 'FILEIO_RESOLVE_FAILED',
     });
   });
 });

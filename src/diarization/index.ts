@@ -29,17 +29,19 @@ import type {
 } from './types';
 import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
+import { sdkError } from '../sdkError';
+import { diarizationSpansToUs } from './spans';
 
 export type {
   DetectedModelEntry,
   DetectionSource,
   DiarizationClusterEmbedding,
   DiarizationConcreteModelType,
-  DiarizationDetectResult,
+  DiarizationDetectModelResult,
+  DiarizationModelType,
   DiarizationEmbeddingOptions,
   DiarizationEngine,
   DiarizationInitializeOptions,
-  DiarizationModelKind,
   DiarizationProgress,
   DiarizationProgressPhase,
   DiarizationNameSearch,
@@ -54,7 +56,7 @@ export type {
 
 export {
   DETECTION_SOURCES,
-  DIARIZATION_MODEL_KINDS,
+  DIARIZATION_MODEL_TYPES,
   DiarizationErrorCode,
   isDetectionSource,
 } from './types';
@@ -122,7 +124,7 @@ function subscribeDiarizationProgress(
           currentSegment: current,
           totalSegments: total,
           fraction,
-          currentSegmentDurationMs: 0,
+          currentSegmentDurationUs: 0,
           elapsedMs: Date.now() - startedAtMs,
           ...(phase ? { phase } : {}),
         });
@@ -142,8 +144,9 @@ function asOfflineSegmentBufferInfo(
   label: string
 ): OfflineSegmentBufferInfo {
   if (info.kind !== 'offlineSegmentBuffer') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: ${label} must be an offline segment buffer`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `${label} must be an offline segment buffer`
     );
   }
   return info as OfflineSegmentBufferInfo;
@@ -151,18 +154,21 @@ function asOfflineSegmentBufferInfo(
 
 function validateInitOptions(options: DiarizationInitializeOptions): void {
   if (options == null || typeof options !== 'object') {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: options must be an object`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `options must be an object`
     );
   }
   if (options.segmentation?.modelSource == null) {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: segmentation.modelSource is required`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `segmentation.modelSource is required`
     );
   }
   if (options.embedding?.modelSource == null) {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: embedding.modelSource is required`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `embedding.modelSource is required`
     );
   }
   if (
@@ -171,8 +177,9 @@ function validateInitOptions(options: DiarizationInitializeOptions): void {
       !(options.segmentation.windowShiftRatio >= 0) ||
       options.segmentation.windowShiftRatio > 1)
   ) {
-    throw new Error(
-      `${DiarizationErrorCode.INVALID_ARGUMENT}: windowShiftRatio must be in [0, 1]`
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `windowShiftRatio must be in [0, 1]`
     );
   }
 }
@@ -182,7 +189,7 @@ export { detectDiarizationModel } from './detectDiarizationModel';
 /** A cancel through `signal`: `name: 'AbortError'`, like the other offline engines. */
 function diarizationAbortError(): Error {
   return Object.assign(
-    new Error(`${DiarizationErrorCode.CANCELLED}: operation cancelled`),
+    sdkError(DiarizationErrorCode.CANCELLED, `operation cancelled`),
     { name: 'AbortError', code: DiarizationErrorCode.CANCELLED }
   );
 }
@@ -243,7 +250,7 @@ async function finishDiarizeResult(params: {
       currentSegment: Math.max(1, count),
       totalSegments: Math.max(1, count),
       fraction: 1,
-      currentSegmentDurationMs: 0,
+      currentSegmentDurationUs: 0,
       elapsedMs: Date.now() - startedAtMs,
     };
     diarizeOptions.onProgress(progress);
@@ -261,7 +268,7 @@ async function finishDiarizeResult(params: {
     sampleRate: sr,
     processingTimeMs: Date.now() - startedAtMs,
     ...(Array.isArray(nativeResult.segments)
-      ? { segments: nativeResult.segments }
+      ? { segments: diarizationSpansToUs(nativeResult.segments) }
       : {}),
     ...(diarizeOptions?.includeOverlap &&
     Array.isArray(nativeResult.speakersPerFrame)
@@ -273,7 +280,7 @@ async function finishDiarizeResult(params: {
 /**
  * Create an offline speaker-diarization engine. Call `destroy()` when finished.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — options, model sources, or custom paths are invalid.
- * @throws {Error} Native init failed (`Diarization initialization failed` / `DIARIZATION_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Diarization initialization failed` / `DIARIZATION_INIT_FAILED`).
  */
 export async function createDiarization(
   options: DiarizationInitializeOptions
@@ -306,7 +313,8 @@ export async function createDiarization(
   let computeConfidence = options.clustering?.computeConfidence === true;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'DIARIZATION_DESTROYED',
         `Diarization instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -322,8 +330,9 @@ export async function createDiarization(
         diarizeOptions?.onProgress != null &&
         typeof diarizeOptions.onProgress !== 'function'
       ) {
-        throw new Error(
-          `${DiarizationErrorCode.INVALID_ARGUMENT}: options.onProgress must be a function`
+        throw sdkError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
+          `options.onProgress must be a function`
         );
       }
 
@@ -333,8 +342,9 @@ export async function createDiarization(
 
       const audioInfo = await getPipelineAudioBufferInfo(audioInBufferId);
       if (audioInfo.kind !== 'offlinePcmBuffer') {
-        throw new Error(
-          `${DiarizationErrorCode.INVALID_ARGUMENT}: audioIn must be an offline audio buffer`
+        throw sdkError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
+          `audioIn must be an offline audio buffer`
         );
       }
       const segmentOutInfo = asOfflineSegmentBufferInfo(
@@ -342,8 +352,9 @@ export async function createDiarization(
         'segmentOut'
       );
       if ((segmentOutInfo.segmentCount ?? 0) > 0) {
-        throw new Error(
-          `${DiarizationErrorCode.INVALID_ARGUMENT}: segmentOut must be an empty offline segment buffer`
+        throw sdkError(
+          DiarizationErrorCode.INVALID_ARGUMENT,
+          `segmentOut must be an empty offline segment buffer`
         );
       }
 
@@ -433,7 +444,7 @@ export async function createDiarization(
         sampleRate: nativeResult.sampleRate || sampleRate,
         processingTimeMs: Date.now() - startedAtMs,
         ...(Array.isArray(nativeResult.segments)
-          ? { segments: nativeResult.segments }
+          ? { segments: diarizationSpansToUs(nativeResult.segments) }
           : {}),
       };
     },
@@ -450,16 +461,17 @@ export async function createDiarization(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadDiarization(instanceId);
+      await SherpaOnnx.destroyDiarization(instanceId);
     },
   };
 }
 
 export { createStreamingDiarization } from './streaming';
+export { STREAMING_DIARIZATION_MODEL_TYPES } from './streamingTypes';
 export type {
   StreamingDiarizationConcreteModelType,
   StreamingDiarizationModelType,
-  StreamingDiarizationInitOptionsShared,
+  StreamingDiarizationInitializeOptionsShared,
   StreamingDiarizationAutoInitializeOptions,
   StreamingDiarizationCustomInitializeOptions,
   StreamingDiarizationInitializeOptions,

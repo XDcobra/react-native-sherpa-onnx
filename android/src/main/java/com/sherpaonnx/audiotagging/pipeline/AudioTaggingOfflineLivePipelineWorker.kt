@@ -1,5 +1,6 @@
 package com.sherpaonnx.audiotagging.pipeline
 
+import com.sherpaonnx.segment.pipeline.SegmentRecord
 import android.os.SystemClock
 import android.util.Log
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
@@ -50,19 +51,17 @@ internal class AudioTaggingOfflineLivePipelineWorker(
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)
     if (frameCount == 0) return
 
-    val durationMs = if (speech.durationMs > 0) {
-      speech.durationMs
-    } else if (speech.sampleRate > 0) {
-      (frameCount * 1000) / speech.sampleRate
+    val durationUs = if (speech.durationUs > 0L) {
+      speech.durationUs
     } else {
-      0
+      SegmentRecord.framesToUs(frameCount.toLong(), speech.sampleRate)
     }
 
-    if (durationMs < MIN_DURATION_MS) {
+    if (durationUs < MIN_DURATION_MS * 1000L) {
       Log.d(
         TAG,
         "skip short span start=${speech.startSample} end=${speech.endSample} " +
-          "durationMs=$durationMs (min=$MIN_DURATION_MS)",
+          "durationUs=$durationUs (min=${MIN_DURATION_MS} ms)",
       )
       return
     }
@@ -125,10 +124,8 @@ internal class AudioTaggingOfflineLivePipelineWorker(
       return
     }
 
-    val startTime =
-      if (speech.sampleRate > 0) speech.startSample.toFloat() / speech.sampleRate.toFloat() else 0f
-    val endTime =
-      if (speech.sampleRate > 0) speech.endSample.toFloat() / speech.sampleRate.toFloat() else 0f
+    val startUs = SegmentRecord.framesToUs(speech.startSample.toLong(), speech.sampleRate)
+    val endUs = SegmentRecord.framesToUs(speech.endSample.toLong(), speech.sampleRate)
 
     val eventMaps = ArrayList<Map<String, Any>>(events.size)
     val eventsJson = JSONArray()
@@ -154,10 +151,11 @@ internal class AudioTaggingOfflineLivePipelineWorker(
     textOutputEntry.commitSegment(
       text = primaryName,
       tokens = emptyArray(),
-      timestamps = floatArrayOf(startTime, endTime),
+      // The span as two token times: [startUs, endUs].
+      timestampsUs = longArrayOf(startUs, endUs),
       source = "audio_tagging",
       meta = mapOf(
-        "durationMs" to durationMs,
+        "durationUs" to durationUs,
         "events" to eventMaps,
       ),
     )
@@ -166,7 +164,7 @@ internal class AudioTaggingOfflineLivePipelineWorker(
     Log.d(
       TAG,
       "commit pipelineId=$pipelineId primary=$primaryName eventCount=${events.size} " +
-        "durationMs=$durationMs",
+        "durationUs=$durationUs",
     )
 
     val out = segmentsOutEntry ?: return
@@ -183,7 +181,7 @@ internal class AudioTaggingOfflineLivePipelineWorker(
       startSample = speech.startSample,
       endSample = speech.endSample,
       sampleRate = speech.sampleRate,
-      durationMs = durationMs,
+      durationUs = durationUs,
       confidence = speech.confidence,
       payloadJson = payloadJson,
       forceEmitAppendedEvent = true,

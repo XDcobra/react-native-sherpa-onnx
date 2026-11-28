@@ -121,7 +121,7 @@ const run = sep.separate(mixed, [vocalsOut, accompOut], {
 | `spleeter` | `vocals` + `accompaniment` ONNX paths | `vocals`, `accompaniment` |
 | `uvr` | single `model` ONNX path | `model` |
 
-Validate category: **`separation`**. Overview: [README — Source Separation](../README.md#speech--media-features) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Separation`).
+Validate category: **`separation`**. Overview: [README — Source Separation](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Separation`).
 
 ```ts
 import { createSeparation } from 'react-native-sherpa-onnx/separation';
@@ -145,10 +145,10 @@ Inspects a model directory or asset pack for Spleeter vs UVR layout **without** 
 function detectSeparationModel(
   source: FileSource,
   options?: {
-    modelType?: SeparationModelType | 'auto';
+    modelType?: SeparationModelType;
     assetName?: string;
   }
-): Promise<SeparationDetectResult>;
+): Promise<SeparationDetectModelResult>;
 ```
 
 ```ts
@@ -266,7 +266,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartMs` / `currentSegmentEndMs` give the segment position in the input audio (ms). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
 
 Shapes: [Types](#types).
 
@@ -286,9 +286,11 @@ await sep.separate(mixed, [vocalsOut, accompOut], {
     policy: { evaluator: 'speech_energy_silence', maxSegmentMs: 30_000 },
   },
   overlapSamples: 44_100,
-  onProgress: (p) => console.log(p.fraction, p.currentSegmentStartMs),
+  onProgress: (p) => console.log(p.fraction, p.currentSegmentStartUs),
 });
 ```
+
+`preserveTiming` keeps every stem on the input's timeline (same length as the input; `result.timeline` says where each segment is). Time no segment covers is filled in **every** stem: `fill: 'input'` (default) puts the untouched mix there, `fill: 'silence'` keeps the stems separable. Seams are crossfaded (`crossfadeUs`, default `10000`, 10 ms). Details: [enhancement-offline.md — Keep the input's timeline](enhancement-offline.md#keep-the-inputs-timeline-preservetiming).
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [separation-live.md](separation-live.md#js-events).
 
@@ -298,21 +300,21 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 
 | Type | Description |
 | --- | --- |
-| `SeparationModelType` | `'spleeter' \| 'uvr'` |
-| `SEPARATION_MODEL_TYPES` | Readonly runtime list of model types |
-| `SeparationConcreteModelType` | Alias of `SeparationModelType` (non-`auto`) |
-| `SeparationDetectResult` | Return of `detectSeparationModel()` |
+| `SeparationModelType` | `SeparationConcreteModelType \| 'auto'` |
+| `SeparationConcreteModelType` | `'spleeter' \| 'uvr'` |
+| `SEPARATION_MODEL_TYPES` | Readonly runtime list of every `SeparationModelType` (`'auto'` last) |
+| `SeparationDetectModelResult` | Return of `detectSeparationModel()` |
 | `SeparationInitializeOptions` | Auto or custom init union for `createSeparation` |
-| `SeparationInitOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |
-| `SeparateOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `overlapSamples`, `signal` |
+| `SeparationInitializeOptionsShared` | Shared fields: `numThreads?`, `provider?`, `debug?` |
+| `SeparateOptions` | Optional segmentation, `errorRecovery`, `maxRetriesPerSegment`, `onProgress`, `overlapSamples`, `preserveTiming`, `signal` |
 | `SeparateSegmentationConfig` | `{ mode?: 'off' \| 'auto'; policy?: SegmentationPolicy }` |
-| `SeparationResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs }` |
+| `SeparationResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, timeline? }` |
 | `SeparationStemIndex` | `0 \| 1` |
 | `SEPARATION_STEM_LABELS` | `['vocals', 'accompaniment']` — index labels for the two-stem MVP |
 | `SeparationEngine` | `separate` (offline / live), `getSampleRate`, `getNumStems`, `destroy` |
 | `SeparationEngineInfo` | `{ instanceId, modelType, sampleRate, numStems }` |
 | `SeparationErrorCode` | Error code object |
-| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartMs?`, `currentSegmentEndMs?`, …) |
+| `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
 Live-only types (`SeparationLivePipelineOptions`, `SeparationPipelineHandle`): [separation-live.md](separation-live.md#types).
@@ -331,19 +333,20 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or returned no usable result. |
-| `SEPARATION_INIT_ERROR` | Engine initialization failed (invalid model path/type or native init failure). |
-| `SEPARATION_ERROR` | Generic runtime failure during separation. |
+| `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
+| `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). |
+| `SEPARATION_FAILED` | Generic runtime failure during separation. |
 | `SEPARATION_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `separate(...)`. |
 | `SEPARATION_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `SEPARATION_OUTPUT_NOT_EMPTY` | An output buffer must be empty before calling `separate(...)`. |
 | `SEPARATION_STEM_COUNT_MISMATCH` | `audioOuts.length !== getNumStems()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
-| `OFFLINE_OOM` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
+| `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
 | `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode); native: a missing `instanceId`, or no engine with that id (not created or already destroyed). |
+| `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 
-Live-overload-specific codes (`LIVE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).
+Live-overload-specific codes (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`, …): [separation-live.md](separation-live.md#error-codes).
 
 ---
 
@@ -416,8 +419,10 @@ await saveAudioAsFile(stems[1]!, { kind: 'fs', path: '/output/accompaniment.wav'
 ## Example app
 
 
-| ![Example 1](./images/example/separation_offline_1.png) | ![Example 2](./images/example/separation_offline_2.png) | ![Example 3](./images/example/separation_offline_3.png) |
+| ![Offline separation: batch mode with an initialized UVR model, two stems](./images/example/separation_offline_1.png) | ![Offline separation: loaded buffer, input ready and separation progress with Stop](./images/example/separation_offline_2.png) | ![Offline separation: separated vocals and accompaniment stems with Play and Save](./images/example/separation_offline_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Source separation screen in offline batch mode — left: Offline batch selected with the model choices and the initialized two-stem model; middle: the loaded audio buffer with the separation progress and the Stop button; right: the separated vocals and accompaniment stems, each with Play and a Save to option.*
 
 
 The monorepo example exposes **Source separation (offline)** (`example/src/screens/separation/SeparationScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#source-separation-offline).

@@ -1,3 +1,5 @@
+#include "FfmpegAudioMuxer.h"
+
 static std::string convertF32leMonoFileToFormat(const char* rawPath, int pcmSampleRate, const char* outputPath, const char* formatHint, int outputSampleRateHz) {
 #ifdef HAVE_FFMPEG
     std::string fmt(formatHint ? formatHint : "");
@@ -79,11 +81,14 @@ static std::string convertF32leMonoFileToFormat(const char* rawPath, int pcmSamp
     SwrContext* swr = nullptr;
 
     AVFormatContext* outFmt = nullptr;
-    if (avformat_alloc_output_context2(&outFmt, nullptr, nullptr, outputPath) < 0 || !outFmt) {
-        swr_free(&swr);
-        avcodec_free_context(&decCtx);
-        avformat_close_input(&inFmt);
-        return std::string("Failed to allocate output context");
+    {
+        std::string muxErr = sherpa::AllocAudioOutputContext(&outFmt, fmt, outputPath);
+        if (!muxErr.empty()) {
+            swr_free(&swr);
+            avcodec_free_context(&decCtx);
+            avformat_close_input(&inFmt);
+            return muxErr;
+        }
     }
 
     const AVCodec* encoder = nullptr;
@@ -191,10 +196,25 @@ static std::string convertF32leMonoFileToFormat(const char* rawPath, int pcmSamp
     int sr_num = 0;
     const void *chl_configs = nullptr;
     int chl_num = 0;
-#if defined(AV_CODEC_CONFIG_SAMPLE_FORMAT)
+    // AV_CODEC_CONFIG_* are enum values, not macros: gate on the libavcodec
+    // version that added avcodec_get_supported_config (61.13.100).
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
     avcodec_get_supported_config(encCtx, encoder, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &fmt_configs, &fmt_num);
     avcodec_get_supported_config(encCtx, encoder, AV_CODEC_CONFIG_SAMPLE_RATE, 0, &sr_configs, &sr_num);
     avcodec_get_supported_config(encCtx, encoder, AV_CODEC_CONFIG_CHANNEL_LAYOUT, 0, &chl_configs, &chl_num);
+#else
+    if (encoder->sample_fmts) {
+        fmt_configs = encoder->sample_fmts;
+        while (encoder->sample_fmts[fmt_num] != AV_SAMPLE_FMT_NONE) ++fmt_num;
+    }
+    if (encoder->supported_samplerates) {
+        sr_configs = encoder->supported_samplerates;
+        while (encoder->supported_samplerates[sr_num] != 0) ++sr_num;
+    }
+    if (encoder->ch_layouts) {
+        chl_configs = encoder->ch_layouts;
+        while (encoder->ch_layouts[chl_num].nb_channels != 0) ++chl_num;
+    }
 #endif
 
     if (fmt_configs && fmt_num > 0) {

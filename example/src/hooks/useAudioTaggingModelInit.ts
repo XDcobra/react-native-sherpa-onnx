@@ -6,9 +6,9 @@ import {
   detectAudioTaggingModel,
   type AudioTaggingCustomConfig,
   type AudioTaggingEngine,
-  type AudioTaggingModelType,
+  type AudioTaggingConcreteModelType,
 } from 'react-native-sherpa-onnx/audio-tagging';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearAudioTaggingCache,
   getAudioTaggingCache,
@@ -148,7 +148,7 @@ export function useAudioTaggingModelInit(
 
       try {
         await releaseCurrentEngine();
-        const modelSource = await toDetectSource(resolveModelPath(modelFolder));
+        const modelSource = resolveModelPath(modelFolder);
         const detectResult = await detectAudioTaggingModel(modelSource, {
           modelType: 'auto',
         });
@@ -160,7 +160,7 @@ export function useAudioTaggingModelInit(
           setInitResult('Initialization failed: detection unsuccessful');
           return;
         }
-        const detectedType: AudioTaggingModelType =
+        const detectedType: AudioTaggingConcreteModelType =
           detectResult.modelType === 'zipformer' ? 'zipformer' : 'ced';
         const eng = await createAudioTagging({
           modelSource,
@@ -240,7 +240,7 @@ export function useAudioTaggingModelInit(
     setError(null);
     try {
       const fillResult = await fillAudioTaggingCustomConfigFromModelFolder(
-        await toDetectSource(resolveModelPath(modelFolder))
+        resolveModelPath(modelFolder)
       );
       setCustomInitForm({
         modelType: fillResult.modelType,

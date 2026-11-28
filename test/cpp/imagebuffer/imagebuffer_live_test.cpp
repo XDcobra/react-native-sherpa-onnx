@@ -52,11 +52,11 @@ TEST_F(LiveFixture, FinishTwiceAndAppendAfterFinish_InvalidState) {
 
   auto second = reg.FinishLive(created.bufferId);
   EXPECT_FALSE(second.ok);
-  EXPECT_EQ(second.errorCode, "ERR_IMAGE_INVALID_STATE");
+  EXPECT_EQ(second.errorCode, "IMAGE_INVALID_STATE");
 
   auto append = reg.AppendLiveCompressed(created.bufferId, jpeg);
   EXPECT_FALSE(append.ok);
-  EXPECT_EQ(append.errorCode, "ERR_IMAGE_INVALID_STATE");
+  EXPECT_EQ(append.errorCode, "IMAGE_INVALID_STATE");
   EXPECT_TRUE(reg.Release(created.bufferId));
 }
 
@@ -68,7 +68,7 @@ TEST_F(LiveFixture, RecordingEnsureAndGetPtr_Rejected) {
 
   auto ensured = reg.EnsureFrame(created.bufferId, 0);
   EXPECT_FALSE(ensured.ok);
-  EXPECT_EQ(ensured.errorCode, "ERR_IMAGE_INVALID_STATE");
+  EXPECT_EQ(ensured.errorCode, "IMAGE_INVALID_STATE");
 
   int w = 0;
   int h = 0;
@@ -129,7 +129,7 @@ TEST_F(LiveFixture, RetentionNone_EvictsOldest) {
   EXPECT_FALSE(reg.GetFrameInfo(created.bufferId, 0, f0));
   auto e0 = reg.EnsureFrame(created.bufferId, 0);
   EXPECT_FALSE(e0.ok);
-  EXPECT_EQ(e0.errorCode, "ERR_IMAGE_FRAME_EVICTED");
+  EXPECT_EQ(e0.errorCode, "IMAGE_FRAME_EVICTED");
 
   auto e1 = reg.EnsureFrame(created.bufferId, 1);
   ASSERT_TRUE(e1.ok) << e1.errorMessage;

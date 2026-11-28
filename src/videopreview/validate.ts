@@ -1,5 +1,8 @@
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
+import type { VideoPreviewErrorCodeValue } from './types';
+import { VideoBufferErrorCode } from '../videobuffer/types';
 import type { VideoPreviewPlayerOptions } from './types';
+import { normalizeVideoTexts } from '../videobuffer/texts';
 
 export function asVideoPreviewPlayerId(
   id: string
@@ -13,11 +16,39 @@ export function validateCreateOptions(
   if (options == null) {
     return;
   }
-  if (options.startAtMs != null && !Number.isFinite(options.startAtMs)) {
+  if (options.startAtUs != null && !Number.isFinite(options.startAtUs)) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'startAtMs must be finite'
+      'startAtUs must be finite'
     );
+  }
+  if (
+    options.renderer != null &&
+    options.renderer !== 'auto' &&
+    options.renderer !== 'compositor' &&
+    options.renderer !== 'legacy'
+  ) {
+    throw new VideoPreviewError(
+      VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      "renderer must be 'auto', 'compositor' or 'legacy'"
+    );
+  }
+  if (options.texts != null) {
+    try {
+      normalizeVideoTexts(options.texts, 'texts', { fontFileKind: 'fs' });
+    } catch (e) {
+      throw new VideoPreviewError(
+        VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+        e instanceof Error ? e.message : 'invalid texts',
+        e
+      );
+    }
+    if (options.texts.length > 0 && options.renderer === 'legacy') {
+      throw new VideoPreviewError(
+        VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+        "texts are drawn by the compositor renderer, not renderer: 'legacy'"
+      );
+    }
   }
   if (
     options.volume != null &&
@@ -74,11 +105,11 @@ export function validateCreateOptions(
   }
 }
 
-export function validateSeekMs(positionMs: number): void {
-  if (!Number.isFinite(positionMs)) {
+export function validateSeekUs(positionUs: number): void {
+  if (!Number.isFinite(positionUs)) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      'positionMs must be finite'
+      'positionUs must be finite'
     );
   }
 }
@@ -92,24 +123,52 @@ export function validateVolume(volume: number): void {
   }
 }
 
+/** Codes of the shared description checks (export and preview) that mean a bad argument here. */
+const ARGUMENT_CODES = new Set<string>([
+  VideoBufferErrorCode.INVALID_ARGUMENT,
+  'AUDIO_MIX_INVALID_PLAN',
+]);
+
+const KNOWN_CODES: ReadonlySet<string> = new Set<string>([
+  ...Object.values(VideoPreviewErrorCode),
+  ...Object.values(VideoBufferErrorCode),
+]);
+
+/**
+ * A native error code as the preview reports it: a preview or video buffer code
+ * stays as it is, anything else is `VIDEO_PREVIEW_INVALID_STATE`.
+ */
+export function toPreviewErrorCode(code: unknown): VideoPreviewErrorCodeValue {
+  return typeof code === 'string' && KNOWN_CODES.has(code)
+    ? (code as VideoPreviewErrorCodeValue)
+    : VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE;
+}
+
 export function nativeErrorToPreview(e: unknown): VideoPreviewError {
   if (e instanceof VideoPreviewError) {
     return e;
   }
   const err = e as { code?: string; message?: string };
-  const code = (err.code ??
-    VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE) as (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode];
-  const known = Object.values(VideoPreviewErrorCode) as string[];
-  if (known.includes(code)) {
+  // The composition checks shared with `exportVideo` throw plain errors whose
+  // message starts with their code.
+  const prefixed =
+    typeof err.message === 'string'
+      ? /^([A-Z][A-Z0-9_]+):/.exec(err.message)?.[1]
+      : undefined;
+  const raw = err.code ?? prefixed;
+  if (raw != null && ARGUMENT_CODES.has(raw)) {
     return new VideoPreviewError(
-      code as (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode],
-      err.message ?? code,
+      VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+      err.message ?? raw,
       e
     );
   }
+  // Codes of the preview and of the video buffer pass through as they are;
+  // anything else (an unknown native code) is an invalid state, the original
+  // stays in `cause`.
   return new VideoPreviewError(
-    VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE,
-    err.message ?? 'video preview failed',
+    toPreviewErrorCode(raw),
+    err.message ?? raw ?? 'video preview failed',
     e
   );
 }

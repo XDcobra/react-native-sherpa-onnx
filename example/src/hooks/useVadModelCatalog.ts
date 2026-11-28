@@ -5,7 +5,6 @@ import {
 } from 'react-native-sherpa-onnx/download';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { detectVadModel } from 'react-native-sherpa-onnx/vad';
-import { toDetectSource } from '../modelConfig';
 import {
   createVadModelPathContext,
   getVadModelPathConfig,
@@ -31,7 +30,7 @@ async function filterStreamingVadEntries(
   for (const entry of snapshot.entries) {
     try {
       const modelPath = getVadModelPathConfig(entry.id, ctx);
-      const detection = await detectVadModel(await toDetectSource(modelPath), {
+      const detection = await detectVadModel(modelPath, {
         modelType: 'auto',
       });
       if (detection.success && detection.isStreaming) {

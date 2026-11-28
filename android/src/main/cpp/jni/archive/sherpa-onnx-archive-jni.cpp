@@ -65,7 +65,7 @@ static void ResolveWithExtractionResult(
     }
   } else if (!result.paused) {
     __android_log_print(ANDROID_LOG_WARN, "SherpaOnnxNative",
-                         "[ARCHIVE_ERROR] %s", result.error.c_str());
+                         "[DOWNLOAD_INTERNAL_ERROR] %s", result.error.c_str());
     env->CallVoidMethod(map, putString, env->NewStringUTF("reason"),
                          sherpaonnx::NewJStringUtf8(env, result.error));
   }
@@ -216,7 +216,7 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtractFromStre
     jmethodID reject = env->GetMethodID(promise_class, "reject",
                                           "(Ljava/lang/String;Ljava/lang/String;)V");
     env->CallVoidMethod(j_promise, reject,
-                         env->NewStringUTF("ARCHIVE_ERROR"),
+                         env->NewStringUTF("DOWNLOAD_INTERNAL_ERROR"),
                          env->NewStringUTF("InputStream.read([B)I not found"));
     env->DeleteLocalRef(promise_class);
     return;
@@ -288,9 +288,9 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeComputeFileSha2
     env->CallVoidMethod(j_promise, resolve, sherpaonnx::NewJStringUtf8(env, sha256));
   } else {
     __android_log_print(ANDROID_LOG_WARN, "SherpaOnnxNative",
-                         "[CHECKSUM_ERROR] %s", error_msg.c_str());
+                         "[DOWNLOAD_CHECKSUM_FAILED] %s", error_msg.c_str());
     env->CallVoidMethod(j_promise, reject,
-                         env->NewStringUTF("CHECKSUM_ERROR"),
+                         env->NewStringUTF("DOWNLOAD_CHECKSUM_FAILED"),
                          sherpaonnx::NewJStringUtf8(env, error_msg));
   }
 

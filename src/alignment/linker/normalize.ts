@@ -99,15 +99,15 @@ export interface HypothesisTokenSpan {
   raw: string;
   normalized: string;
   index: number;
-  startMs: number;
-  endMs: number;
+  startUs: number;
+  endUs: number;
   startCharIndex: number;
   endCharIndex: number;
 }
 
 export function buildHypothesisTokenSpans(
   tokens: string[],
-  timestampsSec: number[],
+  timestampsUs: number[],
   language?: string
 ): HypothesisTokenSpan[] {
   const spans: HypothesisTokenSpan[] = [];
@@ -120,16 +120,11 @@ export function buildHypothesisTokenSpans(
       continue;
     }
 
-    const startSec = Number(timestampsSec[i]);
-    const nextSec = Number(timestampsSec[i + 1]);
-    const startMs = Number.isFinite(startSec)
-      ? Math.max(0, startSec * 1000)
-      : 0;
-    const fallbackEnd = startMs + 120;
-    const endMs =
-      Number.isFinite(nextSec) && nextSec * 1000 > startMs
-        ? nextSec * 1000
-        : fallbackEnd;
+    const start = Number(timestampsUs[i]);
+    const next = Number(timestampsUs[i + 1]);
+    const startUs = Number.isFinite(start) ? Math.max(0, start) : 0;
+    const fallbackEnd = startUs + 120_000;
+    const endUs = Number.isFinite(next) && next > startUs ? next : fallbackEnd;
 
     const startCharIndex = cursor;
     const endCharIndex = startCharIndex + raw.length;
@@ -137,8 +132,8 @@ export function buildHypothesisTokenSpans(
       raw,
       normalized,
       index: i,
-      startMs,
-      endMs,
+      startUs,
+      endUs,
       startCharIndex,
       endCharIndex,
     });

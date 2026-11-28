@@ -91,7 +91,7 @@ const char* ReasonName(Reason r) {
     case Reason::Reclaimed:
       return "reclaimed";
     case Reason::InvalidSession:
-      return "invalid-session";
+      return kDecoderSessionLostCode;
     case Reason::SwTooSlow:
       return "sw-too-slow";
   }

@@ -72,7 +72,7 @@ TEST(SttOfflineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
       std::string("bpe"), std::nullopt);
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
+  EXPECT_NE(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
   EXPECT_FALSE(stt.isInitialized());
 }
 
@@ -84,7 +84,7 @@ TEST(SttOfflineHost, InitCustomRejectsUnknownModelingUnit) {
       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
       std::string("phone"), std::string("/nonexistent/bpe.vocab"));
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("INVALID_MODELING_UNIT"), std::string::npos)
+  EXPECT_NE(r.error.find("STT_MODELING_UNIT_INVALID"), std::string::npos)
       << r.error;
   EXPECT_FALSE(stt.isInitialized());
 }
@@ -101,8 +101,8 @@ TEST(SttOfflineHost, InitCustomAcceptsBpeVocabFromPathsForBpeUnit) {
       nullptr, nullptr, nullptr, nullptr, std::string("cjkchar+bpe"),
       std::nullopt);
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.error.find("BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
-  EXPECT_EQ(r.error.find("INVALID_MODELING_UNIT"), std::string::npos)
+  EXPECT_EQ(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
+  EXPECT_EQ(r.error.find("STT_MODELING_UNIT_INVALID"), std::string::npos)
       << r.error;
 }
 

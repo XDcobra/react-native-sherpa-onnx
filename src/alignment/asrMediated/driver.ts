@@ -9,7 +9,7 @@ import type {
 } from '../../audiobuffer/types';
 import {
   appendLiveSegment,
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   getPipelineSegmentBufferInfo,
@@ -326,9 +326,11 @@ function toAggregatedSegments(
       Math.max(startSample, globalEnd),
       anchor.endSample
     );
-    const durationMs =
+    const durationUs =
       anchor.sampleRate > 0
-        ? ((endSample - startSample) / anchor.sampleRate) * 1000
+        ? Math.round(
+            ((endSample - startSample) * 1_000_000) / anchor.sampleRate
+          )
         : 0;
 
     return {
@@ -336,7 +338,7 @@ function toAggregatedSegments(
       startSample,
       endSample,
       sampleRate: anchor.sampleRate,
-      durationMs,
+      durationUs,
       payload: {
         text: subtitle.text.length > 0 ? subtitle.text : '[alignment]',
         timingMode: 'accurate',
@@ -372,10 +374,11 @@ function mapNativeAsrMediatedError(error: unknown): AsrMediatedRuntimeError {
   const normalizedCode =
     codeFromObject.length > 0 ? codeFromObject : codeFromMessage;
 
-  if (normalizedCode === 'OFFLINE_OOM') {
+  if (normalizedCode === 'ALIGNMENT_OUT_OF_MEMORY') {
     return createAsrMediatedError(
-      'OFFLINE_OOM',
-      messageFromError || 'OFFLINE_OOM: Native alignment ran out of memory.',
+      'ALIGNMENT_OUT_OF_MEMORY',
+      messageFromError ||
+        'ALIGNMENT_OUT_OF_MEMORY: Native alignment ran out of memory.',
       error
     );
   }
@@ -538,15 +541,15 @@ export async function runAccurateAsrMediated(
         continue;
       }
 
-      const currentSegmentDurationMs =
+      const currentSegmentDurationUs =
         job.anchor.sampleRate > 0
-          ? (frameCount / job.anchor.sampleRate) * 1000
+          ? Math.round((frameCount * 1_000_000) / job.anchor.sampleRate)
           : 0;
 
       progressSession.emitStep(
         j,
         jobs.length,
-        currentSegmentDurationMs,
+        currentSegmentDurationUs,
         job.anchor
       );
 
@@ -608,7 +611,7 @@ export async function runAccurateAsrMediated(
       (a, b) => a.startSample - b.startSample || a.endSample - b.endSample
     );
 
-    const outputLiveSegmentBuffer = await createLiveSegmentBuffer({
+    const outputLiveSegmentBuffer = await createEmptyLiveSegmentBuffer({
       sourceAudioBufferId: audioInBufferId,
     });
     try {
@@ -619,7 +622,7 @@ export async function runAccurateAsrMediated(
           startSample: segment.startSample,
           endSample: segment.endSample,
           sampleRate: segment.sampleRate,
-          durationMs: segment.durationMs,
+          durationUs: segment.durationUs,
           ...(typeof segment.confidence === 'number'
             ? { confidence: segment.confidence }
             : {}),

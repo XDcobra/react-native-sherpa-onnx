@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 
@@ -15,12 +16,36 @@ namespace sherpa_onnx {
 namespace video {
 namespace preview {
 
+/**
+ * Sound for a preview that does not come from the clip's track (a mixer): PCM
+ * on the preview's media timeline, rendered on the pump thread.
+ */
+class IPcmProvider {
+ public:
+  virtual ~IPcmProvider() = default;
+  virtual int sampleRate() const = 0;
+  virtual int channels() const = 0;
+  /** The next `Render` starts at media time `tUs`. */
+  virtual void Seek(int64_t tUs) = 0;
+  /**
+   * Up to `frames` interleaved frames from the playhead; `*ptsUs` is the media
+   * time of the first. 0 at the end of the sound.
+   */
+  virtual int Render(float* out, int frames, int64_t* ptsUs) = 0;
+};
+
 class AudioFeeder {
  public:
-  AudioFeeder(std::shared_ptr<VideoEntry> entry, IAudioRenderer* renderer)
-      : reader_(std::move(entry)), renderer_(renderer) {}
+  AudioFeeder(std::shared_ptr<VideoEntry> entry, IAudioRenderer* renderer,
+              std::shared_ptr<IPcmProvider> provider = nullptr)
+      : reader_(std::move(entry)), renderer_(renderer), provider_(std::move(provider)) {}
 
   Status Configure(const AudioTrackInfo& info) {
+    if (provider_) {
+      ring_.Configure(provider_->sampleRate(), std::min(provider_->channels(), 2));
+      if (renderer_) return renderer_->Open(ring_.sampleRate(), ring_.channels());
+      return Status::Ok();
+    }
     auto st = decoder_.Configure(info, 2);
     if (!st.ok) return st;
     ring_.Configure(info.sampleRate, std::min(info.channels, 2));
@@ -28,14 +53,30 @@ class AudioFeeder {
     return Status::Ok();
   }
 
+  /**
+   * E5: the sound of a composition is cut or padded with silence to the length
+   * of the picture (`durationUs` on the output timeline), as the export does,
+   * so the sound ends with the picture and the audio clock runs to the end.
+   */
+  void SetDurationUs(int64_t durationUs) { durationUs_ = durationUs; }
+  int64_t durationUs() const { return durationUs_; }
+  /** Everything up to the length was written (the feed is done until a restart). */
+  bool fedToEnd() const { return packetsEos_; }
+
   void Start(int64_t tUs, uint64_t gen) {
     gen_ = gen;
     targetUs_ = tUs;
     pendingFrames_ = 0;
     pendingOffset_ = 0;
+    padFrame_ = provider_ ? (tUs * std::max(ring_.sampleRate(), 1)) / 1000000LL : -1;
     packetsEos_ = false;
     eosNotified_ = false;
     evictedSkips_ = 0;
+    if (provider_) {
+      provider_->Seek(tUs);
+      ring_.Clear();
+      return;
+    }
     (void)reader_.SeekTo(tUs);
     decoder_.Flush();
     (void)decoder_.Configure(*reader_.track(), 2);
@@ -47,7 +88,17 @@ class AudioFeeder {
 
   void Pump() {
     if (!renderer_) return;
-    while (ring_.availableWrite() > 1024) {
+    while (provider_ && !packetsEos_ && ring_.availableWrite() > 1024) {
+      int64_t pts = 0;
+      int n = provider_->Render(scratch_, 512, &pts);
+      if (durationUs_ > 0) n = FitToDuration(n, &pts);
+      if (n <= 0) {
+        packetsEos_ = true;
+        break;
+      }
+      ring_.Write(scratch_, n, pts);
+    }
+    while (!provider_ && ring_.availableWrite() > 1024) {
       if (packetsEos_) break;
       auto pkt = reader_.Next(0);
       if (!pkt.ok()) {
@@ -119,6 +170,33 @@ class AudioFeeder {
   int64_t evictedSkips() const { return evictedSkips_; }
 
  private:
+  /**
+   * Cuts `n` rendered frames at `durationUs_` and, when the provider ended
+   * before it, makes silence up to it. Frames are counted, never summed in
+   * microseconds.
+   */
+  int FitToDuration(int n, int64_t* ptsUs) {
+    const int rate = std::max(ring_.sampleRate(), 1);
+    const int ch = std::max(ring_.channels(), 1);
+    const int64_t limit = (durationUs_ * rate) / 1000000LL;
+    int64_t frame = padFrame_;
+    if (n > 0) {
+      // The provider's time is its frame divided into microseconds: back to the
+      // nearest frame (truncating lands one frame early on most blocks).
+      frame = (*ptsUs * rate + 500000LL) / 1000000LL;
+      padFrame_ = frame + n;
+    } else {
+      if (padFrame_ < 0) return 0;
+      frame = padFrame_;
+      n = 512;
+      std::memset(scratch_, 0, sizeof(float) * static_cast<size_t>(n) * ch);
+      *ptsUs = (frame * 1000000LL) / rate;
+      padFrame_ = frame + n;
+    }
+    if (frame >= limit) return 0;
+    return static_cast<int>(std::min<int64_t>(n, limit - frame));
+  }
+
   void Drain(bool) {
     PcmChunk chunk;
     while (decoder_.Receive(&chunk)) {
@@ -147,6 +225,8 @@ class AudioFeeder {
   FfmpegAudioDecoder decoder_;
   PcmRing ring_;
   IAudioRenderer* renderer_ = nullptr;
+  std::shared_ptr<IPcmProvider> provider_;
+  float scratch_[1024]{};
   uint64_t gen_ = 0;
   int64_t targetUs_ = 0;
   int64_t lastPtsUs_ = 0;
@@ -154,6 +234,9 @@ class AudioFeeder {
   int pendingFrames_ = 0;
   int pendingOffset_ = 0;
   int64_t pendingPtsUs_ = 0;
+  int64_t durationUs_ = 0;
+  /** Frame after the last the provider rendered (-1 before the first). */
+  int64_t padFrame_ = -1;
   int64_t pendingBaseUs_ = 0;
   bool packetsEos_ = false;
   bool eosNotified_ = false;

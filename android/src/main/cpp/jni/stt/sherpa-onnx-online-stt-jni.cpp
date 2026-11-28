@@ -293,15 +293,13 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     env->DeleteLocalRef(tokens);
   }
 
-  jfloatArray ts =
-      env->NewFloatArray(static_cast<jsize>(result.timestamps.size()));
-  if (ts) {
-    if (!result.timestamps.empty()) {
-      env->SetFloatArrayRegion(ts, 0,
-                               static_cast<jsize>(result.timestamps.size()),
-                               result.timestamps.data());
-    }
-    jstring key = env->NewStringUTF("timestamps");
+  jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
+    if (ts) {
+      if (!result.timestampsUs.empty()) {
+        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
+                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
+      }
+      jstring key = env->NewStringUTF("timestampsUs");
     env->CallObjectMethod(map, mapPut, key, ts);
     env->DeleteLocalRef(key);
     env->DeleteLocalRef(ts);

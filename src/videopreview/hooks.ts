@@ -13,7 +13,7 @@ import { createStatsRefresher, type StatsPatch } from './statsRefresh';
 import type {
   VideoPreviewPlayer,
   VideoPreviewPlayerOptions,
-  VideoPreviewSnapshot,
+  VideoPreviewStatus,
 } from './types';
 
 /**
@@ -89,7 +89,7 @@ function onNextFrame(cb: () => void): FrameHandle {
  * so they stay current while the preview plays and right after a view attaches.
  * Reads stop when the hook unmounts or `player` changes.
  *
- * `smoothPosition: true`: while `playing`, `positionMs` moves on every
+ * `smoothPosition: true`: while `playing`, `positionUs` moves on every
  * animation frame from the last reported position by the time since it was
  * true (the progress event's `nativeTimestampMs`), up to the end of the clip
  * or the live edge and at most one second past the last report. The edge of a
@@ -102,19 +102,19 @@ function onNextFrame(cb: () => void): FrameHandle {
 export function useVideoPreviewStatus(
   player: VideoPreviewPlayer | null,
   options?: { smoothPosition?: boolean }
-): VideoPreviewSnapshot | null {
+): VideoPreviewStatus | null {
   const smoothPosition = options?.smoothPosition === true;
-  const snapRef = useRef<VideoPreviewSnapshot | null>(
-    player?.initialSnapshot ?? null
+  const snapRef = useRef<VideoPreviewStatus | null>(
+    player?.initialStatus ?? null
   );
-  // When snapRef.current.positionMs was the position (wall clock).
+  // When snapRef.current.positionUs was the position (wall clock).
   const nativeTsRef = useRef(Date.now());
   const nowRef = useRef(nativeTsRef.current);
   // The live edge of the last progress event (smoothPosition).
   const edgeRef = useRef<LiveEdgeReport | null>(null);
   const cacheRef = useRef<{
-    base: VideoPreviewSnapshot | null;
-    out: VideoPreviewSnapshot | null;
+    base: VideoPreviewStatus | null;
+    out: VideoPreviewStatus | null;
   }>({ base: null, out: null });
 
   if (player == null) {
@@ -123,7 +123,7 @@ export function useVideoPreviewStatus(
       cacheRef.current = { base: null, out: null };
     }
   } else if (snapRef.current?.playerId !== player.playerId) {
-    snapRef.current = player.initialSnapshot;
+    snapRef.current = player.initialStatus;
     nativeTsRef.current = Date.now();
     nowRef.current = nativeTsRef.current;
     edgeRef.current = null;
@@ -138,7 +138,7 @@ export function useVideoPreviewStatus(
         return () => undefined;
       }
       if (!snapRef.current || snapRef.current.playerId !== player.playerId) {
-        snapRef.current = player.initialSnapshot;
+        snapRef.current = player.initialStatus;
       }
       let frame: FrameHandle | null = null;
       let active = true;
@@ -164,14 +164,14 @@ export function useVideoPreviewStatus(
           frame = onNextFrame(tick);
         }
       };
-      // `positionAtMs`: when the patched positionMs was the position.
+      // `positionAtMs`: when the patched positionUs was the position.
       const patchSnap = (
-        patch: Partial<VideoPreviewSnapshot>,
+        patch: Partial<VideoPreviewStatus>,
         positionAtMs?: number
       ) => {
         if (!snapRef.current) return;
         snapRef.current = { ...snapRef.current, ...patch };
-        if (patch.positionMs != null) {
+        if (patch.positionUs != null) {
           nativeTsRef.current =
             positionAtMs != null && Number.isFinite(positionAtMs)
               ? positionAtMs
@@ -199,38 +199,38 @@ export function useVideoPreviewStatus(
         player.addListener('stateChanged', (e) => {
           patchSnap({
             state: e.state,
-            positionMs: e.positionMs,
+            positionUs: e.positionUs,
           });
           refresher.request(true);
         }),
         player.addListener('progress', (e) => {
-          const prevEdgeMs = snapRef.current?.liveEdgeMs ?? null;
+          const prevEdgeUs = snapRef.current?.liveEdgeUs ?? null;
           edgeRef.current =
-            e.liveEdgeMs != null
+            e.liveEdgeUs != null
               ? {
                   atMs: Number.isFinite(e.nativeTimestampMs)
                     ? e.nativeTimestampMs
                     : Date.now(),
-                  growing: prevEdgeMs != null && e.liveEdgeMs > prevEdgeMs,
+                  growing: prevEdgeUs != null && e.liveEdgeUs > prevEdgeUs,
                 }
               : null;
           patchSnap(
             {
-              positionMs: e.positionMs,
+              positionUs: e.positionUs,
               seekableRange: e.seekableRange,
-              liveEdgeMs: e.liveEdgeMs,
+              liveEdgeUs: e.liveEdgeUs,
             },
             e.nativeTimestampMs
           );
           refresher.request();
         }),
         player.addListener('firstFrameRendered', (e) => {
-          patchSnap({ positionMs: e.positionMs });
+          patchSnap({ positionUs: e.positionUs });
           refresher.request(true);
         }),
         player.addListener('seekCompleted', (e) => {
-          if (e.result?.actualMs != null) {
-            patchSnap({ positionMs: e.result.actualMs });
+          if (e.result?.actualUs != null) {
+            patchSnap({ positionUs: e.result.actualUs });
           }
           refresher.request(true);
         }),
@@ -269,12 +269,12 @@ export function useVideoPreviewStatus(
 }
 
 export function useVideoPreviewProgress(player: VideoPreviewPlayer | null): {
-  positionMs: number;
-  durationMs: number | null;
+  positionUs: number;
+  durationUs: number | null;
 } {
   const snap = useVideoPreviewStatus(player);
   return {
-    positionMs: snap?.positionMs ?? 0,
-    durationMs: snap?.durationMs ?? null,
+    positionUs: snap?.positionUs ?? 0,
+    durationUs: snap?.durationUs ?? null,
   };
 }

@@ -298,7 +298,7 @@ function trackDownloadTask({
             deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
             onProgress: opts?.onProgress,
             showExtractionNotifications: opts?.showExtractionNotifications,
-            skipIntegrityProbe: opts?.skipIntegrityProbe,
+            enableIntegrityProbe: opts?.enableIntegrityProbe,
             getDownloadedList: () =>
               listDownloadedModels(category, { source: sourceId }),
             extractionOperationId: `extract:${makeModelOperationKey(

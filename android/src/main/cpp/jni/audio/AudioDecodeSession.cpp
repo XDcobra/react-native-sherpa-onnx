@@ -180,8 +180,8 @@ AudioFileProbeResult durationFromWavInfo(const WavInfo& wav) {
     return result;
   }
   const int64_t totalFrames = wav.dataSize / bytesPerFrame;
-  result.durationMs = (totalFrames * 1000) / wav.sampleRate;
-  result.isExact = result.durationMs >= 0;
+  result.durationUs = totalFrames * int64_t{1000000} / wav.sampleRate;
+  result.isExact = result.durationUs >= 0;
   return result;
 }
 
@@ -1225,7 +1225,11 @@ AudioDecodeResult decodeFileFFmpeg(
 
   // Target config
   int outSampleRate = config.targetSampleRate > 0 ? config.targetSampleRate : srcSampleRate;
-  int outChannels = config.forceMono ? 1 : srcChannels;
+  auto channelsOut = [&config](int src) {
+    if (config.forceMono) return 1;
+    return config.maxChannels > 0 ? std::min(src, config.maxChannels) : src;
+  };
+  int outChannels = channelsOut(srcChannels);
 
   bool swrReady = false;
   if (srcSampleRate > 0) {
@@ -1237,7 +1241,7 @@ AudioDecodeResult decodeFileFFmpeg(
         srcSampleRate,
         isRawAdtsDemuxer ? "adts_peek" : "codecpar");
     if (!swrReady) {
-      throw std::runtime_error("DECODE_RESAMPLE_ERROR: Failed to initialize resampler");
+      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Failed to initialize resampler");
     }
   } else {
     AUDIO_DECODE_DBG(
@@ -1251,7 +1255,7 @@ AudioDecodeResult decodeFileFFmpeg(
     }
     int frameSampleRate = decodedFrame->sample_rate > 0 ? decodedFrame->sample_rate : decCtx->sample_rate;
     if (frameSampleRate <= 0) {
-      throw std::runtime_error("DECODE_RESAMPLE_ERROR: Unknown source sample rate after first frame");
+      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Unknown source sample rate after first frame");
     }
     if (decodedFrame->ch_layout.nb_channels > 0) {
       srcChannels = decodedFrame->ch_layout.nb_channels;
@@ -1262,7 +1266,7 @@ AudioDecodeResult decodeFileFFmpeg(
     if (config.targetSampleRate <= 0) {
       outSampleRate = srcSampleRate;
     }
-    outChannels = config.forceMono ? 1 : srcChannels;
+    outChannels = channelsOut(srcChannels);
     if (onStreamInfo) {
       onStreamInfo(srcSampleRate, srcChannels);
     }
@@ -1279,7 +1283,7 @@ AudioDecodeResult decodeFileFFmpeg(
             outChannels,
             srcSampleRate,
             reason)) {
-      throw std::runtime_error("DECODE_RESAMPLE_ERROR: Failed to initialize resampler");
+      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Failed to initialize resampler");
     }
     swrReady = true;
   };
@@ -1417,7 +1421,7 @@ AudioDecodeResult decodeFileFFmpeg(
           inputFd);
 #endif
       av_packet_unref(pkt);
-      throw std::runtime_error("DECODE_DECODE_ERROR: Error sending packet to decoder");
+      throw std::runtime_error("DECODE_FAILED: Error sending packet to decoder");
     }
     av_packet_unref(pkt);
 
@@ -1425,7 +1429,7 @@ AudioDecodeResult decodeFileFFmpeg(
       int recvRet = avcodec_receive_frame(decCtx, frame);
       if (recvRet == AVERROR(EAGAIN) || recvRet == AVERROR_EOF) break;
       if (recvRet < 0) {
-        throw std::runtime_error("DECODE_DECODE_ERROR: Error receiving frame from decoder");
+        throw std::runtime_error("DECODE_FAILED: Error receiving frame from decoder");
       }
 
       ensureSwrFromFrame(frame, "decode_loop");
@@ -1453,7 +1457,7 @@ AudioDecodeResult decodeFileFFmpeg(
 
       int converted = swr_convert(swr, outBuf, maxOutSamples, inBuf, frame->nb_samples);
       if (converted < 0) {
-        throw std::runtime_error("DECODE_RESAMPLE_ERROR: Resampling failed");
+        throw std::runtime_error("DECODE_RESAMPLE_FAILED: Resampling failed");
       }
 
       // Accumulate into chunk buffer
@@ -1680,11 +1684,11 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
       stream->time_base.num > 0) {
     const double sec = stream->duration * av_q2d(stream->time_base);
     if (sec > 0) {
-      result.durationMs = static_cast<int64_t>(sec * 1000.0);
+      result.durationUs = static_cast<int64_t>(sec * 1000000.0);
       result.isExact = true;
       AUDIO_DECODE_DBG(
-          "probe_duration_ok source=stream durationMs=%lld exact=%d iformat=%s fd=%d",
-          static_cast<long long>(result.durationMs),
+          "probe_duration_ok source=stream durationUs=%lld exact=%d iformat=%s fd=%d",
+          static_cast<long long>(result.durationUs),
           result.isExact ? 1 : 0,
           iformatName,
           inputFd);
@@ -1695,11 +1699,11 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
   if (fmtCtx->duration > 0) {
     const double sec = static_cast<double>(fmtCtx->duration) / AV_TIME_BASE;
     if (sec > 0) {
-      result.durationMs = static_cast<int64_t>(sec * 1000.0);
+      result.durationUs = static_cast<int64_t>(sec * 1000000.0);
       result.isExact = true;
       AUDIO_DECODE_DBG(
-          "probe_duration_ok source=format durationMs=%lld exact=%d iformat=%s fd=%d",
-          static_cast<long long>(result.durationMs),
+          "probe_duration_ok source=format durationUs=%lld exact=%d iformat=%s fd=%d",
+          static_cast<long long>(result.durationUs),
           result.isExact ? 1 : 0,
           iformatName,
           inputFd);
@@ -1716,11 +1720,11 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
       const double sec =
           static_cast<double>(st.st_size * 8) / static_cast<double>(fmtCtx->bit_rate);
       if (sec > 0) {
-        result.durationMs = static_cast<int64_t>(sec * 1000.0);
+        result.durationUs = static_cast<int64_t>(sec * 1000000.0);
         result.isExact = false;
         AUDIO_DECODE_DBG(
-            "probe_duration_ok source=bitrate durationMs=%lld exact=%d iformat=%s fd=%d",
-            static_cast<long long>(result.durationMs),
+            "probe_duration_ok source=bitrate durationUs=%lld exact=%d iformat=%s fd=%d",
+            static_cast<long long>(result.durationUs),
             result.isExact ? 1 : 0,
             iformatName,
             inputFd);
@@ -1937,7 +1941,7 @@ AudioFileProbeResult probeFileDuration(const char* pathOrFd, int inputFd) {
   }
 
   auto wavResult = probeWavDuration(pathOrFd, inputFd);
-  if (wavResult.durationMs >= 0) {
+  if (wavResult.durationUs >= 0) {
     return wavResult;
   }
 

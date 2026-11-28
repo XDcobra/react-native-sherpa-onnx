@@ -15,7 +15,7 @@ All buffer parameters accept refs directly. Prefer refs over raw string ids. If 
 ### 1) Synthesize and save to WAV
 
 ```ts
-import { createTTS, detectTtsModel } from 'react-native-sherpa-onnx/tts';
+import { createTts, detectTtsModel } from 'react-native-sherpa-onnx/tts';
 import { createOfflineTextBufferFromText, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 import {
   createEmptyOfflineAudioBuffer,
@@ -31,7 +31,7 @@ const det = await detectTtsModel({ kind: 'app', base: 'apkAsset', path: 'models/
 if (!det.success || det.modelType !== 'vits') throw new Error(det.error ?? 'Expected VITS model');
 
 // Create engine. Explicit modelType required when you want modelOptions.
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: modelPath,
   modelType: 'vits',
   numThreads: 2,
@@ -146,7 +146,7 @@ try {
 | --- | --- | --- |
 | **Text in** | [`OfflineTextBuffer`](textbuffer-offline.md) | Populated text buffer |
 | **Audio out** | [`OfflineAudioBuffer`](audiobuffer-offline.md) | Empty buffer at model sample rate; synthesis fills it once |
-| **Engine** | `TtsEngine` via `createTTS` | `synthesize`, `updateParams`, `getModelInfo`, `getSampleRate`, `getNumSpeakers`, `destroy` |
+| **Engine** | `TtsEngine` via `createTts` | `synthesize`, `updateParams`, `getModelInfo`, `getSampleRate`, `getNumSpeakers`, `destroy` |
 
 ## Segmentation (Optional)
 
@@ -171,7 +171,7 @@ await tts.synthesize(textBuf, audioBuf, {
 
 Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live path: [tts-live.md](tts-live.md#segmentation-mandatory).
 
-With segmentation on, a failing segment does not reject the call: the result has `status: 'failed'` (or `'partial'` / a skipped segment, per `errorRecovery`). `failedSegment.error` holds the message and `failedSegment.code` the native code (for example `OFFLINE_OOM` or `TTS_EMPTY_OUTPUT`, see [Error codes](#error-codes)); `skippedSegments[i].code` works the same way.
+With segmentation on, a failing segment does not reject the call: the result has `status: 'failed'` (or `'partial'` / a skipped segment, per `errorRecovery`). `failedSegment.error` holds the message and `failedSegment.code` the native code (for example `TTS_OUT_OF_MEMORY` or `TTS_EMPTY_OUTPUT`, see [Error codes](#error-codes)); `skippedSegments[i].code` works the same way.
 
 ### Cancel
 
@@ -199,7 +199,7 @@ const run = tts.synthesize(textBuf, audioBuf, {
 
 Raw English Piper / Kitten / Matcha-EN / Kokoro-EN text needs a lexicon at init. Two supported ways:
 
-1. **Auto / `modelSource`:** put `lexicon.txt`, `lexicon-en-us.txt`, or another `lexicon-*.txt` **inside** the model folder. Detect fills `lexiconLanguages`; `createTTS` loads it via `lexiconLanguageId` (default: first after sort, `lexicon.txt` first; ZipVoice loads all of them). The shared US-English file is [`lexicon-en-us.txt`](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt); the model download adds it to the packs above ([supplement files](download-manager.md#supplement-files)). `en_GB` Piper voices then read US pronunciations.
+1. **Auto / `modelSource`:** put `lexicon.txt`, `lexicon-en-us.txt`, or another `lexicon-*.txt` **inside** the model folder. Detect fills `lexiconLanguages`; `createTts` loads it via `lexiconLanguageId` (default: first after sort, `lexicon.txt` first; ZipVoice loads all of them). The shared US-English file is [`lexicon-en-us.txt`](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt); the model download adds it to the packs above ([supplement files](download-manager.md#supplement-files)). `en_GB` Piper voices then read US pronunciations.
 2. **Custom:** set `customConfig.lexicon` to any `FileSource` (including a file outside the model folder). Auto-init does **not** mix in a lexicon from outside `modelSource`.
 
 `espeak-ng-data` is ignored. Packs may still contain it. Without a lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init still succeeds; raw text yields empty audio → `TTS_EMPTY_OUTPUT`. ZipVoice auto init is the exception: with lexicons but no English one it fails with `TTS_LEXICON_MISSING`.
@@ -207,9 +207,9 @@ Raw English Piper / Kitten / Matcha-EN / Kokoro-EN text needs a lexicon at init.
 Validate category: **`tts`**. Overview: [README — TTS](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Tts`).
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 
-const tts = await createTTS({
+const tts = await createTts({
   initMode: 'custom',
   modelType: 'vits',
   customConfig: {
@@ -225,14 +225,14 @@ const tts = await createTTS({
 
 ### `detectTtsModel(source, options?)`
 
-File-based detection **without** initializing the engine. Use before `createTTS` to get `modelType` and init the right `modelOptions`. Unified cross-feature detection: [model-detect.md](model-detect.md).
+File-based detection **without** initializing the engine. Use before `createTts` to get `modelType` and init the right `modelOptions`. Unified cross-feature detection: [model-detect.md](model-detect.md).
 
 For `FileSource` resolution problems, this promise can reject with `FILEIO_*` errors before native model detection runs.
 
 ```ts
 function detectTtsModel(
   source: FileSource,
-  options?: { modelType?: TTSModelType }
+  options?: { modelType?: TtsModelType }
 ): Promise<TtsDetectModelResult>
 ```
 
@@ -241,7 +241,7 @@ const det = await detectTtsModel({ kind: 'fs', path: '/absolute/path/to/kokoro' 
 if (!det.success) throw new Error(det.error ?? 'TTS detection failed');
 ```
 
-**Voice count before loading.** `det.numSpeakers` is the number of voices (speaker ids `0 .. numSpeakers - 1`), read from the model files without loading the engine, so a picker can show "voice n of N" before `createTTS`. It is the same value `tts.getNumSpeakers()` returns later; `0` or `1` means one voice.
+**Voice count before loading.** `det.numSpeakers` is the number of voices (speaker ids `0 .. numSpeakers - 1`), read from the model files without loading the engine, so a picker can show "voice n of N" before `createTts`. It is the same value `tts.getNumSpeakers()` returns later; `0` or `1` means one voice.
 
 | Model type | Source of `numSpeakers` |
 | --- | --- |
@@ -252,15 +252,15 @@ if (!det.success) throw new Error(det.error ?? 'TTS detection failed');
 
 It is also omitted for name-only detection (no model folder on disk) and when the files cannot be read.
 
-### `createTTS(options)`
+### `createTts(options)`
 
 ```ts
-function createTTS(options: TTSInitializeOptions | FileSource): Promise<TtsEngine>
+function createTts(options: TtsInitializeOptions | FileSource): Promise<TtsEngine>
 ```
 
 ```ts
 // With explicit modelType (required for modelOptions):
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: { kind: 'fs', path: '/models/vits-piper-en' },
   modelType: 'vits',
   numThreads: 2,
@@ -268,7 +268,7 @@ const tts = await createTTS({
 });
 
 // With auto-detect (no modelOptions available):
-const tts = await createTTS({ kind: 'app', base: 'apkAsset', path: 'models/vits-piper-en' });
+const tts = await createTts({ kind: 'app', base: 'apkAsset', path: 'models/vits-piper-en' });
 ```
 
 ### `tts.synthesize(textIn, audioOut, options?)`
@@ -336,7 +336,7 @@ await tts.updateParams({ modelType: 'vits', modelOptions: { vits: { lengthScale:
 ### `tts.getModelInfo()`
 
 ```ts
-getModelInfo(): Promise<TTSModelInfo>  // { sampleRate: number; numSpeakers: number }
+getModelInfo(): Promise<TtsModelInfo>  // { sampleRate: number; numSpeakers: number }
 ```
 
 ```ts
@@ -389,7 +389,7 @@ const buf = await createEmptyOfflineAudioBuffer(22050);
 // buf.info.numSamples === 0 — synthesis fills it exactly once
 ```
 
-> The output buffer's `sampleRate` must equal the model output rate — read it with `tts.getSampleRate()` before allocating. Each `createTTS()` has a unique `instanceId`; do not use it after `destroy()`. Voice cloning (Zipvoice / Pocket only) requires an `OfflineAudioBuffer` reference, not raw samples.
+> The output buffer's `sampleRate` must equal the model output rate — read it with `tts.getSampleRate()` before allocating. Each `createTts()` has a unique `instanceId`; do not use it after `destroy()`. Voice cloning (Zipvoice / Pocket only) requires an `OfflineAudioBuffer` reference, not raw samples.
 
 ### Convert output buffer to file
 
@@ -434,7 +434,7 @@ getPipelineAudioBufferInfo(bufferId: PipelineAudioBufferIdSource): Promise<Pipel
 
 ```ts
 const info = await getPipelineAudioBufferInfo(audioBuf);
-// info.numSamples, info.sampleRate, info.durationMs, info.channelCount
+// info.numSamples, info.sampleRate, info.durationUs, info.channelCount
 ```
 
 ### `releasePipelineAudioBuffer(bufferId)` / `releasePipelineTextBuffer(bufferId)`
@@ -464,7 +464,7 @@ await releasePipelineTextBuffer(textBuf);   // frees native text buffer
 
 ```mermaid
 flowchart LR
-  A[OfflineTextBuffer] --> B[createTTS().synthesize]
+  A[OfflineTextBuffer] --> B[createTts().synthesize]
   B --> C[OfflineAudioBuffer]
   C --> D[Playback or saveAudioAsFile]
 ```
@@ -511,15 +511,15 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 
 ### Core TTS types (`react-native-sherpa-onnx/tts`)
 
-`FileSource` (used in `createTTS` / init options) is imported from **`react-native-sherpa-onnx/fileio`**, not from the TTS entry.
+`FileSource` (used in `createTts` / init options) is imported from **`react-native-sherpa-onnx/fileio`**, not from the TTS entry.
 
 | Type | Description |
 | --- | --- |
-| `TTSModelType` | `'vits' \| 'matcha' \| 'kokoro' \| 'kitten' \| 'pocket' \| 'zipvoice' \| 'supertonic' \| 'auto'` |
+| `TtsModelType` | `'vits' \| 'matcha' \| 'kokoro' \| 'kitten' \| 'pocket' \| 'zipvoice' \| 'supertonic' \| 'auto'` |
 | `TTS_MODEL_TYPES` | Readonly runtime list |
 | `isTtsModelType` | Runtime guard |
-| `TTSInitializeOptions` | Discriminated union: concrete `modelType` required for `modelOptions` |
-| `TTSInitializeOptionsBase` | Shared fields: `modelSource`, `provider?`, `numThreads?`, `debug?`, `ruleFsts?`, `ruleFars?`, `maxNumSentences?`, `silenceScale?` |
+| `TtsInitializeOptions` | Discriminated union: concrete `modelType` required for `modelOptions` |
+| `TtsAutoInitializeOptionsBase` | Shared fields of the auto init: `modelSource`, `provider?`, `numThreads?`, `debug?`, `ruleFsts?`, `ruleFars?`, `maxNumSentences?`, `silenceScale?` |
 | `TtsUpdateOptions` | Arg to `updateParams()` — same per-`modelType` coupling as init |
 | `TtsSynthesisOptions` | `{ sid?, speed?, silenceScale?, numSteps?, lang?, extra?, voiceClone?, phonemeCodepoints?, tokens?, segmentation?, onProgress?, signal?, … }` — `numSteps` for **supertonic** (no clone), **zipvoice**, **pocket** (with `voiceClone`); `phonemeCodepoints` (vits/matcha/kokoro/kitten) or `tokens` (ZipVoice) are exclusive; see `supportsNumSteps` / `requiresVoiceCloneForNumSteps` |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
@@ -535,7 +535,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TtsMatchaModelOptions` | `{ noiseScale?, lengthScale? }` |
 | `TtsKokoroModelOptions` / `TtsKittenModelOptions` | `{ lengthScale? }` |
 | `TtsEngine` | `synthesize`, `updateParams`, `getModelInfo`, `getSampleRate`, `getNumSpeakers`, `destroy` |
-| `TTSModelInfo` | `{ sampleRate: number; numSpeakers: number }` |
+| `TtsModelInfo` | `{ sampleRate: number; numSpeakers: number }` |
 | `TtsDetectModelResult` | Return of `detectTtsModel()` |
 | `DetectedModelEntry` | `{ type: string; modelDir: string }` |
 | `DetectionSource` | Trace literals from native detection |
@@ -548,7 +548,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | Type | Description |
 | --- | --- |
 | `OfflineAudioBufferRef` | `{ info: OfflineAudioBufferInfo; bufferId: OfflineBufferHandle }` |
-| `OfflineAudioBufferInfo` | `{ bufferId, sampleRate, channelCount, numSamples, durationMs }` |
+| `OfflineAudioBufferInfo` | `{ bufferId, sampleRate, channelCount, numSamples, durationUs }` |
 | `OfflineBufferHandle` | Branded string `off_*` |
 | `OfflineTextBufferRef` | `{ info: OfflineTextBufferInfo; bufferId: OfflineTextBufferHandle }` |
 | `OfflineTextBufferHandle` | Branded string `txt_off_*` |
@@ -567,21 +567,14 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_OUTPUT_SAMPLE_RATE_MISMATCH` | `synthesize` | `audioOut.sampleRate` ≠ model output rate — use `tts.getSampleRate()` to allocate |
 | `TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND` | `synthesize` (voice clone) | `referenceAudioBufferId` not in registry — released before synthesis |
 | `TTS_REFERENCE_AUDIO_BUFFER_KIND_MISMATCH` | `synthesize` (voice clone) | Reference buffer is not an offline audio buffer |
-| `TTS_GENERATE_ERROR` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
+| `TTS_GENERATE_FAILED` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
 | `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed) |
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
-| `TTS_LEXICON_MISSING` | `createTTS` (auto init) | A `zipvoice` model has lexicons but no English one (`lexicon-en*.txt` / `lexicon-*-en.txt`), so every English word would be skipped. The message names the file (`lexicon-en-us.txt`). Run `ensureModel` for a catalog model, or add the file to the model folder. Setting `lexiconLanguageId` skips the check |
+| `TTS_LEXICON_MISSING` | `createTts` (auto init) | A `zipvoice` model has lexicons but no English one (`lexicon-en*.txt` / `lexicon-*-en.txt`), so every English word would be skipped. The message names the file (`lexicon-en-us.txt`). Run `ensureModel` for a catalog model, or add the file to the model folder. Setting `lexiconLanguageId` skips the check |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
-| `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
-| `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `synthesize` | `numSteps` set on Zipvoice / Pocket without `voiceClone.referenceAudio` |
-| `TTS_INIT_ERROR` | `createTTS` | Native init or model detection failed (Android: the message carries the reason) |
-| `TTS_UPDATE_ERROR` | `updateParams` | Android: update while streaming, re-detection failed, or the native update failed |
-| `TTS_ERROR` | `getSampleRate`, `getNumSpeakers` | Android: the native query failed |
-| `TTS_RELEASE_ERROR` | `destroy` | Android: releasing the native resources failed |
-| `TTS_CLEANUP_ERROR` | `destroy` | iOS: releasing the native resources failed |
 | `ORCHESTRATION_CANCELLED` | `synthesize` | `signal` aborted; `name` is `'AbortError'` |
 | `TTS_CANCELLED` | native `synthesizeTts` | The call was stopped through `cancelTtsSynthesis(operationId)`. `synthesize` reports it as `ORCHESTRATION_CANCELLED` |
-| `OFFLINE_OOM` | `synthesize`, `createTTS` (Android) | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `TTS_OUT_OF_MEMORY` | `synthesize`, `createTts` (Android) | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 ## Troubleshooting
 
@@ -590,16 +583,16 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_OUTPUT_SAMPLE_RATE_MISMATCH` | Wrong sample rate on `createEmptyOfflineAudioBuffer` | Call `tts.getSampleRate()` first and pass that value |
 | `TTS_AUDIO_OUT_ALREADY_POPULATED` | Reusing the same `audioBuf` for a second call | Create a fresh buffer per `synthesize` call |
 | `TTS_TEXT_BUFFER_NOT_FOUND` | Buffer released before `synthesize` | Release **after** synthesis in a `finally` block |
-| `TTS_GENERATE_ERROR` + Zipvoice | `referenceText` empty or missing | `voiceClone.referenceText` must be non-empty for Zipvoice |
-| `TTS_GENERATE_ERROR` + cloning | Non-Zipvoice/Pocket model with `voiceClone` | Only Zipvoice and Pocket support voice cloning |
+| `TTS_GENERATE_FAILED` + Zipvoice | `referenceText` empty or missing | `voiceClone.referenceText` must be non-empty for Zipvoice |
+| `TTS_GENERATE_FAILED` + cloning | Non-Zipvoice/Pocket model with `voiceClone` | Only Zipvoice and Pocket support voice cloning |
 | `TTS_EMPTY_OUTPUT` + Zipvoice | No word of the text is in the loaded lexicons (English text without an English lexicon), or the text is very short for the reference clip | Add `lexicon-en-us.txt` (see [ZipVoice lexicons](#2-voice-cloning-zipvoice--pocket)); use a longer text, a shorter reference clip or a lower `speed` |
 | ZipVoice output short and unintelligible | English words missing from the lexicons are skipped, in the text and in `referenceText` | Add `lexicon-en-us.txt` next to the zh lexicon |
-| `TTS_LEXICON_MISSING` on `createTTS` | ZipVoice pack installed without the English lexicon | `ensureModel(ModelCategory.Tts, id)` downloads it; or add `lexicon-en-us.txt` to the model folder |
+| `TTS_LEXICON_MISSING` on `createTts` | ZipVoice pack installed without the English lexicon | `ensureModel(ModelCategory.Tts, id)` downloads it; or add `lexicon-en-us.txt` to the model folder |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `numSteps` on vits/matcha/kokoro/kitten | Use Supertonic, Zipvoice, or Pocket; or omit `numSteps` |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `numSteps` on Zipvoice/Pocket without `voiceClone` | Pass `voiceClone.referenceAudio` |
 | Memory grows over time | Buffers not released | Always call `releasePipelineAudioBuffer` / `releasePipelineTextBuffer` after use |
 | Init throws with `modelOptions` | `modelType: 'auto'` or omitted | Set explicit `modelType` before passing `modelOptions` |
-| Methods throw after `destroy` | Engine already released | Create a new engine via `createTTS()` |
+| Methods throw after `destroy` | Engine already released | Create a new engine via `createTts()` |
 
 ## Use case examples
 
@@ -609,12 +602,12 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 Create a text buffer, synthesize into an offline audio buffer, then export WAV for sharing or playback.
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import { createOfflineTextBufferFromText, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 import { createEmptyOfflineAudioBuffer, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
 import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
 
-const tts = await createTTS({
+const tts = await createTts({
   modelSource: { kind: 'fs', path: '/path/to/kokoro' },
   modelType: 'kokoro',
   numThreads: 2,
@@ -641,7 +634,7 @@ await tts.destroy();
 Split a large text buffer into sentence-level chunks and synthesize each with the offline engine, keeping peak RAM bounded. Quality may degrade slightly at segment boundaries.
 
 ```ts
-const tts = await createTTS({ modelSource: { kind: 'fs', path: '/path/to/vits' }, modelType: 'vits' });
+const tts = await createTts({ modelSource: { kind: 'fs', path: '/path/to/vits' }, modelType: 'vits' });
 const sr = await tts.getSampleRate();
 
 const longText = '...'; // several hundred words
@@ -675,7 +668,7 @@ See [segmentation-engine.md](segmentation-engine.md) for policy tuning.
 Pass a reference WAV via `voiceClone` so Pocket synthesizes the prompt text in that speaker's timbre.
 
 ```ts
-import { createTTS } from 'react-native-sherpa-onnx/tts';
+import { createTts } from 'react-native-sherpa-onnx/tts';
 import { createOfflineTextBufferFromText, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 import {
   createEmptyOfflineAudioBuffer,
@@ -683,7 +676,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 
-const tts = await createTTS({ modelSource: { kind: 'fs', path: '/path/to/pocket' }, modelType: 'pocket' });
+const tts = await createTts({ modelSource: { kind: 'fs', path: '/path/to/pocket' }, modelType: 'pocket' });
 const sr = await tts.getSampleRate();
 
 const refAudio = await createOfflineAudioBufferFromFile({ kind: 'fs', path: '/path/to/reference.wav' });
@@ -706,8 +699,10 @@ await tts.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/tts_1.png) | ![Example 2](./images/example/tts_2.png) | ![Example 3](./images/example/tts_3.png) |
+| ![Offline TTS: model choices, output device and text to synthesize](./images/example/tts_1.png) | ![Offline TTS: model information and synthesis option fields](./images/example/tts_2.png) | ![Offline TTS: generated audio summary, Save and generated buffer list](./images/example/tts_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Text-to-Speech (offline) screen — left: step 1, the TTS model choices, with the output device and the text to synthesize; middle: the model information and the synthesis options (speaker, speed, scales); right: the generated audio summary with the Save control and the generated buffer with Play and Delete.*
 
 
 The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/tts/OfflineTTSScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#text-to-speech-offline).
@@ -722,7 +717,7 @@ The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/
 - [execution-providers.md](execution-providers.md) — ORT execution providers
 - [download-manager.md](download-manager.md) — downloading TTS models (`ModelCategory.Tts`)
 - [model-languages.md](model-languages.md) — language hint helpers and `detectTtsModel(...).languages`
-- [README — SDK 1.0 breaking changes](../README.md)
+- [README — Breaking changes in 1.0.0](../README.md)
 
 
 ## Native crash diagnostics

@@ -45,7 +45,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   getLiveSegmentBufferSegments,
   readLiveSegment,
   releasePipelineSegmentBuffer,
@@ -69,7 +69,7 @@ const engine = await createStreamingDiarization({
   modelType: 'sortformer',
   onset: 0.5,
   offset: 0.5,
-  minDurationOff: 0.5, // Merge turns from the same speaker separated by <= 0.5s
+  minDurationOffMs: 500, // Merge turns from the same speaker separated by <= 0.5s
 });
 
 console.log('Model properties:', {
@@ -77,12 +77,12 @@ console.log('Model properties:', {
   maxSpeakers: engine.maxSpeakers,     // 4
   feedSamples: engine.feedSamples,     // 160000 (10.0s window)
   strideSamples: engine.strideSamples, // 158720 (9.92s stride)
-  latencySeconds: engine.latencySeconds, // ~10.0s
+  latencyUs: engine.latencyUs, // ~10 000 000 (10 s)
 });
 
 // 3. Set up pipeline buffers
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: engine.sampleRate });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   onSegmentAppended: async (e) => {
     const meta = await readLiveSegment(e);
@@ -148,8 +148,8 @@ Inspects the provided file source. For Sortformer streaming models, returns `isS
 ```ts
 function detectDiarizationModel(
   source: FileSource,
-  options?: { modelType?: DiarizationModelKind | 'auto'; assetName?: string; debug?: boolean }
-): Promise<DiarizationDetectResult>;
+  options?: { modelType?: DiarizationModelType; assetName?: string; debug?: boolean }
+): Promise<DiarizationDetectModelResult>;
 ```
 
 ```ts
@@ -163,7 +163,7 @@ console.log(det.modelType);   // 'sortformer'
 
 ### `createStreamingDiarization(options)`
 
-Creates and initializes the native streaming diarization engine. Init modes: **`auto`** (default — `modelSource` + optional `modelType`) or **`custom`** (`initMode: 'custom'` + `customConfig: { model, metadata? }`). Shared tuning: `onset`, `offset`, `padOnset`, `padOffset`, `minDurationOn`, `minDurationOff`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug`.
+Creates and initializes the native streaming diarization engine. Init modes: **`auto`** (default — `modelSource` + optional `modelType`) or **`custom`** (`initMode: 'custom'` + `customConfig: { model, metadata? }`). Shared tuning: `onset`, `offset`, `padOnsetUs`, `padOffsetUs`, `minDurationOnMs`, `minDurationOffMs`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug`.
 
 ```ts
 function createStreamingDiarization(
@@ -178,7 +178,7 @@ const engine = await createStreamingDiarization({
   modelType: 'sortformer',
   onset: 0.5,
   offset: 0.5,
-  minDurationOff: 0.5,
+  minDurationOffMs: 500,
 });
 
 // Custom mode
@@ -192,7 +192,7 @@ const engine = await createStreamingDiarization({
 });
 ```
 
-Engine read-only properties after init: `instanceId`, `sampleRate` (always `16000`), `maxSpeakers` (e.g. `4`), `feedSamples`, `strideSamples`, `latencySeconds`.
+Engine read-only properties after init: `instanceId`, `sampleRate` (always `16000`), `maxSpeakers` (e.g. `4`), `feedSamples`, `strideSamples`, `latencyUs`.
 
 ### `engine.startPipeline(audioIn, segmentOut, options?)`
 
@@ -334,7 +334,7 @@ const engine = await createStreamingDiarization({
   rightContext: 7,
   fifoLen: 188,
 });
-console.log(engine.latencySeconds); // 1.04
+console.log(engine.latencyUs); // 1040000
 ```
 
 **Nemotron-3** (`diar_streaming_nemotron3_sortformer_8spk*`) uses the same Sortformer streaming API and runner. Pack metadata includes named presets (`offline`, `low_latency`, `very_low_latency`, `ultra_low_latency`). The pack default is **`offline`** (`default_latency_preset` in `metadata.json`, ≈30.4s) — pass `latencyPreset: 'low_latency'` (or lower) for live mic. Prefer presets over hard-coded v2.1 numbers:
@@ -402,22 +402,22 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | native worker appends a speaker turn to `LiveSegmentBuffer` | set on `createLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
+| `onSegmentAppended` | `LiveSegmentBufferSegmentAppendedEvent` (notify scalars) | native worker appends a speaker turn to `LiveSegmentBuffer` | set on `createEmptyLiveSegmentBuffer`; **no `payload` on the event** — pull with `readLiveSegment` |
 
 Live segment commits are **notify + pull**. Timing/routing fields come on the event; `payload.speaker` (cluster index) only after pull. Canonical detail: [segmentbuffer-streaming — Committed segments](segmentbuffer-streaming.md#committed-segments-onsegmentappended-notify--pull).
 
 ```ts
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
   onSegmentAppended: async (e) => {
     // cheap: enough for UI timing / count
-    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationMs}ms`);
+    console.log(`#${e.segmentIndex}`, e.startSample, e.endSample, `${e.durationUs / 1000} ms`);
 
     // only when you need richness (speaker cluster):
     const meta = await readLiveSegment(e);
@@ -440,14 +440,14 @@ const segmentOut = await createLiveSegmentBuffer({
 | --- | --- |
 | `StreamingDiarizationConcreteModelType` | `'sortformer'` |
 | `StreamingDiarizationModelType` | `'sortformer' \| 'auto'` |
-| `StreamingDiarizationInitOptionsShared` | Shared tuning: `onset`, `offset`, `padOnset`, `padOffset`, `minDurationOn`, `minDurationOff`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug` |
+| `StreamingDiarizationInitializeOptionsShared` | Shared tuning: `onset`, `offset`, `padOnsetUs`, `padOffsetUs`, `minDurationOnMs`, `minDurationOffMs`, `medianWindow`, `chunkLen`, `rightContext`, `fifoLen`, `latencyPreset`, `numThreads`, `provider`, `debug` |
 | `StreamingDiarizationAutoInitializeOptions` | Auto init: `modelSource`, `quantization?`, `modelType?` + shared tuning |
 | `StreamingDiarizationCustomInitializeOptions` | Custom init: `initMode: 'custom'`, `modelType`, `customConfig: { model, metadata? }` + shared tuning |
 | `StreamingDiarizationInitializeOptions` | Union of auto and custom init options |
 | `StreamingDiarizationOptions` | Pipeline start options: `{ chunkSize?: number }` |
-| `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencySeconds`) |
+| `StreamingDiarizationEngine` | `startPipeline`, `feed`, `flush`, `reset`, `destroy` + read-only props (`instanceId`, `sampleRate`, `maxSpeakers`, `feedSamples`, `strideSamples`, `latencyUs`) |
 | `DiarizationPipelineHandle` | `stop`, `flush`, `reset`, `getStatus`, `completed` + read-only `instanceId`, `pipelineId` |
-| `DiarizationDetectResult` | Return of `detectDiarizationModel()` |
+| `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
 | `DiarizationCustomConfig` | `{ model: FileSource; metadata?: FileSource }` |
 
 ### Shared pipeline types (`react-native-sherpa-onnx/audiobuffer`)
@@ -473,13 +473,15 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 
 | Error code | Explanation |
 | --- | --- |
-| `DETECT_ERROR` | Model detection failed or input directory is invalid. |
-| `DIARIZATION_INIT_ERROR` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
-| `DIARIZATION_ERROR` | General streaming runtime error (e.g. a `feed` / `flush` inference failure, pipeline start failure). |
+| `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |
+| `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
+| `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |
+| `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
-| `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on an engine or native instance that is not initialized (unknown or released `instanceId`, or a call on an engine after `destroy()`). |
+| `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
-| `STREAMING_PIPELINE_ERROR` | Fatal pipeline worker thread exception. |
+| `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
+| `PIPELINE_FAILED` | Fatal pipeline worker thread exception. |
 
 ---
 
@@ -536,7 +538,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveSegmentBuffer,
+  createEmptyLiveSegmentBuffer,
   readLiveSegment,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -546,7 +548,7 @@ const engine = await createStreamingDiarization({
   modelType: 'sortformer',
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: engine.sampleRate });
-const segmentOut = await createLiveSegmentBuffer({
+const segmentOut = await createEmptyLiveSegmentBuffer({
   sourceAudioBufferId: audioIn,
   onSegmentAppended: async (e) => {
     const meta = await readLiveSegment(e);
@@ -612,8 +614,10 @@ await pipeline.reset(); // clear Sortformer state; pipeline keeps running
 ## Example app
 
 
-| ![Example 1](./images/example/diarization_streaming_1.png) | ![Example 2](./images/example/diarization_streaming_2.png) | ![Example 3](./images/example/diarization_streaming_3.png) |
+| ![Streaming diarization: Sortformer model setup with latency profile choices](./images/example/diarization_streaming_1.png) | ![Streaming diarization: active speaker cards and meeting airtime analytics](./images/example/diarization_streaming_2.png) | ![Streaming diarization: speaker turn timeline and pipeline diagnostics](./images/example/diarization_streaming_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Speaker diarization (streaming) screen — left: the model and engine setup with the streaming latency profiles; middle: the active speaker cards and the airtime analytics; right: the speaker turn timeline and the pipeline diagnostics with the event log.*
 
 
 The monorepo example exposes **Speaker diarization (streaming)** as a developer showcase for this API. See [example/README.md](../example/README.md#speaker-diarization-streaming).

@@ -27,7 +27,8 @@ struct OnlineSttInitResult {
 struct OnlineSttStreamResult {
     std::string text;
     std::vector<std::string> tokens;
-    std::vector<float> timestamps;
+    /** Token start times in µs (sherpa's float seconds, rounded once here). */
+    std::vector<int64_t> timestampsUs;
     bool isEndpoint = false;
 };
 

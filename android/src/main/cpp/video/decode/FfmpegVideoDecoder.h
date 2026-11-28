@@ -16,6 +16,13 @@ class FfmpegVideoDecoder : public DecoderBackend {
  public:
   FfmpegVideoDecoder();
   ~FfmpegVideoDecoder() override;
+  /**
+   * GPU input (G3), set before decoding: 10-bit frames keep 10 bits as P010
+   * (16-bit, MSB-aligned Y and interleaved CbCr; `DecodedRawFrame::bitDepth`
+   * 10, strides in bytes) for the compositor's plane upload. Off (the
+   * default, the CPU path): 10-bit is narrowed to 8-bit NV12 as before.
+   */
+  void SetKeepHighBitDepth(bool on) { keepHighBitDepth_ = on; }
   Status Configure(const VideoTrackInfo& track) override;
   Status Submit(const EncodedPacket& packet) override;
   Status Flush() override;
@@ -32,6 +39,7 @@ class FfmpegVideoDecoder : public DecoderBackend {
   int submitCount_ = 0;
   int flushCount_ = 0;
   bool configured_ = false;
+  bool keepHighBitDepth_ = false;
   std::mutex outMu_;
   std::deque<DecodedRawFrame> out_;
 };

@@ -135,8 +135,8 @@ type Note = {
   blockId: string;
   sectionId: string;
   /** The sentences the selection touched (the note's marker sits at their end). */
-  sentenceStart: number;
-  sentenceEnd: number;
+  sentenceUtf16Start: number;
+  sentenceUtf16End: number;
   quote: string;
   time: string;
 };
@@ -344,7 +344,7 @@ export default function ReaderScreen() {
           at: position,
           recognize: {
             readingDirection: direction,
-            ...(engine.family === 'paddleocr_vl'
+            ...(engine.modelType === 'paddleocr_vl'
               ? { instruction: { task: paddleTask } }
               : {}),
           },
@@ -470,7 +470,7 @@ export default function ReaderScreen() {
     onError: onListenError,
   });
   readAloudStopRef.current = listen.stop;
-  const spoken = useReadAloudHighlights(listen.timeline, listen.positionMs, {
+  const spoken = useReadAloudHighlights(listen.timeline, listen.positionUs, {
     show,
   });
 
@@ -628,8 +628,8 @@ export default function ReaderScreen() {
             key: `note:${now.getTime()}`,
             blockId: a.blockId,
             sectionId,
-            sentenceStart: a.sentenceStart,
-            sentenceEnd: a.sentenceEnd,
+            sentenceUtf16Start: a.sentenceUtf16Start,
+            sentenceUtf16End: a.sentenceUtf16End,
             quote: a.text.length > 140 ? `${a.text.slice(0, 140)}…` : a.text,
             time: now.toLocaleTimeString([], {
               hour: '2-digit',
@@ -638,11 +638,11 @@ export default function ReaderScreen() {
           },
         ]);
       } else if (a.itemId === 'mark') {
-        const key = `${a.blockId}:${a.start}-${a.end}`;
+        const key = `${a.blockId}:${a.utf16Start}-${a.utf16End}`;
         setMarks((m) => {
           const next = { ...m };
           if (next[key]) delete next[key];
-          else next[key] = { from: at(a.start), to: at(a.end) };
+          else next[key] = { from: at(a.utf16Start), to: at(a.utf16End) };
           return next;
         });
       } else if (a.itemId === 'listen') {
@@ -650,7 +650,7 @@ export default function ReaderScreen() {
           setPanel('listen');
           return;
         }
-        listenFrom(at(a.start));
+        listenFrom(at(a.utf16Start));
       }
     },
     [listenFrom, loadTexts, tts.currentModelFolder]
@@ -660,7 +660,7 @@ export default function ReaderScreen() {
   const markerCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const n of notes) {
-      const id = `notes:${n.blockId}:${n.sentenceStart}-${n.sentenceEnd}`;
+      const id = `notes:${n.blockId}:${n.sentenceUtf16Start}-${n.sentenceUtf16End}`;
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     testMarkers.forEach((m, i) => counts.set(m.id, i + 1));
@@ -670,14 +670,14 @@ export default function ReaderScreen() {
   const markers = useMemo<ReaderMarker[]>(() => {
     const groups = new Map<string, Note[]>();
     for (const n of notes) {
-      const id = `notes:${n.blockId}:${n.sentenceStart}-${n.sentenceEnd}`;
+      const id = `notes:${n.blockId}:${n.sentenceUtf16Start}-${n.sentenceUtf16End}`;
       groups.set(id, [...(groups.get(id) ?? []), n]);
     }
     const list: ReaderMarker[] = [...groups].map(([id, group]) => ({
       id,
       blockId: group[0]!.blockId,
-      start: group[0]!.sentenceStart,
-      end: group[0]!.sentenceEnd,
+      utf16Start: group[0]!.sentenceUtf16Start,
+      utf16End: group[0]!.sentenceUtf16End,
       accessibilityLabel: `${group.length} ${
         group.length === 1 ? 'note' : 'notes'
       }`,
@@ -692,7 +692,9 @@ export default function ReaderScreen() {
         return;
       }
       const group = notes.filter(
-        (n) => `notes:${n.blockId}:${n.sentenceStart}-${n.sentenceEnd}` === id
+        (n) =>
+          `notes:${n.blockId}:${n.sentenceUtf16Start}-${n.sentenceUtf16End}` ===
+          id
       );
       if (group.length === 0) return;
       Alert.alert(

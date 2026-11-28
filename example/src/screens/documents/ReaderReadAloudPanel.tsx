@@ -5,7 +5,7 @@ import {
   extractDocumentImages,
 } from 'react-native-sherpa-onnx/document';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import { releaseOfflineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   computeDocumentKey,
   createReaderDocument,
@@ -77,7 +77,7 @@ export function ReaderReadAloudPanel({
   const imagesRef = useRef<string | null>(null);
   const docRef = useRef<ReaderDocument | null>(null);
 
-  const { play, stop, busy, playing, timeline, positionMs } =
+  const { play, stop, busy, playing, timeline, positionUs } =
     useReaderReadAloud(doc, {
       getEngine,
       sampleRate,
@@ -108,7 +108,7 @@ export function ReaderReadAloudPanel({
           }
         }
         if (cancelled) {
-          if (images) releaseOfflineImageBuffer(images).catch(() => {});
+          if (images) releasePipelineImageBuffer(images).catch(() => {});
           return;
         }
         imagesRef.current = images ?? null;
@@ -137,7 +137,7 @@ export function ReaderReadAloudPanel({
       if (d) releaseReaderDocument(d).catch(() => {});
       const img = imagesRef.current;
       imagesRef.current = null;
-      if (img) releaseOfflineImageBuffer(img).catch(() => {});
+      if (img) releasePipelineImageBuffer(img).catch(() => {});
     };
   }, [source, textBuffer]);
 
@@ -151,7 +151,7 @@ export function ReaderReadAloudPanel({
   };
 
   // ---- Highlights: the chosen start paragraph, then sentence and word ----
-  const readAloud = useReadAloudHighlights(timeline, positionMs, {
+  const readAloud = useReadAloudHighlights(timeline, positionUs, {
     show,
     sentenceStyle: { style: sentenceStyle },
     wordStyle: { style: wordStyle },

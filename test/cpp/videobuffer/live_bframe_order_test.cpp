@@ -100,7 +100,7 @@ class LiveBFrameOrder : public ::testing::Test {
                                        SpoolRetentionMode spool = SpoolRetentionMode::None,
                                        double maxSeconds = 0) {
     LiveVideoOptions lo;
-    lo.ringSeconds = ringSeconds;
+    lo.ringUs = ringSeconds * 1000000;
     lo.spool.mode = spool;
     lo.spool.maxSeconds = maxSeconds;
     if (spool == SpoolRetentionMode::MaxSeconds) lo.spool.segmentSeconds = 1;
@@ -327,7 +327,7 @@ TEST_F(LiveBFrameOrder, TheExportOfAFinishedBufferHasEveryFrameInOrder) {
   unlink(path.c_str());
   VideoExportOptions opts;
   opts.bitrate = 500000;
-  opts.includeAudio = false;
+  opts.audioSource = ExportAudioSource::None;
   opts.decodePolicy = sherpa_onnx::codec::Policy::Software;
   auto st = VideoExportSession::Run(live->id(), path, "mp4", opts, nullptr, nullptr);
   unlink(path.c_str());

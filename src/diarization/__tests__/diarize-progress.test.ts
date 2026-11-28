@@ -19,7 +19,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     initializeDiarization: jest.fn(),
     diarizeOffline: jest.fn(),
     cancelDiarization: jest.fn(),
-    unloadDiarization: jest.fn(),
+    destroyDiarization: jest.fn(),
   },
 }));
 

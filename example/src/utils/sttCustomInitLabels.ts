@@ -12,7 +12,7 @@ export const STT_CUSTOM_PATH_LABELS: Record<SttCustomPathKey, string> = {
   whisperEncoder: 'Whisper encoder (.onnx)',
   whisperDecoder: 'Whisper decoder (.onnx)',
   funasrEncoderAdaptor: 'FunASR encoder adaptor',
-  funasrLLM: 'FunASR LLM',
+  funasrLlm: 'FunASR LLM',
   funasrEmbedding: 'FunASR embedding',
   funasrTokenizer: 'FunASR tokenizer',
   qwen3ConvFrontend: 'Qwen3 conv frontend',

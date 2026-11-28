@@ -43,7 +43,7 @@ describe('offline resample public API', () => {
       sampleRate: 48000,
       channelCount: 1,
       numSamples: 480,
-      durationMs: 10,
+      durationUs: 10_000,
     });
     mockNative.createOfflineAudioBufferFromOffline.mockResolvedValue({
       bufferId: 'off_33333333-3333-3333-3333-333333333333',
@@ -52,7 +52,7 @@ describe('offline resample public API', () => {
       sampleRate: 48000,
       channelCount: 1,
       numSamples: 480,
-      durationMs: 10,
+      durationUs: 10_000,
     });
   });
 

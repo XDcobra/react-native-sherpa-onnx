@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
   assertLanguageIdCustomConfig,
-  createLanguageIdentification,
+  createLanguageId,
   detectLanguageIdModel,
   type LanguageIdCustomConfig,
-  type LanguageIdentificationEngine,
+  type LanguageIdEngine,
 } from 'react-native-sherpa-onnx/language-identification';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearLanguageIdCache,
   getLanguageIdCache,
@@ -85,7 +85,7 @@ export function useLanguageIdModelInit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const engineRef = useRef<LanguageIdentificationEngine | null>(null);
+  const engineRef = useRef<LanguageIdEngine | null>(null);
 
   const isEngineInitialized = initializedSummary != null;
 
@@ -146,7 +146,7 @@ export function useLanguageIdModelInit(
 
       try {
         await releaseCurrentEngine();
-        const modelSource = await toDetectSource(resolveModelPath(modelFolder));
+        const modelSource = resolveModelPath(modelFolder);
         const detectResult = await detectLanguageIdModel(modelSource, {
           modelType: 'auto',
         });
@@ -158,7 +158,7 @@ export function useLanguageIdModelInit(
           setInitResult('Initialization failed: detection unsuccessful');
           return;
         }
-        const eng = await createLanguageIdentification({
+        const eng = await createLanguageId({
           modelSource,
           numThreads: NUM_THREADS,
         });
@@ -203,7 +203,7 @@ export function useLanguageIdModelInit(
       assertLanguageIdCustomConfig(
         customConfig as unknown as Record<string, unknown>
       );
-      const eng = await createLanguageIdentification({
+      const eng = await createLanguageId({
         customConfig,
         numThreads: NUM_THREADS,
       });
@@ -235,7 +235,7 @@ export function useLanguageIdModelInit(
     setError(null);
     try {
       const fillResult = await fillLanguageIdCustomConfigFromModelFolder(
-        await toDetectSource(resolveModelPath(modelFolder))
+        resolveModelPath(modelFolder)
       );
       setCustomInitForm({
         modelType: fillResult.modelType,

@@ -23,7 +23,7 @@ import {
   stopMicToLiveAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import {
@@ -36,7 +36,7 @@ const audioIn = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
   channelCount: 1,
 });
-const textOut = await createLiveTextBuffer();
+const textOut = await createEmptyLiveTextBuffer();
 
 const pipeline = await tagger.tag(audioIn, textOut, {
   topK: 5,
@@ -46,7 +46,7 @@ const pipeline = await tagger.tag(audioIn, textOut, {
     // Or continuous_frames with checkpointIntervalMs >= 1500
   },
   onSegment: (e) =>
-    console.log(e.segmentIndex, e.result.primary?.name, e.durationMs),
+    console.log(e.segmentIndex, e.result.primary?.name, e.durationUs),
 });
 
 await startMicToLiveAudioBuffer(audioIn);
@@ -77,7 +77,7 @@ Mixed live/offline arguments throw `AUDIO_TAGGING_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live audio tagging must cut the incoming audio stream into committed spans before each offline tagging step. `options.segmentation.policy` is **required** (`LIVE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). Audio tagging attaches the engine — you do **not** pass a pre-built VAD segment from the app.
+Live audio tagging must cut the incoming audio stream into committed spans before each offline tagging step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or `mode !== 'auto'`). Audio tagging attaches the engine — you do **not** pass a pre-built VAD segment from the app.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -90,7 +90,7 @@ Live audio tagging must cut the incoming audio stream into committed spans befor
 
 ### Live span floor (`AUDIO_TAGGING_LIVE_MIN_SPAN_MS`)
 
-Live workers skip spans shorter than **1500 ms**. JS `assertAudioTaggingLiveSpanPolicy` rejects policies that cannot meet that floor:
+Live workers skip spans shorter than **1500 ms**. The JS layer rejects policies that cannot meet that floor:
 
 | Evaluator | Constraint |
 | --- | --- |
@@ -122,7 +122,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Tag **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`STREAMING_PIPELINE_ERROR`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
 
 ## API reference
 
@@ -169,8 +169,8 @@ Each committed span also writes one LiveText segment to `textOut`:
 | --- | --- |
 | `text` | Primary event `name` (highest probability) |
 | `source` | `'audio_tagging'` |
-| `timestamps` | `[startTime, endTime]` (seconds) |
-| `meta.durationMs` | Span duration in ms |
+| `timestampsUs` | `[startUs, endUs]` (µs) |
+| `meta.durationUs` | Span duration in µs |
 | `meta.events` | Nested top-K array `[{ name, index, prob }]` |
 
 LiveText `meta` is a Fabric-safe JSON tree. The JS `onSegment` callback maps it into `AudioTaggingLiveSegmentEvent.result`.
@@ -212,11 +212,11 @@ Shapes: [Types](#types) · offline result fields: [audio-tagging-offline.md](aud
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
     console.log(`textOut #${e.segmentIndex}`, `total=${e.totalSegments}`);
@@ -253,10 +253,10 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 
 | Code / token | Typical reason |
 | --- | --- |
-| `LIVE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Non-live audio/text, bad span policy, or non-live `targetSegmentBuffer`. |
 | `AUDIO_TAGGING_TAG_FAILED` | Live start / tag path failed. |
-| `STREAMING_PIPELINE_ERROR` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
 | `AUDIO_TAGGING_*` / `SEGMENT_*` | Same codes as [offline audio tagging](audio-tagging-offline.md#error-codes). |
 
 ## Use case examples
@@ -277,13 +277,13 @@ import {
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
-import { createLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
+import { createEmptyLiveTextBuffer, releasePipelineTextBuffer } from 'react-native-sherpa-onnx/textbuffer';
 
 const tagger = await createAudioTagging({
   modelSource: { kind: 'fs', path: '/path/to/audio-tagging' },
 });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({ maxSegments: 512 });
+const textOut = await createEmptyLiveTextBuffer({ maxSegments: 512 });
 
 const pipeline = await tagger.tag(audioIn, textOut, {
   topK: 5,
@@ -323,14 +323,14 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 
 const tagger = await createAudioTagging({ modelSource: { kind: 'fs', path: '/path/to/audio-tagging' } });
 const audioIn = await createEmptyLiveAudioBuffer({ sampleRate: 16000, channelCount: 1 });
-const textOut = await createLiveTextBuffer({
+const textOut = await createEmptyLiveTextBuffer({
   maxSegments: 512,
   onSegment: async (e) => {
     // cheap: enough for UI timing / count
@@ -375,8 +375,10 @@ await tagger.destroy();
 ## Example app
 
 
-| ![Example 1](./images/example/audio_tagging_live_1.png) | ![Example 2](./images/example/audio_tagging_live_2.png) | ![Example 3](./images/example/audio_tagging_live_3.png) |
+| ![Audio tagging: live overload mode with an initialized zipformer model](./images/example/audio_tagging_live_1.png) | ![Audio tagging: auto segmentation with the energy/silence evaluator settings](./images/example/audio_tagging_live_2.png) | ![Audio tagging: live segments each labeled Whistling with top-K bars](./images/example/audio_tagging_live_3.png) |
 | --- | --- | --- |
+
+*Screenshots: the example app's Audio tagging screen in live overload mode — left: Live overload selected with the model picker and the initialized model; middle: the auto segmentation settings with the energy/silence evaluator and the live file input; right: the live segment list with the last primary label and the top-K scores of the first window.*
 
 
 The monorepo example exposes **Audio tagging (live overload)** (`example/src/screens/audio-tagging/AudioTaggingScreen.tsx`) as a developer showcase for this API. See [example/README.md](../example/README.md#audio-tagging-live-overload).

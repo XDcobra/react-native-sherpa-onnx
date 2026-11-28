@@ -37,7 +37,7 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
         sherpaonnx::DetectDiarizationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
     resolve(sherpaonnx::diarization::bridge::DiarizationDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"DIARIZATION_DETECT_ERROR",
+    reject(@"DIARIZATION_DETECT_FAILED",
            [NSString stringWithFormat:@"Diarization detect failed: %@", exception.reason],
            nil);
   }

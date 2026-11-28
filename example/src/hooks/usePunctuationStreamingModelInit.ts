@@ -6,7 +6,7 @@ import {
   createStreamingPunctuation,
   type StreamingPunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearPunctuationStreamingCache,
   getPunctuationStreamingCache,
@@ -214,9 +214,7 @@ export function usePunctuationStreamingModelInit(
     try {
       const modelPath = resolveModelPath(modelFolder);
       const fillResult =
-        await fillStreamingPunctuationCustomConfigFromModelFolder(
-          await toDetectSource(modelPath)
-        );
+        await fillStreamingPunctuationCustomConfigFromModelFolder(modelPath);
       setCustomInitForm({ fileSources: fillResult.customConfig });
       const missing =
         fillResult.missingKeys.length > 0

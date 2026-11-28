@@ -220,8 +220,8 @@ PreviewPlayerOptions ParsePreviewCreateOptions(const std::string& json,
     popts.volume = static_cast<float>(*volume < 0 ? 0 : (*volume > 1 ? 1 : *volume));
   }
   // Where an offline clip (or a finished live buffer) starts.
-  if (const double* startAt = o.Number("startAtMs")) {
-    popts.controller.startAtUs = std::llround(*startAt * 1000.0);
+  if (const double* startAt = o.Number("startAtUs")) {
+    popts.controller.startAtUs = std::llround(*startAt);
   }
   // Where a recording live buffer starts, and how far behind its edge it may play.
   if (const std::string* liveStart = o.String("live.startAt")) {

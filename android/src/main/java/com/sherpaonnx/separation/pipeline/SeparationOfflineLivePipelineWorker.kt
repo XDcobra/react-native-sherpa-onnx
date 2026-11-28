@@ -41,10 +41,10 @@ internal class SeparationOfflineLivePipelineWorker(
         "sampleRate=${speech.sampleRate} start=${speech.startSample} end=${speech.endSample}",
     )
     val stems = processSeparation(pcm, speech.sampleRate)
-      ?: error("SEPARATION_ERROR: native separation returned null")
+      ?: error("SEPARATION_FAILED: native separation returned null")
     if (stems.size != audioOutputEntries.size) {
       error(
-        "SEPARATION_ERROR: expected ${audioOutputEntries.size} stems, got ${stems.size}",
+        "SEPARATION_FAILED: expected ${audioOutputEntries.size} stems, got ${stems.size}",
       )
     }
 

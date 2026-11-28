@@ -110,7 +110,7 @@ std::string ModelTypeOrAuto(NSString *modelType) {
     auto result = sherpaonnx::DetectSeparationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
     resolve(SeparationDetectResultToDict(result));
   } @catch (NSException *exception) {
-    reject(@"SEPARATION_DETECT_ERROR",
+    reject(@"SEPARATION_DETECT_FAILED",
            [NSString stringWithFormat:@"Separation detect failed: %@", exception.reason],
            nil);
   }

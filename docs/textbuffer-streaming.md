@@ -31,7 +31,7 @@ When you need full-history guarantees beyond the active window, enable spooling 
 ### Streaming STT -> LiveTextBuffer
 
 ```ts
-import { createStreamingSTT } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt } from 'react-native-sherpa-onnx/stt';
 import {
   createEmptyLiveAudioBuffer,
   startMicToLiveAudioBuffer,
@@ -39,7 +39,7 @@ import {
   releasePipelineAudioBuffer,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   readLiveTextPartial,
@@ -53,7 +53,7 @@ const liveAudio = await createEmptyLiveAudioBuffer({
   channelCount: 1,
 });
 
-const liveText = await createLiveTextBuffer({
+const liveText = await createEmptyLiveTextBuffer({
   spooling: { mode: 'on' },
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   // Notify-only partials: pull text when needed (no payload dump on the bridge).
@@ -84,7 +84,7 @@ const liveText = await createLiveTextBuffer({
   },
 });
 
-const stt = await createStreamingSTT({
+const stt = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/my-streaming-model' },
   modelType: 'transducer',
 });
@@ -123,11 +123,11 @@ This is the right hook when you want **“new subtitle line”** semantics inste
 
 ```ts
 import {
-  createLiveTextBuffer,
+  createEmptyLiveTextBuffer,
   readLiveTextSegment,
 } from 'react-native-sherpa-onnx/textbuffer';
 
-const liveText = await createLiveTextBuffer({
+const liveText = await createEmptyLiveTextBuffer({
   windowMaxChars: 65536,
   maxSegments: 2048,
   onSegment: async (e) => {
@@ -141,7 +141,7 @@ const liveText = await createLiveTextBuffer({
 });
 ```
 
-For attach-after-creation, use **`subscribeLiveTextBufferEvents`** (same shape as `createLiveTextBuffer` callbacks). See also [Streaming STT](stt-streaming.md#quick-start).
+For attach-after-creation, use **`subscribeLiveTextBufferEvents`** (same shape as `createEmptyLiveTextBuffer` callbacks). See also [Streaming STT](stt-streaming.md#js-events).
 
 ---
 
@@ -151,7 +151,7 @@ All signatures below are exported from `react-native-sherpa-onnx/textbuffer`.
 
 Ref-first usage is recommended: pass `LiveTextBufferRef` directly.
 
-Partial events: optional `streamEvents.partial` (`enabled` + `minIntervalMs`); if omitted, registering `onPartial` opts in to events (see [`CreateLiveTextBufferOptions`](../src/textbuffer/types.ts)). **Committed segments:** register **`onSegment`** for push notifications per commit (see [Committed text segments](#committed-text-segments-onsegment-no-polling)).
+Partial events: optional `streamEvents.partial` (`enabled` + `minIntervalMs`); if omitted, registering `onPartial` opts in to events (see [`CreateEmptyLiveTextBufferOptions`](../src/textbuffer/types.ts)). **Committed segments:** register **`onSegment`** for push notifications per commit (see [Committed text segments](#committed-text-segments-onsegment-no-polling)).
 
 ### General
 
@@ -189,16 +189,16 @@ Release guarantees:
 
 ### Live buffer lifecycle
 
-#### `createLiveTextBuffer(options?)`
+#### `createEmptyLiveTextBuffer(options?)`
 
 ```ts
-function createLiveTextBuffer(
-  options?: CreateLiveTextBufferOptions
+function createEmptyLiveTextBuffer(
+  options?: CreateEmptyLiveTextBufferOptions
 ): Promise<LiveTextBufferRef>;
 ```
 
 ```ts
-const live = await createLiveTextBuffer({
+const live = await createEmptyLiveTextBuffer({
   spooling: { mode: 'auto', thresholdBytes: 262144 },
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (e) => console.log(await readLiveTextPartial(e)),
@@ -214,7 +214,7 @@ Spooling options:
 - `temporary`: delete spool on release (default true for auto temp paths)
 - `thresholdBytes`: activation threshold for `mode: 'auto'`
 
-**Listener cleanup:** `createLiveTextBuffer` returns a ref with an `unsubscribeEvents` function. Calling `live.unsubscribeEvents()` removes **only** the callbacks passed during this `createLiveTextBuffer` call.
+**Listener cleanup:** `createEmptyLiveTextBuffer` returns a ref with an `unsubscribeEvents` function. Calling `live.unsubscribeEvents()` removes **only** the callbacks passed during this `createEmptyLiveTextBuffer` call.
 
 #### `subscribeLiveTextBufferEvents(liveBuffer, callbacks)`
 
@@ -240,7 +240,7 @@ unsub();
 `onError` is reserved: native does not send `pipelineLiveTextError` yet. Failures reject the call that failed, and a pipeline reports them in its `completed` result.
 
 Use this for the **advanced "two-level" event story** (shared with `audiobuffer`):
-1. **Default:** Pass callbacks to `createLiveTextBuffer` and use `live.unsubscribeEvents()`.
+1. **Default:** Pass callbacks to `createEmptyLiveTextBuffer` and use `live.unsubscribeEvents()`.
 2. **Advanced:** Attach additional listeners later (e.g. from a different UI component) using `subscribeLiveTextBufferEvents`. The returned function unregisters **only** the listeners from that specific call.
 
 #### `createLiveTextBufferFromOffline(offlineBuffer)`
@@ -270,12 +270,12 @@ console.log(finished);
 
 ### Live buffer readers and segment APIs
 
-#### `getLiveTextBufferPartialSlice(liveBuffer, startUtf16, maxUtf16)`
+#### `getLiveTextBufferPartialSlice(liveBuffer, utf16Start, maxUtf16)`
 
 ```ts
 function getLiveTextBufferPartialSlice(
   liveBuffer: LiveTextBufferIdSource,
-  startUtf16: number,
+  utf16Start: number,
   maxUtf16: number
 ): Promise<string>;
 ```
@@ -291,7 +291,7 @@ Convenience pull helpers for notify-only events:
 ```ts
 function readLiveTextPartial(
   event: LiveTextBufferPartialEvent,
-  options?: { startUtf16?: number; maxUtf16?: number }
+  options?: { utf16Start?: number; maxUtf16?: number }
 ): Promise<string>;
 
 function readLiveTextSegment(
@@ -311,7 +311,7 @@ function appendLiveTextSegment(
   liveBuffer: LiveTextBufferRecordingSource,
   text: string,
   tokens?: string[],
-  timestamps?: number[],
+  timestampsUs?: number[],
   meta?: Record<string, JsonValue>
 ): Promise<{ segmentIndex: number }>;
 ```
@@ -373,7 +373,7 @@ Strict mode semantics:
 
 ## Segmentation
 
-Live text buffers support built-in segmentation configuration through `CreateLiveTextBufferOptions.segmentation`.
+Live text buffers support built-in segmentation configuration through `CreateEmptyLiveTextBufferOptions.segmentation`.
 
 - `off`: no segmentation attachment.
 - `manual` (default): boundary management is external.
@@ -382,7 +382,7 @@ Live text buffers support built-in segmentation configuration through `CreateLiv
 Use this when streaming text should be segmented at consistent boundaries before downstream consumers (for example streaming TTS) process segments.
 
 ```ts
-const live = await createLiveTextBuffer({
+const live = await createEmptyLiveTextBuffer({
   segmentation: {
     mode: 'auto',
     policy: { evaluator: 'text_synthetic_auto', sentenceBoundary: true, maxLengthChars: 500 },
@@ -410,7 +410,7 @@ import type {
   LiveTextBufferPartialEvent, // partial event payload for streaming updates
   LiveTextBufferSegmentEvent, // committed-segment event payload (`onSegment`)
   LiveTextBufferErrorEvent, // error event payload for live buffer
-  CreateLiveTextBufferOptions, // options for createLiveTextBuffer
+  CreateEmptyLiveTextBufferOptions, // options for createEmptyLiveTextBuffer
   OfflineTextBufferFromLiveMode, // conversion mode from live to offline
   PipelineTextBufferInfo, // offline/live metadata union
   PipelineTextErrorCodeValue, // string union of textbuffer error codes
@@ -426,7 +426,7 @@ import {
 
 ## Error codes
 
-The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineFromLive`, `release`).
+The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineTextBufferFromLive`, `release`).
 
 | Code | Meaning |
 | --- | --- |
@@ -458,7 +458,7 @@ The following codes are the relevant runtime outcomes for live/streaming text-bu
 
 ```ts
 let last = 0;
-const liveText = await createLiveTextBuffer({
+const liveText = await createEmptyLiveTextBuffer({
   streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
   onPartial: async (event) => {
     console.log('[partial]', await readLiveTextPartial(event));

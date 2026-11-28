@@ -181,7 +181,7 @@ void seg_live_release_cursor(const std::string &liveBufferId, int cursorId) {
 
 bool seg_live_append_segment(const std::string &liveBufferId, const std::string &kind,
                              const std::string &sourceAudioBufferId, int startSample, int endSample,
-                             int sampleRate, int durationMs, bool hasConfidence, double confidence,
+                             int sampleRate, int64_t durationUs, bool hasConfidence, double confidence,
                              const std::string &payloadJson, std::string *segmentId,
                              int *segmentIndex, std::string *error, bool emitAppended) {
   auto entry = seg_get_live_entry(liveBufferId);
@@ -212,10 +212,10 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
     seg.startSample = startSample;
     seg.endSample = endSample;
     seg.sampleRate = sampleRate;
-    seg.durationMs = durationMs > 0
-                         ? durationMs
-                         : static_cast<int>(((seg.endSample - seg.startSample) * 1000.0) /
-                                            std::max(1, seg.sampleRate));
+    seg.durationUs = durationUs > 0
+                         ? durationUs
+                         : seg_frames_to_us(static_cast<int64_t>(seg.endSample) - seg.startSample,
+                                            seg.sampleRate);
     seg.hasConfidence = hasConfidence;
     if (hasConfidence) seg.confidence = confidence;
     seg.payloadJson = payloadJson;

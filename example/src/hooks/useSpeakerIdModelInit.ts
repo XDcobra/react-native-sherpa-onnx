@@ -5,10 +5,10 @@ import {
   createSpeakerIdentification,
   detectSpeakerEmbeddingModel,
   type SpeakerEmbeddingCustomConfig,
-  type SpeakerEmbeddingModelType,
+  type SpeakerEmbeddingConcreteModelType,
   type SpeakerIdentificationEngine,
 } from 'react-native-sherpa-onnx/speaker-identification';
-import { getModelDisplayName, toDetectSource } from '../modelConfig';
+import { getModelDisplayName } from '../modelConfig';
 import {
   clearSpeakerIdCache,
   getSpeakerIdCache,
@@ -81,7 +81,7 @@ export function useSpeakerIdModelInit(
     null
   );
   const [selectedModelKind, setSelectedModelKind] =
-    useState<SpeakerEmbeddingModelType | null>(null);
+    useState<SpeakerEmbeddingConcreteModelType | null>(null);
   const [modelDim, setModelDim] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,7 +148,7 @@ export function useSpeakerIdModelInit(
       try {
         await releaseCurrentEngine();
         const modelPath = resolveModelPath(modelFolder);
-        const modelSource = await toDetectSource(modelPath);
+        const modelSource = modelPath;
 
         const detectResult = await detectSpeakerEmbeddingModel(modelSource, {
           modelType: 'auto',
@@ -165,7 +165,7 @@ export function useSpeakerIdModelInit(
           detectResult.modelType === 'nemo'
             ? detectResult.modelType
             : (detectResult.detectedModels[0]
-                ?.type as SpeakerEmbeddingModelType);
+                ?.type as SpeakerEmbeddingConcreteModelType);
 
         const engine = await createSpeakerIdentification({
           modelSource,
@@ -255,10 +255,9 @@ export function useSpeakerIdModelInit(
     setError(null);
     try {
       const modelPath = resolveModelPath(modelFolder);
-      const fillResult = await fillSidCustomConfigFromModelFolder(
-        await toDetectSource(modelPath),
-        { modelTypeOverride: customInitForm.modelType }
-      );
+      const fillResult = await fillSidCustomConfigFromModelFolder(modelPath, {
+        modelTypeOverride: customInitForm.modelType,
+      });
       setCustomInitForm({
         modelType: fillResult.modelType,
         fileSources: fillResult.customConfig,

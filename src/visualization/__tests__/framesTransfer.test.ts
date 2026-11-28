@@ -2,7 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     computeAudioVisualizationProfile: jest.fn(),
-    installJSI: jest.fn(() => true),
+    installJsi: jest.fn(() => true),
   },
 }));
 
@@ -34,21 +34,21 @@ describe('visualization frames transfer', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       barCount: 4,
       levels: [0.2, 0.3, 0.4, 0.5],
       frameCount: 2,
-      frameDurationMs: 500,
+      frameDurationUs: 500_000,
       framesTransferId: 'viz_tx_123',
     });
 
     const result = await computeAudioVisualizationProfile(
       { kind: 'fs', path: '/tmp/test.wav' },
-      { includeTimeline: true, frameDurationMs: 500, barCount: 4 }
+      { includeTimeline: true, frameDurationUs: 500_000, barCount: 4 }
     );
 
     expect(result.frameCount).toBe(2);
-    expect(result.frameDurationMs).toBe(500);
+    expect(result.frameDurationUs).toBe(500_000);
     expect(result.frames).toBeDefined();
     expect(result.frames).toBeInstanceOf(Float32Array);
     expect(result.frames).toHaveLength(8);
@@ -66,17 +66,17 @@ describe('visualization frames transfer', () => {
     mockNative.computeAudioVisualizationProfile.mockResolvedValue({
       kind: 'spectrum_bars',
       sampleRate: 16000,
-      durationMs: 1000,
+      durationUs: 1_000_000,
       barCount: 3,
       levels: [0.1, 0.2, 0.3],
       frameCount: 2,
-      frameDurationMs: 500,
+      frameDurationUs: 500_000,
       framesTransferId: 'viz_tx_abc',
     });
 
     const result = await computeAudioVisualizationProfile(
       { kind: 'fs', path: '/tmp/test.wav' },
-      { includeTimeline: true, frameDurationMs: 500, barCount: 3 }
+      { includeTimeline: true, frameDurationUs: 500_000, barCount: 3 }
     );
 
     expect(result.frames).toBeDefined();

@@ -133,10 +133,10 @@ const { clusterToName, timeline } = await mapDiarizationToNames(
 // }
 //
 // timeline → [
-//   { startSec: 0.42, endSec: 3.10, clusterId: 0, name: 'alice', ... },
-//   { startSec: 2.80, endSec: 5.55, clusterId: 1, name: 'bob', ... },   // overlap possible
-//   { startSec: 5.60, endSec: 8.20, clusterId: 2, name: 'carol', ... },
-//   { startSec: 8.30, endSec: 11.0, clusterId: 3, name: null, ... },    // unknown guest
+//   { startUs: 420_000, endUs: 3_100_000, clusterId: 0, name: 'alice', ... },
+//   { startUs: 2_800_000, endUs: 5_550_000, clusterId: 1, name: 'bob', ... },   // overlap possible
+//   { startUs: 5_600_000, endUs: 8_200_000, clusterId: 2, name: 'carol', ... },
+//   { startUs: 8_300_000, endUs: 11_000_000, clusterId: 3, name: null, ... },    // unknown guest
 //   ...
 // ]
 
@@ -308,11 +308,11 @@ const timeline = raw
   .filter((s) => s.kind === 'diarization')
   .map((s) => {
     const clusterId = s.payload!.speaker;
-    const startSec = s.startSample / s.sampleRate;
-    const endSec = s.endSample / s.sampleRate;
+    const startUs = Math.round((s.startSample * 1e6) / s.sampleRate);
+    const endUs = Math.round((s.endSample * 1e6) / s.sampleRate);
     return {
-      startSec,
-      endSec,
+      startUs,
+      endUs,
       clusterId,
       name: clusterToName.get(clusterId) ?? null,
     };

@@ -103,7 +103,7 @@ void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(
     speech.startSample,
     speech.endSample,
     speech.sampleRate,
-    speech.durationMs,
+    speech.durationUs,
     speech.hasConfidence,
     speech.confidence,
     payloadJson,

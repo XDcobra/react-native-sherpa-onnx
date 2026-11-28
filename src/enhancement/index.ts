@@ -21,7 +21,7 @@ import {
 import type {
   DetectedModelEntry,
   DetectionSource,
-  EnhancementDetectResult,
+  EnhancementDetectModelResult,
   EnhancementEngine,
   EnhancementInitializeOptions,
   EnhancementEngineForInit,
@@ -46,6 +46,7 @@ import {
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
 import { buildEnhancementInitBridgeOptions } from './enhancementNativeBridge';
+import { sdkError } from '../sdkError';
 
 let enhancementInstanceCounter = 0;
 
@@ -141,8 +142,9 @@ async function enhanceLiveOverload(
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
-    throw new Error(
-      'ENHANCEMENT_ERROR: segmentation engine did not produce a segment buffer for speech domain'
+    throw sdkError(
+      'ENHANCEMENT_FAILED',
+      'segmentation engine did not produce a segment buffer for speech domain'
     );
   }
 
@@ -187,7 +189,7 @@ async function enhanceLiveOverload(
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
  * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
  * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_ERROR` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
  * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
  */
 export async function detectEnhancementModel(
@@ -197,7 +199,7 @@ export async function detectEnhancementModel(
     assetName?: string;
     quantization?: QuantizationPreference;
   }
-): Promise<EnhancementDetectResult> {
+): Promise<EnhancementDetectModelResult> {
   const resolved = await resolveFileSourceForDetect(source);
   const optionAssetName = options?.assetName?.trim();
   const assetName =
@@ -273,7 +275,7 @@ export async function detectEnhancementModel(
  * `modelType` is `'voxlock'`. Failure unloads the instance and rethrows.
  * Returns `EnhancementEngineOf<T>` when `modelType` is a concrete family.
  * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `voiceSample` is too short.
- * @throws {Error} Native init failed (`Enhancement initialization failed` / `ENHANCEMENT_INIT_ERROR`).
+ * @throws {Error} Native init failed (`Enhancement initialization failed` / `ENHANCEMENT_INIT_FAILED`).
  */
 export async function createEnhancement<O extends EnhancementInitializeOptions>(
   options: O
@@ -297,7 +299,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
   await applyVoiceSampleAfterCreate({
     instanceId,
     voiceSample: voiceSampleFromInitOptions(options),
-    unload: () => SherpaOnnx.unloadEnhancement(instanceId),
+    unload: () => SherpaOnnx.destroyEnhancement(instanceId),
   });
 
   const modelType = resolveEnhancementEngineModelType(options, init.modelType);
@@ -305,7 +307,8 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
   let destroyed = false;
   const guard = () => {
     if (destroyed) {
-      throw new Error(
+      throw sdkError(
+        'ENHANCEMENT_DESTROYED',
         `Enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
       );
     }
@@ -330,8 +333,9 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
 
       if (inIsLive || outIsLive) {
         if (!(inIsLive && outIsLive)) {
-          throw new Error(
-            'ENHANCE_INVALID_ARGUMENT: enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
+          throw sdkError(
+            'ENHANCEMENT_INVALID_ARGUMENT',
+            'enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
           );
         }
         return enhanceLiveOverload(
@@ -396,6 +400,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
           ? { failedSegment: orchestrated.failedSegment }
           : {}),
         processingTimeMs: orchestrated.processingTimeMs,
+        timeline: orchestrated.timeline,
       };
     }) as EnhancementEngine['enhance'],
     async getSampleRate(): Promise<number> {
@@ -416,7 +421,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
-      await SherpaOnnx.unloadEnhancement(instanceId);
+      await SherpaOnnx.destroyEnhancement(instanceId);
     },
   } as EnhancementEngineForInit<O>;
 }
@@ -426,7 +431,6 @@ export type {
   StreamingEnhancementEngine,
   StreamingEnhancementEngineOf,
   StreamingEnhancementEngineForInit,
-  StreamingEnhancementInitializeOptions,
   StreamingEnhancementEnhanceOptions,
   EnhancementPipelineHandle,
 } from './streamingTypes';
@@ -434,7 +438,7 @@ export type {
 export type {
   EnhancementModelType,
   EnhancementConcreteModelType,
-  EnhancementInitOptionsShared,
+  EnhancementInitializeOptionsShared,
   EnhancementAutoInitializeOptions,
   EnhancementAutoInitializeOptionsAuto,
   EnhancementAutoInitializeOptionsGtcrn,
@@ -442,7 +446,7 @@ export type {
   EnhancementAutoInitializeOptionsVoxlock,
   EnhancementCustomInitializeOptions,
   EnhancementInitializeOptions,
-  EnhancementDetectResult,
+  EnhancementDetectModelResult,
   EnhancementEngine,
   EnhancementEngineOf,
   EnhancementEngineForInit,
@@ -457,8 +461,6 @@ export {
   type EnhancementCustomConfig,
   type EnhancementCustomConfigByModelType,
   type EnhancementCustomPathKey,
-  type GtcrnCustomConfig,
-  type DpdfnetCustomConfig,
   type GtcrnDpdfnetCustomConfig,
   type VoxLockCustomConfig,
 } from './customConfig';

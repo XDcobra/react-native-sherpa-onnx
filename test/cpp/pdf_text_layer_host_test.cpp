@@ -512,7 +512,7 @@ TEST(PdfBookParagraphs, SpansAreLinesInsideTheirBlocks) {
 TEST(PdfBookParagraphs, ScanOnlyPagesStillGiveSections) {
   if (!sherpa_onnx::pdf::IsPdfiumCompiledIn()) GTEST_SKIP() << "PDFium not linked";
   const auto r = ExtractBookParagraphs({6});
-  ASSERT_TRUE(r.ok) << "no ERR_PDF_NO_TEXT_LAYER in the paragraphs layout";
+  ASSERT_TRUE(r.ok) << "no PDF_NO_TEXT_LAYER in the paragraphs layout";
   EXPECT_EQ(r.pages_with_text, 0);
   EXPECT_TRUE(r.text.empty());
   ASSERT_TRUE(r.structure);
