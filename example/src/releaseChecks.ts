@@ -41,6 +41,7 @@ import {
   createOfflineTextBufferFromText,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
+import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 // The text orchestrator has no public entry point of its own (punctuation
 // needs a model); the check drives it straight from the library sources.
@@ -875,6 +876,85 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/** A paused PCM player keeps reporting the position it was paused at. */
+async function pcmPauseChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const live = await createEmptyLiveAudioBuffer({
+    sampleRate: 16000,
+    ringMs: 1000,
+    retention: { mode: 'maxDuration', maxMs: 60000 },
+  });
+  // 30 s of silence in 1 s chunks.
+  for (let i = 0; i < 30; i++) {
+    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+  }
+  await finalizeLiveAudioBuffer(live);
+  const buffer = await createOfflineAudioBufferFromLive(live, {
+    mode: 'fullIfSpooled',
+  });
+  const player = await createPcmPlayer(buffer, { volume: 0 });
+  const ms = (us: number) => Math.round(us / 1000);
+  try {
+    await sleep(1500);
+    await player.pause();
+    const a = await player.getStatus();
+    await sleep(700);
+    const b = await player.getStatus();
+    cases.push({
+      name: 'pcm_pause_keeps_position',
+      ok:
+        a.state === 'paused' &&
+        a.positionUs > 800_000 &&
+        Math.abs(b.positionUs - a.positionUs) < 5000,
+      afterPauseMs: ms(a.positionUs),
+      laterMs: ms(b.positionUs),
+    });
+    await player.resume();
+    await sleep(700);
+    const c = await player.getStatus();
+    cases.push({
+      name: 'pcm_resume_continues_from_pause',
+      ok: c.state === 'playing' && c.positionUs > b.positionUs + 400_000,
+      resumedMs: ms(c.positionUs),
+    });
+    await player.seekTo(12_000_000);
+    await sleep(500);
+    await player.pause();
+    const d = await player.getStatus();
+    cases.push({
+      name: 'pcm_pause_after_seek_keeps_position',
+      ok: d.positionUs > 12_200_000 && d.positionUs < 14_000_000,
+      pausedMs: ms(d.positionUs),
+    });
+    await player.seekTo(5_000_000);
+    const e = await player.getStatus();
+    await sleep(300);
+    const f = await player.getStatus();
+    cases.push({
+      name: 'pcm_seek_while_paused_reports_target',
+      ok:
+        e.state === 'paused' &&
+        Math.abs(e.positionUs - 5_000_000) < 20000 &&
+        Math.abs(f.positionUs - 5_000_000) < 20000,
+      afterSeekMs: ms(e.positionUs),
+      laterMs: ms(f.positionUs),
+    });
+    await player.resume();
+    await sleep(500);
+    const g = await player.getStatus();
+    cases.push({
+      name: 'pcm_resume_after_paused_seek_plays_from_target',
+      ok: g.positionUs > 5_300_000 && g.positionUs < 7_000_000,
+      resumedMs: ms(g.positionUs),
+    });
+  } finally {
+    await player.destroy().catch(() => undefined);
+    await releasePipelineAudioBuffer(buffer).catch(() => undefined);
+    await releasePipelineAudioBuffer(live).catch(() => undefined);
+  }
+  return cases;
+}
+
 async function textProgressCheck(): Promise<CaseResult> {
   const text = Array.from(
     { length: 8 },
@@ -1085,6 +1165,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('audio_retention', async () => {
       cases.push(...(await audioRetentionChecks()));
+    });
+    await step('pcm_pause', async () => {
+      cases.push(...(await pcmPauseChecks()));
     });
     await step('text_progress', async () => {
       cases.push(await textProgressCheck());
