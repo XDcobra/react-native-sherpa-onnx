@@ -657,13 +657,13 @@ TEST(LateFrameCounter, FramesInTimeAreShownLateOnesOffsetAndTooLateOnesDropped) 
   EXPECT_TRUE(c.OnFrame(0, kFrameUs, ns, &st));
   // A clock that stands still (a keyframe seek to 2.5 s shows the keyframe at
   // 2 s; buffering): nothing is late.
-  c.OnClock(2'500'000, ns - 2'000'000);
-  c.OnClock(2'500'000, ns - 1'000'000);
+  c.OnClock(2'500'000, ns - 2'000'000, &st);
+  c.OnClock(2'500'000, ns - 1'000'000, &st);
   EXPECT_TRUE(c.OnFrame(2'000'000, kFrameUs, ns, &st));
   EXPECT_EQ(st.dropped, 0);
   EXPECT_EQ(st.avOffsetMsMean, 0.0);
-  c.OnClock(995'000, ns - 1'000'000);
-  c.OnClock(1'000'000, ns);
+  c.OnClock(995'000, ns - 1'000'000, &st);
+  c.OnClock(1'000'000, ns, &st);
   // Ahead of the clock: shown when due, no offset.
   EXPECT_TRUE(c.OnFrame(1'100'000, kFrameUs, ns + 1'000'000, &st));
   EXPECT_EQ(st.avOffsetMsMean, 0.0);
@@ -672,12 +672,14 @@ TEST(LateFrameCounter, FramesInTimeAreShownLateOnesOffsetAndTooLateOnesDropped) 
   EXPECT_NEAR(st.avOffsetMsMean, -2.0, 1e-9);
   // More than a frame late: a newer frame is due, this one is not shown.
   EXPECT_FALSE(c.OnFrame(900'000, kFrameUs, ns + 1'000'000, &st));
-  EXPECT_EQ(st.rendered, 4);
+  // The frame at 1.1 s is not due yet: not shown so far.
+  EXPECT_EQ(st.rendered, 3);
   EXPECT_EQ(st.dropped, 1);
   // A clock older than 50 ms (the player stopped draining): not late.
   EXPECT_TRUE(c.OnFrame(0, kFrameUs, ns + 60'000'000, &st));
-  c.OnClock(2'000'000, ns + 69'000'000);
-  c.OnClock(2'001'000, ns + 70'000'000);
+  c.OnClock(2'000'000, ns + 69'000'000, &st);
+  EXPECT_EQ(st.rendered, 5);
+  c.OnClock(2'001'000, ns + 70'000'000, &st);
   c.Reset();
   EXPECT_TRUE(c.OnFrame(0, kFrameUs, ns + 71'000'000, &st));
   EXPECT_EQ(st.dropped, 1);
@@ -685,6 +687,38 @@ TEST(LateFrameCounter, FramesInTimeAreShownLateOnesOffsetAndTooLateOnesDropped) 
   EXPECT_EQ(LateFrameCounter::FrameUs(t), 33'333);
   t.nominalFps = {25, 1};
   EXPECT_EQ(LateFrameCounter::FrameUs(t), 40'000);
+}
+
+// A display layer takes frames ahead of its timebase: a paused live preview on
+// an iPhone was handed 210 frames of its clip and reported them all as
+// rendered. A frame counts once the clock reaches it (the layer shows it
+// then), as Android counts the frames it releases; a flush drops the queued
+// ones unshown.
+TEST(LateFrameCounter, FramesAheadOfTheClockCountWhenDue) {
+  LateFrameCounter c;
+  VideoRenderStats st;
+  const int64_t ns = 1'000'000'000;
+  c.OnClock(0, ns, &st);
+  for (int i = 0; i < 210; ++i) {
+    EXPECT_TRUE(c.OnFrame(i * kFrameUs, kFrameUs, ns, &st));
+  }
+  c.OnClock(0, ns + 300'000'000, &st);  // paused on the first frame
+  EXPECT_EQ(st.rendered, 1);
+  c.OnClock(1'000'000, ns + 1'300'000'000, &st);  // played for 1 s
+  EXPECT_EQ(st.rendered, 31);
+  c.Reset();  // a seek flushes the layer
+  c.OnClock(7'000'000, ns + 1'400'000'000, &st);
+  EXPECT_EQ(st.rendered, 31);
+  EXPECT_EQ(st.dropped, 0);
+  // A seek that ends paused: no drain follows, the first frame shown counts
+  // when the renderer reports it.
+  c.Reset();
+  EXPECT_TRUE(c.OnFrame(4'000'000, kFrameUs, ns + 1'500'000'000, &st));
+  EXPECT_TRUE(c.OnFrame(4'033'333, kFrameUs, ns + 1'500'000'000, &st));
+  c.OnFirstShown(4'000'000, &st);
+  EXPECT_EQ(st.rendered, 32);
+  c.OnFirstShown(4'000'000, &st);  // not twice
+  EXPECT_EQ(st.rendered, 32);
 }
 
 TEST(PreviewAudioFailure, ATrackTheDecoderCannotOpenSaysDecodeFailed) {
