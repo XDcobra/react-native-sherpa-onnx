@@ -193,6 +193,12 @@ describe('module prefix and suffix rule (X-17)', () => {
     expect(scan(re)).toEqual([]);
   });
 
+  it('names a failed teardown _DESTROY_FAILED on every platform', () => {
+    expect(
+      scan(/["'`@]([A-Z][A-Z0-9_]*_CLEANUP_FAILED)(?![A-Z0-9_])/g)
+    ).toEqual([]);
+  });
+
   // Upper-case literals that end in _ERROR but are not error codes.
   const notCodes = new Set<string>([]);
 

@@ -145,10 +145,10 @@ Ref-first usage is recommended. Malformed ids reject early with `VIDEO_INVALID_A
 
 ### General
 
-#### `getPipelineVideoBufferInfo(buffer)`
+#### `getPipelineVideoBufferInfo(source)`
 
 ```ts
-function getPipelineVideoBufferInfo(buffer: PipelineVideoBufferIdSource): Promise<PipelineVideoBufferInfo>;
+function getPipelineVideoBufferInfo(source: PipelineVideoBufferIdSource): Promise<PipelineVideoBufferInfo>;
 ```
 
 ```ts
@@ -171,11 +171,11 @@ Fresh metadata of a live (or offline) buffer: use it for a snapshot later than t
 | `decoder` | The codec decision for the buffer's frames (`CodecDecision`, see [codecs.md](codecs.md)), when one was made. |
 | `audio` | Same shape as offline (`VideoAudioTrackInfo`); `null` until the first audio packet. `startUs` / `durationUs` run from the first real sample (after the encoder priming the container declares) to the end of the newest audio packet, so a finished buffer reports the audio its file does: a clip whose sound and picture end together ends its audio at `liveEdgeUs`; sound that ends earlier keeps its earlier end, and sound that goes on after the picture keeps its later end. A buffer that dropped its first audio (ring-only or `maxDuration`) reports the audio it still holds: `startUs` is then the start of its oldest audio packet, where the [tap](#live-audio-tap) and the offline extract start too. |
 
-#### `getVideoKeyframeTimes(buffer, range, maxCount?)`
+#### `getVideoKeyframeTimes(source, range, maxCount?)`
 
 ```ts
 function getVideoKeyframeTimes(
-  buffer: PipelineVideoBufferIdSource,
+  source: PipelineVideoBufferIdSource,
   range: { fromUs: number; toUs: number },
   maxCount?: number // default 64
 ): Promise<number[]>;
@@ -187,10 +187,10 @@ const keysUs = await getVideoKeyframeTimes(live, { fromUs: 0, toUs: info.liveEdg
 
 Keyframe times (µs, ascending) inside the **currently seekable** window, for scrub marks or `sampling: 'times'`. After finalize the window is the finished session (as retention kept it).
 
-#### `releasePipelineVideoBuffer(buffer)`
+#### `releasePipelineVideoBuffer(source)`
 
 ```ts
-function releasePipelineVideoBuffer(buffer: PipelineVideoBufferIdSource): Promise<void>;
+function releasePipelineVideoBuffer(source: PipelineVideoBufferIdSource): Promise<void>;
 ```
 
 ```ts

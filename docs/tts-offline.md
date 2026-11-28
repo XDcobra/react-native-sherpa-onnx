@@ -577,9 +577,8 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_INIT_FAILED` | `createTts` | Native init or model detection failed; also a missing `modelDir` (auto) or `modelType` / `modelPaths` (custom). The message carries the reason |
 | `TTS_DETECT_FAILED` | `detectTtsModel` | Model detection failed |
 | `TTS_UPDATE_FAILED` | `updateParams` | Re-detection or the native update failed; Android also rejects an update while streaming |
-| `TTS_QUERY_FAILED` | `getSampleRate`, `getNumSpeakers` | Android: the native query failed |
-| `TTS_DESTROY_FAILED` | `destroy` | Android: releasing the native resources failed |
-| `TTS_CLEANUP_FAILED` | `destroy` | iOS: releasing the native resources failed |
+| `TTS_QUERY_FAILED` | `getSampleRate`, `getNumSpeakers` | The native query failed |
+| `TTS_DESTROY_FAILED` | `destroy` | Releasing the native resources failed |
 | `TTS_DESTROYED` | any engine method | The engine was used after `destroy()` |
 | `ORCHESTRATION_CANCELLED` | `synthesize` | `signal` aborted; `name` is `'AbortError'` |
 | `TTS_CANCELLED` | native `synthesizeTts` | The call was stopped through `cancelTtsSynthesis(operationId)`. `synthesize` reports it as `ORCHESTRATION_CANCELLED` |
