@@ -95,12 +95,18 @@ void PcmPlayerSession::markSourceExhausted() {
 void PcmPlayerSession::pause() {
     if (destroyed || playerNode == nil) return;
     stopPositionReporting();
+    // Capture the playhead before the node stops rendering: while paused
+    // lastRenderTime is nil and the position would fall back to the seek base.
+    if (heldPositionSamples.load() < 0 && isPlaying.load()) {
+        heldPositionSamples.store(livePositionSamples());
+    }
     isPlaying.store(false);
     [playerNode pause];
 }
 
 void PcmPlayerSession::resume() {
     if (destroyed || playerNode == nil) return;
+    heldPositionSamples.store(-1);
     [playerNode play];
     isPlaying.store(true);
     startPositionReporting();
@@ -157,6 +163,7 @@ void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumeP
     sourceExhausted.store(false);
     endedEmitted.store(false);
     seekPositionSamples.store(newSeekPositionSamples);
+    heldPositionSamples.store(-1);
     {
         std::lock_guard<std::mutex> lock(enqueueMutex);
         bufferedFrames = 0;
@@ -174,20 +181,23 @@ void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumeP
     }
 }
 
-double PcmPlayerSession::getPositionUs() {
-    if (destroyed || playerNode == nil || sampleRate <= 0) return 0.0;
-
+int64_t PcmPlayerSession::livePositionSamples() {
+    const int64_t base = seekPositionSamples.load();
+    if (destroyed || playerNode == nil) return base;
     AVAudioTime *nodeTime = [playerNode lastRenderTime];
-    if (nodeTime == nil || !nodeTime.isSampleTimeValid) {
-        return (double)seekPositionSamples.load() / (double)sampleRate * 1e6;
-    }
+    if (nodeTime == nil || !nodeTime.isSampleTimeValid) return base;
     AVAudioTime *playerTime = [playerNode playerTimeForNodeTime:nodeTime];
-    if (playerTime == nil || !playerTime.isSampleTimeValid) {
-        return (double)seekPositionSamples.load() / (double)sampleRate * 1e6;
-    }
+    if (playerTime == nil || !playerTime.isSampleTimeValid) return base;
     int64_t samplePos = (int64_t)playerTime.sampleTime;
     if (samplePos < 0) samplePos = 0;
-    return ((double)seekPositionSamples.load() + (double)samplePos) / (double)sampleRate * 1e6;
+    return base + samplePos;
+}
+
+double PcmPlayerSession::getPositionUs() {
+    if (destroyed || playerNode == nil || sampleRate <= 0) return 0.0;
+    const int64_t held = heldPositionSamples.load();
+    const int64_t samples = held >= 0 ? held : livePositionSamples();
+    return (double)samples / (double)sampleRate * 1e6;
 }
 
 void PcmPlayerSession::destroy() {
