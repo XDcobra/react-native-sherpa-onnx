@@ -36,6 +36,8 @@ struct PcmPlayerSession {
 
     // ---- Position tracking ----
     std::atomic<int64_t> seekPositionSamples{0};
+    /** Absolute sample index captured by pause(); -1 while not held. The node reports no render time while paused. */
+    std::atomic<int64_t> heldPositionSamples{-1};
     __strong dispatch_source_t positionTimer = nil;
     int32_t positionIntervalMs = 50;
 
@@ -66,6 +68,8 @@ struct PcmPlayerSession {
     void resume();
     void destroy();
     double getPositionUs();
+    /** Absolute playback sample index from the node's render clock (seek base + frames rendered). */
+    int64_t livePositionSamples();
     void startPositionReporting();
     void stopPositionReporting();
 
