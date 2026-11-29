@@ -328,4 +328,132 @@ const SherpaOnnxSpeechSegment* SherpaOnnxVoiceActivityDetectorFront(
 void SherpaOnnxVoiceActivityDetectorPop(const SherpaOnnxVoiceActivityDetector*) {}
 void SherpaOnnxDestroySpeechSegment(const SherpaOnnxSpeechSegment*) {}
 
+// ---- speaker embedding extractor (shared by SID and diarization) ------------
+const SherpaOnnxSpeakerEmbeddingExtractor* SherpaOnnxCreateSpeakerEmbeddingExtractor(
+    const SherpaOnnxSpeakerEmbeddingExtractorConfig*) {
+  fake_engine::MaybeThrowCreate();
+  return NewHandle<SherpaOnnxSpeakerEmbeddingExtractor>();
+}
+void SherpaOnnxDestroySpeakerEmbeddingExtractor(const SherpaOnnxSpeakerEmbeddingExtractor* p) {
+  DeleteHandle(p);
+}
+int32_t SherpaOnnxSpeakerEmbeddingExtractorDim(const SherpaOnnxSpeakerEmbeddingExtractor*) {
+  return 4;
+}
+const SherpaOnnxOnlineStream* SherpaOnnxSpeakerEmbeddingExtractorCreateStream(
+    const SherpaOnnxSpeakerEmbeddingExtractor*) {
+  ++fake_engine::S().liveStreams;
+  return reinterpret_cast<const SherpaOnnxOnlineStream*>(new char[1]);
+}
+int32_t SherpaOnnxSpeakerEmbeddingExtractorIsReady(const SherpaOnnxSpeakerEmbeddingExtractor*,
+                                                   const SherpaOnnxOnlineStream*) {
+  return 1;
+}
+const float* SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(
+    const SherpaOnnxSpeakerEmbeddingExtractor*, const SherpaOnnxOnlineStream*) {
+  fake_engine::MaybeThrowRun();
+  ++fake_engine::S().liveResults;
+  return new float[4]{0.5f, 0.5f, 0.5f, 0.5f};
+}
+void SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(const float* v) {
+  if (v == nullptr) return;
+  --fake_engine::S().liveResults;
+  delete[] v;
+}
+
+// ---- speaker embedding manager ---------------------------------------------
+const SherpaOnnxSpeakerEmbeddingManager* SherpaOnnxCreateSpeakerEmbeddingManager(int32_t) {
+  fake_engine::MaybeThrowCreate();
+  return NewHandle<SherpaOnnxSpeakerEmbeddingManager>();
+}
+void SherpaOnnxDestroySpeakerEmbeddingManager(const SherpaOnnxSpeakerEmbeddingManager* p) {
+  DeleteHandle(p);
+}
+int32_t SherpaOnnxSpeakerEmbeddingManagerAdd(const SherpaOnnxSpeakerEmbeddingManager*,
+                                             const char*, const float*) {
+  fake_engine::MaybeThrowRun();
+  return 1;
+}
+int32_t SherpaOnnxSpeakerEmbeddingManagerAddListFlattened(
+    const SherpaOnnxSpeakerEmbeddingManager*, const char*, const float*, int32_t) {
+  fake_engine::MaybeThrowRun();
+  return 1;
+}
+int32_t SherpaOnnxSpeakerEmbeddingManagerContains(const SherpaOnnxSpeakerEmbeddingManager*,
+                                                  const char*) {
+  return 0;
+}
+void SherpaOnnxSpeakerEmbeddingManagerDestroyEmbedding(const float*) {}
+void SherpaOnnxSpeakerEmbeddingManagerFreeAllSpeakers(const char* const*) {}
+const char* const* SherpaOnnxSpeakerEmbeddingManagerGetAllSpeakers(
+    const SherpaOnnxSpeakerEmbeddingManager*) {
+  return nullptr;
+}
+const float* SherpaOnnxSpeakerEmbeddingManagerGetEmbedding(
+    const SherpaOnnxSpeakerEmbeddingManager*, const char*) {
+  return nullptr;
+}
+int32_t SherpaOnnxSpeakerEmbeddingManagerNumSpeakers(const SherpaOnnxSpeakerEmbeddingManager*) {
+  return 0;
+}
+int32_t SherpaOnnxSpeakerEmbeddingManagerRemove(const SherpaOnnxSpeakerEmbeddingManager*,
+                                                const char*) {
+  return 0;
+}
+const char* SherpaOnnxSpeakerEmbeddingManagerSearch(const SherpaOnnxSpeakerEmbeddingManager*,
+                                                    const float*, float) {
+  return nullptr;
+}
+void SherpaOnnxSpeakerEmbeddingManagerFreeSearch(const char*) {}
+int32_t SherpaOnnxSpeakerEmbeddingManagerVerify(const SherpaOnnxSpeakerEmbeddingManager*,
+                                                const char*, const float*, float) {
+  return 0;
+}
+
+// ---- offline source separation ---------------------------------------------
+const SherpaOnnxOfflineSourceSeparation* SherpaOnnxCreateOfflineSourceSeparation(
+    const SherpaOnnxOfflineSourceSeparationConfig*) {
+  fake_engine::MaybeThrowCreate();
+  return NewHandle<SherpaOnnxOfflineSourceSeparation>();
+}
+void SherpaOnnxDestroyOfflineSourceSeparation(const SherpaOnnxOfflineSourceSeparation* p) {
+  DeleteHandle(p);
+}
+int32_t SherpaOnnxOfflineSourceSeparationGetNumberOfStems(
+    const SherpaOnnxOfflineSourceSeparation*) {
+  return 2;
+}
+int32_t SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(
+    const SherpaOnnxOfflineSourceSeparation*) {
+  return 44100;
+}
+const SherpaOnnxSourceSeparationOutput* SherpaOnnxOfflineSourceSeparationProcess(
+    const SherpaOnnxOfflineSourceSeparation*, const float* const*, int32_t, int32_t num_samples,
+    int32_t sample_rate) {
+  fake_engine::MaybeThrowRun();
+  ++fake_engine::S().liveResults;
+  auto* stems = new SherpaOnnxSourceSeparationStem[2];
+  for (int i = 0; i < 2; ++i) {
+    stems[i].num_channels = 2;
+    stems[i].n = num_samples;
+    stems[i].samples = new float*[2];
+    for (int c = 0; c < 2; ++c) stems[i].samples[c] = new float[num_samples]();
+  }
+  auto* out = new SherpaOnnxSourceSeparationOutput;
+  out->stems = stems;
+  out->num_stems = 2;
+  out->sample_rate = sample_rate;
+  return out;
+}
+void SherpaOnnxDestroySourceSeparationOutput(const SherpaOnnxSourceSeparationOutput* p) {
+  if (p == nullptr) return;
+  --fake_engine::S().liveResults;
+  for (int i = 0; i < p->num_stems; ++i) {
+    for (int c = 0; c < p->stems[i].num_channels; ++c) delete[] p->stems[i].samples[c];
+    delete[] p->stems[i].samples;
+  }
+  delete[] p->stems;
+  delete p;
+}
+
 }  // extern "C"

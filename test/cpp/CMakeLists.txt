@@ -2514,6 +2514,9 @@ add_executable(native_run_exception_test
   "${RUN_EXC_WRAPPER_ROOT}/slid/sherpa-onnx-slid-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/kws/sherpa-onnx-kws-engine-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/vad/sherpa-onnx-vad-engine-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/separation/sherpa-onnx-separation-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-runner.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-manager.cpp"
 )
 # Model detection / validation (enhancement init needs it); no engine calls.
 target_sources(native_run_exception_test PRIVATE ${PRODUCTION_SOURCES})
@@ -2526,6 +2529,8 @@ target_include_directories(native_run_exception_test PRIVATE
   "${RUN_EXC_WRAPPER_ROOT}/slid"
   "${RUN_EXC_WRAPPER_ROOT}/kws"
   "${RUN_EXC_WRAPPER_ROOT}/vad"
+  "${RUN_EXC_WRAPPER_ROOT}/separation"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding"
   "${RUN_EXC_DETECT_DIR}/common"
   "${RUN_EXC_DETECT_DIR}/enhancement"
   "${RUN_EXC_DETECT_DIR}/stt"

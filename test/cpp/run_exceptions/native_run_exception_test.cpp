@@ -12,6 +12,9 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
+#include "sherpa-onnx-separation-wrapper.h"
+#include "speaker-embedding-manager.h"
+#include "speaker-embedding-runner.h"
 #include "ort/NativeRunGuard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
@@ -251,4 +254,79 @@ TEST_F(NativeRunExceptionTest, VadCreateErrorRejects) {
   const auto r = vad.initialize(cfg);
   EXPECT_FALSE(r.success);
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+}
+
+// ---- speaker embedding runner and manager -------------------------------------
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingComputeErrorFailsWithoutLeak) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingRunner runner;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/titanet.onnx";
+  ASSERT_TRUE(runner.Acquire(opts).ok);
+  std::vector<float> embedding;
+  S().run = Throw::kRuntimeError;
+  const Status st = runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000,
+                                       &embedding);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.code, kErrCompute);
+  EXPECT_TRUE(Contains(st.message, fake_engine::kRunMessage)) << st.message;
+  EXPECT_TRUE(embedding.empty());
+  S().run = Throw::kNone;
+  EXPECT_TRUE(runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000,
+                                 &embedding)
+                  .ok);
+  EXPECT_EQ(embedding.size(), 4u);
+  runner.Release();
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingCreateErrorFails) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingRunner runner;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/titanet-create-error.onnx";
+  S().create = Throw::kRuntimeError;
+  const Status st = runner.Acquire(opts);
+  EXPECT_FALSE(st.ok);
+  EXPECT_TRUE(Contains(st.message, fake_engine::kRunMessage)) << st.message;
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerManagerAddErrorFails) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingManagerCore manager;
+  ASSERT_TRUE(manager.Create(4).ok);
+  S().run = Throw::kRuntimeError;
+  const Status st = manager.Add("alice", std::vector<float>(4, 0.5f), 1);
+  EXPECT_FALSE(st.ok);
+  EXPECT_TRUE(Contains(st.message, fake_engine::kRunMessage)) << st.message;
+  manager.Release();
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerManagerCreateErrorFails) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingManagerCore manager;
+  S().create = Throw::kRuntimeError;
+  EXPECT_FALSE(manager.Create(4).ok);
+}
+
+// ---- source separation ----------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
+  sherpaonnx::SeparationWrapper sep;
+  sherpaonnx::SeparationModelPaths paths;
+  paths.vocals = "/m/vocals.onnx";
+  paths.accompaniment = "/m/accompaniment.onnx";
+  ASSERT_TRUE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = sep.processMonoSamples(kPcm, 44100);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_TRUE(r.stems.empty());
+  S().run = Throw::kBadAlloc;
+  const auto oom = sep.processMonoSamples(kPcm, 44100);
+  EXPECT_FALSE(oom.success);
+  EXPECT_TRUE(Contains(oom.error, "SEPARATION_OUT_OF_MEMORY")) << oom.error;
+  S().run = Throw::kNone;
+  const auto ok = sep.processMonoSamples(kPcm, 44100);
+  EXPECT_TRUE(ok.success) << ok.error;
 }
