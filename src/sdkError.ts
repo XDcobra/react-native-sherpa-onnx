@@ -18,3 +18,20 @@ export function sdkError(code: string, message: string): SdkError {
   err.code = code;
   return err;
 }
+
+/**
+ * @internal an {@link SdkError} for a failed run: a `<MODULE>_PROVIDER_FAILED`
+ * code carries the engine's execution provider in `userInfo.provider`, like the
+ * native rejections.
+ */
+export function sdkRunError(
+  code: string,
+  message: string,
+  executionProvider: string
+): SdkError {
+  const err = sdkError(code, message);
+  if (code.endsWith('_PROVIDER_FAILED')) {
+    err.userInfo = { provider: executionProvider };
+  }
+  return err;
+}

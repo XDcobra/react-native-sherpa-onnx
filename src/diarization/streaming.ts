@@ -10,7 +10,7 @@ import {
 import { detectDiarizationModel } from './detectDiarizationModel';
 import { diarizationSpansToUs } from './spans';
 import { DiarizationErrorCode } from './types';
-import { sdkError } from '../sdkError';
+import { sdkError, sdkRunError } from '../sdkError';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   DiarizationPipelineHandle,
@@ -154,9 +154,11 @@ export async function createStreamingDiarization(
     }
   };
 
+  const executionProvider = executionProviderOf(initResult);
+
   return {
     instanceId,
-    executionProvider: executionProviderOf(initResult),
+    executionProvider,
     sampleRate: initResult.sampleRate ?? 16000,
     maxSpeakers: initResult.maxSpeakers ?? 4,
     feedSamples: initResult.feedSamples ?? 160000,
@@ -207,9 +209,10 @@ export async function createStreamingDiarization(
         audioInId
       );
       if (!res.success) {
-        throw sdkError(
+        throw sdkRunError(
           diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
-          res.error ?? 'Feed streaming diarization failed'
+          res.error ?? 'Feed streaming diarization failed',
+          executionProvider
         );
       }
       return diarizationSpansToUs(res.segments ?? []);
@@ -222,9 +225,10 @@ export async function createStreamingDiarization(
       throwIfOrchestrationAborted(flushOptions?.signal);
       const res = await SherpaOnnx.flushStreamingDiarization(instanceId);
       if (!res.success) {
-        throw sdkError(
+        throw sdkRunError(
           diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
-          res.error ?? 'Flush streaming diarization failed'
+          res.error ?? 'Flush streaming diarization failed',
+          executionProvider
         );
       }
       return diarizationSpansToUs(res.segments ?? []);

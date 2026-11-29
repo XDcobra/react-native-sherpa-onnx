@@ -387,6 +387,45 @@ describe('createStreamingDiarization', () => {
     ).rejects.toMatchObject({ code: 'DIARIZATION_DESTROYED' });
   });
 
+  it('feed and flush provider failures carry userInfo.provider; other codes do not', async () => {
+    (SherpaOnnx.initializeStreamingDiarization as jest.Mock).mockResolvedValue({
+      success: true,
+      executionProvider: 'coreml',
+    });
+    const engine = await createStreamingDiarization({
+      initMode: 'custom',
+      modelType: 'sortformer',
+      customConfig: { model: { kind: 'fs', path: '/tmp/model.onnx' } },
+    });
+    expect(engine.executionProvider).toBe('coreml');
+    (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
+      success: false,
+      error: 'window failed (execution provider coreml)',
+      errorCode: 'DIARIZATION_PROVIDER_FAILED',
+    });
+    await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
+      code: 'DIARIZATION_PROVIDER_FAILED',
+      userInfo: { provider: 'coreml' },
+    });
+    (SherpaOnnx.flushStreamingDiarization as jest.Mock).mockResolvedValue({
+      success: false,
+      error: 'flush failed (execution provider coreml)',
+      errorCode: 'DIARIZATION_PROVIDER_FAILED',
+    });
+    await expect(engine.flush()).rejects.toMatchObject({
+      code: 'DIARIZATION_PROVIDER_FAILED',
+      userInfo: { provider: 'coreml' },
+    });
+    (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
+      success: false,
+      error: 'gone',
+      errorCode: 'DIARIZATION_NOT_INITIALIZED',
+    });
+    const err = await engine.feed('off_audio_1').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'DIARIZATION_NOT_INITIALIZED' });
+    expect((err as { userInfo?: unknown }).userInfo).toBeUndefined();
+  });
+
   it('a failed native init rejects with a module code', async () => {
     (SherpaOnnx.initializeStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
