@@ -30,6 +30,11 @@ name: Prebuilt - Sherpa-onnx (Android) Release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create the GitHub Release and publish to Maven (turn off for a build-only dry run)"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,6 +102,13 @@ jobs:
           add-to-path: true
           local-cache: false  # disable local cache to avoid linking errors: https://github.com/nttld/setup-ndk/issues/518#event-16541651206
 
+      - name: Use the shared libc++ (ANDROID_STL=c++_shared) for every CMake configure
+        run: |
+          # Upstream build-android-*.sh default to c++_static and have no hook. With a static
+          # libc++ each .so has its own std::type_info, so the SDK cannot catch engine exceptions.
+          shim_dir="$(.github/scripts/android-cmake-shared-stl.sh "$RUNNER_TEMP/cmake-shared-stl")"
+          echo "$shim_dir" >> "$GITHUB_PATH"
+
       - name: Set up Android SDK (for Kotlin API build; needs android.jar)
         uses: android-actions/setup-android@v4
 
@@ -149,11 +161,13 @@ jobs:
           path: |
             third_party/sherpa-onnx-prebuilt/android
             third_party/sherpa-onnx-prebuilt/android-native-debug-symbols
-          key: sherpa-android-prebuilt-qnn-both-v4-${{ steps.submodules.outputs.sherpa }}-${{ hashFiles('third_party/sherpa-onnx-prebuilt/build_sherpa_onnx.sh', 'third_party/sherpa-onnx-prebuilt/kotlin-api-build/**', 'third_party/onnxruntime_prebuilt/VERSIONS', 'third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG', 'third_party/sherpa-onnx-prebuilt/ANDROID_RELEASE_TAG') }}
+          key: sherpa-android-prebuilt-qnn-both-cxxshared-v5-${{ steps.submodules.outputs.sherpa }}-${{ hashFiles('third_party/sherpa-onnx-prebuilt/build_sherpa_onnx.sh', 'third_party/sherpa-onnx-prebuilt/kotlin-api-build/**', 'third_party/onnxruntime_prebuilt/VERSIONS', 'third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG', 'third_party/sherpa-onnx-prebuilt/ANDROID_RELEASE_TAG') }}
 
       - name: Build sherpa-onnx (Android, all ABIs, with QNN; Kotlin + Java API)
         if: steps.sherpa-cache.outputs.cache-hit != 'true'
         run: |
+          # Fail fast if the shared-libc++ cmake wrapper is not the cmake the build will run.
+          test "$(command -v cmake)" = "$RUNNER_TEMP/cmake-shared-stl/cmake"
           cd third_party/sherpa-onnx-prebuilt
           chmod +x build_sherpa_onnx.sh
           ./build_sherpa_onnx.sh --qnn --both
@@ -162,6 +176,20 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
           QNN_SDK_ROOT: ${{ steps.qnn.outputs.root }}
+
+      - name: Verify the native libs use the shared libc++
+        run: |
+          set -euo pipefail
+          PREBUILT=third_party/sherpa-onnx-prebuilt/android
+          libs=()
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            for so in libsherpa-onnx-jni.so libsherpa-onnx-c-api.so libsherpa-onnx-cxx-api.so; do
+              libs+=("$PREBUILT/$abi/lib/$so")
+            done
+          done
+          .github/scripts/verify-android-cxx-shared.sh "${libs[@]}"
+        env:
+          ANDROID_NDK: ${{ steps.setup-ndk.outputs.ndk-path }}
 
       - name: Package jniLibs layout (sherpa-onnx + onnxruntime + C API headers + Java/Kotlin classes)
         run: |
@@ -254,6 +282,7 @@ jobs:
           ls -la sherpa-onnx-"$VER".aar sherpa-onnx-"$VER"-kotlin.aar sherpa-onnx-"$VER"-java.aar 2>/dev/null || ls -la sherpa-onnx-"$VER"*.aar
 
       - name: Create GitHub Release
+        if: ${{ inputs.publish }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.release_tag }}
@@ -270,6 +299,9 @@ jobs:
             - **sherpa-onnx-${{ steps.tag.outputs.maven_version }}-java.aar** – Fat AAR with **Java API** (Builder pattern). Maven classifier `java`.
             - **sherpa-onnx-android.zip** – Layout: `arm64-v8a/`, `armeabi-v7a/`, `x86/`, `x86_64/` (Sherpa `.so` only, **stripped**), `c-api/` (C headers), `java/classes.jar` (Kotlin API).
             - **sherpa-onnx-android-native-debug-symbols.zip** – Same ABIs/libs **unstripped** (DWARF) for Firebase Crashlytics / Play Console. **Not** for app runtime; **not** on Maven. Layout: `<abi>/libsherpa-onnx-*.so`.
+
+            ## C++ runtime
+            Built with `ANDROID_STL=c++_shared`: the `.so` files need `libc++_shared.so` (NEEDED), which is **not** bundled. The app must package exactly one copy (React Native apps already do; its NDK must be at least the NDK these libs were built with, r29).
 
             ## Maven
             Published to [GitHub Pages Maven](https://xdcobra.github.io/maven/) as `com.xdcobra.sherpa:sherpa-onnx`. Add `com.xdcobra.sherpa:onnxruntime` if not already present (POM declares it). Native debug symbols stay on the GitHub Release only.
@@ -301,7 +333,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish sherpa-onnx AAR to GitHub Pages Maven (XDcobra/maven)
-        if: success()
+        if: ${{ inputs.publish && success() }}
         env:
           MAVEN_REPO_PAT: ${{ secrets.MAVEN_REPO_PAT }}
           MAVEN_VERSION: ${{ steps.tag.outputs.maven_version }}
@@ -337,4 +369,4 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "If \`MAVEN_REPO_PAT\` is set, default + kotlin + java AARs are published to [GitHub Pages Maven](https://xdcobra.github.io/maven/) with MD5/SHA1 checksums. Native debug symbols stay on the GitHub Release only." >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Build output is cached; key \`sherpa-android-prebuilt-qnn-both-v4-<sherpa_commit>-<script+VERSIONS+ANDROID_RELEASE_TAG hash>\` (includes \`android-native-debug-symbols/\`)." >> $GITHUB_STEP_SUMMARY
+          echo "Build output is cached; key \`sherpa-android-prebuilt-qnn-both-cxxshared-v5-<sherpa_commit>-<script+VERSIONS+ANDROID_RELEASE_TAG hash>\` (includes \`android-native-debug-symbols/\`)." >> $GITHUB_STEP_SUMMARY
