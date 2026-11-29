@@ -208,6 +208,10 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       reject(@"DIARIZATION_INIT_FAILED",
              [NSString stringWithFormat:@"Diarization init failed: %@", exception.reason],
              nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_INIT_FAILED",
+             [NSString stringWithFormat:@"Diarization init failed: %@", @"unexpected native error"],
+             nil);
     }
   });
 }
@@ -403,6 +407,10 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"Diarization process failed: %@", exception.reason],
              nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED",
+             [NSString stringWithFormat:@"Diarization process failed: %@", @"unexpected native error"],
+             nil);
     }
   });
 }
@@ -446,6 +454,10 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     } @catch (NSException *exception) {
       reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"Diarization recluster failed: %@", exception.reason],
+             nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED",
+             [NSString stringWithFormat:@"Diarization recluster failed: %@", @"unexpected native error"],
              nil);
     }
   });
@@ -491,6 +503,11 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
              [NSString stringWithFormat:@"getDiarizationClusterEmbeddings failed: %@",
                                         exception.reason],
              nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED",
+             [NSString stringWithFormat:@"getDiarizationClusterEmbeddings failed: %@",
+                                        @"unexpected native error"],
+             nil);
     }
   });
 }
@@ -514,6 +531,10 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   } @catch (NSException *exception) {
     reject(@"DIARIZATION_FAILED",
            [NSString stringWithFormat:@"cancelDiarization failed: %@", exception.reason],
+           nil);
+  } @catch (...) {
+    reject(@"DIARIZATION_FAILED",
+           [NSString stringWithFormat:@"cancelDiarization failed: %@", @"unexpected native error"],
            nil);
   }
 }
@@ -546,6 +567,10 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     } @catch (NSException *exception) {
       reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"destroyDiarization failed: %@", exception.reason],
+             nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED",
+             [NSString stringWithFormat:@"destroyDiarization failed: %@", @"unexpected native error"],
              nil);
     }
   });

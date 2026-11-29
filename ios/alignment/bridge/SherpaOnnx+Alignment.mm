@@ -235,6 +235,11 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
            [NSString stringWithFormat:@"Alignment detect failed: %@",
                                       exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"ALIGNMENT_DETECT_FAILED",
+           [NSString stringWithFormat:@"Alignment detect failed: %@",
+                                      @"unexpected native error"],
+           nil);
   }
 }
 

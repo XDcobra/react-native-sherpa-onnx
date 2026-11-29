@@ -3,6 +3,7 @@
 #include "sherpa-onnx-enhancement-c-api-set-voice-sample.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-enhancement.h"
+#include "../ort/NativeRunGuard.h"
 
 #include <cstdio>
 #include <cstring>
@@ -147,7 +148,13 @@ SetVoiceSampleResult CallSetVoiceSample(
         return result;
     }
 
-    const int32_t rc = nativeCall(samples, n, sampleRate);
+    int32_t rc = 0;
+    if (!GuardNativeRun("setVoiceSample", &result.error, [&] {
+            rc = nativeCall(samples, n, sampleRate);
+        })) {
+        log("false", "exception", 0);
+        return result;
+    }
     if (rc != 0) {
         log("false", "too-short", 0);
         result.error =
@@ -162,16 +169,40 @@ SetVoiceSampleResult CallSetVoiceSample(
     return result;
 }
 
+// Owns the C-API result so it is released even when copying it throws.
+struct DenoisedAudioOwner {
+    const SherpaOnnxDenoisedAudio* audio;
+    ~DenoisedAudioOwner() {
+        if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
+    }
+};
+
 EnhancedAudioResult FromDenoisedAudio(const SherpaOnnxDenoisedAudio* audio) {
     EnhancedAudioResult out;
     if (audio == nullptr) {
         return out;
     }
+    DenoisedAudioOwner owner{audio};
     if (audio->samples != nullptr && audio->n > 0) {
         out.samples.assign(audio->samples, audio->samples + audio->n);
     }
     out.sampleRate = audio->sample_rate;
-    SherpaOnnxDestroyDenoisedAudio(audio);
+    return out;
+}
+
+// Runs one denoiser call. A C++ exception from the engine (an ONNX Runtime
+// Run error, an execution-provider failure, out of memory) becomes
+// EnhancedAudioResult::error instead of terminating the process.
+template <class F>
+EnhancedAudioResult GuardedDenoise(const char* operation, F&& run) {
+    EnhancedAudioResult out;
+    if (!GuardNativeRun(operation, &out.error, [&] {
+            out = FromDenoisedAudio(run());
+        })) {
+        out.samples.clear();
+        out.sampleRate = 0;
+        ENH_LOGE("%s", out.error.c_str());
+    }
     return out;
 }
 
@@ -237,8 +268,14 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         debug,
         pImpl->owned
     );
-    const SherpaOnnxOfflineSpeechDenoiser* created =
-        SherpaOnnxCreateOfflineSpeechDenoiser(&config);
+    const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
+    if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", &result.error, [&] {
+            created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
+        })) {
+        ENH_LOGE("%s", result.error.c_str());
+        pImpl->owned = {};
+        return result;
+    }
     if (created == nullptr) {
         result.error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
         ENH_LOGE("enhancement Create ==nullptr branch=reject");
@@ -292,8 +329,14 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         debug,
         pImpl->owned
     );
-    const SherpaOnnxOfflineSpeechDenoiser* created =
-        SherpaOnnxCreateOfflineSpeechDenoiser(&config);
+    const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
+    if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", &result.error, [&] {
+            created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
+        })) {
+        ENH_LOGE("%s", result.error.c_str());
+        pImpl->owned = {};
+        return result;
+    }
     if (created == nullptr) {
         result.error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
         ENH_LOGE("enhancement custom Create ==nullptr branch=reject");
@@ -321,14 +364,14 @@ EnhancedAudioResult EnhancementWrapper::runSamples(
     if (samples == nullptr || numSamples <= 0) {
         return {};
     }
-    return FromDenoisedAudio(
-        SherpaOnnxOfflineSpeechDenoiserRun(
+    return GuardedDenoise("SherpaOnnxOfflineSpeechDenoiserRun", [&] {
+        return SherpaOnnxOfflineSpeechDenoiserRun(
             pImpl->denoiser,
             samples,
             numSamples,
             sampleRate
-        )
-    );
+        );
+    });
 }
 
 EnhancedAudioResult EnhancementWrapper::runSamples(
@@ -438,8 +481,14 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         debug,
         pImpl->owned
     );
-    const SherpaOnnxOnlineSpeechDenoiser* created =
-        SherpaOnnxCreateOnlineSpeechDenoiser(&config);
+    const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
+    if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", &result.error, [&] {
+            created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
+        })) {
+        ENH_LOGE("%s", result.error.c_str());
+        pImpl->owned = {};
+        return result;
+    }
     if (created == nullptr) {
         result.error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
         ENH_LOGE("online-enhancement Create ==nullptr branch=reject");
@@ -495,8 +544,14 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         debug,
         pImpl->owned
     );
-    const SherpaOnnxOnlineSpeechDenoiser* created =
-        SherpaOnnxCreateOnlineSpeechDenoiser(&config);
+    const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
+    if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", &result.error, [&] {
+            created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
+        })) {
+        ENH_LOGE("%s", result.error.c_str());
+        pImpl->owned = {};
+        return result;
+    }
     if (created == nullptr) {
         result.error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
         ENH_LOGE("online-enhancement custom Create ==nullptr branch=reject");
@@ -526,14 +581,14 @@ EnhancedAudioResult OnlineEnhancementWrapper::runSamples(
     if (samples == nullptr || numSamples <= 0) {
         return {};
     }
-    return FromDenoisedAudio(
-        SherpaOnnxOnlineSpeechDenoiserRun(
+    return GuardedDenoise("SherpaOnnxOnlineSpeechDenoiserRun", [&] {
+        return SherpaOnnxOnlineSpeechDenoiserRun(
             pImpl->denoiser,
             samples,
             numSamples,
             sampleRate
-        )
-    );
+        );
+    });
 }
 
 EnhancedAudioResult OnlineEnhancementWrapper::runSamples(
@@ -548,12 +603,17 @@ EnhancedAudioResult OnlineEnhancementWrapper::flush() {
     if (!pImpl->initialized || pImpl->denoiser == nullptr) {
         return {};
     }
-    return FromDenoisedAudio(SherpaOnnxOnlineSpeechDenoiserFlush(pImpl->denoiser));
+    return GuardedDenoise("SherpaOnnxOnlineSpeechDenoiserFlush", [&] {
+        return SherpaOnnxOnlineSpeechDenoiserFlush(pImpl->denoiser);
+    });
 }
 
 void OnlineEnhancementWrapper::reset() {
     if (!pImpl->initialized || pImpl->denoiser == nullptr) return;
-    SherpaOnnxOnlineSpeechDenoiserReset(pImpl->denoiser);
+    std::string ignored;
+    GuardNativeRun("SherpaOnnxOnlineSpeechDenoiserReset", &ignored, [&] {
+        SherpaOnnxOnlineSpeechDenoiserReset(pImpl->denoiser);
+    });
 }
 
 SetVoiceSampleResult OnlineEnhancementWrapper::setVoiceSample(

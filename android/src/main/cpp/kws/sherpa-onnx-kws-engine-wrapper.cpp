@@ -1,4 +1,5 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
+#include "../ort/NativeRunGuard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,7 +74,13 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.keywords_threshold = keywordsThreshold;
   config.keywords_file = keywordsFile.c_str();
 
-  spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
+  if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", &result.error, [&] {
+        spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
+      })) {
+    spotter_ = nullptr;
+    KWS_LOGE("init fail: %s", result.error.c_str());
+    return result;
+  }
   if (spotter_ == nullptr) {
     result.error = "SherpaOnnxCreateKeywordSpotter returned null";
     KWS_LOGE("init fail: %s", result.error.c_str());
@@ -118,11 +125,19 @@ bool KwsEngineWrapper::createStream(
     return false;
   }
   const SherpaOnnxOnlineStream* stream = nullptr;
-  if (keywords.empty()) {
-    stream = SherpaOnnxCreateKeywordStream(spotter_);
-  } else {
-    stream =
-        SherpaOnnxCreateKeywordStreamWithKeywords(spotter_, keywords.c_str());
+  std::string createError;
+  if (!GuardNativeRun("SherpaOnnxCreateKeywordStream", &createError, [&] {
+        if (keywords.empty()) {
+          stream = SherpaOnnxCreateKeywordStream(spotter_);
+        } else {
+          stream = SherpaOnnxCreateKeywordStreamWithKeywords(spotter_,
+                                                             keywords.c_str());
+        }
+      })) {
+    // Keywords that cannot be encoded against the model's tokens throw.
+    KWS_LOGE("createStream failed streamId=%s: %s", streamId.c_str(),
+             createError.c_str());
+    return false;
   }
   if (stream == nullptr) {
     KWS_LOGE("createStream failed streamId=%s overrideEmpty=%d",

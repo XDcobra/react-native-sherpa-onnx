@@ -197,6 +197,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
            [NSString stringWithFormat:@"Speaker embedding init failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
+           [NSString stringWithFormat:@"Speaker embedding init failed: %@", @"unexpected native error"],
+           nil);
   }
 }
 
@@ -322,6 +326,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker embedding compute failed: %@", exception.reason],
+           nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
+           [NSString stringWithFormat:@"Speaker embedding compute failed: %@", @"unexpected native error"],
            nil);
   }
   });
@@ -479,6 +487,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker identify offline failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
+           [NSString stringWithFormat:@"Speaker identify offline failed: %@", @"unexpected native error"],
+           nil);
   }
   });
 }
@@ -620,6 +632,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker verify offline failed: %@", exception.reason],
+           nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
+           [NSString stringWithFormat:@"Speaker verify offline failed: %@", @"unexpected native error"],
            nil);
   }
 }
@@ -831,6 +847,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
            [NSString stringWithFormat:@"Speaker enroll offline failed: %@", exception.reason],
+           nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
+           [NSString stringWithFormat:@"Speaker enroll offline failed: %@", @"unexpected native error"],
            nil);
   }
 }
@@ -1059,6 +1079,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
              [NSString stringWithFormat:@"Speaker identification labeling failed: %@", exception.reason],
              nil);
+    } @catch (...) {
+      reject(@"SPEAKER_EMBEDDING_COMPUTE_FAILED",
+             [NSString stringWithFormat:@"Speaker identification labeling failed: %@", @"unexpected native error"],
+             nil);
     }
   });
 }
@@ -1122,6 +1146,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
            [NSString stringWithFormat:@"Manager create failed: %@", exception.reason],
+           nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED",
+           [NSString stringWithFormat:@"Manager create failed: %@", @"unexpected native error"],
            nil);
   }
 }

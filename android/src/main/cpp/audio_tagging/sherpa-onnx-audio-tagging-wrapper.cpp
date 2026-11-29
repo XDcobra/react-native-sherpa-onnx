@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -70,7 +71,13 @@ class AudioTaggingWrapper::Impl {
       config.model.zipformer.model = modelPath_.c_str();
     }
 
-    handle_ = SherpaOnnxCreateAudioTagging(&config);
+    if (!GuardNativeRun("SherpaOnnxCreateAudioTagging", &out.error, [&] {
+          handle_ = SherpaOnnxCreateAudioTagging(&config);
+        })) {
+      handle_ = nullptr;
+      AT_LOGE("init fail: %s", out.error.c_str());
+      return out;
+    }
     if (handle_ == nullptr) {
       out.error = "SherpaOnnxCreateAudioTagging returned null";
       AT_LOGE("init fail: %s", out.error.c_str());
@@ -105,19 +112,29 @@ class AudioTaggingWrapper::Impl {
             ? topKOverride.value()
             : defaultTopK_;
 
-    const SherpaOnnxOfflineStream* stream =
-        SherpaOnnxAudioTaggingCreateOfflineStream(handle_);
-    if (stream == nullptr) {
-      out.error = "CreateOfflineStream returned null";
-      AT_LOGE("compute fail: %s", out.error.c_str());
-      return out;
-    }
+    // Create / Accept / Compute throw on an ONNX Runtime Run or provider
+    // error; the stream and the result list are released on every path.
+    bool streamNull = false;
+    const bool ran = GuardNativeRun("SherpaOnnxAudioTaggingCompute", &out.error, [&] {
+      const SherpaOnnxOfflineStream* stream =
+          SherpaOnnxAudioTaggingCreateOfflineStream(handle_);
+      if (stream == nullptr) {
+        streamNull = true;
+        return;
+      }
+      struct StreamOwner {
+        const SherpaOnnxOfflineStream* s;
+        ~StreamOwner() { SherpaOnnxDestroyOfflineStream(s); }
+      } streamOwner{stream};
 
-    SherpaOnnxAcceptWaveformOffline(stream, sampleRate, samples, numSamples);
-    const SherpaOnnxAudioEvent* const* results =
-        SherpaOnnxAudioTaggingCompute(handle_, stream, topK);
-
-    if (results != nullptr) {
+      SherpaOnnxAcceptWaveformOffline(stream, sampleRate, samples, numSamples);
+      const SherpaOnnxAudioEvent* const* results =
+          SherpaOnnxAudioTaggingCompute(handle_, stream, topK);
+      if (results == nullptr) return;
+      struct ResultsOwner {
+        const SherpaOnnxAudioEvent* const* r;
+        ~ResultsOwner() { SherpaOnnxAudioTaggingFreeResults(r); }
+      } resultsOwner{results};
       for (int32_t i = 0; results[i] != nullptr; ++i) {
         const SherpaOnnxAudioEvent* ev = results[i];
         AudioTaggingEvent item;
@@ -128,9 +145,17 @@ class AudioTaggingWrapper::Impl {
         item.prob = ev->prob;
         out.events.push_back(std::move(item));
       }
-      SherpaOnnxAudioTaggingFreeResults(results);
+    });
+    if (!ran) {
+      out.events.clear();
+      AT_LOGE("compute fail: %s", out.error.c_str());
+      return out;
     }
-    SherpaOnnxDestroyOfflineStream(stream);
+    if (streamNull) {
+      out.error = "CreateOfflineStream returned null";
+      AT_LOGE("compute fail: %s", out.error.c_str());
+      return out;
+    }
 
     out.success = true;
     return out;

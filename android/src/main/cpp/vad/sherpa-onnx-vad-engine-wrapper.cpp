@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -92,7 +93,13 @@ class VadEngineWrapper::Impl {
     }
 
     const float bufferSec = std::max(1.0f, config.bufferSizeSeconds);
-    handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec);
+    if (!GuardNativeRun("SherpaOnnxCreateVoiceActivityDetector", &out.error, [&] {
+          handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec);
+        })) {
+      handle_ = nullptr;
+      VAD_LOGE("init fail: %s", out.error.c_str());
+      return out;
+    }
     if (handle_ == nullptr) {
       out.error = "SherpaOnnxCreateVoiceActivityDetector returned null";
       VAD_LOGE("init fail: %s", out.error.c_str());

@@ -46,6 +46,7 @@ void EnhancementPipelineWorker::runLoop() {
         if (inputEntry_->state == PaLiveEntry::FINISHED) {
           // Input stream ended → auto-flush and stop
           auto flushed = wrapper_->flush();
+          if (!flushed.error.empty()) throw std::runtime_error(flushed.error);
           if (!flushed.samples.empty()) {
             auto appendResult = outputEntry_->tryAppendSamples(
               flushed.samples.data(),
@@ -70,6 +71,7 @@ void EnhancementPipelineWorker::runLoop() {
 
       // 3. Denoise and write to output
       auto denoised = wrapper_->runSamples(chunk, sr);
+      if (!denoised.error.empty()) throw std::runtime_error(denoised.error);
       auto appendResult = outputEntry_->tryAppendSamples(
         denoised.samples.data(),
         denoised.samples.size(),
@@ -127,6 +129,7 @@ void EnhancementPipelineWorker::processCommands() {
       case PipelineCommand::Flush: {
         try {
           auto flushed = wrapper_->flush();
+          if (!flushed.error.empty()) throw std::runtime_error(flushed.error);
           if (!flushed.samples.empty()) {
             auto appendResult = outputEntry_->tryAppendSamples(
               flushed.samples.data(),

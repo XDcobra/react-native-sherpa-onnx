@@ -1,5 +1,6 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "punct-text-spacing.h"
+#include "../ort/NativeRunGuard.h"
 
 #include <cstdio>
 #include <cstring>
@@ -56,7 +57,13 @@ class OfflinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
     config.model.provider = provider_.c_str();
 
-    handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
+    if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", &out.error, [&] {
+          handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
+        })) {
+      handle_ = nullptr;
+      PUNCT_LOGE("offline init fail: %s", out.error.c_str());
+      return out;
+    }
     if (handle_ == nullptr) {
       out.error = "SherpaOnnxCreateOfflinePunctuation returned null";
       PUNCT_LOGE("offline init fail: %s", out.error.c_str());
@@ -74,8 +81,13 @@ class OfflinePunctuationWrapper::Impl {
       out.error = "Offline punctuation not initialized";
       return out;
     }
-    const char* result =
-        SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
+    const char* result = nullptr;
+    if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", &out.error, [&] {
+          result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
+        })) {
+      PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
+      return out;
+    }
     if (result == nullptr) {
       out.error = "SherpaOfflinePunctuationAddPunct returned null";
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
@@ -158,7 +170,13 @@ class OnlinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
     config.model.provider = provider_.c_str();
 
-    handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
+    if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", &out.error, [&] {
+          handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
+        })) {
+      handle_ = nullptr;
+      PUNCT_LOGE("online init fail: %s", out.error.c_str());
+      return out;
+    }
     if (handle_ == nullptr) {
       out.error = "SherpaOnnxCreateOnlinePunctuation returned null";
       PUNCT_LOGE("online init fail: %s", out.error.c_str());
@@ -177,8 +195,13 @@ class OnlinePunctuationWrapper::Impl {
       out.error = "Online punctuation not initialized";
       return out;
     }
-    const char* result =
-        SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
+    const char* result = nullptr;
+    if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", &out.error, [&] {
+          result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
+        })) {
+      PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());
+      return out;
+    }
     if (result == nullptr) {
       out.error = "SherpaOnnxOnlinePunctuationAddPunct returned null";
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());

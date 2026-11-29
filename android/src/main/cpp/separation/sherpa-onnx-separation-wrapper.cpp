@@ -408,6 +408,22 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
             "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation";
         LOGE("processMonoSamples failed: %s", result.error.c_str());
         return result;
+    } catch (const std::exception& e) {
+        // ONNX Runtime Run / execution-provider errors (Ort::Exception) and any
+        // other engine exception: reject instead of terminating the process.
+        result.success = false;
+        result.stems.clear();
+        result.error =
+            std::string("SherpaOnnxOfflineSourceSeparationProcess failed: ") + e.what();
+        LOGE("processMonoSamples failed: %s", result.error.c_str());
+        return result;
+    } catch (...) {
+        result.success = false;
+        result.stems.clear();
+        result.error =
+            "SherpaOnnxOfflineSourceSeparationProcess failed: unknown C++ exception";
+        LOGE("processMonoSamples failed: %s", result.error.c_str());
+        return result;
     }
 }
 

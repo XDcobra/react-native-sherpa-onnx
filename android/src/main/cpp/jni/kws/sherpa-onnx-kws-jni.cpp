@@ -1,5 +1,6 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "jni/jni_utf8.h"
+#include "jni/jni_native_guard.h"
 #include "sherpa-onnx-detect-jni-common.h"
 
 #include <android/log.h>
@@ -153,8 +154,14 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeCreateStream(
     jstring keywords) {
   auto inst = Lookup(CopyRequiredJstring(env, instanceId));
   if (!inst) return JNI_FALSE;
-  const bool ok = inst->createStream(CopyRequiredJstring(env, streamId),
-                                     CopyRequiredJstring(env, keywords));
+  bool ok = false;
+  const std::string sid = CopyRequiredJstring(env, streamId);
+  const std::string kw = CopyRequiredJstring(env, keywords);
+  if (!sherpaonnx::JniGuardNativeRun(env, "KWS createStream", [&] {
+        ok = inst->createStream(sid, kw);
+      })) {
+    return JNI_FALSE;
+  }
   return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -166,8 +173,10 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeAcceptWaveform(
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
-    inst->acceptWaveform(CopyRequiredJstring(env, streamId), sampleRate,
-                         pcm.data(), pcm.size());
+    const std::string sid = CopyRequiredJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "KWS acceptWaveform", [&] {
+      inst->acceptWaveform(sid, sampleRate, pcm.data(), pcm.size());
+    });
   }
 }
 
@@ -176,7 +185,10 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyRequiredJstring(env, instanceId));
   if (inst) {
-    inst->inputFinished(CopyRequiredJstring(env, streamId));
+    const std::string sid = CopyRequiredJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "KWS inputFinished", [&] {
+      inst->inputFinished(sid);
+    });
   }
 }
 
@@ -185,8 +197,14 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyRequiredJstring(env, instanceId));
   if (!inst) return JNI_FALSE;
-  return inst->isReady(CopyRequiredJstring(env, streamId)) ? JNI_TRUE
-                                                           : JNI_FALSE;
+  const std::string sid = CopyRequiredJstring(env, streamId);
+  bool ready = false;
+  if (!sherpaonnx::JniGuardNativeRun(env, "KWS isReady", [&] {
+        ready = inst->isReady(sid);
+      })) {
+    return JNI_FALSE;
+  }
+  return ready ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
@@ -194,7 +212,10 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyRequiredJstring(env, instanceId));
   if (inst) {
-    inst->decode(CopyRequiredJstring(env, streamId));
+    const std::string sid = CopyRequiredJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxDecodeKeywordStream", [&] {
+      inst->decode(sid);
+    });
   }
 }
 
@@ -208,7 +229,12 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
 
   sherpaonnx::KwsEngineStreamResult result;
   if (inst) {
-    result = inst->getResult(CopyRequiredJstring(env, streamId));
+    const std::string sid = CopyRequiredJstring(env, streamId);
+    if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxGetKeywordResult", [&] {
+          result = inst->getResult(sid);
+        })) {
+      return nullptr;
+    }
   }
 
   sherpaonnx::PutString(env, map, mapPut, "keyword", result.keyword);
