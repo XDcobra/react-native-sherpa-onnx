@@ -214,7 +214,7 @@ const tts = await createTts({ modelSource, provider: 'coreml' });
 tts.executionProvider; // 'coreml', or 'cpu' after the fallback
 ```
 
-`executionProvider` uses the same names as the `provider` option (`ExecutionProvider` type in `react-native-sherpa-onnx/provider`). A Core ML engine whose cache holds no compiled partition reports `'cpu'`: Core ML took no part of the graph. Accurate alignment returns `executionProvider` in the `alignTextToAudio` result.
+`executionProvider` uses the same names as the `provider` option (`ExecutionProvider` type in `react-native-sherpa-onnx/provider`). It is the provider of the step that won; how many nodes Core ML took is in the `SherpaOnnx:ort` log. Accurate alignment returns `executionProvider` in the `alignTextToAudio` result.
 
 **Failure markers.** When a Core ML step fails (create or warm-up) and a later step wins, the SDK writes `failed-step.txt` into that step's cache directory. Later inits on the same OS version and build skip the step and log it:
 
@@ -372,7 +372,7 @@ console.log('Available EPs:', providers);
 | Provider not in `getAvailableProviders()` | The EP was not compiled into the ORT build; check your `onnxruntime` AAR variant |
 | `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime4j_jni.so` and `libonnxruntime.so` must be from the **same** ORT release. Both come from `com.xdcobra.sherpa:onnxruntime` (sherpa-onnx AAR does not ship `libonnxruntime.so`). Clean/rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
 | Core ML `hasAccelerator` false on Simulator | The Simulator has no Neural Engine; Core ML runs on the Mac's CPU/GPU there and does not predict device behaviour — test on a physical device |
-| `engine.executionProvider` is `'cpu'` although `'coreml'` was requested | A step failed or was skipped by a failure marker (see the `SherpaOnnx:ort` log line), or Core ML took no node of the model |
+| `engine.executionProvider` is `'cpu'` although `'coreml'` was requested | A step failed or was skipped by a failure marker (see the `SherpaOnnx:ort` log line) |
 | QNN models crash | Re-export the QNN context binary for the exact SoC family; mismatched HTP versions crash |
 
 **Unsupported hardware:**

@@ -94,15 +94,11 @@ bool CheckCoreMlStepOptions(const ProviderStep& step, std::string* error) {
 }
 
 std::string ReportedProvider(const ProviderStep& step, const char* what) {
-  const std::string name = ProviderName(step.attempt.provider);
-  if (!step.attempt.IsCoreMl() || step.cache_dir.empty()) return name;
-  const CoreMlCacheSummary s = SummarizeCoreMlCache(step.cache_dir);
-  if (s.ml_program + s.neural_network == 0) {
-    OrtProviderLog("CoreML took no part of %s (no compiled partition in %s): running on cpu",
-                   what != nullptr ? what : "the engine", step.cache_dir.c_str());
-    return "cpu";
-  }
-  return name;
+  // The provider of the step that won. How many nodes Core ML took is in the log
+  // (LogProviderStepWon, LogOrtSessionPlacement); a sherpa-onnx build that ignores the
+  // Core ML options writes nothing to the cache, so the cache cannot decide this.
+  (void)what;
+  return ProviderName(step.attempt.provider);
 }
 
 void LogProviderStepWon(const ProviderStep& step, const std::string& reported, const char* what) {

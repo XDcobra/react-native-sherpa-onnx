@@ -250,17 +250,18 @@ TEST_F(ProviderLadderTest, CacheSummaryCountsCompiledPartitionsPerFormat) {
   EXPECT_EQ(SummarizeCoreMlCache("/no/such").sessions, 0);
 }
 
-TEST_F(ProviderLadderTest, CoreMlStepWithoutCompiledPartitionReportsCpu) {
+TEST_F(ProviderLadderTest, ReportsTheProviderOfTheStepThatWon) {
+  // Whatever the cache holds: a sherpa-onnx build without the Core ML options writes nothing there.
   TempDir dir;
   ProviderStep step;
   step.attempt.provider = "coreml";
   step.attempt.coreml_options[kCoreMlModelFormat] = "MLProgram";
   step.cache_dir = dir.path();
-  EXPECT_EQ(ReportedProvider(step, "test"), "cpu");
+  EXPECT_EQ(ReportedProvider(step, "test"), "coreml");
   dir.Write("k/0_dynamic_mlprogram/model/compiled_model.mlmodelc/x", "");
   EXPECT_EQ(ReportedProvider(step, "test"), "coreml");
-  step.cache_dir.clear();  // unknown: report the step
-  EXPECT_EQ(ReportedProvider(step, "test"), "coreml");
+  step.attempt.provider = "cpu";
+  EXPECT_EQ(ReportedProvider(step, "test"), "cpu");
 }
 
 // ---- the ladder, a failure forced at each step ------------------------------

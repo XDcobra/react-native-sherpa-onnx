@@ -19,9 +19,7 @@
  * directory is keyed by the model files, the ONNX Runtime version and the
  * options, so a changed model, runtime or option retries; deleting the cache
  * removes the markers. Run-time failures after init leave no marker.
- * The result names the provider that runs; a
- * CoreML step whose cache holds no compiled partition reports `cpu`, because
- * Core ML took no part of the graph.
+ * The result names the provider of the step that won.
  */
 #pragma once
 
@@ -57,7 +55,7 @@ bool IsAcceleratedProvider(std::string_view provider);
 /** CoreML steps: does ONNX Runtime accept the option map (append on scratch options)? */
 bool CheckCoreMlStepOptions(const ProviderStep& step, std::string* error);
 
-/** Provider to report for a step that won (CoreML with zero compiled partitions -> cpu). */
+/** Provider to report for a step that won: the step's provider name. */
 std::string ReportedProvider(const ProviderStep& step, const char* what);
 
 void LogProviderStepWon(const ProviderStep& step, const std::string& reported, const char* what);
