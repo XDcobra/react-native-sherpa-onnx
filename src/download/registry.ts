@@ -177,7 +177,9 @@ async function getChecksumsForSource(
   options?: RefreshModelsOptions
 ): Promise<Map<string, string>> {
   const key = cacheKey(category, sourceId);
-  const cached = checksumCacheBySourceCategory.get(key);
+  const cached = options?.forceRefresh
+    ? undefined
+    : checksumCacheBySourceCategory.get(key);
   if (cached) {
     return cached;
   }
@@ -282,20 +284,24 @@ export async function refreshModels(
         model.layout,
         model.assets
       );
+      // A digest the source itself reports for the asset (GitHub computes it from the
+      // stored file, Hugging Face from the blob) is current by construction. A release
+      // `checksum.txt` is maintained by a separate job and goes stale when an asset is
+      // re-uploaded, so it only fills in assets that have no digest of their own.
       const checksum = checksums.get(archiveFilename);
 
-      if (checksum) {
-        model.sha256 = checksum;
-      } else if (model.sha256) {
+      if (model.sha256) {
         model.sha256 = model.sha256.toLowerCase();
+      } else if (checksum) {
+        model.sha256 = checksum;
       }
 
       for (const supplement of model.supplements ?? []) {
         const supplementChecksum = checksums.get(supplement.relativePath);
-        if (supplementChecksum) {
-          supplement.sha256 = supplementChecksum;
-        } else if (supplement.sha256) {
+        if (supplement.sha256) {
           supplement.sha256 = supplement.sha256.toLowerCase();
+        } else if (supplementChecksum) {
+          supplement.sha256 = supplementChecksum;
         }
       }
     }

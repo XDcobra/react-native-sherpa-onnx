@@ -139,6 +139,26 @@ async function persistPausedExtractionState(
   }
 }
 
+async function discardResumeState(
+  category: ModelCategory,
+  id: string,
+  sourceId: string | undefined,
+  statePath: string
+): Promise<void> {
+  for (const path of [
+    statePath,
+    getExtractionStatePath(category, id, sourceId),
+  ]) {
+    try {
+      if (await exists(path)) {
+        await unlink(path);
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+}
+
 export type RunPostDownloadProcessingOptions = {
   category: ModelCategory;
   id: string;
@@ -173,6 +193,14 @@ export async function runPostDownloadProcessing(
 
   try {
     return await runPostDownloadProcessingBody(options);
+  } catch (error) {
+    // A pause or cancel keeps its resume state (an abort is how a paused extraction
+    // leaves). Any other error is a failure: drop the resume state, or the entry is
+    // listed as an incomplete (paused) download after every app restart.
+    if (!(error instanceof Error && error.name === 'AbortError')) {
+      await discardResumeState(category, id, sourceId, options.statePath);
+    }
+    throw error;
   } finally {
     unregisterActivePostProcess(category, id, sourceId);
   }

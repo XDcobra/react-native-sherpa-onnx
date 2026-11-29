@@ -454,7 +454,7 @@ Built-in source ids:
 
 ## Integrity (download / extractModel)
 
-Automatic checks before/around unpack. Digests come from HF LFS (when listed) or GitHub `checksum.txt` when present.
+Automatic checks before/around unpack. A digest the source reports for the asset itself (GitHub release asset `digest`, HF LFS) is used first; the release `checksum.txt` only fills assets without one, because it goes stale when an asset is re-uploaded.
 
 | Check | When | Opt-out |
 | --- | --- | --- |

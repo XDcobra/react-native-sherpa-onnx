@@ -53,7 +53,7 @@ describe('refreshModels — supplements', () => {
   beforeAll(() => registerSource(provider));
   afterAll(() => unregisterSource(SOURCE_ID));
 
-  it('keeps supplements on the catalog entry and takes their checksum from the source', async () => {
+  it('keeps supplements on the catalog entry and takes their digest from the source', async () => {
     const [model] = await refreshModels(ModelCategory.Tts, {
       source: SOURCE_ID,
       forceRefresh: true,
@@ -65,7 +65,7 @@ describe('refreshModels — supplements', () => {
         relativePath: 'lexicon-en-us.txt',
         url: 'https://example.invalid/lexicon-en-us.txt',
         bytes: 10,
-        sha256: 'cd'.repeat(32),
+        sha256: 'aa'.repeat(32),
       },
     ]);
   });
