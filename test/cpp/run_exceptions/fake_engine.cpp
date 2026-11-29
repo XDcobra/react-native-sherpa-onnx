@@ -143,6 +143,8 @@ void SherpaOnnxOnlinePunctuationFreeText(const char* text) {
 // ---- offline / online speech enhancement ----------------------------------
 const SherpaOnnxOfflineSpeechDenoiser* SherpaOnnxCreateOfflineSpeechDenoiser(
     const SherpaOnnxOfflineSpeechDenoiserConfig* c) {
+  fake_engine::S().denoiserProvider =
+      c->model.provider != nullptr ? c->model.provider : "";
   fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOfflineSpeechDenoiser>();
 }
@@ -164,6 +166,8 @@ int32_t SherpaOnnxOfflineSpeechDenoiserSetVoiceSample(
 }
 const SherpaOnnxOnlineSpeechDenoiser* SherpaOnnxCreateOnlineSpeechDenoiser(
     const SherpaOnnxOnlineSpeechDenoiserConfig* c) {
+  fake_engine::S().denoiserProvider =
+      c->model.provider != nullptr ? c->model.provider : "";
   fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOnlineSpeechDenoiser>();
 }

@@ -9,6 +9,7 @@
 
 #include <vector>
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -66,6 +67,33 @@ std::string PathBaseName(const std::string& path) {
     return pos == std::string::npos ? path : path.substr(pos + 1);
 }
 
+// XNNPACK cannot run the VoxLock chunk model: its attention block fails in
+// the first Run with "Reshape ... Input shape:{1,128}, requested shape:{100,1,128}"
+// (same model, same input, CPU provider: fine). The model stays on the CPU
+// provider whatever the caller asked for.
+std::string ResolveDenoiserProvider(
+    EnhancementModelKind kind,
+    const std::optional<std::string>& provider
+) {
+    std::string resolved =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    if (kind != EnhancementModelKind::kVoxLock) {
+        return resolved;
+    }
+    std::string lower = resolved;
+    for (char& c : lower) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (lower == "xnnpack") {
+        ENH_LOGI(
+            "enhancement provider=%s is not supported for voxlock, using cpu",
+            resolved.c_str()
+        );
+        return "cpu";
+    }
+    return resolved;
+}
+
 struct DenoiserOwnedStrings {
     std::string model;
     std::string enrollModel;
@@ -85,8 +113,7 @@ void FillModelConfig(
     std::memset(&model, 0, sizeof(model));
     model.num_threads = numThreads;
     model.debug = debug ? 1 : 0;
-    owned.provider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    owned.provider = ResolveDenoiserProvider(kind, provider);
     model.provider = owned.provider.c_str();
     owned.model = paths.model;
     owned.enrollModel = paths.enrollModel;
@@ -280,8 +307,8 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    // VoxLock stays on cpu for xnnpack (ResolveDenoiserProvider); the ladder starts there.
+    const std::string requestedProvider = ResolveDenoiserProvider(detect.selectedKind, provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider, {modelDir}, "offline enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
@@ -369,8 +396,8 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    // VoxLock stays on cpu for xnnpack (ResolveDenoiserProvider); the ladder starts there.
+    const std::string requestedProvider = ResolveDenoiserProvider(selectedKind, provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider, {paths.model, paths.enrollModel, paths.chunkModel}, "offline enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
@@ -555,8 +582,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    // VoxLock stays on cpu for xnnpack (ResolveDenoiserProvider); the ladder starts there.
+    const std::string requestedProvider = ResolveDenoiserProvider(detect.selectedKind, provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider, {modelDir}, "online enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
@@ -647,8 +674,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    // VoxLock stays on cpu for xnnpack (ResolveDenoiserProvider); the ladder starts there.
+    const std::string requestedProvider = ResolveDenoiserProvider(selectedKind, provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider, {paths.model, paths.enrollModel, paths.chunkModel}, "online enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
