@@ -364,7 +364,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | --- | --- |
 | `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |
 | `ENHANCEMENT_INIT_FAILED` | Engine initialization failed (e.g. invalid model path/type or native init failure). |
-| `ENHANCEMENT_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `ENHANCEMENT_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement. |
 | `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |

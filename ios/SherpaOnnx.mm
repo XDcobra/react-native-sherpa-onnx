@@ -192,7 +192,7 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
     return std::vector<uint8_t>(bytes, bytes + data.length);
 }
 
-// XNNPACK on iOS: the bundled ONNX Runtime decides (it ships without XNNPACK today).
+// XNNPACK on iOS: providerCompiled is whether the bundled ONNX Runtime lists XNNPACK (no probe).
 - (void)getXnnpackSupport:(NSString *)modelBase64
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject

@@ -335,7 +335,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PUNCTUATION_INVALID_ARGUMENT` | Non-live buffer passed, or model is not online-capable `cnn_bilstm` for streaming |
 | `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
 | `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed |
-| `PUNCTUATION_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `PUNCTUATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
 | `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |

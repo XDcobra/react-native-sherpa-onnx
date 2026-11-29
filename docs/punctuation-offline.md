@@ -385,7 +385,7 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | --- | --- |
 | `PUNCTUATION_DETECT_FAILED` | `detectPunctuationModel` failed (null result, exception, or unusable layout for detection). |
 | `PUNCTUATION_INIT_FAILED` | `createPunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
-| `PUNCTUATION_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `PUNCTUATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
 | `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call. |

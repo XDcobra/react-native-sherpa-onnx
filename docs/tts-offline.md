@@ -575,7 +575,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `synthesize` | `numSteps` set on Zipvoice / Pocket without `voiceClone.referenceAudio` |
 | `TTS_INIT_FAILED` | `createTts` | Native init or model detection failed; also a missing `modelDir` (auto) or `modelType` / `modelPaths` (custom). The message carries the reason |
-| `TTS_PROVIDER_FAILED` | runs after init | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `TTS_PROVIDER_FAILED` | runs after init | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `TTS_DETECT_FAILED` | `detectTtsModel` | Model detection failed |
 | `TTS_UPDATE_FAILED` | `updateParams` | Re-detection or the native update failed; Android also rejects an update while streaming |
 | `TTS_QUERY_FAILED` | `getSampleRate`, `getNumSpeakers` | The native query failed |

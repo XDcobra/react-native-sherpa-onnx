@@ -216,8 +216,9 @@ export type VadOfflineProcessInput = {
 export interface VadEngine {
   readonly instanceId: string;
   /**
-   * The execution provider the engine runs on: the requested `provider`, or
-   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   * The execution provider the engine was created with: the step of the init
+   * fallback that won (the requested `provider`, or `'cpu'`). See
+   * `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
   /**
