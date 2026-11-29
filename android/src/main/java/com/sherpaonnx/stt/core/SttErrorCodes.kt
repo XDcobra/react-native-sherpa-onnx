@@ -30,3 +30,6 @@ object SttErrorCodes {
   const val STT_DEFAULT_SLICE_COUNT = 1024
   const val STT_MAX_SLICE_COUNT = 16384
 }
+
+/** The native recognizer ran out of memory (a C++ std::bad_alloc, not a Java OutOfMemoryError). */
+class SttOutOfMemoryException(message: String) : RuntimeException(message)

@@ -16,6 +16,7 @@
 #include "speaker-embedding-manager.h"
 #include "speaker-embedding-runner.h"
 #include "ort/NativeRunGuard.h"
+#include "stt/sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
@@ -59,6 +60,39 @@ TEST_F(NativeRunExceptionTest, GuardHandlesNonStdException) {
   std::string error;
   EXPECT_FALSE(sherpaonnx::GuardNativeRun("Op", &error, [] { throw 7; }));
   EXPECT_TRUE(Contains(error, "unknown C++ exception"));
+}
+
+// ---- STT native guard -------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, SttGuardMapsBadAllocToOutOfMemory) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
+  EXPECT_EQ(failure.code, "STT_OUT_OF_MEMORY");
+  EXPECT_TRUE(Contains(failure.message, "memory")) << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardKeepsStdExceptionTextWithoutCode) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
+  EXPECT_TRUE(failure.code.empty());
+  EXPECT_TRUE(Contains(failure.message, fake_engine::kRunMessage)) << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardHandlesNonStdException) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kNonStd); }));
+  EXPECT_TRUE(failure.code.empty());
+  EXPECT_FALSE(failure.message.empty());
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardReportsSuccess) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_TRUE(sherpaonnx::GuardSttNativeRun(&failure, [] {}));
+  EXPECT_TRUE(failure.code.empty());
 }
 
 TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
