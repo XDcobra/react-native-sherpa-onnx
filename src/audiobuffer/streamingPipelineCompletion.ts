@@ -98,6 +98,20 @@ function maybeTearDownCompletionSubscription(): void {
   completionSubscription = null;
 }
 
+/**
+ * A worker that failed under an execution provider other than cpu reports
+ * `<MODULE>_PROVIDER_FAILED: <detail> (execution provider <p>)`.
+ * @internal
+ */
+export function providerFailure(
+  message: string
+): { code: string; provider: string } | undefined {
+  const m = /^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): /.exec(message);
+  if (!m) return undefined;
+  const p = /\(execution provider ([^)]+)\)\s*$/.exec(message);
+  return { code: m[1]!, provider: p ? p[1]! : 'unknown' };
+}
+
 function settlePendingCompletion(
   completion: StreamingPipelineCompletion
 ): void {
@@ -109,16 +123,15 @@ function settlePendingCompletion(
 
   if (completion.reason === 'error') {
     logStreamingPipelineCompletion(completion);
-    const error = Object.assign(
-      new Error(
-        completion.error ??
-          `Streaming pipeline ${completion.pipelineId} failed with unknown error`
-      ),
-      {
-        code: 'PIPELINE_FAILED',
-        completion,
-      }
-    );
+    const message =
+      completion.error ??
+      `Streaming pipeline ${completion.pipelineId} failed with unknown error`;
+    const provider = providerFailure(message);
+    const error = Object.assign(new Error(message), {
+      code: provider?.code ?? 'PIPELINE_FAILED',
+      completion,
+      ...(provider ? { userInfo: { provider: provider.provider } } : {}),
+    });
     pending.reject(error);
   } else {
     logStreamingPipelineCompletion(completion);

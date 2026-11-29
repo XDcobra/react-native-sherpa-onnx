@@ -24,6 +24,8 @@ class SttPipelineWorker(
   private val outputEntry: LiveTextEntry,
   private val chunkSize: Int = 6400,
   private val onSegmentCommitted: ((segment: TextSegment, totalSegments: Int) -> Unit)? = null,
+  /** Off cpu, a run failure completes with `STT_PROVIDER_FAILED: <detail> (execution provider <p>)`. */
+  private val executionProvider: String = "cpu",
 ) : StreamingPipelineWorker {
 
   companion object {
@@ -186,7 +188,12 @@ class SttPipelineWorker(
         }
       }
     } catch (e: Exception) {
-      error = e.message ?: "Unknown error in STT pipeline"
+      val detail = e.message ?: "Unknown error in STT pipeline"
+      error = if (executionProvider.isNotEmpty() && executionProvider != "cpu") {
+        "STT_PROVIDER_FAILED: $detail (execution provider $executionProvider)"
+      } else {
+        detail
+      }
     } finally {
       inputEntry.releaseCursor(audioCursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
