@@ -518,6 +518,8 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     });
   } @catch (NSException *exception) {
     reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", exception.reason], nil);
+  } @catch (...) {
+    reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", @"unexpected native error"], nil);
   }
 }
 

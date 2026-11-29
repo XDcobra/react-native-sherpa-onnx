@@ -361,6 +361,10 @@ static void FillSttModelPathsFromDict(
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
         reject(kSttErrInitFailed, errorMsg, nil);
+    } @catch (...) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", @"unexpected native error"];
+        RCTLogError(@"%@", errorMsg);
+        reject(kSttErrInitFailed, errorMsg, nil);
     }
 }
 
@@ -425,6 +429,10 @@ static void FillSttModelPathsFromDict(
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
         reject(@"STT_DETECT_FAILED", errorMsg, nil);
+    } @catch (...) {
+        NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", @"unexpected native error"];
+        RCTLogError(@"%@", errorMsg);
+        reject(@"STT_DETECT_FAILED", errorMsg, nil);
     }
 }
 
@@ -483,6 +491,10 @@ static void FillSttModelPathsFromDict(
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception in setSttConfig: %@", exception.reason ?: @""];
+        RCTLogError(@"%@", errorMsg);
+        reject(kSttErrConfigFailed, errorMsg, nil);
+    } @catch (...) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Exception in setSttConfig: %@", @"unexpected native error" ?: @""];
         RCTLogError(@"%@", errorMsg);
         reject(kSttErrConfigFailed, errorMsg, nil);
     }
@@ -635,6 +647,10 @@ static void FillSttModelPathsFromDict(
         resolve(nil);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", exception.reason];
+        RCTLogError(@"%@", errorMsg);
+        reject(kSttErrInternalError, errorMsg, nil);
+    } @catch (...) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", @"unexpected native error"];
         RCTLogError(@"%@", errorMsg);
         reject(kSttErrInternalError, errorMsg, nil);
     }

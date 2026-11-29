@@ -1,0 +1,332 @@
+// A C++ exception thrown by the engine (ONNX Runtime Run error, execution
+// provider failure, out of memory) must come back from every wrapper as a
+// failed result carrying the original text. It must never leave the wrapper:
+// from a JNI frame or an Objective-C frame it ends in std::terminate and kills
+// the app. The engine is replaced by fake_engine.cpp, which throws on demand.
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "sherpa-onnx-enhancement-wrapper.h"
+#include "sherpa-onnx-kws-engine-wrapper.h"
+#include "sherpa-onnx-separation-wrapper.h"
+#include "speaker-embedding-manager.h"
+#include "speaker-embedding-runner.h"
+#include "ort/NativeRunGuard.h"
+#include "sherpa-onnx-punct-engine-wrapper.h"
+#include "sherpa-onnx-slid-wrapper.h"
+#include "sherpa-onnx-vad-engine-wrapper.h"
+#include "fake_engine.h"
+
+using fake_engine::S;
+using fake_engine::Throw;
+
+namespace {
+
+class NativeRunExceptionTest : public ::testing::Test {
+ protected:
+  void SetUp() override { fake_engine::Reset(); }
+  void TearDown() override {
+    // No handle, stream or result may leak, whatever path a call took.
+    EXPECT_EQ(S().liveHandles, 0);
+    EXPECT_EQ(S().liveStreams, 0);
+    EXPECT_EQ(S().liveResults, 0);
+  }
+};
+
+const std::vector<float> kPcm(1600, 0.1f);
+
+bool Contains(const std::string& text, const char* part) {
+  return text.find(part) != std::string::npos;
+}
+
+}  // namespace
+
+// ---- the guard itself -------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, GuardKeepsStdExceptionText) {
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRun("Op", &error, [] {
+    throw std::runtime_error("ORT said no");
+  }));
+  EXPECT_EQ(error, "Op failed: ORT said no");
+}
+
+TEST_F(NativeRunExceptionTest, GuardHandlesNonStdException) {
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRun("Op", &error, [] { throw 7; }));
+  EXPECT_TRUE(Contains(error, "unknown C++ exception"));
+}
+
+TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
+  std::string error;
+  int ran = 0;
+  EXPECT_TRUE(sherpaonnx::GuardNativeRun("Op", &error, [&] { ++ran; }));
+  EXPECT_EQ(ran, 1);
+  EXPECT_TRUE(error.empty());
+}
+
+// ---- offline punctuation (the reported crash) --------------------------------
+
+TEST_F(NativeRunExceptionTest, OfflinePunctuationRunErrorRejects) {
+  sherpaonnx::OfflinePunctuationWrapper punct;
+  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "coreml", false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = punct.addPunctuation("hello world how are you");
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_TRUE(Contains(r.error, "SherpaOfflinePunctuationAddPunct")) << r.error;
+  // The instance stays usable once the engine recovers.
+  S().run = Throw::kNone;
+  const auto again = punct.addPunctuation("hello world");
+  EXPECT_TRUE(again.success) << again.error;
+}
+
+TEST_F(NativeRunExceptionTest, OfflinePunctuationOutOfMemoryRejects) {
+  sherpaonnx::OfflinePunctuationWrapper punct;
+  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "cpu", false).success);
+  S().run = Throw::kBadAlloc;
+  const auto r = punct.addPunctuation("hello");
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, "bad_alloc")) << r.error;
+}
+
+TEST_F(NativeRunExceptionTest, OfflinePunctuationNonStdExceptionRejects) {
+  sherpaonnx::OfflinePunctuationWrapper punct;
+  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "cpu", false).success);
+  S().run = Throw::kNonStd;
+  EXPECT_FALSE(punct.addPunctuation("hello").success);
+}
+
+TEST_F(NativeRunExceptionTest, OfflinePunctuationCreateErrorRejects) {
+  sherpaonnx::OfflinePunctuationWrapper punct;
+  S().create = Throw::kRuntimeError;
+  const auto r = punct.initialize("/m/ct.onnx", 1, "coreml", false);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_FALSE(punct.isInitialized());
+}
+
+// ---- online punctuation -----------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, OnlinePunctuationRunErrorRejects) {
+  sherpaonnx::OnlinePunctuationWrapper punct;
+  ASSERT_TRUE(punct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, "cpu", false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = punct.addPunctuation("hello world", false);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+}
+
+TEST_F(NativeRunExceptionTest, OnlinePunctuationCreateErrorRejects) {
+  sherpaonnx::OnlinePunctuationWrapper punct;
+  S().create = Throw::kRuntimeError;
+  EXPECT_FALSE(punct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, "cpu", false).success);
+}
+
+// ---- offline enhancement (the reported crash, dpdfnet8 + CoreML) ------------
+
+TEST_F(NativeRunExceptionTest, OfflineEnhancementRunErrorRejects) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/dpdfnet8.onnx";
+  ASSERT_TRUE(enh.initializeCustom("dpdfnet", paths, 1, std::string("coreml"), false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = enh.runSamples(kPcm, 16000);
+  EXPECT_FALSE(r.error.empty());
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_TRUE(r.samples.empty());
+  // Recovers.
+  S().run = Throw::kNone;
+  const auto ok = enh.runSamples(kPcm, 16000);
+  EXPECT_TRUE(ok.error.empty()) << ok.error;
+  EXPECT_EQ(ok.samples.size(), kPcm.size());
+}
+
+TEST_F(NativeRunExceptionTest, OfflineEnhancementOutOfMemoryRejects) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  S().run = Throw::kBadAlloc;
+  EXPECT_FALSE(enh.runSamples(kPcm, 16000).error.empty());
+}
+
+TEST_F(NativeRunExceptionTest, OfflineEnhancementCreateErrorRejects) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  S().create = Throw::kRuntimeError;
+  const auto r = enh.initializeCustom("gtcrn", paths, 1, std::string("coreml"), false);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+}
+
+TEST_F(NativeRunExceptionTest, OnlineEnhancementRunFlushResetReject) {
+  sherpaonnx::OnlineEnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  S().run = Throw::kRuntimeError;
+  EXPECT_FALSE(enh.runSamples(kPcm, 16000).error.empty());
+  EXPECT_FALSE(enh.flush().error.empty());
+  enh.reset();  // void: must not throw out
+  S().run = Throw::kNone;
+  EXPECT_TRUE(enh.flush().error.empty());
+}
+
+// ---- audio tagging -----------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, AudioTaggingRunErrorRejectsWithoutLeak) {
+  sherpaonnx::AudioTaggingWrapper tagger;
+  ASSERT_TRUE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = tagger.compute(kPcm, 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_TRUE(r.events.empty());
+  S().run = Throw::kNone;
+  const auto ok = tagger.compute(kPcm, 16000);
+  EXPECT_TRUE(ok.success) << ok.error;
+  EXPECT_EQ(ok.events.size(), 1u);
+}
+
+TEST_F(NativeRunExceptionTest, AudioTaggingCreateErrorRejects) {
+  sherpaonnx::AudioTaggingWrapper tagger;
+  S().create = Throw::kRuntimeError;
+  EXPECT_FALSE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
+}
+
+// ---- spoken language identification ----------------------------------------
+
+TEST_F(NativeRunExceptionTest, SlidRunErrorRejectsWithoutLeak) {
+  sherpaonnx::SpokenLanguageIdWrapper slid;
+  ASSERT_TRUE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = slid.compute(kPcm, 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  S().run = Throw::kNone;
+  const auto ok = slid.compute(kPcm, 16000);
+  EXPECT_TRUE(ok.success) << ok.error;
+  EXPECT_EQ(ok.lang, "en");
+}
+
+TEST_F(NativeRunExceptionTest, SlidCreateErrorRejects) {
+  sherpaonnx::SpokenLanguageIdWrapper slid;
+  S().create = Throw::kRuntimeError;
+  EXPECT_FALSE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false).success);
+}
+
+// ---- keyword spotting and VAD (create) ---------------------------------------
+
+TEST_F(NativeRunExceptionTest, KeywordSpotterCreateErrorRejects) {
+  sherpaonnx::KwsEngineWrapper kws;
+  S().create = Throw::kRuntimeError;
+  const auto r = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1,
+                                "cpu", false);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_FALSE(kws.isInitialized());
+}
+
+TEST_F(NativeRunExceptionTest, KeywordStreamCreateErrorReturnsFalse) {
+  sherpaonnx::KwsEngineWrapper kws;
+  ASSERT_TRUE(kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1,
+                             "cpu", false)
+                  .success);
+  S().run = Throw::kRuntimeError;  // keywords that cannot be encoded throw
+  EXPECT_FALSE(kws.createStream("s1", "bad keywords"));
+  S().run = Throw::kNone;
+  EXPECT_TRUE(kws.createStream("s1", ""));
+  kws.unload();
+}
+
+TEST_F(NativeRunExceptionTest, VadCreateErrorRejects) {
+  sherpaonnx::VadEngineWrapper vad;
+  sherpaonnx::VadEngineConfig cfg;
+  cfg.modelType = "silero_vad";
+  cfg.modelPath = "/m/silero.onnx";
+  S().create = Throw::kRuntimeError;
+  const auto r = vad.initialize(cfg);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+}
+
+// ---- speaker embedding runner and manager -------------------------------------
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingComputeErrorFailsWithoutLeak) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingRunner runner;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/titanet.onnx";
+  ASSERT_TRUE(runner.Acquire(opts).ok);
+  std::vector<float> embedding;
+  S().run = Throw::kRuntimeError;
+  const Status st = runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000,
+                                       &embedding);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.code, kErrCompute);
+  EXPECT_TRUE(Contains(st.message, fake_engine::kRunMessage)) << st.message;
+  EXPECT_TRUE(embedding.empty());
+  S().run = Throw::kNone;
+  EXPECT_TRUE(runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000,
+                                 &embedding)
+                  .ok);
+  EXPECT_EQ(embedding.size(), 4u);
+  runner.Release();
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingCreateErrorFails) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingRunner runner;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/titanet-create-error.onnx";
+  S().create = Throw::kRuntimeError;
+  const Status st = runner.Acquire(opts);
+  EXPECT_FALSE(st.ok);
+  EXPECT_TRUE(Contains(st.message, fake_engine::kRunMessage)) << st.message;
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerManagerAddErrorFails) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingManagerCore manager;
+  ASSERT_TRUE(manager.Create(4).ok);
+  S().run = Throw::kRuntimeError;
+  const Status st = manager.Add("alice", std::vector<float>(4, 0.5f), 1);
+  EXPECT_FALSE(st.ok);
+  EXPECT_TRUE(Contains(st.message, fake_engine::kRunMessage)) << st.message;
+  manager.Release();
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerManagerCreateErrorFails) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingManagerCore manager;
+  S().create = Throw::kRuntimeError;
+  EXPECT_FALSE(manager.Create(4).ok);
+}
+
+// ---- source separation ----------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
+  sherpaonnx::SeparationWrapper sep;
+  sherpaonnx::SeparationModelPaths paths;
+  paths.vocals = "/m/vocals.onnx";
+  paths.accompaniment = "/m/accompaniment.onnx";
+  ASSERT_TRUE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).success);
+  S().run = Throw::kRuntimeError;
+  const auto r = sep.processMonoSamples(kPcm, 44100);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
+  EXPECT_TRUE(r.stems.empty());
+  S().run = Throw::kBadAlloc;
+  const auto oom = sep.processMonoSamples(kPcm, 44100);
+  EXPECT_FALSE(oom.success);
+  EXPECT_TRUE(Contains(oom.error, "SEPARATION_OUT_OF_MEMORY")) << oom.error;
+  S().run = Throw::kNone;
+  const auto ok = sep.processMonoSamples(kPcm, 44100);
+  EXPECT_TRUE(ok.success) << ok.error;
+}

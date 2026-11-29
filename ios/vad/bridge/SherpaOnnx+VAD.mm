@@ -3,6 +3,7 @@
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "ort/NativeRunGuard.h"
 #include "../pipeline/VadPipelineWorker.h"
 
 #include <cmath>
@@ -264,6 +265,10 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   } @catch (NSException *exception) {
     reject(@"VAD_DETECT_FAILED",
            [NSString stringWithFormat:@"VAD detect failed: %@", exception.reason],
+           nil);
+  } @catch (...) {
+    reject(@"VAD_DETECT_FAILED",
+           [NSString stringWithFormat:@"VAD detect failed: %@", @"unexpected native error"],
            nil);
   }
 }
@@ -527,7 +532,6 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
     return;
   }
-  cfg.runtime->reset();
   int segmentCount = 0;
   int64_t speechDurationUs = 0;
   int chunksProcessed = 0;
@@ -554,21 +558,32 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       speechDurationUs += segment.durationUs;
     }
   };
-  while (pcmData != nullptr && pcmCount - pcmIndex >= frameSize) {
-    cfg.runtime->acceptWaveform(pcmData + pcmIndex, frameSize);
-    chunksProcessed += 1;
-    appendSegments(cfg.runtime->popSegments());
-    pcmIndex += frameSize;
+  // The detector throws (Ort::Exception, bad_alloc) on a Run / execution-provider
+  // error; that must reject instead of terminating the process.
+  std::vector<sherpaonnx::VadEngineSegment> finalSegments;
+  std::string vadRunError;
+  if (!sherpaonnx::GuardNativeRun("SherpaOnnxVoiceActivityDetector", &vadRunError, [&] {
+        cfg.runtime->reset();
+        while (pcmData != nullptr && pcmCount - pcmIndex >= frameSize) {
+          cfg.runtime->acceptWaveform(pcmData + pcmIndex, frameSize);
+          chunksProcessed += 1;
+          appendSegments(cfg.runtime->popSegments());
+          pcmIndex += frameSize;
+        }
+        if (pcmData != nullptr && pcmIndex < pcmCount) {
+          std::vector<float> tail(static_cast<size_t>(frameSize), 0.0f);
+          std::copy(pcmData + pcmIndex, pcmData + pcmCount, tail.begin());
+          cfg.runtime->acceptWaveform(tail.data(), frameSize);
+          chunksProcessed += 1;
+          appendSegments(cfg.runtime->popSegments());
+        }
+        cfg.runtime->flush();
+        finalSegments = cfg.runtime->popSegments();
+      })) {
+    reject(@"VAD_INTERNAL_ERROR",
+           [NSString stringWithFormat:@"VAD failed: %s", vadRunError.c_str()], nil);
+    return;
   }
-  if (pcmData != nullptr && pcmIndex < pcmCount) {
-    std::vector<float> tail(static_cast<size_t>(frameSize), 0.0f);
-    std::copy(pcmData + pcmIndex, pcmData + pcmCount, tail.begin());
-    cfg.runtime->acceptWaveform(tail.data(), frameSize);
-    chunksProcessed += 1;
-    appendSegments(cfg.runtime->popSegments());
-  }
-  cfg.runtime->flush();
-  const auto finalSegments = cfg.runtime->popSegments();
   for (const auto &segment : finalSegments) {
     SegRecord r;
     r.id = "seg_off_" + std::to_string(segment.startSample) + "_" +

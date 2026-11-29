@@ -225,6 +225,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     resolve(out);
   } @catch (NSException *ex) {
     reject(kOcrInternal, ex.reason, nil);
+  } @catch (...) {
+    reject(kOcrInternal, @"unexpected native error", nil);
   }
 }
 
@@ -392,6 +394,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     }
   } @catch (NSException *ex) {
     reject(kOcrInternal, ex.reason, nil);
+  } @catch (...) {
+    reject(kOcrInternal, @"unexpected native error", nil);
   }
 }
 
@@ -575,6 +579,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     }
   } @catch (NSException *ex) {
     reject(kOcrInternal, ex.reason, nil);
+  } @catch (...) {
+    reject(kOcrInternal, @"unexpected native error", nil);
   }
 }
 

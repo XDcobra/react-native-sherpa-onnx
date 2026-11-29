@@ -1,3 +1,4 @@
+#include "../ort/NativeRunGuard.h"
 #include "speaker-embedding-manager.h"
 
 #include "sherpa-onnx/c-api/c-api.h"
@@ -46,8 +47,12 @@ Status SpeakerEmbeddingManagerCore::Create(int32_t dim) {
   if (dim <= 0) {
     return Status::Fail(kErrInvalidArgument, "manager dim must be > 0");
   }
-  const SherpaOnnxSpeakerEmbeddingManager* manager =
-      SherpaOnnxCreateSpeakerEmbeddingManager(dim);
+  const SherpaOnnxSpeakerEmbeddingManager* manager = nullptr;
+  std::string createError;
+  if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingManager", &createError,
+                      [&] { manager = SherpaOnnxCreateSpeakerEmbeddingManager(dim); })) {
+    return Status::Fail(kErrManager, createError);
+  }
   if (manager == nullptr) {
     return Status::Fail(kErrManager,
                         "SherpaOnnxCreateSpeakerEmbeddingManager failed");
@@ -72,12 +77,17 @@ Status SpeakerEmbeddingManagerCore::Add(const std::string& name,
     return Status::Fail(kErrInvalidArgument, "embeddings length mismatch");
   }
   int32_t ok = 0;
-  if (count == 1) {
-    ok = SherpaOnnxSpeakerEmbeddingManagerAdd(impl_->manager, name.c_str(),
-                                              flattened.data());
-  } else {
-    ok = SherpaOnnxSpeakerEmbeddingManagerAddListFlattened(
-        impl_->manager, name.c_str(), flattened.data(), count);
+  std::string addError;
+  if (!GuardNativeRun("SherpaOnnxSpeakerEmbeddingManagerAdd", &addError, [&] {
+        if (count == 1) {
+          ok = SherpaOnnxSpeakerEmbeddingManagerAdd(
+              impl_->manager, name.c_str(), flattened.data());
+        } else {
+          ok = SherpaOnnxSpeakerEmbeddingManagerAddListFlattened(
+              impl_->manager, name.c_str(), flattened.data(), count);
+        }
+      })) {
+    return Status::Fail(kErrManager, addError);
   }
   if (!ok) {
     return Status::Fail(kErrManager, "manager add failed");

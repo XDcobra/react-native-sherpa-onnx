@@ -1,6 +1,7 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/offline_pcm_view.h"
+#include "jni/jni_native_guard.h"
 
 #include <android/log.h>
 #include <jni.h>
@@ -185,7 +186,9 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptWaveform(
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
-    inst->acceptWaveform(pcm.data(), static_cast<int32_t>(pcm.size()));
+    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
+      inst->acceptWaveform(pcm.data(), static_cast<int32_t>(pcm.size()));
+    });
   }
 }
 
@@ -211,36 +214,48 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
   int32_t idx = 0;
   jint chunks = 0;
   std::vector<float> pad;
-  while (idx < n) {
-    const int32_t end = std::min(idx + frame, n);
-    const int32_t count = end - idx;
-    if (count == frame && data != nullptr) {
-      inst->acceptWaveform(data + idx, frame);
-    } else {
-      pad.assign(static_cast<size_t>(frame), 0.f);
-      if (count > 0 && data != nullptr) {
-        std::memcpy(pad.data(), data + idx, sizeof(float) * static_cast<size_t>(count));
-      }
-      inst->acceptWaveform(pad.data(), frame);
-    }
-    chunks += 1;
-    idx = end;
-  }
-  return chunks;
+  const bool fed = sherpaonnx::JniGuardNativeRun(
+      env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
+        while (idx < n) {
+          const int32_t end = std::min(idx + frame, n);
+          const int32_t count = end - idx;
+          if (count == frame && data != nullptr) {
+            inst->acceptWaveform(data + idx, frame);
+          } else {
+            pad.assign(static_cast<size_t>(frame), 0.f);
+            if (count > 0 && data != nullptr) {
+              std::memcpy(pad.data(), data + idx,
+                          sizeof(float) * static_cast<size_t>(count));
+            }
+            inst->acceptWaveform(pad.data(), frame);
+          }
+          chunks += 1;
+          idx = end;
+        }
+      });
+  return fed ? chunks : -1;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeFlush(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   auto inst = Lookup(CopyRequiredJstring(env, instanceId));
-  if (inst) inst->flush();
+  if (inst) {
+    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFlush", [&] {
+      inst->flush();
+    });
+  }
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeReset(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   auto inst = Lookup(CopyRequiredJstring(env, instanceId));
-  if (inst) inst->reset();
+  if (inst) {
+    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorReset", [&] {
+      inst->reset();
+    });
+  }
 }
 
 JNIEXPORT jboolean JNICALL
@@ -260,7 +275,12 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
   if (!list) return nullptr;
   if (!inst) return list;
 
-  const auto segments = inst->popSegments();
+  std::vector<sherpaonnx::VadEngineSegment> segments;
+  if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFront", [&] {
+        segments = inst->popSegments();
+      })) {
+    return list;
+  }
   for (const auto& seg : segments) {
     jmethodID mapPut = nullptr;
     jobject map = NewHashMap(env, &mapPut);

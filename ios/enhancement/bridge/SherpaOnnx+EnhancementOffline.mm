@@ -196,6 +196,17 @@ static NSString *const kOfflineEnhancementOomMessage =
           pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
     }
 
+    if (!enhancedResult.error.empty()) {
+      if (enhancedResult.error.find("bad_alloc") != std::string::npos) {
+        reject(kOfflineOomCode, kOfflineEnhancementOomMessage, nil);
+        return;
+      }
+      reject(@"ENHANCEMENT_FAILED",
+             [NSString stringWithFormat:@"Enhancement failed: %s", enhancedResult.error.c_str()],
+             nil);
+      return;
+    }
+
     {
       std::string adoptErrCode;
       std::string adoptErrMsg;
@@ -221,6 +232,9 @@ static NSString *const kOfflineEnhancementOomMessage =
     reject(@"ENHANCEMENT_FAILED",
            [NSString stringWithFormat:@"Enhancement failed: %@", reason],
            nil);
+  } @catch (...) {
+    // A C++ exception (std::bad_alloc, Ort::Exception ...) is not an NSException.
+    reject(@"ENHANCEMENT_FAILED", @"Enhancement failed: unexpected native error", nil);
   }
 }
 

@@ -1,5 +1,6 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "jni/jni_utf8.h"
+#include "jni/jni_native_guard.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
 
@@ -223,10 +224,15 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeCreateStream(
     jstring hotwords) {
   auto inst = Lookup(CopyJstring(env, instanceId));
   if (!inst) return JNI_FALSE;
-  return inst->createStream(CopyJstring(env, streamId),
-                            CopyJstring(env, hotwords))
-             ? JNI_TRUE
-             : JNI_FALSE;
+  const std::string sid = CopyJstring(env, streamId);
+  const std::string hw = CopyJstring(env, hotwords);
+  bool ok = false;
+  if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer CreateStream", [&] {
+        ok = inst->createStream(sid, hw);
+      })) {
+    return JNI_FALSE;
+  }
+  return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
@@ -237,8 +243,10 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
-    inst->acceptWaveform(CopyJstring(env, streamId), sampleRate, pcm.data(),
-                         pcm.size());
+    const std::string sid = CopyJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "OnlineStream AcceptWaveform", [&] {
+      inst->acceptWaveform(sid, sampleRate, pcm.data(), pcm.size());
+    });
   }
 }
 
@@ -246,7 +254,12 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyJstring(env, instanceId));
-  if (inst) inst->inputFinished(CopyJstring(env, streamId));
+  if (inst) {
+    const std::string sid = CopyJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "OnlineStream InputFinished", [&] {
+      inst->inputFinished(sid);
+    });
+  }
 }
 
 JNIEXPORT jboolean JNICALL
@@ -254,14 +267,26 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyJstring(env, instanceId));
   if (!inst) return JNI_FALSE;
-  return inst->isReady(CopyJstring(env, streamId)) ? JNI_TRUE : JNI_FALSE;
+  const std::string sid = CopyJstring(env, streamId);
+  bool ready = false;
+  if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer IsReady", [&] {
+        ready = inst->isReady(sid);
+      })) {
+    return JNI_FALSE;
+  }
+  return ready ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyJstring(env, instanceId));
-  if (inst) inst->decode(CopyJstring(env, streamId));
+  if (inst) {
+    const std::string sid = CopyJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Decode", [&] {
+      inst->decode(sid);
+    });
+  }
 }
 
 JNIEXPORT jobject JNICALL
@@ -274,7 +299,12 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
 
   sherpaonnx::OnlineSttStreamResult result;
   if (inst) {
-    result = inst->getResult(CopyJstring(env, streamId));
+    const std::string sid = CopyJstring(env, streamId);
+    if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer GetResult", [&] {
+          result = inst->getResult(sid);
+        })) {
+      return nullptr;
+    }
   }
 
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
@@ -313,14 +343,26 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyJstring(env, instanceId));
   if (!inst) return JNI_FALSE;
-  return inst->isEndpoint(CopyJstring(env, streamId)) ? JNI_TRUE : JNI_FALSE;
+  const std::string sid = CopyJstring(env, streamId);
+  bool endpoint = false;
+  if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer IsEndpoint", [&] {
+        endpoint = inst->isEndpoint(sid);
+      })) {
+    return JNI_FALSE;
+  }
+  return endpoint ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = Lookup(CopyJstring(env, instanceId));
-  if (inst) inst->resetStream(CopyJstring(env, streamId));
+  if (inst) {
+    const std::string sid = CopyJstring(env, streamId);
+    sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Reset", [&] {
+      inst->resetStream(sid);
+    });
+  }
 }
 
 JNIEXPORT void JNICALL
