@@ -16,6 +16,10 @@
  * - `only` / `skip`: case ids.
  * - `runs`: inference calls per init (default 3; the first is reported
  *   separately).
+ * - `phase`: `cold` (default) clears the SDK's compiled Core ML models before
+ *   each accelerated provider, so its first init is the first ever; `warm`
+ *   keeps them (run it as a second launch: a new process with the cache in
+ *   place).
  * - `logPass`: for engines built on sherpa-onnx, one more init per
  *   accelerator with `<provider>:<config>` and `LogSeverityLevel=1`, so the
  *   ONNX Runtime capability summary lands in the device log (default true).
@@ -28,12 +32,16 @@
  * request directory so it can be pulled quickly); a case whose model is missing is
  * reported as not measured.
  *
- * Engagement (iOS): while a Core ML session is alive, ONNX Runtime keeps one
- * converted model per Core ML partition in the temp directory
- * (`onnxruntime-*`); the case records how many appeared during the init.
+ * Engagement (iOS): `executionProvider` is what the engine reports after the
+ * init fallback. In the cold phase the case also records the SDK's Core ML
+ * cache (`Caches/sherpa-onnx/coreml/<fingerprint>`): per fingerprint the model
+ * format and, per ONNX Runtime session, the compiled and the failed (never
+ * compiled) partitions. That shows the fallback step that won and how many
+ * partitions Core ML took.
  */
 import { Platform } from 'react-native';
 import {
+  CachesDirectoryPath,
   DocumentDirectoryPath,
   ExternalDirectoryPath,
   TemporaryDirectoryPath,
@@ -41,6 +49,7 @@ import {
   moveFile,
   readDir,
   readFile,
+  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -121,6 +130,7 @@ type Request = {
   skip?: string[];
   runs?: number;
   logPass?: boolean;
+  phase?: 'cold' | 'warm';
 };
 
 /** What one inference produced, compared field by field against the reference provider. */
@@ -133,12 +143,19 @@ type Output = {
   data?: unknown;
   /** Not compared; shown in the result. */
   info?: string;
+  /** Lazy sessions: the provider the run reports. */
+  executionProvider?: string;
 };
 
 type Session = {
   run: () => Promise<Output>;
   destroy: () => Promise<void>;
+  /** The provider the engine reports after its init fallback. */
+  executionProvider?: string;
 };
+
+const epOf = (engine: unknown): string | undefined =>
+  (engine as { executionProvider?: string } | undefined)?.executionProvider;
 
 type Ctx = { dir: string; speechPath: string; transcript: string };
 
@@ -244,6 +261,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -318,6 +336,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -350,6 +369,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -379,6 +399,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -409,6 +430,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -441,6 +463,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -476,6 +499,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -505,6 +529,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -544,6 +569,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -598,6 +624,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -633,6 +660,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -653,18 +681,27 @@ const CASES: Case[] = [
             sourceAudioBufferId: audio,
           });
           try {
-            await engine.alignTextToAudio(textBuf, audio, segmentOut, {
-              mode: 'accurate',
-              granularity: 'word',
-              modelSource: model,
-              provider,
-            });
+            const aligned = await engine.alignTextToAudio(
+              textBuf,
+              audio,
+              segmentOut,
+              {
+                mode: 'accurate',
+                granularity: 'word',
+                modelSource: model,
+                provider,
+              }
+            );
             const segments = await getOfflineSegmentBufferSegments(
               segmentOut,
               0,
               256
             );
-            return { data: segments, info: `segments=${segments.length}` };
+            return {
+              data: segments,
+              info: `segments=${segments.length}`,
+              executionProvider: epOf(aligned),
+            };
           } finally {
             await releasePipelineAudioBuffer(audio);
             await releasePipelineTextBuffer(textBuf);
@@ -707,6 +744,7 @@ const CASES: Case[] = [
           }
         },
         destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -737,6 +775,7 @@ async function openWhisper(
       }
     },
     destroy: () => engine.destroy(),
+    executionProvider: epOf(engine),
   };
 }
 
@@ -789,6 +828,7 @@ async function openStreamingStt(
       }
     },
     destroy: () => engine.destroy(),
+    executionProvider: epOf(engine),
   };
 }
 
@@ -816,6 +856,7 @@ async function openEnhancement(
       }
     },
     destroy: () => engine.destroy(),
+    executionProvider: epOf(engine),
   };
 }
 
@@ -849,6 +890,7 @@ async function openSeparation(
       }
     },
     destroy: () => engine.destroy(),
+    executionProvider: epOf(engine),
   };
 }
 
@@ -971,6 +1013,69 @@ function parity(ref: Output | undefined, out: Output | undefined) {
 
 // ---------- engagement probe ----------
 
+const COREML_CACHE = `${CachesDirectoryPath}/sherpa-onnx/coreml`;
+
+async function clearCoreMlCache(): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  if (await exists(COREML_CACHE).catch(() => false)) {
+    await unlink(COREML_CACHE).catch(() => undefined);
+  }
+}
+
+type CacheFingerprint = {
+  dir: string;
+  format: string;
+  sessions: number;
+  compiled: number;
+  failed: number;
+};
+
+/** What the SDK's Core ML cache holds: per fingerprint the format and the partitions. */
+async function coreMlCache(): Promise<CacheFingerprint[]> {
+  if (Platform.OS !== 'ios') return [];
+  const out: CacheFingerprint[] = [];
+  const fps = await readDir(COREML_CACHE).catch(() => []);
+  for (const fp of fps) {
+    if (!fp.isDirectory()) continue;
+    const entry: CacheFingerprint = {
+      dir: fp.name,
+      format: '?',
+      sessions: 0,
+      compiled: 0,
+      failed: 0,
+    };
+    const items = await readDir(fp.path).catch(() => []);
+    for (const it of items) {
+      if (it.isFile() && it.name.endsWith('.config')) {
+        const text = await readFile(it.path, 'utf8').catch(() => '');
+        const m = /ModelFormat=(\w+)/.exec(text);
+        if (m) entry.format = m[1]!;
+        continue;
+      }
+      if (!it.isDirectory()) continue;
+      const parts = await readDir(it.path).catch(() => []);
+      let any = false;
+      for (const part of parts) {
+        if (!part.isDirectory()) continue;
+        if (!/_(mlprogram|nn)$/.test(part.name)) continue;
+        any = true;
+        const compiled =
+          (await exists(`${part.path}/compiled_model.mlmodelc`).catch(
+            () => false
+          )) ||
+          (await exists(`${part.path}/model/compiled_model.mlmodelc`).catch(
+            () => false
+          ));
+        if (compiled) entry.compiled += 1;
+        else entry.failed += 1;
+      }
+      if (any) entry.sessions += 1;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
 async function ortTempEntries(): Promise<string[]> {
   if (Platform.OS !== 'ios') return [];
   try {
@@ -1021,17 +1126,23 @@ async function measure(
   provider: string,
   model: FileSource,
   ctx: Ctx,
-  runs: number
+  runs: number,
+  phase: 'cold' | 'warm'
 ) {
-  const rec: Record<string, unknown> = { provider };
+  const rec: Record<string, unknown> = { provider, phase };
   let out: Output | undefined;
-  // Cold init and runs.
+  if (phase === 'cold' && provider !== 'cpu') await clearCoreMlCache();
+  // First init of this launch (cold phase: first ever for Core ML).
   const before = await ortTempEntries();
   const tInit0 = now();
   rec.wallStartMs = Date.now();
   const s1 = await c.open(provider, model, ctx);
   rec.initColdMs = now() - tInit0;
+  rec.executionProvider = s1.executionProvider;
   rec.engagement = newEntries(before, await ortTempEntries());
+  if (phase === 'cold' && provider !== 'cpu' && !c.lazySession) {
+    rec.coremlCache = await coreMlCache();
+  }
   const times: number[] = [];
   try {
     for (let i = 0; i < runs; i++) {
@@ -1041,14 +1152,18 @@ async function measure(
     }
     if (c.lazySession) {
       rec.engagement = newEntries(before, await ortTempEntries());
+      if (phase === 'cold' && provider !== 'cpu') {
+        rec.coremlCache = await coreMlCache();
+      }
     }
   } finally {
     await s1.destroy();
   }
+  if (out?.executionProvider) rec.executionProvider = out.executionProvider;
   rec.firstRunMs = times[0];
   rec.runMedianMs = median(times.slice(1));
   rec.runsMs = times;
-  // Warm: a second init of the same model.
+  // A second init of the same model in this process (cache in place).
   const tInit1 = now();
   const s2 = await c.open(provider, model, ctx);
   rec.initWarmMs = now() - tInit1;
@@ -1079,6 +1194,7 @@ export async function runProviderChecks(): Promise<void> {
       : ['cpu', 'xnnpack', 'nnapi'];
   const runs = Math.max(1, req.runs ?? 3);
   const logPass = req.logPass ?? true;
+  const phase = req.phase ?? 'cold';
   let transcript = '';
   try {
     transcript = (await readFile(`${dir}/in/transcript.txt`, 'utf8')).trim();
@@ -1102,6 +1218,7 @@ export async function runProviderChecks(): Promise<void> {
           {
             platform: Platform.OS,
             osVersion: Platform.Version,
+            phase,
             providers,
             runs,
             done,
@@ -1157,7 +1274,14 @@ export async function runProviderChecks(): Promise<void> {
       console.log(`${TAG} ${c.id} ${provider} start`);
       await write(false);
       try {
-        const { rec, out } = await measure(c, provider, model, ctx, runs);
+        const { rec, out } = await measure(
+          c,
+          provider,
+          model,
+          ctx,
+          runs,
+          phase
+        );
         rec.ok = true;
         rec.output = compactOutput(out);
         if (provider === providers[0]) ref = out;
@@ -1174,7 +1298,7 @@ export async function runProviderChecks(): Promise<void> {
         perProvider.push({ provider, ok: false, error: errText(e) });
         console.log(`${TAG} ${c.id} ${provider} failed ${errText(e)}`);
       }
-      if (logPass && c.layer === 'sherpa' && provider !== 'cpu') {
+      if (logPass && phase === 'cold' && provider !== 'cpu') {
         const logged = `${provider}:${logConfig}`;
         const rec: Record<string, unknown> = {
           provider: logged,

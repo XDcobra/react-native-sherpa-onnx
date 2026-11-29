@@ -43,6 +43,12 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
+import {
+  getAvailableProviders,
+  getCoreMlSupport,
+} from 'react-native-sherpa-onnx/provider';
+import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import { getBundledModelFileSource } from './modelConfig';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 // The text orchestrator has no public entry point of its own (punctuation
 // needs a model); the check drives it straight from the library sources.
@@ -1253,6 +1259,68 @@ async function licenseFieldChecks(): Promise<CaseResult[]> {
   ];
 }
 
+/**
+ * Execution providers: the probes and the init fallback.
+ * - getAvailableProviders asks ONNX Runtime (cpu always; CoreML on iOS).
+ * - iOS getCoreMlSupport: the provider is compiled; canInit compiled a Core ML
+ *   model; hasAccelerator is false on the simulator.
+ * - An engine created with an accelerated provider reports the provider that
+ *   runs; a CoreML config file that cannot be read falls back to cpu at init.
+ */
+async function providerChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const available = await getAvailableProviders();
+  cases.push({
+    name: 'providers_available_from_ort',
+    ok:
+      available.includes('CPUExecutionProvider') &&
+      (Platform.OS !== 'ios' || available.includes('CoreMLExecutionProvider')),
+    available,
+  });
+  if (Platform.OS === 'ios') {
+    const support = await getCoreMlSupport();
+    const simulator =
+      (Platform.constants as { isSimulator?: boolean } | undefined)
+        ?.isSimulator === true;
+    cases.push({
+      name: 'coreml_support_probe',
+      ok:
+        support.providerCompiled &&
+        support.canInit &&
+        (!simulator || support.hasAccelerator === false),
+      ...support,
+      simulator,
+    });
+  }
+  const accelerated = Platform.OS === 'ios' ? 'coreml' : 'xnnpack';
+  const model = getBundledModelFileSource('silero_vad_v5');
+  for (const provider of [accelerated, 'coreml:/no/such/provider.config']) {
+    if (provider.startsWith('coreml:') && Platform.OS !== 'ios') continue;
+    try {
+      const vad = await createStreamingVad({ modelSource: model, provider });
+      const ep = (vad as { executionProvider?: string }).executionProvider;
+      await vad.destroy();
+      cases.push({
+        name: provider.includes(':')
+          ? 'provider_unreadable_config_falls_back_to_cpu'
+          : 'provider_engine_reports_execution_provider',
+        ok: provider.includes(':')
+          ? ep === 'cpu'
+          : ep === 'cpu' || ep === provider,
+        provider,
+        executionProvider: ep,
+      });
+    } catch (e) {
+      cases.push({
+        name: `provider_init_${provider}`,
+        ok: false,
+        error: String(e),
+      });
+    }
+  }
+  return cases;
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -1349,6 +1417,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('error_codes', async () => {
       cases.push(...(await errorCodeChecks()));
+    });
+    await step('providers', async () => {
+      cases.push(...(await providerChecks()));
     });
   } catch (e) {
     error = String(e);
