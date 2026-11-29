@@ -873,7 +873,13 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
       provider, {model_path}, "alignment",
       [&](const ProviderStep& step, std::string* error) {
         (void)error;
-        BuildOrtSessionLocked(model_path, step.engine_provider, num_threads);
+        try {
+          BuildOrtSessionLocked(model_path, step.engine_provider, num_threads);
+        } catch (...) {
+          // A session created before a later check threw: the next step must not overwrite it.
+          ReleaseOrtSessionLocked();
+          throw;
+        }
         return true;
       },
       [&](std::string* error) {

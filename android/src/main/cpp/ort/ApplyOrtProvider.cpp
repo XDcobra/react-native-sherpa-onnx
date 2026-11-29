@@ -195,6 +195,7 @@ const char* OrtEpName(const std::string& name) {
   if (name == "cuda") return "CUDAExecutionProvider";
   if (name == "trt") return "TensorrtExecutionProvider";
   if (name == "directml") return "DmlExecutionProvider";
+  if (name == "openvino") return "OpenVINOExecutionProvider";
   return "";
 }
 
