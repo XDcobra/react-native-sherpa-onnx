@@ -14,6 +14,7 @@ import { previewChecksRequested } from './screens/video-preview/previewChecks';
 import { timelineRequestExists } from './screens/composition/timelineBench';
 import { modelChecksRequestExists, runModelChecks } from './modelChecks';
 import { releaseChecksRequested, runReleaseChecks } from './releaseChecks';
+import { providerChecksRequested, runProviderChecks } from './providerChecks';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -65,6 +66,10 @@ export default function App() {
     // A release checks request in the documents dir runs them in the background.
     releaseChecksRequested()
       .then((requested) => (requested ? runReleaseChecks() : undefined))
+      .catch(() => undefined);
+    // A provider checks request runs every provider-taking feature per provider.
+    providerChecksRequested()
+      .then((requested) => (requested ? runProviderChecks() : undefined))
       .catch(() => undefined);
   }, []);
 
