@@ -185,9 +185,54 @@ std::string OrtProviderAttempt::Describe() const {
          (it != coreml_options.end() ? it->second : std::string(kCoreMlNeuralNetwork)) + ")";
 }
 
+namespace {
+
+// ONNX Runtime's name of an execution provider the `provider` option names ("" = none).
+const char* OrtEpName(const std::string& name) {
+  if (name == "xnnpack") return "XnnpackExecutionProvider";
+  if (name == "nnapi") return "NnapiExecutionProvider";
+  if (name == "coreml") return "CoreMLExecutionProvider";
+  if (name == "cuda") return "CUDAExecutionProvider";
+  if (name == "trt") return "TensorrtExecutionProvider";
+  if (name == "directml") return "DmlExecutionProvider";
+  return "";
+}
+
+// Why `provider` cannot run in this ONNX Runtime ("" = it may): a name no engine
+// knows, or a provider ONNX Runtime does not list. sherpa-onnx and the SDK's own
+// sessions run such a request on cpu, so the plan is cpu and the engine reports cpu.
+// qnn stays as requested (its own artifacts; sherpa-onnx decides). An unknown
+// provider list (empty) changes nothing.
+std::string UnavailableReason(std::string_view provider) {
+  std::string name = ToLower(provider.substr(0, provider.find(':')));
+  const size_t b = name.find_first_not_of(" \t");
+  name = b == std::string::npos ? std::string() : name.substr(b);
+  const size_t e = name.find_last_not_of(" \t");
+  name = e == std::string::npos ? std::string() : name.substr(0, e + 1);
+  if (name.empty() || name == "cpu" || name == "qnn") return "";
+  const std::vector<std::string> available = OrtAvailableProviders();
+  if (available.empty()) return "";
+  const std::string ep = OrtEpName(name);
+  if (ep.empty()) return "Unsupported string: " + name;
+  for (const std::string& n : available) {
+    if (n == ep) return "";
+  }
+  return ep + " is not in this ONNX Runtime (available: " + JoinAvailable() + ")";
+}
+
+}  // namespace
+
 std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider,
                                                         const std::vector<std::string>& model_paths) {
   std::vector<OrtProviderAttempt> attempts;
+  const std::string unavailable = UnavailableReason(provider);
+  if (!unavailable.empty()) {
+    ORT_PROVIDER_LOGI("%s. Fallback to cpu", unavailable.c_str());
+    OrtProviderAttempt cpu;
+    cpu.provider = "cpu";
+    attempts.push_back(std::move(cpu));
+    return attempts;
+  }
   if (!IsCoreMlProvider(provider)) {
     OrtProviderAttempt a;
     a.provider = std::string(provider);

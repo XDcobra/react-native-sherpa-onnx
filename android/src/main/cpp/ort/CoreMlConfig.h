@@ -142,7 +142,14 @@ struct CoreMlProbeResult {
  */
 CoreMlProbeResult ProbeCoreMl(const std::vector<uint8_t>& model, const std::string& scratch_dir);
 
-/** ONNX Runtime's execution providers of this binary (`GetAvailableProviders`). */
+/** ONNX Runtime's execution providers of this binary (`GetAvailableProviders`); "" list = unknown. */
 std::vector<std::string> OrtAvailableProviders();
+
+/** Tests: replaces OrtAvailableProviders() until ClearOrtAvailableProvidersForTesting(). */
+void SetOrtAvailableProvidersForTesting(const std::vector<std::string>& providers);
+void ClearOrtAvailableProvidersForTesting();
+
+/** Writes `content` to a temp file next to `path` and renames it over `path`. */
+bool CoreMlWriteFileAtomically(const std::string& path, const std::string& content);
 
 }  // namespace sherpa_onnx

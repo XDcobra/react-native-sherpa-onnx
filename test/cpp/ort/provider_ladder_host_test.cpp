@@ -56,10 +56,14 @@ class ProviderLadderTest : public ::testing::Test {
   void SetUp() override {
     SetCoreMlCacheRoot("");
     SetCoreMlOsVersionForTesting(17, 0);
+    // The plan keeps only providers ONNX Runtime lists (the host build lacks XNNPACK / NNAPI).
+    SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "XnnpackExecutionProvider",
+                                        "NnapiExecutionProvider", "CPUExecutionProvider"});
   }
   void TearDown() override {
     SetCoreMlCacheRoot("");
     SetCoreMlOsVersionForTesting(0, 0);
+    ClearOrtAvailableProvidersForTesting();
   }
 };
 
@@ -315,6 +319,30 @@ const char* kNn = "CoreML (ModelFormat=NeuralNetwork)";
 
 }  // namespace
 
+TEST_F(ProviderLadderTest, ProviderOrtLacksPlansCpu) {
+  // sherpa-onnx and the SDK's own sessions run such a request on cpu; the plan
+  // says so, so the engine reports cpu and spends no warm-up.
+  SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
+  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"cpu"}));
+  EXPECT_EQ(Steps("nnapi"), (std::vector<std::string>{"cpu"}));
+  EXPECT_EQ(Steps("coreml"), (std::vector<std::string>{"cpu"}));
+  EXPECT_EQ(Steps("cuda"), (std::vector<std::string>{"cpu"}));
+  EXPECT_EQ(Steps("no-such-provider"), (std::vector<std::string>{"cpu"}));
+  // qnn stays as requested (sherpa-onnx decides); cpu stays cpu.
+  EXPECT_EQ(Steps("qnn"), (std::vector<std::string>{"qnn"}));
+  EXPECT_EQ(Steps("cpu"), (std::vector<std::string>{"cpu"}));
+  Recorder r;
+  r.failWarmup = {"cpu"};
+  const auto res = r.Run("xnnpack");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
+  EXPECT_TRUE(r.warmed.empty());
+  // An unknown provider list changes nothing.
+  SetOrtAvailableProvidersForTesting({});
+  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack", "cpu"}));
+}
+
 TEST_F(ProviderLadderTest, CpuBuildsOnceWithoutWarmUp) {
   Recorder r;
   const auto res = r.Run("cpu");
@@ -483,6 +511,36 @@ TEST_F(ProviderLadderTest, WarmUpFailureWritesAMarkerToo) {
   EXPECT_EQ(again.built, (std::vector<std::string>{"cpu"}));
 }
 
+TEST_F(ProviderLadderTest, IncompleteMarkerIsIgnoredAndKept) {
+  // A marker another init is writing (or an old one without the identity lines)
+  // is no reason to skip the step and none to delete it.
+  MarkerFixture f;
+  const auto steps = PlanProviderSteps("coreml", f.Paths());
+  const std::string marker = StepFailureMarkerPath(steps[0]);
+  ASSERT_FALSE(marker.empty());
+  std::ofstream(marker) << "# A CoreML step that failed at init\nstep=x\n";
+  std::string reason;
+  EXPECT_FALSE(ReadStepFailureMarker(steps[0], &reason));
+  EXPECT_TRUE(fs::exists(marker));
+  std::ofstream(marker, std::ios::trunc) << "os=" << CoreMlOsIdentity() << "\n";
+  EXPECT_FALSE(ReadStepFailureMarker(steps[0], &reason));
+  EXPECT_TRUE(fs::exists(marker));
+}
+
+TEST_F(ProviderLadderTest, MarkerIsWrittenWholeWithNoTempFileLeft) {
+  MarkerFixture f;
+  Recorder r;
+  r.failCreate = {kMlp};
+  ASSERT_TRUE(r.Run("coreml", f.Paths()).ok);
+  const std::string marker = f.MarkerOfFirstStep();
+  const std::string text = ReadAll(marker);
+  EXPECT_NE(text.find("error="), std::string::npos) << text;
+  for (const auto& entry : fs::directory_iterator(fs::path(marker).parent_path())) {
+    EXPECT_EQ(entry.path().filename().string().find(".tmp"), std::string::npos)
+        << entry.path();
+  }
+}
+
 TEST_F(ProviderLadderTest, NoMarkerWhenEveryStepFails) {
   MarkerFixture f;
   Recorder r;
@@ -587,6 +645,7 @@ TEST_F(ProviderLadderTest, ProbeRejectsGarbage) {
 }
 
 TEST_F(ProviderLadderTest, AvailableProvidersComeFromOrt) {
+  ClearOrtAvailableProvidersForTesting();
   const auto names = OrtAvailableProviders();
   EXPECT_NE(std::find(names.begin(), names.end(), "CPUExecutionProvider"), names.end());
   EXPECT_NE(std::find(names.begin(), names.end(), "CoreMLExecutionProvider"), names.end());

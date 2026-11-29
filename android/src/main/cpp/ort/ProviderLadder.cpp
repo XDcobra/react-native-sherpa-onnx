@@ -3,6 +3,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -109,12 +110,17 @@ void LogProviderStepWon(const ProviderStep& step, const std::string& reported, c
     }
     return;
   }
+  // The step names the options the SDK requested; whether the engine applied them
+  // and where the nodes run is not known here (ONNX Runtime logs the placement).
   const CoreMlCacheSummary s = SummarizeCoreMlCache(step.cache_dir);
   OrtProviderLog(
-      "%s: execution provider %s, %s, sessions=%d compiled partitions MLProgram=%d "
-      "NeuralNetwork=%d, MLProgram partitions that did not compile=%d",
+      "%s: execution provider %s, step %s (requested options), cache: sessions=%d compiled "
+      "partitions MLProgram=%d NeuralNetwork=%d, MLProgram partitions that did not compile=%d%s",
       what != nullptr ? what : "engine", reported.c_str(), step.attempt.Describe().c_str(),
-      s.sessions, s.ml_program, s.neural_network, s.ml_program_failed);
+      s.sessions, s.ml_program, s.neural_network, s.ml_program_failed,
+      s.sessions == 0 ? " (no compiled model in the cache: the engine did not use the cache "
+                        "directory, or Core ML took no node)"
+                      : "");
 }
 
 std::string StepFailureMarkerPath(const ProviderStep& step) {
@@ -132,13 +138,23 @@ bool ReadStepFailureMarker(const ProviderStep& step, std::string* reason) {
   std::string runtime;
   std::string phase;
   std::string error;
+  bool has_os = false;
+  bool has_runtime = false;
   while (std::getline(is, line)) {
-    if (line.rfind("os=", 0) == 0) os = line.substr(3);
-    if (line.rfind("sherpa-onnx=", 0) == 0) runtime = line.substr(12);
+    if (line.rfind("os=", 0) == 0) {
+      os = line.substr(3);
+      has_os = true;
+    }
+    if (line.rfind("sherpa-onnx=", 0) == 0) {
+      runtime = line.substr(12);
+      has_runtime = true;
+    }
     if (line.rfind("phase=", 0) == 0) phase = line.substr(6);
     if (line.rfind("error=", 0) == 0) error = line.substr(6);
   }
   is.close();
+  // Not a complete marker (another writer, an old format): no skip, and it stays.
+  if (!has_os || !has_runtime) return false;
   if (os != CoreMlOsIdentity() || runtime != CoreMlRuntimeIdentity()) {
     // Another OS version or build, or another sherpa-onnx build: the step may work now.
     std::error_code ec;
@@ -161,8 +177,7 @@ void WriteStepFailureMarker(const ProviderStep& step, const std::string& phase,
     if (c == '\n' || c == '\r') c = ' ';
   }
   if (one_line.size() > 400) one_line.resize(400);
-  std::ofstream os(path, std::ios::trunc);
-  if (!os.is_open()) return;
+  std::ostringstream os;
   os << "# A CoreML step that failed at init; later inits with the same OS version and build and\n"
         "# the same sherpa-onnx build skip it.\n";
   os << "os=" << CoreMlOsIdentity() << "\n";
@@ -170,6 +185,11 @@ void WriteStepFailureMarker(const ProviderStep& step, const std::string& phase,
   os << "step=" << step.attempt.Describe() << "\n";
   os << "phase=" << phase << "\n";
   os << "error=" << one_line << "\n";
+  // Written whole (temp file + rename): an init that reads it at the same time
+  // never sees half a marker.
+  if (!CoreMlWriteFileAtomically(path, os.str())) {
+    OrtProviderLog("Failed to write the CoreML failure marker %s", path.c_str());
+  }
 }
 
 void LogProviderStepSkipped(const ProviderStep& step, const OrtProviderAttempt& next,

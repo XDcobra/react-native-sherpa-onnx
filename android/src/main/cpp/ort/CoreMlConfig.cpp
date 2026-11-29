@@ -14,6 +14,10 @@
 
 #include "ort/OrtProviderLog.h"
 
+#if defined(__APPLE__) || defined(__ANDROID__) || defined(__linux__)
+#include <unistd.h>
+#endif
+
 #if defined(__has_include)
 #if __has_include(<onnxruntime/core/session/onnxruntime_c_api.h>)
 #include <onnxruntime/core/session/onnxruntime_c_api.h>
@@ -110,9 +114,27 @@ uint64_t Fnv1a(uint64_t h, std::string_view s) {
   return h;
 }
 
-bool WriteFileAtomically(const std::string& path, const std::string& content) {
+struct ProvidersOverride {
+  bool set = false;
+  std::vector<std::string> providers;
+};
+
+ProvidersOverride& ProvidersOverrideStorage() {
+  static ProvidersOverride o;
+  return o;
+}
+
+}  // namespace
+
+bool CoreMlWriteFileAtomically(const std::string& path, const std::string& content) {
   static std::atomic<uint64_t> counter{0};
+  // Unique per process and call: concurrent writers never share a temp file.
+#if defined(__APPLE__) || defined(__ANDROID__) || defined(__linux__)
+  const std::string tmp = path + ".tmp" + std::to_string(::getpid()) + "-" +
+                          std::to_string(counter.fetch_add(1));
+#else
   const std::string tmp = path + ".tmp" + std::to_string(counter.fetch_add(1));
+#endif
   {
     std::ofstream os(tmp, std::ios::trunc);
     if (!os.is_open()) return false;
@@ -127,8 +149,6 @@ bool WriteFileAtomically(const std::string& path, const std::string& content) {
   }
   return true;
 }
-
-}  // namespace
 
 void SetCoreMlCacheRoot(const std::string& dir) {
   std::lock_guard<std::mutex> lock(StateMutex());
@@ -320,7 +340,7 @@ std::string WriteCoreMlProviderConfig(const OrtOptionMap& session_keys,
   std::snprintf(name, sizeof(name), "/provider-%016llx.config",
                 static_cast<unsigned long long>(Fnv1a(1469598103934665603ULL, text)));
   const std::string file = dir + name;
-  if (!WriteFileAtomically(file, text)) {
+  if (!CoreMlWriteFileAtomically(file, text)) {
     OrtProviderLog("Failed to write the CoreML provider config %s", file.c_str());
     return "";
   }
@@ -356,7 +376,21 @@ CoreMlCacheSummary SummarizeCoreMlCache(const std::string& dir) {
   return s;
 }
 
+void SetOrtAvailableProvidersForTesting(const std::vector<std::string>& providers) {
+  std::lock_guard<std::mutex> lock(StateMutex());
+  ProvidersOverrideStorage() = ProvidersOverride{true, providers};
+}
+
+void ClearOrtAvailableProvidersForTesting() {
+  std::lock_guard<std::mutex> lock(StateMutex());
+  ProvidersOverrideStorage() = ProvidersOverride{};
+}
+
 std::vector<std::string> OrtAvailableProviders() {
+  {
+    std::lock_guard<std::mutex> lock(StateMutex());
+    if (ProvidersOverrideStorage().set) return ProvidersOverrideStorage().providers;
+  }
   std::vector<std::string> out;
 #if defined(ORT_API_VERSION)
   const OrtApiBase* base = OrtGetApiBase();
