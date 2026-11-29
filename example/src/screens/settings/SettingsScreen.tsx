@@ -293,8 +293,9 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.title}>Core ML (iOS)</Text>
           <Text style={styles.bodyText}>
-            providerCompiled = true (Core ML on iOS 11+), hasAccelerator = Apple
-            Neural Engine. canInit requires ORT session (stub on this module).
+            providerCompiled = the Core ML execution provider is in ONNX Runtime
+            (iOS 15+), hasAccelerator = Apple Neural Engine (A12 or later),
+            canInit = a Core ML session compiled and ran a small test model.
           </Text>
           <TouchableOpacity
             style={[styles.button, coremlRefreshing && styles.buttonDisabled]}

@@ -55,7 +55,7 @@ class ProviderLadderTest : public ::testing::Test {
  protected:
   void SetUp() override {
     SetCoreMlCacheRoot("");
-    SetCoreMlOsVersionForTesting(16, 0);
+    SetCoreMlOsVersionForTesting(17, 0);
   }
   void TearDown() override {
     SetCoreMlCacheRoot("");
@@ -94,6 +94,27 @@ TEST_F(ProviderLadderTest, StepsPerProvider) {
 }
 
 #if defined(__APPLE__)
+TEST_F(ProviderLadderTest, BelowIos17StartsWithNeuralNetwork) {
+  // On iOS 16 Core ML aborts the process while loading some ML Programs.
+  for (int major : {15, 16}) {
+    SetCoreMlOsVersionForTesting(major, 0);
+    EXPECT_EQ(Steps("coreml"),
+              (std::vector<std::string>{"CoreML (ModelFormat=NeuralNetwork)", "cpu"}))
+        << major;
+  }
+  SetCoreMlOsVersionForTesting(17, 0);
+  EXPECT_EQ(Steps("coreml").front(), "CoreML (ModelFormat=MLProgram)");
+}
+
+TEST_F(ProviderLadderTest, CallerMlProgramWinsBelowIos17) {
+  TempDir dir;
+  const std::string file = dir.Write("p.config", "ModelFormat=MLProgram\n");
+  SetCoreMlOsVersionForTesting(16, 0);
+  EXPECT_EQ(Steps("coreml:" + file),
+            (std::vector<std::string>{"CoreML (ModelFormat=MLProgram)",
+                                      "CoreML (ModelFormat=NeuralNetwork)", "cpu"}));
+}
+
 TEST_F(ProviderLadderTest, MlProgramNeedsIos15) {
   SetCoreMlOsVersionForTesting(14, 8);
   EXPECT_EQ(Steps("coreml"),
@@ -258,10 +279,10 @@ struct Recorder {
   bool Has(const std::vector<std::string>& v, const std::string& n) const {
     return std::find(v.begin(), v.end(), n) != v.end();
   }
-  ProviderLadderResult Run(std::string_view provider) {
+  ProviderLadderResult Run(std::string_view provider, const std::vector<std::string>& paths = {}) {
     std::string current;
     return RunProviderLadder(
-        provider, {}, "test",
+        provider, paths, "test",
         [&](const ProviderStep& step, std::string* error) {
           current = Name(step);
           built.push_back(current);
@@ -403,6 +424,113 @@ TEST_F(ProviderLadderTest, CoreMlRejectedOptionsSkipTheStepWithoutBuilding) {
   EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
   ASSERT_EQ(res.fallbacks.size(), 2u);
   EXPECT_NE(res.fallbacks[0].find("NoSuchCoreMLOption"), std::string::npos) << res.fallbacks[0];
+}
+#endif
+
+
+// ---- failure markers --------------------------------------------------------
+
+#if defined(__APPLE__)
+namespace {
+
+struct MarkerFixture {
+  TempDir root;
+  TempDir models;
+  std::string model;
+  MarkerFixture() {
+    model = models.Write("m/model.onnx", "bytes");
+    SetCoreMlCacheRoot(root.path());
+  }
+  std::vector<std::string> Paths() const { return {models.path() + "/m"}; }
+  std::string MarkerOfFirstStep(std::string_view provider = "coreml") const {
+    return StepFailureMarkerPath(PlanProviderSteps(provider, Paths()).front());
+  }
+};
+
+}  // namespace
+
+TEST_F(ProviderLadderTest, FailedStepWritesAMarkerAndLaterInitsSkipIt) {
+  MarkerFixture f;
+  Recorder first;
+  first.failCreate = {kMlp};
+  ASSERT_TRUE(first.Run("coreml", f.Paths()).ok);
+  EXPECT_EQ(first.built, (std::vector<std::string>{kMlp, kNn}));
+  ASSERT_TRUE(fs::exists(f.MarkerOfFirstStep()));
+  const std::string text = ReadAll(f.MarkerOfFirstStep());
+  EXPECT_NE(text.find("os=" + CoreMlOsIdentity()), std::string::npos) << text;
+  EXPECT_NE(text.find("phase=create"), std::string::npos) << text;
+
+  Recorder second;  // MLProgram would work now, but the marker skips it
+  const auto res = second.Run("coreml", f.Paths());
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.skipped, 1);
+  EXPECT_EQ(second.built, (std::vector<std::string>{kNn}));
+  EXPECT_EQ(res.step, kNn);
+}
+
+TEST_F(ProviderLadderTest, WarmUpFailureWritesAMarkerToo) {
+  MarkerFixture f;
+  Recorder r;
+  r.failWarmup = {kMlp, kNn};
+  const auto res = r.Run("coreml", f.Paths());
+  EXPECT_EQ(res.execution_provider, "cpu");
+  const auto steps = PlanProviderSteps("coreml", f.Paths());
+  EXPECT_NE(ReadAll(StepFailureMarkerPath(steps[0])).find("phase=warm-up"), std::string::npos);
+  EXPECT_TRUE(fs::exists(StepFailureMarkerPath(steps[1])));
+  Recorder again;
+  EXPECT_EQ(again.Run("coreml", f.Paths()).skipped, 2);
+  EXPECT_EQ(again.built, (std::vector<std::string>{"cpu"}));
+}
+
+TEST_F(ProviderLadderTest, NoMarkerWhenEveryStepFails) {
+  MarkerFixture f;
+  Recorder r;
+  r.failCreate = {kMlp, kNn, "cpu"};
+  EXPECT_FALSE(r.Run("coreml", f.Paths()).ok);
+  EXPECT_FALSE(fs::exists(f.MarkerOfFirstStep()));
+}
+
+TEST_F(ProviderLadderTest, AnotherOsBuildRetriesTheStep) {
+  MarkerFixture f;
+  Recorder first;
+  first.failCreate = {kMlp};
+  first.Run("coreml", f.Paths());
+  SetCoreMlOsVersionForTesting(17, 0, "other-build");
+  Recorder second;
+  second.Run("coreml", f.Paths());
+  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
+  EXPECT_FALSE(fs::exists(f.MarkerOfFirstStep()));  // stale marker removed, MLProgram won
+  SetCoreMlOsVersionForTesting(17, 1);
+  Recorder third;
+  third.Run("coreml", f.Paths());
+  EXPECT_EQ(third.built, (std::vector<std::string>{kMlp}));
+}
+
+TEST_F(ProviderLadderTest, AnotherOrtVersionOrOptionUsesAnotherCacheDirectory) {
+  MarkerFixture f;
+  Recorder first;
+  first.failCreate = {kMlp};
+  first.Run("coreml", f.Paths());
+  // Options are part of the fingerprint (the ORT version is too: see FingerprintCovers...).
+  TempDir cfg;
+  const std::string file = cfg.Write("p.config", "MLComputeUnits=CPUOnly\n");
+  EXPECT_NE(PlanProviderSteps("coreml:" + file, f.Paths()).front().cache_dir,
+            PlanProviderSteps("coreml", f.Paths()).front().cache_dir);
+  Recorder second;  // another cache directory: no marker, MLProgram is tried (and works now)
+  second.Run("coreml:" + file, f.Paths());
+  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
+}
+
+TEST_F(ProviderLadderTest, ClearingTheCacheClearsTheMarkers) {
+  MarkerFixture f;
+  Recorder first;
+  first.failCreate = {kMlp};
+  first.Run("coreml", f.Paths());
+  ASSERT_TRUE(fs::exists(f.MarkerOfFirstStep()));
+  for (const auto& e : fs::directory_iterator(f.root.path())) fs::remove_all(e.path());
+  Recorder second;
+  second.Run("coreml", f.Paths());
+  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
 }
 #endif
 

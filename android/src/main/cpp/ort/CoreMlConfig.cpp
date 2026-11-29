@@ -45,6 +45,9 @@ std::string& CacheRootStorage() {
 struct OsVersion {
   int major = 0;
   int minor = 0;
+  /** Product version and build, e.g. "16.0.2" / "20A380" ("" off Apple). */
+  std::string product;
+  std::string build;
 };
 
 OsVersion ReadOsVersion() {
@@ -54,7 +57,11 @@ OsVersion ReadOsVersion() {
   size_t len = sizeof(buf);
   if (sysctlbyname("kern.osproductversion", buf, &len, nullptr, 0) == 0) {
     std::sscanf(buf, "%d.%d", &v.major, &v.minor);
+    v.product = buf;
   }
+  char build[64] = {0};
+  len = sizeof(build);
+  if (sysctlbyname("kern.osversion", build, &len, nullptr, 0) == 0) v.build = build;
 #endif
   return v;
 }
@@ -133,9 +140,16 @@ std::string CoreMlCacheRoot() {
   return CacheRootStorage();
 }
 
-void SetCoreMlOsVersionForTesting(int major, int minor) {
+void SetCoreMlOsVersionForTesting(int major, int minor, const std::string& build) {
   std::lock_guard<std::mutex> lock(StateMutex());
-  OsVersionStorage() = OsVersion{major, minor};
+  OsVersionStorage() =
+      OsVersion{major, minor, std::to_string(major) + "." + std::to_string(minor), build};
+}
+
+std::string CoreMlOsIdentity() {
+  std::lock_guard<std::mutex> lock(StateMutex());
+  const OsVersion& v = OsVersionStorage();
+  return v.product + " (" + v.build + ")";
 }
 
 int CoreMlOsMajor() {
@@ -240,9 +254,13 @@ OrtOptionMap BuildCoreMlOptions(const OrtOptionMap& caller_ep_options,
                                 const std::vector<std::string>& model_paths) {
   OrtOptionMap options = caller_ep_options;
   const int os_major = CoreMlOsMajor();
-  // ML Program needs Core ML 5 (iOS 15). 0 = unknown (host builds): assume a current OS.
-  const bool ml_program_ok = os_major == 0 || os_major >= 15;
-  options.emplace(kCoreMlModelFormat, ml_program_ok ? kCoreMlMlProgram : kCoreMlNeuralNetwork);
+  // ML Program needs Core ML 5 (iOS 15), but on iOS 16 Core ML aborts the process while it
+  // loads some ML Programs (MPSGraph), which no fallback can catch. So iOS < 17 starts with
+  // NeuralNetwork; iOS 17+ (and unknown hosts, 0) start with ML Program. A caller's
+  // ModelFormat wins.
+  const bool ml_program_first = os_major == 0 || os_major >= kCoreMlMlProgramFirstOsMajor;
+  options.emplace(kCoreMlModelFormat,
+                  ml_program_first ? kCoreMlMlProgram : kCoreMlNeuralNetwork);
   options.emplace(kCoreMlComputeUnits, "ALL");
   auto cu = options.find(kCoreMlComputeUnits);
   if (cu->second == "CPUAndNeuralEngine" && os_major != 0 && os_major < 16) {

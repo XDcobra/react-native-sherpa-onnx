@@ -4,7 +4,8 @@
  * string) and the SDK's own ONNX Runtime sessions (ApplyOrtProvider).
  *
  * One option map per model set:
- * - `ModelFormat`: `MLProgram` on iOS 15+ (else `NeuralNetwork`); the caller's
+ * - `ModelFormat`: `MLProgram` on iOS 17+, `NeuralNetwork` below (on iOS 16
+ *   Core ML aborts the process while loading some ML Programs); the caller's
  *   value wins.
  * - `MLComputeUnits`: `ALL`; the caller's value wins. `CPUAndNeuralEngine` needs
  *   iOS 16 and is replaced by `ALL` below.
@@ -41,8 +42,13 @@ void SetCoreMlCacheRoot(const std::string& dir);
 std::string CoreMlCacheRoot();
 
 /** OS major/minor used for the defaults. Apple builds read it once (sysctl); tests may override it. 0 = unknown. */
-void SetCoreMlOsVersionForTesting(int major, int minor);
+void SetCoreMlOsVersionForTesting(int major, int minor, const std::string& build = "test");
 int CoreMlOsMajor();
+/** "<product version> (<build>)", e.g. "16.0.2 (20A380)"; keys the failure markers. */
+std::string CoreMlOsIdentity();
+
+/** First OS major whose default ladder starts with ML Program (below: NeuralNetwork, then cpu). */
+inline constexpr int kCoreMlMlProgramFirstOsMajor = 17;
 
 /** True for `coreml` and `coreml:<file>` (any case). */
 bool IsCoreMlProvider(std::string_view provider);

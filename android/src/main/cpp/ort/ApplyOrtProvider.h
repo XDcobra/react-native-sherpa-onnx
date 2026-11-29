@@ -50,9 +50,10 @@ struct OrtProviderAttempt {
 
 /**
  * The attempts for `provider` and the model files it loads (files or
- * directories; they key the Core ML cache). CoreML: MLProgram (iOS 15+) ->
- * NeuralNetwork -> cpu, or NeuralNetwork -> cpu when the caller asked for
- * NeuralNetwork. xnnpack, nnapi: the provider, then cpu. cpu and every other
+ * directories; they key the Core ML cache). CoreML: MLProgram (iOS 17+) ->
+ * NeuralNetwork -> cpu; NeuralNetwork -> cpu below iOS 17 (Core ML aborts the
+ * process while loading some ML Programs there) or when the caller asked for
+ * NeuralNetwork; a caller's ModelFormat=MLProgram wins. xnnpack, nnapi: the provider, then cpu. cpu and every other
  * string (qnn needs its own artifacts): one attempt.
  */
 std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider,

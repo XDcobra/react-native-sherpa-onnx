@@ -1,7 +1,10 @@
 #include "ort/ProviderLadder.h"
 
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "ort/OrtProviderLog.h"
@@ -116,6 +119,69 @@ void LogProviderStepWon(const ProviderStep& step, const std::string& reported, c
       "NeuralNetwork=%d, MLProgram partitions that did not compile=%d",
       what != nullptr ? what : "engine", reported.c_str(), step.attempt.Describe().c_str(),
       s.sessions, s.ml_program, s.neural_network, s.ml_program_failed);
+}
+
+std::string StepFailureMarkerPath(const ProviderStep& step) {
+  if (step.cache_dir.empty()) return "";
+  return step.cache_dir + "/failed-step.txt";
+}
+
+bool ReadStepFailureMarker(const ProviderStep& step, std::string* reason) {
+  const std::string path = StepFailureMarkerPath(step);
+  if (path.empty()) return false;
+  std::ifstream is(path);
+  if (!is.is_open()) return false;
+  std::string line;
+  std::string os;
+  std::string phase;
+  std::string error;
+  while (std::getline(is, line)) {
+    if (line.rfind("os=", 0) == 0) os = line.substr(3);
+    if (line.rfind("phase=", 0) == 0) phase = line.substr(6);
+    if (line.rfind("error=", 0) == 0) error = line.substr(6);
+  }
+  is.close();
+  if (os != CoreMlOsIdentity()) {
+    // Another OS version or build: Core ML may behave differently now.
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    OrtProviderLog("CoreML failure marker %s from OS %s removed (now %s)", path.c_str(), os.c_str(),
+                   CoreMlOsIdentity().c_str());
+    return false;
+  }
+  if (reason != nullptr) *reason = (phase.empty() ? "" : phase + ": ") + error;
+  return true;
+}
+
+void WriteStepFailureMarker(const ProviderStep& step, const std::string& phase,
+                            const std::string& error) {
+  const std::string path = StepFailureMarkerPath(step);
+  if (path.empty()) return;
+  std::string one_line = error;
+  for (char& c : one_line) {
+    if (c == '\n' || c == '\r') c = ' ';
+  }
+  if (one_line.size() > 400) one_line.resize(400);
+  std::ofstream os(path, std::ios::trunc);
+  if (!os.is_open()) return;
+  os << "# A CoreML step that failed at init; later inits skip it on the same OS version and build.\n";
+  os << "os=" << CoreMlOsIdentity() << "\n";
+  os << "step=" << step.attempt.Describe() << "\n";
+  os << "phase=" << phase << "\n";
+  os << "error=" << one_line << "\n";
+}
+
+void LogProviderStepSkipped(const ProviderStep& step, const OrtProviderAttempt& next,
+                            const char* what, const std::string& reason) {
+  std::string to = next.provider;
+  if (next.IsCoreMl()) {
+    auto it = next.coreml_options.find(kCoreMlModelFormat);
+    to = std::string("ModelFormat=") +
+         (it != next.coreml_options.end() ? it->second : std::string(kCoreMlNeuralNetwork));
+  }
+  OrtProviderLog("Skipping %s for %s: it failed before on this OS (%s). Fallback to %s",
+                 step.attempt.Describe().c_str(), what != nullptr ? what : "engine", reason.c_str(),
+                 to.c_str());
 }
 
 }  // namespace sherpa_onnx
