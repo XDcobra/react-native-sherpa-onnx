@@ -33,10 +33,9 @@ public class SherpaOnnxCoreMLHelper: NSObject {
     static func machineIdentifier() -> String {
         var info = utsname()
         uname(&info)
-        return withUnsafePointer(to: &info.machine) {
-            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: info.machine)) {
-                String(cString: $0)
-            }
+        let machine = info.machine
+        return withUnsafeBytes(of: machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
     }
 
