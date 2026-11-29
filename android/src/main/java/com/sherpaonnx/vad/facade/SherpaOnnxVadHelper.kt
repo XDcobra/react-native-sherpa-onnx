@@ -555,6 +555,8 @@ class SherpaOnnxVadHelper(
       promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance released: $instanceId")
       return
     }
+    // The native detector reports an engine failure (ONNX Runtime Run / execution
+    // provider error) as a RuntimeException: reject instead of crashing the app.
     val stats = try {
       runAcceptFlushPopSegmentation(
         cfg = cfg,
@@ -562,6 +564,10 @@ class SherpaOnnxVadHelper(
         liveOut = liveOut,
         records = records,
       )
+    } catch (e: Exception) {
+      Log.e("SherpaOnnxVad", "runVadOffline", e)
+      promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD failed: ${e.message}", e)
+      return
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }

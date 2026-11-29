@@ -197,6 +197,10 @@ static NSString *const kOfflineEnhancementOomMessage =
     }
 
     if (!enhancedResult.error.empty()) {
+      if (enhancedResult.error.find("bad_alloc") != std::string::npos) {
+        reject(kOfflineOomCode, kOfflineEnhancementOomMessage, nil);
+        return;
+      }
       reject(@"ENHANCEMENT_FAILED",
              [NSString stringWithFormat:@"Enhancement failed: %s", enhancedResult.error.c_str()],
              nil);

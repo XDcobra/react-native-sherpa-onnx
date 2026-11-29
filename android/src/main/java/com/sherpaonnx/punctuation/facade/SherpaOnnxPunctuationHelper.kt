@@ -450,6 +450,9 @@ class SherpaOnnxPunctuationHelper(
         val err = raw["error"] as? String ?: "Punctuation failed"
         val code =
           when {
+            // The engine threw (ONNX Runtime Run / provider / memory): "<call> failed: <text>".
+            // The text can contain "empty" or "not found" and must stay PUNCTUATION_FAILED.
+            err.contains(" failed: ") -> PunctuationErrorCodes.PUNCTUATE_FAILED
             err.contains("not found", ignoreCase = true) -> TextErrorCodes.BUFFER_NOT_FOUND
             err.contains("empty", ignoreCase = true) ||
               err.contains("not populated", ignoreCase = true) -> TextErrorCodes.BUFFER_EMPTY
