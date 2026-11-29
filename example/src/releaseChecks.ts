@@ -1273,7 +1273,9 @@ async function providerChecks(): Promise<CaseResult[]> {
   cases.push({
     name: 'providers_available_from_ort',
     ok:
-      available.includes('CPUExecutionProvider') &&
+      // Android lists the ONNX Runtime Java names (CPU, XNNPACK, ...).
+      (available.includes('CPUExecutionProvider') ||
+        available.includes('CPU')) &&
       (Platform.OS !== 'ios' || available.includes('CoreMLExecutionProvider')),
     available,
   });
