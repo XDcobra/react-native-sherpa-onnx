@@ -486,7 +486,13 @@ SttInitializeResult SttWrapper::initialize(
         config.decoding_method = "greedy_search";
         config.model_config.num_threads = numThreads.value_or(1);
         const std::string requestedProvider = provider.value_or("cpu");
-        const std::vector<std::string> modelPathsForCache = {modelDir};
+        // The detected files key the Core ML cache and its failure markers: a directory
+        // with several variants (int8 / fp32) must not share one marker.
+        std::vector<std::string> modelPathsForCache = SttModelFiles(detect.paths);
+        if (std::all_of(modelPathsForCache.begin(), modelPathsForCache.end(),
+                        [](const std::string& f) { return f.empty(); })) {
+            modelPathsForCache = {modelDir};
+        }
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             config.hotwords_file = *hotwordsFile;
             config.decoding_method = "modified_beam_search";
