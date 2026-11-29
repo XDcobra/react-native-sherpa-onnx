@@ -230,7 +230,7 @@ tts.executionProvider; // 'coreml', or 'cpu' after the fallback
 
 `executionProvider` uses the same names as the `provider` option (`ExecutionProvider` type in `react-native-sherpa-onnx/provider`). A Core ML engine whose cache holds no compiled partition reports `'cpu'`: Core ML took no part of the graph. Accurate alignment returns `executionProvider` in the `alignTextToAudio` result.
 
-Not covered by the warm-up: a model that passes the tiny input and fails or hangs on real input, and a model that runs but gives a different result than on cpu. Check the output of the features you use on the target devices.
+Not covered by the warm-up: a model that passes the tiny input and fails or hangs on real input, a model that runs but gives a different result than on cpu (for example an empty transcript), and a Core ML failure that aborts the process while it loads a model. Check the output of the features you use on the target devices.
 
 ---
 
@@ -263,7 +263,7 @@ The SDK passes one Core ML option map to every model (sherpa-onnx engines throug
 | `MLComputeUnits` | `ALL`; `CPUAndNeuralEngine` (iOS 16+), `CPUAndGPU`, `CPUOnly` on request |
 | `ModelCacheDirectory` | `<Caches>/sherpa-onnx/coreml/<fingerprint>` |
 
-The fingerprint covers the model files (path, size, modification time), the ONNX Runtime version and the other options, because ONNX Runtime never invalidates a compiled model by itself. The first init of a model converts and compiles it; later inits load the compiled model from the cache. The OS may purge Caches; that costs one recompile.
+The fingerprint covers the model files (path, size, modification time), the ONNX Runtime version and the other options, because ONNX Runtime never invalidates a compiled model by itself. The first init of a model converts and compiles it; later inits load the compiled model from the cache. Loading a compiled model and the warm-up run still cost time on every init, so a Core ML init stays slower than a cpu init. The OS may purge Caches; that costs one recompile.
 
 To choose other values, pass `provider: 'coreml:<path to a file>'` with `key=value` lines (`#` starts a comment). Its Core ML keys replace the SDK's values; `CPUAndNeuralEngine` becomes `ALL` below iOS 16. Session keys work as in sherpa-onnx (`LogSeverityLevel`, `GraphOptimizationLevel`, `SessionConfig.<key>`):
 
