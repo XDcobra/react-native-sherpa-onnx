@@ -98,3 +98,44 @@ describe('checksum of a file the source replaced', () => {
     await expect(run()).rejects.toThrow('Checksum verification failed');
   });
 });
+
+describe('resume state after a failed run', () => {
+  const fs = jest.requireMock('@dr.pogodin/react-native-fs') as {
+    unlink: jest.Mock;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockValidateChecksum.mockResolvedValue({
+      success: false,
+      error: 'DOWNLOAD_CHECKSUM_MISMATCH',
+    });
+    mockRefreshModels.mockResolvedValue([]);
+  });
+
+  it('removes the download and extraction state when the checksum rejects the file', async () => {
+    await expect(run()).rejects.toThrow('Checksum verification failed');
+    const removed = fs.unlink.mock.calls.map((c) => c[0]);
+    expect(removed).toContain('/m/.state.json');
+    expect(removed).toContain('/m/.extract-state.json');
+  });
+
+  it('keeps the state when the run is aborted (pause or cancel)', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      runPostDownloadProcessing({
+        category: 'speakerEmbedding' as never,
+        id: 'voiceprint',
+        model,
+        downloadPath: '/m/voiceprint.onnx',
+        modelDir: '/m',
+        isArchive: false,
+        statePath: '/m/.state.json',
+        signal: controller.signal,
+        getDownloadedList: async () => [],
+      } as never)
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fs.unlink).not.toHaveBeenCalledWith('/m/.state.json');
+  });
+});
