@@ -46,6 +46,7 @@ import {
   ExternalDirectoryPath,
   TemporaryDirectoryPath,
   exists,
+  mkdir,
   moveFile,
   readDir,
   readFile,
@@ -1014,12 +1015,38 @@ function parity(ref: Output | undefined, out: Output | undefined) {
 // ---------- engagement probe ----------
 
 const COREML_CACHE = `${CachesDirectoryPath}/sherpa-onnx/coreml`;
+// Cache entries of the other cases, set aside while a case measures its cold init: the
+// warm launch then finds every case's compiled models and failure markers, not only the
+// last case's.
+const COREML_STASH = `${CachesDirectoryPath}/sherpa-onnx/coreml-stash`;
 
+/** Moves every entry of `from` into `to`; an entry `to` already has is dropped. */
+async function moveEntries(from: string, to: string): Promise<void> {
+  const entries = await readDir(from).catch(() => []);
+  if (entries.length === 0) return;
+  await mkdir(to).catch(() => undefined);
+  for (const e of entries) {
+    const target = `${to}/${e.name}`;
+    if (await exists(target).catch(() => false)) {
+      await unlink(e.path).catch(() => undefined);
+    } else {
+      await moveFile(e.path, target).catch(() =>
+        unlink(e.path).catch(() => undefined)
+      );
+    }
+  }
+}
+
+/** Empties the Core ML cache for a cold init; the entries go to the stash. */
 async function clearCoreMlCache(): Promise<void> {
   if (Platform.OS !== 'ios') return;
-  if (await exists(COREML_CACHE).catch(() => false)) {
-    await unlink(COREML_CACHE).catch(() => undefined);
-  }
+  await moveEntries(COREML_CACHE, COREML_STASH);
+}
+
+/** Puts the stashed entries back next to the ones the case just created. */
+async function restoreCoreMlCache(): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  await moveEntries(COREML_STASH, COREML_CACHE);
 }
 
 type CacheFingerprint = {
@@ -1175,6 +1202,7 @@ async function measure(
     await s2.destroy();
   }
   rec.wallEndMs = Date.now();
+  if (phase === 'cold' && provider !== 'cpu') await restoreCoreMlCache();
   return { rec, out };
 }
 
@@ -1204,6 +1232,8 @@ export async function runProviderChecks(): Promise<void> {
   const ctx: Ctx = { dir, speechPath: `${dir}/in/speech.wav`, transcript };
   const logConfig = `${dir}/ort-info.config`;
   await writeFile(logConfig, 'LogSeverityLevel=1\n', 'utf8').catch(() => {});
+  // A launch that died during a cold case left entries in the stash.
+  await restoreCoreMlCache();
 
   const cases = CASES.filter(
     (c) =>
