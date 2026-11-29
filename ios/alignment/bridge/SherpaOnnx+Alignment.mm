@@ -268,6 +268,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
   }
 
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
+    (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
     try {
       std::string textId = [textInBufferId UTF8String];
       std::string audioId = [audioInBufferId UTF8String];
@@ -746,6 +748,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                        reject:(RCTPromiseRejectBlock)reject
 {
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
+    (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
     try {
       const std::string modelPathStr =
           (modelPath != nil) ? std::string([modelPath UTF8String]) : std::string();
@@ -860,6 +864,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             providerStr,
             numThreadsValue);
       } catch (const std::exception &e) {
+        // A run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED.
+        if (sherpaonnx::IsProviderFailureMessage(e.what())) throw;
         throw std::runtime_error(
             std::string("ALIGNMENT_NATIVE_ACCURATE_FAILED: ") + e.what());
       }
@@ -879,6 +885,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       resolve(@{
         @"subtitles": subtitles,
         @"timingMode": [NSString stringWithUTF8String:normalizedTimingMode.c_str()] ?: @"accurate",
+        @"executionProvider": SherpaExecutionProviderString(
+            sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
       });
     } catch (const std::bad_alloc &) {
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
@@ -912,6 +920,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                                reject:(RCTPromiseRejectBlock)reject
 {
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
+    (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
     try {
       const std::string modelPathStr =
           (modelPath != nil) ? std::string([modelPath UTF8String]) : std::string();
@@ -1029,6 +1039,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             providerStr,
             numThreadsValue);
       } catch (const std::exception &e) {
+        // A run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED.
+        if (sherpaonnx::IsProviderFailureMessage(e.what())) throw;
         throw std::runtime_error(
             std::string("ALIGNMENT_FORCED_CTC_FAILED: ") + e.what());
       }
@@ -1045,6 +1057,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       resolve(@{
         @"tokens": tokens,
         @"consumedTokenCount": @(result.consumed_token_count),
+        @"executionProvider": SherpaExecutionProviderString(
+            sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
         @"diagnostics": @{
           @"ctcBlankRatio": @(result.diagnostics.ctc_blank_ratio),
           @"framesProcessed": @(result.diagnostics.frames_processed),

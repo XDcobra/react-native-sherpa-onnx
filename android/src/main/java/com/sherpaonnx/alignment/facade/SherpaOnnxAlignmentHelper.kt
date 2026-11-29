@@ -1,5 +1,6 @@
 package com.sherpaonnx.alignment.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
@@ -201,6 +202,8 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
+      // The provider of this call only (the native value is per thread).
+      nativeTakeExecutionProvider()
       try {
         val textId = textInBufferId.trim()
         if (textId.isEmpty()) {
@@ -665,6 +668,8 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
+      // The provider of this call only (the native value is per thread).
+      nativeTakeExecutionProvider()
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -712,7 +717,11 @@ internal class SherpaOnnxAlignmentHelper {
           null,
         )
 
-        promise.resolve(AlignmentResultMapper.alignmentResultToWritable(raw))
+        promise.resolve(
+          AlignmentResultMapper.alignmentResultToWritable(raw).apply {
+            putString("executionProvider", nativeTakeExecutionProvider())
+          },
+        )
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
@@ -721,6 +730,8 @@ internal class SherpaOnnxAlignmentHelper {
           e,
         )
       } catch (e: Exception) {
+        // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: Native accurate alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
@@ -742,6 +753,8 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
+      // The provider of this call only (the native value is per thread).
+      nativeTakeExecutionProvider()
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -793,7 +806,11 @@ internal class SherpaOnnxAlignmentHelper {
           normalizedNumThreads,
         )
 
-        promise.resolve(AlignmentResultMapper.forcedCtcResultToWritable(raw))
+        promise.resolve(
+          AlignmentResultMapper.forcedCtcResultToWritable(raw).apply {
+            putString("executionProvider", nativeTakeExecutionProvider())
+          },
+        )
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
@@ -802,6 +819,8 @@ internal class SherpaOnnxAlignmentHelper {
           e,
         )
       } catch (e: Exception) {
+        // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: forced CTC alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)

@@ -1,5 +1,10 @@
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
+  executionProviderOfNativeResult,
+  providerUserInfoOf,
+  withoutCodePrefix,
+} from '../providerFailure';
+import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
 } from '../../audiobuffer';
@@ -402,6 +407,20 @@ function mapNativeChunkedForcedCtcError(
     );
   }
 
+  if (normalizedCode === 'ALIGNMENT_PROVIDER_FAILED') {
+    // A run that failed off cpu keeps its code and userInfo.provider.
+    const failed = createChunkedForcedCtcError(
+      'ALIGNMENT_PROVIDER_FAILED',
+      withoutCodePrefix(messageFromError, normalizedCode) ||
+        'Native alignment failed under an execution provider other than cpu.',
+      error
+    ) as ReturnType<typeof createChunkedForcedCtcError> & {
+      userInfo?: { provider: string };
+    };
+    failed.userInfo = providerUserInfoOf(error, messageFromError);
+    return failed;
+  }
+
   return createChunkedForcedCtcError(
     'ALIGNMENT_NATIVE_UNKNOWN',
     messageFromError ||
@@ -519,6 +538,8 @@ export async function runAccurateChunkedForcedCtc(
   let createdLinkMap: SegmentLinkMapRef | undefined;
 
   let segmentsWritten = 0;
+  // The provider the native runs reported (the last one wins).
+  let executionProvider: string | undefined;
   let consecutiveNoProgress = 0;
 
   try {
@@ -622,7 +643,7 @@ export async function runAccurateChunkedForcedCtc(
                 startSample: anchor.startSample,
                 sampleCount: anchorFrameCount,
               };
-              return SherpaOnnx.alignAccurateForcedCtcFromPcm(
+              const raw = await SherpaOnnx.alignAccurateForcedCtcFromPcm(
                 resolvedModelPath,
                 preparedWindowText,
                 pcm,
@@ -633,6 +654,9 @@ export async function runAccurateChunkedForcedCtc(
                 providerOpt,
                 numThreadsOpt
               );
+              executionProvider =
+                executionProviderOfNativeResult(raw) ?? executionProvider;
+              return raw;
             })()
           );
         } catch (error) {
@@ -854,6 +878,7 @@ export async function runAccurateChunkedForcedCtc(
       outputSegmentBufferId: segmentOutBufferId,
       segmentsWritten,
       linkMap,
+      ...(executionProvider ? { executionProvider } : {}),
       ...(warningCode ? { warningCode } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     };

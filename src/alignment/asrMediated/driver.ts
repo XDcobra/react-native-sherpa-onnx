@@ -1,5 +1,10 @@
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
+  executionProviderOfNativeResult,
+  providerUserInfoOf,
+  withoutCodePrefix,
+} from '../providerFailure';
+import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
 } from '../../audiobuffer';
@@ -396,6 +401,20 @@ function mapNativeAsrMediatedError(error: unknown): AsrMediatedRuntimeError {
     );
   }
 
+  if (normalizedCode === 'ALIGNMENT_PROVIDER_FAILED') {
+    // A run that failed off cpu keeps its code and userInfo.provider.
+    const failed = createAsrMediatedError(
+      'ALIGNMENT_PROVIDER_FAILED',
+      withoutCodePrefix(messageFromError, normalizedCode) ||
+        'Native alignment failed under an execution provider other than cpu.',
+      error
+    ) as ReturnType<typeof createAsrMediatedError> & {
+      userInfo?: { provider: string };
+    };
+    failed.userInfo = providerUserInfoOf(error, messageFromError);
+    return failed;
+  }
+
   return createAsrMediatedError(
     'ALIGNMENT_NATIVE_UNKNOWN',
     messageFromError ||
@@ -531,6 +550,8 @@ export async function runAccurateAsrMediated(
     }
 
     const aggregatedSegments: AsrMediatedAggregatedAlignmentSegment[] = [];
+    // The provider the native runs reported (the last one wins).
+    let executionProvider: string | undefined;
 
     for (const [j, job] of jobs.entries()) {
       throwIfOrchestrationAborted(signal);
@@ -583,6 +604,8 @@ export async function runAccurateAsrMediated(
         }
       })();
 
+      executionProvider =
+        executionProviderOfNativeResult(nativeResultRaw) ?? executionProvider;
       const nativeSubtitles = parseAsrMediatedNativeSubtitles(
         (nativeResultRaw as { subtitles?: unknown }).subtitles
       );
@@ -651,6 +674,7 @@ export async function runAccurateAsrMediated(
       return {
         outputSegmentBufferId: segmentOutBufferId,
         segmentsWritten: aggregatedSegments.length,
+        ...(executionProvider ? { executionProvider } : {}),
         ...(typeof linkerResult.linkMapId === 'string' &&
         linkerResult.linkMapId.length > 0
           ? { linkMap: { linkMapId: linkerResult.linkMapId } }

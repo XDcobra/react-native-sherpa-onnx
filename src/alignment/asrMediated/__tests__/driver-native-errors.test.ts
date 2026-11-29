@@ -177,4 +177,34 @@ describe('asrMediated/driver native errors', () => {
     ).rejects.toMatchObject({ code: 'ALIGNMENT_NATIVE_UNKNOWN' });
     expect(native.alignAccurateFromPcm).toHaveBeenCalled();
   });
+
+  test('a run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED and userInfo.provider', async () => {
+    native.alignAccurateFromPcm.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          'ALIGNMENT_PROVIDER_FAILED: Run failed (execution provider coreml)'
+        ),
+        {
+          code: 'ALIGNMENT_PROVIDER_FAILED',
+          userInfo: { provider: 'coreml' },
+        }
+      )
+    );
+    const err = await runAccurateAsrMediated({
+      textIn: 'txt_ref',
+      audioIn: 'off_audio',
+      segmentOut: 'seg_out',
+      anchorSegmentBuffer: 'seg_anchor',
+      hypothesisTextBuffer: 'txt_hyp',
+      model: { modelSource: { kind: 'fs', path: '/m' } },
+      granularity: 'word',
+      language: 'en',
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({
+      code: 'ALIGNMENT_PROVIDER_FAILED',
+      message:
+        'ALIGNMENT_PROVIDER_FAILED: Run failed (execution provider coreml)',
+      userInfo: { provider: 'coreml' },
+    });
+  });
 });

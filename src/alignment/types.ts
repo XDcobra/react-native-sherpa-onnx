@@ -117,8 +117,9 @@ export interface AlignTextToAudioWriteResult {
   outputSegmentBufferId: string;
   segmentsWritten: number;
   /**
-   * Execution provider the alignment model ran on (the requested `provider`, or
-   * `'cpu'` after the init fallback). Set when the native accurate path ran.
+   * Execution provider the alignment model was created with (the requested
+   * `provider`, or `'cpu'` after the init fallback; see `ExecutionProvider`).
+   * Set when an accurate run used the alignment model.
    */
   executionProvider?: ExecutionProvider;
   linkMap?: SegmentLinkMapRef;
@@ -293,6 +294,7 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_FORCED_CTC_FAILED` — native forced CTC failed.
    * @throws {Error} `ALIGNMENT_NATIVE_ACCURATE_FAILED` — native accurate align failed.
    * @throws {Error} `ALIGNMENT_NATIVE_UNKNOWN` — native returned an unknown alignment error.
+   * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — the alignment model failed under an execution provider other than cpu (`error.userInfo.provider`).
    * @throws {Error} `ALIGNMENT_CONSTRAINED_ACCURATE_FAILED` — constrained accurate pass failed.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
@@ -325,6 +327,7 @@ export type AlignmentErrorCode =
   | 'ALIGNMENT_ANCHOR_OUT_OF_RANGE'
   | 'ALIGNMENT_NATIVE_ACCURATE_FAILED'
   | 'ALIGNMENT_NATIVE_UNKNOWN'
+  | 'ALIGNMENT_PROVIDER_FAILED'
   | 'ALIGNMENT_FORCED_CTC_FAILED'
   | 'ALIGNMENT_FORCED_CTC_STUCK'
   | 'ALIGNMENT_NOT_IMPLEMENTED'

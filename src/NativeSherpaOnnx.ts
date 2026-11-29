@@ -2165,6 +2165,8 @@ export interface Spec extends TurboModule {
       end: number;
     }>;
     timingMode: string;
+    /** Execution provider of the alignment model (cpu, coreml, ...). */
+    executionProvider?: string;
   }>;
 
   /**
@@ -2196,6 +2198,8 @@ export interface Spec extends TurboModule {
       ctcBlankRatio?: number;
       framesProcessed?: number;
     };
+    /** Execution provider of the alignment model (cpu, coreml, ...). */
+    executionProvider?: string;
   }>;
 
   detectAlignmentModel(

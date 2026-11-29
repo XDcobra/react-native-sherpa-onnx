@@ -184,6 +184,30 @@ describe('chunkedForcedCtc/driver options', () => {
     ).rejects.toMatchObject({ code: 'ALIGNMENT_FORCED_CTC_FAILED' });
   });
 
+  test('a run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED and userInfo.provider', async () => {
+    native.alignAccurateForcedCtcFromPcm.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          'ALIGNMENT_PROVIDER_FAILED: Run failed (execution provider xnnpack)'
+        ),
+        { code: 'ALIGNMENT_PROVIDER_FAILED' }
+      )
+    );
+    const err = await runAccurateChunkedForcedCtc({
+      textIn: 'txt_ref',
+      audioIn: 'off_audio',
+      segmentOut: 'seg_out',
+      anchorSegmentBuffer: 'seg_anchor',
+      model: { modelSource: { kind: 'fs', path: '/m' } },
+      granularity: 'word',
+    }).catch((e: unknown) => e);
+    // No userInfo on the native error: the provider comes from the message.
+    expect(err).toMatchObject({
+      code: 'ALIGNMENT_PROVIDER_FAILED',
+      userInfo: { provider: 'xnnpack' },
+    });
+  });
+
   test('skips unalignable tag windows instead of aborting chunkedForcedCtc', async () => {
     const textbuffer = jest.requireMock('../../../textbuffer') as {
       getOfflineTextBufferTextSlice: jest.Mock;
@@ -199,6 +223,7 @@ describe('chunkedForcedCtc/driver options', () => {
       ],
       consumedTokenCount: 2,
       diagnostics: { ctcBlankRatio: 0.1, framesProcessed: 1600 },
+      executionProvider: 'coreml',
     });
 
     segmentbuffer.getOfflineSegmentBufferSegments.mockResolvedValueOnce([
@@ -223,6 +248,7 @@ describe('chunkedForcedCtc/driver options', () => {
     });
 
     expect(out.segmentsWritten).toBe(2);
+    expect(out.executionProvider).toBe('coreml');
     expect(out.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
