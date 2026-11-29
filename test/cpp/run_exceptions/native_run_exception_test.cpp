@@ -165,6 +165,42 @@ TEST_F(NativeRunExceptionTest, OfflineEnhancementCreateErrorRejects) {
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
 }
 
+// ---- VoxLock provider -------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, VoxLockNeverRunsOnXnnpack) {
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = "/m/enroll.onnx";
+  paths.chunkModel = "/m/chunk.onnx";
+  {
+    sherpaonnx::EnhancementWrapper enh;
+    ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+    EXPECT_EQ(S().denoiserProvider, "cpu");
+  }
+  {
+    sherpaonnx::EnhancementWrapper enh;
+    ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("XNNPACK"), false).success);
+    EXPECT_EQ(S().denoiserProvider, "cpu");
+  }
+  {
+    sherpaonnx::OnlineEnhancementWrapper enh;
+    ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+    EXPECT_EQ(S().denoiserProvider, "cpu");
+  }
+  {
+    // Other providers and other models keep the caller's choice.
+    sherpaonnx::EnhancementWrapper enh;
+    ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("nnapi"), false).success);
+    EXPECT_EQ(S().denoiserProvider, "nnapi");
+  }
+  {
+    sherpaonnx::EnhancementWrapper enh;
+    sherpaonnx::EnhancementModelPaths gtcrn;
+    gtcrn.model = "/m/gtcrn.onnx";
+    ASSERT_TRUE(enh.initializeCustom("gtcrn", gtcrn, 1, std::string("xnnpack"), false).success);
+    EXPECT_EQ(S().denoiserProvider, "xnnpack");
+  }
+}
+
 TEST_F(NativeRunExceptionTest, OnlineEnhancementRunFlushResetReject) {
   sherpaonnx::OnlineEnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;

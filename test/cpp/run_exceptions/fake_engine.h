@@ -6,6 +6,8 @@
 // std::exception) when an execution provider or a Run fails, or
 // std::bad_alloc when memory runs out, and its C API does not catch either.
 
+#include <string>
+
 namespace fake_engine {
 
 enum class Throw {
@@ -16,6 +18,8 @@ enum class Throw {
 };
 
 struct State {
+  // Provider string of the last offline / online denoiser Create call.
+  std::string denoiserProvider;
   Throw create = Throw::kNone;
   Throw run = Throw::kNone;
   // Live objects handed out by the fake engine: a leak shows as non-zero.

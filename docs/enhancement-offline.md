@@ -344,6 +344,8 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
+VoxLock always runs on the CPU provider: `provider: 'xnnpack'` is replaced by `cpu` for it, because XNNPACK fails its attention layers when it runs.
+
 Streaming types (`StreamingEnhancementEngine`, `EnhancementInitializeOptions`, `EnhancementPipelineHandle`): [enhancement-streaming.md](enhancement-streaming.md#types).
 
 ### Related buffer types

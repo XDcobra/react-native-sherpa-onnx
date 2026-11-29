@@ -5,6 +5,7 @@
 #include "sherpa-onnx-validate-enhancement.h"
 #include "../ort/NativeRunGuard.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -62,6 +63,33 @@ std::string PathBaseName(const std::string& path) {
     return pos == std::string::npos ? path : path.substr(pos + 1);
 }
 
+// XNNPACK cannot run the VoxLock chunk model: its attention block fails in
+// the first Run with "Reshape ... Input shape:{1,128}, requested shape:{100,1,128}"
+// (same model, same input, CPU provider: fine). The model stays on the CPU
+// provider whatever the caller asked for.
+std::string ResolveDenoiserProvider(
+    EnhancementModelKind kind,
+    const std::optional<std::string>& provider
+) {
+    std::string resolved =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    if (kind != EnhancementModelKind::kVoxLock) {
+        return resolved;
+    }
+    std::string lower = resolved;
+    for (char& c : lower) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (lower == "xnnpack") {
+        ENH_LOGI(
+            "enhancement provider=%s is not supported for voxlock, using cpu",
+            resolved.c_str()
+        );
+        return "cpu";
+    }
+    return resolved;
+}
+
 struct DenoiserOwnedStrings {
     std::string model;
     std::string enrollModel;
@@ -81,8 +109,7 @@ void FillModelConfig(
     std::memset(&model, 0, sizeof(model));
     model.num_threads = numThreads;
     model.debug = debug ? 1 : 0;
-    owned.provider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    owned.provider = ResolveDenoiserProvider(kind, provider);
     model.provider = owned.provider.c_str();
     owned.model = paths.model;
     owned.enrollModel = paths.enrollModel;
