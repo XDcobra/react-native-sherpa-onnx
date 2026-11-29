@@ -2493,3 +2493,64 @@ add_test(NAME ffmpeg_prebuilt_version_cmake
   COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ffmpeg_prebuilt_version_test.cmake")
 add_test(NAME ffmpeg_ios_framework_stamp
   COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/ffmpeg_ios_framework_stamp_test.sh")
+
+# --- A C++ exception from the engine must never leave a wrapper ---
+# The sherpa-onnx C API is replaced by run_exceptions/fake_engine.cpp, which
+# throws from Create / Run / Compute / AddPunct on demand, so the test needs no
+# model and no prebuilt libsherpa-onnx-c-api. RUN_EXC_WRAPPER_ROOT points at
+# another copy of android/src/main/cpp (used to show the test red on the code
+# before the fix).
+set(RUN_EXC_REAL_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
+if(NOT RUN_EXC_WRAPPER_ROOT)
+  set(RUN_EXC_WRAPPER_ROOT "${RUN_EXC_REAL_ROOT}")
+endif()
+set(RUN_EXC_DETECT_DIR "${RUN_EXC_REAL_ROOT}/jni/model_detect")
+add_executable(native_run_exception_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/native_run_exception_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/fake_engine.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/punctuation/sherpa-onnx-punct-engine-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/enhancement/sherpa-onnx-enhancement-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/slid/sherpa-onnx-slid-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/kws/sherpa-onnx-kws-engine-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/vad/sherpa-onnx-vad-engine-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/separation/sherpa-onnx-separation-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-runner.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-manager.cpp"
+)
+# Model detection / validation (enhancement init needs it); no engine calls.
+target_sources(native_run_exception_test PRIVATE ${PRODUCTION_SOURCES})
+target_include_directories(native_run_exception_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions"
+  "${RUN_EXC_REAL_ROOT}"
+  "${RUN_EXC_WRAPPER_ROOT}/punctuation"
+  "${RUN_EXC_WRAPPER_ROOT}/enhancement"
+  "${RUN_EXC_WRAPPER_ROOT}/audio_tagging"
+  "${RUN_EXC_WRAPPER_ROOT}/slid"
+  "${RUN_EXC_WRAPPER_ROOT}/kws"
+  "${RUN_EXC_WRAPPER_ROOT}/vad"
+  "${RUN_EXC_WRAPPER_ROOT}/separation"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding"
+  "${RUN_EXC_DETECT_DIR}/common"
+  "${RUN_EXC_DETECT_DIR}/enhancement"
+  "${RUN_EXC_DETECT_DIR}/stt"
+  "${RUN_EXC_DETECT_DIR}/tts"
+  "${RUN_EXC_DETECT_DIR}/separation"
+  "${RUN_EXC_DETECT_DIR}/speaker"
+  "${RUN_EXC_DETECT_DIR}/diarization"
+  "${RUN_EXC_DETECT_DIR}/punctuation"
+  "${RUN_EXC_DETECT_DIR}/vad"
+  "${RUN_EXC_DETECT_DIR}/alignment"
+  "${RUN_EXC_DETECT_DIR}/ocr"
+  "${RUN_EXC_DETECT_DIR}/slid"
+  "${RUN_EXC_DETECT_DIR}/kws"
+  "${RUN_EXC_DETECT_DIR}/audio_tagging"
+  "${RUN_EXC_REAL_ROOT}/jni"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx"
+)
+if(TARGET GTest::gtest)
+  target_link_libraries(native_run_exception_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(native_run_exception_test PRIVATE gtest_main)
+endif()
+add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)

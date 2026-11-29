@@ -201,6 +201,9 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", exception.reason];
         reject(@"STT_INIT_FAILED", errorMsg, nil);
+    } @catch (...) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", @"unexpected native error"];
+        reject(@"STT_INIT_FAILED", errorMsg, nil);
     }
 }
 
@@ -401,6 +404,8 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         resolve(nil);
     } @catch (NSException *exception) {
         reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", exception.reason], nil);
+    } @catch (...) {
+        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", @"unexpected native error"], nil);
     }
 }
 

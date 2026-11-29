@@ -143,6 +143,18 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     out.errorCode = "DIARIZATION_OUT_OF_MEMORY";
     out.error = "DIARIZATION_OUT_OF_MEMORY: Not enough memory for offline diarization";
     return out;
+  } catch (const std::exception& e) {
+    // Any other engine exception (the segmentation / embedding models catch
+    // their own Run errors; this is the backstop): reject, never terminate.
+    DiarizationProcessResult out;
+    out.errorCode = diarization::kErrInference;
+    out.error = std::string("offline diarization failed: ") + e.what();
+    return out;
+  } catch (...) {
+    DiarizationProcessResult out;
+    out.errorCode = diarization::kErrInference;
+    out.error = "offline diarization failed: unknown C++ exception";
+    return out;
   }
 }
 

@@ -219,6 +219,10 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       reject(@"AUDIO_TAGGING_INIT_FAILED",
              [NSString stringWithFormat:@"Audio tagging init failed: %@", exception.reason],
              nil);
+    } @catch (...) {
+      reject(@"AUDIO_TAGGING_INIT_FAILED",
+             [NSString stringWithFormat:@"Audio tagging init failed: %@", @"unexpected native error"],
+             nil);
     }
   });
 }
@@ -376,6 +380,10 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     } @catch (NSException *exception) {
       reject(@"AUDIO_TAGGING_TAG_FAILED",
              [NSString stringWithFormat:@"Audio tagging failed: %@", exception.reason],
+             nil);
+    } @catch (...) {
+      reject(@"AUDIO_TAGGING_TAG_FAILED",
+             [NSString stringWithFormat:@"Audio tagging failed: %@", @"unexpected native error"],
              nil);
     }
   });

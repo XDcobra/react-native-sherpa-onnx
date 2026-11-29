@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -56,7 +57,14 @@ class SpokenLanguageIdWrapper::Impl {
     config.debug = debug ? 1 : 0;
     config.provider = provider_.c_str();
 
-    handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config);
+    if (!GuardNativeRun("SherpaOnnxCreateSpokenLanguageIdentification",
+                        &out.error, [&] {
+          handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config);
+        })) {
+      handle_ = nullptr;
+      SLID_LOGE("init fail: %s", out.error.c_str());
+      return out;
+    }
     if (handle_ == nullptr) {
       out.error = "SherpaOnnxCreateSpokenLanguageIdentification returned null";
       SLID_LOGE("init fail: %s", out.error.c_str());
@@ -87,18 +95,35 @@ class SpokenLanguageIdWrapper::Impl {
       return out;
     }
 
-    SherpaOnnxOfflineStream* stream =
-        SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream(handle_);
-    if (stream == nullptr) {
+    // Create / Accept / Compute throw on an ONNX Runtime Run or provider
+    // error; the stream is released on every path.
+    bool streamNull = false;
+    const SherpaOnnxSpokenLanguageIdentificationResult* result = nullptr;
+    if (!GuardNativeRun("SherpaOnnxSpokenLanguageIdentificationCompute",
+                        &out.error, [&] {
+          SherpaOnnxOfflineStream* stream =
+              SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream(handle_);
+          if (stream == nullptr) {
+            streamNull = true;
+            return;
+          }
+          struct StreamOwner {
+            SherpaOnnxOfflineStream* s;
+            ~StreamOwner() { SherpaOnnxDestroyOfflineStream(s); }
+          } streamOwner{stream};
+          SherpaOnnxAcceptWaveformOffline(stream, sampleRate, samples,
+                                          numSamples);
+          result = SherpaOnnxSpokenLanguageIdentificationCompute(handle_,
+                                                                 stream);
+        })) {
+      SLID_LOGE("compute fail: %s", out.error.c_str());
+      return out;
+    }
+    if (streamNull) {
       out.error = "CreateOfflineStream returned null";
       SLID_LOGE("compute fail: %s", out.error.c_str());
       return out;
     }
-
-    SherpaOnnxAcceptWaveformOffline(stream, sampleRate, samples, numSamples);
-    const SherpaOnnxSpokenLanguageIdentificationResult* result =
-        SherpaOnnxSpokenLanguageIdentificationCompute(handle_, stream);
-    SherpaOnnxDestroyOfflineStream(stream);
 
     if (result == nullptr) {
       out.error = "SpokenLanguageIdentificationCompute returned null";

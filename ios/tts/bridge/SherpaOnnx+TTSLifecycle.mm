@@ -110,6 +110,10 @@
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", exception.reason];
         RCTLogError(@"%@", errorMsg);
         reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
+    } @catch (...) {
+        NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", @"unexpected native error"];
+        RCTLogError(@"%@", errorMsg);
+        reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
     }
 }
 

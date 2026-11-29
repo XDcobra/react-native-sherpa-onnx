@@ -249,6 +249,8 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     });
   } @catch (NSException *exception) {
     reject(kInitErr, [NSString stringWithFormat:@"Offline punctuation init: %@", exception.reason], nil);
+  } @catch (...) {
+    reject(kInitErr, [NSString stringWithFormat:@"Offline punctuation init: %@", @"unexpected native error"], nil);
   }
 }
 
@@ -319,6 +321,9 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     outText = result.text;
   } @catch (NSException *exception) {
     reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", exception.reason], nil);
+    return;
+  } @catch (...) {
+    reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", @"unexpected native error"], nil);
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
@@ -392,6 +397,9 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     outText = result.text;
   } @catch (NSException *exception) {
     reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", exception.reason], nil);
+    return;
+  } @catch (...) {
+    reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", @"unexpected native error"], nil);
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();

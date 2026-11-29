@@ -1,6 +1,7 @@
 #include "speaker-embedding-runner.h"
 
 #include "speaker-embedding-registry-key.h"
+#include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #include <algorithm>
@@ -158,8 +159,15 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   config.debug = key.debug ? 1 : 0;
   config.provider = key.provider.c_str();
 
-  const SherpaOnnxSpeakerEmbeddingExtractor* extractor =
-      SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+  const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
+  std::string createError;
+  if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingExtractor", &createError,
+                      [&] {
+                        extractor =
+                            SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+                      })) {
+    return Status::Fail(kErrInit, createError);
+  }
   if (extractor == nullptr) {
     return Status::Fail(kErrInit,
                         "SherpaOnnxCreateSpeakerEmbeddingExtractor failed");
@@ -225,69 +233,91 @@ Status SpeakerEmbeddingRunner::Compute(
     }
   }
 
-  const auto* extractor = impl_->shared->extractor;
-  const int32_t dim = impl_->shared->dim;
+  // Create / AcceptWaveform / ComputeEmbedding throw on an ONNX Runtime Run or
+  // provider error; the C++ exception becomes a failed Status.
+  const SherpaOnnxOnlineStream* stream = nullptr;
+  Status result = Status::Ok();
+  std::string guardError;
+  if (!GuardNativeRun("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
+                      &guardError, [&] {
+                        result = [&]() -> Status {
+      const auto* extractor = impl_->shared->extractor;
+      const int32_t dim = impl_->shared->dim;
+      const auto destroyStream = [&stream]() {
+        if (stream != nullptr) {
+          SherpaOnnxDestroyOnlineStream(stream);
+          stream = nullptr;
+        }
+      };
 
-  const SherpaOnnxOnlineStream* stream =
-      SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor);
-  if (stream == nullptr) {
-    return Status::Fail(kErrCompute, "failed to create embedding stream");
-  }
+      stream = SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor);
+      if (stream == nullptr) {
+        return Status::Fail(kErrCompute, "failed to create embedding stream");
+      }
 
-  // One second per chunk: the features are computed while the waveform is
-  // fed, so this is where a long input can stop early.
-  const int32_t chunk = sample_rate > 0 ? sample_rate : 16000;
-  for (const auto& range : effective) {
-    int32_t end = range.end <= num_samples ? range.end : num_samples;
-    int32_t start = range.start;
-    if (start < 0) {
-      start = 0;
-    }
-    const bool fed = FeedInChunks(start, end, chunk, cancel,
-                                  [&](int32_t offset, int32_t n) {
-      SherpaOnnxOnlineStreamAcceptWaveform(stream, sample_rate,
-                                           audio + offset, n);
-    });
-    if (!fed) {
+      // One second per chunk: the features are computed while the waveform is
+      // fed, so this is where a long input can stop early.
+      const int32_t chunk = sample_rate > 0 ? sample_rate : 16000;
+      for (const auto& range : effective) {
+        int32_t end = range.end <= num_samples ? range.end : num_samples;
+        int32_t start = range.start;
+        if (start < 0) {
+          start = 0;
+        }
+        const bool fed = FeedInChunks(start, end, chunk, cancel,
+                                      [&](int32_t offset, int32_t n) {
+          SherpaOnnxOnlineStreamAcceptWaveform(stream, sample_rate,
+                                               audio + offset, n);
+        });
+        if (!fed) {
+          destroyStream();
+          return Status::Fail(kErrCancelled, "cancelled while reading audio");
+        }
+      }
+      SherpaOnnxOnlineStreamInputFinished(stream);
+
+      if (cancelled()) {
+        destroyStream();
+        return Status::Fail(kErrCancelled, "cancelled before the model run");
+      }
+
+      if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor, stream)) {
+        destroyStream();
+        return Status::Fail(kErrCompute, "embedding segment too short");
+      }
+
+      const float* emb =
+          SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor, stream);
+      if (emb == nullptr) {
+        destroyStream();
+        return Status::Fail(kErrCompute, "ComputeEmbedding returned null");
+      }
+
+      out_embedding->assign(emb, emb + dim);
+      SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(emb);
+      destroyStream();
+
+      // A cancel that landed during the model run still wins: the caller asked to
+      // stop, so the finished embedding is dropped instead of returned.
+      if (cancelled()) {
+        out_embedding->clear();
+        return Status::Fail(kErrCancelled, "cancelled during the model run");
+      }
+
+      if (EmbeddingHasNaN(*out_embedding)) {
+        out_embedding->clear();
+        return Status::Fail(kErrCompute, "embedding contains NaN");
+      }
+      return Status::Ok();
+                        }();
+                      })) {
+    if (stream != nullptr) {
       SherpaOnnxDestroyOnlineStream(stream);
-      return Status::Fail(kErrCancelled, "cancelled while reading audio");
     }
-  }
-  SherpaOnnxOnlineStreamInputFinished(stream);
-
-  if (cancelled()) {
-    SherpaOnnxDestroyOnlineStream(stream);
-    return Status::Fail(kErrCancelled, "cancelled before the model run");
-  }
-
-  if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor, stream)) {
-    SherpaOnnxDestroyOnlineStream(stream);
-    return Status::Fail(kErrCompute, "embedding segment too short");
-  }
-
-  const float* emb =
-      SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor, stream);
-  if (emb == nullptr) {
-    SherpaOnnxDestroyOnlineStream(stream);
-    return Status::Fail(kErrCompute, "ComputeEmbedding returned null");
-  }
-
-  out_embedding->assign(emb, emb + dim);
-  SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(emb);
-  SherpaOnnxDestroyOnlineStream(stream);
-
-  // A cancel that landed during the model run still wins: the caller asked to
-  // stop, so the finished embedding is dropped instead of returned.
-  if (cancelled()) {
     out_embedding->clear();
-    return Status::Fail(kErrCancelled, "cancelled during the model run");
+    return Status::Fail(kErrCompute, guardError);
   }
-
-  if (EmbeddingHasNaN(*out_embedding)) {
-    out_embedding->clear();
-    return Status::Fail(kErrCompute, "embedding contains NaN");
-  }
-  return Status::Ok();
+  return result;
 }
 
 }  // namespace sherpaonnx::speaker_embedding

@@ -222,6 +222,10 @@ static NSString *const kOfflineSeparationOomMessage =
     reject(@"SEPARATION_INIT_FAILED",
            [NSString stringWithFormat:@"Separation init failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"SEPARATION_INIT_FAILED",
+           [NSString stringWithFormat:@"Separation init failed: %@", @"unexpected native error"],
+           nil);
   }
 }
 
@@ -390,6 +394,16 @@ static NSString *const kOfflineSeparationOomMessage =
     resolve(nil);
   } @catch (NSException *exception) {
     NSString *reason = exception.reason ?: @"";
+    NSString *reasonLower = [reason lowercaseString];
+    if ([reasonLower containsString:@"memory"] || [reasonLower containsString:@"alloc"]) {
+      reject(kOfflineOomCode, kOfflineSeparationOomMessage, nil);
+      return;
+    }
+    reject(@"SEPARATION_FAILED",
+           [NSString stringWithFormat:@"Separation failed: %@", reason],
+           nil);
+  } @catch (...) {
+    NSString *reason = @"unexpected native error" ?: @"";
     NSString *reasonLower = [reason lowercaseString];
     if ([reasonLower containsString:@"memory"] || [reasonLower containsString:@"alloc"]) {
       reject(kOfflineOomCode, kOfflineSeparationOomMessage, nil);

@@ -90,6 +90,10 @@ dispatch_queue_t LanguageIdSerialQueue() {
       reject(@"LANGUAGE_ID_INIT_FAILED",
              [NSString stringWithFormat:@"Language ID init failed: %@", exception.reason],
              nil);
+    } @catch (...) {
+      reject(@"LANGUAGE_ID_INIT_FAILED",
+             [NSString stringWithFormat:@"Language ID init failed: %@", @"unexpected native error"],
+             nil);
     }
   });
 }
@@ -224,6 +228,10 @@ dispatch_queue_t LanguageIdSerialQueue() {
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_IDENTIFY_FAILED",
              [NSString stringWithFormat:@"Language identification failed: %@", exception.reason],
+             nil);
+    } @catch (...) {
+      reject(@"LANGUAGE_ID_IDENTIFY_FAILED",
+             [NSString stringWithFormat:@"Language identification failed: %@", @"unexpected native error"],
              nil);
     }
   });
@@ -485,6 +493,10 @@ dispatch_queue_t LanguageIdSerialQueue() {
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_IDENTIFY_FAILED",
              [NSString stringWithFormat:@"Language identification labeling failed: %@", exception.reason],
+             nil);
+    } @catch (...) {
+      reject(@"LANGUAGE_ID_IDENTIFY_FAILED",
+             [NSString stringWithFormat:@"Language identification labeling failed: %@", @"unexpected native error"],
              nil);
     }
   });

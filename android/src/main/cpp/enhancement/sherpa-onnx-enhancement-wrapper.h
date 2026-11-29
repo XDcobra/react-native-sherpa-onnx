@@ -24,6 +24,8 @@ struct EnhancementInitializeResult {
 struct EnhancedAudioResult {
     std::vector<float> samples;
     int32_t sampleRate = 0;
+    // Non-empty when the engine threw (Run / execution-provider / OOM error).
+    std::string error;
 };
 
 struct SetVoiceSampleResult {

@@ -122,6 +122,11 @@ jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& au
     sherpaonnx::PutString(env, map, mapPut, "error", missingError);
     return map;
   }
+  if (!audio.error.empty()) {
+    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
+    sherpaonnx::PutString(env, map, mapPut, "error", audio.error);
+    return map;
+  }
   sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
   if (audio.sampleRate > 0) {
     PutInt(env, map, mapPut, "sampleRate", audio.sampleRate);

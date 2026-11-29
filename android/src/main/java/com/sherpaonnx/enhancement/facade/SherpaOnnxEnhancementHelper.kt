@@ -338,6 +338,15 @@ internal class SherpaOnnxEnhancementHelper(
         e
       )
     } catch (e: Exception) {
+      // A std::bad_alloc inside the engine comes back as text; keep the OOM code.
+      if (e.message?.contains("bad_alloc") == true) {
+        promise.reject(
+          EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
+          OfflineOomError.message("enhancement"),
+          e
+        )
+        return
+      }
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Failed to enhance audio: ${e.message}",

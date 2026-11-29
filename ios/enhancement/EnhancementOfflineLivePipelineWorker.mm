@@ -60,6 +60,9 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
         static_cast<int32_t>(speech.sampleRate));
   }
 
+  if (!result.error.empty()) {
+    throw std::runtime_error("ENHANCEMENT_FAILED: " + result.error);
+  }
   if (result.samples.empty()) return;
 
   audioOutput_->appendSamples(
