@@ -5,6 +5,9 @@
 #include <cstring>
 
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderLadder.h"
+
+#include <vector>
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -57,6 +60,7 @@ class VadEngineWrapper::Impl {
     modelType_ = config.modelType;
     modelPath_ = config.modelPath;
     provider_ = config.provider.empty() ? "cpu" : config.provider;
+    requestedProvider_ = provider_;
     sampleRate_ = std::max(1, config.sampleRate);
     windowSize_ = std::max(1, config.windowSize);
 
@@ -64,7 +68,6 @@ class VadEngineWrapper::Impl {
     std::memset(&modelConfig, 0, sizeof(modelConfig));
     modelConfig.sample_rate = sampleRate_;
     modelConfig.num_threads = std::max(1, config.numThreads);
-    modelConfig.provider = provider_.c_str();
     modelConfig.debug = config.debug ? 1 : 0;
 
     const float threshold =
@@ -93,18 +96,41 @@ class VadEngineWrapper::Impl {
     }
 
     const float bufferSec = std::max(1.0f, config.bufferSizeSeconds);
-    if (!GuardNativeRun("SherpaOnnxCreateVoiceActivityDetector", &out.error, [&] {
-          handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec);
-        })) {
-      handle_ = nullptr;
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider_, {modelPath_}, "vad",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+          modelConfig.provider = step.engine_provider.c_str();
+          if (!GuardNativeRun("SherpaOnnxCreateVoiceActivityDetector", error, [&] { handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec); })) {
+            handle_ = nullptr;
+            return false;
+          }
+          if (handle_ == nullptr) {
+            *error = "SherpaOnnxCreateVoiceActivityDetector returned null";
+            return false;
+          }
+          return true;
+        },
+        [&](std::string* error) {
+          // 0.3 s of silence, then back to a clean state.
+          return GuardNativeRun("SherpaOnnxVoiceActivityDetectorAcceptWaveform", error, [&] {
+            std::vector<float> silence(static_cast<size_t>(sampleRate_) * 3 / 10, 0.0f);
+            SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, silence.data(),
+                                                          static_cast<int32_t>(silence.size()));
+            SherpaOnnxVoiceActivityDetectorReset(handle_);
+            SherpaOnnxVoiceActivityDetectorClear(handle_);
+          });
+        },
+        [&]() {
+          SherpaOnnxDestroyVoiceActivityDetector(handle_);
+          handle_ = nullptr;
+        });
+    if (!ladder.ok) {
+      out.error = ladder.error;
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
-    if (handle_ == nullptr) {
-      out.error = "SherpaOnnxCreateVoiceActivityDetector returned null";
-      VAD_LOGE("init fail: %s", out.error.c_str());
-      return out;
-    }
+    executionProvider_ = ladder.execution_provider;
+    out.executionProvider = executionProvider_;
 
     out.success = true;
     VAD_LOGI("init ok type=%s window=%d model=%s", modelType_.c_str(),
@@ -171,6 +197,10 @@ class VadEngineWrapper::Impl {
   std::string provider_;
   int32_t sampleRate_ = 16000;
   int32_t windowSize_ = 512;
+
+ public:
+  std::string requestedProvider_;
+  std::string executionProvider_ = "cpu";
 };
 
 VadEngineWrapper::VadEngineWrapper() : pImpl(std::make_unique<Impl>()) {}
@@ -200,6 +230,10 @@ std::vector<VadEngineSegment> VadEngineWrapper::popSegments() {
 int32_t VadEngineWrapper::sampleRate() const { return pImpl->sampleRate(); }
 
 int32_t VadEngineWrapper::windowSize() const { return pImpl->windowSize(); }
+
+const std::string& VadEngineWrapper::executionProvider() const {
+  return pImpl->executionProvider_;
+}
 
 bool VadEngineWrapper::isInitialized() const {
   return pImpl->isInitialized();

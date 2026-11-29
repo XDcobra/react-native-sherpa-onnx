@@ -33,6 +33,8 @@ class PyannoteSegmentationModel {
       delete;
 
   Status Load(const PyannoteLoadOptions& options);
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const { return execution_provider_; }
 
   bool isLoaded() const;
   const PyannoteMeta& meta() const { return meta_; }
@@ -49,10 +51,13 @@ class PyannoteSegmentationModel {
   void Release();
 
  private:
+  Status LoadOnce(const PyannoteLoadOptions& options);
+
   class Impl;
   std::unique_ptr<Impl> impl_;
   PyannoteMeta meta_{};
   PowersetDecoder powerset_{};
+  std::string execution_provider_ = "cpu";
 };
 
 }  // namespace sherpaonnx::diarization

@@ -2,6 +2,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <string>
 #include <new>
 #include <stdexcept>
 
@@ -15,6 +17,19 @@ State& S() {
 }
 
 void Reset() { S() = State(); }
+
+std::string StepOf(const char* provider) {
+  const std::string p = provider != nullptr ? provider : "";
+  if (p.empty()) return "cpu";
+  if (p.rfind("coreml:", 0) != 0) return p;
+  std::ifstream is(p.substr(7));
+  std::string line;
+  std::string format = "NeuralNetwork";
+  while (std::getline(is, line)) {
+    if (line.rfind("ModelFormat=", 0) == 0) format = line.substr(12);
+  }
+  return "coreml/" + format;
+}
 
 void ThrowNow(Throw kind) {
   switch (kind) {
@@ -44,11 +59,23 @@ void DeleteHandle(const T* p) {
   delete[] reinterpret_cast<const char*>(p);
 }
 
+void MaybeThrowCreate(const char* provider) {
+  const std::string step = StepOf(provider);
+  S().createdSteps.push_back(step);
+  S().currentStep = step;
+  if (S().createFailSteps.count(step) != 0) {
+    throw std::runtime_error("fake create failure at " + step);
+  }
+  if (S().create != Throw::kNone) ThrowNow(S().create);
+}
+
+// Creates that take no provider (the embedding manager).
 void MaybeThrowCreate() {
   if (S().create != Throw::kNone) ThrowNow(S().create);
 }
 
 void MaybeThrowRun() {
+  if (S().runFailSteps.count(S().currentStep) != 0) ThrowNow(Throw::kRuntimeError);
   if (S().run != Throw::kNone) ThrowNow(S().run);
 }
 
@@ -79,8 +106,8 @@ extern "C" {
 
 // ---- offline / online punctuation -----------------------------------------
 const SherpaOnnxOfflinePunctuation* SherpaOnnxCreateOfflinePunctuation(
-    const SherpaOnnxOfflinePunctuationConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxOfflinePunctuationConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOfflinePunctuation>();
 }
 void SherpaOnnxDestroyOfflinePunctuation(const SherpaOnnxOfflinePunctuation* p) {
@@ -96,8 +123,8 @@ void SherpaOfflinePunctuationFreeText(const char* text) {
   std::free(const_cast<char*>(text));
 }
 const SherpaOnnxOnlinePunctuation* SherpaOnnxCreateOnlinePunctuation(
-    const SherpaOnnxOnlinePunctuationConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxOnlinePunctuationConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOnlinePunctuation>();
 }
 void SherpaOnnxDestroyOnlinePunctuation(const SherpaOnnxOnlinePunctuation* p) {
@@ -115,8 +142,8 @@ void SherpaOnnxOnlinePunctuationFreeText(const char* text) {
 
 // ---- offline / online speech enhancement ----------------------------------
 const SherpaOnnxOfflineSpeechDenoiser* SherpaOnnxCreateOfflineSpeechDenoiser(
-    const SherpaOnnxOfflineSpeechDenoiserConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxOfflineSpeechDenoiserConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOfflineSpeechDenoiser>();
 }
 void SherpaOnnxDestroyOfflineSpeechDenoiser(const SherpaOnnxOfflineSpeechDenoiser* p) {
@@ -136,8 +163,8 @@ int32_t SherpaOnnxOfflineSpeechDenoiserSetVoiceSample(
   return 0;
 }
 const SherpaOnnxOnlineSpeechDenoiser* SherpaOnnxCreateOnlineSpeechDenoiser(
-    const SherpaOnnxOnlineSpeechDenoiserConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxOnlineSpeechDenoiserConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOnlineSpeechDenoiser>();
 }
 void SherpaOnnxDestroyOnlineSpeechDenoiser(const SherpaOnnxOnlineSpeechDenoiser* p) {
@@ -188,8 +215,8 @@ void SherpaOnnxDestroyOfflineStream(const SherpaOnnxOfflineStream* p) {
 
 // ---- audio tagging --------------------------------------------------------
 const SherpaOnnxAudioTagging* SherpaOnnxCreateAudioTagging(
-    const SherpaOnnxAudioTaggingConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxAudioTaggingConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxAudioTagging>();
 }
 void SherpaOnnxDestroyAudioTagging(const SherpaOnnxAudioTagging* p) { DeleteHandle(p); }
@@ -220,8 +247,8 @@ void SherpaOnnxAudioTaggingFreeResults(const SherpaOnnxAudioEvent* const* r) {
 
 // ---- spoken language identification ---------------------------------------
 const SherpaOnnxSpokenLanguageIdentification* SherpaOnnxCreateSpokenLanguageIdentification(
-    const SherpaOnnxSpokenLanguageIdentificationConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxSpokenLanguageIdentificationConfig* c) {
+  fake_engine::MaybeThrowCreate(c->provider);
   return NewHandle<SherpaOnnxSpokenLanguageIdentification>();
 }
 void SherpaOnnxDestroySpokenLanguageIdentification(
@@ -251,8 +278,8 @@ void SherpaOnnxDestroySpokenLanguageIdentificationResult(
 
 // ---- keyword spotting ------------------------------------------------------
 const SherpaOnnxKeywordSpotter* SherpaOnnxCreateKeywordSpotter(
-    const SherpaOnnxKeywordSpotterConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxKeywordSpotterConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model_config.provider);
   return NewHandle<SherpaOnnxKeywordSpotter>();
 }
 void SherpaOnnxDestroyKeywordSpotter(const SherpaOnnxKeywordSpotter* p) { DeleteHandle(p); }
@@ -299,8 +326,8 @@ void SherpaOnnxResetKeywordStream(const SherpaOnnxKeywordSpotter*,
 
 // ---- voice activity detection ---------------------------------------------
 const SherpaOnnxVoiceActivityDetector* SherpaOnnxCreateVoiceActivityDetector(
-    const SherpaOnnxVadModelConfig*, float) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxVadModelConfig* c, float) {
+  fake_engine::MaybeThrowCreate(c->provider);
   return NewHandle<SherpaOnnxVoiceActivityDetector>();
 }
 void SherpaOnnxDestroyVoiceActivityDetector(const SherpaOnnxVoiceActivityDetector* p) {
@@ -330,8 +357,8 @@ void SherpaOnnxDestroySpeechSegment(const SherpaOnnxSpeechSegment*) {}
 
 // ---- speaker embedding extractor (shared by SID and diarization) ------------
 const SherpaOnnxSpeakerEmbeddingExtractor* SherpaOnnxCreateSpeakerEmbeddingExtractor(
-    const SherpaOnnxSpeakerEmbeddingExtractorConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxSpeakerEmbeddingExtractorConfig* c) {
+  fake_engine::MaybeThrowCreate(c->provider);
   return NewHandle<SherpaOnnxSpeakerEmbeddingExtractor>();
 }
 void SherpaOnnxDestroySpeakerEmbeddingExtractor(const SherpaOnnxSpeakerEmbeddingExtractor* p) {
@@ -412,8 +439,8 @@ int32_t SherpaOnnxSpeakerEmbeddingManagerVerify(const SherpaOnnxSpeakerEmbedding
 
 // ---- offline source separation ---------------------------------------------
 const SherpaOnnxOfflineSourceSeparation* SherpaOnnxCreateOfflineSourceSeparation(
-    const SherpaOnnxOfflineSourceSeparationConfig*) {
-  fake_engine::MaybeThrowCreate();
+    const SherpaOnnxOfflineSourceSeparationConfig* c) {
+  fake_engine::MaybeThrowCreate(c->model.provider);
   return NewHandle<SherpaOnnxOfflineSourceSeparation>();
 }
 void SherpaOnnxDestroyOfflineSourceSeparation(const SherpaOnnxOfflineSourceSeparation* p) {

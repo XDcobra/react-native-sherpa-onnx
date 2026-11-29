@@ -12,6 +12,8 @@
 namespace sherpaonnx {
 
 struct SeparationInitializeResult {
+    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    std::string executionProvider = "cpu";
     bool success = false;
     std::vector<DetectedModel> detectedModels;
     std::string error;
@@ -26,6 +28,8 @@ struct SeparationStemAudio {
 };
 
 struct SeparationProcessResult {
+    /** SEPARATION_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
+    std::string errorCode;
     bool success = false;
     std::string error;
     std::vector<SeparationStemAudio> stems;
@@ -66,6 +70,8 @@ public:
     int32_t getSampleRate() const;
     int32_t getNumStems() const;
     bool isInitialized() const;
+    /** The execution provider that runs (cpu after an init fallback). */
+    const std::string& executionProvider() const;
     void release();
 
 private:

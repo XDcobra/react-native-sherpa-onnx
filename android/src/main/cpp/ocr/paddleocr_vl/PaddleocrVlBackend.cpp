@@ -168,7 +168,7 @@ void PaddleocrVlBackend::Load(const std::string& model_dir, const OcrLoadOptions
 
   Ort::Env& env = SharedOrtEnv();
   session_options_ = std::make_unique<Ort::SessionOptions>(
-      OcrMakeVlmSessionOptions(options_.num_threads, options_.provider));
+      OcrMakeVlmSessionOptions(options_.num_threads));
 
   const auto open_session = [&](const std::string& path, const char* label) {
     return OcrCreateOrtSession(env, *session_options_, path, label, options_.provider);

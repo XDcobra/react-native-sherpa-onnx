@@ -46,6 +46,8 @@ struct TtsInitializeResult {
     std::vector<DetectedModel> detectedModels;  // List of detected models with type and path
     /** When success is false, optional error message (e.g. from DetectTtsModel or OfflineTts::Create). */
     std::string error;
+    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    std::string executionProvider = "cpu";
 };
 
 /**
@@ -86,6 +88,9 @@ public:
         const std::optional<float>& silenceScale = std::nullopt,
         const std::optional<std::string>& provider = std::nullopt
     );
+
+    /** The execution provider that runs (cpu after a fallback). */
+    const std::string& executionProvider() const;
 
     struct AudioResult {
         std::vector<float> samples;  // Audio samples in range [-1.0, 1.0]

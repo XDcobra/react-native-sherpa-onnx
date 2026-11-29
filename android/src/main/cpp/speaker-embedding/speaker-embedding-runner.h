@@ -36,6 +36,8 @@ class SpeakerEmbeddingRunner {
 
   bool isReady() const;
   int32_t dim() const;
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const;
 
   /**
    * Compute an embedding. Empty `ranges` means the full buffer

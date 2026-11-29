@@ -26,16 +26,17 @@ void OcrRequireRegularFile(const std::string& path, const char* who);
 
 int32_t OcrArgmax(const float* row, int n);
 
-/** VLM sessions: CPU EP, no arena / mem-pattern / prepacking (lower peak RSS). */
-Ort::SessionOptions OcrMakeVlmSessionOptions(int num_threads,
-                                             std::string_view provider);
+/** VLM session settings: no arena / mem-pattern / prepacking (lower peak RSS). No EP; OcrCreateOrtSession adds it. */
+Ort::SessionOptions OcrMakeVlmSessionOptions(int num_threads);
 
 /**
  * Create an ORT session via the C API (status object, no C++ throw).
  * Ort::Session's path ctor throws Ort::Exception from libonnxruntime; on Android
  * that unwind is hijacked by Pdfium's _Unwind_Resume and becomes SIGBUS.
  * Failures throw std::runtime_error from this DSO so JNI/iOS can map them to
- * OCR_INTERNAL_ERROR. No silent CPU retry.
+ * OCR_INTERNAL_ERROR. `options` carries the session settings without an EP;
+ * `provider` is applied to a clone per attempt (CoreML: MLProgram ->
+ * NeuralNetwork -> cpu, each step logged; see ApplyOrtProvider.h).
  */
 std::unique_ptr<Ort::Session> OcrCreateOrtSession(
     Ort::Env& env, const Ort::SessionOptions& options, const std::string& path,

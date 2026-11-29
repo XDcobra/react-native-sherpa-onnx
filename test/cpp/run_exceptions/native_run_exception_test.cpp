@@ -6,7 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "sherpa-onnx-audio-tagging-wrapper.h"
@@ -329,4 +331,243 @@ TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
   S().run = Throw::kNone;
   const auto ok = sep.processMonoSamples(kPcm, 44100);
   EXPECT_TRUE(ok.success) << ok.error;
+}
+
+// ---- init fallback: a failure forced at each provider step ------------------
+// The fake engine reads the step from the provider string the ladder hands
+// over (`coreml:<config file>` -> `coreml/<ModelFormat>`), fails Create or the
+// warm-up Run there, and records every Create.
+
+namespace {
+
+struct Engine {
+  const char* name;
+  // Initializes with `provider`; returns {success, executionProvider}.
+  std::function<std::pair<bool, std::string>(const std::string&)> init;
+  // One run after init; returns the error code the wrapper gives ("" = none).
+  std::function<std::string()> runErrorCode;
+  std::function<void()> release;
+};
+
+std::vector<Engine> AllEngines() {
+  static sherpaonnx::OfflinePunctuationWrapper punct;
+  static sherpaonnx::OnlinePunctuationWrapper onlinePunct;
+  static sherpaonnx::EnhancementWrapper enh;
+  static sherpaonnx::OnlineEnhancementWrapper onlineEnh;
+  static sherpaonnx::AudioTaggingWrapper tagger;
+  static sherpaonnx::SpokenLanguageIdWrapper slid;
+  static sherpaonnx::KwsEngineWrapper kws;
+  static sherpaonnx::VadEngineWrapper vad;
+  static sherpaonnx::SeparationWrapper sep;
+  static sherpaonnx::speaker_embedding::SpeakerEmbeddingRunner runner;
+  static int runnerModel = 0;
+  return {
+      {"offline punctuation",
+       [](const std::string& p) {
+         auto r = punct.initialize("/m/ct.onnx", 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] { return punct.addPunctuation("hello").errorCode; }, [] { punct.release(); }},
+      {"online punctuation",
+       [](const std::string& p) {
+         auto r = onlinePunct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] { return onlinePunct.addPunctuation("hello", false).errorCode; },
+       [] { onlinePunct.release(); }},
+      {"offline enhancement",
+       [](const std::string& p) {
+         sherpaonnx::EnhancementModelPaths paths;
+         paths.model = "/m/gtcrn.onnx";
+         auto r = enh.initializeCustom("gtcrn", paths, 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] { return enh.runSamples(kPcm, 16000).errorCode; }, [] { enh.release(); }},
+      {"online enhancement",
+       [](const std::string& p) {
+         sherpaonnx::EnhancementModelPaths paths;
+         paths.model = "/m/gtcrn.onnx";
+         auto r = onlineEnh.initializeCustom("gtcrn", paths, 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] { return onlineEnh.runSamples(kPcm, 16000).errorCode; },
+       [] { onlineEnh.release(); }},
+      {"audio tagging",
+       [](const std::string& p) {
+         auto r = tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] {
+         return tagger.compute(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000).errorCode;
+       },
+       [] { tagger.release(); }},
+      {"language id",
+       [](const std::string& p) {
+         auto r = slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] {
+         return slid.compute(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000).errorCode;
+       },
+       [] { slid.release(); }},
+      {"keyword spotting",
+       [](const std::string& p) {
+         auto r = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1, p,
+                                 false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       nullptr, [] { kws.unload(); }},
+      {"vad",
+       [](const std::string& p) {
+         sherpaonnx::VadEngineConfig cfg;
+         cfg.modelType = "silero_vad";
+         cfg.modelPath = "/m/silero.onnx";
+         cfg.provider = p;
+         auto r = vad.initialize(cfg);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       nullptr, [] { vad.release(); }},
+      {"separation",
+       [](const std::string& p) {
+         sherpaonnx::SeparationModelPaths paths;
+         paths.vocals = "/m/vocals.onnx";
+         paths.accompaniment = "/m/acc.onnx";
+         auto r = sep.initializeCustom("spleeter", paths, 1, p, false);
+         return std::make_pair(r.success, r.executionProvider);
+       },
+       [] {
+         return sep.processMonoSamples(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000)
+             .errorCode;
+       },
+       [] { sep.release(); }},
+      {"speaker embedding",
+       [](const std::string& p) {
+         sherpaonnx::speaker_embedding::EmbeddingRunnerOptions opts;
+         // A new model path per init: the runner shares extractors per key.
+         opts.model_path = "/m/titanet-" + std::to_string(++runnerModel) + ".onnx";
+         opts.provider = p;
+         const auto st = runner.Acquire(opts);
+         return std::make_pair(st.ok, runner.executionProvider());
+       },
+       [] {
+         std::vector<float> e;
+         return runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000, &e)
+             .code;
+       },
+       [] { runner.Release(); }},
+  };
+}
+
+const std::string kMlp = "coreml/MLProgram";
+const std::string kNn = "coreml/NeuralNetwork";
+
+}  // namespace
+
+TEST_F(NativeRunExceptionTest, EveryEngineCpuInitHasOneCreateAndNoWarmUp) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().runFailSteps = {"cpu"};  // a warm-up on cpu would fail init
+    const auto r = e.init("cpu");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "cpu") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"cpu"})) << e.name;
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineXnnpackFallsBackToCpuOnWarmUpFailure) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().runFailSteps = {"xnnpack"};
+    const auto r = e.init("xnnpack");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "cpu") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"xnnpack", "cpu"})) << e.name;
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineXnnpackCreateFailureFallsBackToCpu) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().createFailSteps = {"xnnpack"};
+    const auto r = e.init("xnnpack");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "cpu") << e.name;
+    e.release();
+  }
+}
+
+#if defined(__APPLE__)
+TEST_F(NativeRunExceptionTest, EveryEngineCoreMlCreateFailureAtMlProgramUsesNeuralNetwork) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().createFailSteps = {kMlp};
+    const auto r = e.init("coreml");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "coreml") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn})) << e.name;
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineCoreMlWarmUpFailureAtMlProgramUsesNeuralNetwork) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().runFailSteps = {kMlp};
+    const auto r = e.init("coreml");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "coreml") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn})) << e.name;
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineCoreMlWarmUpFailuresLandOnCpu) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().runFailSteps = {kMlp, kNn};
+    const auto r = e.init("coreml");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "cpu") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn, "cpu"})) << e.name;
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineCoreMlEveryCreateFailsRejects) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().createFailSteps = {kMlp, kNn, "cpu"};
+    const auto r = e.init("coreml");
+    EXPECT_FALSE(r.first) << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn, "cpu"})) << e.name;
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineRunFailureUnderCoreMlIsProviderFailed) {
+  for (const Engine& e : AllEngines()) {
+    if (!e.runErrorCode) continue;
+    fake_engine::Reset();
+    ASSERT_TRUE(e.init("coreml").first) << e.name;
+    S().run = Throw::kRuntimeError;
+    const std::string code = e.runErrorCode();
+    EXPECT_NE(code.find("_PROVIDER_FAILED"), std::string::npos) << e.name << ": " << code;
+    S().run = Throw::kNone;
+    e.release();
+  }
+}
+#endif
+
+TEST_F(NativeRunExceptionTest, EveryEngineRunFailureOnCpuKeepsItsCode) {
+  for (const Engine& e : AllEngines()) {
+    if (!e.runErrorCode) continue;
+    fake_engine::Reset();
+    ASSERT_TRUE(e.init("cpu").first) << e.name;
+    S().run = Throw::kRuntimeError;
+    EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
+    S().run = Throw::kNone;
+    e.release();
+  }
 }

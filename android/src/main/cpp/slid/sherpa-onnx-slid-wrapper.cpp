@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -47,6 +48,7 @@ class SpokenLanguageIdWrapper::Impl {
     encoder_ = encoder;
     decoder_ = decoder;
     provider_ = provider.empty() ? "cpu" : provider;
+    requestedProvider_ = provider_;
 
     SherpaOnnxSpokenLanguageIdentificationConfig config;
     std::memset(&config, 0, sizeof(config));
@@ -55,21 +57,39 @@ class SpokenLanguageIdWrapper::Impl {
     config.whisper.tail_paddings = tailPaddings;
     config.num_threads = numThreads > 0 ? numThreads : 1;
     config.debug = debug ? 1 : 0;
-    config.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateSpokenLanguageIdentification",
-                        &out.error, [&] {
-          handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config);
-        })) {
-      handle_ = nullptr;
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider_, {encoder_, decoder_}, "language identification",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+          config.provider = step.engine_provider.c_str();
+          if (!GuardNativeRun("SherpaOnnxCreateSpokenLanguageIdentification", error, [&] { handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config); })) {
+            handle_ = nullptr;
+            return false;
+          }
+          if (handle_ == nullptr) {
+            *error = "SherpaOnnxCreateSpokenLanguageIdentification returned null";
+            return false;
+          }
+          return true;
+        },
+        [&](std::string* error) {
+          std::vector<float> silence(4800, 0.0f);
+          const SlidComputeResult r =
+              compute(silence.data(), static_cast<int32_t>(silence.size()), 16000);
+          if (!r.success) *error = r.error;
+          return r.success;
+        },
+        [&]() {
+          SherpaOnnxDestroySpokenLanguageIdentification(handle_);
+          handle_ = nullptr;
+        });
+    if (!ladder.ok) {
+      out.error = ladder.error;
       SLID_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
-    if (handle_ == nullptr) {
-      out.error = "SherpaOnnxCreateSpokenLanguageIdentification returned null";
-      SLID_LOGE("init fail: %s", out.error.c_str());
-      return out;
-    }
+    executionProvider_ = ladder.execution_provider;
+    out.executionProvider = executionProvider_;
 
     out.success = true;
     SLID_LOGI("init ok encoder=%s decoder=%s threads=%d provider=%s",
@@ -117,6 +137,10 @@ class SpokenLanguageIdWrapper::Impl {
                                                                  stream);
         })) {
       SLID_LOGE("compute fail: %s", out.error.c_str());
+      out.errorCode = sherpa_onnx::ProviderFailedCode("LANGUAGE_ID", executionProvider_);
+      if (!out.errorCode.empty()) {
+        out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
+      }
       return out;
     }
     if (streamNull) {
@@ -171,6 +195,10 @@ class SpokenLanguageIdWrapper::Impl {
   std::string encoder_;
   std::string decoder_;
   std::string provider_;
+
+ public:
+  std::string requestedProvider_;
+  std::string executionProvider_ = "cpu";
 };
 
 SpokenLanguageIdWrapper::SpokenLanguageIdWrapper()
@@ -196,6 +224,10 @@ SlidComputeResult SpokenLanguageIdWrapper::compute(
     const std::vector<float>& samples, int32_t sampleRate) {
   return pImpl->compute(samples.data(), static_cast<int32_t>(samples.size()),
                         sampleRate);
+}
+
+const std::string& SpokenLanguageIdWrapper::executionProvider() const {
+  return pImpl->executionProvider_;
 }
 
 bool SpokenLanguageIdWrapper::isInitialized() const {

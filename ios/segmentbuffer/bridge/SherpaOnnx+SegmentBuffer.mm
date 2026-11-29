@@ -160,6 +160,9 @@ static SegEnginePolicy seg_policy_from_dict(NSDictionary *policy) {
   if ([p[@"vadMinSilenceMs"] respondsToSelector:@selector(intValue)]) {
     out.vadMinSilenceMs = [p[@"vadMinSilenceMs"] intValue];
   }
+  if ([p[@"provider"] isKindOfClass:[NSString class]]) {
+    out.provider = seg_std_from_ns(p[@"provider"]);
+  }
   if ([p[@"windowShiftRatio"] respondsToSelector:@selector(doubleValue)]) {
     out.windowShiftRatio = [p[@"windowShiftRatio"] doubleValue];
   }

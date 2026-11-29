@@ -17,6 +17,8 @@
 namespace sherpaonnx {
 
 struct KwsEngineInitResult {
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
   bool success = false;
   std::string error;
 };
@@ -57,6 +59,8 @@ class KwsEngineWrapper {
 
   void unload();
   bool isInitialized() const;
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const;
   int32_t getSampleRate() const;
 
   bool createStream(const std::string& streamId, const std::string& keywords);
@@ -78,6 +82,7 @@ class KwsEngineWrapper {
   const SherpaOnnxKeywordSpotter* spotter_ = nullptr;
   int32_t sampleRate_ = 16000;
   std::unordered_map<std::string, const SherpaOnnxOnlineStream*> streams_;
+  std::string executionProvider_ = "cpu";
 };
 
 }  // namespace sherpaonnx

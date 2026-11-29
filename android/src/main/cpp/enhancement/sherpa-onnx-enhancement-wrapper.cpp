@@ -4,6 +4,10 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-enhancement.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
+#include "../ort/ProviderLadder.h"
+
+#include <vector>
 
 #include <cstdio>
 #include <cstring>
@@ -194,13 +198,18 @@ EnhancedAudioResult FromDenoisedAudio(const SherpaOnnxDenoisedAudio* audio) {
 // Run error, an execution-provider failure, out of memory) becomes
 // EnhancedAudioResult::error instead of terminating the process.
 template <class F>
-EnhancedAudioResult GuardedDenoise(const char* operation, F&& run) {
+EnhancedAudioResult GuardedDenoise(const char* operation, const std::string& executionProvider,
+                                   F&& run) {
     EnhancedAudioResult out;
     if (!GuardNativeRun(operation, &out.error, [&] {
             out = FromDenoisedAudio(run());
         })) {
         out.samples.clear();
         out.sampleRate = 0;
+        out.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+        if (!out.errorCode.empty()) {
+            out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider);
+        }
         ENH_LOGE("%s", out.error.c_str());
     }
     return out;
@@ -211,6 +220,8 @@ EnhancedAudioResult GuardedDenoise(const char* operation, F&& run) {
 class EnhancementWrapper::Impl {
 public:
     bool initialized = false;
+    /** The execution provider that runs (after the init fallback). */
+    std::string executionProvider = "cpu";
     const SherpaOnnxOfflineSpeechDenoiser* denoiser = nullptr;
     DenoiserOwnedStrings owned;
     std::string modelKind;
@@ -269,19 +280,47 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", &result.error, [&] {
-            created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
-        })) {
+    const std::string requestedProvider =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider, {modelDir}, "offline enhancement",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+            pImpl->owned.provider = step.engine_provider;
+            config.model.provider = pImpl->owned.provider.c_str();
+            if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
+                    created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
+                })) {
+                created = nullptr;
+                return false;
+            }
+            if (created == nullptr) {
+                *error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
+                return false;
+            }
+            return true;
+        },
+        [&](std::string* error) {
+            // VoxLock needs an enrolled voice first; its create still falls back.
+            if (detect.selectedKind == EnhancementModelKind::kVoxLock) return true;
+            return GuardNativeRun("SherpaOnnxOfflineSpeechDenoiserRun", error, [&] {
+                const int32_t sr = SherpaOnnxOfflineSpeechDenoiserGetSampleRate(created);
+                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
+                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOfflineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
+                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
+            });
+        },
+        [&]() {
+            SherpaOnnxDestroyOfflineSpeechDenoiser(created);
+            created = nullptr;
+        });
+    if (!ladder.ok) {
+        result.error = ladder.error;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
     }
-    if (created == nullptr) {
-        result.error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
-        ENH_LOGE("enhancement Create ==nullptr branch=reject");
-        pImpl->owned = {};
-        return result;
-    }
+    pImpl->executionProvider = ladder.execution_provider;
+    result.executionProvider = ladder.execution_provider;
     pImpl->denoiser = created;
     pImpl->initialized = true;
     pImpl->modelKind = result.modelType;
@@ -330,19 +369,47 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", &result.error, [&] {
-            created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
-        })) {
+    const std::string requestedProvider =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider, {paths.model, paths.enrollModel, paths.chunkModel}, "offline enhancement",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+            pImpl->owned.provider = step.engine_provider;
+            config.model.provider = pImpl->owned.provider.c_str();
+            if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
+                    created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
+                })) {
+                created = nullptr;
+                return false;
+            }
+            if (created == nullptr) {
+                *error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
+                return false;
+            }
+            return true;
+        },
+        [&](std::string* error) {
+            // VoxLock needs an enrolled voice first; its create still falls back.
+            if (selectedKind == EnhancementModelKind::kVoxLock) return true;
+            return GuardNativeRun("SherpaOnnxOfflineSpeechDenoiserRun", error, [&] {
+                const int32_t sr = SherpaOnnxOfflineSpeechDenoiserGetSampleRate(created);
+                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
+                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOfflineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
+                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
+            });
+        },
+        [&]() {
+            SherpaOnnxDestroyOfflineSpeechDenoiser(created);
+            created = nullptr;
+        });
+    if (!ladder.ok) {
+        result.error = ladder.error;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
     }
-    if (created == nullptr) {
-        result.error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
-        ENH_LOGE("enhancement custom Create ==nullptr branch=reject");
-        pImpl->owned = {};
-        return result;
-    }
+    pImpl->executionProvider = ladder.execution_provider;
+    result.executionProvider = ladder.execution_provider;
     pImpl->denoiser = created;
     pImpl->initialized = true;
     pImpl->modelKind = result.modelType;
@@ -364,7 +431,7 @@ EnhancedAudioResult EnhancementWrapper::runSamples(
     if (samples == nullptr || numSamples <= 0) {
         return {};
     }
-    return GuardedDenoise("SherpaOnnxOfflineSpeechDenoiserRun", [&] {
+    return GuardedDenoise("SherpaOnnxOfflineSpeechDenoiserRun", pImpl->executionProvider, [&] {
         return SherpaOnnxOfflineSpeechDenoiserRun(
             pImpl->denoiser,
             samples,
@@ -418,11 +485,17 @@ int32_t EnhancementWrapper::getSampleRate() const {
 
 bool EnhancementWrapper::isInitialized() const { return pImpl->initialized; }
 
+const std::string& EnhancementWrapper::executionProvider() const {
+    return pImpl->executionProvider;
+}
+
 void EnhancementWrapper::release() { pImpl->destroy(); }
 
 class OnlineEnhancementWrapper::Impl {
 public:
     bool initialized = false;
+    /** The execution provider that runs (after the init fallback). */
+    std::string executionProvider = "cpu";
     const SherpaOnnxOnlineSpeechDenoiser* denoiser = nullptr;
     DenoiserOwnedStrings owned;
     std::string modelKind;
@@ -482,19 +555,48 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", &result.error, [&] {
-            created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
-        })) {
+    const std::string requestedProvider =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider, {modelDir}, "online enhancement",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+            pImpl->owned.provider = step.engine_provider;
+            config.model.provider = pImpl->owned.provider.c_str();
+            if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
+                    created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
+                })) {
+                created = nullptr;
+                return false;
+            }
+            if (created == nullptr) {
+                *error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
+                return false;
+            }
+            return true;
+        },
+        [&](std::string* error) {
+            // VoxLock needs an enrolled voice first; its create still falls back.
+            if (detect.selectedKind == EnhancementModelKind::kVoxLock) return true;
+            return GuardNativeRun("SherpaOnnxOnlineSpeechDenoiserRun", error, [&] {
+                const int32_t sr = SherpaOnnxOnlineSpeechDenoiserGetSampleRate(created);
+                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
+                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOnlineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
+                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
+                    SherpaOnnxOnlineSpeechDenoiserReset(created);
+            });
+        },
+        [&]() {
+            SherpaOnnxDestroyOnlineSpeechDenoiser(created);
+            created = nullptr;
+        });
+    if (!ladder.ok) {
+        result.error = ladder.error;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
     }
-    if (created == nullptr) {
-        result.error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
-        ENH_LOGE("online-enhancement Create ==nullptr branch=reject");
-        pImpl->owned = {};
-        return result;
-    }
+    pImpl->executionProvider = ladder.execution_provider;
+    result.executionProvider = ladder.execution_provider;
     pImpl->denoiser = created;
     pImpl->initialized = true;
     pImpl->modelKind = result.modelType;
@@ -545,19 +647,48 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", &result.error, [&] {
-            created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
-        })) {
+    const std::string requestedProvider =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider, {paths.model, paths.enrollModel, paths.chunkModel}, "online enhancement",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+            pImpl->owned.provider = step.engine_provider;
+            config.model.provider = pImpl->owned.provider.c_str();
+            if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
+                    created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
+                })) {
+                created = nullptr;
+                return false;
+            }
+            if (created == nullptr) {
+                *error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
+                return false;
+            }
+            return true;
+        },
+        [&](std::string* error) {
+            // VoxLock needs an enrolled voice first; its create still falls back.
+            if (selectedKind == EnhancementModelKind::kVoxLock) return true;
+            return GuardNativeRun("SherpaOnnxOnlineSpeechDenoiserRun", error, [&] {
+                const int32_t sr = SherpaOnnxOnlineSpeechDenoiserGetSampleRate(created);
+                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
+                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOnlineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
+                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
+                    SherpaOnnxOnlineSpeechDenoiserReset(created);
+            });
+        },
+        [&]() {
+            SherpaOnnxDestroyOnlineSpeechDenoiser(created);
+            created = nullptr;
+        });
+    if (!ladder.ok) {
+        result.error = ladder.error;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
     }
-    if (created == nullptr) {
-        result.error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
-        ENH_LOGE("online-enhancement custom Create ==nullptr branch=reject");
-        pImpl->owned = {};
-        return result;
-    }
+    pImpl->executionProvider = ladder.execution_provider;
+    result.executionProvider = ladder.execution_provider;
     pImpl->denoiser = created;
     pImpl->initialized = true;
     pImpl->modelKind = result.modelType;
@@ -581,7 +712,7 @@ EnhancedAudioResult OnlineEnhancementWrapper::runSamples(
     if (samples == nullptr || numSamples <= 0) {
         return {};
     }
-    return GuardedDenoise("SherpaOnnxOnlineSpeechDenoiserRun", [&] {
+    return GuardedDenoise("SherpaOnnxOnlineSpeechDenoiserRun", pImpl->executionProvider, [&] {
         return SherpaOnnxOnlineSpeechDenoiserRun(
             pImpl->denoiser,
             samples,
@@ -603,7 +734,7 @@ EnhancedAudioResult OnlineEnhancementWrapper::flush() {
     if (!pImpl->initialized || pImpl->denoiser == nullptr) {
         return {};
     }
-    return GuardedDenoise("SherpaOnnxOnlineSpeechDenoiserFlush", [&] {
+    return GuardedDenoise("SherpaOnnxOnlineSpeechDenoiserFlush", pImpl->executionProvider, [&] {
         return SherpaOnnxOnlineSpeechDenoiserFlush(pImpl->denoiser);
     });
 }
@@ -656,6 +787,10 @@ int32_t OnlineEnhancementWrapper::getFrameShiftInSamples() const {
 }
 
 bool OnlineEnhancementWrapper::isInitialized() const { return pImpl->initialized; }
+
+const std::string& OnlineEnhancementWrapper::executionProvider() const {
+    return pImpl->executionProvider;
+}
 
 void OnlineEnhancementWrapper::release() { pImpl->destroy(); }
 

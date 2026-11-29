@@ -12,6 +12,7 @@
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-tts.h"
+#include "ort/ProviderLadder.h"
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -105,6 +106,24 @@ void SetGenerateError(TtsWrapper::AudioResult* out, const TtsGenerateError& erro
     out->errorMessage = error.message;
 }
 
+/**
+ * Init warm-up: one short generate through the engine. Zipvoice and Pocket
+ * need reference audio, so their warm-up is skipped (their create still
+ * falls back). Only a thrown error counts; no audio for the text does not.
+ */
+bool WarmUpTts(sherpa_onnx::cxx::OfflineTts& tts, TtsModelKind kind, std::string* error) {
+    if (kind == TtsModelKind::kZipvoice || kind == TtsModelKind::kPocket) return true;
+    try {
+        (void)tts.Generate("Hi.", 0, 1.0f);
+        return true;
+    } catch (const std::exception& e) {
+        *error = e.what();
+    } catch (...) {
+        *error = "unknown C++ exception";
+    }
+    return false;
+}
+
 }  // namespace
 
 class TtsWrapper::Impl {
@@ -113,6 +132,8 @@ public:
     std::string modelDir;
     TtsModelKind modelKind = TtsModelKind::kUnknown;
     std::optional<sherpa_onnx::cxx::OfflineTts> tts;
+    /** The execution provider that runs (after the init fallback). */
+    std::string executionProvider = "cpu";
 };
 
 TtsWrapper::TtsWrapper() : pImpl(std::make_unique<Impl>()) {
@@ -155,9 +176,8 @@ TtsInitializeResult TtsWrapper::initialize(
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
-        if (provider.has_value() && !provider->empty()) {
-            config.model.provider = *provider;
-        }
+        const std::string requestedProvider =
+            (provider.has_value() && !provider->empty()) ? *provider : "cpu";
 
         auto detect = DetectTtsModel(
             std::optional<std::string>(modelDir), std::nullopt, modelType);
@@ -292,13 +312,29 @@ TtsInitializeResult TtsWrapper::initialize(
         LOGI("TTS: modelDir=%s lexicon=%s", modelDir.c_str(),
              detect.paths.lexicon.empty() ? "(empty)" : detect.paths.lexicon.c_str());
         LOGI("TTS: Creating OfflineTts instance...");
-        auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
-        if (created.Get() == nullptr) {
-            result.error = "TTS: OfflineTts::Create returned null";
+        const auto ladder = sherpa_onnx::RunProviderLadder(
+            requestedProvider, {modelDir}, "tts",
+            [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+                config.model.provider = step.engine_provider;
+                auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
+                if (created.Get() == nullptr) {
+                    *error = "TTS: OfflineTts::Create returned null";
+                    return false;
+                }
+                pImpl->tts = std::move(created);
+                return true;
+            },
+            [&](std::string* error) {
+                return WarmUpTts(pImpl->tts.value(), detect.selectedKind, error);
+            },
+            [&]() { pImpl->tts.reset(); });
+        if (!ladder.ok) {
+            result.error = ladder.error;
             LOGE("[SherpaOnnx:init] tts Create Get()==null branch=reject");
             return result;
         }
-        pImpl->tts = std::move(created);
+        pImpl->executionProvider = ladder.execution_provider;
+        result.executionProvider = ladder.execution_provider;
         LOGI("[SherpaOnnx:init] tts Create Get() ok");
 
         pImpl->initialized = true;
@@ -362,9 +398,8 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
-        if (provider.has_value() && !provider->empty()) {
-            config.model.provider = *provider;
-        }
+        const std::string requestedProvider =
+            (provider.has_value() && !provider->empty()) ? *provider : "cpu";
 
         switch (selectedKind) {
             case TtsModelKind::kVits:
@@ -468,13 +503,33 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         }
 
         LOGI("TTS: Creating OfflineTts instance (custom init)...");
-        auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
-        if (created.Get() == nullptr) {
-            result.error = "TTS: OfflineTts::Create returned null";
+        const auto ladder = sherpa_onnx::RunProviderLadder(
+            requestedProvider,
+            {paths.ttsModel, paths.acousticModel, paths.vocoder, paths.encoder, paths.decoder,
+             paths.lmFlow, paths.lmMain, paths.textConditioner, paths.durationPredictor,
+             paths.textEncoder, paths.vectorEstimator},
+            "tts",
+            [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+                config.model.provider = step.engine_provider;
+                auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
+                if (created.Get() == nullptr) {
+                    *error = "TTS: OfflineTts::Create returned null";
+                    return false;
+                }
+                pImpl->tts = std::move(created);
+                return true;
+            },
+            [&](std::string* error) {
+                return WarmUpTts(pImpl->tts.value(), selectedKind, error);
+            },
+            [&]() { pImpl->tts.reset(); });
+        if (!ladder.ok) {
+            result.error = ladder.error;
             LOGE("[SherpaOnnx:init] tts custom Create Get()==null branch=reject");
             return result;
         }
-        pImpl->tts = std::move(created);
+        pImpl->executionProvider = ladder.execution_provider;
+        result.executionProvider = ladder.execution_provider;
         LOGI("[SherpaOnnx:init] tts custom Create Get() ok");
 
         pImpl->initialized = true;
@@ -494,6 +549,10 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         LOGE("TTS: Unknown exception during custom initialization");
         return result;
     }
+}
+
+const std::string& TtsWrapper::executionProvider() const {
+    return pImpl->executionProvider;
 }
 
 TtsWrapper::AudioResult TtsWrapper::generate(
@@ -535,11 +594,11 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     } catch (const std::exception& e) {
         LOGE("TTS: Exception during generation: %s", e.what());
-        SetGenerateError(&result, TtsErrorFromException(e));
+        SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
         return result;
     } catch (...) {
         LOGE("TTS: Unknown exception during generation");
-        SetGenerateError(&result, TtsErrorFromUnknownException());
+        SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
         return result;
     }
 }
@@ -589,11 +648,11 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     } catch (const std::exception& e) {
         LOGE("TTS: Exception during generation (numSteps): %s", e.what());
-        SetGenerateError(&result, TtsErrorFromException(e));
+        SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
         return result;
     } catch (...) {
         LOGE("TTS: Unknown exception during generation (numSteps)");
-        SetGenerateError(&result, TtsErrorFromUnknownException());
+        SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
         return result;
     }
 }
@@ -642,11 +701,11 @@ TtsWrapper::AudioResult TtsWrapper::generate(
             return result;
         } catch (const std::exception& e) {
             LOGE("TTS: Exception during generation (extra/numSteps): %s", e.what());
-            SetGenerateError(&result, TtsErrorFromException(e));
+            SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
             return result;
         } catch (...) {
             LOGE("TTS: Unknown exception during generation (extra/numSteps)");
-            SetGenerateError(&result, TtsErrorFromUnknownException());
+            SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
             return result;
         }
     }
@@ -691,11 +750,11 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     } catch (const std::exception& e) {
         LOGE("TTS: Exception during generation (clone): %s", e.what());
-        SetGenerateError(&result, TtsErrorFromException(e));
+        SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
         return result;
     } catch (...) {
         LOGE("TTS: Unknown exception during generation (clone)");
-        SetGenerateError(&result, TtsErrorFromUnknownException());
+        SetGenerateError(&result, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
         return result;
     }
 }
@@ -759,11 +818,11 @@ bool TtsWrapper::generateStream(
         return true;
     } catch (const std::exception& e) {
         LOGE("TTS: Exception during streaming generation: %s", e.what());
-        SetGenerateError(finalAudio, TtsErrorFromException(e));
+        SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
         return false;
     } catch (...) {
         LOGE("TTS: Unknown exception during streaming generation");
-        SetGenerateError(finalAudio, TtsErrorFromUnknownException());
+        SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
         return false;
     }
 }
@@ -815,11 +874,11 @@ bool TtsWrapper::generateStream(
         return true;
     } catch (const std::exception& e) {
         LOGE("TTS: Exception during streaming generation (numSteps): %s", e.what());
-        SetGenerateError(finalAudio, TtsErrorFromException(e));
+        SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
         return false;
     } catch (...) {
         LOGE("TTS: Unknown exception during streaming generation (numSteps)");
-        SetGenerateError(finalAudio, TtsErrorFromUnknownException());
+        SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
         return false;
     }
 }
@@ -872,11 +931,11 @@ bool TtsWrapper::generateStream(
             return true;
         } catch (const std::exception& e) {
             LOGE("TTS: Exception during streaming generation (extra/phonemes): %s", e.what());
-            SetGenerateError(finalAudio, TtsErrorFromException(e));
+            SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
             return false;
         } catch (...) {
             LOGE("TTS: Unknown exception during streaming generation (extra/phonemes)");
-            SetGenerateError(finalAudio, TtsErrorFromUnknownException());
+            SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
             return false;
         }
     }
@@ -926,11 +985,11 @@ bool TtsWrapper::generateStream(
         return true;
     } catch (const std::exception& e) {
         LOGE("TTS: Exception during streaming generation (clone): %s", e.what());
-        SetGenerateError(finalAudio, TtsErrorFromException(e));
+        SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromException(e), pImpl->executionProvider));
         return false;
     } catch (...) {
         LOGE("TTS: Unknown exception during streaming generation (clone)");
-        SetGenerateError(finalAudio, TtsErrorFromUnknownException());
+        SetGenerateError(finalAudio, TtsErrorUnderProvider(TtsErrorFromUnknownException(), pImpl->executionProvider));
         return false;
     }
 }

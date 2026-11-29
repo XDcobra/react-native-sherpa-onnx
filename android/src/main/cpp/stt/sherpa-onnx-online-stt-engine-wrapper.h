@@ -22,6 +22,8 @@ namespace sherpaonnx {
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
+    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    std::string executionProvider = "cpu";
 };
 
 struct OnlineSttStreamResult {
@@ -115,6 +117,8 @@ public:
     int32_t getSampleRate() const;
 
     bool isInitialized() const;
+    /** The execution provider that runs (cpu after an init fallback). */
+    const std::string& executionProvider() const;
 
 private:
     struct Impl;

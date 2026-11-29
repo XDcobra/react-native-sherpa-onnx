@@ -1,6 +1,7 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "punct-text-spacing.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
 
 #include <cstdio>
 #include <cstring>
@@ -49,26 +50,53 @@ class OfflinePunctuationWrapper::Impl {
 
     ctPath_ = ctTransformerPath;
     provider_ = provider.empty() ? "cpu" : provider;
+    requestedProvider_ = provider_;
 
     SherpaOnnxOfflinePunctuationConfig config;
     std::memset(&config, 0, sizeof(config));
     config.model.ct_transformer = ctPath_.c_str();
     config.model.num_threads = numThreads > 0 ? numThreads : 1;
     config.model.debug = debug ? 1 : 0;
-    config.model.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", &out.error, [&] {
-          handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
-        })) {
-      handle_ = nullptr;
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider_, {ctPath_}, "offline punctuation",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+          config.model.provider = step.engine_provider.c_str();
+          if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", error, [&] { handle_ = SherpaOnnxCreateOfflinePunctuation(&config); })) {
+            handle_ = nullptr;
+            return false;
+          }
+          if (handle_ == nullptr) {
+            *error = "SherpaOnnxCreateOfflinePunctuation returned null";
+            return false;
+          }
+          return true;
+        },
+        [&](std::string* error) {
+          const char* r = nullptr;
+          if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", error, [&] {
+                r = SherpaOfflinePunctuationAddPunct(handle_, "hello how are you");
+              })) {
+            return false;
+          }
+          if (r == nullptr) {
+            *error = "SherpaOfflinePunctuationAddPunct returned null";
+            return false;
+          }
+          SherpaOfflinePunctuationFreeText(r);
+          return true;
+        },
+        [&]() {
+          SherpaOnnxDestroyOfflinePunctuation(handle_);
+          handle_ = nullptr;
+        });
+    if (!ladder.ok) {
+      out.error = ladder.error;
       PUNCT_LOGE("offline init fail: %s", out.error.c_str());
       return out;
     }
-    if (handle_ == nullptr) {
-      out.error = "SherpaOnnxCreateOfflinePunctuation returned null";
-      PUNCT_LOGE("offline init fail: %s", out.error.c_str());
-      return out;
-    }
+    executionProvider_ = ladder.execution_provider;
+    out.executionProvider = executionProvider_;
 
     out.success = true;
     PUNCT_LOGI("offline init ok model=%s", ctPath_.c_str());
@@ -86,6 +114,10 @@ class OfflinePunctuationWrapper::Impl {
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
+      out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+      if (!out.errorCode.empty()) {
+        out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
+      }
       return out;
     }
     if (result == nullptr) {
@@ -115,6 +147,10 @@ class OfflinePunctuationWrapper::Impl {
   const SherpaOnnxOfflinePunctuation* handle_ = nullptr;
   std::string ctPath_;
   std::string provider_;
+
+ public:
+  std::string requestedProvider_;
+  std::string executionProvider_ = "cpu";
 };
 
 OfflinePunctuationWrapper::OfflinePunctuationWrapper()
@@ -131,6 +167,10 @@ PunctuationInitializeResult OfflinePunctuationWrapper::initialize(
 PunctuationAddResult OfflinePunctuationWrapper::addPunctuation(
     const std::string& text) {
   return pImpl->addPunctuation(text);
+}
+
+const std::string& OfflinePunctuationWrapper::executionProvider() const {
+  return pImpl->executionProvider_;
 }
 
 bool OfflinePunctuationWrapper::isInitialized() const {
@@ -161,6 +201,7 @@ class OnlinePunctuationWrapper::Impl {
     cnnPath_ = cnnBilstmPath;
     bpePath_ = bpeVocabPath;
     provider_ = provider.empty() ? "cpu" : provider;
+    requestedProvider_ = provider_;
 
     SherpaOnnxOnlinePunctuationConfig config;
     std::memset(&config, 0, sizeof(config));
@@ -168,20 +209,46 @@ class OnlinePunctuationWrapper::Impl {
     config.model.bpe_vocab = bpePath_.c_str();
     config.model.num_threads = numThreads > 0 ? numThreads : 1;
     config.model.debug = debug ? 1 : 0;
-    config.model.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", &out.error, [&] {
-          handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
-        })) {
-      handle_ = nullptr;
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider_, {cnnPath_}, "online punctuation",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+          config.model.provider = step.engine_provider.c_str();
+          if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", error, [&] { handle_ = SherpaOnnxCreateOnlinePunctuation(&config); })) {
+            handle_ = nullptr;
+            return false;
+          }
+          if (handle_ == nullptr) {
+            *error = "SherpaOnnxCreateOnlinePunctuation returned null";
+            return false;
+          }
+          return true;
+        },
+        [&](std::string* error) {
+          const char* r = nullptr;
+          if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", error, [&] {
+                r = SherpaOnnxOnlinePunctuationAddPunct(handle_, "hello how are you");
+              })) {
+            return false;
+          }
+          if (r == nullptr) {
+            *error = "SherpaOnnxOnlinePunctuationAddPunct returned null";
+            return false;
+          }
+          SherpaOnnxOnlinePunctuationFreeText(r);
+          return true;
+        },
+        [&]() {
+          SherpaOnnxDestroyOnlinePunctuation(handle_);
+          handle_ = nullptr;
+        });
+    if (!ladder.ok) {
+      out.error = ladder.error;
       PUNCT_LOGE("online init fail: %s", out.error.c_str());
       return out;
     }
-    if (handle_ == nullptr) {
-      out.error = "SherpaOnnxCreateOnlinePunctuation returned null";
-      PUNCT_LOGE("online init fail: %s", out.error.c_str());
-      return out;
-    }
+    executionProvider_ = ladder.execution_provider;
+    out.executionProvider = executionProvider_;
 
     out.success = true;
     PUNCT_LOGI("online init ok model=%s bpe=%s", cnnPath_.c_str(),
@@ -200,6 +267,10 @@ class OnlinePunctuationWrapper::Impl {
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());
+      out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+      if (!out.errorCode.empty()) {
+        out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
+      }
       return out;
     }
     if (result == nullptr) {
@@ -229,6 +300,10 @@ class OnlinePunctuationWrapper::Impl {
   std::string cnnPath_;
   std::string bpePath_;
   std::string provider_;
+
+ public:
+  std::string requestedProvider_;
+  std::string executionProvider_ = "cpu";
 };
 
 OnlinePunctuationWrapper::OnlinePunctuationWrapper()
@@ -246,6 +321,10 @@ PunctuationInitializeResult OnlinePunctuationWrapper::initialize(
 PunctuationAddResult OnlinePunctuationWrapper::addPunctuation(
     const std::string& text, bool closeFinalSentence) {
   return pImpl->addPunctuation(text, closeFinalSentence);
+}
+
+const std::string& OnlinePunctuationWrapper::executionProvider() const {
+  return pImpl->executionProvider_;
 }
 
 bool OnlinePunctuationWrapper::isInitialized() const {

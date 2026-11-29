@@ -9,7 +9,6 @@
 #include "OcrInstruction.h"
 #include "OcrOrtEnv.h"
 #include "OcrOrtHelpers.h"
-#include "ort/ApplyOrtProvider.h"
 
 #include <onnxruntime_cxx_api.h>
 
@@ -246,7 +245,6 @@ void DocVlmBackend::Load(const std::string& model_dir, const OcrLoadOptions& opt
   session_options_->SetIntraOpNumThreads(std::max(1, options_.num_threads));
   session_options_->SetInterOpNumThreads(1);
   session_options_->SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
-  ApplyOrtProvider(*session_options_, options_.provider);
 
   const auto open_session = [&](const std::string& path, const char* label) {
     return OcrCreateOrtSession(env, *session_options_, path, label, options_.provider);

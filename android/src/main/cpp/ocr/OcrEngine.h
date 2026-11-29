@@ -56,9 +56,12 @@ class OcrEngine {
   void Release();
   bool IsLoaded() const { return backend_ != nullptr; }
   const char* Family() const;
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string ExecutionProvider() const;
 
  private:
   std::unique_ptr<OcrBackend> backend_;
+  std::string execution_provider_ = "cpu";
   OcrLoadOptions options_{};
   mutable std::mutex mutex_;
 };

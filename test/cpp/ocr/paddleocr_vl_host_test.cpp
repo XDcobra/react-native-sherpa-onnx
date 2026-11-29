@@ -146,7 +146,7 @@ int CountId(const std::vector<int32_t>& ids, int32_t want) {
 
 TEST(OcrCreateOrtSession, MissingOnnxThrowsRuntimeError) {
   Ort::Env& env = SharedOrtEnv();
-  Ort::SessionOptions opts = OcrMakeVlmSessionOptions(1, "cpu");
+  Ort::SessionOptions opts = OcrMakeVlmSessionOptions(1);
   EXPECT_THROW(
       {
         auto session = OcrCreateOrtSession(env, opts, "/no/such/ocr-session.onnx",

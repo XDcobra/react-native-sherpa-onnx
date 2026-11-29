@@ -1,4 +1,7 @@
 #include "OcrEngine.h"
+#include "ort/ProviderLadder.h"
+
+#include <vector>
 
 #include "OcrCapabilities.h"
 #include "OcrCrop.h"
@@ -97,6 +100,33 @@ void CopyDetectPaths(OcrLoadOptions& options, const OcrDetectResult& detect) {
   options.path_pos_embed = detect.posEmbedPath;
 }
 
+// Init warm-up: one recognize of a blank 64x64 image. Vision-language
+// families stop after their first decode step (cancel), so the warm-up runs
+// every session once without a full generation. Only a thrown error counts.
+bool WarmUpOcr(OcrBackend& backend, std::string* error) {
+  std::vector<uint8_t> rgb(64 * 64 * 3, 255);
+  OcrFrameView frame;
+  frame.rgb = rgb.data();
+  frame.width = 64;
+  frame.height = 64;
+  bool decoding = false;
+  OcrRecognizeContext ctx;
+  ctx.progress_min_interval_ms = 0;
+  ctx.progress = [&](const OcrProgressTick& tick) {
+    if (tick.phase == kOcrPhaseDecode) decoding = true;
+  };
+  ctx.cancel = [&]() { return decoding; };
+  try {
+    (void)backend.Recognize(frame, ctx);
+    return true;
+  } catch (const OcrCancelled&) {
+    return true;
+  } catch (const std::exception& e) {
+    *error = e.what() != nullptr ? e.what() : "unknown";
+  }
+  return false;
+}
+
 }  // namespace
 
 void OcrEngine::Load(const std::string& model_type, const std::string& model_dir,
@@ -120,23 +150,50 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
              options_.quantization.c_str(), model_dir.c_str());
   }
 
-  backend_ = CreateOcrBackend(resolved);
-  try {
-    backend_->Load(model_dir, options_);
-  } catch (const std::exception& e) {
-    OCR_LOGE("load failed family=%s provider=%s dir=%s: %s", backend_->Family(),
-             options_.provider.empty() ? "cpu" : options_.provider.c_str(),
-             model_dir.c_str(), e.what() ? e.what() : "unknown");
-    backend_.reset();
-    throw;
+  const std::string requested = options_.provider.empty() ? "cpu" : options_.provider;
+  std::vector<std::string> model_files = {model_dir};
+  for (const std::string* p :
+       {&options_.path_det, &options_.path_rec, &options_.path_cls, &options_.path_vision_encoder, &options_.path_embed_tokens,
+        &options_.path_decoder, &options_.path_embedding, &options_.path_patch_embed,
+        &options_.path_pos_embed}) {
+    if (!p->empty()) model_files.push_back(*p);
   }
+  const auto ladder = RunProviderLadder(
+      requested, model_files, "ocr",
+      [&](const ProviderStep& step, std::string* error) {
+        OcrLoadOptions step_options = options_;
+        step_options.provider = step.engine_provider;
+        backend_ = CreateOcrBackend(resolved);
+        try {
+          backend_->Load(model_dir, step_options);
+        } catch (const std::exception& e) {
+          *error = e.what() != nullptr ? e.what() : "unknown";
+          backend_.reset();
+          return false;
+        }
+        return true;
+      },
+      [&](std::string* error) { return WarmUpOcr(*backend_, error); },
+      [&]() {
+        backend_->Release();
+        backend_.reset();
+      });
+  if (!ladder.ok) {
+    OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),
+             ladder.error.c_str());
+    throw std::runtime_error(ladder.error);
+  }
+  execution_provider_ = ladder.execution_provider;
   OCR_LOGI(
       "loaded family=%s provider=%s threads=%d maxSide=%d maxNew=%d maxPixels=%d "
       "dir=%s",
-      backend_->Family(),
-      options_.provider.empty() ? "cpu" : options_.provider.c_str(),
-      options_.num_threads, options_.max_side_len, options_.max_new_tokens,
+      backend_->Family(), execution_provider_.c_str(), options_.num_threads, options_.max_side_len, options_.max_new_tokens,
       options_.max_pixels, model_dir.c_str());
+}
+
+std::string OcrEngine::ExecutionProvider() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return execution_provider_;
 }
 
 const char* OcrEngine::Family() const {

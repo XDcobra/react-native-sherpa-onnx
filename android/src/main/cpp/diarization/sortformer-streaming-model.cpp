@@ -1,5 +1,6 @@
 #include "sortformer-streaming-model.h"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/ProviderLadder.h"
 
 #include <algorithm>
 #include <array>
@@ -327,6 +328,36 @@ Status SortformerStreamingModel::LoadMetadata(const std::string& model_path,
 }
 
 Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& config) {
+  // CoreML: MLProgram -> NeuralNetwork -> cpu (xnnpack / nnapi -> cpu), each
+  // step with 0.3 s of silence as warm-up (Flush, then Reset).
+  Status last = Status::Ok();
+  const auto ladder = sherpa_onnx::RunProviderLadder(
+      config.provider.empty() ? "cpu" : config.provider, {config.model_path}, "sortformer",
+      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+        StreamingDiarizerConfig step_config = config;
+        step_config.provider = step.engine_provider;
+        last = InitializeOnce(step_config);
+        if (!last.ok) *error = last.message;
+        return last.ok;
+      },
+      [&](std::string* error) {
+        std::vector<float> silence(4800, 0.0f);
+        std::vector<DiarizationSegment> segments;
+        const Status st = Flush(silence.data(), silence.size(), 0, segments);
+        Reset();
+        if (!st.ok) *error = st.message;
+        return st.ok;
+      },
+      [&]() { Release(); });
+  if (!ladder.ok) {
+    if (!last.ok) return last;
+    return Status::Fail(kErrModelLoad, ladder.error);
+  }
+  execution_provider_ = ladder.execution_provider;
+  return Status::Ok();
+}
+
+Status SortformerStreamingModel::InitializeOnce(const StreamingDiarizerConfig& config) {
   Release();
   config_ = config;
 
@@ -338,14 +369,8 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
     auto impl = std::make_unique<Impl>();
     impl->session_options.SetIntraOpNumThreads(std::max(1, config_.num_threads));
     impl->session_options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    sherpa_onnx::ApplyOrtProvider(impl->session_options, config_.provider);
-
-#if defined(_WIN32)
-    std::wstring wide(config_.model_path.begin(), config_.model_path.end());
-    impl->session = std::make_unique<Ort::Session>(impl->env, wide.c_str(), impl->session_options);
-#else
-    impl->session = std::make_unique<Ort::Session>(impl->env, config_.model_path.c_str(), impl->session_options);
-#endif
+    impl->session = sherpa_onnx::CreateOrtSessionWithProvider(
+        impl->env, config_.model_path, impl->session_options, config_.provider, "sortformer");
 
     impl_ = std::move(impl);
 

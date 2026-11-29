@@ -97,6 +97,8 @@ class IStreamingDiarizer {
   virtual bool IsInitialized() const = 0;
   virtual void Release() = 0;
   virtual void Reset() = 0;
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  virtual std::string ExecutionProvider() const { return "cpu"; }
 
   /**
    * Process one audio window of FeedSamples() samples (16 kHz mono).

@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "ort/ProviderLadder.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
@@ -43,6 +44,12 @@ namespace fs = std::filesystem;
 namespace sherpaonnx {
 
 namespace {
+
+// Model files of a custom STT init; they key the Core ML compiled-model cache.
+std::vector<std::string> SttModelFiles(const SttModelPaths& p) {
+    return {p.encoder, p.decoder, p.joiner, p.paraformerModel, p.ctcModel, p.whisperEncoder, p.whisperDecoder, p.funasrEncoderAdaptor, p.funasrLlm, p.funasrEmbedding, p.qwen3ConvFrontend, p.qwen3Encoder, p.qwen3Decoder, p.cohereEncoder, p.cohereDecoder, p.moonshinePreprocessor, p.moonshineEncoder, p.moonshineUncachedDecoder, p.moonshineCachedDecoder, p.moonshineMergedDecoder, p.dolphinModel, p.omnilingualModel, p.medasrModel, p.telespeechCtcModel, p.fireRedEncoder, p.fireRedDecoder, p.canaryEncoder, p.canaryDecoder};
+}
+
 
 bool HasLiveRecognizerHandle(
     const std::optional<sherpa_onnx::cxx::OfflineRecognizer>& recognizer
@@ -191,7 +198,30 @@ public:
     std::optional<sherpa_onnx::cxx::OfflineRecognizer> recognizer;
     std::optional<sherpa_onnx::cxx::OfflineRecognizerConfig> lastConfig;
     std::string qwen3_hotwords_csv;
+    /** The execution provider that runs (after the init fallback). */
+    std::string executionProvider = "cpu";
 };
+
+namespace {
+
+/** Init warm-up: 0.3 s of silence through a throwaway stream. Only a thrown error counts. */
+bool WarmUpOfflineStt(sherpa_onnx::cxx::OfflineRecognizer& recognizer, std::string* error) {
+    try {
+        std::vector<float> silence(4800, 0.0f);
+        auto stream = recognizer.CreateStream();
+        stream.AcceptWaveform(16000, silence.data(), static_cast<int32_t>(silence.size()));
+        recognizer.Decode(&stream);
+        (void)recognizer.GetResult(&stream);
+        return true;
+    } catch (const std::exception& e) {
+        *error = e.what();
+    } catch (...) {
+        *error = "unknown C++ exception";
+    }
+    return false;
+}
+
+}  // namespace
 
 SttWrapper::SttWrapper() : pImpl(std::make_unique<Impl>()) {
     LOGI("SttWrapper created");
@@ -454,7 +484,8 @@ SttInitializeResult SttWrapper::initialize(
 
         config.decoding_method = "greedy_search";
         config.model_config.num_threads = numThreads.value_or(1);
-        config.model_config.provider = provider.value_or("cpu");
+        const std::string requestedProvider = provider.value_or("cpu");
+        const std::vector<std::string> modelPathsForCache = {modelDir};
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             config.hotwords_file = *hotwordsFile;
             config.decoding_method = "modified_beam_search";
@@ -496,14 +527,30 @@ SttInitializeResult SttWrapper::initialize(
             LOGI("Initializing non-Whisper model");
         }
         try {
-            auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
-            if (created.Get() == nullptr) {
+            const auto ladder = sherpa_onnx::RunProviderLadder(
+                requestedProvider, modelPathsForCache, "stt",
+                [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+                    config.model_config.provider = step.engine_provider;
+                    auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
+                    if (created.Get() == nullptr) {
+                        *error = "OfflineRecognizer::Create returned null";
+                        return false;
+                    }
+                    pImpl->recognizer = std::move(created);
+                    return true;
+                },
+                [&](std::string* error) {
+                    return WarmUpOfflineStt(pImpl->recognizer.value(), error);
+                },
+                [&]() { pImpl->recognizer.reset(); });
+            if (!ladder.ok) {
+                result.error = ladder.error;
                 result.success = false;
-                result.error = "OfflineRecognizer::Create returned null";
                 LOGE("[SherpaOnnx:init] stt Create Get()==null branch=reject");
                 return result;
             }
-            pImpl->recognizer = std::move(created);
+            pImpl->executionProvider = ladder.execution_provider;
+            result.executionProvider = ladder.execution_provider;
             LOGI("[SherpaOnnx:init] stt Create Get() ok");
         } catch (const std::exception& e) {
             LOGE("Failed to create recognizer: %s", e.what());
@@ -536,6 +583,10 @@ SttInitializeResult SttWrapper::initialize(
         LOGE("%s", result.error.c_str());
         return result;
     }
+}
+
+const std::string& SttWrapper::executionProvider() const {
+    return pImpl->executionProvider;
 }
 
 SttInitializeResult SttWrapper::initializeCustom(
@@ -780,7 +831,8 @@ SttInitializeResult SttWrapper::initializeCustom(
 
         config.decoding_method = "greedy_search";
         config.model_config.num_threads = numThreads.value_or(1);
-        config.model_config.provider = provider.value_or("cpu");
+        const std::string requestedProvider = provider.value_or("cpu");
+        const std::vector<std::string> modelPathsForCache = SttModelFiles(paths);
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             config.hotwords_file = *hotwordsFile;
             config.decoding_method = "modified_beam_search";
@@ -804,13 +856,29 @@ SttInitializeResult SttWrapper::initializeCustom(
         }
 
         try {
-            auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
-            if (created.Get() == nullptr) {
-                result.error = "OfflineRecognizer::Create returned null";
+            const auto ladder = sherpa_onnx::RunProviderLadder(
+                requestedProvider, modelPathsForCache, "stt",
+                [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+                    config.model_config.provider = step.engine_provider;
+                    auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
+                    if (created.Get() == nullptr) {
+                        *error = "OfflineRecognizer::Create returned null";
+                        return false;
+                    }
+                    pImpl->recognizer = std::move(created);
+                    return true;
+                },
+                [&](std::string* error) {
+                    return WarmUpOfflineStt(pImpl->recognizer.value(), error);
+                },
+                [&]() { pImpl->recognizer.reset(); });
+            if (!ladder.ok) {
+                result.error = ladder.error;
                 LOGE("[SherpaOnnx:init] stt custom Create Get()==null branch=reject");
                 return result;
             }
-            pImpl->recognizer = std::move(created);
+            pImpl->executionProvider = ladder.execution_provider;
+            result.executionProvider = ladder.execution_provider;
             LOGI("[SherpaOnnx:init] stt custom Create Get() ok");
         } catch (const std::exception& e) {
             result.error = std::string("STT_INIT_FAILED: ") + e.what();

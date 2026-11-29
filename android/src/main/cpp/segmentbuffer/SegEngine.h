@@ -36,6 +36,8 @@ struct SegEnginePolicy {
   double vadThreshold = 0.5;
   int vadMinSpeechMs = 250;
   int vadMinSilenceMs = 250;
+  /** speech_vad_model: execution provider of the VAD model (`cpu`, `coreml`, ...). */
+  std::string provider = "cpu";
   double windowShiftRatio = 0.1;
   double minDurationOn = 0.3;
   double minDurationOff = 0.5;

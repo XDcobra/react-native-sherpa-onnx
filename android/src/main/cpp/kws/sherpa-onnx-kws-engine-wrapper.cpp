@@ -1,5 +1,8 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderLadder.h"
+
+#include <vector>
 
 #include <algorithm>
 #include <cmath>
@@ -65,7 +68,6 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.model_config.transducer.joiner = joiner.c_str();
   config.model_config.tokens = tokens.c_str();
   config.model_config.num_threads = std::max<int32_t>(1, numThreads);
-  config.model_config.provider = provider.empty() ? "cpu" : provider.c_str();
   config.model_config.debug = debug ? 1 : 0;
   config.model_config.model_type = "zipformer2";
   config.max_active_paths = maxActivePaths;
@@ -74,18 +76,50 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.keywords_threshold = keywordsThreshold;
   config.keywords_file = keywordsFile.c_str();
 
-  if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", &result.error, [&] {
-        spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
-      })) {
-    spotter_ = nullptr;
+  const std::string requestedProvider = provider.empty() ? "cpu" : provider;
+  const auto ladder = sherpa_onnx::RunProviderLadder(
+      requestedProvider, {encoder, decoder, joiner}, "keyword spotting",
+      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+        config.model_config.provider = step.engine_provider.c_str();
+        if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", error, [&] { spotter_ = SherpaOnnxCreateKeywordSpotter(&config); })) {
+          spotter_ = nullptr;
+          return false;
+        }
+        if (spotter_ == nullptr) {
+          *error = "SherpaOnnxCreateKeywordSpotter returned null";
+          return false;
+        }
+        return true;
+      },
+      [&](std::string* error) {
+        // 0.3 s of silence through a throwaway stream.
+        return GuardNativeRun("SherpaOnnxDecodeKeywordStream", error, [&] {
+          const SherpaOnnxOnlineStream* stream = SherpaOnnxCreateKeywordStream(spotter_);
+          if (stream == nullptr) return;
+          struct Owner {
+            const SherpaOnnxOnlineStream* s;
+            ~Owner() { SherpaOnnxDestroyOnlineStream(s); }
+          } owner{stream};
+          std::vector<float> silence(static_cast<size_t>(sampleRate_) * 3 / 10, 0.0f);
+          SherpaOnnxOnlineStreamAcceptWaveform(stream, sampleRate_, silence.data(),
+                                               static_cast<int32_t>(silence.size()));
+          SherpaOnnxOnlineStreamInputFinished(stream);
+          while (SherpaOnnxIsKeywordStreamReady(spotter_, stream) == 1) {
+            SherpaOnnxDecodeKeywordStream(spotter_, stream);
+          }
+        });
+      },
+      [&]() {
+        SherpaOnnxDestroyKeywordSpotter(spotter_);
+        spotter_ = nullptr;
+      });
+  if (!ladder.ok) {
+    result.error = ladder.error;
     KWS_LOGE("init fail: %s", result.error.c_str());
     return result;
   }
-  if (spotter_ == nullptr) {
-    result.error = "SherpaOnnxCreateKeywordSpotter returned null";
-    KWS_LOGE("init fail: %s", result.error.c_str());
-    return result;
-  }
+  executionProvider_ = ladder.execution_provider;
+  result.executionProvider = executionProvider_;
 
   KWS_LOGI("initialized zipformer2 sr=%d", sampleRate_);
   result.success = true;
@@ -106,6 +140,10 @@ void KwsEngineWrapper::unload() {
 }
 
 bool KwsEngineWrapper::isInitialized() const { return spotter_ != nullptr; }
+
+const std::string& KwsEngineWrapper::executionProvider() const {
+  return executionProvider_;
+}
 
 int32_t KwsEngineWrapper::getSampleRate() const { return sampleRate_; }
 

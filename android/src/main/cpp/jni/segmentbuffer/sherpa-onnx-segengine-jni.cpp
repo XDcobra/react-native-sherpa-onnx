@@ -358,6 +358,9 @@ bool policyFromJson(const std::string &json, SegEnginePolicy *out, std::string *
   out->vadThreshold = jsonDouble(root.field("vadThreshold"), out->vadThreshold);
   out->vadMinSpeechMs = jsonInt(root.field("vadMinSpeechMs"), out->vadMinSpeechMs);
   out->vadMinSilenceMs = jsonInt(root.field("vadMinSilenceMs"), out->vadMinSilenceMs);
+  if (const JsonVal *v = root.field("provider")) {
+    if (v->type == JsonVal::String && !v->s.empty()) out->provider = v->s;
+  }
   out->windowShiftRatio = jsonDouble(root.field("windowShiftRatio"), out->windowShiftRatio);
   // Policy keys are ms; the engine policy keeps seconds (pyannote runtime).
   out->minDurationOn =

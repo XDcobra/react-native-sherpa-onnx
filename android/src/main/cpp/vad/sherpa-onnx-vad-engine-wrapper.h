@@ -9,6 +9,8 @@
 namespace sherpaonnx {
 
 struct VadEngineInitializeResult {
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
   bool success = false;
   std::string error;
 };
@@ -59,6 +61,8 @@ class VadEngineWrapper {
   int32_t windowSize() const;
 
   bool isInitialized() const;
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const;
   void release();
 
  private:

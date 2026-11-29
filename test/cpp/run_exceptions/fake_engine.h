@@ -6,6 +6,10 @@
 // std::exception) when an execution provider or a Run fails, or
 // std::bad_alloc when memory runs out, and its C API does not catch either.
 
+#include <set>
+#include <string>
+#include <vector>
+
 namespace fake_engine {
 
 enum class Throw {
@@ -22,7 +26,18 @@ struct State {
   int liveHandles = 0;
   int liveStreams = 0;
   int liveResults = 0;
+  // Provider steps of the init fallback: `cpu`, `xnnpack`, `nnapi`,
+  // `coreml/MLProgram`, `coreml/NeuralNetwork` (read from the config file the
+  // ladder hands over). Create or Run throws at the listed steps.
+  std::set<std::string> createFailSteps;
+  std::set<std::string> runFailSteps;
+  // Every Create in order, as steps.
+  std::vector<std::string> createdSteps;
+  std::string currentStep = "cpu";
 };
+
+// The step a provider string names (see State::createFailSteps).
+std::string StepOf(const char* provider);
 
 State& S();
 void Reset();

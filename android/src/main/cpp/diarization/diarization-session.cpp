@@ -83,6 +83,10 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   timeline_config_.min_duration_on = config.min_duration_on;
   timeline_config_.min_duration_off = config.min_duration_off;
   working_sample_rate_ = segmentation_.meta().sample_rate;
+  // One provider for the engine: the accelerated one when either model runs on it.
+  execution_provider_ = segmentation_.executionProvider() != "cpu"
+                            ? segmentation_.executionProvider()
+                            : embedding_.executionProvider();
   initialized_ = true;
   return Status::Ok();
 }

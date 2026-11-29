@@ -60,8 +60,7 @@ int32_t OcrArgmax(const float* row, int n) {
   return best;
 }
 
-Ort::SessionOptions OcrMakeVlmSessionOptions(int num_threads,
-                                             std::string_view provider) {
+Ort::SessionOptions OcrMakeVlmSessionOptions(int num_threads) {
   Ort::SessionOptions options;
   options.SetIntraOpNumThreads(std::max(1, num_threads));
   options.SetInterOpNumThreads(1);
@@ -72,7 +71,6 @@ Ort::SessionOptions OcrMakeVlmSessionOptions(int num_threads,
   options.DisableCpuMemArena();
   options.DisableMemPattern();
   options.AddConfigEntry("session.disable_prepacking", "1");
-  ApplyOrtProvider(options, provider);
   return options;
 }
 
@@ -80,12 +78,15 @@ std::unique_ptr<Ort::Session> OcrCreateOrtSession(
     Ort::Env& env, const Ort::SessionOptions& options, const std::string& path,
     const char* label, std::string_view provider) {
   const char* who = (label != nullptr && label[0] != '\0') ? label : "session";
-  const std::string prov = provider.empty() ? "cpu" : std::string(provider);
+  const OrtProviderAttempt attempt = PlanOrtProviderAttempts(provider, {path}).front();
+  const std::string prov = attempt.Describe().empty() ? "cpu" : attempt.Describe();
+  Ort::SessionOptions attempt_options = options.Clone();
+  ApplyOrtProviderAttempt(&Ort::GetApi(), attempt_options, attempt);
   OCR_LOGI("ocr session create %s provider=%s path=%s", who, prov.c_str(), path.c_str());
   const auto t0 = std::chrono::steady_clock::now();
   OrtSession* raw = nullptr;
   OrtStatus* status =
-      Ort::GetApi().CreateSession(env, path.c_str(), options, &raw);
+      Ort::GetApi().CreateSession(env, path.c_str(), attempt_options, &raw);
   if (status != nullptr) {
     const char* msg = Ort::GetApi().GetErrorMessage(status);
     const std::string err =
@@ -93,14 +94,15 @@ std::unique_ptr<Ort::Session> OcrCreateOrtSession(
     Ort::GetApi().ReleaseStatus(status);
     OCR_LOGE("ocr session create failed %s provider=%s: %s", who, prov.c_str(),
              err.c_str());
-    throw std::runtime_error(std::string("OCR session '") + who + "' failed (" +
-                             prov + "): " + err);
+    throw std::runtime_error(std::string("OCR session '") + who + "' failed (" + prov +
+                             "): " + err);
   }
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                       std::chrono::steady_clock::now() - t0)
                       .count();
   OCR_LOGI("ocr session create ok %s provider=%s %lld ms", who, prov.c_str(),
            static_cast<long long>(ms));
+  LogOrtSessionPlacement(&Ort::GetApi(), raw, attempt, who);
   return std::make_unique<Ort::Session>(raw);
 }
 

@@ -9,6 +9,8 @@
 
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/ProviderError.h"
+#include "ort/ProviderLadder.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -725,74 +727,50 @@ struct OrtSessionCache {
   int32_t num_threads = 0;
   std::string input_name;
   std::string output_name;
+  /** The execution provider that runs (after the init fallback). */
+  std::string execution_provider = "cpu";
 };
 
 static std::mutex g_ort_cache_mutex;
 static OrtSessionCache g_ort_cache;
 
-static void EnsureOrtSessionCacheLocked(const std::string& model_path,
-                                        const std::string& provider,
-                                        int32_t num_threads) {
-  if (g_ort_cache.api == nullptr) {
-    g_ort_cache.api = ResolveOrtApiForAlignment();
-    CheckOrtStatus(
-        g_ort_cache.api,
-        g_ort_cache.api->CreateEnv(
-            ORT_LOGGING_LEVEL_WARNING,
-            "sherpa-onnx-ctc-align",
-            &g_ort_cache.env),
-        "CreateEnv failed");
-    CheckOrtStatus(
-        g_ort_cache.api,
-        g_ort_cache.api->GetAllocatorWithDefaultOptions(&g_ort_cache.allocator),
-        "GetAllocatorWithDefaultOptions failed");
-  }
-
-  if (g_ort_cache.session != nullptr && g_ort_cache.model_path == model_path &&
-      g_ort_cache.provider == provider &&
-      g_ort_cache.num_threads == num_threads) {
-    return;
-  }
-
-  if (g_ort_cache.session != nullptr) {
-    g_ort_cache.api->ReleaseSession(g_ort_cache.session);
-    g_ort_cache.session = nullptr;
-    g_ort_cache.input_name.clear();
-    g_ort_cache.output_name.clear();
-  }
-  if (g_ort_cache.session_options != nullptr) {
-    g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
-    g_ort_cache.session_options = nullptr;
-  }
-  CheckOrtStatus(
-      g_ort_cache.api,
-      g_ort_cache.api->CreateSessionOptions(&g_ort_cache.session_options),
-      "CreateSessionOptions failed");
-  if (num_threads < 0) {
-    throw std::runtime_error(
-        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
-  }
-  if (num_threads >= 1) {
-    if (g_ort_cache.api->SetIntraOpNumThreads == nullptr) {
-      throw std::runtime_error(
-          "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
-    }
-    CheckOrtStatus(
-        g_ort_cache.api,
-        g_ort_cache.api->SetIntraOpNumThreads(
-            g_ort_cache.session_options, num_threads),
-        "SetIntraOpNumThreads failed");
-  }
-  ApplyOrtProvider(g_ort_cache.api, g_ort_cache.session_options, provider);
-
-  CheckOrtStatus(
-      g_ort_cache.api,
-      g_ort_cache.api->CreateSession(
-          g_ort_cache.env,
-          model_path.c_str(),
-          g_ort_cache.session_options,
-          &g_ort_cache.session),
-      "CreateSession failed");
+// Creates the session for one provider step (`engine_provider` as the ladder
+// hands it over) and reads its input / output names. Throws on failure.
+static void BuildOrtSessionLocked(const std::string& model_path,
+                                  const std::string& engine_provider,
+                                  int32_t num_threads) {
+  const OrtProviderAttempt attempt =
+      PlanOrtProviderAttempts(engine_provider, {model_path}).front();
+  g_ort_cache.session = [&]() {
+        if (g_ort_cache.session_options != nullptr) {
+          g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
+          g_ort_cache.session_options = nullptr;
+        }
+        CheckOrtStatus(
+            g_ort_cache.api,
+            g_ort_cache.api->CreateSessionOptions(&g_ort_cache.session_options),
+            "CreateSessionOptions failed");
+        if (num_threads >= 1) {
+          CheckOrtStatus(
+              g_ort_cache.api,
+              g_ort_cache.api->SetIntraOpNumThreads(
+                  g_ort_cache.session_options, num_threads),
+              "SetIntraOpNumThreads failed");
+        }
+        ApplyOrtProviderAttempt(g_ort_cache.api, g_ort_cache.session_options,
+                                attempt);
+        OrtSession* session = nullptr;
+        CheckOrtStatus(
+            g_ort_cache.api,
+            g_ort_cache.api->CreateSession(
+                g_ort_cache.env,
+                model_path.c_str(),
+                g_ort_cache.session_options,
+                &session),
+            "CreateSession failed");
+        LogOrtSessionPlacement(g_ort_cache.api, session, attempt, "alignment");
+        return session;
+  }();
 
   size_t input_count = 0;
   size_t output_count = 0;
@@ -833,6 +811,82 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
     throw std::runtime_error("Alignment model has empty input/output names");
   }
 
+}
+
+static void ReleaseOrtSessionLocked() {
+  if (g_ort_cache.session != nullptr) {
+    g_ort_cache.api->ReleaseSession(g_ort_cache.session);
+    g_ort_cache.session = nullptr;
+  }
+  g_ort_cache.input_name.clear();
+  g_ort_cache.output_name.clear();
+}
+
+static std::vector<std::vector<float>> RunOrtInferenceLocked(const std::vector<float>& samples);
+
+static void EnsureOrtSessionCacheLocked(const std::string& model_path,
+                                        const std::string& provider,
+                                        int32_t num_threads) {
+  if (g_ort_cache.api == nullptr) {
+    g_ort_cache.api = ResolveOrtApiForAlignment();
+    CheckOrtStatus(
+        g_ort_cache.api,
+        g_ort_cache.api->CreateEnv(
+            ORT_LOGGING_LEVEL_WARNING,
+            "sherpa-onnx-ctc-align",
+            &g_ort_cache.env),
+        "CreateEnv failed");
+    CheckOrtStatus(
+        g_ort_cache.api,
+        g_ort_cache.api->GetAllocatorWithDefaultOptions(&g_ort_cache.allocator),
+        "GetAllocatorWithDefaultOptions failed");
+  }
+
+  if (g_ort_cache.session != nullptr && g_ort_cache.model_path == model_path &&
+      g_ort_cache.provider == provider &&
+      g_ort_cache.num_threads == num_threads) {
+    return;
+  }
+
+  if (g_ort_cache.session != nullptr) {
+    g_ort_cache.api->ReleaseSession(g_ort_cache.session);
+    g_ort_cache.session = nullptr;
+    g_ort_cache.input_name.clear();
+    g_ort_cache.output_name.clear();
+  }
+  if (g_ort_cache.session_options != nullptr) {
+    g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
+    g_ort_cache.session_options = nullptr;
+  }
+  if (num_threads < 0) {
+    throw std::runtime_error(
+        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
+  }
+  if (num_threads >= 1 && g_ort_cache.api->SetIntraOpNumThreads == nullptr) {
+    throw std::runtime_error(
+        "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
+  }
+  // CoreML: MLProgram -> NeuralNetwork -> cpu (xnnpack / nnapi -> cpu), each
+  // step with a warm-up run on 0.3 s of silence; the cache key stays the
+  // requested provider.
+  const auto ladder = RunProviderLadder(
+      provider, {model_path}, "alignment",
+      [&](const ProviderStep& step, std::string* error) {
+        (void)error;
+        BuildOrtSessionLocked(model_path, step.engine_provider, num_threads);
+        return true;
+      },
+      [&](std::string* error) {
+        (void)error;
+        (void)RunOrtInferenceLocked(std::vector<float>(4800, 0.0f));
+        return true;
+      },
+      [&]() { ReleaseOrtSessionLocked(); });
+  if (!ladder.ok) {
+    ReleaseOrtSessionLocked();
+    throw std::runtime_error(ladder.error);
+  }
+  g_ort_cache.execution_provider = ladder.execution_provider;
   g_ort_cache.model_path = model_path;
   g_ort_cache.provider = provider;
   g_ort_cache.num_threads = num_threads;
@@ -849,6 +903,18 @@ static std::vector<std::vector<float>> RunOrtInference(
 
   std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
   EnsureOrtSessionCacheLocked(modelPath, provider, num_threads);
+  try {
+    return RunOrtInferenceLocked(samples);
+  } catch (const std::exception& e) {
+    const std::string code =
+        ProviderFailedCode("ALIGNMENT", g_ort_cache.execution_provider);
+    if (code.empty()) throw;
+    throw std::runtime_error(code + ": " +
+                             ProviderFailedMessage(e.what(), g_ort_cache.execution_provider));
+  }
+}
+
+static std::vector<std::vector<float>> RunOrtInferenceLocked(const std::vector<float>& samples) {
   const OrtApi* api = g_ort_cache.api;
 
   OrtMemoryInfo* memoryInfo = nullptr;

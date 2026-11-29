@@ -37,6 +37,9 @@ class SortformerStreamingModel : public IStreamingDiarizer {
 
   const StreamingDiarizerInfo& GetInfo() const override { return info_; }
 
+  /** The execution provider that runs (cpu after an init fallback). */
+  std::string ExecutionProvider() const override { return execution_provider_; }
+
   // Expose state update and cache compression routines for unit testing
   struct StateSnapshot {
     int32_t fifo_len = 0;
@@ -92,6 +95,8 @@ class SortformerStreamingModel : public IStreamingDiarizer {
   std::vector<float> chunk_preds_scratch_;
 
   // Internal helpers
+  Status InitializeOnce(const StreamingDiarizerConfig& config);
+  std::string execution_provider_ = "cpu";
   Status LoadMetadata(const std::string& model_path,
                       const std::string& metadata_path);
   void UpdateSilenceProfile(const float* embs, const float* preds,

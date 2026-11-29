@@ -50,6 +50,24 @@ inline TtsGenerateError TtsErrorFromException(const std::exception& e) {
     return {kTtsErrorGenerate, "TTS generation failed: " + what};
 }
 
+/** Generation threw under an accelerated execution provider (CoreML, NNAPI, ...). */
+inline constexpr const char* kTtsErrorProvider = "TTS_PROVIDER_FAILED";
+
+/**
+ * A generate failure under a provider other than cpu becomes TTS_PROVIDER_FAILED
+ * (the app may re-create the engine on cpu). Out of memory keeps its code.
+ */
+inline TtsGenerateError TtsErrorUnderProvider(TtsGenerateError error,
+                                              const std::string& executionProvider) {
+    if (error.code != kTtsErrorGenerate || executionProvider.empty() ||
+        executionProvider == "cpu") {
+        return error;
+    }
+    return {kTtsErrorProvider,
+            "TTS generation failed under execution provider " + executionProvider + ": " +
+                error.message};
+}
+
 inline TtsGenerateError TtsErrorFromUnknownException() {
     return {kTtsErrorGenerate, "TTS generation failed with an unknown native error"};
 }

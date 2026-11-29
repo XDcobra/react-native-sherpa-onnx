@@ -5,7 +5,6 @@
 #include "DoctrRecDecode.h"
 #include "OcrOrtEnv.h"
 #include "OcrOrtHelpers.h"
-#include "ort/ApplyOrtProvider.h"
 
 #include <onnxruntime_cxx_api.h>
 
@@ -92,7 +91,6 @@ void DoctrBackend::Load(const std::string& model_dir, const OcrLoadOptions& opti
   session_options_ = std::make_unique<Ort::SessionOptions>();
   session_options_->SetIntraOpNumThreads(std::max(1, options_.num_threads));
   session_options_->SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-  ApplyOrtProvider(*session_options_, options_.provider);
 
   det_session_ =
       OcrCreateOrtSession(env, *session_options_, det_path, "det.onnx", options_.provider);

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -55,13 +56,13 @@ class AudioTaggingWrapper::Impl {
     modelPath_ = modelPath;
     labelsPath_ = labelsPath;
     provider_ = provider.empty() ? "cpu" : provider;
+    requestedProvider_ = provider_;
     defaultTopK_ = topK > 0 ? topK : 5;
 
     SherpaOnnxAudioTaggingConfig config;
     std::memset(&config, 0, sizeof(config));
     config.model.num_threads = numThreads > 0 ? numThreads : 1;
     config.model.debug = debug ? 1 : 0;
-    config.model.provider = provider_.c_str();
     config.labels = labelsPath_.c_str();
     config.top_k = defaultTopK_;
 
@@ -71,18 +72,38 @@ class AudioTaggingWrapper::Impl {
       config.model.zipformer.model = modelPath_.c_str();
     }
 
-    if (!GuardNativeRun("SherpaOnnxCreateAudioTagging", &out.error, [&] {
-          handle_ = SherpaOnnxCreateAudioTagging(&config);
-        })) {
-      handle_ = nullptr;
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider_, {modelPath_}, "audio tagging",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+          config.model.provider = step.engine_provider.c_str();
+          if (!GuardNativeRun("SherpaOnnxCreateAudioTagging", error, [&] { handle_ = SherpaOnnxCreateAudioTagging(&config); })) {
+            handle_ = nullptr;
+            return false;
+          }
+          if (handle_ == nullptr) {
+            *error = "SherpaOnnxCreateAudioTagging returned null";
+            return false;
+          }
+          return true;
+        },
+        [&](std::string* error) {
+          std::vector<float> silence(4800, 0.0f);
+          const AudioTaggingComputeResult r =
+              compute(silence.data(), static_cast<int32_t>(silence.size()), 16000, 1);
+          if (!r.success) *error = r.error;
+          return r.success;
+        },
+        [&]() {
+          SherpaOnnxDestroyAudioTagging(handle_);
+          handle_ = nullptr;
+        });
+    if (!ladder.ok) {
+      out.error = ladder.error;
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
-    if (handle_ == nullptr) {
-      out.error = "SherpaOnnxCreateAudioTagging returned null";
-      AT_LOGE("init fail: %s", out.error.c_str());
-      return out;
-    }
+    executionProvider_ = ladder.execution_provider;
+    out.executionProvider = executionProvider_;
 
     out.success = true;
     AT_LOGI("init ok type=%s topK=%d model=%s", modelType_.c_str(),
@@ -148,6 +169,10 @@ class AudioTaggingWrapper::Impl {
     });
     if (!ran) {
       out.events.clear();
+      out.errorCode = sherpa_onnx::ProviderFailedCode("AUDIO_TAGGING", executionProvider_);
+      if (!out.errorCode.empty()) {
+        out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
+      }
       AT_LOGE("compute fail: %s", out.error.c_str());
       return out;
     }
@@ -180,6 +205,10 @@ class AudioTaggingWrapper::Impl {
   std::string labelsPath_;
   std::string provider_;
   int32_t defaultTopK_ = 5;
+
+ public:
+  std::string requestedProvider_;
+  std::string executionProvider_ = "cpu";
 };
 
 AudioTaggingWrapper::AudioTaggingWrapper()
@@ -210,6 +239,10 @@ AudioTaggingComputeResult AudioTaggingWrapper::compute(
 
 int32_t AudioTaggingWrapper::defaultTopK() const {
   return pImpl->defaultTopK();
+}
+
+const std::string& AudioTaggingWrapper::executionProvider() const {
+  return pImpl->executionProvider_;
 }
 
 bool AudioTaggingWrapper::isInitialized() const {

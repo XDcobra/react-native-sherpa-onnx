@@ -503,7 +503,7 @@ bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRa
   cfg.modelPath = onnxPath;
   cfg.sampleRate = std::max(1, sampleRate);
   cfg.numThreads = 1;
-  cfg.provider = "cpu";
+  cfg.provider = engine->policy.provider.empty() ? "cpu" : engine->policy.provider;
   cfg.debug = false;
   cfg.scoreThreshold = engine->policy.vadThreshold;
   cfg.minSpeechDurationMs = std::max(1, engine->policy.vadMinSpeechMs);

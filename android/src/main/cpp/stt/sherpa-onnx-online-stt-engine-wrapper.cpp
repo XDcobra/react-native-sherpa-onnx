@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "ort/ProviderLadder.h"
 
 #include <cmath>
 #include "sherpa-onnx-stt-modeling-unit.h"
@@ -226,7 +227,6 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   config.rule_fars = ruleFars;
   config.blank_penalty = blankPenalty;
   config.model_config.num_threads = numThreads <= 0 ? 1 : numThreads;
-  config.model_config.provider = provider.empty() ? "cpu" : provider;
   config.model_config.debug = debug;
   config.model_config.tokens =
       paths.count("tokens") ? paths.at("tokens") : "";
@@ -241,26 +241,48 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     return result;
   }
 
-  try {
-    sherpa_onnx::cxx::OnlineRecognizer rec =
-        sherpa_onnx::cxx::OnlineRecognizer::Create(config);
-    if (rec.Get() == nullptr) {
-      result.error = "OnlineRecognizer::Create returned null";
-      LOGE("[SherpaOnnx:init] online-stt Create Get()==null branch=reject");
-      return result;
-    }
-    recognizerOut =
-        std::make_unique<sherpa_onnx::cxx::OnlineRecognizer>(std::move(rec));
-    sampleRateOut = config.feat_config.sample_rate;
-    result.success = true;
-    LOGI("[SherpaOnnx:init] online-stt Create Get() ok");
-  } catch (const std::exception& e) {
-    result.error = std::string("OnlineRecognizer Create failed: ") + e.what();
-    LOGE("%s", result.error.c_str());
-  } catch (...) {
-    result.error = "OnlineRecognizer Create failed: unknown error";
-    LOGE("%s", result.error.c_str());
+  std::vector<std::string> modelFiles;
+  for (const auto& kv : paths) modelFiles.push_back(kv.second);
+  const auto ladder = sherpa_onnx::RunProviderLadder(
+      provider.empty() ? "cpu" : provider, modelFiles, "streaming stt",
+      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+        config.model_config.provider = step.engine_provider;
+        sherpa_onnx::cxx::OnlineRecognizer rec =
+            sherpa_onnx::cxx::OnlineRecognizer::Create(config);
+        if (rec.Get() == nullptr) {
+          *error = "OnlineRecognizer::Create returned null";
+          return false;
+        }
+        recognizerOut =
+            std::make_unique<sherpa_onnx::cxx::OnlineRecognizer>(std::move(rec));
+        return true;
+      },
+      [&](std::string* error) {
+        // 0.3 s of silence through a throwaway stream.
+        try {
+          std::vector<float> silence(4800, 0.0f);
+          auto stream = recognizerOut->CreateStream();
+          stream.AcceptWaveform(16000, silence.data(), static_cast<int32_t>(silence.size()));
+          stream.InputFinished();
+          while (recognizerOut->IsReady(&stream)) recognizerOut->Decode(&stream);
+          (void)recognizerOut->GetResult(&stream);
+          return true;
+        } catch (const std::exception& e) {
+          *error = e.what();
+        }
+        return false;
+      },
+      [&]() { recognizerOut.reset(); });
+  if (!ladder.ok) {
+    result.error = "OnlineRecognizer Create failed: " + ladder.error;
+    LOGE("[SherpaOnnx:init] online-stt Create Get()==null branch=reject: %s",
+         result.error.c_str());
+    return result;
   }
+  sampleRateOut = config.feat_config.sample_rate;
+  result.success = true;
+  result.executionProvider = ladder.execution_provider;
+  LOGI("[SherpaOnnx:init] online-stt Create Get() ok");
   return result;
 }
 
@@ -271,6 +293,8 @@ struct OnlineSttWrapper::Impl {
   std::unordered_map<std::string, sherpa_onnx::cxx::OnlineStream> streams;
   int32_t sampleRate = 16000;
   bool initialized = false;
+  /** The execution provider that runs (after the init fallback). */
+  std::string executionProvider = "cpu";
 };
 
 OnlineSttWrapper::OnlineSttWrapper() : pImpl(std::make_unique<Impl>()) {}
@@ -321,6 +345,7 @@ OnlineSttInitResult OnlineSttWrapper::initialize(
       pImpl->recognizer, pImpl->sampleRate);
   if (initResult.success) {
     pImpl->initialized = true;
+    pImpl->executionProvider = initResult.executionProvider;
   }
   return initResult;
 }
@@ -363,6 +388,7 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(
       pImpl->recognizer, pImpl->sampleRate);
   if (initResult.success) {
     pImpl->initialized = true;
+    pImpl->executionProvider = initResult.executionProvider;
   }
   return initResult;
 }
@@ -444,6 +470,10 @@ void OnlineSttWrapper::unload() {
   pImpl->streams.clear();
   pImpl->recognizer.reset();
   pImpl->initialized = false;
+}
+
+const std::string& OnlineSttWrapper::executionProvider() const {
+  return pImpl->executionProvider;
 }
 
 bool OnlineSttWrapper::isInitialized() const {

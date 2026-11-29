@@ -369,6 +369,29 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   endif()
 endif()
 
+# Execution-provider sources (ApplyOrtProvider, CoreML config / probe, the init
+# fallback ladder). Every engine wrapper uses them. LINK_ORT also links the
+# host ONNX Runtime (targets that already link one pass NO_LINK).
+set(SHERPA_ORT_PROVIDER_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
+)
+function(sherpa_add_ort_provider target mode)
+  target_sources(${target} PRIVATE ${SHERPA_ORT_PROVIDER_SOURCES})
+  target_include_directories(${target} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${_ORT_API_WRAPPER}"
+    "${_ORT_HOST_INCLUDE}"
+  )
+  if(mode STREQUAL "LINK_ORT")
+    target_link_directories(${target} PRIVATE "${_ORT_HOST_LIBDIR}")
+    target_link_libraries(${target} PRIVATE onnxruntime)
+    set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "${_ORT_HOST_LIBDIR}")
+  endif()
+endfunction()
+
 # --- Diarization core unit tests ---
 set(DIARIZATION_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/diarization")
 set(DIARIZATION_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/diarization")
@@ -393,6 +416,9 @@ add_executable(diarization_core_test
   "${DIARIZATION_CORE_DIR}/streaming-diarizer-factory.cpp"
   "${DIARIZATION_CORE_DIR}/sherpa-onnx-streaming-diarization-wrapper.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
 )
 target_include_directories(diarization_core_test PRIVATE
   "${DIARIZATION_CORE_DIR}"
@@ -510,8 +536,12 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   add_executable(ctc_alignment_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/alignment/ctc_alignment_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/apply_ort_provider_host_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_ladder_host_test.cpp"
     "${ALIGNMENT_CPP}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(ctc_alignment_host_test PRIVATE
     "${_ORT_API_WRAPPER}"
@@ -610,6 +640,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/doc_vlm/DocVlmTokenizer.cpp"
     ${NEMOTRON_PARSE_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(ppocr_host_test PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
@@ -680,6 +713,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/doc_vlm/DocVlmTokenizer.cpp"
     ${NEMOTRON_PARSE_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(doctr_host_test PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
@@ -733,6 +769,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/markup/OcrOtsl.cpp"
     "${OCR_CPP_ROOT}/markup/OcrElementKind.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(doc_vlm_host_test PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
@@ -779,6 +818,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/markup/OcrElementKind.cpp"
     "${OCR_CPP_ROOT}/markup/OcrMarkdownText.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(nemotron_parse_host_test PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
@@ -821,6 +863,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/OcrTextUtils.cpp"
     ${PADDLEOCR_VL_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(paddleocr_vl_host_test PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
@@ -2138,6 +2183,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(slid_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(slid_host_test NO_LINK)
   add_test(NAME slid_host_test COMMAND $<TARGET_FILE:slid_host_test>)
   set_tests_properties(slid_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2181,6 +2227,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(audio_tagging_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(audio_tagging_host_test NO_LINK)
   add_test(NAME audio_tagging_host_test
     COMMAND $<TARGET_FILE:audio_tagging_host_test>)
   set_tests_properties(audio_tagging_host_test PROPERTIES
@@ -2225,6 +2272,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(punctuation_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(punctuation_host_test NO_LINK)
   add_test(NAME punctuation_host_test
     COMMAND $<TARGET_FILE:punctuation_host_test>)
   set_tests_properties(punctuation_host_test PROPERTIES
@@ -2268,6 +2316,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(vad_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(vad_host_test NO_LINK)
   add_test(NAME vad_host_test COMMAND $<TARGET_FILE:vad_host_test>)
   set_tests_properties(vad_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2310,6 +2359,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(kws_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(kws_host_test NO_LINK)
   add_test(NAME kws_host_test COMMAND $<TARGET_FILE:kws_host_test>)
   set_tests_properties(kws_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2360,6 +2410,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(stt_offline_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(stt_offline_host_test NO_LINK)
   add_test(NAME stt_offline_host_test
     COMMAND $<TARGET_FILE:stt_offline_host_test>)
   set_tests_properties(stt_offline_host_test PROPERTIES
@@ -2411,6 +2462,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(stt_online_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(stt_online_host_test NO_LINK)
   add_test(NAME stt_online_host_test
     COMMAND $<TARGET_FILE:stt_online_host_test>)
   set_tests_properties(stt_online_host_test PROPERTIES
@@ -2464,6 +2516,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   else()
     target_link_libraries(tts_host_test PRIVATE gtest_main)
   endif()
+  sherpa_add_ort_provider(tts_host_test NO_LINK)
   add_test(NAME tts_host_test COMMAND $<TARGET_FILE:tts_host_test>)
   set_tests_properties(tts_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2553,4 +2606,5 @@ if(TARGET GTest::gtest)
 else()
   target_link_libraries(native_run_exception_test PRIVATE gtest_main)
 endif()
-add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
+sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
+  add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)

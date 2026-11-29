@@ -1,4 +1,9 @@
 #include "sherpa-onnx-separation-wrapper.h"
+#include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
+#include "../ort/ProviderLadder.h"
+
+#include <vector>
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-separation.h"
@@ -168,6 +173,8 @@ SeparationProcessResult ToSeparationProcessResult(
 class SeparationWrapper::Impl {
 public:
     bool initialized = false;
+    /** The execution provider that runs (after the init fallback). */
+    std::string executionProvider = "cpu";
     const SherpaOnnxOfflineSourceSeparation* separation = nullptr;
 };
 
@@ -224,36 +231,53 @@ SeparationInitializeResult SeparationWrapper::initialize(
         engineConfig.accompaniment.c_str(),
         engineConfig.uvrModel.c_str()
     );
-    try {
-        pImpl->separation =
-            SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
-    } catch (const std::exception& e) {
-        result.error = std::string(
-                           "Failed to create offline source separation engine: "
-                       ) +
-                       e.what();
-        LOGE("initialize threw: %s", result.error.c_str());
-        return result;
-    } catch (...) {
-        result.error =
-            "Failed to create offline source separation engine (unknown "
-            "exception)";
-        LOGE("initialize threw unknown exception");
+    const std::string requestedProvider =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider, {modelDir}, "separation",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+            engineConfig.provider = step.engine_provider;
+            engineConfig.config.model.provider = engineConfig.provider.c_str();
+            if (!GuardNativeRun("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
+                    pImpl->separation =
+                        SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
+                })) {
+                pImpl->separation = nullptr;
+                return false;
+            }
+            if (pImpl->separation == nullptr) {
+                *error =
+                    "Failed to create offline source separation engine (Create returned null "
+                    "- check model paths exist and are readable)";
+                return false;
+            }
+            return true;
+        },
+        [&](std::string* error) {
+            // 0.3 s of stereo silence at the engine rate.
+            return GuardNativeRun("SherpaOnnxOfflineSourceSeparationProcess", error, [&] {
+                const int32_t sr =
+                    SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(pImpl->separation);
+                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 44100) * 3 / 10, 0.0f);
+                const float* channels[] = {silence.data(), silence.data()};
+                const SherpaOnnxSourceSeparationOutput* output =
+                    SherpaOnnxOfflineSourceSeparationProcess(
+                        pImpl->separation, channels, 2, static_cast<int32_t>(silence.size()),
+                        sr > 0 ? sr : 44100);
+                if (output != nullptr) SherpaOnnxDestroySourceSeparationOutput(output);
+            });
+        },
+        [&]() {
+            SherpaOnnxDestroyOfflineSourceSeparation(pImpl->separation);
+            pImpl->separation = nullptr;
+        });
+    if (!ladder.ok) {
+        result.error = ladder.error;
+        LOGE("initialize failed: %s", result.error.c_str());
         return result;
     }
-    if (pImpl->separation == nullptr) {
-        result.error =
-            "Failed to create offline source separation engine (Create "
-            "returned null — check model paths exist and are readable)";
-        LOGE(
-            "initialize failed: %s vocals=%s accompaniment=%s uvr=%s",
-            result.error.c_str(),
-            engineConfig.vocals.c_str(),
-            engineConfig.accompaniment.c_str(),
-            engineConfig.uvrModel.c_str()
-        );
-        return result;
-    }
+    pImpl->executionProvider = ladder.execution_provider;
+    result.executionProvider = ladder.execution_provider;
 
     pImpl->initialized = true;
     result.success = true;
@@ -309,30 +333,53 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
         engineConfig.accompaniment.c_str(),
         engineConfig.uvrModel.c_str()
     );
-    try {
-        pImpl->separation =
-            SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
-    } catch (const std::exception& e) {
-        result.error = std::string(
-                           "Failed to create offline source separation engine: "
-                       ) +
-                       e.what();
-        LOGE("initializeCustom threw: %s", result.error.c_str());
-        return result;
-    } catch (...) {
-        result.error =
-            "Failed to create offline source separation engine (unknown "
-            "exception)";
-        LOGE("initializeCustom threw unknown exception");
+    const std::string requestedProvider =
+        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    const auto ladder = sherpa_onnx::RunProviderLadder(
+        requestedProvider, {paths.vocals, paths.accompaniment, paths.model}, "separation",
+        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+            engineConfig.provider = step.engine_provider;
+            engineConfig.config.model.provider = engineConfig.provider.c_str();
+            if (!GuardNativeRun("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
+                    pImpl->separation =
+                        SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
+                })) {
+                pImpl->separation = nullptr;
+                return false;
+            }
+            if (pImpl->separation == nullptr) {
+                *error =
+                    "Failed to create offline source separation engine (Create returned null "
+                    "- check model paths exist and are readable)";
+                return false;
+            }
+            return true;
+        },
+        [&](std::string* error) {
+            // 0.3 s of stereo silence at the engine rate.
+            return GuardNativeRun("SherpaOnnxOfflineSourceSeparationProcess", error, [&] {
+                const int32_t sr =
+                    SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(pImpl->separation);
+                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 44100) * 3 / 10, 0.0f);
+                const float* channels[] = {silence.data(), silence.data()};
+                const SherpaOnnxSourceSeparationOutput* output =
+                    SherpaOnnxOfflineSourceSeparationProcess(
+                        pImpl->separation, channels, 2, static_cast<int32_t>(silence.size()),
+                        sr > 0 ? sr : 44100);
+                if (output != nullptr) SherpaOnnxDestroySourceSeparationOutput(output);
+            });
+        },
+        [&]() {
+            SherpaOnnxDestroyOfflineSourceSeparation(pImpl->separation);
+            pImpl->separation = nullptr;
+        });
+    if (!ladder.ok) {
+        result.error = ladder.error;
+        LOGE("initialize failed: %s", result.error.c_str());
         return result;
     }
-    if (pImpl->separation == nullptr) {
-        result.error =
-            "Failed to create offline source separation engine (Create "
-            "returned null — check model paths exist and are readable)";
-        LOGE("initializeCustom failed: %s", result.error.c_str());
-        return result;
-    }
+    pImpl->executionProvider = ladder.execution_provider;
+    result.executionProvider = ladder.execution_provider;
 
     pImpl->initialized = true;
     result.success = true;
@@ -415,6 +462,11 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
         result.stems.clear();
         result.error =
             std::string("SherpaOnnxOfflineSourceSeparationProcess failed: ") + e.what();
+        result.errorCode =
+            sherpa_onnx::ProviderFailedCode("SEPARATION", pImpl->executionProvider);
+        if (!result.errorCode.empty()) {
+            result.error = sherpa_onnx::ProviderFailedMessage(result.error, pImpl->executionProvider);
+        }
         LOGE("processMonoSamples failed: %s", result.error.c_str());
         return result;
     } catch (...) {
@@ -446,6 +498,10 @@ int32_t SeparationWrapper::getNumStems() const {
 }
 
 bool SeparationWrapper::isInitialized() const { return pImpl->initialized; }
+
+const std::string& SeparationWrapper::executionProvider() const {
+    return pImpl->executionProvider;
+}
 
 void SeparationWrapper::release() {
     if (pImpl->separation != nullptr) {

@@ -1,5 +1,6 @@
 #include "pyannote-segmentation-model.h"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/ProviderLadder.h"
 
 #include <algorithm>
 #include <array>
@@ -159,6 +160,39 @@ void PyannoteSegmentationModel::Release() {
 
 Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
   Release();
+  // CoreML: MLProgram -> NeuralNetwork -> cpu (xnnpack / nnapi -> cpu), each
+  // step with one window of silence as warm-up.
+  Status last = Status::Ok();
+  const auto ladder = sherpa_onnx::RunProviderLadder(
+      options.provider.empty() ? "cpu" : options.provider, {options.model_path},
+      "pyannote segmentation",
+      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+        PyannoteLoadOptions step_options = options;
+        step_options.provider = step.engine_provider;
+        last = LoadOnce(step_options);
+        if (!last.ok) *error = last.message;
+        return last.ok;
+      },
+      [&](std::string* error) {
+        std::vector<float> silence(static_cast<size_t>(std::max(1, meta_.window_size)), 0.0f);
+        std::vector<float> logits;
+        int32_t frames = 0;
+        const Status st = ForwardWindow(silence.data(), static_cast<int32_t>(silence.size()),
+                                        &logits, &frames);
+        if (!st.ok) *error = st.message;
+        return st.ok;
+      },
+      [&]() { Release(); });
+  if (!ladder.ok) {
+    if (!last.ok) return last;
+    return Status::Fail(kErrModelLoad, ladder.error);
+  }
+  execution_provider_ = ladder.execution_provider;
+  return Status::Ok();
+}
+
+Status PyannoteSegmentationModel::LoadOnce(const PyannoteLoadOptions& options) {
+  Release();
 
   if (options.model_path.empty()) {
     return Status::Fail(kErrInvalidArgument, "segmentation model path is empty");
@@ -179,19 +213,13 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
         std::max(1, options.num_threads));
     impl->session_options.SetGraphOptimizationLevel(
         GraphOptimizationLevel::ORT_ENABLE_ALL);
-    sherpa_onnx::ApplyOrtProvider(impl->session_options, options.provider);
 
     const std::string model_file_path =
         ResolveSegmentationModelFile(options.model_path);
 
-#if defined(_WIN32)
-    std::wstring wide(model_file_path.begin(), model_file_path.end());
-    impl->session = std::make_unique<Ort::Session>(
-        impl->env, wide.c_str(), impl->session_options);
-#else
-    impl->session = std::make_unique<Ort::Session>(
-        impl->env, model_file_path.c_str(), impl->session_options);
-#endif
+    impl->session = sherpa_onnx::CreateOrtSessionWithProvider(
+        impl->env, model_file_path, impl->session_options, options.provider,
+        "pyannote segmentation");
 
     size_t num_inputs = impl->session->GetInputCount();
     size_t num_outputs = impl->session->GetOutputCount();

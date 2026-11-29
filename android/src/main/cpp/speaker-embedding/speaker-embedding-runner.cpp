@@ -1,4 +1,6 @@
 #include "speaker-embedding-runner.h"
+#include "../ort/ProviderError.h"
+#include "../ort/ProviderLadder.h"
 
 #include "speaker-embedding-registry-key.h"
 #include "../ort/NativeRunGuard.h"
@@ -32,6 +34,8 @@ struct SharedExtractor {
   RegistryKey key;
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
   int32_t dim = 0;
+  /** The execution provider that runs (after the init fallback). */
+  std::string execution_provider = "cpu";
   mutable std::timed_mutex compute_mutex;
 
   ~SharedExtractor() {
@@ -123,6 +127,11 @@ bool SpeakerEmbeddingRunner::isReady() const {
   return impl_ && impl_->shared && impl_->shared->extractor != nullptr;
 }
 
+const std::string& SpeakerEmbeddingRunner::executionProvider() const {
+  static const std::string kCpu = "cpu";
+  return isReady() ? impl_->shared->execution_provider : kCpu;
+}
+
 int32_t SpeakerEmbeddingRunner::dim() const {
   return isReady() ? impl_->shared->dim : 0;
 }
@@ -157,26 +166,57 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   config.model = key.model_path.c_str();
   config.num_threads = key.num_threads;
   config.debug = key.debug ? 1 : 0;
-  config.provider = key.provider.c_str();
 
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
-  std::string createError;
-  if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingExtractor", &createError,
-                      [&] {
-                        extractor =
-                            SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
-                      })) {
-    return Status::Fail(kErrInit, createError);
-  }
-  if (extractor == nullptr) {
-    return Status::Fail(kErrInit,
-                        "SherpaOnnxCreateSpeakerEmbeddingExtractor failed");
+  const auto ladder = sherpa_onnx::RunProviderLadder(
+      key.provider, {key.model_path}, "speaker embedding",
+      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+        config.provider = step.engine_provider.c_str();
+        if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingExtractor", error, [&] {
+              extractor = SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+            })) {
+          extractor = nullptr;
+          return false;
+        }
+        if (extractor == nullptr) {
+          *error = "SherpaOnnxCreateSpeakerEmbeddingExtractor failed";
+          return false;
+        }
+        return true;
+      },
+      [&](std::string* error) {
+        // 1 s of silence; a stream that is not ready yet is no failure.
+        return GuardNativeRun("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding", error, [&] {
+          const SherpaOnnxOnlineStream* stream =
+              SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor);
+          if (stream == nullptr) return;
+          struct StreamOwner {
+            const SherpaOnnxOnlineStream* s;
+            ~StreamOwner() { SherpaOnnxDestroyOnlineStream(s); }
+          } owner{stream};
+          std::vector<float> silence(16000, 0.0f);
+          SherpaOnnxOnlineStreamAcceptWaveform(stream, 16000, silence.data(),
+                                               static_cast<int32_t>(silence.size()));
+          SherpaOnnxOnlineStreamInputFinished(stream);
+          if (SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor, stream) == 1) {
+            const float* v = SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor, stream);
+            if (v != nullptr) SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(v);
+          }
+        });
+      },
+      [&]() {
+        SherpaOnnxDestroySpeakerEmbeddingExtractor(extractor);
+        extractor = nullptr;
+      });
+  if (!ladder.ok) {
+    return Status::Fail(kErrInit, ladder.error);
   }
 
   auto created = std::make_shared<SharedExtractor>();
   created->key = key;
   created->extractor = extractor;
   created->dim = SherpaOnnxSpeakerEmbeddingExtractorDim(extractor);
+  created->execution_provider = ladder.execution_provider;
   if (created->dim <= 0) {
     return Status::Fail(kErrInit, "embedding dim is invalid");
   }
@@ -315,6 +355,13 @@ Status SpeakerEmbeddingRunner::Compute(
       SherpaOnnxDestroyOnlineStream(stream);
     }
     out_embedding->clear();
+    const std::string provider_code =
+        sherpa_onnx::ProviderFailedCode("SPEAKER_EMBEDDING", impl_->shared->execution_provider);
+    if (!provider_code.empty()) {
+      return Status::Fail(
+          provider_code.c_str(),
+          sherpa_onnx::ProviderFailedMessage(guardError, impl_->shared->execution_provider));
+    }
     return Status::Fail(kErrCompute, guardError);
   }
   return result;

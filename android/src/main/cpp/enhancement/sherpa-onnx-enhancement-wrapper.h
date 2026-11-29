@@ -19,6 +19,8 @@ struct EnhancementInitializeResult {
     std::string modelType;
     int32_t sampleRate = 0;
     int32_t frameShiftInSamples = 0;
+    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    std::string executionProvider = "cpu";
 };
 
 struct EnhancedAudioResult {
@@ -26,6 +28,8 @@ struct EnhancedAudioResult {
     int32_t sampleRate = 0;
     // Non-empty when the engine threw (Run / execution-provider / OOM error).
     std::string error;
+    /** ENHANCEMENT_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
+    std::string errorCode;
 };
 
 struct SetVoiceSampleResult {
@@ -66,6 +70,8 @@ public:
     int32_t getSampleRate() const;
 
     bool isInitialized() const;
+    /** The execution provider that runs (cpu after an init fallback). */
+    const std::string& executionProvider() const;
 
     void release();
 
@@ -109,6 +115,8 @@ public:
     int32_t getFrameShiftInSamples() const;
 
     bool isInitialized() const;
+    /** The execution provider that runs (cpu after an init fallback). */
+    const std::string& executionProvider() const;
 
     void release();
 

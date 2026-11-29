@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "ort/OrtProviderLog.h"
+
 #if defined(__has_include)
 #if __has_include(<onnxruntime/core/session/onnxruntime_c_api.h>)
 #include <onnxruntime/core/session/onnxruntime_c_api.h>
@@ -40,18 +42,7 @@
 #endif
 #endif
 
-#if defined(__ANDROID__)
-#include <android/log.h>
-#define ORT_PROVIDER_LOGI(...) \
-  __android_log_print(ANDROID_LOG_INFO, "SherpaOnnx:ort", __VA_ARGS__)
-#else
-#define ORT_PROVIDER_LOGI(...)                          \
-  do {                                                  \
-    std::fprintf(stderr, "[SherpaOnnx:ort] ");          \
-    std::fprintf(stderr, __VA_ARGS__);                  \
-    std::fprintf(stderr, "\n");                         \
-  } while (0)
-#endif
+#define ORT_PROVIDER_LOGI(...) ::sherpa_onnx::OrtProviderLog(__VA_ARGS__)
 
 namespace sherpa_onnx {
 namespace {
@@ -75,49 +66,20 @@ ProviderKind ParseKind(std::string_view raw) {
   return ProviderKind::kUnknown;
 }
 
-std::string JoinAvailable(const OrtApi* api) {
-  if (api == nullptr || api->GetAvailableProviders == nullptr ||
-      api->ReleaseAvailableProviders == nullptr) {
-    return {};
-  }
-  char** names = nullptr;
-  int len = 0;
-  OrtStatus* status = api->GetAvailableProviders(&names, &len);
-  if (status != nullptr) {
-    api->ReleaseStatus(status);
-    return {};
-  }
+std::string JoinAvailable() {
   std::string joined;
-  for (int i = 0; i < len; ++i) {
-    if (names[i] == nullptr) continue;
+  for (const std::string& name : OrtAvailableProviders()) {
     if (!joined.empty()) joined += ", ";
-    joined += names[i];
+    joined += name;
   }
-  (void)api->ReleaseAvailableProviders(names, len);
   return joined;
 }
 
-bool HasAvailable(const OrtApi* api, const char* name) {
-  if (api == nullptr || name == nullptr || api->GetAvailableProviders == nullptr ||
-      api->ReleaseAvailableProviders == nullptr) {
-    return false;
+bool HasAvailable(const char* name) {
+  for (const std::string& n : OrtAvailableProviders()) {
+    if (n == name) return true;
   }
-  char** names = nullptr;
-  int len = 0;
-  OrtStatus* status = api->GetAvailableProviders(&names, &len);
-  if (status != nullptr) {
-    api->ReleaseStatus(status);
-    return false;
-  }
-  bool found = false;
-  for (int i = 0; i < len; ++i) {
-    if (names[i] != nullptr && std::string(names[i]) == name) {
-      found = true;
-      break;
-    }
-  }
-  (void)api->ReleaseAvailableProviders(names, len);
-  return found;
+  return false;
 }
 
 void ReleaseIfStatus(const OrtApi* api, OrtStatus* status, const char* what,
@@ -132,24 +94,164 @@ void ReleaseIfStatus(const OrtApi* api, OrtStatus* status, const char* what,
   }
 }
 
+void LogAndRelease(const OrtApi* api, OrtStatus* status, const char* what) {
+  if (status == nullptr) return;
+  const char* msg = api->GetErrorMessage(status);
+  ORT_PROVIDER_LOGI("Failed to apply %s: %s", what, msg != nullptr ? msg : "");
+  api->ReleaseStatus(status);
+}
+
+int ToIntOr(const std::string& s, int def) {
+  try {
+    size_t used = 0;
+    const int v = std::stoi(s, &used);
+    return used == s.size() ? v : def;
+  } catch (...) {
+    return def;
+  }
+}
+
+// Session keys of a caller's `coreml:<file>`, applied like sherpa-onnx's GetSessionOptionsImpl does.
+void ApplySessionKeys(const OrtApi* api, OrtSessionOptions* options, const OrtOptionMap& keys) {
+  for (const auto& kv : keys) {
+    const std::string& k = kv.first;
+    const std::string& v = kv.second;
+    if (k == "GraphOptimizationLevel") {
+      LogAndRelease(api,
+                    api->SetSessionGraphOptimizationLevel(
+                        options, static_cast<GraphOptimizationLevel>(ToIntOr(v, ORT_ENABLE_ALL))),
+                    k.c_str());
+    } else if (k == "LogSeverityLevel") {
+      LogAndRelease(api, api->SetSessionLogSeverityLevel(options, ToIntOr(v, 2)), k.c_str());
+    } else if (k == "EnableMemPattern") {
+      if (ToIntOr(v, 1) == 0) LogAndRelease(api, api->DisableMemPattern(options), k.c_str());
+    } else if (k == "EnableCpuMemArena") {
+      if (ToIntOr(v, 1) == 0) LogAndRelease(api, api->DisableCpuMemArena(options), k.c_str());
+    } else if (k == "ProfilingFilePrefix") {
+#if !defined(_WIN32)
+      LogAndRelease(api, api->EnableProfiling(options, v.c_str()), k.c_str());
+#endif
+    } else if (k.rfind("SessionConfig.", 0) == 0 && k.size() > 14) {
+      LogAndRelease(api, api->AddSessionConfigEntry(options, k.c_str() + 14, v.c_str()),
+                    k.c_str());
+    }
+  }
+}
+
+#if defined(__APPLE__) && defined(SHERPA_ONNX_HAS_COREML_FACTORY)
+void AppendCoreMl(const OrtApi* api, OrtSessionOptions* options, const OrtProviderAttempt& attempt,
+                  const std::string& available) {
+  // The placement summary (LogOrtSessionPlacement) needs this entry at session creation.
+  LogAndRelease(api,
+                api->AddSessionConfigEntry(options, "session.record_ep_graph_assignment_info", "1"),
+                "session.record_ep_graph_assignment_info");
+  std::vector<const char*> keys;
+  std::vector<const char*> values;
+  for (const auto& kv : attempt.coreml_options) {
+    keys.push_back(kv.first.c_str());
+    values.push_back(kv.second.c_str());
+  }
+  OrtStatus* status = api->SessionOptionsAppendExecutionProvider(options, "CoreML", keys.data(),
+                                                                 values.data(), keys.size());
+  if (status == nullptr) {
+    ORT_PROVIDER_LOGI("enabled %s available=%s", attempt.Describe().c_str(), available.c_str());
+    return;
+  }
+  // The options API rejected a key or value: the flags API still gives the format.
+  const char* msg = api->GetErrorMessage(status);
+  ORT_PROVIDER_LOGI("Failed to enable %s: %s. Fallback to the default CoreML options",
+                    attempt.Describe().c_str(), msg != nullptr ? msg : "");
+  api->ReleaseStatus(status);
+  auto it = attempt.coreml_options.find(kCoreMlModelFormat);
+  uint32_t flags = 0;
+  if (it != attempt.coreml_options.end() && it->second == kCoreMlMlProgram) {
+    flags |= COREML_FLAG_CREATE_MLPROGRAM;
+  }
+  status = OrtSessionOptionsAppendExecutionProvider_CoreML(options, flags);
+  if (status != nullptr) {
+    ReleaseIfStatus(api, status, "CoreML", available);
+  } else {
+    ORT_PROVIDER_LOGI("enabled CoreML flags=0x%x available=%s", flags, available.c_str());
+  }
+}
+#endif
+
 }  // namespace
 
-void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options,
-                      std::string_view provider) {
-  if (api == nullptr || options == nullptr) return;
+std::string OrtProviderAttempt::Describe() const {
+  if (!IsCoreMl()) return provider;
+  auto it = coreml_options.find(kCoreMlModelFormat);
+  return std::string("CoreML (ModelFormat=") +
+         (it != coreml_options.end() ? it->second : std::string(kCoreMlNeuralNetwork)) + ")";
+}
 
-  const ProviderKind kind = ParseKind(provider);
+std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider,
+                                                        const std::vector<std::string>& model_paths) {
+  std::vector<OrtProviderAttempt> attempts;
+  if (!IsCoreMlProvider(provider)) {
+    OrtProviderAttempt a;
+    a.provider = std::string(provider);
+    const ProviderKind kind = ParseKind(provider);
+    attempts.push_back(std::move(a));
+    if (kind == ProviderKind::kXnnpack || kind == ProviderKind::kNnapi) {
+      OrtProviderAttempt cpu;
+      cpu.provider = "cpu";
+      attempts.push_back(std::move(cpu));
+    }
+    return attempts;
+  }
+#if defined(__APPLE__)
+  CoreMlRequest req = ParseCoreMlRequest(provider);
+  if (!req.error.empty()) {
+    ORT_PROVIDER_LOGI("%s. Fallback to cpu", req.error.c_str());
+    OrtProviderAttempt cpu;
+    cpu.provider = "cpu";
+    attempts.push_back(std::move(cpu));
+    return attempts;
+  }
+  OrtProviderAttempt first;
+  first.provider = "coreml";
+  first.coreml_options = BuildCoreMlOptions(req.ep_options, model_paths);
+  first.session_keys = req.session_keys;
+  const bool ml_program = first.coreml_options[kCoreMlModelFormat] == kCoreMlMlProgram;
+  attempts.push_back(first);
+  if (ml_program) {
+    // Its own option map, so the NeuralNetwork models get their own cache key.
+    OrtOptionMap nn_keys = req.ep_options;
+    nn_keys[kCoreMlModelFormat] = kCoreMlNeuralNetwork;
+    OrtProviderAttempt nn = first;
+    nn.coreml_options = BuildCoreMlOptions(nn_keys, model_paths);
+    attempts.push_back(std::move(nn));
+  }
+  OrtProviderAttempt cpu;
+  cpu.provider = "cpu";
+  cpu.session_keys = req.session_keys;
+  attempts.push_back(std::move(cpu));
+#else
+  (void)model_paths;
+  OrtProviderAttempt a;
+  a.provider = "coreml";
+  attempts.push_back(std::move(a));
+#endif
+  return attempts;
+}
+
+void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
+                             const OrtProviderAttempt& attempt) {
+  if (api == nullptr || options == nullptr) return;
+  ApplySessionKeys(api, options, attempt.session_keys);
+
+  const ProviderKind kind = ParseKind(attempt.provider);
   if (kind == ProviderKind::kCpu) return;
 
-  const std::string available = JoinAvailable(api);
+  const std::string available = JoinAvailable();
   if (kind == ProviderKind::kUnknown) {
-    const std::string raw(provider);
-    ORT_PROVIDER_LOGI("Unsupported string: %s. Fallback to cpu", raw.c_str());
+    ORT_PROVIDER_LOGI("Unsupported string: %s. Fallback to cpu", attempt.provider.c_str());
     return;
   }
 
   if (kind == ProviderKind::kXnnpack) {
-    if (!HasAvailable(api, "XnnpackExecutionProvider") ||
+    if (!HasAvailable("XnnpackExecutionProvider") ||
         api->SessionOptionsAppendExecutionProvider == nullptr) {
       ORT_PROVIDER_LOGI("Available providers: %s. Fallback to cpu!", available.c_str());
       return;
@@ -179,21 +281,82 @@ void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options,
 
   if (kind == ProviderKind::kCoreMl) {
 #if defined(__APPLE__) && defined(SHERPA_ONNX_HAS_COREML_FACTORY)
-    uint32_t coreml_flags = 0;
-    OrtStatus* status = OrtSessionOptionsAppendExecutionProvider_CoreML(options, coreml_flags);
-    if (status != nullptr) {
-      ReleaseIfStatus(api, status, "CoreML", available);
-    } else {
-      ORT_PROVIDER_LOGI("enabled CoreML available=%s", available.c_str());
+    if (!HasAvailable("CoreMLExecutionProvider")) {
+      ORT_PROVIDER_LOGI("Available providers: %s. Fallback to cpu!", available.c_str());
+      return;
     }
+    AppendCoreMl(api, options, attempt, available);
 #elif defined(__APPLE__)
     ORT_PROVIDER_LOGI("CoreML factory header not found at build time. Fallback to cpu");
 #else
-    ORT_PROVIDER_LOGI(
-        "CoreML is for Apple only since onnxruntime>=1.15. Fallback to cpu!");
+    ORT_PROVIDER_LOGI("CoreML is for Apple only since onnxruntime>=1.15. Fallback to cpu!");
 #endif
     return;
   }
+}
+
+void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider) {
+  if (api == nullptr || options == nullptr) return;
+  const std::vector<OrtProviderAttempt> attempts = PlanOrtProviderAttempts(provider, {});
+  ApplyOrtProviderAttempt(api, options, attempts.front());
+}
+
+void LogOrtProviderFallback(const OrtProviderAttempt& failed, const OrtProviderAttempt& next,
+                            const char* what, const char* error) {
+  const std::string from = failed.Describe();
+  std::string to = next.provider;
+  if (failed.IsCoreMl() && next.IsCoreMl()) {
+    auto it = next.coreml_options.find(kCoreMlModelFormat);
+    to = std::string("ModelFormat=") +
+         (it != next.coreml_options.end() ? it->second : std::string(kCoreMlNeuralNetwork));
+  }
+  ORT_PROVIDER_LOGI("Failed to enable %s for %s: %s. Fallback to %s", from.c_str(),
+                    what != nullptr ? what : "session", error != nullptr ? error : "", to.c_str());
+}
+
+int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
+                           const OrtProviderAttempt& attempt, const char* what) {
+  if (!attempt.IsCoreMl() || api == nullptr || session == nullptr) return -1;
+#if defined(ORT_API_VERSION) && ORT_API_VERSION >= 24
+  if (api->Session_GetEpGraphAssignmentInfo == nullptr) return -1;
+  const OrtEpAssignedSubgraph* const* subgraphs = nullptr;
+  size_t count = 0;
+  OrtStatus* status = api->Session_GetEpGraphAssignmentInfo(session, &subgraphs, &count);
+  if (status != nullptr) {
+    LogAndRelease(api, status, "Session_GetEpGraphAssignmentInfo");
+    return -1;
+  }
+  size_t partitions = 0;
+  size_t coreml_nodes = 0;
+  size_t total_nodes = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const char* ep = nullptr;
+    const OrtEpAssignedNode* const* nodes = nullptr;
+    size_t n = 0;
+    if (OrtStatus* s = api->EpAssignedSubgraph_GetEpName(subgraphs[i], &ep)) {
+      api->ReleaseStatus(s);
+      continue;
+    }
+    if (OrtStatus* s = api->EpAssignedSubgraph_GetNodes(subgraphs[i], &nodes, &n)) {
+      api->ReleaseStatus(s);
+      continue;
+    }
+    total_nodes += n;
+    if (ep != nullptr && std::string(ep) == "CoreMLExecutionProvider") {
+      ++partitions;
+      coreml_nodes += n;
+    }
+  }
+  auto cache = attempt.coreml_options.find(kCoreMlCacheDirectory);
+  ORT_PROVIDER_LOGI("CoreML %s: %s partitions=%zu nodes=%zu of %zu cache=%s",
+                    what != nullptr ? what : "session", attempt.Describe().c_str(), partitions,
+                    coreml_nodes, total_nodes,
+                    cache != attempt.coreml_options.end() ? cache->second.c_str() : "off");
+  return static_cast<int>(partitions);
+#else
+  (void)what;
+  return -1;
+#endif
 }
 
 }  // namespace sherpa_onnx

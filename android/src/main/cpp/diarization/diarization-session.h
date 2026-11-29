@@ -72,6 +72,8 @@ class DiarizationSession {
   Status Initialize(const DiarizationInitConfig& config);
   void Release();
   bool isInitialized() const;
+  /** The execution provider that runs (the accelerated one when either model runs on it). */
+  const std::string& executionProvider() const { return execution_provider_; }
 
   int32_t sampleRate() const;
 
@@ -117,6 +119,7 @@ class DiarizationSession {
   std::unordered_map<int32_t, int32_t> last_speaker_map_;
   int32_t last_num_samples_ = 0;
   int32_t working_sample_rate_ = 0;
+  std::string execution_provider_ = "cpu";
 };
 
 }  // namespace sherpaonnx::diarization

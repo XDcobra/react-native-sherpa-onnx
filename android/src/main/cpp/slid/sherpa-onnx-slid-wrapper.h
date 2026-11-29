@@ -9,11 +9,15 @@
 namespace sherpaonnx {
 
 struct SlidInitializeResult {
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
   bool success = false;
   std::string error;
 };
 
 struct SlidComputeResult {
+  /** LANGUAGE_ID_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
+  std::string errorCode;
   bool success = false;
   std::string lang;
   std::string error;
@@ -43,6 +47,8 @@ class SpokenLanguageIdWrapper {
   SlidComputeResult compute(const std::vector<float>& samples,
                             int32_t sampleRate);
 
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const;
   bool isInitialized() const;
 
   void release();

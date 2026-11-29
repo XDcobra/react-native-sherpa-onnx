@@ -10,11 +10,15 @@ namespace sherpaonnx {
 struct PunctuationInitializeResult {
   bool success = false;
   std::string error;
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
 };
 
 struct PunctuationAddResult {
   bool success = false;
   std::string error;
+  /** PUNCTUATION_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
+  std::string errorCode;
   std::string text;
 };
 
@@ -38,6 +42,8 @@ class OfflinePunctuationWrapper {
 
   PunctuationAddResult addPunctuation(const std::string& text);
 
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const;
   bool isInitialized() const;
 
   void release();
@@ -74,6 +80,8 @@ class OnlinePunctuationWrapper {
   PunctuationAddResult addPunctuation(const std::string& text,
                                       bool closeFinalSentence = false);
 
+  /** The execution provider that runs (cpu after an init fallback). */
+  const std::string& executionProvider() const;
   bool isInitialized() const;
 
   void release();
