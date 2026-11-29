@@ -1295,8 +1295,14 @@ async function providerChecks(): Promise<CaseResult[]> {
     });
   }
   const accelerated = Platform.OS === 'ios' ? 'coreml' : 'xnnpack';
+  // Android: ONNX Runtime has no Core ML, so the init plans and reports cpu.
+  const unavailable = Platform.OS === 'ios' ? [] : ['coreml'];
   const model = getBundledModelFileSource('silero_vad_v5');
-  for (const provider of [accelerated, 'coreml:/no/such/provider.config']) {
+  for (const provider of [
+    accelerated,
+    'coreml:/no/such/provider.config',
+    ...unavailable,
+  ]) {
     if (provider.startsWith('coreml:') && Platform.OS !== 'ios') continue;
     try {
       const vad = await createStreamingVad({ modelSource: model, provider });
@@ -1305,10 +1311,13 @@ async function providerChecks(): Promise<CaseResult[]> {
       cases.push({
         name: provider.includes(':')
           ? 'provider_unreadable_config_falls_back_to_cpu'
+          : unavailable.includes(provider)
+          ? 'provider_missing_in_ort_reports_cpu'
           : 'provider_engine_reports_execution_provider',
-        ok: provider.includes(':')
-          ? ep === 'cpu'
-          : ep === 'cpu' || ep === provider,
+        ok:
+          provider.includes(':') || unavailable.includes(provider)
+            ? ep === 'cpu'
+            : ep === 'cpu' || ep === provider,
         provider,
         executionProvider: ep,
       });
