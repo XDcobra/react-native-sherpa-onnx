@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
 
 #include <vector>
@@ -140,12 +141,16 @@ class VadEngineWrapper::Impl {
 
   void acceptWaveform(const float* samples, int32_t n) {
     if (handle_ == nullptr || samples == nullptr || n <= 0) return;
-    SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, samples, n);
+    // Under a provider other than cpu a failure is VAD_PROVIDER_FAILED.
+    sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {
+      SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, samples, n);
+    });
   }
 
   void flush() {
     if (handle_ == nullptr) return;
-    SherpaOnnxVoiceActivityDetectorFlush(handle_);
+    sherpa_onnx::RunEngine("VAD", executionProvider_,
+                           [&] { SherpaOnnxVoiceActivityDetectorFlush(handle_); });
   }
 
   void reset() {

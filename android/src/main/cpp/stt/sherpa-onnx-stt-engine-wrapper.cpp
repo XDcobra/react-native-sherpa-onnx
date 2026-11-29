@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-model-detect.h"
@@ -955,29 +956,31 @@ SttRecognitionResult SttWrapper::transcribeFile(const std::string& filePath) {
         throw std::runtime_error(std::string("Audio file is empty or could not be read: ") + filePath);
     }
 
+    // Ensure safe conversions: AcceptWaveform expects 32-bit ints
+    if (wave.samples.size() > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
+        LOGE("Audio too large: sample count %zu exceeds int32_t max", wave.samples.size());
+        throw std::runtime_error("Audio too large to process");
+    }
+
+    if (wave.sample_rate <= 0) {
+        LOGE("Sample rate invalid: %d", wave.sample_rate);
+        throw std::runtime_error("Unsupported sample rate");
+    }
+    const int32_t sample_rate = wave.sample_rate;
+
+    int32_t n_samples = static_cast<int32_t>(wave.samples.size());
+
     try {
-        auto stream = pImpl->recognizer.value().CreateStream();
-        if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
-            stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
-
-        // Ensure safe conversions: AcceptWaveform expects 32-bit ints
-        if (wave.samples.size() > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
-            LOGE("Audio too large: sample count %zu exceeds int32_t max", wave.samples.size());
-            throw std::runtime_error("Audio too large to process");
-        }
-
-        if (wave.sample_rate <= 0) {
-            LOGE("Sample rate invalid: %d", wave.sample_rate);
-            throw std::runtime_error("Unsupported sample rate");
-        }
-        const int32_t sample_rate = wave.sample_rate;
-
-        int32_t n_samples = static_cast<int32_t>(wave.samples.size());
-
-        stream.AcceptWaveform(sample_rate, wave.samples.data(), n_samples);
-        pImpl->recognizer.value().Decode(&stream);
-        auto result = pImpl->recognizer.value().GetResult(&stream);
-        return offlineResultToSttResult(result);
+        // The engine run: under a provider other than cpu a failure is STT_PROVIDER_FAILED.
+        return sherpa_onnx::RunEngine("STT", pImpl->executionProvider, [&] {
+            auto stream = pImpl->recognizer.value().CreateStream();
+            if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
+                stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
+            stream.AcceptWaveform(sample_rate, wave.samples.data(), n_samples);
+            pImpl->recognizer.value().Decode(&stream);
+            auto result = pImpl->recognizer.value().GetResult(&stream);
+            return offlineResultToSttResult(result);
+        });
     } catch (const std::exception& e) {
         LOGE("Transcribe: recognition failed: %s", e.what());
         throw;
@@ -1000,13 +1003,15 @@ SttRecognitionResult SttWrapper::transcribeSamples(const float* samples, int32_t
         return empty;
     }
     try {
-        auto stream = pImpl->recognizer.value().CreateStream();
-        if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
-            stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
-        stream.AcceptWaveform(sampleRate, samples, numSamples);
-        pImpl->recognizer.value().Decode(&stream);
-        auto result = pImpl->recognizer.value().GetResult(&stream);
-        return offlineResultToSttResult(result);
+        return sherpa_onnx::RunEngine("STT", pImpl->executionProvider, [&] {
+            auto stream = pImpl->recognizer.value().CreateStream();
+            if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
+                stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
+            stream.AcceptWaveform(sampleRate, samples, numSamples);
+            pImpl->recognizer.value().Decode(&stream);
+            auto result = pImpl->recognizer.value().GetResult(&stream);
+            return offlineResultToSttResult(result);
+        });
     } catch (const std::exception& e) {
         LOGE("TranscribeSamples: recognition failed: %s", e.what());
         throw;
@@ -1037,23 +1042,25 @@ SttRecognitionResult SttWrapper::transcribeSamplesChunked(const std::vector<floa
     const int32_t n = static_cast<int32_t>(samples.size());
     const int32_t cs = std::max(1, chunkSize);
     try {
-        auto stream = pImpl->recognizer.value().CreateStream();
-        if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
-            stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
-        if (n <= cs) {
-            stream.AcceptWaveform(sampleRate, samples.data(), n);
-        } else {
-            // Long segment: feed in chunkSize batches. Whisper uses a 30-second internal window.
-            int32_t offset = 0;
-            while (offset < n) {
-                int32_t count = std::min(cs, n - offset);
-                stream.AcceptWaveform(sampleRate, samples.data() + offset, count);
-                offset += count;
+        return sherpa_onnx::RunEngine("STT", pImpl->executionProvider, [&] {
+            auto stream = pImpl->recognizer.value().CreateStream();
+            if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
+                stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
+            if (n <= cs) {
+                stream.AcceptWaveform(sampleRate, samples.data(), n);
+            } else {
+                // Long segment: feed in chunkSize batches. Whisper uses a 30-second internal window.
+                int32_t offset = 0;
+                while (offset < n) {
+                    int32_t count = std::min(cs, n - offset);
+                    stream.AcceptWaveform(sampleRate, samples.data() + offset, count);
+                    offset += count;
+                }
             }
-        }
-        pImpl->recognizer.value().Decode(&stream);
-        auto result = pImpl->recognizer.value().GetResult(&stream);
-        return offlineResultToSttResult(result);
+            pImpl->recognizer.value().Decode(&stream);
+            auto result = pImpl->recognizer.value().GetResult(&stream);
+            return offlineResultToSttResult(result);
+        });
     } catch (const std::exception& e) {
         LOGE("TranscribeSamplesChunked: recognition failed: %s", e.what());
         throw;

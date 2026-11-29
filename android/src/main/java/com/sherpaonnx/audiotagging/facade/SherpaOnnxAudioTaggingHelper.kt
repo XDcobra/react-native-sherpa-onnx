@@ -110,6 +110,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       ?: throw IllegalStateException("nativeCompute returned null")
     val success = raw["success"] as? Boolean ?: false
     if (!success) {
+      ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
       throw IllegalStateException(err)
     }

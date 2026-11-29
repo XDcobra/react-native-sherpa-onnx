@@ -23,6 +23,7 @@
 #include <string>
 #include <thread>
 #import "../../provider/SherpaProviderErrors.h"
+#include "ort/ProviderError.h"
 
 namespace {
 
@@ -269,8 +270,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     unitsRead_ += (int64_t)normalized.size();
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
-      throw std::runtime_error(
-          result.error.empty() ? "Online punctuation failed" : result.error);
+      throw std::runtime_error(sherpa_onnx::RunErrorText(
+          result.errorCode, result.error.empty() ? "Online punctuation failed" : result.error));
     }
     std::string outText = result.text;
     NSMutableDictionary *meta = [NSMutableDictionary dictionaryWithDictionary:@{

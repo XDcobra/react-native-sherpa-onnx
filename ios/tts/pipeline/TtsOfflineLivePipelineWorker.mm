@@ -1,4 +1,5 @@
 #include "TtsOfflineLivePipelineWorker.h"
+#include "ort/ProviderError.h"
 
 #include <stdexcept>
 
@@ -102,6 +103,12 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     effectiveSpeed,
     genOpt
   );
+  // A generate that failed off cpu ends the pipeline (TTS_PROVIDER_FAILED); other
+  // failures stay skipped.
+  if (audio.samples.empty() && sherpa_onnx::IsProviderFailureMessage(sherpa_onnx::RunErrorText(
+                                   audio.errorCode, audio.errorMessage))) {
+    throw std::runtime_error(sherpa_onnx::RunErrorText(audio.errorCode, audio.errorMessage));
+  }
   if (audio.samples.empty() || audio.sampleRate <= 0) return;
 
   auto appendResult = audioOutput_->tryAppendSamples(

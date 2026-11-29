@@ -1,5 +1,6 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
@@ -109,7 +110,7 @@ internal abstract class OfflineLivePipelineWorker(
       try {
         runLoop()
       } catch (e: Exception) {
-        error = e.message ?: "OfflineLivePipelineWorker failed"
+        error = ProviderErrors.completionError(e, "OfflineLivePipelineWorker failed")
       } finally {
         // Complete any commands that arrived after runLoop drained the queue but
         // before running flipped false — otherwise flush()/reset() hang forever.
@@ -245,7 +246,7 @@ internal abstract class OfflineLivePipelineWorker(
         chunksProcessed += 1
         unitsRead += drained.unitsRead
       } catch (e: Exception) {
-        error = e.message
+        error = ProviderErrors.completionError(e, "OfflineLivePipelineWorker failed")
       }
     }
 
@@ -285,7 +286,7 @@ internal abstract class OfflineLivePipelineWorker(
         chunksProcessed += 1
         unitsRead += drained.unitsRead
       } catch (e: Exception) {
-        error = e.message
+        error = ProviderErrors.completionError(e, "OfflineLivePipelineWorker failed")
       }
     }
   }

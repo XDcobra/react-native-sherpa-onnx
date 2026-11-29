@@ -1,4 +1,5 @@
 #include "SpeakerIdentificationOfflineLivePipelineWorker.h"
+#include "ort/ProviderError.h"
 
 #include "SegmentRegistry.h"
 
@@ -73,9 +74,8 @@ void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(
   );
   if (embedding.empty()) {
     const std::string err = extractor_->lastError();
-    throw std::runtime_error(
-      err.empty() ? "Speaker embedding compute failed" : err
-    );
+    throw std::runtime_error(sherpa_onnx::RunErrorText(
+      extractor_->lastErrorCode(), err.empty() ? "Speaker embedding compute failed" : err));
   }
 
   std::string matched = manager_->search(embedding, threshold_);

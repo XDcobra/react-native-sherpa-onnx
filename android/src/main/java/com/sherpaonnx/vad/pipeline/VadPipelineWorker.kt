@@ -1,5 +1,6 @@
 package com.sherpaonnx.vad.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
@@ -106,7 +107,7 @@ class VadPipelineWorker(
         )
       )
     } catch (e: Exception) {
-      error = e.message ?: "Unknown VAD pipeline error"
+      error = ProviderErrors.completionError(e, "Unknown VAD pipeline error")
       emitEvent("pipeline.error", mapOf("error" to error))
     } finally {
       if (cursorId >= 0) inputEntry.releaseCursor(cursorId)

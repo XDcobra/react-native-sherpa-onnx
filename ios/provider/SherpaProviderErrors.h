@@ -11,6 +11,8 @@
 
 #include <string>
 
+#include "ort/NativeRunGuard.h"
+
 /** `@"cpu"` for an empty value. */
 static inline NSString *SherpaExecutionProviderString(const std::string &provider) {
   if (provider.empty()) return @"cpu";
@@ -46,17 +48,18 @@ static inline void SherpaRejectRun(RCTPromiseRejectBlock reject, NSString *defau
 }
 
 /**
- * Rejects a failed run for a bridge whose wrapper gives no code: under a
- * provider other than cpu the code becomes `<module>_PROVIDER_FAILED`.
+ * Rejects a failed run from a C++ exception message. An engine run that failed
+ * under a provider other than cpu names its code at the start
+ * (`<MODULE>_PROVIDER_FAILED: ...`, ort/ProviderError.h RunEngine): that code,
+ * with `userInfo.provider`. Every other message keeps `defaultCode`.
  */
-static inline void SherpaRejectRunUnder(RCTPromiseRejectBlock reject, NSString *defaultCode,
-                                        NSString *module, NSString *message,
-                                        const std::string &executionProvider) {
-  if (!executionProvider.empty() && executionProvider != "cpu") {
-    NSString *code = [module stringByAppendingString:@"_PROVIDER_FAILED"];
-    NSString *full = [NSString stringWithFormat:@"%@ (execution provider %s)", message ?: @"",
-                                                executionProvider.c_str()];
-    reject(code, full, SherpaProviderError(code, full, executionProvider));
+static inline void SherpaRejectNativeException(RCTPromiseRejectBlock reject, NSString *defaultCode,
+                                               NSString *message,
+                                               const std::string &executionProvider) {
+  const std::string text = message != nil ? std::string([message UTF8String] ?: "") : std::string();
+  if (sherpaonnx::IsProviderFailureMessage(text)) {
+    NSString *code = [NSString stringWithUTF8String:text.substr(0, text.find(':')).c_str()];
+    reject(code, message, SherpaProviderError(code, message, executionProvider));
     return;
   }
   reject(defaultCode, message, nil);

@@ -17,7 +17,9 @@
 #include "sherpa-onnx-separation-wrapper.h"
 #include "speaker-embedding-manager.h"
 #include "speaker-embedding-runner.h"
+#include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/ProviderError.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
@@ -30,8 +32,16 @@ namespace {
 
 class NativeRunExceptionTest : public ::testing::Test {
  protected:
-  void SetUp() override { fake_engine::Reset(); }
+  void SetUp() override {
+    fake_engine::Reset();
+    // The ladder plans only providers ONNX Runtime lists; the host build has no
+    // XNNPACK / NNAPI, the fake engines take any.
+    sherpa_onnx::SetOrtAvailableProvidersForTesting(
+        {"CoreMLExecutionProvider", "XnnpackExecutionProvider", "NnapiExecutionProvider",
+         "CPUExecutionProvider"});
+  }
   void TearDown() override {
+    sherpa_onnx::ClearOrtAvailableProvidersForTesting();
     // No handle, stream or result may leak, whatever path a call took.
     EXPECT_EQ(S().liveHandles, 0);
     EXPECT_EQ(S().liveStreams, 0);
@@ -604,6 +614,179 @@ TEST_F(NativeRunExceptionTest, EveryEngineRunFailureOnCpuKeepsItsCode) {
     S().run = Throw::kRuntimeError;
     EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
     S().run = Throw::kNone;
+    e.release();
+  }
+}
+
+// ---- PROVIDER_FAILED is for engine runs only ---------------------------------
+// Under a provider other than cpu, a call after release, invalid input or a
+// missing stream keeps its own code; only a failure of the engine call itself
+// becomes <MODULE>_PROVIDER_FAILED.
+
+TEST_F(NativeRunExceptionTest, EveryEngineCallAfterReleaseOffCpuIsNoProviderFailure) {
+  for (const Engine& e : AllEngines()) {
+    if (!e.runErrorCode) continue;
+    fake_engine::Reset();
+    ASSERT_TRUE(e.init("xnnpack").first) << e.name;
+    e.release();
+    S().run = Throw::kRuntimeError;  // an engine call would throw now
+    EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
+    S().run = Throw::kNone;
+  }
+}
+
+TEST_F(NativeRunExceptionTest, InvalidInputOffCpuIsNoProviderFailure) {
+  // No samples: the wrappers answer without an engine call (one would throw here).
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  S().run = Throw::kNone;
+  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("xnnpack"), false).success);
+  S().run = Throw::kRuntimeError;
+  const auto enhOut = enh.runSamples(std::vector<float>{}, 16000);
+  EXPECT_EQ(enhOut.errorCode.find("_PROVIDER_FAILED"), std::string::npos) << enhOut.errorCode;
+  enh.release();
+
+  sherpaonnx::AudioTaggingWrapper tagger;
+  S().run = Throw::kNone;
+  ASSERT_TRUE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "xnnpack", false).success);
+  S().run = Throw::kRuntimeError;
+  const auto tagOut = tagger.compute(nullptr, 0, 16000);
+  EXPECT_EQ(tagOut.errorCode.find("_PROVIDER_FAILED"), std::string::npos) << tagOut.errorCode;
+  tagger.release();
+
+  sherpaonnx::SpokenLanguageIdWrapper slid;
+  S().run = Throw::kNone;
+  ASSERT_TRUE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "xnnpack", false).success);
+  S().run = Throw::kRuntimeError;
+  const auto slidOut = slid.compute(nullptr, 0, 16000);
+  EXPECT_EQ(slidOut.errorCode.find("_PROVIDER_FAILED"), std::string::npos) << slidOut.errorCode;
+  slid.release();
+
+  sherpaonnx::speaker_embedding::SpeakerEmbeddingRunner runner;
+  sherpaonnx::speaker_embedding::EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/titanet-invalid-input.onnx";
+  opts.provider = "xnnpack";
+  S().run = Throw::kNone;
+  ASSERT_TRUE(runner.Acquire(opts).ok);
+  S().run = Throw::kRuntimeError;
+  std::vector<float> embedding;
+  const auto st = runner.ComputeFull(nullptr, 0, 16000, &embedding);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.code.find("_PROVIDER_FAILED"), std::string::npos) << st.code;
+  runner.Release();
+  S().run = Throw::kNone;
+}
+
+TEST_F(NativeRunExceptionTest, StreamingEngineRunsOffCpuNameTheirCode) {
+  // KWS decode and VAD accept go through RunEngine: off cpu the error names
+  // KWS_PROVIDER_FAILED / VAD_PROVIDER_FAILED and keeps that code through the
+  // JNI guard; on cpu, or for a missing stream, nothing changes.
+  for (const std::string provider : {"xnnpack", "cpu"}) {
+    fake_engine::Reset();
+    sherpaonnx::KwsEngineWrapper kws;
+    ASSERT_TRUE(kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1,
+                               provider, false)
+                    .success);
+    ASSERT_TRUE(kws.createStream("s1", ""));
+    S().run = Throw::kRuntimeError;
+    EXPECT_NO_THROW(kws.decode("no-such-stream"));
+    std::string guarded;
+    EXPECT_FALSE(sherpaonnx::GuardNativeRun("SherpaOnnxDecodeKeywordStream", &guarded,
+                                            [&] { kws.decode("s1"); }));
+    if (provider == "cpu") {
+      EXPECT_EQ(guarded.find("_PROVIDER_FAILED"), std::string::npos) << guarded;
+    } else {
+      EXPECT_EQ(guarded.rfind("KWS_PROVIDER_FAILED: ", 0), 0u) << guarded;
+      EXPECT_NE(guarded.find("(execution provider xnnpack)"), std::string::npos) << guarded;
+    }
+    S().run = Throw::kNone;
+    kws.releaseStream("s1");
+    kws.unload();
+
+    sherpaonnx::VadEngineWrapper vad;
+    sherpaonnx::VadEngineConfig cfg;
+    cfg.modelType = "silero_vad";
+    cfg.modelPath = "/m/silero.onnx";
+    cfg.provider = provider;
+    ASSERT_TRUE(vad.initialize(cfg).success);
+    S().run = Throw::kRuntimeError;
+    EXPECT_NO_THROW(vad.acceptWaveform(nullptr, 0));  // invalid input: no engine call
+    guarded.clear();
+    EXPECT_FALSE(sherpaonnx::GuardNativeRun("SherpaOnnxVoiceActivityDetectorAcceptWaveform",
+                                            &guarded, [&] {
+                                              vad.acceptWaveform(kPcm.data(),
+                                                                 static_cast<int32_t>(kPcm.size()));
+                                            }));
+    if (provider == "cpu") {
+      EXPECT_EQ(guarded.find("_PROVIDER_FAILED"), std::string::npos) << guarded;
+    } else {
+      EXPECT_EQ(guarded.rfind("VAD_PROVIDER_FAILED: ", 0), 0u) << guarded;
+    }
+    S().run = Throw::kNone;
+    vad.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, RunEngineMapsOnlyEngineFailuresOffCpu) {
+  using sherpa_onnx::RunEngine;
+  // Off cpu: the code at the start, the provider at the end.
+  try {
+    RunEngine("STT", "coreml", [] { throw std::runtime_error("Decode failed"); });
+    ADD_FAILURE() << "no throw";
+  } catch (const std::exception& e) {
+    EXPECT_STREQ(e.what(), "STT_PROVIDER_FAILED: Decode failed (execution provider coreml)");
+  }
+  // cpu: unchanged.
+  try {
+    RunEngine("STT", "cpu", [] { throw std::runtime_error("Decode failed"); });
+    ADD_FAILURE() << "no throw";
+  } catch (const std::exception& e) {
+    EXPECT_STREQ(e.what(), "Decode failed");
+  }
+  // Out of memory keeps its type (and so its OUT_OF_MEMORY code) on every provider.
+  EXPECT_THROW(RunEngine("STT", "coreml", [] { throw std::bad_alloc(); }), std::bad_alloc);
+  // Already tagged: not tagged twice.
+  try {
+    RunEngine("STT", "coreml", [] {
+      throw std::runtime_error("STT_PROVIDER_FAILED: x (execution provider coreml)");
+    });
+  } catch (const std::exception& e) {
+    EXPECT_STREQ(e.what(), "STT_PROVIDER_FAILED: x (execution provider coreml)");
+  }
+  EXPECT_EQ(RunEngine("STT", "coreml", [] { return 7; }), 7);
+  // The guards keep the code at the start; other messages get the operation.
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRun("Decode", &error, [] {
+    throw std::runtime_error("KWS_PROVIDER_FAILED: x (execution provider nnapi)");
+  }));
+  EXPECT_EQ(error, "KWS_PROVIDER_FAILED: x (execution provider nnapi)");
+  EXPECT_FALSE(sherpaonnx::GuardNativeRun("Decode", &error,
+                                          [] { throw std::runtime_error("stt_provider_failed: x"); }));
+  EXPECT_EQ(error, "Decode failed: stt_provider_failed: x");
+  EXPECT_EQ(sherpa_onnx::RunErrorText("PUNCTUATION_PROVIDER_FAILED", "boom (execution provider coreml)"),
+            "PUNCTUATION_PROVIDER_FAILED: boom (execution provider coreml)");
+  EXPECT_EQ(sherpa_onnx::RunErrorText("", "boom"), "boom");
+  EXPECT_EQ(sherpa_onnx::RunErrorText("DIARIZATION_INFERENCE_FAILED", "boom"), "boom");
+}
+
+TEST_F(NativeRunExceptionTest, ProviderOrtDoesNotListRunsAndReportsCpu) {
+  // An accelerated provider this ONNX Runtime lacks: the engine is created on cpu
+  // (no warm-up) and reports cpu, so a cpu run failure keeps its code.
+  sherpa_onnx::SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    S().runFailSteps = {"cpu"};  // a warm-up would fail
+    const auto r = e.init("xnnpack");
+    EXPECT_TRUE(r.first) << e.name;
+    EXPECT_EQ(r.second, "cpu") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"cpu"})) << e.name;
+    if (e.runErrorCode) {
+      S().runFailSteps.clear();
+      S().run = Throw::kRuntimeError;
+      EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
+      S().run = Throw::kNone;
+    }
     e.release();
   }
 }

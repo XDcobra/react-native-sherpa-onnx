@@ -1,7 +1,6 @@
 #include "SttPipelineWorker.h"
 #import <Foundation/Foundation.h>
 #include "TxtMetaBridge.h"
-#include "ort/ProviderError.h"
 #include <algorithm>
 #include <chrono>
 #include <cctype>
@@ -146,11 +145,8 @@ void SttPipelineWorker::runLoop() {
     }
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
+    // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the wrapper.
     error_ = e.what();
-    // Under a provider other than cpu the completion rejects with STT_PROVIDER_FAILED.
-    const std::string ep = wrapper_ ? wrapper_->executionProvider() : std::string("cpu");
-    const std::string code = sherpa_onnx::ProviderFailedCode("STT", ep);
-    if (!code.empty()) error_ = code + ": " + sherpa_onnx::ProviderFailedMessage(error_, ep);
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in STT pipeline";

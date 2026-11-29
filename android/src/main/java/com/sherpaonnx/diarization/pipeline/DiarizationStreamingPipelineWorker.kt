@@ -1,5 +1,6 @@
 package com.sherpaonnx.diarization.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
@@ -88,7 +89,7 @@ class DiarizationStreamingPipelineWorker(
         )
       )
     } catch (e: Exception) {
-      error = e.message ?: "Unknown diarization streaming pipeline error"
+      error = ProviderErrors.completionError(e, "Unknown diarization streaming pipeline error")
       emitEvent("pipeline.error", mapOf("error" to error))
     } finally {
       if (cursorId >= 0) inputEntry.releaseCursor(cursorId)
@@ -117,6 +118,7 @@ class DiarizationStreamingPipelineWorker(
     if (result != null) {
       val success = result["success"] as? Boolean ?: false
       if (!success) {
+        ProviderErrors.throwIfProviderFailure(result)
         val err = result["error"] as? String ?: "Inference failed"
         throw RuntimeException(err)
       }
@@ -129,6 +131,7 @@ class DiarizationStreamingPipelineWorker(
     if (result != null) {
       val success = result["success"] as? Boolean ?: false
       if (!success) {
+        ProviderErrors.throwIfProviderFailure(result)
         val err = result["error"] as? String ?: "Flush failed"
         throw RuntimeException(err)
       }

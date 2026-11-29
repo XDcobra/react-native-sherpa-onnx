@@ -11,8 +11,24 @@ namespace sherpaonnx {
 // Compute / Decode / AddPunct. A C++ exception that leaves a wrapper reaches a
 // JNI frame or an Objective-C frame and ends in std::terminate, so every call
 // into the engine goes through this guard. The exception text is kept.
+// True for `<MODULE>_PROVIDER_FAILED: ...`: an engine run that failed under an
+// execution provider other than cpu and already names its code
+// (ort/ProviderError.h RunEngine). Such a message keeps the code at its start.
+inline bool IsProviderFailureMessage(const std::string& message) {
+  static const std::string kSuffix = "_PROVIDER_FAILED";
+  const size_t colon = message.find(": ");
+  if (colon == std::string::npos || colon <= kSuffix.size()) return false;
+  if (message.compare(colon - kSuffix.size(), kSuffix.size(), kSuffix) != 0) return false;
+  for (size_t i = 0; i < colon; ++i) {
+    const char c = message[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  }
+  return message[0] >= 'A' && message[0] <= 'Z';
+}
+
 inline std::string DescribeNativeException(const char* operation,
                                            const std::exception& e) {
+  if (IsProviderFailureMessage(e.what())) return e.what();
   return std::string(operation) + " failed: " + e.what();
 }
 

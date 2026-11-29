@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveAppendOrigin
 import com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter
 import com.sherpaonnx.audio.pipeline.LiveEntry
@@ -51,7 +52,7 @@ internal class TtsOfflineLivePipelineWorker(
     val audioPair = try {
       when {
         voiceClone != null -> {
-          TtsNative.readAudioResult(
+          audioOf(
             TtsNative.nativeGenerateWithOptions(
               instanceId = ttsInstance.instanceId,
               text = text.text,
@@ -73,7 +74,7 @@ internal class TtsOfflineLivePipelineWorker(
         defaultNumSteps != null -> {
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          TtsNative.readAudioResult(
+          audioOf(
             TtsNative.nativeGenerateWithOptions(
               instanceId = ttsInstance.instanceId,
               text = text.text,
@@ -96,7 +97,7 @@ internal class TtsOfflineLivePipelineWorker(
           defaultTokens != null -> {
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          TtsNative.readAudioResult(
+          audioOf(
             TtsNative.nativeGenerateWithOptions(
               instanceId = ttsInstance.instanceId,
               text = text.text,
@@ -114,7 +115,7 @@ internal class TtsOfflineLivePipelineWorker(
             )
           )
         }
-        else -> TtsNative.readAudioResult(
+        else -> audioOf(
           TtsNative.nativeGenerate(
             ttsInstance.instanceId,
             text.text,
@@ -142,5 +143,11 @@ internal class TtsOfflineLivePipelineWorker(
         addUnitsWritten(samples.size.toLong())
       }
     }
+  }
+
+  /** A generate that failed off cpu ends the pipeline with TTS_PROVIDER_FAILED; other failures stay skipped. */
+  private fun audioOf(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
+    if (raw != null && raw["success"] as? Boolean != true) ProviderErrors.throwIfProviderFailure(raw)
+    return TtsNative.readAudioResult(raw)
   }
 }

@@ -1,5 +1,6 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
 
 #include <vector>
@@ -220,7 +221,9 @@ void KwsEngineWrapper::decode(const std::string& streamId) {
   if (spotter_ == nullptr || stream == nullptr) {
     return;
   }
-  SherpaOnnxDecodeKeywordStream(spotter_, stream);
+  // Under a provider other than cpu a failure is KWS_PROVIDER_FAILED.
+  sherpa_onnx::RunEngine("KWS", executionProvider_,
+                         [&] { SherpaOnnxDecodeKeywordStream(spotter_, stream); });
 }
 
 KwsEngineStreamResult KwsEngineWrapper::getResult(

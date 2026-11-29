@@ -1,4 +1,5 @@
 #include "AudioTaggingOfflineLivePipelineWorker.h"
+#include "ort/ProviderError.h"
 
 #import <Foundation/Foundation.h>
 
@@ -116,8 +117,9 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   const auto computed = taggingState_->wrapper->compute(
       samples, speech.sampleRate, std::optional<int32_t>(topK_));
   if (!computed.success) {
-    throw std::runtime_error(
-      computed.error.empty() ? "Audio tagging live compute failed" : computed.error);
+    throw std::runtime_error(sherpa_onnx::RunErrorText(
+      computed.errorCode,
+      computed.error.empty() ? "Audio tagging live compute failed" : computed.error));
   }
 
   NSMutableArray *events = [NSMutableArray arrayWithCapacity:computed.events.size()];

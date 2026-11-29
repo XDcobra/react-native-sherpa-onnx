@@ -1,5 +1,6 @@
 package com.sherpaonnx.stt.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
@@ -24,8 +25,6 @@ class SttPipelineWorker(
   private val outputEntry: LiveTextEntry,
   private val chunkSize: Int = 6400,
   private val onSegmentCommitted: ((segment: TextSegment, totalSegments: Int) -> Unit)? = null,
-  /** Off cpu, a run failure completes with `STT_PROVIDER_FAILED: <detail> (execution provider <p>)`. */
-  private val executionProvider: String = "cpu",
 ) : StreamingPipelineWorker {
 
   companion object {
@@ -188,12 +187,8 @@ class SttPipelineWorker(
         }
       }
     } catch (e: Exception) {
-      val detail = e.message ?: "Unknown error in STT pipeline"
-      error = if (executionProvider.isNotEmpty() && executionProvider != "cpu") {
-        "STT_PROVIDER_FAILED: $detail (execution provider $executionProvider)"
-      } else {
-        detail
-      }
+      // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the native wrapper.
+      error = ProviderErrors.completionError(e, "Unknown error in STT pipeline")
     } finally {
       inputEntry.releaseCursor(audioCursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }

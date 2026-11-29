@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 
 #include <cmath>
@@ -425,7 +426,9 @@ void OnlineSttWrapper::inputFinished(const std::string& streamId) {
 void OnlineSttWrapper::decode(const std::string& streamId) {
   auto it = pImpl->streams.find(streamId);
   if (it == pImpl->streams.end() || !pImpl->recognizer) return;
-  pImpl->recognizer->Decode(&it->second);
+  // Under a provider other than cpu a failure is STT_PROVIDER_FAILED.
+  sherpa_onnx::RunEngine("STT", executionProvider(),
+                         [&] { pImpl->recognizer->Decode(&it->second); });
 }
 
 bool OnlineSttWrapper::isReady(const std::string& streamId) {

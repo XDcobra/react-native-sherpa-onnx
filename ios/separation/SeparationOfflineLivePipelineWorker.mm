@@ -1,4 +1,5 @@
 #include "SeparationOfflineLivePipelineWorker.h"
+#include "ort/ProviderError.h"
 
 #include "../separation/core/SeparationBridgeState.h"
 #include "sherpa-onnx-separation-wrapper.h"
@@ -64,7 +65,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
     const std::string msg = processResult.error.empty()
       ? "Failed to separate audio chunk"
       : processResult.error;
-    throw std::runtime_error(msg);
+    throw std::runtime_error(sherpa_onnx::RunErrorText(processResult.errorCode, msg));
   }
 
   if (processResult.stems.size() != audioOutputs_.size()) {

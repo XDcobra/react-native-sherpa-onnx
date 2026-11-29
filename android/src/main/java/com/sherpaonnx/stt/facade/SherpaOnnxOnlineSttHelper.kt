@@ -32,8 +32,6 @@ internal class SherpaOnnxOnlineSttHelper(
   private data class OnlineSttInstance(
     val sampleRate: Int,
     var activePipelineId: String? = null,
-    /** The execution provider that runs after the init fallback. */
-    val executionProvider: String = "cpu",
   )
 
   private val instances = ConcurrentHashMap<String, OnlineSttInstance>()
@@ -207,10 +205,7 @@ internal class SherpaOnnxOnlineSttHelper(
 
       val sampleRate = nativeGetSampleRate(instanceId)
       Log.i(logTag, "[SherpaOnnx:init] online-stt Create ok sampleRate=$sampleRate")
-      instances[instanceId] = OnlineSttInstance(
-        sampleRate = sampleRate,
-        executionProvider = ProviderErrors.executionProviderOf(raw as? Map<*, *>),
-      )
+      instances[instanceId] = OnlineSttInstance(sampleRate = sampleRate)
       promise.resolve(
         Arguments.createMap().apply {
           putBoolean("success", true)
@@ -318,7 +313,6 @@ internal class SherpaOnnxOnlineSttHelper(
       }
 
       val worker = SttPipelineWorker(
-        executionProvider = inst.executionProvider,
         pipelineId = pipelineId,
         instanceId = instanceId,
         streamId = streamId,

@@ -1,5 +1,6 @@
 package com.sherpaonnx.enhancement.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveAppendOrigin
 import com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter
 import com.sherpaonnx.audio.pipeline.LiveEntry
@@ -143,7 +144,7 @@ class EnhancementPipelineWorker(
         chunksProcessed++
       }
     } catch (e: Exception) {
-      error = e.message ?: "Unknown error in enhancement pipeline"
+      error = ProviderErrors.completionError(e, "Unknown error in enhancement pipeline")
     } finally {
       inputEntry.releaseCursor(cursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }

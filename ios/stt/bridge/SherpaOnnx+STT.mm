@@ -742,12 +742,11 @@ static void FillSttModelPathsFromDict(
     } catch (const std::exception& e) {
         NSString *errorMsg = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Recognition failed.";
         if (!errorMsg) errorMsg = @"Recognition failed.";
-        SherpaRejectRunUnder(reject, kSttErrTranscribeFailed, @"STT", errorMsg,
-                             inst->wrapper->executionProvider());
+        // An engine run that failed off cpu: STT_PROVIDER_FAILED (the wrapper names it).
+        SherpaRejectNativeException(reject, kSttErrTranscribeFailed, errorMsg,
+                                    inst->wrapper->executionProvider());
     } catch (...) {
-        SherpaRejectRunUnder(reject, kSttErrTranscribeFailed, @"STT",
-                             @"Unknown error during buffer transcription",
-                             inst->wrapper->executionProvider());
+        reject(kSttErrTranscribeFailed, @"Unknown error during buffer transcription", nil);
     }
 }
 

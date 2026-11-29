@@ -1,5 +1,6 @@
 package com.sherpaonnx.kws.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
@@ -159,7 +160,7 @@ class KwsStreamingPipelineWorker(
         }
       }
     } catch (e: Exception) {
-      error = e.message ?: "Unknown error in KWS pipeline"
+      error = ProviderErrors.completionError(e, "Unknown error in KWS pipeline")
       Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", e)
     } finally {
       NativeInstanceGate.endUse(gateKey)

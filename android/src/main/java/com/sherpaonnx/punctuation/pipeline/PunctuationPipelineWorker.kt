@@ -1,5 +1,6 @@
 package com.sherpaonnx.punctuation.pipeline
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
@@ -78,7 +79,7 @@ internal class PunctuationPipelineWorker(
         }
       }
     } catch (e: Exception) {
-      error = e.message ?: "Unknown error in punctuation pipeline"
+      error = ProviderErrors.completionError(e, "Unknown error in punctuation pipeline")
     } finally {
       if (textCursorId >= 0) inputEntry.releaseSegmentCursor(textCursorId)
       if (appendListenerToken >= 0) inputEntry.removeAppendListener(appendListenerToken)

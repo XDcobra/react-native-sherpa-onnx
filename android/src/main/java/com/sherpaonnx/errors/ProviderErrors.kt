@@ -62,6 +62,26 @@ object ProviderErrors {
     return ProviderFailedException(code, message, providerOfMessage(message))
   }
 
+  /**
+   * The text a pipeline worker completes with for `e`: a provider failure starts
+   * with its code (`<MODULE>_PROVIDER_FAILED: ... (execution provider p)`), which
+   * the JS completion turns back into the code and `userInfo.provider`; anything
+   * else is the plain message.
+   */
+  fun completionError(e: Throwable, fallback: String): String {
+    var t: Throwable? = e
+    while (t != null) {
+      if (t is ProviderFailedException) {
+        val message = t.message ?: t.code
+        return if (message.startsWith("${t.code}:")) message else "${t.code}: $message"
+      }
+      val text = t.message
+      if (fromNativeMessage(text) != null && text != null) return text
+      t = t.cause
+    }
+    return e.message ?: fallback
+  }
+
   /** Rejects `promise` when `e` is (or wraps) a provider failure; returns true then. */
   fun rejectIfProviderFailure(promise: Promise, e: Throwable): Boolean {
     var t: Throwable? = e

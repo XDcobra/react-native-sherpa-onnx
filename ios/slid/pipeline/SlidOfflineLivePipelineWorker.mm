@@ -1,4 +1,5 @@
 #include "SlidOfflineLivePipelineWorker.h"
+#include "ort/ProviderError.h"
 
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -75,6 +76,11 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
 
   const auto computed =
       slidState_->wrapper->compute(samples, speech.sampleRate);
+  // A run that failed off cpu ends the pipeline (as on Android); other failures stay skipped.
+  if (!computed.success && sherpa_onnx::IsProviderFailureMessage(
+                               sherpa_onnx::RunErrorText(computed.errorCode, computed.error))) {
+    throw std::runtime_error(sherpa_onnx::RunErrorText(computed.errorCode, computed.error));
+  }
   const std::string lang = computed.success ? computed.lang : "";
   if (lang.empty()) return;
 

@@ -1,4 +1,5 @@
 #include "EnhancementOfflineLivePipelineWorker.h"
+#include "ort/ProviderError.h"
 
 #include "../enhancement/core/EnhancementBridgeState.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
@@ -61,7 +62,10 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
   }
 
   if (!result.error.empty()) {
-    throw std::runtime_error("ENHANCEMENT_FAILED: " + result.error);
+    // Off cpu: ENHANCEMENT_PROVIDER_FAILED (the wrapper names it).
+    throw std::runtime_error(result.errorCode.empty()
+                                 ? "ENHANCEMENT_FAILED: " + result.error
+                                 : sherpa_onnx::RunErrorText(result.errorCode, result.error));
   }
   if (result.samples.empty()) return;
 

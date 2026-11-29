@@ -369,12 +369,8 @@ internal class SherpaOnnxSttHelper(
     } catch (e: Exception) {
       val message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to transcribe from audio buffer"
       Log.e(logTag, "transcribe error: $message", e)
-      // Under a provider other than cpu: STT_PROVIDER_FAILED (as on iOS).
-      val provider = getInstance(instanceId)?.executionProvider ?: "cpu"
-      if (provider != "cpu") {
-        val full = "$message (execution provider $provider)"
-        promise.reject(SttErrorCodes.PROVIDER_FAILED, full, e, ProviderErrors.userInfo(provider))
-      } else {
+      // An engine run that failed off cpu: STT_PROVIDER_FAILED (the native wrapper names it).
+      if (!ProviderErrors.rejectIfProviderFailure(promise, e)) {
         promise.reject(SttErrorCodes.TRANSCRIBE_FAILED, message, e)
       }
     }
@@ -402,7 +398,9 @@ internal class SherpaOnnxSttHelper(
   private fun transcribeResultFromMap(raw: HashMap<String, Any>): TranscribeResult {
     val ok = raw["success"] as? Boolean ?: false
     if (!ok) {
-      throw IllegalStateException(raw["error"] as? String ?: "Recognition failed")
+      val error = raw["error"] as? String ?: "Recognition failed"
+      ProviderErrors.fromNativeMessage(error)?.let { throw it }
+      throw IllegalStateException(error)
     }
     @Suppress("UNCHECKED_CAST")
     val tokenList = raw["tokens"] as? ArrayList<*>

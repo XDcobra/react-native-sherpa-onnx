@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#include "ort/ProviderError.h"
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -93,6 +94,11 @@ extern "C" bool sherpaonnx_punct_offline_add_punctuation_if_exists(
         punct_text_input_normalization::normalize(text, "lower");
     const auto result = state->wrapper->addPunctuation(normalized);
     if (!result.success) {
+      // Off cpu the live pipeline ends with PUNCTUATION_PROVIDER_FAILED.
+      if (sherpa_onnx::IsProviderFailureMessage(
+              sherpa_onnx::RunErrorText(result.errorCode, result.error))) {
+        throw std::runtime_error(sherpa_onnx::RunErrorText(result.errorCode, result.error));
+      }
       return false;
     }
     *outText = result.text;

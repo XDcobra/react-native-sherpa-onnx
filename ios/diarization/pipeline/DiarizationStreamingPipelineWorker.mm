@@ -1,4 +1,5 @@
 #include "DiarizationStreamingPipelineWorker.h"
+#include "ort/ProviderError.h"
 #include "SegmentRegistry.h"
 
 #include <chrono>
@@ -186,7 +187,8 @@ void DiarizationStreamingPipelineWorker::processChunk(const std::vector<float> &
 
   auto res = config_.wrapper->feed(chunk.data(), chunk.size());
   if (!res.success) {
-    throw std::runtime_error(res.error.empty() ? "Streaming diarization feed failed" : res.error);
+    throw std::runtime_error(sherpa_onnx::RunErrorText(
+        res.errorCode, res.error.empty() ? "Streaming diarization feed failed" : res.error));
   }
 
   handleSegments(res.segments);
@@ -197,7 +199,8 @@ void DiarizationStreamingPipelineWorker::flushInternal() {
 
   auto res = config_.wrapper->flush();
   if (!res.success) {
-    throw std::runtime_error(res.error.empty() ? "Streaming diarization flush failed" : res.error);
+    throw std::runtime_error(sherpa_onnx::RunErrorText(
+        res.errorCode, res.error.empty() ? "Streaming diarization flush failed" : res.error));
   }
 
   handleSegments(res.segments);
