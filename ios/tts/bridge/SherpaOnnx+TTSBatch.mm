@@ -19,6 +19,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -77,19 +78,18 @@ static NSString *const kOfflineTtsOomMessage =
 
 /** Rejects with the reason the shared wrapper gave for a result without audio. */
 static void RejectTtsGenerateError(RCTPromiseRejectBlock reject,
-                                   const sherpaonnx::TtsWrapper::AudioResult &audio) {
+                                   const sherpaonnx::TtsWrapper::AudioResult &audio,
+                                   const std::string &executionProvider) {
     if (audio.errorCode == sherpaonnx::kTtsErrorOom) {
         RCTLogError(@"synthesizeTts native OOM: %s", audio.errorMessage.c_str());
         reject(kOfflineOomCode, kOfflineTtsOomMessage, nil);
         return;
     }
-    NSString *code = audio.errorCode.empty()
-        ? @"TTS_GENERATE_FAILED"
-        : [NSString stringWithUTF8String:audio.errorCode.c_str()];
     NSString *message = audio.errorMessage.empty()
         ? nil
         : [NSString stringWithUTF8String:audio.errorMessage.c_str()];
-    reject(code ?: @"TTS_GENERATE_FAILED", message ?: @"TTS generated empty audio", nil);
+    SherpaRejectRun(reject, @"TTS_GENERATE_FAILED", audio.errorCode,
+                    message ?: @"TTS generated empty audio", executionProvider);
 }
 
 /**
@@ -410,7 +410,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
                     return;
                 }
                 if (!ok || collected.empty()) {
-                    RejectTtsGenerateError(reject, finalAudio);
+                    RejectTtsGenerateError(reject, finalAudio, wrapper->executionProvider());
                     return;
                 }
                 result.samples = std::move(collected);
@@ -431,7 +431,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
             return;
         }
         if (result.samples.empty() || result.sampleRate == 0) {
-            RejectTtsGenerateError(reject, result);
+            RejectTtsGenerateError(reject, result, wrapper->executionProvider());
             return;
         }
 

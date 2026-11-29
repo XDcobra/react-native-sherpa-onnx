@@ -72,6 +72,7 @@ import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import type { TextSegment } from '../segment/segment';
 import { setOfflineTextSegments } from '../segment/runtime-state';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let sttInstanceCounter = 0;
 
@@ -416,6 +417,7 @@ export async function createStt(
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(result),
 
     async transcribe(
       buffer:

@@ -28,6 +28,7 @@ describe('mapDiarizationToNames', () => {
     const emb1 = new Float32Array([0, 1]);
     const diar: DiarizationEngine = {
       instanceId: 'diar_1',
+      executionProvider: 'cpu',
       sampleRate: 16000,
       diarize: jest.fn(),
       recluster: jest.fn(),
@@ -124,6 +125,7 @@ describe('mapDiarizationToNames', () => {
     const controller = new AbortController();
     const diar: DiarizationEngine = {
       instanceId: 'diar_1',
+      executionProvider: 'cpu',
       sampleRate: 16000,
       diarize: jest.fn(),
       recluster: jest.fn(),

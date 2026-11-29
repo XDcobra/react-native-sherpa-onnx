@@ -174,6 +174,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;
 }

@@ -21,6 +21,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -214,6 +215,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       resolve(@{
         @"success": @YES,
         @"modelType": [NSString stringWithUTF8String:resolvedModelType.c_str()] ?: @"unknown",
+        @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
       });
     } @catch (NSException *exception) {
       reject(@"AUDIO_TAGGING_INIT_FAILED",
@@ -351,7 +353,8 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         NSString *msg = computed.error.empty()
             ? @"Audio tagging compute failed"
             : [NSString stringWithUTF8String:computed.error.c_str()];
-        reject(@"AUDIO_TAGGING_TAG_FAILED", msg, nil);
+        SherpaRejectRun(reject, @"AUDIO_TAGGING_TAG_FAILED", computed.errorCode, msg,
+                        state->wrapper->executionProvider());
         return;
       }
 

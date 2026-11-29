@@ -21,6 +21,8 @@ struct SpeakerEmbeddingInitializeResult {
   std::string modelType;
   int32_t dim = 0;
   std::vector<DetectedModel> detectedModels;
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
 };
 
 /**
@@ -53,6 +55,8 @@ class SpeakerEmbeddingExtractorWrapper {
 
   int32_t dim() const;
   bool isInitialized() const;
+  /** The execution provider that runs (cpu after an init fallback). */
+  std::string executionProvider() const;
   std::string lastError() const;
   std::string lastErrorCode() const;
   void release();

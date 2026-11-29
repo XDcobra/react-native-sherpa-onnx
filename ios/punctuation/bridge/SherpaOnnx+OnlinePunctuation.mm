@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -515,6 +516,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       @"success": @YES,
       @"modelType": @"cnn_bilstm",
       @"detectedModels": models,
+      @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
     });
   } @catch (NSException *exception) {
     reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", exception.reason], nil);
@@ -544,7 +546,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     NSString *msg = result.error.empty()
         ? @"Punctuation failed"
         : [NSString stringWithUTF8String:result.error.c_str()];
-    reject(kPunctErr, msg, nil);
+    SherpaRejectRun(reject, kPunctErr, result.errorCode, msg, state->wrapper->executionProvider());
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();

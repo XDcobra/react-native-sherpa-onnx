@@ -1,5 +1,6 @@
 package com.sherpaonnx.slid.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -73,6 +74,7 @@ internal class SherpaOnnxLanguageIdHelper {
       ?: throw IllegalStateException("nativeCompute returned null")
     val success = raw["success"] as? Boolean ?: false
     if (!success) {
+      ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
       throw IllegalStateException(err)
     }
@@ -132,6 +134,7 @@ internal class SherpaOnnxLanguageIdHelper {
         instances[instanceId] = LanguageIdInstance(instanceId)
         val result = Arguments.createMap()
         result.putBoolean("success", true)
+        ProviderErrors.putExecutionProvider(result, raw)
         promise.resolve(result)
       } catch (e: OutOfMemoryError) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID", e)
@@ -179,6 +182,7 @@ internal class SherpaOnnxLanguageIdHelper {
         ?: throw IllegalStateException("nativeComputeFromBuffer returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
+        ProviderErrors.throwIfProviderFailure(raw)
         val err = raw["error"] as? String ?: "compute failed"
         throw IllegalStateException(err)
       }
@@ -279,7 +283,9 @@ internal class SherpaOnnxLanguageIdHelper {
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Language identification failed", e)
         val msg = e.message.orEmpty()
-        if (msg.contains("released") || msg.contains("not found")) {
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) {
+          // rejected with LANGUAGE_ID_PROVIDER_FAILED
+        } else if (msg.contains("released") || msg.contains("not found")) {
           promise.reject(LanguageIdErrorCodes.NOT_INITIALIZED, msg, e)
         } else {
           promise.reject(

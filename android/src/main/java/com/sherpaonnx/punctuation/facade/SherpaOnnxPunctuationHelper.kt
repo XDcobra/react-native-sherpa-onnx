@@ -1,5 +1,6 @@
 package com.sherpaonnx.punctuation.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -53,6 +54,7 @@ class SherpaOnnxPunctuationHelper(
         ?: throw IllegalStateException("nativeAddPunctuationOffline returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
+        ProviderErrors.throwIfProviderFailure(raw)
         throw IllegalStateException(raw["error"] as? String ?: "Punctuation failed")
       }
       return raw["text"] as? String ?: ""
@@ -368,6 +370,7 @@ class SherpaOnnxPunctuationHelper(
     val out = Arguments.createMap()
     out.putBoolean("success", true)
     out.putString("modelType", "ct_transformer")
+    ProviderErrors.putExecutionProvider(out, raw)
     val arr = Arguments.createArray()
     for (m in detectedModels) {
       val w = Arguments.createMap()
@@ -448,6 +451,11 @@ class SherpaOnnxPunctuationHelper(
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
         val err = raw["error"] as? String ?: "Punctuation failed"
+        val providerCode = raw["errorCode"] as? String
+        if (providerCode != null && providerCode.endsWith("_PROVIDER_FAILED")) {
+          ProviderErrors.reject(promise, providerCode, err)
+          return
+        }
         val code =
           when {
             // The engine threw (ONNX Runtime Run / provider / memory): "<call> failed: <text>".
@@ -547,6 +555,7 @@ class SherpaOnnxPunctuationHelper(
       outText = addPunctuationOfflineOrThrow(instanceId, normalizedPlain)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineString", e)
+      if (ProviderErrors.rejectIfProviderFailure(promise, e)) return
       promise.reject(
         PunctuationErrorCodes.PUNCTUATE_FAILED,
         e.message ?: "Punctuation failed",

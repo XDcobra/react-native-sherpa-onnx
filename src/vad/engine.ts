@@ -48,6 +48,7 @@ import type {
 import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let vadInstanceCounter = 0;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -266,7 +267,7 @@ export async function createStreamingVad(
 ): Promise<VadEngine> {
   const instanceId = `vad_${++vadInstanceCounter}`;
   const bridgeOptions = await buildVadInitBridgeOptions(options);
-  await SherpaOnnx.initializeVad(instanceId, bridgeOptions);
+  const vadInit = await SherpaOnnx.initializeVad(instanceId, bridgeOptions);
 
   let destroyed = false;
   let activePipelineId: string | null = null;
@@ -281,6 +282,7 @@ export async function createStreamingVad(
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(vadInit),
     async process(
       input: VadLiveProcessInput | VadOfflineProcessInput
     ): Promise<VadPipelineHandle | VadOfflineResult> {

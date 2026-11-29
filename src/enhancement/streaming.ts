@@ -19,6 +19,7 @@ import type {
 } from './streamingTypes';
 import type { EnhancementInitializeOptions } from './types';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let streamingEnhancementInstanceCounter = 0;
 
@@ -123,6 +124,7 @@ export async function createStreamingEnhancement<
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(result),
     get modelType() {
       return modelType;
     },

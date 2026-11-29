@@ -17,6 +17,7 @@ import type {
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { AudioTaggingCustomConfig } from './customConfig';
 import type { AudioTaggingPipelineHandle } from './streamingTypes';
+import type { ExecutionProvider } from '../provider';
 
 export type AudioTaggingConcreteModelType = 'ced' | 'zipformer';
 
@@ -49,6 +50,12 @@ export const AudioTaggingErrorCode = {
   DESTROYED: 'AUDIO_TAGGING_DESTROYED',
   TAG_FAILED: 'AUDIO_TAGGING_TAG_FAILED',
   NOT_IMPLEMENTED: 'AUDIO_TAGGING_NOT_IMPLEMENTED',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'AUDIO_TAGGING_PROVIDER_FAILED',
 } as const;
 
 export type AudioTaggingInitializeOptionsShared = {
@@ -161,6 +168,11 @@ export interface AudioTaggingLivePipelineOptions
 
 export interface AudioTaggingEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Mode 1: Offline oneshot. Mode 2: Offline segmented when segmentation.mode=auto.

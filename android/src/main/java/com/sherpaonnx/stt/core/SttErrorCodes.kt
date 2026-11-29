@@ -12,6 +12,8 @@ object SttErrorCodes {
   const val MODEL_UNSUPPORTED_HARDWARE = "STT_MODEL_UNSUPPORTED_HARDWARE"
   const val CONFIG_FAILED = "STT_CONFIG_FAILED"
   const val TRANSCRIBE_FAILED = "STT_TRANSCRIBE_FAILED"
+  /** A run failed under an execution provider other than cpu. */
+  const val PROVIDER_FAILED = "STT_PROVIDER_FAILED"
   const val BUFFER_NOT_FOUND = "STT_BUFFER_NOT_FOUND"
   const val BUFFER_KIND_MISMATCH = "STT_BUFFER_KIND_MISMATCH"
   const val BUFFER_EMPTY = "STT_BUFFER_EMPTY"

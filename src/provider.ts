@@ -4,6 +4,29 @@ import SherpaOnnx from './NativeSherpaOnnx';
  * Execution-provider probes and related types. Import from `react-native-sherpa-onnx/provider`.
  */
 
+/**
+ * The execution provider an engine runs on after init, in the terms of the
+ * `provider` option. Engines try the requested provider first and fall back to
+ * `'cpu'` when it cannot build the engine or fails a short warm-up run (Core ML:
+ * ML Program, then NeuralNetwork, then cpu). A Core ML engine that compiled no
+ * part of its graph reports `'cpu'`.
+ */
+export type ExecutionProvider =
+  | 'cpu'
+  | 'coreml'
+  | 'xnnpack'
+  | 'nnapi'
+  | 'qnn'
+  | (string & {});
+
+/** @internal `executionProvider` of a native init result; `'cpu'` when absent. */
+export function executionProviderOf(
+  raw: { executionProvider?: string | null } | null | undefined
+): ExecutionProvider {
+  const p = raw?.executionProvider;
+  return typeof p === 'string' && p.length > 0 ? p : 'cpu';
+}
+
 /** Unified shape for all acceleration backends (QNN, NNAPI, XNNPACK, Core ML). */
 export type AccelerationSupport = {
   providerCompiled: boolean;

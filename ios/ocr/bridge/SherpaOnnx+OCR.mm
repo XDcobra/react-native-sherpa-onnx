@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::ocr::CapabilitiesForFamily;
@@ -386,6 +387,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         @"granularities" : granularities,
         @"supportsCrop" : @(caps.supports_crop),
         @"producesElements" : @(caps.produces_elements),
+        @"executionProvider" : SherpaExecutionProviderString(engine.ExecutionProvider()),
       });
     } catch (const std::exception &e) {
       reject(kOcrInternal, [NSString stringWithUTF8String:e.what()], nil);
@@ -490,13 +492,9 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         return;
       }
       if (!outcome.ok) {
-        NSString *code =
-            outcome.errorCode.empty()
-                ? kOcrRecognizeFailed
-                : [NSString stringWithUTF8String:outcome.errorCode.c_str()];
-        reject(code,
-               [NSString stringWithUTF8String:outcome.errorMessage.c_str()],
-               nil);
+        SherpaRejectRun(reject, kOcrRecognizeFailed, outcome.errorCode,
+                        [NSString stringWithUTF8String:outcome.errorMessage.c_str()],
+                        engine->ExecutionProvider());
         return;
       }
 

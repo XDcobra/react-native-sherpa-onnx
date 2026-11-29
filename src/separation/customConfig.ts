@@ -10,6 +10,12 @@ export const SeparationErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'SEPARATION_DESTROYED',
   INVALID_ARGUMENT: 'SEPARATION_INVALID_ARGUMENT',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'SEPARATION_PROVIDER_FAILED',
 } as const;
 
 export type SpleeterCustomPathKey = 'vocals' | 'accompaniment';

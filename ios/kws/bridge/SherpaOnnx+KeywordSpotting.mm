@@ -18,6 +18,7 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -154,7 +155,10 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
 
     g_kws_instances.emplace(key, std::move(wrapper));
     RCTLogInfo(@"[SherpaOnnx:kws] initialized instanceId=%@", instanceId);
-    resolve(@{@"success" : @YES});
+    resolve(@{
+      @"success" : @YES,
+      @"executionProvider" : SherpaExecutionProviderString(result.executionProvider),
+    });
   } catch (const std::exception &e) {
     reject(@"KWS_INIT_FAILED", [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {

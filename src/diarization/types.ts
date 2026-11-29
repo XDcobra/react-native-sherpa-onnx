@@ -36,9 +36,16 @@ export const DiarizationErrorCode = {
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
   /** Streaming runtime failure (feed / flush inference, pipeline start). */
   FAILED: 'DIARIZATION_FAILED',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'DIARIZATION_PROVIDER_FAILED',
 } as const;
 
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 export interface DiarizationSegmentationOptions {
   modelSource: FileSource;
@@ -170,6 +177,11 @@ export type MapDiarizationToNamesResult = {
 
 export interface DiarizationEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   readonly sampleRate: number;
   /**
    * Cluster speakers in offline audio and write spans into `segmentOut`.

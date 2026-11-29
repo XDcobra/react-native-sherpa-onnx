@@ -11,6 +11,7 @@ import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { resolvePipelineTextBufferId } from '../textbuffer';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let streamingSttInstanceCounter = 0;
 
@@ -137,6 +138,7 @@ export async function createStreamingStt(
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(result),
 
     async transcribe(
       audioIn,

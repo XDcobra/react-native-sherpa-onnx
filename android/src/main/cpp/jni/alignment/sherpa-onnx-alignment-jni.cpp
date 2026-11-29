@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "sherpa_onnx_alignment_engine.hpp"
+#include "sherpa_onnx_ctc_alignment.hpp"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
@@ -657,4 +658,13 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed");
     return nullptr;
   }
+}
+
+// The execution provider of the last accurate alignment run on this thread
+// (cpu when none ran since the last call); resets it.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeExecutionProvider(
+    JNIEnv* env, jobject /* thiz */) {
+  const std::string p = sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
+  return env->NewStringUTF(p.c_str());
 }

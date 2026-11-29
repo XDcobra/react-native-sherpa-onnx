@@ -1,5 +1,6 @@
 package com.sherpaonnx.kws.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -119,7 +120,12 @@ internal class SherpaOnnxKwsHelper(
           "keywordsScore=$keywordsScore keywordsThreshold=$keywordsThreshold " +
           "maxActivePaths=$maxActivePaths numTrailingBlanks=$numTrailingBlanks",
       )
-      promise.resolve(Arguments.createMap().apply { putBoolean("success", true) })
+      promise.resolve(
+        Arguments.createMap().apply {
+          putBoolean("success", true)
+          ProviderErrors.putExecutionProvider(this, raw)
+        },
+      )
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX initialize failed instanceId=$instanceId: ${e.message}", e)
       try {

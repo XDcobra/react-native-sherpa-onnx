@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -85,7 +86,10 @@ dispatch_queue_t LanguageIdSerialQueue() {
         sherpaonnx::language_id::bridge::g_language_id_instances[instanceIdStr] = state;
       }
 
-      resolve(@{ @"success": @YES });
+      resolve(@{
+        @"success": @YES,
+        @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
+      });
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_INIT_FAILED",
              [NSString stringWithFormat:@"Language ID init failed: %@", exception.reason],
@@ -210,7 +214,8 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = computed.error.empty()
             ? @"Language identification compute failed"
             : [NSString stringWithUTF8String:computed.error.c_str()];
-        reject(@"LANGUAGE_ID_IDENTIFY_FAILED", msg, nil);
+        SherpaRejectRun(reject, @"LANGUAGE_ID_IDENTIFY_FAILED", computed.errorCode, msg,
+                        state->wrapper->executionProvider());
         return;
       }
 

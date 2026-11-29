@@ -26,6 +26,8 @@ struct StreamingDiarizationInitResult {
   int32_t feedSamples = 160000;
   int32_t strideSamples = 158720;
   float latencySeconds = 10.0f;
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
 };
 
 struct StreamingDiarizationFeedResult {
@@ -68,6 +70,8 @@ class StreamingDiarizationWrapper {
   void reset();
   void release();
   bool isInitialized() const;
+  /** The execution provider that runs (cpu after an init fallback). */
+  std::string executionProvider() const;
 
   int32_t getSampleRate() const;
   int32_t getFeedSamples() const;

@@ -14,6 +14,7 @@ import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type { LanguageIdCustomConfig } from './customConfig';
 import type { LanguageIdPipelineHandle } from './streamingTypes';
+import type { ExecutionProvider } from '../provider';
 
 export {
   DETECTION_SOURCES,
@@ -59,6 +60,12 @@ export const LanguageIdErrorCode = {
   INIT_FAILED: 'LANGUAGE_ID_INIT_FAILED',
   IDENTIFY_FAILED: 'LANGUAGE_ID_IDENTIFY_FAILED',
   DESTROYED: 'LANGUAGE_ID_DESTROYED',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'LANGUAGE_ID_PROVIDER_FAILED',
 } as const;
 
 export type LanguageIdErrorCode =
@@ -212,6 +219,11 @@ export interface LanguageIdLabelResult {
 
 export interface LanguageIdEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Mode 1: Offline Oneshot (<= 30s)

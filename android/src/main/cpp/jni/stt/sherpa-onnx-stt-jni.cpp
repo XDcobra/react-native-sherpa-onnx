@@ -259,6 +259,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "modelType",
                         result.modelType.empty() ? type : result.modelType);

@@ -1,4 +1,5 @@
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
+#include "ort/ProviderError.h"
 #include "streaming-diarizer-factory.h"
 
 #include <algorithm>
@@ -7,6 +8,10 @@ namespace sherpaonnx {
 
 StreamingDiarizationWrapper::StreamingDiarizationWrapper() = default;
 StreamingDiarizationWrapper::~StreamingDiarizationWrapper() { release(); }
+
+std::string StreamingDiarizationWrapper::executionProvider() const {
+  return diarizer_ ? diarizer_->ExecutionProvider() : std::string("cpu");
+}
 
 bool StreamingDiarizationWrapper::isInitialized() const {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -110,6 +115,7 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
 
   const auto& info = model->GetInfo();
   result.success = true;
+  result.executionProvider = model->ExecutionProvider();
   result.sampleRate = info.sample_rate;
   result.maxSpeakers = info.max_speakers;
   result.feedSamples = info.FeedSamples();
@@ -155,6 +161,15 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
       result.success = false;
       result.error = st.message;
       result.errorCode = "DIARIZATION_INFERENCE_FAILED";
+      {
+        // Under a provider other than cpu: DIARIZATION_PROVIDER_FAILED.
+        const std::string provider = diarizer_->ExecutionProvider();
+        const std::string code = sherpa_onnx::ProviderFailedCode("DIARIZATION", provider);
+        if (!code.empty()) {
+          result.errorCode = code;
+          result.error = sherpa_onnx::ProviderFailedMessage(result.error, provider);
+        }
+      }
       return result;
     }
 
@@ -197,6 +212,15 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
       result.success = false;
       result.error = st.message;
       result.errorCode = "DIARIZATION_INFERENCE_FAILED";
+      {
+        // Under a provider other than cpu: DIARIZATION_PROVIDER_FAILED.
+        const std::string provider = diarizer_->ExecutionProvider();
+        const std::string code = sherpa_onnx::ProviderFailedCode("DIARIZATION", provider);
+        if (!code.empty()) {
+          result.errorCode = code;
+          result.error = sherpa_onnx::ProviderFailedMessage(result.error, provider);
+        }
+      }
       return result;
     }
     elapsed_samples_ += static_cast<int64_t>(audio_buffer_.size());

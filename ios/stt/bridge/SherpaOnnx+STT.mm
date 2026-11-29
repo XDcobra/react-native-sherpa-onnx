@@ -29,6 +29,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 // ==================== Error Code Constants ====================
 static NSString *const kSttErrInvalidArgument = @"STT_INVALID_ARGUMENT";
@@ -348,6 +349,7 @@ static void FillSttModelPathsFromDict(
             if (!result.decodingMethod.empty()) {
                 resultDict[@"decodingMethod"] = [NSString stringWithUTF8String:result.decodingMethod.c_str()];
             }
+            resultDict[@"executionProvider"] = SherpaExecutionProviderString(result.executionProvider);
 
             resolve(resultDict);
         } else {
@@ -740,9 +742,12 @@ static void FillSttModelPathsFromDict(
     } catch (const std::exception& e) {
         NSString *errorMsg = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Recognition failed.";
         if (!errorMsg) errorMsg = @"Recognition failed.";
-        reject(kSttErrTranscribeFailed, errorMsg, nil);
+        SherpaRejectRunUnder(reject, kSttErrTranscribeFailed, @"STT", errorMsg,
+                             inst->wrapper->executionProvider());
     } catch (...) {
-        reject(kSttErrTranscribeFailed, @"Unknown error during buffer transcription", nil);
+        SherpaRejectRunUnder(reject, kSttErrTranscribeFailed, @"STT",
+                             @"Unknown error during buffer transcription",
+                             inst->wrapper->executionProvider());
     }
 }
 

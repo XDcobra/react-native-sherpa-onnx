@@ -1,5 +1,6 @@
 package com.sherpaonnx.stt.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -205,7 +206,12 @@ internal class SherpaOnnxOnlineSttHelper(
       val sampleRate = nativeGetSampleRate(instanceId)
       Log.i(logTag, "[SherpaOnnx:init] online-stt Create ok sampleRate=$sampleRate")
       instances[instanceId] = OnlineSttInstance(sampleRate = sampleRate)
-      promise.resolve(Arguments.createMap().apply { putBoolean("success", true) })
+      promise.resolve(
+        Arguments.createMap().apply {
+          putBoolean("success", true)
+          ProviderErrors.putExecutionProvider(this, raw as? Map<*, *>)
+        },
+      )
     } catch (e: Exception) {
       Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject ${e.message}", e)
       promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init failed: ${e.message}", e)

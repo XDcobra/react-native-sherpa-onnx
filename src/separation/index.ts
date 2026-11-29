@@ -55,6 +55,7 @@ import {
 } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let separationInstanceCounter = 0;
 
@@ -321,6 +322,7 @@ export async function createSeparation(
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(init),
     separate: (async (
       audioIn: OfflineAudioBufferIdSource | LiveAudioBufferIdSource,
       audioOuts: readonly (

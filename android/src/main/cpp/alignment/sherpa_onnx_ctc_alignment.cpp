@@ -892,6 +892,9 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
   g_ort_cache.num_threads = num_threads;
 }
 
+// The provider the last alignment run on this thread used (TakeAlignmentExecutionProvider).
+static thread_local std::string t_last_execution_provider = "cpu";
+
 static std::vector<std::vector<float>> RunOrtInference(
     const std::string& modelPath,
     const std::vector<float>& samples,
@@ -903,6 +906,7 @@ static std::vector<std::vector<float>> RunOrtInference(
 
   std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
   EnsureOrtSessionCacheLocked(modelPath, provider, num_threads);
+  t_last_execution_provider = g_ort_cache.execution_provider;
   try {
     return RunOrtInferenceLocked(samples);
   } catch (const std::exception& e) {
@@ -1220,6 +1224,16 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
   out.words = std::move(wordItems);
   out.chars = std::move(charItems);
   return out;
+#endif
+}
+
+std::string TakeAlignmentExecutionProvider() {
+#if defined(SHERPA_ONNX_HAS_ORT_C_API)
+  std::string out = t_last_execution_provider;
+  t_last_execution_provider = "cpu";
+  return out;
+#else
+  return "cpu";
 #endif
 }
 

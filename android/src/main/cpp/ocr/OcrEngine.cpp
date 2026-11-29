@@ -1,4 +1,5 @@
 #include "OcrEngine.h"
+#include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 
 #include <vector>
@@ -358,8 +359,14 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
                out.errorMessage.c_str());
       return out;
     } catch (const std::exception& e) {
-      out.errorCode = "OCR_RECOGNIZE_FAILED";
       out.errorMessage = e.what() ? e.what() : "recognize failed";
+      // Under a provider other than cpu: OCR_PROVIDER_FAILED (re-create on cpu).
+      out.errorCode = ProviderFailedCode("OCR", execution_provider_);
+      if (out.errorCode.empty()) {
+        out.errorCode = "OCR_RECOGNIZE_FAILED";
+      } else {
+        out.errorMessage = ProviderFailedMessage(out.errorMessage, execution_provider_);
+      }
       return out;
     }
 

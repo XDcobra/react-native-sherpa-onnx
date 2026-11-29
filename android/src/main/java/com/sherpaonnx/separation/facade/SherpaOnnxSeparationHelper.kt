@@ -1,5 +1,6 @@
 package com.sherpaonnx.separation.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -389,6 +390,7 @@ internal class SherpaOnnxSeparationHelper(
         return
       }
       Log.e(SeparationErrorCodes.TAG, "separateOfflineAudioBuffers failed", e)
+      if (ProviderErrors.rejectIfProviderFailure(promise, e)) return
       promise.reject(
         SeparationErrorCodes.SEPARATION_FAILED,
         "Failed to separate audio: ${e.message}",
@@ -604,6 +606,7 @@ internal class SherpaOnnxSeparationHelper(
   private fun initResultToWritable(result: HashMap<String, Any>): WritableMap {
     val map = Arguments.createMap()
     map.putBoolean("success", result["success"] as? Boolean ?: false)
+    ProviderErrors.putExecutionProvider(map, result)
     val error = result["error"] as? String
     if (!error.isNullOrBlank()) map.putString("error", error)
     val mt = result["modelType"] as? String

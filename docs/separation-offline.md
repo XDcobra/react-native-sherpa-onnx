@@ -335,6 +335,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | --- | --- |
 | `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
 | `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). |
+| `SEPARATION_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `SEPARATION_FAILED` | Generic runtime failure during separation. |
 | `SEPARATION_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `separate(...)`. |

@@ -16,6 +16,8 @@ struct DiarizationInitializeResult {
   std::string errorCode;
   int32_t sampleRate = 0;
   int32_t embeddingDim = 0;
+  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  std::string executionProvider = "cpu";
 };
 
 struct DiarizationSegmentDto {
@@ -83,6 +85,8 @@ class DiarizationWrapper {
   void cancel();
   int32_t getSampleRate() const;
   bool isInitialized() const;
+  /** The execution provider that runs (cpu after an init fallback). */
+  std::string executionProvider() const;
   void release();
 
  private:

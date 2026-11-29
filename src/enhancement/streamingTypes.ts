@@ -5,6 +5,7 @@ import type {
 } from './types';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
+import type { ExecutionProvider } from '../provider';
 
 export interface StreamingEnhancementEnhanceOptions {
   segmentation?: EnhanceSegmentationConfig;
@@ -12,6 +13,11 @@ export interface StreamingEnhancementEnhanceOptions {
 
 type StreamingEnhancementEngineCore<F extends EnhancementConcreteModelType> = {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   readonly modelType: F;
   getSampleRate(): Promise<number>;
   getFrameShiftInSamples(): Promise<number>;

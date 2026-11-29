@@ -137,6 +137,7 @@ jobject DiarizationInitializeResultToJava(
   if (!map) return nullptr;
 
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
   if (result.sampleRate > 0) {
@@ -660,6 +661,7 @@ jobject StreamingInitResultToHashMap(
   if (!map || !mapPut) return nullptr;
 
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   if (!result.error.empty()) {
     sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   }

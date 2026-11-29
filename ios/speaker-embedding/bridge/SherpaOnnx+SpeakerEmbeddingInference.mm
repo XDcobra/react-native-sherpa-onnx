@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -191,7 +192,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     resolve(@{
       @"success": @YES,
       @"dim": @(result.dim),
-      @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown"
+      @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
     });
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
@@ -318,7 +320,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *msg = computeError.empty()
           ? @"Speaker embedding compute failed"
           : [NSString stringWithUTF8String:computeError.c_str()];
-      reject(code, msg, nil);
+      SherpaRejectRun(reject, code, computeErrorCode, msg, extractor->executionProvider());
       return;
     }
 
@@ -474,7 +476,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *msg = computeError.empty()
           ? @"Speaker embedding compute failed"
           : [NSString stringWithUTF8String:computeError.c_str()];
-      reject(code, msg, nil);
+      SherpaRejectRun(reject, code, computeErrorCode, msg, extractor->executionProvider());
       return;
     }
     std::string matchedName =
@@ -622,7 +624,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *msg = computeError.empty()
           ? @"Speaker embedding compute failed"
           : [NSString stringWithUTF8String:computeError.c_str()];
-      reject(code, msg, nil);
+      SherpaRejectRun(reject, code, computeErrorCode, msg, extractor->executionProvider());
       return;
     }
     bool verified =

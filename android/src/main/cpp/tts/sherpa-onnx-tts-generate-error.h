@@ -63,9 +63,7 @@ inline TtsGenerateError TtsErrorUnderProvider(TtsGenerateError error,
         executionProvider == "cpu") {
         return error;
     }
-    return {kTtsErrorProvider,
-            "TTS generation failed under execution provider " + executionProvider + ": " +
-                error.message};
+    return {kTtsErrorProvider, error.message + " (execution provider " + executionProvider + ")"};
 }
 
 inline TtsGenerateError TtsErrorFromUnknownException() {

@@ -24,6 +24,7 @@ import type {
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
 import type { LiveSegmentBufferIdSource } from '../segmentbuffer/types';
+import { executionProviderOf } from '../provider';
 
 let streamingDiarizationInstanceCounter = 0;
 
@@ -155,6 +156,7 @@ export async function createStreamingDiarization(
 
   return {
     instanceId,
+    executionProvider: executionProviderOf(initResult),
     sampleRate: initResult.sampleRate ?? 16000,
     maxSpeakers: initResult.maxSpeakers ?? 4,
     feedSamples: initResult.feedSamples ?? 160000,

@@ -397,6 +397,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | Code | Typical reason |
 | --- | --- |
 | `KWS_INVALID_ARGUMENT` | Custom config / keywords override malformed or not a `FileSource` |
+| `KWS_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `KWS_DESTROYED` | A method was called after `destroy()`. |
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |

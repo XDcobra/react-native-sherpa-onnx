@@ -19,6 +19,7 @@
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-vad.h"
 #include <map>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 std::optional<std::string> OptionalUtf8String(NSString *value) {
@@ -169,10 +170,11 @@ bool FinishVadInitialize(
     );
     return false;
   }
+  const std::string executionProvider = init.executionProvider;
   state.runtime = std::move(engine);
   std::lock_guard<std::mutex> lock(g_vad_mutex);
   g_vad_instances[instanceIdStr] = state;
-  resolve(nil);
+  resolve(@{ @"executionProvider": SherpaExecutionProviderString(executionProvider) });
   return true;
 }
 

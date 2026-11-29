@@ -18,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -246,6 +247,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       @"success": @YES,
       @"modelType": @"ct_transformer",
       @"detectedModels": models,
+      @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
     });
   } @catch (NSException *exception) {
     reject(kInitErr, [NSString stringWithFormat:@"Offline punctuation init: %@", exception.reason], nil);
@@ -315,7 +317,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = result.error.empty()
           ? @"Punctuation failed"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(kPunctErr, msg, nil);
+      SherpaRejectRun(reject, kPunctErr, result.errorCode, msg, state->wrapper->executionProvider());
       return;
     }
     outText = result.text;
@@ -391,7 +393,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = result.error.empty()
           ? @"Punctuation failed"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(kPunctErr, msg, nil);
+      SherpaRejectRun(reject, kPunctErr, result.errorCode, msg, state->wrapper->executionProvider());
       return;
     }
     outText = result.text;

@@ -68,6 +68,13 @@ BuiltTokens BuildTokens(const std::string& text_utf8, const AlignmentVocabProfil
  * Mono float PCM at source_sample_rate Hz → 16 kHz → normalize → ORT → CTC → timings.
  * @throws std::runtime_error (or other std::exception) on failure.
  */
+/**
+ * The execution provider of the last alignment run on this thread (cpu when
+ * none ran since the last call), then resets it to cpu. The provider is the
+ * one that runs after the init fallback (cpu, coreml, ...).
+ */
+std::string TakeAlignmentExecutionProvider();
+
 CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     const std::string& model_path,
     const std::string& text_utf8,

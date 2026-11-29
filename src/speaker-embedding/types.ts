@@ -2,6 +2,7 @@ import type { FileSource } from '../fileio/types';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { SpeakerEmbeddingCustomConfig } from './customConfig';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 export {
   DETECTION_SOURCES,
@@ -66,6 +67,11 @@ export type SpeakerEmbeddingExtractOptions = {
 
 export interface SpeakerEmbeddingEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   readonly dim: number;
   /**
    * Extract one embedding from an offline audio buffer, optionally cropped to `range`.

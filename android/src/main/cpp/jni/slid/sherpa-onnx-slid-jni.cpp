@@ -100,6 +100,7 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeInitialize(
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;
 }
@@ -131,7 +132,7 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeCompute(
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "LANGUAGE_ID_IDENTIFY_FAILED");
+                          result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED") : result.errorCode);
   }
   return map;
 }
@@ -174,7 +175,7 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "LANGUAGE_ID_IDENTIFY_FAILED");
+                          result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED") : result.errorCode);
   }
   return map;
 }

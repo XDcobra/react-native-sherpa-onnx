@@ -19,6 +19,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -217,6 +218,7 @@ static NSString *const kOfflineSeparationOomMessage =
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
       @"sampleRate": @(result.sampleRate),
       @"numStems": @(result.numStems),
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
     });
   } @catch (NSException *exception) {
     reject(@"SEPARATION_INIT_FAILED",
@@ -332,6 +334,7 @@ static NSString *const kOfflineSeparationOomMessage =
   @try {
     PaOfflineSampleView pcmView;
     sherpaonnx::SeparationProcessResult processResult;
+    std::string runProvider = "cpu";
     try {
       std::string pcmErrCode;
       std::string pcmErrMsg;
@@ -353,6 +356,7 @@ static NSString *const kOfflineSeparationOomMessage =
         }
         processResult = it->second->wrapper->processMonoSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
+        runProvider = it->second->wrapper->executionProvider();
       }
     } catch (const std::bad_alloc &) {
       reject(kOfflineOomCode, kOfflineSeparationOomMessage, nil);
@@ -367,7 +371,7 @@ static NSString *const kOfflineSeparationOomMessage =
       NSString *errorMsg = processResult.error.empty()
           ? @"Failed to separate audio"
           : [NSString stringWithUTF8String:processResult.error.c_str()];
-      reject(@"SEPARATION_FAILED", errorMsg, nil);
+      SherpaRejectRun(reject, @"SEPARATION_FAILED", processResult.errorCode, errorMsg, runProvider);
       return;
     }
 

@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
@@ -287,6 +288,7 @@ internal class TtsInitializationService(
 
     val resultMap = Arguments.createMap()
     resultMap.putBoolean("success", true)
+    ProviderErrors.putExecutionProvider(resultMap, raw)
     resultMap.putArray("detectedModels", modelsArray)
     resultMap.putInt("sampleRate", sampleRate)
     resultMap.putInt("numSpeakers", numSpeakers)
@@ -390,6 +392,7 @@ internal class TtsInitializationService(
 
       val resultMap = Arguments.createMap()
       resultMap.putBoolean("success", true)
+      ProviderErrors.putExecutionProvider(resultMap, raw)
       resultMap.putArray("detectedModels", modelsArray)
       resultMap.putInt("sampleRate", TtsNative.nativeGetSampleRate(instanceId))
       resultMap.putInt("numSpeakers", TtsNative.nativeGetNumSpeakers(instanceId))

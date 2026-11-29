@@ -4,6 +4,7 @@ import type { QuantizationPreference } from '../download/types';
 import type { FileSource } from '../fileio/types';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { KwsCustomConfig } from './customConfig';
+import type { ExecutionProvider } from '../provider';
 
 /** Concrete KWS pack family (online zipformer2 transducer). */
 export type KwsConcreteModelType = 'transducer';
@@ -107,6 +108,11 @@ export interface KwsPipelineOptions {
 export interface KwsEngine {
   /** Native instance id for this engine (TurboModule / unload key). */
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   /**
    * Start real streaming keyword spotting.
    * Reads continuously from `audioIn`, commits hits to `textOut`, and returns a

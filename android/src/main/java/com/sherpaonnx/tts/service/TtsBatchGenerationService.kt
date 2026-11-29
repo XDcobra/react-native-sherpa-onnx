@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -349,6 +350,10 @@ internal class TtsBatchGenerationService(
       return
     }
     val (code, message) = TtsNative.generateError(raw)
+    if (code.endsWith("_PROVIDER_FAILED")) {
+      ProviderErrors.reject(promise, code, message)
+      return
+    }
     if (code == "TTS_OUT_OF_MEMORY") {
       Log.e("SherpaOnnxTts", "synthesizeTts native OOM: $message")
       promise.reject("TTS_OUT_OF_MEMORY", OfflineOomError.message("text-to-speech"))

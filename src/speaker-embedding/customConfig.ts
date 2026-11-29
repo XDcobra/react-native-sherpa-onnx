@@ -12,6 +12,12 @@ export const SpeakerEmbeddingErrorCode = {
   INVALID_ARGUMENT: 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
   /** `extractFromOfflineAudio` was stopped through `signal`; `name` is `'AbortError'`. */
   CANCELLED: 'SPEAKER_EMBEDDING_CANCELLED',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'SPEAKER_EMBEDDING_PROVIDER_FAILED',
 } as const;
 
 export type SpeakerEmbeddingCustomPathKey = 'model';

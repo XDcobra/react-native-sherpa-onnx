@@ -178,6 +178,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitial
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;
 }
@@ -202,6 +203,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
 
   const auto result = inst->addPunctuation(in);
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
   return map;
@@ -243,6 +247,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
   }
   const auto result = inst->addPunctuation(plain);
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
   sherpaonnx::PutString(env, map, mapPut, "lang", view.lang ? view.lang : "");
@@ -322,6 +329,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeI
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;
 }
@@ -347,6 +355,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeA
 
   const auto result = inst->addPunctuation(in, closeFinalSentence == JNI_TRUE);
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
   return map;

@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -126,6 +127,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
       @"feedSamples": @(res.feedSamples),
       @"strideSamples": @(res.strideSamples),
       @"latencySeconds": @(res.latencySeconds),
+      @"executionProvider": SherpaExecutionProviderString(res.executionProvider),
     });
   });
 }

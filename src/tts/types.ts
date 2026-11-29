@@ -22,6 +22,7 @@ import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { SpeechSegment } from '../segment/segment';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 /** TTS-specific pipeline handle returned by live pipeline synthesis. */
 export interface TtsPipelineHandle extends StreamingPipelineHandle {
@@ -611,6 +612,11 @@ export type TtsLivePipelineOptions = LiveOfflinePipelineBaseOptions & {
  */
 export interface TtsEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   /**
    * Buffer-to-buffer offline TTS synthesis.
    * Reads text from an OfflineTextBuffer and writes audio into an empty OfflineAudioBuffer.

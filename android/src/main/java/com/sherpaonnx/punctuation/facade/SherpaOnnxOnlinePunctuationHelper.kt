@@ -1,5 +1,6 @@
 package com.sherpaonnx.punctuation.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -69,6 +70,7 @@ class SherpaOnnxOnlinePunctuationHelper(
         ?: throw IllegalStateException("nativeAddPunctuationOnline returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
+        ProviderErrors.throwIfProviderFailure(raw)
         throw IllegalStateException(raw["error"] as? String ?: "Punctuation failed")
       }
       return raw["text"] as? String ?: ""
@@ -292,6 +294,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     val out = Arguments.createMap()
     out.putBoolean("success", true)
     out.putString("modelType", "cnn_bilstm")
+    ProviderErrors.putExecutionProvider(out, raw)
     val arr = Arguments.createArray()
     for (m in detectedModels) {
       val w = Arguments.createMap()
@@ -333,6 +336,7 @@ class SherpaOnnxOnlinePunctuationHelper(
       out.putDouble("processingTimeMs", (t1 - t0).toDouble())
       promise.resolve(out)
     } catch (e: Exception) {
+      if (ProviderErrors.rejectIfProviderFailure(promise, e)) return
       promise.reject(PunctuationErrorCodes.PUNCTUATE_FAILED, e.message ?: "Punctuation failed", e)
     }
   }

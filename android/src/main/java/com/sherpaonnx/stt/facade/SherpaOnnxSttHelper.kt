@@ -1,5 +1,6 @@
 package com.sherpaonnx.stt.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.content.Context
 import android.os.HandlerThread
 import android.util.Log
@@ -33,6 +34,8 @@ internal class SherpaOnnxSttHelper(
 
   private data class SttEngineInstance(
     @Volatile var ready: Boolean = false,
+    /** The execution provider that runs after the init fallback. */
+    @Volatile var executionProvider: String = "cpu",
     @Volatile var currentSttModelType: String? = null,
   )
 
@@ -278,9 +281,11 @@ internal class SherpaOnnxSttHelper(
           return@post
         }
         inst.ready = true
+        inst.executionProvider = ProviderErrors.executionProviderOf(raw)
         Log.i(logTag, "[SherpaOnnx:init] stt Create ok")
         val resultMap = Arguments.createMap()
         resultMap.putBoolean("success", true)
+        resultMap.putString("executionProvider", inst.executionProvider)
         resultMap.putString("modelType", raw?.get("modelType") as? String ?: modelTypeStr)
         resultMap.putString("decodingMethod", raw?.get("decodingMethod") as? String ?: "")
         val detectedModelsArray = Arguments.createArray()
@@ -364,7 +369,14 @@ internal class SherpaOnnxSttHelper(
     } catch (e: Exception) {
       val message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to transcribe from audio buffer"
       Log.e(logTag, "transcribe error: $message", e)
-      promise.reject(SttErrorCodes.TRANSCRIBE_FAILED, message, e)
+      // Under a provider other than cpu: STT_PROVIDER_FAILED (as on iOS).
+      val provider = getInstance(instanceId)?.executionProvider ?: "cpu"
+      if (provider != "cpu") {
+        val full = "$message (execution provider $provider)"
+        promise.reject(SttErrorCodes.PROVIDER_FAILED, full, e, ProviderErrors.userInfo(provider))
+      } else {
+        promise.reject(SttErrorCodes.TRANSCRIBE_FAILED, message, e)
+      }
     }
   }
 

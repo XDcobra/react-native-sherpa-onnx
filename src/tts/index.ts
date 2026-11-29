@@ -75,6 +75,7 @@ import {
 } from '../segment';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let ttsInstanceCounter = 0;
 
@@ -471,6 +472,7 @@ export async function createTts(
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(result),
 
     synthesize: (async (
       textIn:

@@ -16,6 +16,7 @@ import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { PunctuationPipelineHandle } from './streamingTypes';
 import type { TextInputNormalization } from './textInputNormalization';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 /** v1: only `processingTimeMs` (native punctuate duration in milliseconds). */
 export type PunctuateResult = {
@@ -102,6 +103,11 @@ export type PunctuationInitializeOptions =
 
 export type PunctuationEngine = {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Batch punctuation on offline text buffers.

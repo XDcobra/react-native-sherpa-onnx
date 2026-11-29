@@ -1,4 +1,5 @@
 #include "sherpa-onnx-diarization-wrapper.h"
+#include "ort/ProviderError.h"
 
 #include "diarization-session.h"
 
@@ -14,6 +15,22 @@ class DiarizationWrapper::Impl {
 };
 
 namespace {
+
+// A run that failed in a model under a provider other than cpu becomes
+// DIARIZATION_PROVIDER_FAILED (the app may re-create the engine on cpu).
+DiarizationProcessResult MarkProviderFailure(DiarizationProcessResult out,
+                                             const std::string& executionProvider) {
+  if (out.success) return out;
+  const bool modelFailure = out.errorCode == diarization::kErrInference ||
+                            out.errorCode == "SPEAKER_EMBEDDING_COMPUTE_FAILED" ||
+                            out.errorCode == "SPEAKER_EMBEDDING_PROVIDER_FAILED";
+  const std::string code = sherpa_onnx::ProviderFailedCode("DIARIZATION", executionProvider);
+  if (modelFailure && !code.empty()) {
+    out.errorCode = code;
+    out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider);
+  }
+  return out;
+}
 
 DiarizationProcessResult ToProcessResult(
     const diarization::ProcessResult& in) {
@@ -93,8 +110,13 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
   result.errorCode = st.code;
   if (st.ok) {
     result.sampleRate = pImpl->session.sampleRate();
+    result.executionProvider = pImpl->session.executionProvider();
   }
   return result;
+}
+
+std::string DiarizationWrapper::executionProvider() const {
+  return pImpl ? pImpl->session.executionProvider() : std::string("cpu");
 }
 
 DiarizationProcessResult DiarizationWrapper::processMonoSamples(
@@ -133,9 +155,11 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     };
   }
 
+  const std::string provider = pImpl->session.executionProvider();
   try {
-    return ToProcessResult(
-        pImpl->session.Process(monoSamples, numSamples, sampleRate, opts));
+    return MarkProviderFailure(
+        ToProcessResult(pImpl->session.Process(monoSamples, numSamples, sampleRate, opts)),
+        provider);
   } catch (const std::bad_alloc&) {
     // Parity with separation/STT: surface catchable C++ OOM as DIARIZATION_OUT_OF_MEMORY.
     // Does not cover OS low-memory kills or hard native aborts.
@@ -149,12 +173,12 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     DiarizationProcessResult out;
     out.errorCode = diarization::kErrInference;
     out.error = std::string("offline diarization failed: ") + e.what();
-    return out;
+    return MarkProviderFailure(out, provider);
   } catch (...) {
     DiarizationProcessResult out;
     out.errorCode = diarization::kErrInference;
     out.error = "offline diarization failed: unknown C++ exception";
-    return out;
+    return MarkProviderFailure(out, provider);
   }
 }
 

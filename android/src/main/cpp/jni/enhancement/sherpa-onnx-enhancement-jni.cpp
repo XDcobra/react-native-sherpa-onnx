@@ -94,6 +94,7 @@ jobject InitResultToJava(
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);
   if (result.sampleRate > 0) {
@@ -125,6 +126,9 @@ jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& au
   if (!audio.error.empty()) {
     sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
     sherpaonnx::PutString(env, map, mapPut, "error", audio.error);
+    if (!audio.errorCode.empty()) {
+      sherpaonnx::PutString(env, map, mapPut, "errorCode", audio.errorCode);
+    }
     return map;
   }
   sherpaonnx::PutBoolean(env, map, mapPut, "success", true);

@@ -1,5 +1,6 @@
 package com.sherpaonnx.diarization.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -249,7 +250,8 @@ internal class SherpaOnnxDiarizationHelper(
             } else {
               errorCode
             }
-          promise.reject(
+          ProviderErrors.reject(
+            promise,
             code,
             error?.takeIf { it.isNotBlank() } ?: "Diarization process failed",
           )
@@ -347,7 +349,8 @@ internal class SherpaOnnxDiarizationHelper(
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
             ?: DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED
-          promise.reject(
+          ProviderErrors.reject(
+            promise,
             errorCode,
             error?.takeIf { it.isNotBlank() } ?: "Diarization recluster failed",
           )
@@ -458,6 +461,7 @@ internal class SherpaOnnxDiarizationHelper(
   private fun initResultToWritable(result: HashMap<String, Any>): WritableMap {
     val map = Arguments.createMap()
     map.putBoolean("success", result["success"] as? Boolean ?: false)
+    ProviderErrors.putExecutionProvider(map, result)
     val error = result["error"] as? String
     if (!error.isNullOrBlank()) map.putString("error", error)
     val errorCode = result["errorCode"] as? String
@@ -677,6 +681,7 @@ internal class SherpaOnnxDiarizationHelper(
         }
         val map = Arguments.createMap()
         map.putBoolean("success", true)
+        ProviderErrors.putExecutionProvider(map, result)
         (result["sampleRate"] as? Number)?.toInt()?.let { map.putInt("sampleRate", it) }
         (result["maxSpeakers"] as? Number)?.toInt()?.let { map.putInt("maxSpeakers", it) }
         (result["feedSamples"] as? Number)?.toInt()?.let { map.putInt("feedSamples", it) }

@@ -428,6 +428,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | Code | Typical reason |
 | --- | --- |
 | `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, the model did not load) |
+| `STT_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`; iOS: a live buffer is not recording or the live segment buffer is unknown |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |

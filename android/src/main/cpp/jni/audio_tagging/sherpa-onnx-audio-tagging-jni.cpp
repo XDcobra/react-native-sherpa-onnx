@@ -166,6 +166,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeIniti
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;
 }
@@ -202,7 +203,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "AUDIO_TAGGING_TAG_FAILED");
+                          result.errorCode.empty() ? std::string("AUDIO_TAGGING_TAG_FAILED") : result.errorCode);
   }
 
   jmethodID listAdd = nullptr;
@@ -271,7 +272,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "AUDIO_TAGGING_TAG_FAILED");
+                          result.errorCode.empty() ? std::string("AUDIO_TAGGING_TAG_FAILED") : result.errorCode);
   }
 
   jmethodID listAdd = nullptr;

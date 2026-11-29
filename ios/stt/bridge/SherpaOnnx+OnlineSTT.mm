@@ -25,6 +25,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#import "../../provider/SherpaProviderErrors.h"
 
 /** Endpoint rule times cross the bridge in ms; sherpa takes seconds. */
 static std::optional<double> SecondsFromMs(std::optional<double> ms) {
@@ -197,7 +198,10 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         }
 
         g_online_stt_instances[instanceIdStr] = std::move(wrapper);
-        resolve(@{ @"success": @YES });
+        resolve(@{
+            @"success": @YES,
+            @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+        });
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", exception.reason];
         reject(@"STT_INIT_FAILED", errorMsg, nil);

@@ -10,6 +10,7 @@ import type {
 } from '../audiobuffer/streamingPipelineTypes';
 import type { DiarizationCustomConfig } from './customConfig';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 export type StreamingDiarizationConcreteModelType = 'sortformer';
 export type StreamingDiarizationModelType =
@@ -109,6 +110,11 @@ export interface DiarizationPipelineHandle {
 
 export interface StreamingDiarizationEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   readonly sampleRate: number;
   readonly maxSpeakers: number;
   readonly feedSamples: number;

@@ -613,6 +613,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
   PutString(env, map, put, "family", family);
+  PutString(env, map, put, "executionProvider", engine->ExecutionProvider());
   PutBool(env, map, put, "supportsCrop",
           caps.supports_crop ? JNI_TRUE : JNI_FALSE);
   PutBool(env, map, put, "producesElements",

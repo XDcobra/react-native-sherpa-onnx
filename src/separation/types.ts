@@ -17,6 +17,7 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import type { SeparationPipelineHandle } from './streamingTypes';
 import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { SpeechSegment } from '../segment/segment';
+import type { ExecutionProvider } from '../provider';
 
 export type SeparationConcreteModelType = 'spleeter' | 'uvr';
 
@@ -112,6 +113,11 @@ export type SeparationEngineInfo = {
 
 export interface SeparationEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Offline batch separation (Enhancement-shaped API).

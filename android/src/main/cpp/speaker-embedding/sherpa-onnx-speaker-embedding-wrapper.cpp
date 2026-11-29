@@ -118,6 +118,7 @@ SpeakerEmbeddingInitializeResult SpeakerEmbeddingExtractorWrapper::initialize(
   }
 
   pImpl->dim = pImpl->runner.dim();
+  result.executionProvider = pImpl->runner.executionProvider();
   pImpl->initialized = true;
   result.success = true;
   result.dim = pImpl->dim;
@@ -172,6 +173,7 @@ SpeakerEmbeddingExtractorWrapper::initializeCustom(
   }
 
   pImpl->dim = pImpl->runner.dim();
+  result.executionProvider = pImpl->runner.executionProvider();
   pImpl->initialized = true;
   result.success = true;
   result.dim = pImpl->dim;
@@ -218,6 +220,10 @@ bool SpeakerEmbeddingExtractorWrapper::isInitialized() const {
 
 std::string SpeakerEmbeddingExtractorWrapper::lastError() const {
   return pImpl->Mine().message;
+}
+
+std::string SpeakerEmbeddingExtractorWrapper::executionProvider() const {
+  return pImpl->runner.executionProvider();
 }
 
 std::string SpeakerEmbeddingExtractorWrapper::lastErrorCode() const {

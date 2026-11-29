@@ -26,6 +26,7 @@ import type { TextSegment } from '../segment/segment';
  * Must match ParseSttModelType() in android/.../sherpa-onnx-model-detect-stt.cpp.
  */
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 export type SttModelType =
   | 'transducer'
@@ -273,6 +274,12 @@ export const SttErrorCode = {
   STREAM_DECODE_FAILED: 'STT_STREAM_DECODE_FAILED',
   STREAM_FINAL_NOT_AVAILABLE: 'STT_STREAM_FINAL_NOT_AVAILABLE',
   INTERNAL_ERROR: 'STT_INTERNAL_ERROR',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'STT_PROVIDER_FAILED',
 } as const;
 
 export type SttErrorCodeValue =
@@ -383,6 +390,11 @@ export interface SttLivePipelineOptions extends LiveOfflinePipelineBaseOptions {
  */
 export interface SttEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Batch transcription on offline audio/text buffers.

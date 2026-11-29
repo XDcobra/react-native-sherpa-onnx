@@ -1,5 +1,6 @@
 package com.sherpaonnx.vad.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -472,7 +473,7 @@ class SherpaOnnxVadHelper(
       runtimeOptions = strictRuntimeOptions,
       runtime = NativeVadRuntime(instanceId),
     )
-    promise.resolve(null)
+    promise.resolve(Arguments.createMap().apply { ProviderErrors.putExecutionProvider(this, raw) })
   }
 
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {

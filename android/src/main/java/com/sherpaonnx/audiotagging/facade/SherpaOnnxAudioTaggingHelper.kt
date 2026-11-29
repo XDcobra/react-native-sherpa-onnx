@@ -1,5 +1,6 @@
 package com.sherpaonnx.audiotagging.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -201,6 +202,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             val result = Arguments.createMap()
             result.putBoolean("success", true)
             result.putString("modelType", resolved.modelType)
+            ProviderErrors.putExecutionProvider(result, raw)
             promise.resolve(result)
           }
         }
@@ -374,6 +376,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             ?: throw IllegalStateException("nativeCompute returned null")
           val success = raw["success"] as? Boolean ?: false
           if (!success) {
+            ProviderErrors.throwIfProviderFailure(raw)
             val err = raw["error"] as? String ?: "compute failed"
             throw IllegalStateException(err)
           }
@@ -413,6 +416,7 @@ internal class SherpaOnnxAudioTaggingHelper(
         )
       } catch (e: Exception) {
         Log.e(AudioTaggingErrorCodes.TAG, "Audio tagging failed", e)
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
         promise.reject(
           AudioTaggingErrorCodes.TAG_FAILED,
           "Audio tagging failed: ${e.message}",

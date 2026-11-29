@@ -3,6 +3,7 @@ import type { LiveAudioBufferIdSource } from '../audiobuffer/types';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 /**
  * Online (streaming) STT model types.
@@ -149,6 +150,11 @@ export interface SttPipelineHandle extends StreamingPipelineHandle {
 /** Streaming STT engine in pipeline mode (live audio -> live text). */
 export interface StreamingSttEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Start native pipeline transcription:

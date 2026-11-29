@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -166,6 +167,7 @@ class SherpaOnnxOcrHelper(
       val out = Arguments.createMap()
       out.putString("instanceId", instanceId)
       out.putString("modelType", family)
+      ProviderErrors.putExecutionProvider(out, caps)
       val tasks = Arguments.createArray()
       (caps?.get("tasks") as? List<*>)?.forEach { item ->
         if (item is String) tasks.pushString(item)
@@ -328,7 +330,7 @@ class SherpaOnnxOcrHelper(
       if (!ok) {
         val code = (raw["errorCode"] as? String)?.ifBlank { null } ?: OcrErrorCodes.RECOGNIZE_FAILED
         val msg = raw["errorMessage"] as? String ?: "recognize failed"
-        promise.reject(code, msg)
+        ProviderErrors.reject(promise, code, msg)
         return
       }
 

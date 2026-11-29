@@ -27,6 +27,9 @@ internal class SherpaOnnxAlignmentHelper {
     executor.shutdownNow()
   }
 
+  /** Execution provider of the last accurate run on this thread, then reset to cpu. */
+  private external fun nativeTakeExecutionProvider(): String
+
   private external fun nativeAlignProportional(
     text: String,
     totalSamples: Int,
@@ -180,6 +183,7 @@ internal class SherpaOnnxAlignmentHelper {
       com.facebook.react.bridge.Arguments.createMap().apply {
         putString("outputSegmentBufferId", segmentOutId)
         putInt("segmentsWritten", records.size)
+        putString("executionProvider", nativeTakeExecutionProvider())
         warningCode?.let { putString("warningCode", it) }
         vadAnchorCount?.let { putInt("vadAnchorCount", it) }
         minAnchorsApplied?.let { putInt("minAnchorsApplied", it) }
@@ -574,6 +578,7 @@ internal class SherpaOnnxAlignmentHelper {
           com.facebook.react.bridge.Arguments.createMap().apply {
             putString("outputSegmentBufferId", segmentOutId)
             putInt("segmentsWritten", records.size)
+            putString("executionProvider", nativeTakeExecutionProvider())
           }
         )
       } catch (e: SegmentPipelineException) {

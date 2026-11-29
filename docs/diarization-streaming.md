@@ -475,6 +475,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | --- | --- |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |
 | `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
+| `DIARIZATION_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |
 | `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
@@ -490,10 +491,11 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 - **Android**:
   - Worker thread runs in `DiarizationStreamingPipelineWorker.kt`.
   - Audio drained from `LiveEntry` cursor $\rightarrow$ JNI $\rightarrow$ `StreamingDiarizationWrapper` $\rightarrow$ `LiveSegmentEntry.appendSegment(...)`.
-  - Runs on ONNX Runtime mobile library with CPU, NNAPI, XNNPACK, or CoreML providers.
+  - Runs on ONNX Runtime with the CPU, NNAPI or XNNPACK provider.
 - **iOS**:
   - Worker thread runs in `DiarizationStreamingPipelineWorker.mm`.
   - Audio drained from `PaLiveEntry` cursor $\rightarrow$ C++ `StreamingDiarizationWrapper` $\rightarrow$ `seg_live_append_segment(...)`.
+  - Runs on ONNX Runtime with the CPU or Core ML provider.
   - Direct C++ memory access.
 - **DSP & Inference**:
   - 100% portable C++ DSP (`SortformerFbank`): Radix-2 FFT with precomputed twiddle tables, periodic Hann window, and sparse Slaney Mel filterbank.

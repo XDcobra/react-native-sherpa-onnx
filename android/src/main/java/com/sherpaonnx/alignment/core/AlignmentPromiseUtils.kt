@@ -1,5 +1,6 @@
 package com.sherpaonnx.alignment.core
 
+import com.sherpaonnx.errors.ProviderErrors
 import com.facebook.react.bridge.Promise
 
 internal object AlignmentPromiseUtils {
@@ -16,6 +17,7 @@ internal object AlignmentPromiseUtils {
     } else {
       fallbackCode
     }
-    promise.reject(code, message, error)
+    // ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
+    ProviderErrors.reject(promise, code, message, error)
   }
 }

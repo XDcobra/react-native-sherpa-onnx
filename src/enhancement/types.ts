@@ -16,6 +16,7 @@ import type {
   SkippedSegmentInfo,
 } from '../pipeline/offlineOrchestrator';
 import type { SegmentationPolicy } from '../segment/engine-types';
+import type { ExecutionProvider } from '../provider';
 
 export {
   DETECTION_SOURCES,
@@ -205,6 +206,11 @@ export interface EnhancementLivePipelineOptions
 
 type EnhancementEngineCore<F extends EnhancementConcreteModelType> = {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   readonly modelType: F;
   /**
    * Read-only input offline buffer; writes denoised PCM into empty `audioOut`.

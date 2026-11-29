@@ -7,6 +7,7 @@ import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { SegmentationPolicy } from '../segment/engine-types';
 import type { TextInputNormalization } from './textInputNormalization';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 export type StreamingPunctuationConcreteModelType = 'cnn_bilstm';
 
@@ -75,6 +76,11 @@ export type PunctuationPipelineHandle = {
 
 export type StreamingPunctuationEngine = {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   /**
    * Start an online punctuation pipeline from a live text buffer into a live output buffer.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — `textIn` is not a `txt_live_*` buffer.

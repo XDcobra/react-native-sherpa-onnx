@@ -75,6 +75,7 @@ jobject SeparationInitializeResultToJava(
   if (!map) return nullptr;
 
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);
 
@@ -290,6 +291,9 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       LOGE("nativeProcessSeparation failed: %s", result.error.c_str());
       if (ErrorLooksLikeOfflineOom(result.error)) {
         ThrowRuntimeException(env, result.error.c_str());
+      } else if (!result.errorCode.empty()) {
+        // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
+        ThrowRuntimeException(env, (result.errorCode + ": " + result.error).c_str());
       }
       return nullptr;
     }
@@ -381,6 +385,9 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       LOGE("nativeProcessSeparationFromBuffer failed: %s", result.error.c_str());
       if (ErrorLooksLikeOfflineOom(result.error)) {
         ThrowRuntimeException(env, result.error.c_str());
+      } else if (!result.errorCode.empty()) {
+        // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
+        ThrowRuntimeException(env, (result.errorCode + ": " + result.error).c_str());
       }
       return nullptr;
     }

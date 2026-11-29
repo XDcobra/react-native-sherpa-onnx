@@ -11,6 +11,12 @@ export const PunctuationErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'PUNCTUATION_DESTROYED',
   INVALID_ARGUMENT: 'PUNCTUATION_INVALID_ARGUMENT',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'PUNCTUATION_PROVIDER_FAILED',
 } as const;
 
 export type PunctuationCustomPathKey = 'ct_transformer';

@@ -8,6 +8,12 @@ import type { VadConcreteModelType } from './types';
 
 export const VadErrorCode = {
   INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'VAD_PROVIDER_FAILED',
 } as const;
 
 export type VadCustomPathKey = 'model';

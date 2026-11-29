@@ -274,6 +274,8 @@ export type DiarizationProcessNativeResult = {
 export type SeparationInitializeNativeResult = {
   success: boolean;
   error?: string;
+  /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+  executionProvider?: string;
   modelType?: string;
   detectedModels: Array<{ type: string; modelDir: string }>;
   sampleRate?: number;
@@ -452,6 +454,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: SttInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     /** Present when success is false (native structured failure). */
     error?: string;
@@ -533,7 +537,7 @@ export interface Spec extends TurboModule {
   initializeStreamingStt(
     instanceId: string,
     options: StreamingSttInitBridgeOptions
-  ): Promise<{ success: boolean; error?: string }>;
+  ): Promise<{ success: boolean; error?: string; executionProvider?: string }>;
 
   /** Start native streaming STT pipeline: live audio buffer -> live text buffer. */
   startSttPipeline(
@@ -1271,6 +1275,8 @@ export interface Spec extends TurboModule {
      */
     options: Object
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     instanceId: string;
     modelType: string;
     tasks?: string[];
@@ -1956,7 +1962,10 @@ export interface Spec extends TurboModule {
   initializeVad(
     instanceId: string,
     options: VadInitBridgeOptions
-  ): Promise<void>;
+  ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
+  }>;
 
   startVadPipeline(
     instanceId: string,
@@ -2011,6 +2020,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: TtsInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     /** Present when success is false (native structured failure). */
     error?: string;
@@ -2125,6 +2136,8 @@ export interface Spec extends TurboModule {
     warningCode?: string;
     vadAnchorCount?: number;
     minAnchorsApplied?: number;
+    /** Execution provider of the alignment model when one ran (cpu, coreml, ...). */
+    executionProvider?: string;
   }>;
 
   /**
@@ -2470,6 +2483,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: AudioTaggingInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     modelType?: string;
@@ -2513,7 +2528,7 @@ export interface Spec extends TurboModule {
   initializeKws(
     instanceId: string,
     options: KwsInitBridgeOptions
-  ): Promise<{ success: boolean; error?: string }>;
+  ): Promise<{ success: boolean; error?: string; executionProvider?: string }>;
 
   /**
    * Start native streaming KWS pipeline: live audio buffer → live text buffer.
@@ -2539,6 +2554,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: LanguageIdInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
   }>;
@@ -2594,6 +2611,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: DiarizationInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     errorCode?: string;
@@ -2631,6 +2650,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: Object
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     errorCode?: string;
@@ -2673,6 +2694,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: SpeakerEmbeddingInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     dim: number;
@@ -2942,6 +2965,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: PunctuationInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     detectedModels: Array<{ type: string; modelDir: string }>;
@@ -2978,6 +3003,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: PunctuationInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     detectedModels: Array<{ type: string; modelDir: string }>;
@@ -3049,6 +3076,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: EnhancementInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     detectedModels: Array<{ type: string; modelDir: string }>;
@@ -3075,6 +3104,8 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: EnhancementInitBridgeOptions
   ): Promise<{
+    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    executionProvider?: string;
     success: boolean;
     error?: string;
     modelType?: string;

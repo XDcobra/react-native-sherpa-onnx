@@ -47,6 +47,7 @@ import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streami
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
 import { buildEnhancementInitBridgeOptions } from './enhancementNativeBridge';
 import { sdkError } from '../sdkError';
+import { executionProviderOf } from '../provider';
 
 let enhancementInstanceCounter = 0;
 
@@ -318,6 +319,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
     get instanceId() {
       return instanceId;
     },
+    executionProvider: executionProviderOf(init),
     get modelType() {
       return modelType;
     },

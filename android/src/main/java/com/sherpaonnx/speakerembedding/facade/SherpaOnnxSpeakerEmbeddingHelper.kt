@@ -1,5 +1,6 @@
 package com.sherpaonnx.speakerembedding.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -181,6 +182,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     activeExtractorIds.add(instanceId)
     val out = Arguments.createMap()
     out.putBoolean("success", true)
+    ProviderErrors.putExecutionProvider(out, result)
     out.putInt("dim", (result["dim"] as? Number)?.toInt() ?: 0)
     out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
     promise.resolve(out)
@@ -253,7 +255,9 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             promise.reject(CANCELLED, "Speaker embedding cancelled", e)
           } else {
             Log.e(TAG, "Speaker embedding compute failed", e)
-            promise.reject(COMPUTE_FAILED, "Speaker embedding compute failed: ${e.message}", e)
+            if (!ProviderErrors.rejectIfProviderFailure(promise, e)) {
+              promise.reject(COMPUTE_FAILED, "Speaker embedding compute failed: ${e.message}", e)
+            }
           }
         }
       }
@@ -347,7 +351,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             message.isNotBlank() -> message
             else -> "Speaker identify offline failed"
           }
-        promise.reject(code, detail, e)
+        ProviderErrors.reject(promise, code, detail, e)
       }
       }
     } catch (e: java.util.concurrent.RejectedExecutionException) {
@@ -423,7 +427,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           message.isNotBlank() -> message
           else -> "Speaker verify offline failed"
         }
-      promise.reject(code, detail, e)
+      ProviderErrors.reject(promise, code, detail, e)
     }
   }
 
@@ -585,7 +589,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           message.isNotBlank() -> message
           else -> "Speaker enroll offline failed"
         }
-      promise.reject(code, detail, e)
+      ProviderErrors.reject(promise, code, detail, e)
     }
   }
 
@@ -930,7 +934,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           message.isNotBlank() -> message
           else -> "Speaker identification labeling failed"
         }
-        promise.reject(code, detail, e)
+        ProviderErrors.reject(promise, code, detail, e)
       }
     }
   }

@@ -31,6 +31,7 @@ import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
+import { executionProviderOf } from '../provider';
 
 export type {
   DetectedModelEntry,
@@ -322,6 +323,7 @@ export async function createDiarization(
 
   return {
     instanceId,
+    executionProvider: executionProviderOf(init),
     sampleRate,
 
     async diarize(audioIn, segmentOut, diarizeOptions) {

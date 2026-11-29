@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -177,7 +178,8 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"success": @YES,
       @"detectedModels": detectedModelsArray,
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
-      @"sampleRate": @(result.sampleRate)
+      @"sampleRate": @(result.sampleRate),
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
     });
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_INIT_FAILED",
@@ -268,7 +270,8 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"success": @YES,
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
       @"sampleRate": @(result.sampleRate),
-      @"frameShiftInSamples": @(result.frameShiftInSamples)
+      @"frameShiftInSamples": @(result.frameShiftInSamples),
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
     });
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_INIT_FAILED",

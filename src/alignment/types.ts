@@ -5,6 +5,7 @@ import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+import type { ExecutionProvider } from '../provider';
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
 export type AlignmentConcreteModelType = 'wav2vec2';
@@ -115,6 +116,11 @@ export type AlignmentCancelOptions = {
 export interface AlignTextToAudioWriteResult {
   outputSegmentBufferId: string;
   segmentsWritten: number;
+  /**
+   * Execution provider the alignment model ran on (the requested `provider`, or
+   * `'cpu'` after the init fallback). Set when the native accurate path ran.
+   */
+  executionProvider?: ExecutionProvider;
   linkMap?: SegmentLinkMapRef;
   warningCode?: string;
   warnings?: AlignmentWarning[];

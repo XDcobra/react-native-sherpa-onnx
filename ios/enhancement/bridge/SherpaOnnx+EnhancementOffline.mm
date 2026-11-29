@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -185,6 +186,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     );
 
     sherpaonnx::EnhancedAudioResult enhancedResult;
+    std::string runProvider = "cpu";
     {
       std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
       auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
@@ -194,6 +196,7 @@ static NSString *const kOfflineEnhancementOomMessage =
       }
       enhancedResult = it->second->wrapper->runSamples(
           pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+      runProvider = it->second->wrapper->executionProvider();
     }
 
     if (!enhancedResult.error.empty()) {
@@ -201,9 +204,9 @@ static NSString *const kOfflineEnhancementOomMessage =
         reject(kOfflineOomCode, kOfflineEnhancementOomMessage, nil);
         return;
       }
-      reject(@"ENHANCEMENT_FAILED",
-             [NSString stringWithFormat:@"Enhancement failed: %s", enhancedResult.error.c_str()],
-             nil);
+      SherpaRejectRun(reject, @"ENHANCEMENT_FAILED", enhancedResult.errorCode,
+                      [NSString stringWithFormat:@"Enhancement failed: %s", enhancedResult.error.c_str()],
+                      runProvider);
       return;
     }
 

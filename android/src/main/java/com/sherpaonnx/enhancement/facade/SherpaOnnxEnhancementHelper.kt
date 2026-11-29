@@ -1,5 +1,6 @@
 package com.sherpaonnx.enhancement.facade
 
+import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -225,6 +226,7 @@ internal class SherpaOnnxEnhancementHelper(
     instances[instanceId] = EnhancementInstance(instanceId)
     val out = Arguments.createMap()
     out.putBoolean("success", true)
+    ProviderErrors.putExecutionProvider(out, result)
     out.putArray(
       "detectedModels",
       EnhancementResultMapper.detectedModelsToWritableArray(
@@ -338,6 +340,7 @@ internal class SherpaOnnxEnhancementHelper(
         e
       )
     } catch (e: Exception) {
+      if (ProviderErrors.rejectIfProviderFailure(promise, e)) return
       // A std::bad_alloc inside the engine comes back as text; keep the OOM code.
       if (e.message?.contains("bad_alloc") == true) {
         promise.reject(
@@ -575,6 +578,7 @@ internal class SherpaOnnxEnhancementHelper(
     onlineInstances[instanceId] = OnlineEnhancementInstance(instanceId)
     val out = Arguments.createMap()
     out.putBoolean("success", true)
+    ProviderErrors.putExecutionProvider(out, result)
     out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
     out.putInt("sampleRate", (result["sampleRate"] as? Number)?.toInt() ?: 0)
     out.putInt("frameShiftInSamples", (result["frameShiftInSamples"] as? Number)?.toInt() ?: 0)
@@ -774,6 +778,7 @@ internal class SherpaOnnxEnhancementHelper(
   companion object {
     private fun parseAudio(result: HashMap<String, Any>?): NativeEnhanceAudio {
       if (result == null || result["success"] as? Boolean != true) {
+        ProviderErrors.throwIfProviderFailure(result)
         val error = (result?.get("error") as? String)?.takeIf { it.isNotBlank() }
           ?: "Enhancement run failed"
         throw IllegalStateException(error)

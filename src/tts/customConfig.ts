@@ -13,6 +13,12 @@ export const TtsErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'TTS_DESTROYED',
   INVALID_ARGUMENT: 'TTS_INVALID_ARGUMENT',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'TTS_PROVIDER_FAILED',
 } as const;
 
 export type TtsCustomPathKey =

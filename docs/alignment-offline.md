@@ -529,6 +529,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | Code | Meaning |
 | --- | --- |
 | `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` | text buffer id not found |
+| `ALIGNMENT_PROVIDER_FAILED` | A run failed while the engine runs on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` | expected `txt_off_*`, wrong kind |
 | `ALIGNMENT_TEXT_BUFFER_EMPTY` | text buffer empty or not populated |
 | `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` | audio buffer id not found |

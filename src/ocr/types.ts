@@ -6,6 +6,7 @@ import type {
   TextSpatialSpanLevel,
 } from '../textbuffer/types';
 import type { OcrCustomConfig } from './customConfig';
+import type { ExecutionProvider } from '../provider';
 
 /** Public OCR model types. `auto` resolves via layout detect. */
 export type OcrModelType =
@@ -473,6 +474,11 @@ export type OcrRecognizeResultOf<F extends OcrConcreteModelType> =
 
 export interface OcrEngineOf<F extends OcrConcreteModelType> {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   readonly modelType: F;
   readonly capabilities: OcrCapabilitiesOf<F>;
   /**
@@ -528,6 +534,12 @@ export const OcrErrorCode = {
   INVALID_RECOGNIZE_SPEC: 'OCR_INVALID_RECOGNIZE_SPEC',
   PARSE_UNKNOWN_KIND: 'OCR_PARSE_UNKNOWN_KIND',
   CAPABILITIES_MISMATCH: 'OCR_CAPABILITIES_MISMATCH',
+  /**
+   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
+   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
+   * with `provider: 'cpu'` to continue.
+   */
+  PROVIDER_FAILED: 'OCR_PROVIDER_FAILED',
 } as const;
 
 export type OcrErrorCodeValue =

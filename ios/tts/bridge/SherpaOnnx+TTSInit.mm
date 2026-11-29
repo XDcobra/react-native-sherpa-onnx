@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#import "../../provider/SherpaProviderErrors.h"
 
 static void FillTtsModelPathsFromDict(
     NSDictionary *dict,
@@ -220,7 +221,8 @@ static NSString *TtsTrimmedString(NSString *value) {
 
             NSDictionary *resultDict = @{
                 @"success": @YES,
-                @"detectedModels": detectedModelsArray
+                @"detectedModels": detectedModelsArray,
+                @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
             };
 
             resolve(resultDict);
@@ -446,7 +448,8 @@ static NSString *TtsTrimmedString(NSString *value) {
 
         NSDictionary *resultDict = @{
             @"success": @YES,
-            @"detectedModels": detectedModelsArray
+            @"detectedModels": detectedModelsArray,
+            @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
         };
 
         resolve(resultDict);

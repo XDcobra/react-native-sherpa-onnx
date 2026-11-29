@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
@@ -196,6 +197,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
       NSMutableDictionary *out = [@{
         @"success": @YES,
         @"sampleRate": @(result.sampleRate),
+        @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
       } mutableCopy];
       if (!result.error.empty()) {
         out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
@@ -344,11 +346,11 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                                        pcmView.sampleRate, includeOverlapValue,
                                        onProgress);
       if (!result.success) {
-        reject(RejectCodeForProcess(result),
+        SherpaRejectRun(reject, @"DIARIZATION_FAILED", result.errorCode,
                result.error.empty()
                    ? @"Diarization process failed"
                    : [NSString stringWithUTF8String:result.error.c_str()],
-               nil);
+                        wrapper->executionProvider());
         return;
       }
 
@@ -443,11 +445,11 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
                              static_cast<float>(threshold),
                              computeConfidence ? true : false);
       if (!result.success) {
-        reject(RejectCodeForProcess(result),
+        SherpaRejectRun(reject, @"DIARIZATION_FAILED", result.errorCode,
                result.error.empty()
                    ? @"Diarization recluster failed"
                    : [NSString stringWithUTF8String:result.error.c_str()],
-               nil);
+                        wrapper->executionProvider());
         return;
       }
       resolve(ProcessResultToDict(result));

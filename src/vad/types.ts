@@ -10,6 +10,7 @@ import type {
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type { SegmentationPolicy } from '../segment/engine-types';
 import type { QuantizationPreference } from '../download/types';
+import type { ExecutionProvider } from '../provider';
 
 export {
   DETECTION_SOURCES,
@@ -214,6 +215,11 @@ export type VadOfflineProcessInput = {
 
 export interface VadEngine {
   readonly instanceId: string;
+  /**
+   * The execution provider the engine runs on: the requested `provider`, or
+   * `'cpu'` after the init fallback (see `ExecutionProvider`).
+   */
+  readonly executionProvider: ExecutionProvider;
   /**
    * Run VAD on live or offline audio.
    * @throws {Error} `VAD_INVALID_STATE` — a pipeline is already running.
