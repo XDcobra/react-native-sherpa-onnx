@@ -15,7 +15,8 @@
  * path succeeds. A failed step logs ("Failed to enable ... Fallback to ...")
  * and the next one is tried. A CoreML step that failed (create or warm-up)
  * while a later step won leaves a marker in its cache directory; later inits
- * on the same OS version and build skip it ("Skipping ..."). The cache
+ * on the same OS version and build, with the same sherpa-onnx build, skip it
+ * ("Skipping ..."). The cache
  * directory is keyed by the model files, the ONNX Runtime version and the
  * options, so a changed model, runtime or option retries; deleting the cache
  * removes the markers. Run-time failures after init leave no marker.
@@ -64,9 +65,9 @@ void LogProviderStepWon(const ProviderStep& step, const std::string& reported, c
 std::string StepFailureMarkerPath(const ProviderStep& step);
 
 /**
- * True when the step failed before on this OS version and build: `reason`
- * gets the recorded failure. A marker from another OS version or build is
- * removed (that step is tried again).
+ * True when the step failed before on this OS version and build and with this
+ * sherpa-onnx build: `reason` gets the recorded failure. A marker from another
+ * OS or sherpa-onnx build is removed (that step is tried again).
  */
 bool ReadStepFailureMarker(const ProviderStep& step, std::string* reason);
 

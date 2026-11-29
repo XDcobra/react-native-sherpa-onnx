@@ -24,6 +24,7 @@
 #include "SegmentRegistry.h"
 #include "SegmentLinkMapRegistry.h"
 #include "ort/CoreMlConfig.h"
+#include "sherpa-onnx/c-api/c-api.h"
 #if __has_include("SherpaOnnx-Swift.h")
 #import "SherpaOnnx-Swift.h"
 #endif
@@ -60,6 +61,8 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
             sherpa_onnx::SetCoreMlCacheRoot(
                 std::string([[caches stringByAppendingPathComponent:@"sherpa-onnx/coreml"] UTF8String]));
         }
+        sherpa_onnx::SetCoreMlRuntimeIdentity(std::string(SherpaOnnxGetVersionStr()) + " " +
+                                              SherpaOnnxGetGitSha1());
         // Memory pressure is reported whether or not a video buffer exists.
         SherpaVideoInstallMemoryPressureObserver();
         __weak SherpaOnnx *weakSelf = self;

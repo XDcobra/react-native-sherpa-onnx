@@ -47,6 +47,14 @@ int CoreMlOsMajor();
 /** "<product version> (<build>)", e.g. "16.0.2 (20A380)"; keys the failure markers. */
 std::string CoreMlOsIdentity();
 
+/**
+ * The sherpa-onnx build that loads the models (version and git sha), set by the
+ * platform layer; keys the failure markers with the OS identity, because the
+ * same Core ML options can behave differently in another build. "" = unknown.
+ */
+void SetCoreMlRuntimeIdentity(const std::string& identity);
+std::string CoreMlRuntimeIdentity();
+
 /** First OS major whose default ladder starts with ML Program (below: NeuralNetwork, then cpu). */
 inline constexpr int kCoreMlMlProgramFirstOsMajor = 17;
 

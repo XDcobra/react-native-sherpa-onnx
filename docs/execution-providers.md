@@ -216,13 +216,13 @@ tts.executionProvider; // 'coreml', or 'cpu' after the fallback
 
 `executionProvider` uses the same names as the `provider` option (`ExecutionProvider` type in `react-native-sherpa-onnx/provider`). It is the provider of the step that won; how many nodes Core ML took is in the `SherpaOnnx:ort` log. Accurate alignment returns `executionProvider` in the `alignTextToAudio` result.
 
-**Failure markers.** When a Core ML step fails (create or warm-up) and a later step wins, the SDK writes `failed-step.txt` into that step's cache directory. Later inits on the same OS version and build skip the step and log it:
+**Failure markers.** When a Core ML step fails (create or warm-up) and a later step wins, the SDK writes `failed-step.txt` into that step's cache directory. Later inits on the same OS version and build, with the same sherpa-onnx build, skip the step and log it:
 
 ```
 Skipping CoreML (ModelFormat=NeuralNetwork) for tts: it failed before on this OS (warm-up: <error>). Fallback to cpu
 ```
 
-The cache directory is keyed by the model files, the ONNX Runtime version and the Core ML options, so a changed model, runtime or option tries the step again; so does a different OS version or build. Deleting the cache directory deletes the markers. A failure after init (`<MODULE>_PROVIDER_FAILED`) writes no marker.
+The cache directory is keyed by the model files, the ONNX Runtime version and the Core ML options, so a changed model, runtime or option tries the step again; so does a different OS version or build, or a different sherpa-onnx build. Deleting the cache directory deletes the markers. A failure after init (`<MODULE>_PROVIDER_FAILED`) writes no marker.
 
 Not covered by the warm-up: a model that passes the tiny input and fails or hangs on real input, a model that runs but gives a different result than on cpu (for example an empty transcript), and a Core ML failure that aborts the process while it loads a model. Check the output of the features you use on the target devices.
 
@@ -303,7 +303,7 @@ libQnnHtpProfilingReader.so (optional)
 
 ## Detailed Examples
 
-### First provider that can init on this device
+### Providers that can init on this device
 
 ```typescript
 import { Platform } from 'react-native';
@@ -315,23 +315,16 @@ import {
 } from 'react-native-sherpa-onnx/provider';
 
 // canInit says a session can be created; it says nothing about speed or output.
-async function firstProviderThatCanInit(): Promise<string> {
-  if (Platform.OS === 'ios') {
-    const cml = await getCoreMlSupport();
-    return cml.canInit ? 'coreml' : 'cpu';
+async function providersThatCanInit(): Promise<string[]> {
+  const checks =
+    Platform.OS === 'ios'
+      ? { coreml: getCoreMlSupport }
+      : { qnn: getQnnSupport, nnapi: getNnapiSupport, xnnpack: getXnnpackSupport };
+  const out = ['cpu'];
+  for (const [id, check] of Object.entries(checks)) {
+    if ((await check()).canInit) out.push(id);
   }
-
-  // Android: try QNN --> NNAPI --> XNNPACK --> CPU
-  const qnn = await getQnnSupport();
-  if (qnn.canInit) return 'qnn';
-
-  const nnapi = await getNnapiSupport();
-  if (nnapi.canInit) return 'nnapi';
-
-  const xnn = await getXnnpackSupport();
-  if (xnn.canInit) return 'xnnpack';
-
-  return 'cpu';
+  return out; // e.g. offer these in a picker
 }
 ```
 

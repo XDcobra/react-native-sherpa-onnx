@@ -146,6 +146,21 @@ void SetCoreMlOsVersionForTesting(int major, int minor, const std::string& build
       OsVersion{major, minor, std::to_string(major) + "." + std::to_string(minor), build};
 }
 
+std::string& RuntimeIdentityStorage() {
+  static std::string id;
+  return id;
+}
+
+void SetCoreMlRuntimeIdentity(const std::string& identity) {
+  std::lock_guard<std::mutex> lock(StateMutex());
+  RuntimeIdentityStorage() = identity;
+}
+
+std::string CoreMlRuntimeIdentity() {
+  std::lock_guard<std::mutex> lock(StateMutex());
+  return RuntimeIdentityStorage();
+}
+
 std::string CoreMlOsIdentity() {
   std::lock_guard<std::mutex> lock(StateMutex());
   const OsVersion& v = OsVersionStorage();

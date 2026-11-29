@@ -507,6 +507,20 @@ TEST_F(ProviderLadderTest, AnotherOsBuildRetriesTheStep) {
   EXPECT_EQ(third.built, (std::vector<std::string>{kMlp}));
 }
 
+TEST_F(ProviderLadderTest, AnotherSherpaOnnxBuildRetriesTheStep) {
+  MarkerFixture f;
+  SetCoreMlRuntimeIdentity("2.0.1 aaaa");
+  Recorder first;
+  first.failCreate = {kMlp};
+  first.Run("coreml", f.Paths());
+  EXPECT_NE(ReadAll(f.MarkerOfFirstStep()).find("sherpa-onnx=2.0.1 aaaa"), std::string::npos);
+  SetCoreMlRuntimeIdentity("2.0.1 bbbb");
+  Recorder second;
+  second.Run("coreml", f.Paths());
+  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
+  SetCoreMlRuntimeIdentity("");
+}
+
 TEST_F(ProviderLadderTest, AnotherOrtVersionOrOptionUsesAnotherCacheDirectory) {
   MarkerFixture f;
   Recorder first;

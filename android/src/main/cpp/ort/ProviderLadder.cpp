@@ -129,20 +129,23 @@ bool ReadStepFailureMarker(const ProviderStep& step, std::string* reason) {
   if (!is.is_open()) return false;
   std::string line;
   std::string os;
+  std::string runtime;
   std::string phase;
   std::string error;
   while (std::getline(is, line)) {
     if (line.rfind("os=", 0) == 0) os = line.substr(3);
+    if (line.rfind("sherpa-onnx=", 0) == 0) runtime = line.substr(12);
     if (line.rfind("phase=", 0) == 0) phase = line.substr(6);
     if (line.rfind("error=", 0) == 0) error = line.substr(6);
   }
   is.close();
-  if (os != CoreMlOsIdentity()) {
-    // Another OS version or build: Core ML may behave differently now.
+  if (os != CoreMlOsIdentity() || runtime != CoreMlRuntimeIdentity()) {
+    // Another OS version or build, or another sherpa-onnx build: the step may work now.
     std::error_code ec;
     std::filesystem::remove(path, ec);
-    OrtProviderLog("CoreML failure marker %s from OS %s removed (now %s)", path.c_str(), os.c_str(),
-                   CoreMlOsIdentity().c_str());
+    OrtProviderLog("CoreML failure marker %s from OS %s, sherpa-onnx %s removed (now %s, %s)",
+                   path.c_str(), os.c_str(), runtime.c_str(), CoreMlOsIdentity().c_str(),
+                   CoreMlRuntimeIdentity().c_str());
     return false;
   }
   if (reason != nullptr) *reason = (phase.empty() ? "" : phase + ": ") + error;
@@ -160,8 +163,10 @@ void WriteStepFailureMarker(const ProviderStep& step, const std::string& phase,
   if (one_line.size() > 400) one_line.resize(400);
   std::ofstream os(path, std::ios::trunc);
   if (!os.is_open()) return;
-  os << "# A CoreML step that failed at init; later inits skip it on the same OS version and build.\n";
+  os << "# A CoreML step that failed at init; later inits with the same OS version and build and\n"
+        "# the same sherpa-onnx build skip it.\n";
   os << "os=" << CoreMlOsIdentity() << "\n";
+  os << "sherpa-onnx=" << CoreMlRuntimeIdentity() << "\n";
   os << "step=" << step.attempt.Describe() << "\n";
   os << "phase=" << phase << "\n";
   os << "error=" << one_line << "\n";
