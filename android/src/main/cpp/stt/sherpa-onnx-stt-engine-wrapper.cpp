@@ -9,6 +9,7 @@
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
+#include "sherpa-onnx-stt-online-guard.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -197,6 +198,25 @@ SttWrapper::SttWrapper() : pImpl(std::make_unique<Impl>()) {
     LOGI("SttWrapper created");
 }
 
+namespace {
+
+// Upstream calls exit(-1) when a streaming transducer reaches the offline
+// recognizer. Check the encoder first and return a coded error instead.
+bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::string& error) {
+    if (kind != SttModelKind::kTransducer && kind != SttModelKind::kNemoTransducer) {
+        return true;
+    }
+    const auto guard =
+        sherpaonnx::stt::online_guard::GuardTransducerOfflineCompatibility(paths, "");
+    if (!guard.passed) {
+        error = guard.error;
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 SttWrapper::~SttWrapper() {
     release();
     LOGI("SttWrapper destroyed");
@@ -251,6 +271,11 @@ SttInitializeResult SttWrapper::initialize(
             debug);
         if (!detect.ok) {
             result.error = detect.error;
+            LOGE("%s", result.error.c_str());
+            return result;
+        }
+
+        if (!GuardOfflineTransducer(detect.selectedKind, detect.paths, result.error)) {
             LOGE("%s", result.error.c_str());
             return result;
         }
@@ -590,6 +615,11 @@ SttInitializeResult SttWrapper::initializeCustom(
         sherpa_onnx::cxx::OfflineRecognizerConfig config;
         config.feat_config.sample_rate = 16000;
         config.feat_config.feature_dim = 80;
+
+        if (!GuardOfflineTransducer(detect.selectedKind, detect.paths, result.error)) {
+            LOGE("%s", result.error.c_str());
+            return result;
+        }
 
         switch (detect.selectedKind) {
             case SttModelKind::kTransducer:

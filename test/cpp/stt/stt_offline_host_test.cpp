@@ -1,7 +1,9 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-stt-online-guard.h"
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -23,6 +25,60 @@ std::string EnvOrEmpty(const char* key) {
 bool HostInferenceEnabled() {
   const std::string v = EnvOrEmpty("SHERPA_HOST_INFERENCE");
   return v == "1" || v == "true" || v == "TRUE" || v == "yes" || v == "YES";
+}
+
+// Minimal ONNX ModelProto (one Identity node) that only carries metadata_props.
+void PutVarint(std::string& out, uint64_t v) {
+  while (v >= 0x80) {
+    out.push_back(static_cast<char>((v & 0x7f) | 0x80));
+    v >>= 7;
+  }
+  out.push_back(static_cast<char>(v));
+}
+
+void PutBytes(std::string& out, int field, const std::string& data) {
+  PutVarint(out, (static_cast<uint64_t>(field) << 3) | 2);
+  PutVarint(out, data.size());
+  out += data;
+}
+
+std::string MetadataOnlyOnnx(
+    const std::vector<std::pair<std::string, std::string>>& meta) {
+  std::string m;
+  PutVarint(m, (1u << 3) | 0);  // ir_version
+  PutVarint(m, 8);
+  std::string opset;
+  PutVarint(opset, (2u << 3) | 0);
+  PutVarint(opset, 13);
+  PutBytes(m, 8, opset);
+  auto value_info = [](const std::string& name) {
+    std::string tensor;
+    PutVarint(tensor, (1u << 3) | 0);  // elem_type = FLOAT
+    PutVarint(tensor, 1);
+    std::string type;
+    PutBytes(type, 1, tensor);
+    std::string vi;
+    PutBytes(vi, 1, name);
+    PutBytes(vi, 2, type);
+    return vi;
+  };
+  std::string node;
+  PutBytes(node, 1, "x");
+  PutBytes(node, 2, "y");
+  PutBytes(node, 4, "Identity");
+  std::string graph;
+  PutBytes(graph, 1, node);
+  PutBytes(graph, 2, "g");
+  PutBytes(graph, 11, value_info("x"));
+  PutBytes(graph, 12, value_info("y"));
+  PutBytes(m, 7, graph);
+  for (const auto& kv : meta) {
+    std::string e;
+    PutBytes(e, 1, kv.first);
+    PutBytes(e, 2, kv.second);
+    PutBytes(m, 14, e);
+  }
+  return m;
 }
 
 }  // namespace
@@ -104,6 +160,86 @@ TEST(SttOfflineHost, InitCustomAcceptsBpeVocabFromPathsForBpeUnit) {
   EXPECT_EQ(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
   EXPECT_EQ(r.error.find("STT_MODELING_UNIT_INVALID"), std::string::npos)
       << r.error;
+}
+
+// Encoder, decoder and joiner of a fake transducer written to a temp dir; the
+// encoder carries the given metadata only.
+struct FakeTransducerDir {
+  std::filesystem::path dir;
+  sherpaonnx::SttModelPaths paths;
+  explicit FakeTransducerDir(
+      const std::vector<std::pair<std::string, std::string>>& encoderMeta) {
+    dir = std::filesystem::temp_directory_path() / "rnso_offline_guard";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto write = [&](const char* name, const std::string& bytes) {
+      std::ofstream f(dir / name, std::ios::binary);
+      f << bytes;
+      return (dir / name).string();
+    };
+    paths.encoder = write("encoder.onnx", MetadataOnlyOnnx(encoderMeta));
+    paths.decoder = write("decoder.onnx", MetadataOnlyOnnx({}));
+    paths.joiner = write("joiner.onnx", MetadataOnlyOnnx({}));
+    paths.tokens = write("tokens.txt", "<blk> 0\n");
+  }
+  ~FakeTransducerDir() { std::filesystem::remove_all(dir); }
+};
+
+TEST(SttOfflineHost, InitCustomStreamingTransducerIsCodedErrorNotProcessExit) {
+  // Upstream would exit(-1) in the offline transducer model on this encoder.
+  FakeTransducerDir fake({{"model_type", "zipformer2"},
+                          {"comment", "streaming zipformer2"},
+                          {"decode_chunk_len", "128"},
+                          {"T", "141"}});
+  for (const char* type : {"transducer", "nemo_transducer"}) {
+    sherpaonnx::SttWrapper stt;
+    const auto r = stt.initializeCustom(type, fake.paths);
+    EXPECT_FALSE(r.success) << type;
+    EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos)
+        << type << ": " << r.error;
+    EXPECT_FALSE(stt.isInitialized());
+  }
+}
+
+TEST(SttOfflineHost, InitCustomNemoStreamingEncoderIsCodedError) {
+  FakeTransducerDir fake({{"cache_last_channel_dim1", "24"}});
+  sherpaonnx::SttWrapper stt;
+  const auto r = stt.initializeCustom("nemo_transducer", fake.paths);
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
+}
+
+TEST(SttOfflineHost, OfflineGuardPassesEncoderWithoutStreamingMetadata) {
+  FakeTransducerDir fake({{"model_type", "zipformer2"}, {"T", "141"}});
+  const auto g =
+      sherpaonnx::stt::online_guard::GuardTransducerOfflineCompatibility(
+          fake.paths, "");
+  EXPECT_TRUE(g.passed) << g.error;
+}
+
+TEST(SttOfflineHost, OfflineGuardPassesUnreadableEncoder) {
+  sherpaonnx::SttModelPaths paths = FakeTransducerPaths();
+  EXPECT_TRUE(sherpaonnx::stt::online_guard::GuardTransducerOfflineCompatibility(
+                  paths, "")
+                  .passed);
+}
+
+TEST(SttOfflineHost, OfflineGuardRejectsRealStreamingTransducer) {
+  const std::string dir = EnvOrEmpty("SHERPA_STT_STREAMING_TRANSDUCER_DIR");
+  if (dir.empty() || !FileExists(dir + "/encoder.onnx")) {
+    GTEST_SKIP() << "Set SHERPA_STT_STREAMING_TRANSDUCER_DIR to an extracted "
+                    "streaming zipformer transducer (encoder/decoder/joiner/tokens)";
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = dir + "/encoder.onnx";
+  paths.decoder = dir + "/decoder.onnx";
+  paths.joiner = dir + "/joiner.onnx";
+  paths.tokens = dir + "/tokens.txt";
+  sherpaonnx::SttWrapper stt;
+  const auto r = stt.initializeCustom("transducer", paths);
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
+  EXPECT_FALSE(stt.isInitialized());
 }
 
 TEST(SttOfflineHost, InitTranscribeWithRealModel) {

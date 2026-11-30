@@ -2334,12 +2334,16 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_host_detect_stubs.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
+    "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
+    "${STT_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
+    "${STT_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"
   )
   target_include_directories(stt_offline_host_test PRIVATE
     "${STT_CPP_ROOT}"
     "${STT_DETECT_ROOT}/common"
     "${STT_DETECT_ROOT}/stt"
     "${SHERPA_ONNX_SRC_ROOT_STT}"
+    "${_ORT_HOST_INCLUDE}"
   )
   target_link_directories(stt_offline_host_test PRIVATE
     "${_SLID_HOST_LIBDIR}"
