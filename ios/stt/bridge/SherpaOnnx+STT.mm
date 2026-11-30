@@ -614,6 +614,11 @@ static void FillSttModelPathsFromDict(
     } catch (const std::bad_alloc&) {
         reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
     } catch (const std::exception &e) {
+        // An allocation failure ONNX Runtime caught and rethrew as text is out of memory too.
+        if (sherpaonnx::IsOutOfMemory(e)) {
+            reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
+            return;
+        }
         NSString *msg = [NSString stringWithUTF8String:e.what()] ?: @"Failed to start live offline STT pipeline";
         reject(kSttErrTranscribeFailed, msg, nil);
     } catch (...) {
@@ -738,6 +743,10 @@ static void FillSttModelPathsFromDict(
     } catch (const std::bad_alloc&) {
         reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
     } catch (const std::exception& e) {
+        if (sherpaonnx::IsOutOfMemory(e)) {
+            reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
+            return;
+        }
         NSString *errorMsg = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Recognition failed.";
         if (!errorMsg) errorMsg = @"Recognition failed.";
         reject(kSttErrTranscribeFailed, errorMsg, nil);

@@ -187,9 +187,8 @@ void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
   const std::string oomCode = outOfMemoryCode();
   const std::string what = e != nullptr ? e->what() : "";
   const bool outOfMemory =
-    (e != nullptr && dynamic_cast<const std::bad_alloc *>(e) != nullptr) ||
-    (!oomCode.empty() && what.rfind(oomCode, 0) == 0) ||
-    what.find("bad_alloc") != std::string::npos;
+    (e != nullptr && sherpaonnx::IsOutOfMemory(*e)) ||
+    (!oomCode.empty() && what.rfind(oomCode, 0) == 0);
   {
     std::lock_guard<std::mutex> statusLock(statusMtx_);
     errorCode_ = outOfMemory ? oomCode : failureCode();

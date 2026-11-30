@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "ort/NativeRunGuard.h"
+
 struct StreamingPipelineStatus {
   bool isRunning = false;
   int64_t chunksProcessed = 0;
@@ -24,14 +26,13 @@ struct StreamingPipelineStatus {
 
 /**
  * Module error code of a worker failure: `outOfMemoryCode` for a std::bad_alloc, a message
- * that starts with that code, or native text that names a bad_alloc, otherwise `failureCode` (may be empty).
+ * that starts with that code, or native text the shared detector (sherpaonnx::IsOutOfMemory) reports
+ * as an allocation failure, otherwise `failureCode` (may be empty).
  */
 inline std::string so_streaming_pipeline_error_code(
     const std::exception &e, const char *outOfMemoryCode, const char *failureCode) {
   const std::string what = e.what();
-  if (dynamic_cast<const std::bad_alloc *>(&e) != nullptr ||
-      what.rfind(outOfMemoryCode, 0) == 0 ||
-      what.find("bad_alloc") != std::string::npos) {
+  if (sherpaonnx::IsOutOfMemory(e) || what.rfind(outOfMemoryCode, 0) == 0) {
     return outOfMemoryCode;
   }
   return failureCode;

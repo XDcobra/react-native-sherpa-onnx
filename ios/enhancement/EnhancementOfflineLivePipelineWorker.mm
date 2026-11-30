@@ -61,6 +61,9 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
   }
 
   if (!result.error.empty()) {
+    if (result.outOfMemory) {
+      throw std::runtime_error("ENHANCEMENT_OUT_OF_MEMORY: " + result.error);
+    }
     throw std::runtime_error("ENHANCEMENT_FAILED: " + result.error);
   }
   if (result.samples.empty()) return;

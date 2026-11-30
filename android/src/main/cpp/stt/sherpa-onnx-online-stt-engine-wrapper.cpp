@@ -262,7 +262,13 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
     LOGE("%s", result.error.c_str());
   } catch (const std::exception& e) {
-    result.error = std::string("OnlineRecognizer Create failed: ") + e.what();
+    if (IsOutOfMemory(e)) {
+      // An allocation failure ONNX Runtime caught and rethrew as text is out of memory too.
+      result.errorCode = kSttErrorOutOfMemory;
+      result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
+    } else {
+      result.error = std::string("OnlineRecognizer Create failed: ") + e.what();
+    }
     LOGE("%s", result.error.c_str());
   } catch (...) {
     result.error = "OnlineRecognizer Create failed: unknown error";
