@@ -164,7 +164,7 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
   // build the session.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      options.provider.empty() ? "cpu" : options.provider, {options.model_path},
+      options.provider.empty() ? "cpu" : options.provider,
       "pyannote segmentation",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         PyannoteLoadOptions step_options = options;

@@ -332,7 +332,7 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
   // build the session.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      config.provider.empty() ? "cpu" : config.provider, {config.model_path}, "sortformer",
+      config.provider.empty() ? "cpu" : config.provider, "sortformer",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         StreamingDiarizerConfig step_config = config;
         step_config.provider = step.engine_provider;

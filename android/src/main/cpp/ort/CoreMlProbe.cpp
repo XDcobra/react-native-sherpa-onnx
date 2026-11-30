@@ -90,7 +90,7 @@ CoreMlProbeResult ProbeCoreMl(const std::vector<uint8_t>& model, const std::stri
     Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-coreml-probe");
     std::unique_ptr<Ort::Session> session;
     OrtProviderAttempt used;
-    for (const OrtProviderAttempt& attempt : PlanOrtProviderAttempts("coreml", {})) {
+    for (const OrtProviderAttempt& attempt : PlanOrtProviderAttempts("coreml")) {
       if (!attempt.IsCoreMl()) break;
       OrtProviderAttempt a = attempt;
       a.coreml_options[kCoreMlCacheDirectory] = dir;

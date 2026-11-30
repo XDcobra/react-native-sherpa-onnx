@@ -21,6 +21,8 @@ void Reset() { S() = State(); }
 std::string StepOf(const char* provider) {
   const std::string p = provider != nullptr ? provider : "";
   if (p.empty()) return "cpu";
+  // Plain `coreml` is ONNX Runtime's default format.
+  if (p == "coreml") return "coreml/NeuralNetwork";
   if (p.rfind("coreml:", 0) != 0) return p;
   std::ifstream is(p.substr(7));
   std::string line;

@@ -78,7 +78,7 @@ std::unique_ptr<Ort::Session> OcrCreateOrtSession(
     Ort::Env& env, const Ort::SessionOptions& options, const std::string& path,
     const char* label, std::string_view provider) {
   const char* who = (label != nullptr && label[0] != '\0') ? label : "session";
-  const OrtProviderAttempt attempt = PlanOrtProviderAttempts(provider, {path}).front();
+  const OrtProviderAttempt attempt = OrtProviderAttemptFor(provider);
   const std::string prov = attempt.Describe().empty() ? "cpu" : attempt.Describe();
   Ort::SessionOptions attempt_options = options.Clone();
   ApplyOrtProviderAttempt(&Ort::GetApi(), attempt_options, attempt);

@@ -27,8 +27,8 @@ struct State {
   int liveStreams = 0;
   int liveResults = 0;
   // Provider steps of the init fallback: `cpu`, `xnnpack`, `nnapi`,
-  // `coreml/MLProgram`, `coreml/NeuralNetwork` (read from the config file the
-  // ladder hands over). Create or Run throws at the listed steps.
+  // `coreml/MLProgram`, `coreml/NeuralNetwork` (plain `coreml`, or the format
+  // in the config file the ladder hands over). Create or Run throws at the listed steps.
   std::set<std::string> createFailSteps;
   std::set<std::string> runFailSteps;
   // Every Create in order, as steps.

@@ -169,7 +169,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
 
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      key.provider, {key.model_path}, "speaker embedding",
+      key.provider, "speaker embedding",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.provider = step.engine_provider.c_str();
         if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingExtractor", error, [&] {

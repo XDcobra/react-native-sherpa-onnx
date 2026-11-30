@@ -739,8 +739,7 @@ static OrtSessionCache g_ort_cache;
 static void BuildOrtSessionLocked(const std::string& model_path,
                                   const std::string& engine_provider,
                                   int32_t num_threads) {
-  const OrtProviderAttempt attempt =
-      PlanOrtProviderAttempts(engine_provider, {model_path}).front();
+  const OrtProviderAttempt attempt = OrtProviderAttemptFor(engine_provider);
   g_ort_cache.session = [&]() {
         if (g_ort_cache.session_options != nullptr) {
           g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
@@ -869,7 +868,7 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
   // The init fallback (ProviderLadder.h): the next step when this one cannot
   // build the session; the cache key stays the requested provider.
   const auto ladder = RunProviderLadder(
-      provider, {model_path}, "alignment",
+      provider, "alignment",
       [&](const ProviderStep& step, std::string* error) {
         (void)error;
         try {

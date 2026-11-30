@@ -35,8 +35,8 @@ Ort::SessionOptions OcrMakeVlmSessionOptions(int num_threads);
  * that unwind is hijacked by Pdfium's _Unwind_Resume and becomes SIGBUS.
  * Failures throw std::runtime_error from this DSO so JNI/iOS can map them to
  * OCR_INTERNAL_ERROR. `options` carries the session settings without an EP;
- * `provider` is applied to a clone per attempt (CoreML: MLProgram ->
- * NeuralNetwork -> cpu, each step logged; see ApplyOrtProvider.h).
+ * the EP `provider` names (one init step, see ApplyOrtProvider.h) is applied
+ * to a clone.
  */
 std::unique_ptr<Ort::Session> OcrCreateOrtSession(
     Ort::Env& env, const Ort::SessionOptions& options, const std::string& path,

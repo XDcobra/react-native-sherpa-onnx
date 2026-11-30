@@ -59,7 +59,7 @@ class SpokenLanguageIdWrapper::Impl {
     config.debug = debug ? 1 : 0;
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider_, {encoder_, decoder_}, "language identification",
+        requestedProvider_, "language identification",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.provider = step.engine_provider.c_str();
           if (!GuardNativeRun("SherpaOnnxCreateSpokenLanguageIdentification", error, [&] { handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config); })) {

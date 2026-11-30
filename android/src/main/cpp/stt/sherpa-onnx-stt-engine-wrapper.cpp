@@ -46,12 +46,6 @@ namespace sherpaonnx {
 
 namespace {
 
-// Model files of a custom STT init; they key the Core ML compiled-model cache.
-std::vector<std::string> SttModelFiles(const SttModelPaths& p) {
-    return {p.encoder, p.decoder, p.joiner, p.paraformerModel, p.ctcModel, p.whisperEncoder, p.whisperDecoder, p.funasrEncoderAdaptor, p.funasrLlm, p.funasrEmbedding, p.qwen3ConvFrontend, p.qwen3Encoder, p.qwen3Decoder, p.cohereEncoder, p.cohereDecoder, p.moonshinePreprocessor, p.moonshineEncoder, p.moonshineUncachedDecoder, p.moonshineCachedDecoder, p.moonshineMergedDecoder, p.dolphinModel, p.omnilingualModel, p.medasrModel, p.telespeechCtcModel, p.fireRedEncoder, p.fireRedDecoder, p.canaryEncoder, p.canaryDecoder};
-}
-
-
 bool HasLiveRecognizerHandle(
     const std::optional<sherpa_onnx::cxx::OfflineRecognizer>& recognizer
 ) {
@@ -465,13 +459,6 @@ SttInitializeResult SttWrapper::initialize(
         config.decoding_method = "greedy_search";
         config.model_config.num_threads = numThreads.value_or(1);
         const std::string requestedProvider = provider.value_or("cpu");
-        // The detected files key the Core ML cache and its failure markers: a directory
-        // with several variants (int8 / fp32) must not share one marker.
-        std::vector<std::string> modelPathsForCache = SttModelFiles(detect.paths);
-        if (std::all_of(modelPathsForCache.begin(), modelPathsForCache.end(),
-                        [](const std::string& f) { return f.empty(); })) {
-            modelPathsForCache = {modelDir};
-        }
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             config.hotwords_file = *hotwordsFile;
             config.decoding_method = "modified_beam_search";
@@ -514,7 +501,7 @@ SttInitializeResult SttWrapper::initialize(
         }
         try {
             const auto ladder = sherpa_onnx::RunProviderLadder(
-                requestedProvider, modelPathsForCache, "stt",
+                requestedProvider, "stt",
                 [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                     config.model_config.provider = step.engine_provider;
                     auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
@@ -814,7 +801,6 @@ SttInitializeResult SttWrapper::initializeCustom(
         config.decoding_method = "greedy_search";
         config.model_config.num_threads = numThreads.value_or(1);
         const std::string requestedProvider = provider.value_or("cpu");
-        const std::vector<std::string> modelPathsForCache = SttModelFiles(paths);
         if (hotwordsFile.has_value() && !hotwordsFile->empty()) {
             config.hotwords_file = *hotwordsFile;
             config.decoding_method = "modified_beam_search";
@@ -839,7 +825,7 @@ SttInitializeResult SttWrapper::initializeCustom(
 
         try {
             const auto ladder = sherpa_onnx::RunProviderLadder(
-                requestedProvider, modelPathsForCache, "stt",
+                requestedProvider, "stt",
                 [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                     config.model_config.provider = step.engine_provider;
                     auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);

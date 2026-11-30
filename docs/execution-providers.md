@@ -21,7 +21,7 @@ Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPA
 - [Per-Backend Behavior](#per-backend-behavior)
 - [Init fallback and `executionProvider`](#init-fallback-and-executionprovider)
 - [Run failures: `<MODULE>_PROVIDER_FAILED`](#run-failures-module_provider_failed)
-- [Core ML options and cache](#core-ml-options-and-cache)
+- [Core ML options](#core-ml-options)
 - [QNN Runtime Library Setup](#qnn-runtime-library-setup)
 - [Detailed Examples](#detailed-examples)
 - [Troubleshooting & Tuning](#troubleshooting--tuning)
@@ -150,7 +150,7 @@ Apple Core ML. iOS only; Android returns all `false`.
 
 - `providerCompiled`: `CoreMLExecutionProvider` is in ONNX Runtime's provider list.
 - `hasAccelerator`: the device has an Apple Neural Engine that third-party Core ML models can use. iOS 17+: Core ML's `availableComputeDevices`; before iOS 17: the hardware model (A12 and later: `iPhone11,x`+, `iPad8,x`+). Always `false` on the Simulator.
-- `canInit`: a session with the SDK's Core ML options builds and **Core ML compiled a model** into the session's cache directory. The probe uses the model format the init fallback starts with on this OS (NeuralNetwork below iOS 17, ML Program from iOS 17). Without `modelBase64` the probe builds and runs an embedded fp32 MatMul + Add + Relu graph (448 bytes) and checks its output against cpu; with `modelBase64` it builds that model. ONNX Runtime moves nodes Core ML does not take to cpu without an error, so a session that builds alone is not counted.
+- `canInit`: a session with the first Core ML step of the init fallback on this OS (ML Program from iOS 17, NeuralNetwork below) builds and **Core ML compiled a model**; the probe gives that session a scratch `ModelCacheDirectory` to look into and removes it afterwards. Without `modelBase64` the probe builds and runs an embedded fp32 MatMul + Add + Relu graph (448 bytes) and checks its output against cpu; with `modelBase64` it builds that model. ONNX Runtime moves nodes Core ML does not take to cpu without an error, so a session that builds alone is not counted.
 
 ```ts
 const cml = await getCoreMlSupport();
@@ -191,14 +191,15 @@ Every engine (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio taggin
 | Requested | Steps |
 | --- | --- |
 | `'cpu'` | `cpu` |
-| `'coreml'`, iOS 17+ | Core ML with `ModelFormat=MLProgram` → Core ML with `ModelFormat=NeuralNetwork` → `cpu` |
-| `'coreml'`, iOS 15–16 | Core ML with `ModelFormat=NeuralNetwork` → `cpu` |
+| `'coreml'`, iOS 17+ | Core ML with `ModelFormat=MLProgram` → Core ML with ONNX Runtime's defaults (NeuralNetwork) → `cpu` |
+| `'coreml'`, iOS 15.1–16 | Core ML with ONNX Runtime's defaults (NeuralNetwork) → `cpu` |
+| `'coreml:<file>'` | Core ML with the file's keys → `cpu` |
 | `'xnnpack'`, `'nnapi'` | the provider → `cpu` |
 | `'qnn'` | `qnn` (QNN context binaries do not run on cpu) |
 
 A step counts when the engine builds with it. Init falls back to the next step only when the provider cannot build the engine: ONNX Runtime rejects the provider's options, or creating the engine fails. Init runs no inference. A run that fails later rejects with `<MODULE>_PROVIDER_FAILED` (see [Run failures](#run-failures-module_provider_failed)); the SDK does not switch the provider then.
 
-Below iOS 17 the ML Program step is left out: on iOS 16 Core ML can end the process while it loads an ML Program, and no fallback can catch that. A `ModelFormat` in a `coreml:<file>` (see [Core ML options](#core-ml-options-and-cache)) replaces the first step on every iOS version.
+Below iOS 17 the ML Program step is left out: Core ML works there, but only with the NeuralNetwork format, because on iOS 16 Core ML can end the process while it loads an ML Program and no fallback can catch that. A `coreml:<file>` (see [Core ML options](#core-ml-options)) replaces the SDK's Core ML steps on every iOS version: the file is used as it is, its `ModelFormat` decides the format (without one, NeuralNetwork), and `cpu` follows.
 
 A failed step writes one log line (tag `SherpaOnnx:ort`, logcat on Android, the unified log on iOS):
 
@@ -216,13 +217,7 @@ tts.executionProvider; // 'coreml', or 'cpu' after the fallback
 
 `executionProvider` uses the same names as the `provider` option (`ExecutionProvider` type in `react-native-sherpa-onnx/provider`). It is the provider the engine was created with: the provider of the step that won. It does not say how much of the model runs there: ONNX Runtime runs the nodes a provider does not take on cpu without an error, and Core ML can take none of a model's nodes. Where the nodes run is in the log: the SDK's own sessions (OCR, alignment, pyannote, sortformer) log it (`CoreML <session>: ... partitions=P nodes=M of N`); for the other engines, `LogSeverityLevel=1` in a `coreml:<file>` makes ONNX Runtime log it. A requested provider that ONNX Runtime does not list (`getAvailableProviders()`), or a name no engine knows, is planned and reported as `cpu`. Accurate alignment returns `executionProvider` in the `alignTextToAudio` result.
 
-**Failure markers.** When a Core ML step cannot create the engine and a later step wins, the SDK writes `failed-step.txt` into that step's cache directory. Later inits on the same OS version and build, with the same sherpa-onnx build, skip the step and log it:
-
-```
-Skipping CoreML (ModelFormat=NeuralNetwork) for tts: it failed before on this OS (create: <error>). Fallback to cpu
-```
-
-The cache directory is keyed by the model files, the ONNX Runtime version and the Core ML options, so a changed model, runtime or option tries the step again; so does a different OS version or build, or a different sherpa-onnx build. Deleting the cache directory deletes the markers. A failure after init (`<MODULE>_PROVIDER_FAILED`) writes no marker.
+Nothing is kept across inits: a step that failed in one init is tried again in the next.
 
 The init fallback does not cover a model that builds and then fails or hangs on real input, a model that runs but gives a different result than on cpu (for example an empty transcript), or a Core ML failure that aborts the process while it loads a model. Check the output of the features you use on the target devices.
 
@@ -247,25 +242,20 @@ Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same fail
 
 ---
 
-## Core ML options and cache
+## Core ML options
 
-The SDK builds one Core ML option map per model set. The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply all of it. The other engines run in sherpa-onnx and get it through sherpa-onnx's `coreml:<config file>` provider string; the bundled sherpa-onnx (v2.0.1) applies only the file's session keys and appends Core ML with its default options (NeuralNetwork, compute units `ALL`, no model cache). For those engines the keys below take effect only with a sherpa-onnx build that forwards Core ML options, and on iOS 17+ their ML Program step runs as NeuralNetwork.
+For `provider: 'coreml'` the SDK sets no Core ML option except `ModelFormat=MLProgram` on the first step on iOS 17+; everything else is ONNX Runtime's default (NeuralNetwork, compute units `ALL`, no model cache). The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply the options. The other engines run in sherpa-onnx and get them through sherpa-onnx's `coreml:<config file>` provider string; the bundled sherpa-onnx (v2.0.1) applies only the file's session keys and appends Core ML with its default options. For those engines, Core ML keys take effect only with a sherpa-onnx build that forwards Core ML options, and on iOS 17+ their ML Program step runs as NeuralNetwork.
 
-| Key | Value |
-| --- | --- |
-| `ModelFormat` | `MLProgram` on iOS 17+ (`NeuralNetwork` is the fallback step); `NeuralNetwork` on iOS 15–16 |
-| `MLComputeUnits` | `ALL`; `CPUAndNeuralEngine` (iOS 16+), `CPUAndGPU`, `CPUOnly` on request |
-| `ModelCacheDirectory` | `<Caches>/sherpa-onnx/coreml/<fingerprint>` |
-
-The fingerprint covers the model files (path, size, modification time), the ONNX Runtime version and the other options, because ONNX Runtime never invalidates a compiled model by itself. For a session that applies `ModelCacheDirectory`, the first init of a model converts and compiles it; later inits load the compiled model from the cache. A session without the cache converts and compiles on every init. Loading a compiled model still costs time on every init, so an init with Core ML can take longer than one with cpu. The OS may purge Caches; that costs one recompile.
-
-To choose other values, pass `provider: 'coreml:<path to a file>'` with `key=value` lines (`#` starts a comment). Its Core ML keys replace the SDK's values; `CPUAndNeuralEngine` becomes `ALL` below iOS 16. Session keys work as in sherpa-onnx (`LogSeverityLevel`, `GraphOptimizationLevel`, `SessionConfig.<key>`):
+To choose other values, pass `provider: 'coreml:<path to a file>'` with `key=value` lines (`#` starts a comment). The engines get the file unchanged. Core ML keys go to the Core ML execution provider (`MLComputeUnits=CPUAndNeuralEngine` needs iOS 16); session keys work as in sherpa-onnx (`LogSeverityLevel`, `GraphOptimizationLevel`, `SessionConfig.<key>`):
 
 ```
-ModelFormat=NeuralNetwork
+ModelFormat=MLProgram
 MLComputeUnits=CPUAndNeuralEngine
+ModelCacheDirectory=/path/to/a/directory/for/this/model
 LogSeverityLevel=1
 ```
+
+**Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With `ModelCacheDirectory` set in the file, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are the caller's job.
 
 A file that cannot be read logs and uses cpu. Full key list: [ONNX Runtime CoreML Execution Provider](https://onnxruntime.ai/docs/execution-providers/CoreML-ExecutionProvider.html). Each of the SDK's own Core ML sessions logs where its nodes run (`CoreML <session>: CoreML (ModelFormat=…) partitions=P nodes=M of N`).
 
@@ -365,7 +355,7 @@ console.log('Available EPs:', providers);
 | Provider not in `getAvailableProviders()` | The EP was not compiled into the ORT build; check your `onnxruntime` AAR variant |
 | `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime4j_jni.so` and `libonnxruntime.so` must be from the **same** ORT release. Both come from `com.xdcobra.sherpa:onnxruntime` (sherpa-onnx AAR does not ship `libonnxruntime.so`). Clean/rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
 | Core ML `hasAccelerator` false on Simulator | The Simulator has no Neural Engine; Core ML runs on the Mac's CPU/GPU there and does not predict device behaviour — test on a physical device |
-| `engine.executionProvider` is `'cpu'` although `'coreml'` was requested | A step failed or was skipped by a failure marker (see the `SherpaOnnx:ort` log line) |
+| `engine.executionProvider` is `'cpu'` although `'coreml'` was requested | Every Core ML step failed to create the engine (see the `SherpaOnnx:ort` log line) |
 | QNN models crash | Re-export the QNN context binary for the exact SoC family; mismatched HTP versions crash |
 
 **Unsupported hardware:**
@@ -376,7 +366,7 @@ console.log('Available EPs:', providers);
 
 - QNN runs only on supported Qualcomm devices with context binaries built for that SoC family
 - NNAPI and XNNPACK may not accelerate all ops — the runtime falls back to CPU per-op
-- Core ML: the first init of a model compiles it (cached for later inits); measure init and run time per model on the target devices
+- Core ML: every init converts and compiles the model unless the `coreml:<file>` sets a `ModelCacheDirectory`; measure init and run time per model on the target devices
 - Always measure latency with your specific model — `canInit` doesn't guarantee speed improvement
 
 ## Example app

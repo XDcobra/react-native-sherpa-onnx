@@ -1,11 +1,10 @@
 /**
  * Execution providers for the SDK's own ONNX Runtime sessions (OCR,
- * alignment, pyannote, sortformer), in sherpa-onnx's fallback style:
- * - an EP that is missing or cannot be appended logs and stays on cpu;
- * - CoreML is tried with `ModelFormat=MLProgram` (iOS 15+), then
- *   `NeuralNetwork`, then cpu, decided by session creation, each step logged
- *   ("Failed to enable CoreML ... Fallback to ...").
- * The CoreML options come from CoreMlConfig (one option map for both layers).
+ * alignment, pyannote, sortformer), in sherpa-onnx's fallback style: an EP
+ * that is missing or cannot be appended logs and stays on cpu. The init steps
+ * of a requested provider (PlanOrtProviderAttempts) are the same for both
+ * layers; each step's provider string means the same to a sherpa-onnx engine
+ * and to an SDK session (OrtProviderAttemptFor).
  */
 #pragma once
 
@@ -42,6 +41,8 @@ struct OrtProviderAttempt {
   OrtOptionMap coreml_options;
   /** Session keys of the caller's `coreml:<file>` (LogSeverityLevel, SessionConfig.<key>, ...). */
   OrtOptionMap session_keys;
+  /** CoreML only: the caller's `coreml:<file>` this attempt is ("" = the SDK's step). */
+  std::string config_file;
 
   bool IsCoreMl() const { return provider == "coreml"; }
   /** For logs: `CoreML (ModelFormat=MLProgram)`, `cpu`, ... */
@@ -49,21 +50,32 @@ struct OrtProviderAttempt {
 };
 
 /**
- * The attempts for `provider` and the model files it loads (files or
- * directories; they key the Core ML cache). CoreML: MLProgram (iOS 17+) ->
- * NeuralNetwork -> cpu; NeuralNetwork -> cpu below iOS 17 (Core ML aborts the
- * process while loading some ML Programs there) or when the caller asked for
- * NeuralNetwork; a caller's ModelFormat=MLProgram wins. xnnpack, nnapi: the provider, then cpu. cpu and every other
- * string (qnn needs its own artifacts): one attempt.
+ * The init steps for a requested `provider`:
+ * - `coreml`, iOS 17+: `ModelFormat=MLProgram`, then ONNX Runtime's defaults
+ *   (NeuralNetwork), then cpu.
+ * - `coreml`, below iOS 17 (the SDK supports iOS 15.1+): ONNX Runtime's
+ *   defaults (NeuralNetwork), then cpu. Core ML can abort the process while it
+ *   loads an ML Program on iOS 16, which no fallback catches.
+ * - `coreml:<file>`: the caller's file as it is (its `ModelFormat` decides the
+ *   format), then cpu; a file that cannot be read: cpu.
+ * - xnnpack, nnapi: the provider, then cpu.
+ * - cpu, qnn (its own artifacts) and every other string: one step.
+ * A provider ONNX Runtime does not list, or a name no engine knows: cpu.
  */
-std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider,
-                                                        const std::vector<std::string>& model_paths);
+std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider);
+
+/**
+ * The one attempt an engine provider string names (a step's provider string,
+ * or a provider passed without the init fallback): `coreml` = ONNX Runtime's
+ * defaults, `coreml:<file>` = the file's keys. What ONNX Runtime lacks: cpu.
+ */
+OrtProviderAttempt OrtProviderAttemptFor(std::string_view engine_provider);
 
 /** Appends the attempt's EP to `options`. Never throws; a failure logs and leaves cpu. */
 void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
                              const OrtProviderAttempt& attempt);
 
-/** The first attempt for `provider` without model files (no Core ML cache). `api` / `options` null is a no-op. */
+/** Appends the EP `provider` names (OrtProviderAttemptFor). `api` / `options` null is a no-op. */
 void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider);
 
 /** Logs one fallback step in sherpa-onnx's style. */
@@ -85,15 +97,15 @@ inline void ApplyOrtProvider(Ort::SessionOptions& options, std::string_view prov
 }
 
 /**
- * A session for the model file `path` with the first attempt of `provider`
- * (no fallback here: the engine-level ProviderLadder retries the whole engine).
+ * A session for the model file `path` with the attempt `provider` names (no
+ * fallback here: the engine-level ProviderLadder retries the whole engine).
  * `base` holds the session settings without an EP.
  */
 inline std::unique_ptr<Ort::Session> CreateOrtSessionWithProvider(Ort::Env& env, const std::string& path,
                                                                   const Ort::SessionOptions& base,
                                                                   std::string_view provider,
                                                                   const char* what) {
-  const OrtProviderAttempt attempt = PlanOrtProviderAttempts(provider, {path}).front();
+  const OrtProviderAttempt attempt = OrtProviderAttemptFor(provider);
   Ort::SessionOptions options = base.Clone();
   ApplyOrtProviderAttempt(&Ort::GetApi(), static_cast<OrtSessionOptions*>(options), attempt);
 #if defined(_WIN32)

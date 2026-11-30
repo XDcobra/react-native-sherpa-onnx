@@ -221,65 +221,73 @@ std::string UnavailableReason(std::string_view provider) {
   return ep + " is not in this ONNX Runtime (available: " + JoinAvailable() + ")";
 }
 
-}  // namespace
+OrtProviderAttempt CpuAttempt() {
+  OrtProviderAttempt cpu;
+  cpu.provider = "cpu";
+  return cpu;
+}
 
-std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider,
-                                                        const std::vector<std::string>& model_paths) {
-  std::vector<OrtProviderAttempt> attempts;
+// The one attempt `provider` names, or cpu with the reason in `fallback`.
+OrtProviderAttempt SingleAttempt(std::string_view provider, std::string* fallback) {
   const std::string unavailable = UnavailableReason(provider);
   if (!unavailable.empty()) {
-    ORT_PROVIDER_LOGI("%s. Fallback to cpu", unavailable.c_str());
-    OrtProviderAttempt cpu;
-    cpu.provider = "cpu";
-    attempts.push_back(std::move(cpu));
-    return attempts;
+    *fallback = unavailable;
+    return CpuAttempt();
   }
+  OrtProviderAttempt a;
   if (!IsCoreMlProvider(provider)) {
-    OrtProviderAttempt a;
     a.provider = std::string(provider);
-    const ProviderKind kind = ParseKind(provider);
-    attempts.push_back(std::move(a));
-    if (kind == ProviderKind::kXnnpack || kind == ProviderKind::kNnapi) {
-      OrtProviderAttempt cpu;
-      cpu.provider = "cpu";
-      attempts.push_back(std::move(cpu));
-    }
-    return attempts;
+    return a;
   }
+  a.provider = "coreml";
 #if defined(__APPLE__)
   CoreMlRequest req = ParseCoreMlRequest(provider);
   if (!req.error.empty()) {
-    ORT_PROVIDER_LOGI("%s. Fallback to cpu", req.error.c_str());
-    OrtProviderAttempt cpu;
-    cpu.provider = "cpu";
-    attempts.push_back(std::move(cpu));
+    *fallback = req.error;
+    return CpuAttempt();
+  }
+  a.config_file = req.file;
+  a.coreml_options = std::move(req.ep_options);
+  a.session_keys = std::move(req.session_keys);
+#endif
+  return a;
+}
+
+}  // namespace
+
+std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider) {
+  std::vector<OrtProviderAttempt> attempts;
+  std::string fallback;
+  OrtProviderAttempt first = SingleAttempt(provider, &fallback);
+  if (!fallback.empty()) ORT_PROVIDER_LOGI("%s. Fallback to cpu", fallback.c_str());
+  const ProviderKind kind = ParseKind(first.provider);
+  if (kind == ProviderKind::kCoreMl) {
+#if defined(__APPLE__)
+    // Plain `coreml`: ML Program first on iOS 17+ (and unknown hosts, 0), then
+    // ONNX Runtime's default (NeuralNetwork). A caller's file is the one Core ML step.
+    const int os_major = CoreMlOsMajor();
+    if (first.config_file.empty() && (os_major == 0 || os_major >= kCoreMlMlProgramFirstOsMajor)) {
+      OrtProviderAttempt ml_program = first;
+      ml_program.coreml_options[kCoreMlModelFormat] = kCoreMlMlProgram;
+      attempts.push_back(std::move(ml_program));
+    }
+    attempts.push_back(std::move(first));
+    attempts.push_back(CpuAttempt());
+#else
+    attempts.push_back(std::move(first));
+#endif
     return attempts;
   }
-  OrtProviderAttempt first;
-  first.provider = "coreml";
-  first.coreml_options = BuildCoreMlOptions(req.ep_options, model_paths);
-  first.session_keys = req.session_keys;
-  const bool ml_program = first.coreml_options[kCoreMlModelFormat] == kCoreMlMlProgram;
-  attempts.push_back(first);
-  if (ml_program) {
-    // Its own option map, so the NeuralNetwork models get their own cache key.
-    OrtOptionMap nn_keys = req.ep_options;
-    nn_keys[kCoreMlModelFormat] = kCoreMlNeuralNetwork;
-    OrtProviderAttempt nn = first;
-    nn.coreml_options = BuildCoreMlOptions(nn_keys, model_paths);
-    attempts.push_back(std::move(nn));
-  }
-  OrtProviderAttempt cpu;
-  cpu.provider = "cpu";
-  cpu.session_keys = req.session_keys;
-  attempts.push_back(std::move(cpu));
-#else
-  (void)model_paths;
-  OrtProviderAttempt a;
-  a.provider = "coreml";
-  attempts.push_back(std::move(a));
-#endif
+  attempts.push_back(std::move(first));
+  if (kind == ProviderKind::kXnnpack || kind == ProviderKind::kNnapi) attempts.push_back(CpuAttempt());
   return attempts;
+}
+
+OrtProviderAttempt OrtProviderAttemptFor(std::string_view engine_provider) {
+  std::string fallback;
+  OrtProviderAttempt a = SingleAttempt(engine_provider, &fallback);
+  if (!fallback.empty()) ORT_PROVIDER_LOGI("%s. Fallback to cpu", fallback.c_str());
+  return a;
 }
 
 void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
@@ -343,8 +351,7 @@ void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
 
 void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider) {
   if (api == nullptr || options == nullptr) return;
-  const std::vector<OrtProviderAttempt> attempts = PlanOrtProviderAttempts(provider, {});
-  ApplyOrtProviderAttempt(api, options, attempts.front());
+  ApplyOrtProviderAttempt(api, options, OrtProviderAttemptFor(provider));
 }
 
 void LogOrtProviderFallback(const OrtProviderAttempt& failed, const OrtProviderAttempt& next,

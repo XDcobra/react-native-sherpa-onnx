@@ -79,7 +79,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
 
   const std::string requestedProvider = provider.empty() ? "cpu" : provider;
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      requestedProvider, {encoder, decoder, joiner}, "keyword spotting",
+      requestedProvider, "keyword spotting",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider.c_str();
         if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", error, [&] { spotter_ = SherpaOnnxCreateKeywordSpotter(&config); })) {

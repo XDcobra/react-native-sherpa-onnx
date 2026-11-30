@@ -1,17 +1,14 @@
-// Execution-provider configuration and the init fallback: the CoreML option
-// map, the compiled-model cache fingerprint, the ladder steps (with a failure
-// forced at every step), the cache summary and the Core ML session probe.
+// Execution-provider configuration and the init fallback: the steps per
+// requested provider, the provider string each step hands to the engine, the
+// ladder (with a failure forced at every step) and the Core ML session probe.
 
 #include <gtest/gtest.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "ort/ApplyOrtProvider.h"
@@ -54,22 +51,26 @@ class TempDir {
 class ProviderLadderTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    SetCoreMlCacheRoot("");
     SetCoreMlOsVersionForTesting(17, 0);
     // The plan keeps only providers ONNX Runtime lists (the host build lacks XNNPACK / NNAPI).
     SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "XnnpackExecutionProvider",
                                         "NnapiExecutionProvider", "CPUExecutionProvider"});
   }
   void TearDown() override {
-    SetCoreMlCacheRoot("");
     SetCoreMlOsVersionForTesting(0, 0);
     ClearOrtAvailableProvidersForTesting();
   }
 };
 
-std::vector<std::string> Steps(std::string_view provider, const std::vector<std::string>& paths = {}) {
+std::vector<std::string> Steps(std::string_view provider) {
   std::vector<std::string> out;
-  for (const auto& a : PlanOrtProviderAttempts(provider, paths)) out.push_back(a.Describe());
+  for (const auto& a : PlanOrtProviderAttempts(provider)) out.push_back(a.Describe());
+  return out;
+}
+
+std::vector<std::string> EngineProviders(std::string_view provider) {
+  std::vector<std::string> out;
+  for (const auto& s : PlanProviderSteps(provider)) out.push_back(s.engine_provider);
   return out;
 }
 
@@ -98,175 +99,71 @@ TEST_F(ProviderLadderTest, StepsPerProvider) {
 }
 
 #if defined(__APPLE__)
-TEST_F(ProviderLadderTest, BelowIos17StartsWithNeuralNetwork) {
-  // On iOS 16 Core ML aborts the process while loading some ML Programs.
+TEST_F(ProviderLadderTest, Ios17StepsHandOverAnMlProgramFileThenPlainCoreMl) {
+  const auto steps = PlanProviderSteps("coreml");
+  ASSERT_EQ(steps.size(), 3u);
+  // Step 1: a temp config file with ModelFormat=MLProgram and nothing else.
+  ASSERT_EQ(steps[0].engine_provider.rfind("coreml:", 0), 0u);
+  const std::string file = steps[0].engine_provider.substr(7);
+  EXPECT_EQ(fs::path(file).parent_path().filename().string(), "sherpa-onnx-coreml");
+  const std::string text = ReadAll(file);
+  EXPECT_NE(text.find("ModelFormat=MLProgram\n"), std::string::npos) << text;
+  EXPECT_EQ(text.find("MLComputeUnits"), std::string::npos) << text;
+  EXPECT_EQ(text.find("ModelCacheDirectory"), std::string::npos) << text;
+  // One file per content: the same request reuses it.
+  EXPECT_EQ(PlanProviderSteps("coreml").front().engine_provider, steps[0].engine_provider);
+  // Step 2: plain `coreml` (ONNX Runtime's defaults), step 3: cpu.
+  EXPECT_EQ(steps[1].engine_provider, "coreml");
+  EXPECT_TRUE(steps[1].attempt.coreml_options.empty());
+  EXPECT_EQ(steps[2].engine_provider, "cpu");
+  // The SDK's own sessions read each step string the way sherpa-onnx does.
+  EXPECT_EQ(OrtProviderAttemptFor(steps[0].engine_provider).coreml_options.at(kCoreMlModelFormat),
+            "MLProgram");
+  EXPECT_TRUE(OrtProviderAttemptFor("coreml").coreml_options.empty());
+  EXPECT_EQ(OrtProviderAttemptFor("coreml").Describe(), "CoreML (ModelFormat=NeuralNetwork)");
+}
+
+TEST_F(ProviderLadderTest, BelowIos17IsPlainCoreMlThenCpu) {
+  // On iOS 16 Core ML can abort the process while it loads an ML Program.
   for (int major : {15, 16}) {
     SetCoreMlOsVersionForTesting(major, 0);
-    EXPECT_EQ(Steps("coreml"),
-              (std::vector<std::string>{"CoreML (ModelFormat=NeuralNetwork)", "cpu"}))
-        << major;
+    EXPECT_EQ(EngineProviders("coreml"), (std::vector<std::string>{"coreml", "cpu"})) << major;
   }
   SetCoreMlOsVersionForTesting(17, 0);
   EXPECT_EQ(Steps("coreml").front(), "CoreML (ModelFormat=MLProgram)");
 }
 
-TEST_F(ProviderLadderTest, CallerMlProgramWinsBelowIos17) {
-  TempDir dir;
-  const std::string file = dir.Write("p.config", "ModelFormat=MLProgram\n");
-  SetCoreMlOsVersionForTesting(16, 0);
-  EXPECT_EQ(Steps("coreml:" + file),
-            (std::vector<std::string>{"CoreML (ModelFormat=MLProgram)",
-                                      "CoreML (ModelFormat=NeuralNetwork)", "cpu"}));
-}
-
-TEST_F(ProviderLadderTest, MlProgramNeedsIos15) {
-  SetCoreMlOsVersionForTesting(14, 8);
-  EXPECT_EQ(Steps("coreml"),
-            (std::vector<std::string>{"CoreML (ModelFormat=NeuralNetwork)", "cpu"}));
-}
-
-TEST_F(ProviderLadderTest, CallerFileKeysWinAndNeuralNetworkSkipsMlProgram) {
+TEST_F(ProviderLadderTest, CallerFileIsPassedThroughThenCpu) {
   TempDir dir;
   const std::string file = dir.Write("p.config",
-                                     "# comment\nModelFormat = NeuralNetwork\nMLComputeUnits=CPUOnly\n"
+                                     "# comment\nModelFormat = MLProgram\nMLComputeUnits=CPUOnly\n"
+                                     "ModelCacheDirectory=/caller/cache\n"
                                      "LogSeverityLevel=1\nSessionConfig.x.y=1\n");
-  const auto attempts = PlanOrtProviderAttempts("coreml:" + file, {});
-  ASSERT_EQ(attempts.size(), 2u);
-  EXPECT_EQ(attempts[0].coreml_options.at(kCoreMlModelFormat), "NeuralNetwork");
-  EXPECT_EQ(attempts[0].coreml_options.at(kCoreMlComputeUnits), "CPUOnly");
-  EXPECT_EQ(attempts[0].coreml_options.count("LogSeverityLevel"), 0u);
-  EXPECT_EQ(attempts[0].session_keys.at("LogSeverityLevel"), "1");
-  EXPECT_EQ(attempts[0].session_keys.at("SessionConfig.x.y"), "1");
-  EXPECT_EQ(attempts[1].provider, "cpu");
-  EXPECT_EQ(attempts[1].session_keys.at("LogSeverityLevel"), "1");
+  for (int major : {16, 17}) {
+    SetCoreMlOsVersionForTesting(major, 0);
+    EXPECT_EQ(EngineProviders("coreml:" + file),
+              (std::vector<std::string>{"coreml:" + file, "cpu"}))
+        << major;
+  }
+  // The SDK's own sessions apply the file's keys, the caller's cache directory included.
+  const OrtProviderAttempt a = OrtProviderAttemptFor("coreml:" + file);
+  EXPECT_EQ(a.coreml_options.at(kCoreMlModelFormat), "MLProgram");
+  EXPECT_EQ(a.coreml_options.at("MLComputeUnits"), "CPUOnly");
+  EXPECT_EQ(a.coreml_options.at(kCoreMlCacheDirectory), "/caller/cache");
+  EXPECT_EQ(a.coreml_options.count("LogSeverityLevel"), 0u);
+  EXPECT_EQ(a.session_keys.at("LogSeverityLevel"), "1");
+  EXPECT_EQ(a.session_keys.at("SessionConfig.x.y"), "1");
+  // A file without ModelFormat runs as ONNX Runtime's default.
+  const std::string plain = dir.Write("q.config", "MLComputeUnits=CPUAndGPU\n");
+  EXPECT_EQ(Steps("coreml:" + plain),
+            (std::vector<std::string>{"CoreML (ModelFormat=NeuralNetwork)", "cpu"}));
 }
 
 TEST_F(ProviderLadderTest, MissingCallerFileFallsBackToCpu) {
   EXPECT_EQ(Steps("coreml:/no/such/provider.config"), (std::vector<std::string>{"cpu"}));
-}
-
-TEST_F(ProviderLadderTest, CpuAndNeuralEngineNeedsIos16) {
-  TempDir dir;
-  const std::string file = dir.Write("p.config", "MLComputeUnits=CPUAndNeuralEngine\n");
-  SetCoreMlOsVersionForTesting(15, 4);
-  EXPECT_EQ(PlanOrtProviderAttempts("coreml:" + file, {}).front().coreml_options.at(kCoreMlComputeUnits),
-            "ALL");
-  SetCoreMlOsVersionForTesting(16, 0);
-  EXPECT_EQ(PlanOrtProviderAttempts("coreml:" + file, {}).front().coreml_options.at(kCoreMlComputeUnits),
-            "CPUAndNeuralEngine");
-}
-
-TEST_F(ProviderLadderTest, DefaultsAreAllComputeUnits) {
-  const auto a = PlanOrtProviderAttempts("coreml", {}).front();
-  EXPECT_EQ(a.coreml_options.at(kCoreMlComputeUnits), "ALL");
-  EXPECT_EQ(a.coreml_options.count(kCoreMlCacheDirectory), 0u);  // no cache root
+  EXPECT_EQ(OrtProviderAttemptFor("coreml:/no/such/provider.config").provider, "cpu");
 }
 #endif
-
-// ---- cache directory and fingerprint ----------------------------------------
-
-TEST_F(ProviderLadderTest, CollectModelFilesExpandsDirectories) {
-  TempDir dir;
-  dir.Write("m/encoder.onnx", "a");
-  dir.Write("m/decoder.onnx", "b");
-  dir.Write("m/tokens.txt", "c");
-  dir.Write("m/sub/joiner.onnx", "d");
-  dir.Write("m/sub/deeper/x/no.onnx", "e");
-  const auto files = CollectModelFiles({dir.path() + "/m", dir.path() + "/m/tokens.txt", "/no/such"});
-  EXPECT_EQ(files.size(), 4u);
-  EXPECT_NE(std::find(files.begin(), files.end(), dir.path() + "/m/sub/joiner.onnx"), files.end());
-  EXPECT_NE(std::find(files.begin(), files.end(), dir.path() + "/m/tokens.txt"), files.end());
-}
-
-TEST_F(ProviderLadderTest, FingerprintCoversFilesOptionsAndOrtVersion) {
-  TempDir dir;
-  const std::string a = dir.Write("a/model.onnx", "same-bytes");
-  const std::string b = dir.Write("b/model.onnx", "same-bytes");
-  const OrtOptionMap opts = {{kCoreMlModelFormat, "MLProgram"}, {kCoreMlComputeUnits, "ALL"}};
-  const std::string fa = CoreMlFingerprint({a}, opts, "1.28.2");
-  EXPECT_EQ(fa, CoreMlFingerprint({a}, opts, "1.28.2"));
-  EXPECT_EQ(fa.size(), 16u);
-  // Two models with the same graph (same size, same names) in different places get
-  // different directories: ONNX Runtime keys an in-memory model by its names only.
-  EXPECT_NE(fa, CoreMlFingerprint({b}, opts, "1.28.2"));
-  EXPECT_NE(fa, CoreMlFingerprint({a}, opts, "1.29.0"));
-  OrtOptionMap nn = opts;
-  nn[kCoreMlModelFormat] = "NeuralNetwork";
-  EXPECT_NE(fa, CoreMlFingerprint({a}, nn, "1.28.2"));
-  // The cache directory itself is not part of the key.
-  OrtOptionMap with_dir = opts;
-  with_dir[kCoreMlCacheDirectory] = "/x";
-  EXPECT_EQ(fa, CoreMlFingerprint({a}, with_dir, "1.28.2"));
-  // A model replaced in place (new size) gets a new directory.
-  dir.Write("a/model.onnx", "other-bytes!");
-  EXPECT_NE(fa, CoreMlFingerprint({a}, opts, "1.28.2"));
-}
-
-TEST_F(ProviderLadderTest, MtimeChangesTheFingerprint) {
-  TempDir dir;
-  const std::string a = dir.Write("model.onnx", "x");
-  const OrtOptionMap opts = {{kCoreMlModelFormat, "MLProgram"}};
-  const std::string before = CoreMlFingerprint({a}, opts, "v");
-  fs::last_write_time(a, fs::last_write_time(a) + std::chrono::seconds(5));
-  EXPECT_NE(before, CoreMlFingerprint({a}, opts, "v"));
-}
-
-#if defined(__APPLE__)
-TEST_F(ProviderLadderTest, CacheDirectoryUnderTheRootPerModelSet) {
-  TempDir root;
-  TempDir models;
-  const std::string m = models.Write("m/model.onnx", "x");
-  SetCoreMlCacheRoot(root.path());
-  const auto steps = PlanProviderSteps("coreml", {models.path() + "/m"});
-  ASSERT_EQ(steps.size(), 3u);
-  ASSERT_FALSE(steps[0].cache_dir.empty());
-  EXPECT_EQ(fs::path(steps[0].cache_dir).parent_path().string(), root.path());
-  EXPECT_TRUE(fs::is_directory(steps[0].cache_dir));
-  // MLProgram and NeuralNetwork compile into different directories.
-  EXPECT_NE(steps[0].cache_dir, steps[1].cache_dir);
-  EXPECT_TRUE(steps[2].cache_dir.empty());
-  EXPECT_EQ(steps[2].engine_provider, "cpu");
-  // The engine gets sherpa-onnx's `coreml:<config file>` with the whole map.
-  ASSERT_EQ(steps[0].engine_provider.rfind("coreml:", 0), 0u);
-  const std::string text = ReadAll(steps[0].engine_provider.substr(7));
-  EXPECT_NE(text.find("ModelFormat=MLProgram\n"), std::string::npos) << text;
-  EXPECT_NE(text.find("MLComputeUnits=ALL\n"), std::string::npos) << text;
-  EXPECT_NE(text.find("ModelCacheDirectory=" + steps[0].cache_dir + "\n"), std::string::npos) << text;
-  // The SDK's own sessions read the same file back unchanged.
-  const auto again = PlanOrtProviderAttempts(steps[0].engine_provider, {m});
-  EXPECT_EQ(again.front().coreml_options.at(kCoreMlCacheDirectory), steps[0].cache_dir);
-  EXPECT_EQ(again.front().coreml_options.at(kCoreMlModelFormat), "MLProgram");
-}
-#endif
-
-TEST_F(ProviderLadderTest, CacheSummaryCountsCompiledPartitionsPerFormat) {
-  TempDir dir;
-  dir.Write("k1/0_dynamic_mlprogram/model/compiled_model.mlmodelc/x", "");
-  dir.Write("k1/1_dynamic_mlprogram/model/Manifest.json", "");  // never compiled
-  dir.Write("k2/0_static_nn/compiled_model.mlmodelc/x", "");
-  dir.Write("k2/model.txt", "");
-  dir.Write("provider-0.config", "");
-  const CoreMlCacheSummary s = SummarizeCoreMlCache(dir.path());
-  EXPECT_EQ(s.sessions, 2);
-  EXPECT_EQ(s.ml_program, 1);
-  EXPECT_EQ(s.ml_program_failed, 1);
-  EXPECT_EQ(s.neural_network, 1);
-  EXPECT_EQ(SummarizeCoreMlCache("/no/such").sessions, 0);
-}
-
-TEST_F(ProviderLadderTest, ReportsTheProviderOfTheStepThatWon) {
-  // Whatever the cache holds: a sherpa-onnx build without the Core ML options writes nothing there.
-  TempDir dir;
-  ProviderStep step;
-  step.attempt.provider = "coreml";
-  step.attempt.coreml_options[kCoreMlModelFormat] = "MLProgram";
-  step.cache_dir = dir.path();
-  EXPECT_EQ(ReportedProvider(step, "test"), "coreml");
-  dir.Write("k/0_dynamic_mlprogram/model/compiled_model.mlmodelc/x", "");
-  EXPECT_EQ(ReportedProvider(step, "test"), "coreml");
-  step.attempt.provider = "cpu";
-  EXPECT_EQ(ReportedProvider(step, "test"), "cpu");
-}
 
 // ---- the ladder, a failure forced at each step ------------------------------
 
@@ -281,21 +178,19 @@ struct Recorder {
   bool Has(const std::vector<std::string>& v, const std::string& n) const {
     return std::find(v.begin(), v.end(), n) != v.end();
   }
-  ProviderLadderResult Run(std::string_view provider, const std::vector<std::string>& paths = {}) {
+  ProviderLadderResult Run(std::string_view provider) {
     std::string current;
-    return RunProviderLadder(
-        provider, paths, "test",
-        [&](const ProviderStep& step, std::string* error) {
-          current = Name(step);
-          built.push_back(current);
-          if (Has(failCreate, current)) {
-            if (current == "cpu") throw std::runtime_error("create threw at " + current);
-            *error = "create failed at " + current;
-            return false;
-          }
-          live = true;
-          return true;
-        });
+    return RunProviderLadder(provider, "test", [&](const ProviderStep& step, std::string* error) {
+      current = Name(step);
+      built.push_back(current);
+      if (Has(failCreate, current)) {
+        if (current == "cpu") throw std::runtime_error("create threw at " + current);
+        *error = "create failed at " + current;
+        return false;
+      }
+      live = true;
+      return true;
+    });
   }
 };
 
@@ -378,7 +273,7 @@ TEST_F(ProviderLadderTest, CoreMlMlProgramWins) {
   EXPECT_EQ(r.built, (std::vector<std::string>{kMlp}));
 }
 
-TEST_F(ProviderLadderTest, CoreMlCreateFailureAtMlProgram) {
+TEST_F(ProviderLadderTest, CoreMlCreateFailureAtMlProgramUsesNeuralNetwork) {
   Recorder r;
   r.failCreate = {kMlp};
   const auto res = r.Run("coreml");
@@ -415,145 +310,23 @@ TEST_F(ProviderLadderTest, CoreMlRejectedOptionsSkipTheStepWithoutBuilding) {
   EXPECT_TRUE(res.ok);
   EXPECT_EQ(res.execution_provider, "cpu");
   EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
-  ASSERT_EQ(res.fallbacks.size(), 2u);
+  ASSERT_EQ(res.fallbacks.size(), 1u);
   EXPECT_NE(res.fallbacks[0].find("NoSuchCoreMLOption"), std::string::npos) << res.fallbacks[0];
 }
 #endif
 
-
-// ---- failure markers --------------------------------------------------------
-
 #if defined(__APPLE__)
-namespace {
-
-struct MarkerFixture {
-  TempDir root;
-  TempDir models;
-  std::string model;
-  MarkerFixture() {
-    model = models.Write("m/model.onnx", "bytes");
-    SetCoreMlCacheRoot(root.path());
-  }
-  std::vector<std::string> Paths() const { return {models.path() + "/m"}; }
-  std::string MarkerOfFirstStep(std::string_view provider = "coreml") const {
-    return StepFailureMarkerPath(PlanProviderSteps(provider, Paths()).front());
-  }
-};
-
-}  // namespace
-
-TEST_F(ProviderLadderTest, FailedStepWritesAMarkerAndLaterInitsSkipIt) {
-  MarkerFixture f;
+TEST_F(ProviderLadderTest, NothingIsKeptAcrossInits) {
+  // A step that failed in one init is tried again in the next.
   Recorder first;
   first.failCreate = {kMlp};
-  ASSERT_TRUE(first.Run("coreml", f.Paths()).ok);
+  ASSERT_TRUE(first.Run("coreml").ok);
   EXPECT_EQ(first.built, (std::vector<std::string>{kMlp, kNn}));
-  ASSERT_TRUE(fs::exists(f.MarkerOfFirstStep()));
-  const std::string text = ReadAll(f.MarkerOfFirstStep());
-  EXPECT_NE(text.find("os=" + CoreMlOsIdentity()), std::string::npos) << text;
-  EXPECT_NE(text.find("phase=create"), std::string::npos) << text;
-
-  Recorder second;  // MLProgram would work now, but the marker skips it
-  const auto res = second.Run("coreml", f.Paths());
+  Recorder second;
+  const auto res = second.Run("coreml");
   EXPECT_TRUE(res.ok);
-  EXPECT_EQ(res.skipped, 1);
-  EXPECT_EQ(second.built, (std::vector<std::string>{kNn}));
-  EXPECT_EQ(res.step, kNn);
-}
-
-TEST_F(ProviderLadderTest, IncompleteMarkerIsIgnoredAndKept) {
-  // A marker another init is writing (or an old one without the identity lines)
-  // is no reason to skip the step and none to delete it.
-  MarkerFixture f;
-  const auto steps = PlanProviderSteps("coreml", f.Paths());
-  const std::string marker = StepFailureMarkerPath(steps[0]);
-  ASSERT_FALSE(marker.empty());
-  std::ofstream(marker) << "# A CoreML step that failed at init\nstep=x\n";
-  std::string reason;
-  EXPECT_FALSE(ReadStepFailureMarker(steps[0], &reason));
-  EXPECT_TRUE(fs::exists(marker));
-  std::ofstream(marker, std::ios::trunc) << "os=" << CoreMlOsIdentity() << "\n";
-  EXPECT_FALSE(ReadStepFailureMarker(steps[0], &reason));
-  EXPECT_TRUE(fs::exists(marker));
-}
-
-TEST_F(ProviderLadderTest, MarkerIsWrittenWholeWithNoTempFileLeft) {
-  MarkerFixture f;
-  Recorder r;
-  r.failCreate = {kMlp};
-  ASSERT_TRUE(r.Run("coreml", f.Paths()).ok);
-  const std::string marker = f.MarkerOfFirstStep();
-  const std::string text = ReadAll(marker);
-  EXPECT_NE(text.find("error="), std::string::npos) << text;
-  for (const auto& entry : fs::directory_iterator(fs::path(marker).parent_path())) {
-    EXPECT_EQ(entry.path().filename().string().find(".tmp"), std::string::npos)
-        << entry.path();
-  }
-}
-
-TEST_F(ProviderLadderTest, NoMarkerWhenEveryStepFails) {
-  MarkerFixture f;
-  Recorder r;
-  r.failCreate = {kMlp, kNn, "cpu"};
-  EXPECT_FALSE(r.Run("coreml", f.Paths()).ok);
-  EXPECT_FALSE(fs::exists(f.MarkerOfFirstStep()));
-}
-
-TEST_F(ProviderLadderTest, AnotherOsBuildRetriesTheStep) {
-  MarkerFixture f;
-  Recorder first;
-  first.failCreate = {kMlp};
-  first.Run("coreml", f.Paths());
-  SetCoreMlOsVersionForTesting(17, 0, "other-build");
-  Recorder second;
-  second.Run("coreml", f.Paths());
   EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
-  EXPECT_FALSE(fs::exists(f.MarkerOfFirstStep()));  // stale marker removed, MLProgram won
-  SetCoreMlOsVersionForTesting(17, 1);
-  Recorder third;
-  third.Run("coreml", f.Paths());
-  EXPECT_EQ(third.built, (std::vector<std::string>{kMlp}));
-}
-
-TEST_F(ProviderLadderTest, AnotherSherpaOnnxBuildRetriesTheStep) {
-  MarkerFixture f;
-  SetCoreMlRuntimeIdentity("2.0.1 aaaa");
-  Recorder first;
-  first.failCreate = {kMlp};
-  first.Run("coreml", f.Paths());
-  EXPECT_NE(ReadAll(f.MarkerOfFirstStep()).find("sherpa-onnx=2.0.1 aaaa"), std::string::npos);
-  SetCoreMlRuntimeIdentity("2.0.1 bbbb");
-  Recorder second;
-  second.Run("coreml", f.Paths());
-  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
-  SetCoreMlRuntimeIdentity("");
-}
-
-TEST_F(ProviderLadderTest, AnotherOrtVersionOrOptionUsesAnotherCacheDirectory) {
-  MarkerFixture f;
-  Recorder first;
-  first.failCreate = {kMlp};
-  first.Run("coreml", f.Paths());
-  // Options are part of the fingerprint (the ORT version is too: see FingerprintCovers...).
-  TempDir cfg;
-  const std::string file = cfg.Write("p.config", "MLComputeUnits=CPUOnly\n");
-  EXPECT_NE(PlanProviderSteps("coreml:" + file, f.Paths()).front().cache_dir,
-            PlanProviderSteps("coreml", f.Paths()).front().cache_dir);
-  Recorder second;  // another cache directory: no marker, MLProgram is tried (and works now)
-  second.Run("coreml:" + file, f.Paths());
-  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
-}
-
-TEST_F(ProviderLadderTest, ClearingTheCacheClearsTheMarkers) {
-  MarkerFixture f;
-  Recorder first;
-  first.failCreate = {kMlp};
-  first.Run("coreml", f.Paths());
-  ASSERT_TRUE(fs::exists(f.MarkerOfFirstStep()));
-  for (const auto& e : fs::directory_iterator(f.root.path())) fs::remove_all(e.path());
-  Recorder second;
-  second.Run("coreml", f.Paths());
-  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
+  EXPECT_EQ(res.step, kMlp);
 }
 #endif
 

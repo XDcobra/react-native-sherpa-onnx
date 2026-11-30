@@ -13,7 +13,6 @@
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-tts.h"
 #include "ort/ProviderLadder.h"
-#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -49,13 +48,6 @@ namespace fs = std::filesystem;
 namespace sherpaonnx {
 
 namespace {
-
-// Model files of a TTS init; they key the Core ML compiled-model cache.
-std::vector<std::string> TtsModelFiles(const TtsModelPaths& p) {
-    return {p.ttsModel, p.acousticModel, p.vocoder, p.encoder, p.decoder,
-            p.lmFlow, p.lmMain, p.textConditioner, p.durationPredictor,
-            p.textEncoder, p.vectorEstimator};
-}
 
 TtsModelKind ParseTtsModelTypeFromString(const std::string& modelType) {
     if (modelType == "vits") return TtsModelKind::kVits;
@@ -302,15 +294,8 @@ TtsInitializeResult TtsWrapper::initialize(
         LOGI("TTS: modelDir=%s lexicon=%s", modelDir.c_str(),
              detect.paths.lexicon.empty() ? "(empty)" : detect.paths.lexicon.c_str());
         LOGI("TTS: Creating OfflineTts instance...");
-        // The detected files key the Core ML cache and its failure markers: a directory
-        // with several variants must not share one marker.
-        std::vector<std::string> modelPathsForCache = TtsModelFiles(detect.paths);
-        if (std::all_of(modelPathsForCache.begin(), modelPathsForCache.end(),
-                        [](const std::string& f) { return f.empty(); })) {
-            modelPathsForCache = {modelDir};
-        }
         const auto ladder = sherpa_onnx::RunProviderLadder(
-            requestedProvider, modelPathsForCache, "tts",
+            requestedProvider, "tts",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model.provider = step.engine_provider;
                 auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
@@ -497,7 +482,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
 
         LOGI("TTS: Creating OfflineTts instance (custom init)...");
         const auto ladder = sherpa_onnx::RunProviderLadder(
-            requestedProvider, TtsModelFiles(paths), "tts",
+            requestedProvider, "tts",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model.provider = step.engine_provider;
                 auto created = sherpa_onnx::cxx::OfflineTts::Create(config);

@@ -73,7 +73,7 @@ class AudioTaggingWrapper::Impl {
     }
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider_, {modelPath_}, "audio tagging",
+        requestedProvider_, "audio tagging",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
           if (!GuardNativeRun("SherpaOnnxCreateAudioTagging", error, [&] { handle_ = SherpaOnnxCreateAudioTagging(&config); })) {

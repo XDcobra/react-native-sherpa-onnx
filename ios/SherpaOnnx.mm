@@ -24,7 +24,6 @@
 #include "SegmentRegistry.h"
 #include "SegmentLinkMapRegistry.h"
 #include "ort/CoreMlConfig.h"
-#include "sherpa-onnx/c-api/c-api.h"
 #if __has_include("SherpaOnnx-Swift.h")
 #import "SherpaOnnx-Swift.h"
 #endif
@@ -54,15 +53,6 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     if (self) {
         txt_set_partial_event_module(self);
         [self autoInstallJSI];
-        // Compiled Core ML models live under Caches (the OS may purge them; that
-        // only costs one recompile).
-        NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-        if (caches.length > 0) {
-            sherpa_onnx::SetCoreMlCacheRoot(
-                std::string([[caches stringByAppendingPathComponent:@"sherpa-onnx/coreml"] UTF8String]));
-        }
-        sherpa_onnx::SetCoreMlRuntimeIdentity(std::string(SherpaOnnxGetVersionStr()) + " " +
-                                              SherpaOnnxGetGitSha1());
         // Memory pressure is reported whether or not a video buffer exists.
         SherpaVideoInstallMemoryPressureObserver();
         __weak SherpaOnnx *weakSelf = self;
@@ -205,8 +195,8 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
 // - providerCompiled: CoreMLExecutionProvider is in ONNX Runtime's provider list.
 // - hasAccelerator: the Apple Neural Engine (availableComputeDevices on iOS 17+,
 //   the A12+ hardware rule before; false on the simulator).
-// - canInit: a session with the SDK's Core ML options that really compiles a Core
-//   ML model (embedded fp32 MatMul + Add + Relu, run and checked against cpu; or
+// - canInit: a session with the first Core ML step of the init fallback that really
+//   compiles a Core ML model (embedded fp32 MatMul + Add + Relu, run and checked against cpu; or
 //   the given model, built only). Without modelBase64 the answer is cached.
 - (void)getCoreMlSupport:(NSString *)modelBase64
                  resolve:(RCTPromiseResolveBlock)resolve

@@ -125,15 +125,8 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
   }
 
   const std::string requested = options_.provider.empty() ? "cpu" : options_.provider;
-  std::vector<std::string> model_files = {model_dir};
-  for (const std::string* p :
-       {&options_.path_det, &options_.path_rec, &options_.path_cls, &options_.path_vision_encoder, &options_.path_embed_tokens,
-        &options_.path_decoder, &options_.path_embedding, &options_.path_patch_embed,
-        &options_.path_pos_embed}) {
-    if (!p->empty()) model_files.push_back(*p);
-  }
   const auto ladder = RunProviderLadder(
-      requested, model_files, "ocr",
+      requested, "ocr",
       [&](const ProviderStep& step, std::string* error) {
         OcrLoadOptions step_options = options_;
         step_options.provider = step.engine_provider;

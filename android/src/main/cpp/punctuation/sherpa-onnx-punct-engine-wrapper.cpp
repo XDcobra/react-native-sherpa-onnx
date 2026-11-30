@@ -59,7 +59,7 @@ class OfflinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider_, {ctPath_}, "offline punctuation",
+        requestedProvider_, "offline punctuation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
           if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", error, [&] { handle_ = SherpaOnnxCreateOfflinePunctuation(&config); })) {
@@ -193,7 +193,7 @@ class OnlinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider_, {cnnPath_}, "online punctuation",
+        requestedProvider_, "online punctuation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
           if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", error, [&] { handle_ = SherpaOnnxCreateOnlinePunctuation(&config); })) {

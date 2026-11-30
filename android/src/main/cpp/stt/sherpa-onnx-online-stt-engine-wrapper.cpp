@@ -242,10 +242,8 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     return result;
   }
 
-  std::vector<std::string> modelFiles;
-  for (const auto& kv : paths) modelFiles.push_back(kv.second);
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      provider.empty() ? "cpu" : provider, modelFiles, "streaming stt",
+      provider.empty() ? "cpu" : provider, "streaming stt",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
         sherpa_onnx::cxx::OnlineRecognizer rec =

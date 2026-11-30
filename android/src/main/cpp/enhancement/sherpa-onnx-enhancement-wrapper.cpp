@@ -285,7 +285,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
     const std::string requestedProvider = RequestedProvider(provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, {modelDir}, "offline enhancement",
+        requestedProvider, "offline enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
@@ -359,7 +359,7 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
     const std::string requestedProvider = RequestedProvider(provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, {paths.model, paths.enrollModel, paths.chunkModel}, "offline enhancement",
+        requestedProvider, "offline enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
@@ -530,7 +530,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
     const std::string requestedProvider = RequestedProvider(provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, {modelDir}, "online enhancement",
+        requestedProvider, "online enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
@@ -606,7 +606,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
     const std::string requestedProvider = RequestedProvider(provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, {paths.model, paths.enrollModel, paths.chunkModel}, "online enhancement",
+        requestedProvider, "online enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();

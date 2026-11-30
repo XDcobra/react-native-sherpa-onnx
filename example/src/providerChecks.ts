@@ -1,8 +1,8 @@
 /**
  * Provider checks: every feature that takes an ONNX Runtime `provider` runs
  * the same input once per provider (iOS: `cpu`, `coreml`; Android: `cpu`,
- * `xnnpack`, `nnapi`). Per case and provider it records the cold init, a
- * second (warm) init, the first and the following inference times, the output
+ * `xnnpack`, `nnapi`). Per case and provider it records the first init, a
+ * second init, the first and the following inference times, the output
  * parity against `cpu`, and whether the accelerator took part of the graph.
  *
  * A request file `provider-checks/request.json` in the app's documents
@@ -16,10 +16,6 @@
  * - `only` / `skip`: case ids.
  * - `runs`: inference calls per init (default 3; the first is reported
  *   separately).
- * - `phase`: `cold` (default) clears the SDK's compiled Core ML models before
- *   each accelerated provider, so its first init is the first ever; `warm`
- *   keeps them (run it as a second launch: a new process with the cache in
- *   place).
  * - `logPass`: for engines built on sherpa-onnx, one more init per
  *   accelerator with `<provider>:<config>` and `LogSeverityLevel=1`, so the
  *   ONNX Runtime capability summary lands in the device log (default true).
@@ -33,24 +29,19 @@
  * reported as not measured.
  *
  * Engagement (iOS): `executionProvider` is what the engine reports after the
- * init fallback. In the cold phase the case also records the SDK's Core ML
- * cache (`Caches/sherpa-onnx/coreml/<fingerprint>`): per fingerprint the model
- * format and, per ONNX Runtime session, the compiled and the failed (never
- * compiled) partitions. That shows the fallback step that won and how many
- * partitions Core ML took.
+ * init fallback. Without a `ModelCacheDirectory` ONNX Runtime converts and
+ * compiles the Core ML models of every init into the temp directory; the
+ * entries an init adds there show how many partitions Core ML took.
  */
 import { Platform } from 'react-native';
 import {
-  CachesDirectoryPath,
   DocumentDirectoryPath,
   ExternalDirectoryPath,
   TemporaryDirectoryPath,
   exists,
-  mkdir,
   moveFile,
   readDir,
   readFile,
-  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -131,7 +122,6 @@ type Request = {
   skip?: string[];
   runs?: number;
   logPass?: boolean;
-  phase?: 'cold' | 'warm';
 };
 
 /** What one inference produced, compared field by field against the reference provider. */
@@ -1028,95 +1018,6 @@ function parity(ref: Output | undefined, out: Output | undefined) {
 
 // ---------- engagement probe ----------
 
-const COREML_CACHE = `${CachesDirectoryPath}/sherpa-onnx/coreml`;
-// Cache entries of the other cases, set aside while a case measures its cold init: the
-// warm launch then finds every case's compiled models and failure markers, not only the
-// last case's.
-const COREML_STASH = `${CachesDirectoryPath}/sherpa-onnx/coreml-stash`;
-
-/** Moves every entry of `from` into `to`; an entry `to` already has is dropped. */
-async function moveEntries(from: string, to: string): Promise<void> {
-  const entries = await readDir(from).catch(() => []);
-  if (entries.length === 0) return;
-  await mkdir(to).catch(() => undefined);
-  for (const e of entries) {
-    const target = `${to}/${e.name}`;
-    if (await exists(target).catch(() => false)) {
-      await unlink(e.path).catch(() => undefined);
-    } else {
-      await moveFile(e.path, target).catch(() =>
-        unlink(e.path).catch(() => undefined)
-      );
-    }
-  }
-}
-
-/** Empties the Core ML cache for a cold init; the entries go to the stash. */
-async function clearCoreMlCache(): Promise<void> {
-  if (Platform.OS !== 'ios') return;
-  await moveEntries(COREML_CACHE, COREML_STASH);
-}
-
-/** Puts the stashed entries back next to the ones the case just created. */
-async function restoreCoreMlCache(): Promise<void> {
-  if (Platform.OS !== 'ios') return;
-  await moveEntries(COREML_STASH, COREML_CACHE);
-}
-
-type CacheFingerprint = {
-  dir: string;
-  format: string;
-  sessions: number;
-  compiled: number;
-  failed: number;
-};
-
-/** What the SDK's Core ML cache holds: per fingerprint the format and the partitions. */
-async function coreMlCache(): Promise<CacheFingerprint[]> {
-  if (Platform.OS !== 'ios') return [];
-  const out: CacheFingerprint[] = [];
-  const fps = await readDir(COREML_CACHE).catch(() => []);
-  for (const fp of fps) {
-    if (!fp.isDirectory()) continue;
-    const entry: CacheFingerprint = {
-      dir: fp.name,
-      format: '?',
-      sessions: 0,
-      compiled: 0,
-      failed: 0,
-    };
-    const items = await readDir(fp.path).catch(() => []);
-    for (const it of items) {
-      if (it.isFile() && it.name.endsWith('.config')) {
-        const text = await readFile(it.path, 'utf8').catch(() => '');
-        const m = /ModelFormat=(\w+)/.exec(text);
-        if (m) entry.format = m[1]!;
-        continue;
-      }
-      if (!it.isDirectory()) continue;
-      const parts = await readDir(it.path).catch(() => []);
-      let any = false;
-      for (const part of parts) {
-        if (!part.isDirectory()) continue;
-        if (!/_(mlprogram|nn)$/.test(part.name)) continue;
-        any = true;
-        const compiled =
-          (await exists(`${part.path}/compiled_model.mlmodelc`).catch(
-            () => false
-          )) ||
-          (await exists(`${part.path}/model/compiled_model.mlmodelc`).catch(
-            () => false
-          ));
-        if (compiled) entry.compiled += 1;
-        else entry.failed += 1;
-      }
-      if (any) entry.sessions += 1;
-    }
-    out.push(entry);
-  }
-  return out;
-}
-
 async function ortTempEntries(): Promise<string[]> {
   if (Platform.OS !== 'ios') return [];
   try {
@@ -1167,23 +1068,18 @@ async function measure(
   provider: string,
   model: FileSource,
   ctx: Ctx,
-  runs: number,
-  phase: 'cold' | 'warm'
+  runs: number
 ) {
-  const rec: Record<string, unknown> = { provider, phase };
+  const rec: Record<string, unknown> = { provider };
   let out: Output | undefined;
-  if (phase === 'cold' && provider !== 'cpu') await clearCoreMlCache();
-  // First init of this launch (cold phase: first ever for Core ML).
+  // First init of this model in this process.
   const before = await ortTempEntries();
   const tInit0 = now();
   rec.wallStartMs = Date.now();
   const s1 = await c.open(provider, model, ctx);
-  rec.initColdMs = now() - tInit0;
+  rec.initFirstMs = now() - tInit0;
   rec.executionProvider = s1.executionProvider;
   rec.engagement = newEntries(before, await ortTempEntries());
-  if (phase === 'cold' && provider !== 'cpu' && !c.lazySession) {
-    rec.coremlCache = await coreMlCache();
-  }
   const times: number[] = [];
   try {
     for (let i = 0; i < runs; i++) {
@@ -1193,9 +1089,6 @@ async function measure(
     }
     if (c.lazySession) {
       rec.engagement = newEntries(before, await ortTempEntries());
-      if (phase === 'cold' && provider !== 'cpu') {
-        rec.coremlCache = await coreMlCache();
-      }
     }
   } finally {
     await s1.destroy();
@@ -1204,19 +1097,18 @@ async function measure(
   rec.firstRunMs = times[0];
   rec.runMedianMs = median(times.slice(1));
   rec.runsMs = times;
-  // A second init of the same model in this process (cache in place).
+  // A second init of the same model in this process.
   const tInit1 = now();
   const s2 = await c.open(provider, model, ctx);
-  rec.initWarmMs = now() - tInit1;
+  rec.initSecondMs = now() - tInit1;
   try {
     const t0 = now();
     await s2.run();
-    rec.warmFirstRunMs = now() - t0;
+    rec.secondFirstRunMs = now() - t0;
   } finally {
     await s2.destroy();
   }
   rec.wallEndMs = Date.now();
-  if (phase === 'cold' && provider !== 'cpu') await restoreCoreMlCache();
   return { rec, out };
 }
 
@@ -1236,7 +1128,6 @@ export async function runProviderChecks(): Promise<void> {
       : ['cpu', 'xnnpack', 'nnapi'];
   const runs = Math.max(1, req.runs ?? 3);
   const logPass = req.logPass ?? true;
-  const phase = req.phase ?? 'cold';
   let transcript = '';
   try {
     transcript = (await readFile(`${dir}/in/transcript.txt`, 'utf8')).trim();
@@ -1246,8 +1137,6 @@ export async function runProviderChecks(): Promise<void> {
   const ctx: Ctx = { dir, speechPath: `${dir}/in/speech.wav`, transcript };
   const logConfig = `${dir}/ort-info.config`;
   await writeFile(logConfig, 'LogSeverityLevel=1\n', 'utf8').catch(() => {});
-  // A launch that died during a cold case left entries in the stash.
-  await restoreCoreMlCache();
 
   const cases = CASES.filter(
     (c) =>
@@ -1262,7 +1151,6 @@ export async function runProviderChecks(): Promise<void> {
           {
             platform: Platform.OS,
             osVersion: Platform.Version,
-            phase,
             providers,
             runs,
             done,
@@ -1318,22 +1206,15 @@ export async function runProviderChecks(): Promise<void> {
       console.log(`${TAG} ${c.id} ${provider} start`);
       await write(false);
       try {
-        const { rec, out } = await measure(
-          c,
-          provider,
-          model,
-          ctx,
-          runs,
-          phase
-        );
+        const { rec, out } = await measure(c, provider, model, ctx, runs);
         rec.ok = true;
         rec.output = compactOutput(out);
         if (provider === providers[0]) ref = out;
         else rec.parity = parity(ref, out);
         perProvider.push(rec);
         console.log(
-          `${TAG} ${c.id} ${provider} ok cold=${Math.round(
-            rec.initColdMs as number
+          `${TAG} ${c.id} ${provider} ok init=${Math.round(
+            rec.initFirstMs as number
           )} ms run=${Math.round(
             (rec.runMedianMs ?? rec.firstRunMs) as number
           )} ms`
@@ -1347,7 +1228,7 @@ export async function runProviderChecks(): Promise<void> {
         });
         console.log(`${TAG} ${c.id} ${provider} failed ${errText(e)}`);
       }
-      if (logPass && phase === 'cold' && provider !== 'cpu') {
+      if (logPass && provider !== 'cpu') {
         const logged = `${provider}:${logConfig}`;
         const rec: Record<string, unknown> = {
           provider: logged,

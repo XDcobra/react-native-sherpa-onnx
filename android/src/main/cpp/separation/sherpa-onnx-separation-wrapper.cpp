@@ -234,7 +234,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
     const std::string requestedProvider =
         (provider.has_value() && !provider->empty()) ? *provider : "cpu";
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, {modelDir}, "separation",
+        requestedProvider, "separation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             engineConfig.provider = step.engine_provider;
             engineConfig.config.model.provider = engineConfig.provider.c_str();
@@ -318,7 +318,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
     const std::string requestedProvider =
         (provider.has_value() && !provider->empty()) ? *provider : "cpu";
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, {paths.vocals, paths.accompaniment, paths.model}, "separation",
+        requestedProvider, "separation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             engineConfig.provider = step.engine_provider;
             engineConfig.config.model.provider = engineConfig.provider.c_str();

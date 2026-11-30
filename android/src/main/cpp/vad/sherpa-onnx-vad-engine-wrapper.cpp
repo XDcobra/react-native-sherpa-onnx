@@ -98,7 +98,7 @@ class VadEngineWrapper::Impl {
 
     const float bufferSec = std::max(1.0f, config.bufferSizeSeconds);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider_, {modelPath_}, "vad",
+        requestedProvider_, "vad",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           modelConfig.provider = step.engine_provider.c_str();
           if (!GuardNativeRun("SherpaOnnxCreateVoiceActivityDetector", error, [&] { handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec); })) {
