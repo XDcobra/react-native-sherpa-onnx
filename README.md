@@ -584,8 +584,9 @@ Full guide: [Audio visualization](./docs/audio-visualization.md).
 
 ## Requirements
 
-- React Native >= 0.70
+- React Native >= 0.74
 - Android API 24+ (Android 7.0+)
+- Android NDK r26 or newer
 - iOS 13.0+
 
 ## Bundled sherpa-onnx version

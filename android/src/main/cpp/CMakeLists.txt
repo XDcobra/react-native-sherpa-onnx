@@ -9,6 +9,14 @@ set(ANDROID_WEAK_API_DEFS ON CACHE BOOL
 
 project("sherpaonnx")
 
+# The prebuilt sherpa-onnx and ONNX Runtime libraries use the app's
+# libc++_shared.so and need libc++ symbols that NDK r25 and older do not have.
+if(ANDROID_NDK_MAJOR AND ANDROID_NDK_MAJOR LESS 26)
+    message(FATAL_ERROR "react-native-sherpa-onnx needs Android NDK r26 or newer "
+                        "(found r${ANDROID_NDK_MAJOR}). Set ndkVersion in the app's "
+                        "android/build.gradle, for example ndkVersion = \"27.1.12297006\".")
+endif()
+
 # Set C++ standard
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

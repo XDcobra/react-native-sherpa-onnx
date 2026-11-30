@@ -13,7 +13,7 @@ body:
     attributes:
       label: Environment
       description: React Native version, platform, library version
-      placeholder: "RN 0.73, Android 14, react-native-sherpa-onnx 0.3.0"
+      placeholder: "RN 0.83, Android 14, react-native-sherpa-onnx 0.3.0"
     validations:
       required: true
 
