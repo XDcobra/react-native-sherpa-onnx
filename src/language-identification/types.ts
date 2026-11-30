@@ -80,7 +80,11 @@ export interface LanguageIdInitializeOptions {
   quantization?: QuantizationPreference;
   /** Number of CPU inference threads. Defaults to 1. */
   numThreads?: number;
-  /** Execution provider ('cpu'). Defaults to 'cpu'. */
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   /** Number of tail padding frames for Whisper (defaults to upstream default). */
   tailPaddings?: number;

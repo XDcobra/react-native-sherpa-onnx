@@ -27,6 +27,11 @@ export const SPEAKER_EMBEDDING_MODEL_TYPES: readonly SpeakerEmbeddingModelType[]
 
 export type SpeakerEmbeddingInitializeOptionsShared = {
   numThreads?: number;
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   debug?: boolean;
 };

@@ -62,6 +62,11 @@ export type AudioTaggingInitializeOptionsShared = {
   /** Default top-K applied when `tag()` omits `topK`. */
   topK?: number;
   numThreads?: number;
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   debug?: boolean;
 };

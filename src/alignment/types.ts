@@ -22,6 +22,11 @@ export type AlignmentAccurateModelAuto = {
   initMode?: 'auto';
   modelSource: FileSource;
   quantization?: QuantizationPreference;
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   numThreads?: number;
 };
@@ -30,6 +35,11 @@ export type AlignmentAccurateModelCustom = {
   initMode: 'custom';
   modelType: AlignmentConcreteModelType;
   customConfig: import('./customConfig').AlignmentCustomConfig;
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   numThreads?: number;
 };

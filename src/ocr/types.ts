@@ -223,7 +223,12 @@ export type OcrPaddleocrVlOptions = {
 };
 
 type OcrInitShared = {
-  /** ORT execution provider (`cpu`, `nnapi`, `xnnpack`, `coreml`, …). Shared by all families. */
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`. Shared by all
+   * OCR families.
+   */
   provider?: string;
   numThreads?: number;
 };

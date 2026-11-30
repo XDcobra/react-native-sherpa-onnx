@@ -166,7 +166,10 @@ export interface TtsModelOptions {
 export type TtsInitializeOptionsShared = {
   /**
    * Execution provider (e.g. `'cpu'`, `'coreml'`, `'xnnpack'`, `'nnapi'`, `'qnn'`).
-   * Use getCoreMlSupport(), getXnnpackSupport(), etc. to check availability. See execution-providers.md.
+   * Use getCoreMlSupport(), getXnnpackSupport(), etc. to check availability. Init
+   * steps per provider and iOS version (Core ML: ML Program on iOS 17+,
+   * NeuralNetwork below): see `ExecutionProvider` in
+   * `react-native-sherpa-onnx/provider` and execution-providers.md.
    *
    * @default 'cpu'
    */

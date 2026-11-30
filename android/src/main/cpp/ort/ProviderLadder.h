@@ -3,10 +3,13 @@
  * sherpa-onnx engines and the SDK's own ONNX Runtime sessions).
  *
  * The requested provider becomes a list of steps (PlanOrtProviderAttempts):
- * - `coreml`, iOS 17+: `coreml:<temp file>` with `ModelFormat=MLProgram`, then
- *   plain `coreml` (ONNX Runtime's defaults: NeuralNetwork), then `cpu`;
- * - `coreml`, below iOS 17: plain `coreml`, then `cpu`;
- * - `coreml:<file>`: the caller's string unchanged, then `cpu`;
+ * - `coreml`, iOS 17+: ML Program first (`coreml:<temp file>` with only
+ *   `ModelFormat=MLProgram`), then plain `coreml` (ONNX Runtime's defaults:
+ *   NeuralNetwork), then `cpu`;
+ * - `coreml`, below iOS 17 (iOS 15.1 to 16): plain `coreml` (NeuralNetwork),
+ *   then `cpu`; Core ML works there, but only with the NeuralNetwork format;
+ * - `coreml:<file>`: a `ModelFormat` in it replaces the first step; the
+ *   caller's string goes to the engine unchanged, then `cpu`;
  * - anything else (cpu, xnnpack, nnapi, qnn): one step, as requested.
  * Each step gets a provider string the engine passes on as it is; the SDK's own
  * sessions read it the same way (OrtProviderAttemptFor).

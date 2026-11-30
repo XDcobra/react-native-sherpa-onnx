@@ -35,7 +35,11 @@ export type KwsInitializeOptionsShared = {
   maxActivePaths?: number;
   /** Native inference thread count. */
   numThreads?: number;
-  /** ONNX Runtime provider. Defaults to cpu. */
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   /** Enable native model debug logging. */
   debug?: boolean;

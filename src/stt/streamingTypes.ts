@@ -90,7 +90,11 @@ export interface StreamingSttInitializeOptionsBase {
   bpeVocab?: FileSource;
   /** Number of threads for inference. Default: 1. */
   numThreads?: number;
-  /** Execution provider (e.g. "cpu"). */
+  /**
+   * Execution provider (default `'cpu'`). Init steps per provider and iOS
+   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   */
   provider?: string;
   /** Path(s) to rule FSTs for ITN. */
   ruleFsts?: string;

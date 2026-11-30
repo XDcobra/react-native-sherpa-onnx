@@ -5,14 +5,29 @@ import SherpaOnnx from './NativeSherpaOnnx';
  */
 
 /**
- * The execution provider an engine was created with, in the terms of the
- * `provider` option: the provider of the init step that won. Engines try the
- * requested provider first and fall back to `'cpu'` only when it cannot build
- * the engine (Core ML: ML Program from iOS 17, then NeuralNetwork, then cpu).
- * A run that fails later rejects with `<MODULE>_PROVIDER_FAILED`. A provider
- * ONNX Runtime does not list is `'cpu'`.
- * It does not say how many nodes run on the provider (ONNX Runtime may place
- * all of them on cpu); the `SherpaOnnx:ort` log has the placement.
+ * An ONNX Runtime execution provider, in the terms of the `provider` option of
+ * every engine; also what an engine reports as `executionProvider`.
+ *
+ * Init steps for `provider`. An engine moves to the next step only when a step
+ * cannot build it (ONNX Runtime rejects the options, or creation fails); a run
+ * that fails later rejects with `<MODULE>_PROVIDER_FAILED`.
+ * - `'coreml'` on iOS 17+: Core ML with ML Program first, then Core ML with
+ *   NeuralNetwork, then `'cpu'`.
+ * - `'coreml'` below iOS 17 (the SDK supports iOS 15.1+): Core ML with
+ *   NeuralNetwork, then `'cpu'`. Core ML works there, but only with the
+ *   NeuralNetwork format (on iOS 16 Core ML can end the process while it
+ *   loads an ML Program).
+ * - `'coreml:<file>'` (sherpa-onnx's `key=value` provider config): a
+ *   `ModelFormat` in the file replaces the first step. The file is the one
+ *   Core ML step, used as it is (without `ModelFormat`, NeuralNetwork), then
+ *   `'cpu'`. A `ModelCacheDirectory` in it keeps compiled models across
+ *   launches; invalidating and deleting it is the caller's job.
+ * - `'cpu'`, `'xnnpack'`, `'nnapi'`, `'qnn'`: one step, as requested.
+ * A provider ONNX Runtime does not list is planned and reported as `'cpu'`.
+ *
+ * As `executionProvider` it is the provider of the step that won. It does not
+ * say how many nodes run on the provider (ONNX Runtime may place all of them
+ * on cpu); the `SherpaOnnx:ort` log has the placement.
  */
 export type ExecutionProvider =
   | 'cpu'
@@ -90,6 +105,12 @@ export function getXnnpackSupport(
 
 /**
  * Probe Core ML support on this device.
+ * - `providerCompiled`: ONNX Runtime lists the Core ML execution provider.
+ * - `hasAccelerator`: the device has an Apple Neural Engine (false on the Simulator).
+ * - `canInit`: a session with the first Core ML step of `provider: 'coreml'` on
+ *   this iOS version (ML Program on iOS 17+, NeuralNetwork below iOS 17) built
+ *   and Core ML compiled the model (`modelBase64`, or an embedded test model
+ *   whose output is checked against cpu). See `ExecutionProvider`.
  *
  * @throws {Error} `PROVIDER_COREML_PROBE_FAILED` — native Core ML probe failed.
  */

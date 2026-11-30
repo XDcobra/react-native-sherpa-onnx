@@ -45,7 +45,8 @@ export type SpeechVadSegmentationPolicy = SegmentationPolicyCommon & {
   evaluator: 'speech_vad_model';
   /**
    * Execution provider of the VAD model (`'cpu'` default, `'coreml'`, `'nnapi'`,
-   * `'xnnpack'`). Falls back to `'cpu'` at init like every engine.
+   * `'xnnpack'`). Init steps per provider and iOS version: see
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
    */
   provider?: string;
   vadThreshold?: number;
