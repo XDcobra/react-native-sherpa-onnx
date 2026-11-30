@@ -15,17 +15,25 @@
 // Value: comma-separated entries "<module>[:run|:init]" (default phase run), where
 // <module> is one of stt, tts, enhancement, separation, audio_tagging,
 // language_id, punctuation, speaker_embedding, alignment, diarization, vad, kws,
-// or "all". Example: "enhancement:run" or "stt:init,vad".
+// or "all". Example: "enhancement:run" or "stt:init,vad". The spec is read into a
+// 128-byte buffer, so entries past 127 characters are ignored (an Android system
+// property value is 91 characters at most anyway).
 //
 // Compiled only when SHERPAONNX_DEBUG_OOM_INJECTION is defined below, which needs
 // NDEBUG to be undefined: Android release builds (CMake build type Release adds
 // -DNDEBUG) and iOS Release builds (no DEBUG define) contain none of this code;
-// SHERPAONNX_INJECT_OOM expands to ((void)0) there.
+// SHERPAONNX_INJECT_OOM expands to ((void)0) there. The Android CMake build defines
+// SHERPAONNX_RELEASE_BUILD for Release / RelWithDebInfo / MinSizeRel, and the header
+// refuses to compile when that is combined with a missing NDEBUG.
 
 #if !defined(NDEBUG) &&                                              \
     (defined(__ANDROID__) || (defined(__APPLE__) && defined(DEBUG)) || \
      defined(SHERPAONNX_OOM_INJECTION_HOST_TEST))
 #define SHERPAONNX_DEBUG_OOM_INJECTION 1
+#endif
+
+#if defined(SHERPAONNX_DEBUG_OOM_INJECTION) && defined(SHERPAONNX_RELEASE_BUILD)
+#error "OOM fault injection must not be compiled into a release build (NDEBUG is not defined)"
 #endif
 
 #ifdef SHERPAONNX_DEBUG_OOM_INJECTION
