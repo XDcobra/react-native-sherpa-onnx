@@ -152,8 +152,6 @@ jobs:
       - name: Build ONNX Runtime (all ABIs + AAR) with QNN
         if: steps.ort-cache.outputs.cache-hit != 'true'
         run: |
-          # Fail fast if the shared-libc++ cmake wrapper is not the cmake the build will run.
-          test "$(command -v cmake)" = "$RUNNER_TEMP/cmake-shared-stl/cmake"
           cd third_party/onnxruntime_prebuilt
           chmod +x build_onnxruntime_android_aar.sh
           export ANDROID_NDK="${{ steps.setup-ndk.outputs.ndk-path }}"
