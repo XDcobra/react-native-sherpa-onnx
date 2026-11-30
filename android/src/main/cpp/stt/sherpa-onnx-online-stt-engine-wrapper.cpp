@@ -255,6 +255,10 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     sampleRateOut = config.feat_config.sample_rate;
     result.success = true;
     LOGI("[SherpaOnnx:init] online-stt Create Get() ok");
+  } catch (const std::bad_alloc& e) {
+    result.errorCode = kSttErrorOutOfMemory;
+    result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
+    LOGE("%s", result.error.c_str());
   } catch (const std::exception& e) {
     result.error = std::string("OnlineRecognizer Create failed: ") + e.what();
     LOGE("%s", result.error.c_str());

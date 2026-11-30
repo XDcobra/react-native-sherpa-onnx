@@ -313,7 +313,10 @@ TtsInitializeResult TtsWrapper::initialize(
         result.detectedModels = detect.detectedModels;
         return result;
     } catch (const std::exception& e) {
-        result.error = std::string("TTS init exception: ") + e.what();
+        const TtsGenerateError oom = TtsErrorFromException(e);
+        result.error = oom.code == kTtsErrorOom
+            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            : std::string("TTS init exception: ") + e.what();
         LOGE("TTS: Exception during initialization: %s", e.what());
         return result;
     } catch (...) {

@@ -275,7 +275,7 @@ internal class SherpaOnnxSttHelper(
         if (!ok) {
           val err = raw?.get("error") as? String ?: "Exception creating recognizer"
           Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
-          promise.reject(SttErrorCodes.INIT_FAILED, err)
+          promise.reject(SttErrorCodes.initFailureCode(err), err)
           return@post
         }
         inst.ready = true

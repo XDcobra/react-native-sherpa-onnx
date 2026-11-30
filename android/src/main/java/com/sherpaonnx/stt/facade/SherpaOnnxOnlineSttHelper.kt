@@ -199,7 +199,12 @@ internal class SherpaOnnxOnlineSttHelper(
       if (!ok) {
         val err = raw?.get("error") as? String ?: "Online STT init failed"
         Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject $err")
-        promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init failed: $err")
+        val code = if (raw?.get("errorCode") == SttErrorCodes.STT_OUT_OF_MEMORY) {
+          SttErrorCodes.STT_OUT_OF_MEMORY
+        } else {
+          SttErrorCodes.INIT_FAILED
+        }
+        promise.reject(code, "Online STT init failed: $err")
         return
       }
 
@@ -207,6 +212,9 @@ internal class SherpaOnnxOnlineSttHelper(
       Log.i(logTag, "[SherpaOnnx:init] online-stt Create ok sampleRate=$sampleRate")
       instances[instanceId] = OnlineSttInstance(sampleRate = sampleRate)
       promise.resolve(Arguments.createMap().apply { putBoolean("success", true) })
+    } catch (e: OutOfMemoryError) {
+      Log.e(logTag, "[SherpaOnnx:init] online-stt Create OOM ${e.message}", e)
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory to load the speech-to-text model", e)
     } catch (e: Exception) {
       Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject ${e.message}", e)
       promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init failed: ${e.message}", e)

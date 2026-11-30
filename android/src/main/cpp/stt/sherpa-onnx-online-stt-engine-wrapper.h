@@ -23,6 +23,8 @@ namespace sherpaonnx {
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
+    /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
+    std::string errorCode;
 };
 
 struct OnlineSttStreamResult {

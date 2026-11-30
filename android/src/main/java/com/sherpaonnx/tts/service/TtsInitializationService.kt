@@ -248,7 +248,8 @@ internal class TtsInitializationService(
     val err = TtsNative.initError(raw)
     if (err != null) {
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject $err")
-      rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to create TTS engine: $err")
+      val code = if (err.startsWith("TTS_OUT_OF_MEMORY")) "TTS_OUT_OF_MEMORY" else "TTS_INIT_FAILED"
+      rejectOnUiThread(promise, code, "Failed to create TTS engine: $err")
       return
     }
 

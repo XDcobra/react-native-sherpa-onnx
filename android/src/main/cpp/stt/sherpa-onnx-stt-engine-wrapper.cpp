@@ -7,6 +7,7 @@
 
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
 #include <algorithm>
@@ -505,6 +506,12 @@ SttInitializeResult SttWrapper::initialize(
             }
             pImpl->recognizer = std::move(created);
             LOGI("[SherpaOnnx:init] stt Create Get() ok");
+        } catch (const std::bad_alloc& e) {
+            LOGE("Out of memory creating recognizer: %s", e.what());
+            result.success = false;
+            result.error = std::string(kSttErrorOutOfMemory) +
+                           ": Not enough memory to load the speech-to-text model: " + e.what();
+            return result;
         } catch (const std::exception& e) {
             LOGE("Failed to create recognizer: %s", e.what());
             result.success = false;
@@ -812,6 +819,10 @@ SttInitializeResult SttWrapper::initializeCustom(
             }
             pImpl->recognizer = std::move(created);
             LOGI("[SherpaOnnx:init] stt custom Create Get() ok");
+        } catch (const std::bad_alloc& e) {
+            result.error = std::string(kSttErrorOutOfMemory) +
+                           ": Not enough memory to load the speech-to-text model: " + e.what();
+            return result;
         } catch (const std::exception& e) {
             result.error = std::string("STT_INIT_FAILED: ") + e.what();
             return result;
