@@ -8,6 +8,8 @@ data class StreamingPipelineStatus(
   val unitsRead: Long,
   val unitsWritten: Long,
   val error: String? = null,
+  /** Module error code of [error] (for example `STT_OUT_OF_MEMORY`), when the failure has one. */
+  val errorCode: String? = null,
 )
 
 data class StreamingPipelineCompletion(
@@ -17,6 +19,7 @@ data class StreamingPipelineCompletion(
   val unitsRead: Long,
   val unitsWritten: Long,
   val error: String? = null,
+  val errorCode: String? = null,
 )
 
 interface StreamingPipelineWorker {

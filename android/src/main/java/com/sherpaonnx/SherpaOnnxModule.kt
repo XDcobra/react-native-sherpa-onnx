@@ -8992,6 +8992,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           putNull("error")
         }
+        if (status.errorCode != null) putString("errorCode", status.errorCode)
       }
       promise.resolve(map)
     } catch (e: Exception) {

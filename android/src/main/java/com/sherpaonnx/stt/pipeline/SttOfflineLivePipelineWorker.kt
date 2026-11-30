@@ -1,8 +1,12 @@
 package com.sherpaonnx.stt.pipeline
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.stt.core.SttErrorCodes
+import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.facade.SherpaOnnxSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 
@@ -21,6 +25,14 @@ internal class SttOfflineLivePipelineWorker(
 ) {
 
   private val gateKey = "stt:$instanceId"
+
+  /** Out of memory ends the pipeline: later segments would fail the same way. */
+  private fun outOfMemoryFailure(detail: String?, cause: Throwable) = PipelineFailureException(
+    code = SttErrorCodes.STT_OUT_OF_MEMORY,
+    message = detail?.takeIf { it.isNotBlank() } ?: "Not enough memory for speech-to-text",
+    fatal = true,
+    cause = cause,
+  )
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return
@@ -44,6 +56,21 @@ internal class SttOfflineLivePipelineWorker(
         source = "segmentation_engine",
       )
       addUnitsWritten(result.text.length.toLong())
+    } catch (e: SttOutOfMemoryException) {
+      throw outOfMemoryFailure(e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      throw outOfMemoryFailure(e.message, e)
+    } catch (e: OutOfMemoryError) {
+      throw outOfMemoryFailure(e.message, e)
+    } catch (e: PipelineFailureException) {
+      throw e
+    } catch (e: Exception) {
+      // Not dropped silently: the pipeline error carries the code and the segment is reported.
+      throw PipelineFailureException(
+        code = SttErrorCodes.TRANSCRIBE_FAILED,
+        message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to transcribe a speech segment",
+        cause = e,
+      )
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }

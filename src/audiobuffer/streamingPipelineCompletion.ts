@@ -19,6 +19,7 @@ function logStreamingPipelineCompletion(
     unitsRead: completion.unitsRead,
     unitsWritten: completion.unitsWritten,
     error: completion.error,
+    errorCode: completion.errorCode,
   });
 }
 
@@ -69,6 +70,11 @@ function normalizeCompletionEvent(
       ? raw.error
       : String(raw.error);
 
+  const errorCode =
+    typeof raw.errorCode === 'string' && raw.errorCode.length > 0
+      ? raw.errorCode
+      : null;
+
   return {
     pipelineId,
     reason,
@@ -76,6 +82,7 @@ function normalizeCompletionEvent(
     unitsRead: toSafeNumber(raw.unitsRead),
     unitsWritten: toSafeNumber(raw.unitsWritten),
     error,
+    errorCode,
   };
 }
 
@@ -89,6 +96,7 @@ function statusToCompletion(
     unitsRead: status.unitsRead,
     unitsWritten: status.unitsWritten,
     error: status.error,
+    errorCode: status.errorCode ?? null,
   };
 }
 
@@ -115,7 +123,7 @@ function settlePendingCompletion(
           `Streaming pipeline ${completion.pipelineId} failed with unknown error`
       ),
       {
-        code: 'PIPELINE_FAILED',
+        code: completion.errorCode ?? 'PIPELINE_FAILED',
         completion,
       }
     );

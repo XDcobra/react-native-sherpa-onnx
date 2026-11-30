@@ -90,6 +90,7 @@ object StreamingPipelineRegistry {
         unitsRead = status.unitsRead,
         unitsWritten = status.unitsWritten,
         error = status.error,
+        errorCode = status.errorCode,
       )
 
       val callback = completionCallbacks.remove(worker.pipelineId)
