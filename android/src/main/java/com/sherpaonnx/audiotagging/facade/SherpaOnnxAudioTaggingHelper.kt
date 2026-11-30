@@ -212,14 +212,14 @@ internal class SherpaOnnxAudioTaggingHelper(
         Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging", e)
         promise.reject(
           AudioTaggingErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.message("audio-tagging"),
+          OfflineOomError.initMessage("audio-tagging"),
           e,
         )
       } catch (e: NativeOutOfMemoryException) {
         Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging (native): ${e.message}", e)
         promise.reject(
           AudioTaggingErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.message("audio-tagging", e.message),
+          OfflineOomError.initMessage("audio-tagging", e.message),
           e,
         )
       } catch (e: Exception) {

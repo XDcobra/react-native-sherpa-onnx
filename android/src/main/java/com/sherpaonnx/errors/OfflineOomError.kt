@@ -13,4 +13,11 @@ object OfflineOomError {
     val detail = nativeDetail?.takeIf { it.isNotBlank() } ?: return base
     return "$base ($detail)"
   }
+
+  /** Message for an out-of-memory while loading a model (initialization), with the native text appended when present. */
+  fun initMessage(feature: String, nativeDetail: String? = null): String {
+    val base = "Not enough memory to load the $feature model. Close other apps or use a smaller model."
+    val detail = nativeDetail?.takeIf { it.isNotBlank() } ?: return base
+    return "$base ($detail)"
+  }
 }

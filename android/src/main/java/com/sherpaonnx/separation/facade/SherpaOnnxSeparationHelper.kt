@@ -207,7 +207,7 @@ internal class SherpaOnnxSeparationHelper(
         if (NativeFailures.isOutOfMemory(result)) {
           promise.reject(
             SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
-            OfflineOomError.message("separation", message),
+            OfflineOomError.initMessage("separation", message),
           )
           return
         }
