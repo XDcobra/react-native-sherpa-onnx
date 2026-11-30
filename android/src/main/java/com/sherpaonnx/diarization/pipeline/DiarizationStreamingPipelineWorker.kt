@@ -5,6 +5,8 @@ import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.diarization.core.DiarizationErrorCodes
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import java.util.UUID
@@ -123,11 +125,24 @@ class DiarizationStreamingPipelineWorker(
     if (result != null) {
       val success = result["success"] as? Boolean ?: false
       if (!success) {
-        val err = result["error"] as? String ?: "Inference failed"
-        throw RuntimeException(err)
+        throw nativeFailure(result, "Inference failed")
       }
       handleSegments(result)
     }
+  }
+
+  /** Carries the module error code (and the out-of-memory flag) of a failed native result. */
+  private fun nativeFailure(result: HashMap<String, Any>, fallback: String): PipelineFailureException {
+    val message = result["error"] as? String ?: fallback
+    val code = result["errorCode"] as? String
+    val outOfMemory = code == DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY ||
+      NativeFailures.isOutOfMemory(result)
+    return PipelineFailureException(
+      code = if (outOfMemory) DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY
+      else code ?: DiarizationErrorCodes.DIARIZATION_FAILED,
+      message = message,
+      fatal = outOfMemory,
+    )
   }
 
   private fun flushInternal() {
@@ -135,8 +150,7 @@ class DiarizationStreamingPipelineWorker(
     if (result != null) {
       val success = result["success"] as? Boolean ?: false
       if (!success) {
-        val err = result["error"] as? String ?: "Flush failed"
-        throw RuntimeException(err)
+        throw nativeFailure(result, "Flush failed")
       }
       handleSegments(result)
     }
