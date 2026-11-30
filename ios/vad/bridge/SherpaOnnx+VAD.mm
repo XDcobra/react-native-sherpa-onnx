@@ -561,8 +561,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   // The detector throws (Ort::Exception, bad_alloc) on a Run / execution-provider
   // error; that must reject instead of terminating the process.
   std::vector<sherpaonnx::VadEngineSegment> finalSegments;
-  std::string vadRunError;
-  if (!sherpaonnx::GuardNativeRun("SherpaOnnxVoiceActivityDetector", &vadRunError, [&] {
+  sherpaonnx::NativeRunFailure vadRunFailure;
+  if (!sherpaonnx::GuardNativeRunReport("SherpaOnnxVoiceActivityDetector", &vadRunFailure, [&] {
         cfg.runtime->reset();
         while (pcmData != nullptr && pcmCount - pcmIndex >= frameSize) {
           cfg.runtime->acceptWaveform(pcmData + pcmIndex, frameSize);
@@ -580,8 +580,16 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
         cfg.runtime->flush();
         finalSegments = cfg.runtime->popSegments();
       })) {
+    if (vadRunFailure.outOfMemory) {
+      reject(@"VAD_OUT_OF_MEMORY",
+             [NSString stringWithFormat:@"Not enough memory for offline voice activity detection. "
+                                        @"Use a streaming VAD pipeline for large inputs. (%s)",
+                                        vadRunFailure.message.c_str()],
+             nil);
+      return;
+    }
     reject(@"VAD_INTERNAL_ERROR",
-           [NSString stringWithFormat:@"VAD failed: %s", vadRunError.c_str()], nil);
+           [NSString stringWithFormat:@"VAD failed: %s", vadRunFailure.message.c_str()], nil);
     return;
   }
   for (const auto &segment : finalSegments) {
