@@ -20,6 +20,13 @@ import SherpaOnnx from './NativeSherpaOnnx';
  *   `ModelFormat` decides the format; without one, NeuralNetwork), then
  *   `'cpu'`. A `ModelCacheDirectory` in it keeps compiled models across
  *   launches; invalidating and deleting it is the caller's job.
+ *   `MLComputeUnits` in the file picks Core ML's compute units. The SDK does
+ *   not set it, so the default `ALL` applies:
+ *   - `ALL`: CPU, GPU and Neural Engine; Core ML chooses (the default).
+ *   - `CPUAndGPU`
+ *   - `CPUOnly`
+ *   - `CPUAndNeuralEngine`: iOS 16+ only; ONNX Runtime rejects it on a device
+ *     without a Neural Engine.
  * - `'cpu'`, `'xnnpack'`, `'nnapi'`, `'qnn'`: one step, as requested.
  * A provider ONNX Runtime does not list is planned and reported as `'cpu'`.
  *

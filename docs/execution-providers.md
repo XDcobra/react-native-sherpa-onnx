@@ -246,7 +246,7 @@ Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same fail
 
 For `provider: 'coreml'` the SDK sets no Core ML option except `ModelFormat=MLProgram` on the first step on iOS 17+; everything else is ONNX Runtime's default (NeuralNetwork, compute units `ALL`, no model cache). The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply the options. The other engines run in sherpa-onnx and get them through sherpa-onnx's `coreml:<config file>` provider string; the bundled sherpa-onnx (v2.0.1) applies only the file's session keys and appends Core ML with its default options. For those engines, Core ML keys take effect only with a sherpa-onnx build that forwards Core ML options, and on iOS 17+ their ML Program step runs as NeuralNetwork.
 
-To choose other values, pass `provider: 'coreml:<path to a file>'` with `key=value` lines (`#` starts a comment). The engines get the file unchanged. Core ML keys go to the Core ML execution provider (`MLComputeUnits=CPUAndNeuralEngine` needs iOS 16); session keys work as in sherpa-onnx (`LogSeverityLevel`, `GraphOptimizationLevel`, `SessionConfig.<key>`):
+To choose other values, pass `provider: 'coreml:<path to a file>'` with `key=value` lines (`#` starts a comment). The engines get the file unchanged. Core ML keys go to the Core ML execution provider; session keys work as in sherpa-onnx (`LogSeverityLevel`, `GraphOptimizationLevel`, `SessionConfig.<key>`):
 
 ```
 ModelFormat=MLProgram
@@ -254,6 +254,15 @@ MLComputeUnits=CPUAndNeuralEngine
 ModelCacheDirectory=/path/to/a/directory/for/this/model
 LogSeverityLevel=1
 ```
+
+**Compute units.** The SDK does not set `MLComputeUnits`, so the default `ALL` applies; set it in the `coreml:<file>` to choose:
+
+| `MLComputeUnits` | Compute units |
+| --- | --- |
+| `ALL` | CPU, GPU and Neural Engine; Core ML chooses. The default when the key is not set. |
+| `CPUAndGPU` | CPU and GPU |
+| `CPUOnly` | CPU only |
+| `CPUAndNeuralEngine` | CPU and Neural Engine. iOS 16+ only; ONNX Runtime rejects it on a device without a Neural Engine. |
 
 **Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With `ModelCacheDirectory` set in the file, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are the caller's job.
 

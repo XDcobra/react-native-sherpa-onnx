@@ -60,6 +60,7 @@ struct OrtProviderAttempt {
  * - `coreml:<file>`: the caller's file is the one Core ML step on every iOS
  *   version, used as it is (its `ModelFormat` decides the format; without
  *   one, NeuralNetwork), then cpu. A file that cannot be read: cpu.
+ *   `MLComputeUnits` values: see `ExecutionProvider` in src/provider.ts.
  * - every other provider (cpu, xnnpack, nnapi, qnn, ...): one step, as
  *   requested; a create failure fails the init.
  * A provider ONNX Runtime does not list, or a name no engine knows: cpu.
