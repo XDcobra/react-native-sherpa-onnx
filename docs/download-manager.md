@@ -503,7 +503,12 @@ function resumeDownload(
 ): Promise<DownloadResult>;
 ```
 
-Resumes a paused/interrupted download.
+Resumes a paused/interrupted download. For a failed download (`phase: 'failed'`, see below) it continues from the entry's `retryFrom` step. Nothing is retried unless you call it.
+
+```ts
+const failed = (await getIncompleteDownloads(cat)).find((d) => d.phase === 'failed');
+if (failed) await resumeDownload(cat, failed.modelId, { source: failed.sourceId });
+```
 
 ### `getIncompleteDownloads(category, options?)`
 
@@ -511,10 +516,38 @@ Resumes a paused/interrupted download.
 function getIncompleteDownloads(
   category: ModelCategory,
   options?: { source?: string | 'default' }
-): Promise<DownloadState[]>;
+): Promise<IncompleteDownload[]>;
 ```
 
-Lists paused/interrupted downloads in one category/source.
+Lists paused/interrupted downloads and downloads whose post-download processing failed in one category/source. Discriminate on `phase`:
+
+- `'downloading'` — paused or interrupted transfer (`InterruptedDownload`: `startedAt`, `downloadPath`, `bytesDownloaded?`, `totalBytes?`).
+- `'failed'` — `FailedDownload`: `failedStep`, `errorCode` (a `DOWNLOAD_*` code), `message`, `retryFrom`, `failedAt`, plus `modelId`, `sourceId`, `model`.
+
+```ts
+for (const d of await getIncompleteDownloads(cat)) {
+  if (d.phase === 'failed') show(d.modelId, d.errorCode, d.retryFrom);
+}
+```
+
+The failure is stored in a small record next to the download state, so it survives an app restart. Pause and cancel are not failures and keep today's behavior; a network failure during the transfer stays a resumable `'downloading'` entry.
+
+#### Failed step → what stays → `retryFrom`
+
+On a failure the SDK keeps only what the retry step needs and deletes the rest.
+
+| `failedStep`  | Cause                                                   | Stays on disk                                  | `retryFrom` |
+| ------------- | ------------------------------------------------------- | ---------------------------------------------- | ----------- |
+| `extract`     | truncated archive, extraction error                     | nothing                                        | `download`  |
+| `checksum`    | SHA-256 mismatch (extraction stream or file)            | nothing                                        | `download`  |
+| `validate`    | extracted files fail validation                         | nothing                                        | `download`  |
+| `supplements` | a supplement file could not be fetched or verified      | extracted model directory                      | `finish`    |
+| `finalize`    | ready marker or manifest could not be written           | extracted model directory                      | `finish`    |
+
+- `download`: a retry starts a fresh download and first reloads the model's catalog entry from its source (new digest if the file was replaced).
+- `finish`: a retry only fetches the missing supplement files and writes the ready marker; the archive is not needed and is deleted (kept only with `deleteArchiveAfterExtract: false`).
+- A failed extraction is not told apart from a corrupt archive, so it always retries from `download`.
+- A successful retry, `deleteIncompleteDownload`, `deleteModel` or a new `downloadModel` (also with `overwrite`) removes the record. A failed retry writes a fresh one.
 
 ### `deleteIncompleteDownload(category, modelId, source?)`
 
@@ -526,7 +559,7 @@ function deleteIncompleteDownload(
 ): Promise<void>;
 ```
 
-Removes partial download artifacts and state.
+Removes partial download artifacts, state and the failure record of a failed download.
 
 ## Extraction
 
@@ -870,6 +903,8 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_INTEGRITY_TRUNCATED`         | Undersized vs expected bytes, or archive probe fail before extract           |
 | `DOWNLOAD_EXTRACT_FAILED`              | Archive extraction failed                        |
 | `DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT`  | Unsupported archive format (layout or probe)     |
+| `DOWNLOAD_VALIDATION_FAILED`           | Extracted files failed validation                |
+| `DOWNLOAD_FINALIZE_FAILED`             | Ready marker or manifest could not be written    |
 | `DOWNLOAD_DISK_SPACE_INSUFFICIENT`     | Available disk is below required threshold       |
 | `DOWNLOAD_CANCELLED`                   | Explicit cancellation/abort                      |
 | `DOWNLOAD_PAUSED`                      | Explicit pause state                             |
@@ -885,7 +920,7 @@ When handling failures, branch on `isPauseError(error)` / `isPauseCompatibleErro
 | `DOWNLOAD_SOURCE_AUTH_FAILED`         | Missing/invalid token or headers                     | Use `configureSource(sourceId, { token, headers })`                  |
 | `DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT` | Provider returned unsupported archive layout         | Return one of supported formats only                                 |
 | `DOWNLOAD_INVALID_LAYOUT`             | Provider returned inconsistent `layout`/`assets`     | Validate provider output before returning models                     |
-| Truncated archive / probe / checksum  | Incomplete transfer or bad archive                   | `deleteIncompleteDownload(...)`, then download again; see [extraction probe](extraction.md#probearchiveintegrityfilepath-options) |
+| Truncated archive / probe / checksum  | Incomplete transfer or bad archive                   | The download is listed as `phase: 'failed'`; `resumeDownload(...)` retries it, or `deleteIncompleteDownload(...)`; see [extraction probe](extraction.md#probearchiveintegrityfilepath-options) |
 | Empty model list                      | Fetch failed and no valid cache present              | Check network/source endpoint and retry refresh                      |
 
 ## Use case examples

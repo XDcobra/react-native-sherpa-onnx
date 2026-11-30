@@ -13,6 +13,11 @@ import {
 } from './activeModelOperations';
 import { emitDownloadProgress, emitModelsListUpdated } from './downloadEvents';
 import { pruneEspeakData } from './espeakData';
+import {
+  RETRY_FROM_BY_STEP,
+  clearFailedDownload,
+  writeFailedDownload,
+} from './failedDownload';
 import { refreshModels } from './registry';
 import {
   getExtractionStatePath,
@@ -24,14 +29,18 @@ import {
   getArchiveBytes,
   getSupplementBytes,
 } from './supplementFiles';
+import { DOWNLOAD_ERROR_CODES, DownloadError } from './sources/errors';
+import type { DownloadErrorCode } from './sources/errors';
 import {
   type ChecksumMismatchInfo,
+  type DownloadFailedStep,
   type DownloadResult,
   type ExtractionState,
   type ModelCategory,
   type ModelMeta,
   type Progress,
   type ProgressPhase,
+  isPauseError,
 } from './types';
 import {
   resolveActualModelDir,
@@ -181,7 +190,88 @@ export type RunPostDownloadProcessingOptions = {
   extractionOperationId?: string;
   extractionSkipEntries?: number;
   enableIntegrityProbe?: boolean;
+  /**
+   * Retry of a failed download from `finish`: the model directory is already extracted
+   * and validated, so only the supplements, the ready marker and the manifest remain.
+   * `sizeOnDisk` is the extracted size recorded at the failure.
+   */
+  finishOnly?: { sizeOnDisk?: number };
 };
+
+type StepContext = {
+  step: DownloadFailedStep;
+  /** Extracted size of an archive, for the manifest. */
+  extractedBytes: number;
+  /** The ready marker and manifest are written; a later error is not an install failure. */
+  installed: boolean;
+};
+
+const DEFAULT_ERROR_CODE: Record<DownloadFailedStep, DownloadErrorCode> = {
+  extract: DOWNLOAD_ERROR_CODES.EXTRACT_FAILED,
+  checksum: DOWNLOAD_ERROR_CODES.INTEGRITY_CHECKSUM_MISMATCH,
+  validate: DOWNLOAD_ERROR_CODES.VALIDATION_FAILED,
+  supplements: DOWNLOAD_ERROR_CODES.NETWORK_FAILED,
+  finalize: DOWNLOAD_ERROR_CODES.FINALIZE_FAILED,
+};
+
+async function removePath(path: string): Promise<void> {
+  try {
+    if (await exists(path)) {
+      await unlink(path);
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+/**
+ * Keeps what the retry step needs (see `RETRY_FROM_BY_STEP`), removes the rest, and
+ * writes the failure record the app lists after a restart.
+ */
+async function recordFailure(
+  options: RunPostDownloadProcessingOptions,
+  ctx: StepContext,
+  error: unknown
+): Promise<void> {
+  const { category, id, model, downloadPath, modelDir, isArchive } = options;
+  const sourceId = model.sourceId;
+  const retryFrom = RETRY_FROM_BY_STEP[ctx.step];
+
+  await discardResumeState(category, id, sourceId, options.statePath);
+
+  if (retryFrom === 'download') {
+    // The archive, or the downloaded files inside the model dir, are bad or incomplete.
+    if (isArchive) {
+      await removePath(downloadPath);
+    }
+    await removePath(modelDir);
+  } else if (isArchive && options.deleteArchiveAfterExtract !== false) {
+    await removePath(downloadPath);
+  }
+
+  try {
+    await writeFailedDownload({
+      modelId: id,
+      sourceId,
+      category,
+      phase: 'failed',
+      model,
+      failedStep: ctx.step,
+      errorCode:
+        error instanceof DownloadError
+          ? error.code
+          : DEFAULT_ERROR_CODE[ctx.step],
+      message: error instanceof Error ? error.message : String(error),
+      retryFrom,
+      failedAt: new Date().toISOString(),
+      ...(retryFrom === 'finish' && ctx.extractedBytes > 0
+        ? { sizeOnDisk: ctx.extractedBytes }
+        : {}),
+    });
+  } catch {
+    // The files are cleaned up; without the record the app only loses the listing.
+  }
+}
 
 export async function runPostDownloadProcessing(
   options: RunPostDownloadProcessingOptions
@@ -191,14 +281,27 @@ export async function runPostDownloadProcessing(
 
   registerActivePostProcess(category, id, sourceId);
 
+  const ctx: StepContext = {
+    step: options.finishOnly ? 'supplements' : 'extract',
+    extractedBytes: options.finishOnly?.sizeOnDisk ?? 0,
+    installed: false,
+  };
+
   try {
-    return await runPostDownloadProcessingBody(options);
+    const result = await runPostDownloadProcessingBody(options, ctx);
+    await clearFailedDownload(category, id, sourceId);
+    return result;
   } catch (error) {
     // A pause or cancel keeps its resume state (an abort is how a paused extraction
     // leaves). Any other error is a failure: drop the resume state, or the entry is
-    // listed as an incomplete (paused) download after every app restart.
+    // listed as an incomplete (paused) download after every app restart, and leave a
+    // failure record that says where a retry continues.
     if (!(error instanceof Error && error.name === 'AbortError')) {
-      await discardResumeState(category, id, sourceId, options.statePath);
+      if (ctx.installed || isPauseError(error)) {
+        await discardResumeState(category, id, sourceId, options.statePath);
+      } else {
+        await recordFailure(options, ctx, error);
+      }
     }
     throw error;
   } finally {
@@ -206,9 +309,32 @@ export async function runPostDownloadProcessing(
   }
 }
 
+function createAbortError(): Error {
+  const abortError = new Error('Operation aborted');
+  abortError.name = 'AbortError';
+  return abortError;
+}
+
 async function runPostDownloadProcessingBody(
-  options: RunPostDownloadProcessingOptions
+  options: RunPostDownloadProcessingOptions,
+  ctx: StepContext
 ): Promise<DownloadResult> {
+  if (options.signal?.aborted) {
+    throw createAbortError();
+  }
+
+  if (!options.finishOnly) {
+    await extractAndVerify(options, ctx);
+  }
+
+  return finishInstall(options, ctx);
+}
+
+/** Truncation check, extraction, checksum and validation of the extracted files. */
+async function extractAndVerify(
+  options: RunPostDownloadProcessingOptions,
+  ctx: StepContext
+): Promise<void> {
   const {
     category,
     id,
@@ -216,14 +342,10 @@ async function runPostDownloadProcessingBody(
     downloadPath,
     modelDir,
     isArchive,
-    statePath,
     signal,
     verifyChecksum,
-    verifySupplementChecksum,
     onChecksumMismatch,
-    deleteArchiveAfterExtract,
     onProgress,
-    getDownloadedList,
     showExtractionNotifications,
     extractionNotificationTitle,
     extractionNotificationText,
@@ -235,35 +357,25 @@ async function runPostDownloadProcessingBody(
   const isAborted = (): boolean => Boolean(signal?.aborted);
   const sourceId = model.sourceId;
 
-  const createAbortError = (): Error => {
-    const abortError = new Error('Operation aborted');
-    abortError.name = 'AbortError';
-    return abortError;
-  };
-
-  if (isAborted()) {
-    throw createAbortError();
-  }
-
   let extractResult: {
     success: boolean;
     path?: string;
     sha256?: string;
   } | null = null;
-  let extractedTotalBytes = 0;
 
   if (isArchive) {
     try {
       const archiveStat = await stat(downloadPath);
       const archiveBytes = getArchiveBytes(model);
       if (archiveBytes > 0 && archiveStat.size < archiveBytes) {
-        await unlink(downloadPath);
-        throw new Error(
-          `Archive file is truncated (${archiveStat.size}/${archiveBytes} bytes). Please retry the download.`
+        throw new DownloadError(
+          DOWNLOAD_ERROR_CODES.INTEGRITY_TRUNCATED,
+          `Archive file is truncated (${archiveStat.size}/${archiveBytes} bytes). Please retry the download.`,
+          { source: sourceId, category, modelId: id }
         );
       }
     } catch (error) {
-      if (error instanceof Error && error.message.includes('truncated')) {
+      if (error instanceof DownloadError) {
         throw error;
       }
     }
@@ -304,7 +416,7 @@ async function runPostDownloadProcessingBody(
         }
 
         if (event.totalBytes > 0) {
-          extractedTotalBytes = event.totalBytes;
+          ctx.extractedBytes = event.totalBytes;
         }
 
         const skipTarget = extractionSkipEntries ?? 0;
@@ -350,6 +462,7 @@ async function runPostDownloadProcessingBody(
     extractResult = outcome;
   }
 
+  ctx.step = 'checksum';
   const shouldVerifyChecksum = verifyChecksum !== false;
   if (shouldVerifyChecksum && model.sha256) {
     const expectedSha = model.sha256.toLowerCase();
@@ -408,13 +521,11 @@ async function runPostDownloadProcessingBody(
         : false;
 
       if (!keepFile) {
-        if (await exists(modelDir)) {
-          await unlink(modelDir);
-        }
-        if (await exists(downloadPath)) {
-          await unlink(downloadPath);
-        }
-        throw new Error('Checksum verification failed and file was rejected');
+        throw new DownloadError(
+          DOWNLOAD_ERROR_CODES.INTEGRITY_CHECKSUM_MISMATCH,
+          'Checksum verification failed and file was rejected',
+          { source: sourceId, category, modelId: id }
+        );
       }
     }
   }
@@ -423,13 +534,15 @@ async function runPostDownloadProcessingBody(
     throw createAbortError();
   }
 
+  ctx.step = 'validate';
   const filesValidation = await validateExtractedFiles(modelDir, category);
   if (!filesValidation.success) {
-    await unlink(modelDir);
-    throw new Error(
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.VALIDATION_FAILED,
       `Extracted files validation failed: ${
         filesValidation.message ?? 'unknown reason'
-      }`
+      }`,
+      { source: sourceId, category, modelId: id }
     );
   }
 
@@ -442,11 +555,41 @@ async function runPostDownloadProcessingBody(
       // Unused data; a failed cleanup must not fail the download.
     }
   }
+}
+
+/**
+ * Supplements, ready marker, manifest and cleanup. A failure here keeps the extracted
+ * model directory (`retryFrom: 'finish'`); abort surfaces as AbortError, which the
+ * callers clean up like any other cancel.
+ */
+async function finishInstall(
+  options: RunPostDownloadProcessingOptions,
+  ctx: StepContext
+): Promise<DownloadResult> {
+  const {
+    category,
+    id,
+    model,
+    downloadPath,
+    modelDir,
+    isArchive,
+    statePath,
+    signal,
+    verifyChecksum,
+    verifySupplementChecksum,
+    onChecksumMismatch,
+    deleteArchiveAfterExtract,
+    onProgress,
+    getDownloadedList,
+  } = options;
+
+  const isAborted = (): boolean => Boolean(signal?.aborted);
+  const sourceId = model.sourceId;
+  const extractedTotalBytes = ctx.extractedBytes;
 
   // Files the pack does not ship (for example an English lexicon) go next to the model
-  // files, before the ready marker. On failure the archive and the extraction state stay,
-  // so a retry extracts again and fetches the file; abort surfaces as AbortError, which
-  // the callers clean up like any other cancel.
+  // files, before the ready marker.
+  ctx.step = 'supplements';
   const supplementBytes = getSupplementBytes(model);
   if (model.supplements?.length) {
     await downloadSupplements({
@@ -467,6 +610,7 @@ async function runPostDownloadProcessingBody(
     throw createAbortError();
   }
 
+  ctx.step = 'finalize';
   await writeFile(getReadyMarkerPath(category, id, sourceId), 'ready', 'utf8');
 
   const now = new Date().toISOString();
@@ -503,6 +647,7 @@ async function runPostDownloadProcessingBody(
     }),
     'utf8'
   );
+  ctx.installed = true;
 
   try {
     if (await exists(statePath)) {

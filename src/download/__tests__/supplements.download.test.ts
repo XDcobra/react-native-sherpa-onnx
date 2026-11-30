@@ -397,8 +397,9 @@ describe('runPostDownloadProcessing — supplements', () => {
         getReadyMarkerPath(ModelCategory.Tts, MODEL_ID, SOURCE_ID)
       )
     ).toBe(false);
-    // The archive stays for a retry.
-    expect(mockFsEntries.has(archivePath)).toBe(true);
+    // The extracted pack stays for a retry from `finish`; the archive is not needed.
+    expect(mockFsEntries.has(archivePath)).toBe(false);
+    expect(mockFsEntries.has(`${packDir}/tokens.txt`)).toBe(true);
   });
 
   it('fails the download when the lexicon cannot be fetched', async () => {

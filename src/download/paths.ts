@@ -230,6 +230,18 @@ export function getDownloadStatePath(
   )}/.download-state-${modelId}.json`;
 }
 
+/** Failure record of a download whose post-download processing failed. */
+export function getDownloadFailedPath(
+  category: ModelCategory,
+  modelId: string,
+  sourceId?: string
+): string {
+  return `${getSourceModelsBaseDir(
+    category,
+    sourceId
+  )}/.download-failed-${modelId}.json`;
+}
+
 export function getTempModelDir(
   category: ModelCategory,
   modelId: string,
