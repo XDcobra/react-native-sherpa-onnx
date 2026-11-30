@@ -192,7 +192,8 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         }
 
         if (!result.success) {
-            reject(@"STT_INIT_FAILED", [NSString stringWithUTF8String:result.error.c_str()], nil);
+            reject(result.errorCode == "STT_OUT_OF_MEMORY" ? @"STT_OUT_OF_MEMORY" : @"STT_INIT_FAILED",
+                   [NSString stringWithUTF8String:result.error.c_str()], nil);
             return;
         }
 

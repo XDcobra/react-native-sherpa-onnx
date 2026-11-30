@@ -21,6 +21,8 @@ public:
 
 protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
+  std::string outOfMemoryCode() const override { return "LANGUAGE_ID_OUT_OF_MEMORY"; }
+  std::string failureCode() const override { return "LANGUAGE_ID_IDENTIFY_FAILED"; }
 
 private:
   std::shared_ptr<PaLiveEntry> audioInput_;

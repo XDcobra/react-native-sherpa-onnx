@@ -93,6 +93,7 @@ void EnhancementPipelineWorker::runLoop() {
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = e.what();
+    errorCode_ = so_streaming_pipeline_error_code(e, "ENHANCEMENT_OUT_OF_MEMORY", "ENHANCEMENT_FAILED");
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in enhancement pipeline";
@@ -237,7 +238,8 @@ StreamingPipelineStatus EnhancementPipelineWorker::getStatus() {
     chunksProcessed_,
     unitsRead_,
     unitsWritten_,
-    error_
+    error_,
+    errorCode_
   };
 }
 

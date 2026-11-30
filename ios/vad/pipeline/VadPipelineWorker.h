@@ -90,6 +90,7 @@ private:
   int64_t segmentCount_ = 0;
   int64_t speechDurationUs_ = 0;
   std::string error_;
+  std::string errorCode_;
 
   std::atomic<int> queueDepth_{0};
   std::atomic<bool> speechDetected_{false};

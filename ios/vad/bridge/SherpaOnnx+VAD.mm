@@ -786,7 +786,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     @"chunksProcessed": @((double)status.chunksProcessed),
     @"unitsRead": @((double)status.unitsRead),
     @"unitsWritten": @((double)status.unitsWritten),
-    @"error": status.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()]
+    @"error": status.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()],
+    @"errorCode": status.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.errorCode.c_str()]
   });
 }
 

@@ -188,6 +188,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     status.unitsRead = unitsRead_;
     status.unitsWritten = unitsWritten_;
     status.error = error_;
+    status.errorCode = errorCode_;
     return status;
   }
 
@@ -228,8 +229,10 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
     } catch (const std::exception &e) {
       error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "PUNCTUATION_OUT_OF_MEMORY", "PUNCTUATION_PIPELINE_FAILED");
     } catch (...) {
       error_ = "Unknown error in punctuation pipeline";
+      errorCode_ = "PUNCTUATION_PIPELINE_FAILED";
     }
     running.store(false);
     failPendingCommands();
@@ -339,6 +342,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
   std::string error_;
+  std::string errorCode_;
   /// After input is FINISHED, runLoop exits only once a Flush has completed
   /// while the input is still finished (single worker thread).
   bool postFinishFlushCompleted_ = false;

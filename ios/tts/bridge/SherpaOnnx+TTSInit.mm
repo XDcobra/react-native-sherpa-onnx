@@ -12,6 +12,7 @@
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
 
 #include <memory>
@@ -230,9 +231,10 @@ static NSString *TtsTrimmedString(NSString *value) {
                 : [NSString stringWithUTF8String:result.error.c_str()];
             RCTLogError(@"TTS init failed: %@", errorMsg);
             NSString *lexiconMissingCode = @(sherpaonnx::kTtsErrorLexiconMissing);
+            NSString *oomCode = @(sherpaonnx::kTtsErrorOom);
             NSString *errorCode = [errorMsg hasPrefix:lexiconMissingCode]
                 ? lexiconMissingCode
-                : @"TTS_INIT_FAILED";
+                : ([errorMsg hasPrefix:oomCode] ? oomCode : @"TTS_INIT_FAILED");
             reject(errorCode, errorMsg, nil);
         }
     } @catch (NSException *exception) {

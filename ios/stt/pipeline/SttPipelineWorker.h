@@ -71,6 +71,7 @@ private:
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
   std::string error_;
+  std::string errorCode_;
 
   /** First non-blank streaming hypothesis (for sessionEnd summary). */
   std::string dbgFirstHypothesis_;

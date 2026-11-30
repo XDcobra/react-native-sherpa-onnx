@@ -63,6 +63,9 @@ void so_start_streaming_pipeline_completion_watcher(
         @"unitsWritten": @((double)status.unitsWritten),
       }];
       payload[@"error"] = errorNs ?: [NSNull null];
+      payload[@"errorCode"] = status.errorCode.empty()
+          ? [NSNull null]
+          : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]);
 
       [strongModule sendEventWithName:@"streamingPipelineCompleted" body:payload];
     });
