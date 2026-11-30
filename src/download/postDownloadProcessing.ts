@@ -9,6 +9,7 @@ import {
 import { extractTarBz2 } from '../extraction/extractTarBz2';
 import {
   registerActivePostProcess,
+  setSupplementsFetching,
   unregisterActivePostProcess,
 } from './activeModelOperations';
 import { emitDownloadProgress, emitModelsListUpdated } from './downloadEvents';
@@ -361,6 +362,7 @@ export async function runPostDownloadProcessing(
     }
     throw error;
   } finally {
+    setSupplementsFetching(category, id, sourceId, false);
     unregisterActivePostProcess(category, id, sourceId);
   }
 }
@@ -648,6 +650,8 @@ async function finishInstall(
   ctx.step = 'supplements';
   const supplementBytes = getSupplementBytes(model);
   if (model.supplements?.length) {
+    // Stays set until post-processing has handled the outcome (see `rejectPause`).
+    setSupplementsFetching(category, id, sourceId, true);
     await downloadSupplements({
       category,
       model,

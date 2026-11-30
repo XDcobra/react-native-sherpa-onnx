@@ -8,7 +8,10 @@ import {
   unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
-import { makeModelOperationKey } from './activeModelOperations';
+import {
+  isSupplementsFetching,
+  makeModelOperationKey,
+} from './activeModelOperations';
 import {
   type ActiveDownloadOperation,
   activeDownloadOperations,
@@ -243,6 +246,11 @@ function trackDownloadTask({
     };
 
     operation.rejectPause = () => {
+      // While the supplements are fetched, post-processing settles this task once it has
+      // stored the paused-finish state, so a listing right after the rejection finds it.
+      if (isSupplementsFetching(category, id, sourceId)) {
+        return;
+      }
       safeReject(new PauseError(category, id, 'Download paused'));
     };
 
@@ -730,29 +738,48 @@ async function downloadModelOnce(
       primaryAsset.relativePath
     )}`;
 
-    return await runPostDownloadProcessing({
-      category,
-      id,
-      model,
-      downloadPath: finalPrimaryPath,
-      modelDir,
-      isArchive: false,
-      statePath,
-      signal: opts?.signal,
-      verifyChecksum: false,
-      verifySupplementChecksum: opts?.verifyChecksum,
-      onChecksumMismatch: opts?.onChecksumMismatch,
-      deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
-      onProgress: opts?.onProgress,
-      showExtractionNotifications: opts?.showExtractionNotifications,
-      getDownloadedList: () =>
-        listDownloadedModels(category, { source: sourceId }),
-      extractionOperationId: `extract:${makeModelOperationKey(
+    try {
+      return await runPostDownloadProcessing({
         category,
         id,
-        sourceId
-      )}`,
-    });
+        model,
+        downloadPath: finalPrimaryPath,
+        modelDir,
+        isArchive: false,
+        statePath,
+        signal: opts?.signal,
+        verifyChecksum: false,
+        verifySupplementChecksum: opts?.verifyChecksum,
+        onChecksumMismatch: opts?.onChecksumMismatch,
+        deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
+        onProgress: opts?.onProgress,
+        showExtractionNotifications: opts?.showExtractionNotifications,
+        getDownloadedList: () =>
+          listDownloadedModels(category, { source: sourceId }),
+        extractionOperationId: `extract:${makeModelOperationKey(
+          category,
+          id,
+          sourceId
+        )}`,
+      });
+    } catch (error) {
+      // A cancel cleans up like in the archive flow. Failures and pauses keep what
+      // post-processing stored for a retry or resume.
+      if (isAbortError(error)) {
+        await cleanupCanceledDownload(
+          category,
+          id,
+          sourceId,
+          false,
+          finalPrimaryPath,
+          modelDir,
+          statePath
+        );
+        await removeDirectoryRecursive(modelDir);
+        await removeDirectoryRecursive(tempDir);
+      }
+      throw error;
+    }
   }
 
   if (!isArchive) {

@@ -706,6 +706,26 @@ describe('pause while the supplements are fetched', () => {
   });
 });
 
+describe('pause through downloadModel (archive flow)', () => {
+  it('the paused-finish entry is listed as soon as the call rejects', async () => {
+    mockTaskBehaviors.push(mockCompleteWith(100), () => {});
+    const run = downloadModel(CAT, MODEL_ID, { source: SOURCE_ID }).catch(
+      (e: unknown) => e
+    );
+    await until(() => mockCreatedTasks.length === 2);
+    const paused = pauseDownload(CAT, MODEL_ID, SOURCE_ID);
+    expect(await run).toMatchObject({ name: 'PauseError' });
+    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
+    expect(list[0]).toMatchObject({
+      phase: 'downloading',
+      resumeFrom: 'finish',
+    });
+    expect(has(`${packDir}/model.onnx`)).toBe(true);
+    expect(has(archivePath)).toBe(false);
+    await paused;
+  });
+});
+
 describe('multi-asset folder flow', () => {
   const folderModel = () =>
     makeModel({
@@ -774,6 +794,24 @@ describe('multi-asset folder flow', () => {
       phase: 'downloading',
       resumeFrom: 'finish',
     });
+  });
+
+  it('a cancel during the supplements cleans up like the archive flow', async () => {
+    const controller = new AbortController();
+    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5), () => {});
+    const run = downloadModel(CAT, MODEL_ID, {
+      source: SOURCE_ID,
+      signal: controller.signal,
+    }).catch((e: unknown) => e);
+    await until(() => mockCreatedTasks.length === 3);
+    controller.abort();
+    expect(await run).toMatchObject({ name: 'AbortError' });
+    expect(has(modelDir)).toBe(false);
+    expect(has(statePath)).toBe(false);
+    expect(has(failedPath)).toBe(false);
+    expect(await getIncompleteDownloads(CAT, { source: SOURCE_ID })).toEqual(
+      []
+    );
   });
 
   it('a transfer-phase failure still cleans up', async () => {
