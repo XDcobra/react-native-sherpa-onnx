@@ -9,6 +9,7 @@ import type {
   OfflineSegmentBufferIdSource,
 } from '../segmentbuffer/types';
 import type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
+import type { ExecutionProvider } from '../provider';
 
 export type { OrchestrationProgress };
 
@@ -174,6 +175,12 @@ export interface SpeakerIdentificationEngine {
   readonly instanceId: string;
   readonly managerId: string;
   readonly dim: number;
+  /**
+   * The execution provider the embedding engine was created with: the step of
+   * the init fallback that won (`'cpu'` after a fallback). See `ExecutionProvider`
+   * in `react-native-sherpa-onnx/provider`.
+   */
+  readonly executionProvider: ExecutionProvider;
 
   /**
    * Enroll a named speaker from one or more offline audio buffers.
