@@ -1,6 +1,7 @@
 #pragma once
 
 #include <exception>
+#include <new>
 #include <string>
 #include <utility>
 
@@ -43,6 +44,25 @@ bool GuardNativeRun(const char* operation, std::string* error, F&& fn) {
   try {
     std::forward<F>(fn)();
     return true;
+  } catch (const std::exception& e) {
+    if (error != nullptr) *error = DescribeNativeException(operation, e);
+  } catch (...) {
+    if (error != nullptr) *error = DescribeUnknownNativeException(operation);
+  }
+  return false;
+}
+
+// GuardNativeRun that also tells whether fn ran out of memory (std::bad_alloc):
+// out of memory keeps the module's own code on every execution provider.
+template <class F>
+bool GuardNativeRun(const char* operation, std::string* error, bool* out_of_memory, F&& fn) {
+  if (out_of_memory != nullptr) *out_of_memory = false;
+  try {
+    std::forward<F>(fn)();
+    return true;
+  } catch (const std::bad_alloc& e) {
+    if (out_of_memory != nullptr) *out_of_memory = true;
+    if (error != nullptr) *error = DescribeNativeException(operation, e);
   } catch (const std::exception& e) {
     if (error != nullptr) *error = DescribeNativeException(operation, e);
   } catch (...) {

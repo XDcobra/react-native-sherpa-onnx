@@ -319,6 +319,11 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
       OCR_LOGI("recognize coded error code=%s reason=%s", e.code().c_str(),
                out.errorMessage.c_str());
       return out;
+    } catch (const std::bad_alloc& e) {
+      // Out of memory keeps its code on every provider.
+      out.errorCode = "OCR_RECOGNIZE_FAILED";
+      out.errorMessage = e.what() ? e.what() : "recognize failed";
+      return out;
     } catch (const std::exception& e) {
       out.errorMessage = e.what() ? e.what() : "recognize failed";
       // Under a provider other than cpu: OCR_PROVIDER_FAILED (re-create on cpu).

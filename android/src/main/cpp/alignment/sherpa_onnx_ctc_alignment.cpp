@@ -905,15 +905,9 @@ static std::vector<std::vector<float>> RunOrtInference(
   std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
   EnsureOrtSessionCacheLocked(modelPath, provider, num_threads);
   t_last_execution_provider = g_ort_cache.execution_provider;
-  try {
-    return RunOrtInferenceLocked(samples);
-  } catch (const std::exception& e) {
-    const std::string code =
-        ProviderFailedCode("ALIGNMENT", g_ort_cache.execution_provider);
-    if (code.empty()) throw;
-    throw std::runtime_error(code + ": " +
-                             ProviderFailedMessage(e.what(), g_ort_cache.execution_provider));
-  }
+  // Off cpu a failed run is ALIGNMENT_PROVIDER_FAILED; out of memory keeps its code.
+  return RunEngine("ALIGNMENT", g_ort_cache.execution_provider,
+                   [&] { return RunOrtInferenceLocked(samples); });
 }
 
 static std::vector<std::vector<float>> RunOrtInferenceLocked(const std::vector<float>& samples) {

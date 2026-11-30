@@ -125,7 +125,8 @@ class AudioTaggingWrapper::Impl {
     // Create / Accept / Compute throw on an ONNX Runtime Run or provider
     // error; the stream and the result list are released on every path.
     bool streamNull = false;
-    const bool ran = GuardNativeRun("SherpaOnnxAudioTaggingCompute", &out.error, [&] {
+    bool outOfMemory = false;
+    const bool ran = GuardNativeRun("SherpaOnnxAudioTaggingCompute", &out.error, &outOfMemory, [&] {
       const SherpaOnnxOfflineStream* stream =
           SherpaOnnxAudioTaggingCreateOfflineStream(handle_);
       if (stream == nullptr) {
@@ -158,7 +159,9 @@ class AudioTaggingWrapper::Impl {
     });
     if (!ran) {
       out.events.clear();
-      out.errorCode = sherpa_onnx::ProviderFailedCode("AUDIO_TAGGING", executionProvider_);
+      if (!outOfMemory) {
+        out.errorCode = sherpa_onnx::ProviderFailedCode("AUDIO_TAGGING", executionProvider_);
+      }
       if (!out.errorCode.empty()) {
         out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
       }

@@ -254,8 +254,9 @@ Status SpeakerEmbeddingRunner::Compute(
   const SherpaOnnxOnlineStream* stream = nullptr;
   Status result = Status::Ok();
   std::string guardError;
+  bool outOfMemory = false;
   if (!GuardNativeRun("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
-                      &guardError, [&] {
+                      &guardError, &outOfMemory, [&] {
                         result = [&]() -> Status {
       const auto* extractor = impl_->shared->extractor;
       const int32_t dim = impl_->shared->dim;
@@ -332,7 +333,9 @@ Status SpeakerEmbeddingRunner::Compute(
     }
     out_embedding->clear();
     const std::string provider_code =
-        sherpa_onnx::ProviderFailedCode("SPEAKER_EMBEDDING", impl_->shared->execution_provider);
+        outOfMemory ? std::string()
+                    : sherpa_onnx::ProviderFailedCode("SPEAKER_EMBEDDING",
+                                                      impl_->shared->execution_provider);
     if (!provider_code.empty()) {
       return Status::Fail(
           provider_code.c_str(),

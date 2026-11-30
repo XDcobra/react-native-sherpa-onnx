@@ -579,6 +579,20 @@ TEST_F(NativeRunExceptionTest, EveryEngineRunFailureOnCpuKeepsItsCode) {
   }
 }
 
+TEST_F(NativeRunExceptionTest, EveryEngineOutOfMemoryOffCpuIsNoProviderFailure) {
+  // Out of memory keeps the module's own code on every provider.
+  for (const Engine& e : AllEngines()) {
+    if (!e.runErrorCode) continue;
+    fake_engine::Reset();
+    ASSERT_TRUE(e.init("xnnpack").first) << e.name;
+    S().run = Throw::kBadAlloc;
+    const std::string code = e.runErrorCode();
+    EXPECT_EQ(code.find("_PROVIDER_FAILED"), std::string::npos) << e.name << ": " << code;
+    S().run = Throw::kNone;
+    e.release();
+  }
+}
+
 // ---- PROVIDER_FAILED is for engine runs only ---------------------------------
 // Under a provider other than cpu, a call after release, invalid input or a
 // missing stream keeps its own code; only a failure of the engine call itself

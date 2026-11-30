@@ -204,12 +204,15 @@ template <class F>
 EnhancedAudioResult GuardedDenoise(const char* operation, const std::string& executionProvider,
                                    F&& run) {
     EnhancedAudioResult out;
-    if (!GuardNativeRun(operation, &out.error, [&] {
+    bool outOfMemory = false;
+    if (!GuardNativeRun(operation, &out.error, &outOfMemory, [&] {
             out = FromDenoisedAudio(run());
         })) {
         out.samples.clear();
         out.sampleRate = 0;
-        out.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+        if (!outOfMemory) {
+            out.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+        }
         if (!out.errorCode.empty()) {
             out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider);
         }

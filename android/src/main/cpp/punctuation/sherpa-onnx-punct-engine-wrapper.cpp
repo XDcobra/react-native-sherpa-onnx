@@ -92,11 +92,14 @@ class OfflinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", &out.error, [&] {
+    bool outOfMemory = false;
+    if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", &out.error, &outOfMemory, [&] {
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
-      out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+      if (!outOfMemory) {
+        out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+      }
       if (!out.errorCode.empty()) {
         out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
       }
@@ -227,11 +230,14 @@ class OnlinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", &out.error, [&] {
+    bool outOfMemory = false;
+    if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", &out.error, &outOfMemory, [&] {
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());
-      out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+      if (!outOfMemory) {
+        out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+      }
       if (!out.errorCode.empty()) {
         out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
       }

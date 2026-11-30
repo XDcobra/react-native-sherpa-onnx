@@ -108,8 +108,9 @@ class SpokenLanguageIdWrapper::Impl {
     // error; the stream is released on every path.
     bool streamNull = false;
     const SherpaOnnxSpokenLanguageIdentificationResult* result = nullptr;
+    bool outOfMemory = false;
     if (!GuardNativeRun("SherpaOnnxSpokenLanguageIdentificationCompute",
-                        &out.error, [&] {
+                        &out.error, &outOfMemory, [&] {
           SherpaOnnxOfflineStream* stream =
               SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream(handle_);
           if (stream == nullptr) {
@@ -126,7 +127,9 @@ class SpokenLanguageIdWrapper::Impl {
                                                                  stream);
         })) {
       SLID_LOGE("compute fail: %s", out.error.c_str());
-      out.errorCode = sherpa_onnx::ProviderFailedCode("LANGUAGE_ID", executionProvider_);
+      if (!outOfMemory) {
+        out.errorCode = sherpa_onnx::ProviderFailedCode("LANGUAGE_ID", executionProvider_);
+      }
       if (!out.errorCode.empty()) {
         out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
       }
