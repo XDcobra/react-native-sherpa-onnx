@@ -264,11 +264,3 @@ export function getExtractionStatePath(
     sourceId
   )}/.extraction-state-${modelId}.json`;
 }
-
-/**
- * Directory where native `resolveAssetPath` materializes a bundled model folder.
- */
-export function getNativeAssetExtractedModelDir(modelId: string): string {
-  const safeId = modelId.replace(/[/\\]/g, '');
-  return `${DocumentDirectoryPath}/models/${safeId}`.replace(/\/+/g, '/');
-}

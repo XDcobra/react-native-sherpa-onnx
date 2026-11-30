@@ -19,7 +19,6 @@ import {
   getArchivePath,
   getExtractionStatePath,
   getModelDir,
-  getNativeAssetExtractedModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
 } from './paths';
@@ -33,7 +32,7 @@ import {
   type ModelCategory,
   PauseError,
 } from './types';
-import { removeDirectoryRecursive, resolveActualModelDir } from './validation';
+import { resolveActualModelDir } from './validation';
 
 const EXTRACTION_STATE_PREFIX = '.extraction-state-';
 const EXTRACTION_STATE_SUFFIX = '.json';
@@ -109,8 +108,6 @@ async function cleanupCancelledExtraction(
   } catch {
     // ignore
   }
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
 }
 
 async function runExtraction(
@@ -410,6 +407,4 @@ export async function deleteIncompleteExtraction(
       // ignore – may already be removed by a concurrent cleanup
     }
   }
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
 }

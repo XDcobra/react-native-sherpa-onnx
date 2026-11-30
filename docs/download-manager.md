@@ -248,6 +248,8 @@ Downloaded artifacts are grouped by source:
 
 For archive layouts, the downloaded archive also lives under the same source directory.
 
+The download manager only reads and writes under `/Documents/sherpa-onnx/models/<category>/sources/<sourceId>/`: the model folder (with its manifest and ready marker), the archive, temporary `.tmp-<modelId>-*` folders, the download and extraction state files and the failed-download record. Delete, cancel, LRU cleanup and `purgeAll` remove only these. It never touches `/Documents/models/<id>`, where `resolveAssetPath` materializes bundled assets and where apps keep models they extract themselves; that folder is owned by the app, also when an id equals a download-manager model id.
+
 ### Retry policy
 
 Retries are off by default.
