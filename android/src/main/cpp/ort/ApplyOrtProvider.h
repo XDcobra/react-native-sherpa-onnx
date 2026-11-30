@@ -57,9 +57,9 @@ struct OrtProviderAttempt {
  *   Runtime's defaults), then cpu. Core ML works there, but only with the
  *   NeuralNetwork format: on iOS 16 it can abort the process while it loads an
  *   ML Program, which no fallback catches.
- * - `coreml:<file>`: a `ModelFormat` in the file replaces the first step; the
- *   caller's file is the one Core ML step, used as it is (without
- *   `ModelFormat`, NeuralNetwork), then cpu. A file that cannot be read: cpu.
+ * - `coreml:<file>`: the caller's file is the one Core ML step on every iOS
+ *   version, used as it is (its `ModelFormat` decides the format; without
+ *   one, NeuralNetwork), then cpu. A file that cannot be read: cpu.
  * - every other provider (cpu, xnnpack, nnapi, qnn, ...): one step, as
  *   requested; a create failure fails the init.
  * A provider ONNX Runtime does not list, or a name no engine knows: cpu.

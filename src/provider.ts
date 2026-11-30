@@ -14,12 +14,10 @@ import SherpaOnnx from './NativeSherpaOnnx';
  * - `'coreml'` on iOS 17+: Core ML with ML Program first, then Core ML with
  *   NeuralNetwork, then `'cpu'`.
  * - `'coreml'` below iOS 17 (the SDK supports iOS 15.1+): Core ML with
- *   NeuralNetwork, then `'cpu'`. Core ML works there, but only with the
- *   NeuralNetwork format (on iOS 16 Core ML can end the process while it
- *   loads an ML Program).
- * - `'coreml:<file>'` (sherpa-onnx's `key=value` provider config): a
- *   `ModelFormat` in the file replaces the first step. The file is the one
- *   Core ML step, used as it is (without `ModelFormat`, NeuralNetwork), then
+ *   NeuralNetwork, then `'cpu'`; the SDK does not try ML Program there.
+ * - `'coreml:<file>'` (sherpa-onnx's `key=value` provider config), on every
+ *   iOS version: the file is the one Core ML step, used as it is (its
+ *   `ModelFormat` decides the format; without one, NeuralNetwork), then
  *   `'cpu'`. A `ModelCacheDirectory` in it keeps compiled models across
  *   launches; invalidating and deleting it is the caller's job.
  * - `'cpu'`, `'xnnpack'`, `'nnapi'`, `'qnn'`: one step, as requested.

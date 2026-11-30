@@ -199,7 +199,7 @@ Every engine (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio taggin
 
 A step counts when the engine builds with it. Init falls back to the next step only when the provider cannot build the engine: ONNX Runtime rejects the provider's options, or creating the engine fails. Init runs no inference. A run that fails later rejects with `<MODULE>_PROVIDER_FAILED` (see [Run failures](#run-failures-module_provider_failed)); the SDK does not switch the provider then.
 
-Below iOS 17 the ML Program step is left out: Core ML works there, but only with the NeuralNetwork format, because on iOS 16 Core ML can end the process while it loads an ML Program and no fallback can catch that. A `coreml:<file>` (see [Core ML options](#core-ml-options)) replaces the SDK's Core ML steps on every iOS version: the file is used as it is, its `ModelFormat` decides the format (without one, NeuralNetwork), and `cpu` follows.
+Below iOS 17 the SDK leaves the ML Program step out and uses Core ML with NeuralNetwork only. A `coreml:<file>` (see [Core ML options](#core-ml-options)) replaces the SDK's Core ML steps on every iOS version: the file is used as it is, its `ModelFormat` decides the format (without one, NeuralNetwork), and `cpu` follows.
 
 A failed step writes one log line (tag `SherpaOnnx:ort`, logcat on Android, the unified log on iOS):
 

@@ -8,8 +8,8 @@
  *   NeuralNetwork), then `cpu`;
  * - `coreml`, below iOS 17 (iOS 15.1 to 16): plain `coreml` (NeuralNetwork),
  *   then `cpu`; Core ML works there, but only with the NeuralNetwork format;
- * - `coreml:<file>`: a `ModelFormat` in it replaces the first step; the
- *   caller's string goes to the engine unchanged, then `cpu`;
+ * - `coreml:<file>`: the one Core ML step (its `ModelFormat` decides the
+ *   format); the caller's string goes to the engine unchanged, then `cpu`;
  * - anything else (cpu, xnnpack, nnapi, qnn): one step, as requested.
  * Each step gets a provider string the engine passes on as it is; the SDK's own
  * sessions read it the same way (OrtProviderAttemptFor).
