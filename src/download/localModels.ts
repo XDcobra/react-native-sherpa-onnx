@@ -6,6 +6,7 @@ import {
   unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
+import { rederiveCatalogFields } from './catalogHints';
 import { emitModelsListUpdated } from './downloadEvents';
 import { clearFailedDownload } from './failedDownload';
 import {
@@ -62,6 +63,7 @@ async function isReadyModelDir(
 }
 
 async function listDownloadedModelsAtBase(
+  category: ModelCategory,
   baseDir: string
 ): Promise<ModelMeta[]> {
   if (!(await exists(baseDir))) {
@@ -96,7 +98,9 @@ async function listDownloadedModelsAtBase(
     }
   }
 
-  return models;
+  // A manifest copies the detect fields of the catalog entry at install time; derive
+  // them again so an install made with an older detect reads correctly.
+  return rederiveCatalogFields(category, models);
 }
 
 export async function listDownloadedModels(
@@ -107,6 +111,7 @@ export async function listDownloadedModels(
 
   if (sourceId) {
     return listDownloadedModelsAtBase(
+      category,
       getSourceModelsBaseDir(category, resolveSourceId(sourceId))
     );
   }
@@ -114,7 +119,7 @@ export async function listDownloadedModels(
   const models: ModelMeta[] = [];
   const sourceDirs = await listSourceDirs(category);
   for (const sourceDir of sourceDirs) {
-    const group = await listDownloadedModelsAtBase(sourceDir);
+    const group = await listDownloadedModelsAtBase(category, sourceDir);
     models.push(...group);
   }
 
@@ -231,7 +236,14 @@ async function listWithMetadataAtBase(
     }
   }
 
-  return modelsWithMetadata;
+  const rederived = await rederiveCatalogFields(
+    category,
+    modelsWithMetadata.map((item) => item.model)
+  );
+  return modelsWithMetadata.map((item, i) => ({
+    ...item,
+    model: rederived[i] ?? item.model,
+  }));
 }
 
 export async function cleanupLeastRecentlyUsed(

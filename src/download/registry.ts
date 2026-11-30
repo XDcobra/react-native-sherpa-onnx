@@ -4,6 +4,7 @@ import {
   readFile,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
+import { rederiveCatalogFields } from './catalogHints';
 import { CACHE_TTL_MINUTES } from './constants';
 import { emitModelsListUpdated } from './downloadEvents';
 import { filterLanguageIdWhisperModels } from './languageIdWhisper';
@@ -88,7 +89,8 @@ function isCacheFresh(payload: CachePayload, ttlMinutes: number): boolean {
   }
 
   const ageMs = Date.now() - updated;
-  return ageMs < ttlMinutes * 60 * 1000;
+  // A timestamp in the future (clock moved back) must not keep the cache fresh forever.
+  return ageMs >= 0 && ageMs < ttlMinutes * 60 * 1000;
 }
 
 function toModelMeta(
@@ -144,9 +146,11 @@ async function loadCacheFromDisk(
   const raw = await readFile(cachePath, 'utf8');
   const parsed = JSON.parse(raw) as CachePayloadWithSource;
 
+  // The stored detect fields are a snapshot of the detect that wrote the file; derive
+  // them again so a detect fix reaches an old cache without waiting for a refresh.
   const payload: CachePayload = {
     lastUpdated: parsed.lastUpdated,
-    models: parsed.models,
+    models: await rederiveCatalogFields(category, parsed.models ?? []),
   };
 
   memoryCacheBySourceCategory.set(key, payload);
