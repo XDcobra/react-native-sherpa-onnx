@@ -9,6 +9,7 @@
 #include "pyannote-segmentation-session.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #endif
+#include "../ort/NativeRunGuard.h"
 
 #include <algorithm>
 #include <chrono>
@@ -95,6 +96,8 @@ struct SegEngine {
   double silenceAccumulatedMs = 0.0;
 #if !defined(SHERPA_SEG_ENGINE_STUB_INFERENCE)
   std::shared_ptr<sherpaonnx::VadEngineWrapper> vadRuntime;
+  /** The VAD run failed (e.g. <MODULE>_PROVIDER_FAILED off cpu): no more VAD evaluation. */
+  bool vadRunFailed = false;
 #endif
   int vadFrameSize = 0;
   std::vector<float> pendingVadSamples;
@@ -716,14 +719,23 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
 
   if (engine->policy.evaluator == "speech_vad_model") {
 #if !defined(SHERPA_SEG_ENGINE_STUB_INFERENCE)
-    if (!engine->vadRuntime || engine->vadFrameSize <= 0) return;
+    if (!engine->vadRuntime || engine->vadRunFailed || engine->vadFrameSize <= 0) return;
     const int frameSize = std::max(1, engine->vadFrameSize);
     engine->pendingVadSamples.insert(engine->pendingVadSamples.end(), samples, samples + count);
-    while (static_cast<int>(engine->pendingVadSamples.size()) >= frameSize) {
-      engine->vadRuntime->acceptWaveform(engine->pendingVadSamples.data(), frameSize);
-      seg_append_runtime_vad_segments(engine, "vad_boundary");
-      engine->pendingVadSamples.erase(engine->pendingVadSamples.begin(),
-                                       engine->pendingVadSamples.begin() + frameSize);
+    // The VAD runs inside the audio append (mic callbacks, pipeline workers): a run
+    // failure must not leave it. It stops this engine's VAD evaluation and is logged.
+    try {
+      while (static_cast<int>(engine->pendingVadSamples.size()) >= frameSize) {
+        engine->vadRuntime->acceptWaveform(engine->pendingVadSamples.data(), frameSize);
+        seg_append_runtime_vad_segments(engine, "vad_boundary");
+        engine->pendingVadSamples.erase(engine->pendingVadSamples.begin(),
+                                         engine->pendingVadSamples.begin() + frameSize);
+      }
+    } catch (const std::exception &e) {
+      engine->vadRunFailed = true;
+      engine->pendingVadSamples.clear();
+      seg_engine_log("speech_vad_model run failed, VAD evaluation stopped id=%s: %s",
+                     engine->engineId.c_str(), e.what());
     }
 #endif
     return;
@@ -753,17 +765,24 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   if (!engine || engine->state != SegEngineState::Active) return;
   if (engine->policy.evaluator == "speech_vad_model") {
 #if !defined(SHERPA_SEG_ENGINE_STUB_INFERENCE)
-    if (!engine->vadRuntime || engine->vadFrameSize <= 0) return;
+    if (!engine->vadRuntime || engine->vadRunFailed || engine->vadFrameSize <= 0) return;
     const int frameSize = std::max(1, engine->vadFrameSize);
-    if (!engine->pendingVadSamples.empty()) {
-      std::vector<float> tail(static_cast<size_t>(frameSize), 0.0f);
-      std::copy(engine->pendingVadSamples.begin(), engine->pendingVadSamples.end(), tail.begin());
-      engine->vadRuntime->acceptWaveform(tail.data(), frameSize);
+    try {
+      if (!engine->pendingVadSamples.empty()) {
+        std::vector<float> tail(static_cast<size_t>(frameSize), 0.0f);
+        std::copy(engine->pendingVadSamples.begin(), engine->pendingVadSamples.end(), tail.begin());
+        engine->vadRuntime->acceptWaveform(tail.data(), frameSize);
+        engine->pendingVadSamples.clear();
+        seg_append_runtime_vad_segments(engine, "vad_boundary");
+      }
+      engine->vadRuntime->flush();
+      seg_append_runtime_vad_segments(engine, "finalize");
+    } catch (const std::exception &e) {
+      engine->vadRunFailed = true;
       engine->pendingVadSamples.clear();
-      seg_append_runtime_vad_segments(engine, "vad_boundary");
+      seg_engine_log("speech_vad_model flush failed, VAD evaluation stopped id=%s: %s",
+                     engine->engineId.c_str(), e.what());
     }
-    engine->vadRuntime->flush();
-    seg_append_runtime_vad_segments(engine, "finalize");
 #endif
     return;
   }
@@ -1469,6 +1488,11 @@ bool seg_engine_segment_offline(const std::string &bufferId, const std::string &
     return seg_segment_offline_speech(bufferId, policy, outBufferId, segmentCount, errorCode,
                                       error);
   } catch (const std::exception &e) {
-    return seg_fail(errorCode, error, "SEGMENT_INTERNAL_ERROR", e.what());
+    // A VAD run that failed off cpu keeps its code (VAD_PROVIDER_FAILED).
+    const std::string what = e.what();
+    if (sherpaonnx::IsProviderFailureMessage(what)) {
+      return seg_fail(errorCode, error, what.substr(0, what.find(':')).c_str(), what);
+    }
+    return seg_fail(errorCode, error, "SEGMENT_INTERNAL_ERROR", what);
   }
 }

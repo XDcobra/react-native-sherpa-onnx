@@ -46,7 +46,9 @@ export type SpeechVadSegmentationPolicy = SegmentationPolicyCommon & {
   /**
    * Execution provider of the VAD model (`'cpu'` default, `'coreml'`, `'nnapi'`,
    * `'xnnpack'`). Init steps per provider and iOS version: see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`. A VAD run that
+   * fails off cpu: offline segmentation rejects with `VAD_PROVIDER_FAILED`; a
+   * live engine stops its VAD evaluation and logs the error.
    */
   provider?: string;
   vadThreshold?: number;
