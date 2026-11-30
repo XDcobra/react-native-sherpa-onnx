@@ -20,8 +20,6 @@ enum class Throw {
 };
 
 struct State {
-  // Provider string of the last offline / online denoiser Create call.
-  std::string denoiserProvider;
   Throw create = Throw::kNone;
   Throw run = Throw::kNone;
   // Live objects handed out by the fake engine: a leak shows as non-zero.
