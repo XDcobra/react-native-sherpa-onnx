@@ -118,3 +118,10 @@
     void onProgress(...);
     void onChunk(...);
 }
+
+# JNI: JniGuardNativeRun looks the exception up with FindClass and throws it with
+# ThrowNew(String); a renamed class makes the lookup fail and every out-of-memory
+# mapping that relies on the typed exception falls back to a plain RuntimeException.
+-keep class com.sherpaonnx.errors.NativeOutOfMemoryException {
+    <init>(java.lang.String);
+}
