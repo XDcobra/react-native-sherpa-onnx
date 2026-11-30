@@ -503,7 +503,7 @@ function resumeDownload(
 ): Promise<DownloadResult>;
 ```
 
-Resumes a paused/interrupted download. For a failed download (`phase: 'failed'`, see below) it continues from the entry's `retryFrom` step. Nothing is retried unless you call it.
+Resumes a paused/interrupted download. For a failed download (`phase: 'failed'`, see below) it continues from the entry's `retryFrom` step. A download paused while its supplement files were fetched (`resumeFrom: 'finish'`) skips the transfer and extraction and only finishes the install. Nothing is retried unless you call it.
 
 ```ts
 const failed = (await getIncompleteDownloads(cat)).find((d) => d.phase === 'failed');
@@ -521,7 +521,7 @@ function getIncompleteDownloads(
 
 Lists paused/interrupted downloads and downloads whose post-download processing failed in one category/source. Discriminate on `phase`:
 
-- `'downloading'` — paused or interrupted transfer (`InterruptedDownload`: `startedAt`, `downloadPath`, `bytesDownloaded?`, `totalBytes?`).
+- `'downloading'` — paused or interrupted download (`InterruptedDownload`: `resumeFrom`, `startedAt`, `downloadPath`, `bytesDownloaded?`, `totalBytes?`). `resumeFrom` is `'download'` (transfer or extraction continues) or `'finish'` (paused while fetching supplements: the extracted model dir is kept, the archive is deleted unless `deleteArchiveAfterExtract: false`, and a resume only fetches the supplements and writes the ready marker).
 - `'failed'` — `FailedDownload`: `failedStep`, `errorCode` (a `DOWNLOAD_*` code), `message`, `retryFrom`, `failedAt`, plus `modelId`, `sourceId`, `model`.
 
 ```ts
