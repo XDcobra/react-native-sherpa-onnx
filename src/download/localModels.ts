@@ -16,7 +16,6 @@ import {
   getManifestPath,
   getModelDir,
   getModelsBaseDir,
-  getNativeAssetExtractedModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
 } from './paths';
@@ -28,7 +27,7 @@ import {
   type ModelWithMetadata,
   type SourceSelectorOptions,
 } from './types';
-import { removeDirectoryRecursive, resolveActualModelDir } from './validation';
+import { resolveActualModelDir } from './validation';
 
 function resolveSourceId(source?: string | 'default'): string {
   if (!source || source === 'default') {
@@ -324,8 +323,6 @@ export async function deleteModel(
     await unlink(extractionStatePath);
   }
   await clearFailedDownload(category, id, sourceId);
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
 
   const list = await listDownloadedModels(category, { source: sourceId });
   emitModelsListUpdated(category, list);

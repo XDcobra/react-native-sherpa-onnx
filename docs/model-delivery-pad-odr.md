@@ -240,6 +240,8 @@ Documents/models/                       ← app-defined sandbox (not PAD/ODR)
 | List | `listModelsAtPath` | `dir: targetDir`, `recursive` |
 | Init | `detectSttModel` / engines | `{ kind: 'fs', path: \`${targetDir}/<modelId>\` }` |
 
+`Documents/models/` belongs to the app. The download manager never reads, writes or deletes there, so ids may match download-manager model ids without affecting each other (see [Download manager](./download-manager.md#source-aware-storage-layout)).
+
 ---
 
 ## Delivery modes

@@ -42,7 +42,6 @@ import {
   getArchivePath,
   getDownloadStatePath,
   getModelDir,
-  getNativeAssetExtractedModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
   getTempModelDir,
@@ -148,12 +147,6 @@ async function cleanupCanceledDownload(
 
   try {
     await removeIfExists(downloadPath);
-  } catch {
-    // ignore
-  }
-
-  try {
-    await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
   } catch {
     // ignore
   }
@@ -1189,8 +1182,6 @@ export async function deleteIncompleteDownload(
       }
     }
   }
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
 
   try {
     const list = await listDownloadedModels(category, { source: sourceId });
