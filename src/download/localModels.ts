@@ -7,6 +7,7 @@ import {
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { emitModelsListUpdated } from './downloadEvents';
+import { clearFailedDownload } from './failedDownload';
 import {
   getCachePath,
   getCacheDir,
@@ -322,6 +323,7 @@ export async function deleteModel(
   if (await exists(extractionStatePath)) {
     await unlink(extractionStatePath);
   }
+  await clearFailedDownload(category, id, sourceId);
 
   await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
 

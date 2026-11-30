@@ -1,3 +1,4 @@
+import type { DownloadErrorCode } from './sources/errors';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
 export enum ModelCategory {
@@ -114,6 +115,51 @@ export type DownloadState = {
   bytesDownloaded?: number;
   totalBytes?: number;
 };
+
+/** Step of the post-download processing that failed. */
+export type DownloadFailedStep =
+  | 'extract'
+  | 'checksum'
+  | 'validate'
+  | 'supplements'
+  | 'finalize';
+
+/**
+ * Where a retry of a failed download continues. `download` starts over (the failed
+ * files are already removed); `finish` keeps the extracted model and only fetches the
+ * supplement files and writes the ready marker.
+ */
+export type DownloadRetryFrom = 'download' | 'finish';
+
+/** A download whose post-download processing failed. Nothing retries it by itself. */
+export type FailedDownload = {
+  modelId: string;
+  sourceId: string;
+  category: ModelCategory;
+  phase: 'failed';
+  model: ModelMeta;
+  failedStep: DownloadFailedStep;
+  errorCode: DownloadErrorCode;
+  message: string;
+  retryFrom: DownloadRetryFrom;
+  /** ISO timestamp. */
+  failedAt: string;
+};
+
+/** A download that was paused or interrupted during the transfer; resumable. */
+export type InterruptedDownload = {
+  modelId: string;
+  category: ModelCategory;
+  phase: 'downloading';
+  startedAt: string;
+  downloadPath: string;
+  model: ModelMeta;
+  bytesDownloaded?: number;
+  totalBytes?: number;
+};
+
+/** Entry of `getIncompleteDownloads`; discriminate on `phase`. */
+export type IncompleteDownload = InterruptedDownload | FailedDownload;
 
 export type ExtractionState = {
   modelId: string;

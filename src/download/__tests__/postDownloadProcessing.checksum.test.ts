@@ -18,6 +18,8 @@ jest.mock('../downloadEvents', () => ({
   emitModelsListUpdated: jest.fn(),
 }));
 jest.mock('../paths', () => ({
+  getDownloadFailedPath: () => '/m/.failed.json',
+  getSourceModelsBaseDir: () => '/m',
   getExtractionStatePath: () => '/m/.extract-state.json',
   getManifestPath: () => '/m/manifest.json',
   getReadyMarkerPath: () => '/m/.ready',
@@ -118,6 +120,32 @@ describe('resume state after a failed run', () => {
     const removed = fs.unlink.mock.calls.map((c) => c[0]);
     expect(removed).toContain('/m/.state.json');
     expect(removed).toContain('/m/.extract-state.json');
+  });
+
+  it('writes no failure record when the run is aborted', async () => {
+    const fsMock = jest.requireMock('@dr.pogodin/react-native-fs') as {
+      writeFile: jest.Mock;
+    };
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      runPostDownloadProcessing({
+        category: 'speakerEmbedding' as never,
+        id: 'voiceprint',
+        model,
+        downloadPath: '/m/voiceprint.onnx',
+        modelDir: '/m',
+        isArchive: false,
+        statePath: '/m/.state.json',
+        signal: controller.signal,
+        getDownloadedList: async () => [],
+      } as never)
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fsMock.writeFile).not.toHaveBeenCalledWith(
+      '/m/.failed.json',
+      expect.anything(),
+      'utf8'
+    );
   });
 
   it('keeps the state when the run is aborted (pause or cancel)', async () => {

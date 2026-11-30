@@ -27,6 +27,12 @@ import {
   type ForegroundDownloadTask,
 } from './foregroundDownload';
 import { emitDownloadProgress, emitModelsListUpdated } from './downloadEvents';
+import {
+  type FailedDownloadRecord,
+  clearFailedDownload,
+  listFailedDownloads,
+  readFailedDownload,
+} from './failedDownload';
 import { listDownloadedModels } from './localModels';
 import { consumePausedExtractionRequest } from './modelExtraction';
 import {
@@ -40,7 +46,7 @@ import {
 } from './paths';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
 import { getArchiveBytes, getSupplementBytes } from './supplementFiles';
-import { getModelById } from './registry';
+import { getModelById, refreshModels } from './registry';
 import {
   assertSupportedLayout,
   assertValidLayoutAssets,
@@ -48,6 +54,8 @@ import {
 import {
   type DownloadOptions,
   type DownloadResult,
+  type IncompleteDownload,
+  type InterruptedDownload,
   type ModelMeta,
   ModelCategory,
   PauseError,
@@ -497,6 +505,9 @@ async function downloadModelOnce(
     }
   }
 
+  // A fresh download replaces the failure record of an earlier attempt.
+  await clearFailedDownload(category, id, sourceId);
+
   const downloadState: DownloadStateFile = {
     modelId: id,
     sourceId,
@@ -816,34 +827,16 @@ async function listDownloadStateModelIds(
   return ids;
 }
 
+/**
+ * Downloads that can be resumed or retried: transfers that were paused or interrupted
+ * (`phase: 'downloading'`) and downloads whose post-download processing failed
+ * (`phase: 'failed'`). Listing never restarts anything.
+ */
 export async function getIncompleteDownloads(
   category: ModelCategory,
   options?: { source?: string | 'default' }
-): Promise<
-  Array<{
-    modelId: string;
-    category: ModelCategory;
-    phase: 'downloading';
-    startedAt: string;
-    downloadPath: string;
-    model: ModelMeta;
-    bytesDownloaded?: number;
-    totalBytes?: number;
-  }>
-> {
-  const statesByModelId = new Map<
-    string,
-    {
-      modelId: string;
-      category: ModelCategory;
-      phase: 'downloading';
-      startedAt: string;
-      downloadPath: string;
-      model: ModelMeta;
-      bytesDownloaded?: number;
-      totalBytes?: number;
-    }
-  >();
+): Promise<IncompleteDownload[]> {
+  const statesByModelId = new Map<string, InterruptedDownload>();
 
   const sourceId = resolveSourceId(options?.source);
 
@@ -904,11 +897,87 @@ export async function getIncompleteDownloads(
     }
   }
 
-  return [...statesByModelId.values()];
+  const failed: IncompleteDownload[] = [];
+  for (const record of await listFailedDownloads(category, sourceId)) {
+    if (statesByModelId.has(record.modelId)) {
+      continue;
+    }
+    if (
+      await exists(
+        getReadyMarkerPath(category, record.modelId, record.sourceId)
+      )
+    ) {
+      await clearFailedDownload(category, record.modelId, record.sourceId);
+      continue;
+    }
+    failed.push({
+      modelId: record.modelId,
+      sourceId: record.sourceId,
+      category: record.category,
+      phase: 'failed',
+      model: record.model,
+      failedStep: record.failedStep,
+      errorCode: record.errorCode,
+      message: record.message,
+      retryFrom: record.retryFrom,
+      failedAt: record.failedAt,
+    });
+  }
+
+  return [...statesByModelId.values(), ...failed];
 }
 
 /**
- * Resume an incomplete download for `id`.
+ * Retry of a failed download from `finish`: the extracted model directory is still
+ * there, so only the supplement files and the ready marker are missing.
+ */
+async function finishFailedDownload(
+  record: FailedDownloadRecord,
+  opts?: DownloadOptions
+): Promise<DownloadResult> {
+  const { category, modelId, model } = record;
+  const sourceId = resolveSourceId(record.sourceId);
+  const modelDir = getModelDir(category, modelId, sourceId);
+
+  if (!(await exists(modelDir))) {
+    // The kept files are gone; nothing to finish.
+    await clearFailedDownload(category, modelId, sourceId);
+    return downloadModel(category, modelId, {
+      ...opts,
+      source: sourceId,
+      overwrite: false,
+    });
+  }
+
+  return runPostDownloadProcessing({
+    category,
+    id: modelId,
+    model,
+    downloadPath: getArchivePath(
+      category,
+      modelId,
+      model.layout,
+      model.assets,
+      sourceId
+    ),
+    modelDir,
+    isArchive: model.layout.kind === 'archive',
+    statePath: getDownloadStatePath(category, modelId, sourceId),
+    signal: opts?.signal,
+    verifyChecksum: opts?.verifyChecksum,
+    onChecksumMismatch: opts?.onChecksumMismatch,
+    deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
+    onProgress: opts?.onProgress,
+    getDownloadedList: () =>
+      listDownloadedModels(category, { source: sourceId }),
+    finishOnly: { sizeOnDisk: record.sizeOnDisk },
+  });
+}
+
+/**
+ * Resume an incomplete download for `id`. For a failed download (see
+ * `getIncompleteDownloads`) it continues from its `retryFrom` step; the failure record
+ * goes away on success.
  * @throws {DownloadError} `DOWNLOAD_UNKNOWN_SOURCE` — `source` is not registered.
  * @throws {DownloadError} `DOWNLOAD_NETWORK_FAILED` — transport failed before an HTTP status.
  * @throws {DownloadError} `DOWNLOAD_HTTP_STATUS` — server returned a non-success status.
@@ -929,6 +998,22 @@ export async function resumeDownload(
 
   if (opts?.signal?.aborted) {
     throw createAbortError();
+  }
+
+  const failed = await readFailedDownload(category, id, sourceId);
+  if (failed?.retryFrom === 'finish') {
+    return finishFailedDownload(failed, opts);
+  }
+  if (failed) {
+    // A source can replace a file under the same name; take the current digest.
+    try {
+      await refreshModels(category, {
+        forceRefresh: true,
+        source: failed.sourceId,
+      });
+    } catch {
+      // Offline: the cached entry is used.
+    }
   }
 
   return downloadModel(category, id, {
@@ -1020,6 +1105,7 @@ export async function deleteIncompleteDownload(
   if (await exists(statePath)) {
     await unlink(statePath);
   }
+  await clearFailedDownload(category, id, sourceId);
 
   const baseDir = getSourceModelsBaseDir(category, sourceId);
   if (await exists(baseDir)) {
