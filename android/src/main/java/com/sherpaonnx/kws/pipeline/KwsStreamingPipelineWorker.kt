@@ -5,8 +5,10 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
+import com.sherpaonnx.kws.core.KwsErrorCodes
 import com.sherpaonnx.kws.facade.SherpaOnnxKwsHelper
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -60,6 +62,8 @@ class KwsStreamingPipelineWorker(
   private var unitsWritten = 0L
   @Volatile
   private var error: String? = null
+  @Volatile
+  private var errorCode: String? = null
   private var audioCursorId: Int = -1
   private var hitCount = 0
   private var decodeStepsTotal = 0L
@@ -158,8 +162,11 @@ class KwsStreamingPipelineWorker(
           )
         }
       }
-    } catch (e: Exception) {
-      error = e.message ?: "Unknown error in KWS pipeline"
+    } catch (e: Throwable) {
+      // No Error may end the worker thread unreported: the status carries the failure.
+      val failure = PipelineFailures.classify(e, KwsErrorCodes.OUT_OF_MEMORY, KwsErrorCodes.INTERNAL_ERROR, "keyword spotting")
+      error = failure.message
+      errorCode = failure.code
       Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", e)
     } finally {
       NativeInstanceGate.endUse(gateKey)
@@ -280,7 +287,7 @@ class KwsStreamingPipelineWorker(
           try {
             autoFlushAndCommit(endOfAudio = false)
             cmd.completion.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -288,7 +295,7 @@ class KwsStreamingPipelineWorker(
           try {
             SherpaOnnxKwsHelper.nativeResetStream(instanceId, streamId)
             cmd.completion.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -384,6 +391,7 @@ class KwsStreamingPipelineWorker(
     unitsRead = unitsRead,
     unitsWritten = unitsWritten,
     error = error,
+    errorCode = errorCode,
   )
 
   override fun release() {

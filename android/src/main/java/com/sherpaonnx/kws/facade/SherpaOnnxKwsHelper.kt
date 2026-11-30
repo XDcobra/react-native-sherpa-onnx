@@ -363,6 +363,11 @@ internal class SherpaOnnxKwsHelper(
           } else {
             putNull("error")
           }
+          if (completion.errorCode != null) {
+            putString("errorCode", completion.errorCode)
+          } else {
+            putNull("errorCode")
+          }
         }
 
         context

@@ -3,6 +3,7 @@ package com.sherpaonnx.punctuation.pipeline
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.facade.SherpaOnnxPunctuationHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
@@ -22,6 +23,10 @@ internal class PunctuationOfflineLivePipelineWorker(
 ) {
 
   private val gateKey = SherpaOnnxPunctuationHelper.gateKey(instanceId)
+
+  override val outOfMemoryCode = PunctuationErrorCodes.OUT_OF_MEMORY
+  override val failureCode = PunctuationErrorCodes.PUNCTUATE_FAILED
+  override val featureName = "punctuation"
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return

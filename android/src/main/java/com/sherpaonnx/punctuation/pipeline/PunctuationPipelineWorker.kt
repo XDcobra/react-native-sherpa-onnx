@@ -3,6 +3,8 @@ package com.sherpaonnx.punctuation.pipeline
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.facade.SherpaOnnxOnlinePunctuationHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
@@ -32,6 +34,7 @@ internal class PunctuationPipelineWorker(
   @Volatile private var unitsRead = 0L
   @Volatile private var unitsWritten = 0L
   @Volatile private var error: String? = null
+  @Volatile private var errorCode: String? = null
 
   private var textCursorId: Int = -1
   private var appendListenerToken: Int = -1
@@ -77,8 +80,11 @@ internal class PunctuationPipelineWorker(
           continue
         }
       }
-    } catch (e: Exception) {
-      error = e.message ?: "Unknown error in punctuation pipeline"
+    } catch (e: Throwable) {
+      // No Error may end the worker thread unreported: the status carries the failure.
+      val failure = PipelineFailures.classify(e, PunctuationErrorCodes.OUT_OF_MEMORY, PunctuationErrorCodes.PIPELINE_FAILED, "punctuation")
+      error = failure.message
+      errorCode = failure.code
     } finally {
       if (textCursorId >= 0) inputEntry.releaseSegmentCursor(textCursorId)
       if (appendListenerToken >= 0) inputEntry.removeAppendListener(appendListenerToken)
@@ -164,7 +170,7 @@ internal class PunctuationPipelineWorker(
               postFinishFlushCompleted = true
             }
             cmd.completion.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -173,7 +179,7 @@ internal class PunctuationPipelineWorker(
             while (inputEntry.drainSegments(textCursorId, 100).isNotEmpty()) { /* skip */ }
             postFinishFlushCompleted = false
             cmd.completion.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -227,6 +233,7 @@ internal class PunctuationPipelineWorker(
     unitsRead = unitsRead,
     unitsWritten = unitsWritten,
     error = error,
+    errorCode = errorCode,
   )
 
   override fun release() {

@@ -200,6 +200,10 @@ class SttPipelineWorker(
       failOutOfMemory(e.message)
     } catch (e: Exception) {
       error = e.message ?: "Unknown error in STT pipeline"
+    } catch (e: Error) {
+      // No Error may end the worker unreported.
+      errorCode = SttErrorCodes.INTERNAL_ERROR
+      error = e.message ?: "Unknown error in STT pipeline"
     } finally {
       inputEntry.releaseCursor(audioCursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }

@@ -398,6 +398,11 @@ class SherpaOnnxOnlinePunctuationHelper(
         putDouble("unitsRead", completion.unitsRead.toDouble())
         putDouble("unitsWritten", completion.unitsWritten.toDouble())
         if (completion.error != null) putString("error", completion.error) else putNull("error")
+        if (completion.errorCode != null) {
+          putString("errorCode", completion.errorCode)
+        } else {
+          putNull("errorCode")
+        }
       }
       context
         .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

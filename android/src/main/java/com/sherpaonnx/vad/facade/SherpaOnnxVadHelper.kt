@@ -696,6 +696,7 @@ class SherpaOnnxVadHelper(
       putDouble("unitsRead", status.unitsRead.toDouble())
       putDouble("unitsWritten", status.unitsWritten.toDouble())
       if (status.error.isNullOrBlank()) putNull("error") else putString("error", status.error)
+      if (status.errorCode.isNullOrBlank()) putNull("errorCode") else putString("errorCode", status.errorCode)
     }
     promise.resolve(map)
   }
