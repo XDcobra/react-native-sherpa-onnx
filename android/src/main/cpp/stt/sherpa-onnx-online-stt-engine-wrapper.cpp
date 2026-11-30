@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include "sherpa-onnx-stt-modeling-unit.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-validate-online-stt.h"
 
@@ -368,18 +369,16 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(
 }
 
 bool OnlineSttWrapper::createStream(const std::string& streamId,
-                                    const std::string& hotwords) {
+                                    const std::string& hotwords,
+                                    SttNativeFailure* failure) {
   if (!pImpl->initialized || !pImpl->recognizer) return false;
   if (pImpl->streams.count(streamId)) return false;
-  try {
+  return GuardSttNativeRun(failure, [&] {
     sherpa_onnx::cxx::OnlineStream stream =
         hotwords.empty() ? pImpl->recognizer->CreateStream()
                          : pImpl->recognizer->CreateStream(hotwords);
     pImpl->streams.emplace(streamId, std::move(stream));
-    return true;
-  } catch (...) {
-    return false;
-  }
+  });
 }
 
 void OnlineSttWrapper::acceptWaveform(const std::string& streamId,

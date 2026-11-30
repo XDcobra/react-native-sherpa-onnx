@@ -12,7 +12,10 @@ namespace sherpaonnx {
 // A C++ exception must never leave a JNI entry point (std::terminate aborts
 // the whole app). JniGuardNativeRun runs fn(); on a C++ exception it throws a
 // java.lang.RuntimeException carrying the original text and returns false, so
-// the Kotlin caller rejects its promise like for any other native failure.
+// the Kotlin caller rejects its promise like for any other native failure. A
+// std::bad_alloc throws com.sherpaonnx.errors.NativeOutOfMemoryException (a
+// RuntimeException) instead, so the Kotlin caller can map it to its module's
+// <MODULE>_OUT_OF_MEMORY code.
 inline void JniThrowRuntimeException(JNIEnv* env, const std::string& message) {
   if (env == nullptr || env->ExceptionCheck()) return;
   jclass cls = env->FindClass("java/lang/RuntimeException");
@@ -22,11 +25,36 @@ inline void JniThrowRuntimeException(JNIEnv* env, const std::string& message) {
   }
 }
 
+inline void JniThrowOutOfMemory(JNIEnv* env, const std::string& message) {
+  if (env == nullptr || env->ExceptionCheck()) return;
+  jclass cls = env->FindClass("com/sherpaonnx/errors/NativeOutOfMemoryException");
+  if (cls == nullptr) {
+    // Class lookup failed (pending NoClassDefFoundError): fall back to the
+    // generic exception so the failure still reaches Kotlin.
+    env->ExceptionClear();
+    JniThrowRuntimeException(env, message);
+    return;
+  }
+  env->ThrowNew(cls, message.c_str());
+  env->DeleteLocalRef(cls);
+}
+
+// Throws the Java exception for a failed guarded call.
+inline void JniThrowNativeFailure(JNIEnv* env, const NativeRunFailure& failure) {
+  if (failure.outOfMemory) {
+    JniThrowOutOfMemory(env, failure.message);
+  } else {
+    JniThrowRuntimeException(env, failure.message);
+  }
+}
+
 template <class F>
 bool JniGuardNativeRun(JNIEnv* env, const char* operation, F&& fn) {
-  std::string error;
-  if (GuardNativeRun(operation, &error, std::forward<F>(fn))) return true;
-  JniThrowRuntimeException(env, error);
+  NativeRunFailure failure;
+  if (GuardNativeRunReport(operation, &failure, std::forward<F>(fn))) {
+    return true;
+  }
+  JniThrowNativeFailure(env, failure);
   return false;
 }
 

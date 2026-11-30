@@ -62,6 +62,49 @@ TEST_F(NativeRunExceptionTest, GuardHandlesNonStdException) {
   EXPECT_TRUE(Contains(error, "unknown C++ exception"));
 }
 
+// ---- out-of-memory report of the shared guard --------------------------------
+
+TEST_F(NativeRunExceptionTest, GuardReportFlagsBadAllocAsOutOfMemory) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "OnlineRecognizer Decode", &failure,
+      [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_TRUE(failure.outOfMemory);
+  EXPECT_TRUE(Contains(failure.message, "OnlineRecognizer Decode failed:"))
+      << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, GuardReportDoesNotFlagOtherFailures) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "Op", &failure, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_TRUE(Contains(failure.message, fake_engine::kRunMessage));
+
+  sherpaonnx::NativeRunFailure unknown;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "Op", &unknown, [] { fake_engine::ThrowNow(Throw::kNonStd); }));
+  EXPECT_FALSE(unknown.outOfMemory);
+  EXPECT_TRUE(Contains(unknown.message, "unknown C++ exception"));
+}
+
+TEST_F(NativeRunExceptionTest, GuardReportStaysCleanOnSuccessAndNullFailure) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_TRUE(sherpaonnx::GuardNativeRunReport("Op", &failure, [] {}));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_TRUE(failure.message.empty());
+  // A caller that does not care passes nullptr; the exception is still caught.
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "Op", nullptr, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+}
+
+TEST_F(NativeRunExceptionTest, GuardKeepsBadAllocTextForStringCallers) {
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRun(
+      "Op", &error, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_TRUE(Contains(error, "Op failed:")) << error;
+}
+
 // ---- STT native guard -------------------------------------------------------
 
 TEST_F(NativeRunExceptionTest, SttGuardMapsBadAllocToOutOfMemory) {

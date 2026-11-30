@@ -1,6 +1,7 @@
 #pragma once
 
 #include <exception>
+#include <new>
 #include <string>
 #include <utility>
 
@@ -20,18 +21,53 @@ inline std::string DescribeUnknownNativeException(const char* operation) {
   return std::string(operation) + " failed: unknown C++ exception";
 }
 
+// Why a guarded call failed. `outOfMemory` is set for std::bad_alloc so a caller
+// can map it to its module's out-of-memory code; `message` is the same text
+// GuardNativeRun reports ("<operation> failed: <what()>").
+struct NativeRunFailure {
+  bool outOfMemory = false;
+  std::string message;
+};
+
 // Runs fn(). Returns true when it completed. On a C++ exception returns false
-// and sets *error (when non-null) to "<operation> failed: <what()>".
+// and fills *failure (when non-null): `message` as above, `outOfMemory` true
+// for std::bad_alloc. The catch clauses match the engine's exceptions because
+// the SDK and the engine libraries share one libc++ on Android.
 template <class F>
-bool GuardNativeRun(const char* operation, std::string* error, F&& fn) {
+bool GuardNativeRunReport(const char* operation, NativeRunFailure* failure,
+                          F&& fn) {
   try {
     std::forward<F>(fn)();
     return true;
+  } catch (const std::bad_alloc& e) {
+    if (failure != nullptr) {
+      failure->outOfMemory = true;
+      failure->message = DescribeNativeException(operation, e);
+    }
   } catch (const std::exception& e) {
-    if (error != nullptr) *error = DescribeNativeException(operation, e);
+    if (failure != nullptr) {
+      failure->outOfMemory = false;
+      failure->message = DescribeNativeException(operation, e);
+    }
   } catch (...) {
-    if (error != nullptr) *error = DescribeUnknownNativeException(operation);
+    if (failure != nullptr) {
+      failure->outOfMemory = false;
+      failure->message = DescribeUnknownNativeException(operation);
+    }
   }
+  return false;
+}
+
+// Runs fn(). Returns true when it completed. On a C++ exception returns false
+// and sets *error (when non-null) to "<operation> failed: <what()>". Callers
+// that need to tell out-of-memory apart use GuardNativeRunReport.
+template <class F>
+bool GuardNativeRun(const char* operation, std::string* error, F&& fn) {
+  NativeRunFailure failure;
+  if (GuardNativeRunReport(operation, &failure, std::forward<F>(fn))) {
+    return true;
+  }
+  if (error != nullptr) *error = std::move(failure.message);
   return false;
 }
 
