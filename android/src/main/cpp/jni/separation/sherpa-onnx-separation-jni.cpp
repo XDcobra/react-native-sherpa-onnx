@@ -280,8 +280,11 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     }
     if (!result.success) {
       LOGE("nativeProcessSeparation failed: %s", result.error.c_str());
+      // Surface the engine's text to Kotlin instead of a bare null.
       if (result.outOfMemory) {
         sherpaonnx::JniThrowOutOfMemory(env, result.error);
+      } else if (!result.error.empty()) {
+        sherpaonnx::JniThrowRuntimeException(env, result.error);
       }
       return nullptr;
     }
@@ -368,8 +371,11 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     }
     if (!result.success) {
       LOGE("nativeProcessSeparationFromBuffer failed: %s", result.error.c_str());
+      // Surface the engine's text to Kotlin instead of a bare null.
       if (result.outOfMemory) {
         sherpaonnx::JniThrowOutOfMemory(env, result.error);
+      } else if (!result.error.empty()) {
+        sherpaonnx::JniThrowRuntimeException(env, result.error);
       }
       return nullptr;
     }
