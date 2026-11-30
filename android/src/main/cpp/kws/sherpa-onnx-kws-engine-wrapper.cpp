@@ -1,5 +1,6 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -75,6 +76,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.keywords_file = keywordsFile.c_str();
 
   if (!GuardNativeRunResult("SherpaOnnxCreateKeywordSpotter", &result, [&] {
+        SHERPAONNX_INJECT_OOM("kws", kInit);
         spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
       })) {
     spotter_ = nullptr;
@@ -127,6 +129,7 @@ bool KwsEngineWrapper::createStream(
   const SherpaOnnxOnlineStream* stream = nullptr;
   NativeRunFailure createFailure;
   if (!GuardNativeRunReport("SherpaOnnxCreateKeywordStream", &createFailure, [&] {
+        SHERPAONNX_INJECT_OOM("kws", kRun);
         if (keywords.empty()) {
           stream = SherpaOnnxCreateKeywordStream(spotter_);
         } else {
@@ -159,6 +162,7 @@ void KwsEngineWrapper::acceptWaveform(
   if (stream == nullptr || samples == nullptr || n == 0) {
     return;
   }
+  SHERPAONNX_INJECT_OOM("kws", kRun);
   SherpaOnnxOnlineStreamAcceptWaveform(
       stream, sampleRate, samples, static_cast<int32_t>(n));
 }
@@ -184,6 +188,7 @@ void KwsEngineWrapper::decode(const std::string& streamId) {
   if (spotter_ == nullptr || stream == nullptr) {
     return;
   }
+  SHERPAONNX_INJECT_OOM("kws", kRun);
   SherpaOnnxDecodeKeywordStream(spotter_, stream);
 }
 

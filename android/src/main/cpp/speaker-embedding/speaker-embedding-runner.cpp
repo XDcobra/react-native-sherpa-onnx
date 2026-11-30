@@ -1,4 +1,5 @@
 #include "speaker-embedding-runner.h"
+#include "../ort/OomInjection.h"
 
 #include "speaker-embedding-registry-key.h"
 #include "../ort/NativeRunGuard.h"
@@ -163,6 +164,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   NativeRunFailure createFailure;
   if (!GuardNativeRunReport("SherpaOnnxCreateSpeakerEmbeddingExtractor",
                             &createFailure, [&] {
+                              SHERPAONNX_INJECT_OOM("speaker_embedding", kInit);
                               extractor =
                                   SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
                             })) {
@@ -241,6 +243,7 @@ Status SpeakerEmbeddingRunner::Compute(
   NativeRunFailure guardFailure;
   if (!GuardNativeRunReport("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
                             &guardFailure, [&] {
+                        SHERPAONNX_INJECT_OOM("speaker_embedding", kRun);
                         result = [&]() -> Status {
       const auto* extractor = impl_->shared->extractor;
       const int32_t dim = impl_->shared->dim;

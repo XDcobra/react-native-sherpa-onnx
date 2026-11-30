@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "../ort/OomInjection.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect.h"
@@ -497,6 +498,7 @@ SttInitializeResult SttWrapper::initialize(
             LOGI("Initializing non-Whisper model");
         }
         try {
+            SHERPAONNX_INJECT_OOM("stt", kInit);
             auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
             if (created.Get() == nullptr) {
                 result.success = false;
@@ -811,6 +813,7 @@ SttInitializeResult SttWrapper::initializeCustom(
         }
 
         try {
+            SHERPAONNX_INJECT_OOM("stt", kInit);
             auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
             if (created.Get() == nullptr) {
                 result.error = "OfflineRecognizer::Create returned null";
@@ -899,6 +902,7 @@ SttRecognitionResult SttWrapper::transcribeFile(const std::string& filePath) {
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("stt", kRun);
         auto stream = pImpl->recognizer.value().CreateStream();
         if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
             stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
@@ -943,6 +947,7 @@ SttRecognitionResult SttWrapper::transcribeSamples(const float* samples, int32_t
         return empty;
     }
     try {
+        SHERPAONNX_INJECT_OOM("stt", kRun);
         auto stream = pImpl->recognizer.value().CreateStream();
         if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
             stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
@@ -980,6 +985,7 @@ SttRecognitionResult SttWrapper::transcribeSamplesChunked(const std::vector<floa
     const int32_t n = static_cast<int32_t>(samples.size());
     const int32_t cs = std::max(1, chunkSize);
     try {
+        SHERPAONNX_INJECT_OOM("stt", kRun);
         auto stream = pImpl->recognizer.value().CreateStream();
         if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
             stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());

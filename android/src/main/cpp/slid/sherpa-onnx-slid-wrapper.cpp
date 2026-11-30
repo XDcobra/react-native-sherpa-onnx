@@ -1,4 +1,5 @@
 #include "sherpa-onnx-slid-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -61,6 +62,7 @@ class SpokenLanguageIdWrapper::Impl {
     NativeRunFailure createFailure;
     if (!GuardNativeRunReport("SherpaOnnxCreateSpokenLanguageIdentification",
                               &createFailure, [&] {
+          SHERPAONNX_INJECT_OOM("language_id", kInit);
           handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config);
         })) {
       handle_ = nullptr;
@@ -106,6 +108,7 @@ class SpokenLanguageIdWrapper::Impl {
     NativeRunFailure runFailure;
     if (!GuardNativeRunReport("SherpaOnnxSpokenLanguageIdentificationCompute",
                               &runFailure, [&] {
+          SHERPAONNX_INJECT_OOM("language_id", kRun);
           SherpaOnnxOfflineStream* stream =
               SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream(handle_);
           if (stream == nullptr) {

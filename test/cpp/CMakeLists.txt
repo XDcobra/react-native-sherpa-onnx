@@ -2553,4 +2553,8 @@ if(TARGET GTest::gtest)
 else()
   target_link_libraries(native_run_exception_test PRIVATE gtest_main)
 endif()
+# The debug-only OOM fault injection (ort/OomInjection.h) is compiled in on the host
+# for this test; -UNDEBUG keeps it on in a Release host build.
+target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)

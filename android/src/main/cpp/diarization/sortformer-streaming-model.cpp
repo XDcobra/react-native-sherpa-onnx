@@ -1,6 +1,7 @@
 #include "sortformer-streaming-model.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <array>
@@ -336,6 +337,7 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kInit);
     auto impl = std::make_unique<Impl>();
     impl->session_options.SetIntraOpNumThreads(std::max(1, config_.num_threads));
     impl->session_options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
@@ -632,6 +634,7 @@ Status SortformerStreamingModel::StreamingUpdate(const float* chunk_feat,
   const int32_t subsampling = info_.subsampling;
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kRun);
     Ort::MemoryInfo& mem = impl_->memory_info;
 
     // 1. chunk tensor (1, current_len, feat_dim)

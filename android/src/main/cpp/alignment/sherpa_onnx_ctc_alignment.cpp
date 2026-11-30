@@ -10,6 +10,7 @@
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -763,6 +764,8 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
     return;
   }
 
+  SHERPAONNX_INJECT_OOM("alignment", kInit);
+
   if (g_ort_cache.session != nullptr) {
     g_ort_cache.api->ReleaseSession(g_ort_cache.session);
     g_ort_cache.session = nullptr;
@@ -855,6 +858,8 @@ static std::vector<std::vector<float>> RunOrtInference(
   if (samples.empty()) {
     return {};
   }
+
+  SHERPAONNX_INJECT_OOM("alignment", kRun);
 
   std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
   EnsureOrtSessionCacheLocked(modelPath, provider, num_threads);

@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "speaker-embedding-manager.h"
 #include "speaker-embedding-runner.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 #include "stt/sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
@@ -633,4 +635,69 @@ TEST_F(NativeRunExceptionTest, SpeakerEmbeddingOutOfMemoryCode) {
             kErrCompute);
   S().run = Throw::kNone;
   runner.Release();
+}
+
+// ---- debug-only fault injection: spec parser and matcher -------------------------
+
+TEST(OomInjectionTest, MatchesModulePhaseAndAll) {
+  using sherpaonnx::OomInjectionMatches;
+  using sherpaonnx::OomPhase;
+  EXPECT_TRUE(OomInjectionMatches("enhancement", "enhancement", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("enhancement", "enhancement", OomPhase::kInit));
+  EXPECT_TRUE(OomInjectionMatches("enhancement:run", "enhancement", OomPhase::kRun));
+  EXPECT_TRUE(OomInjectionMatches("enhancement:init", "enhancement", OomPhase::kInit));
+  EXPECT_FALSE(OomInjectionMatches("enhancement:init", "enhancement", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("enhancement", "separation", OomPhase::kRun));
+  EXPECT_TRUE(OomInjectionMatches("all", "language_id", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("all", "language_id", OomPhase::kInit));
+  EXPECT_TRUE(OomInjectionMatches("all:init", "kws", OomPhase::kInit));
+}
+
+TEST(OomInjectionTest, ParsesListsWithSpacesAndRejectsGarbage) {
+  using sherpaonnx::OomInjectionMatches;
+  using sherpaonnx::OomPhase;
+  EXPECT_TRUE(OomInjectionMatches("stt:init, vad ,kws:run", "vad", OomPhase::kRun));
+  EXPECT_TRUE(OomInjectionMatches("stt:init, vad ,kws:run", "stt", OomPhase::kInit));
+  EXPECT_TRUE(OomInjectionMatches("stt:init, vad ,kws:run", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("stt:init, vad ,kws:run", "stt", OomPhase::kRun));
+  // A prefix is not a match; an unknown phase matches nothing; empty and null are off.
+  EXPECT_FALSE(OomInjectionMatches("audio", "audio_tagging", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("audio_tagging", "audio", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("kws:later", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches(",,", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches(nullptr, "kws", OomPhase::kRun));
+}
+
+TEST(OomInjectionTest, ThrowsBadAllocOnlyWhenTheEnvironmentSwitchMatches) {
+  using sherpaonnx::MaybeInjectOom;
+  using sherpaonnx::OomPhase;
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_NO_THROW(MaybeInjectOom("vad", OomPhase::kRun));  // unset: cheap no-op
+  setenv("SHERPA_ONNX_INJECT_OOM", "vad:init", 1);
+  EXPECT_NO_THROW(MaybeInjectOom("vad", OomPhase::kRun));
+  EXPECT_THROW(MaybeInjectOom("vad", OomPhase::kInit), std::bad_alloc);
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kInit));
+  setenv("SHERPA_ONNX_INJECT_OOM", "all", 1);
+  EXPECT_THROW(MaybeInjectOom("kws", OomPhase::kRun), std::bad_alloc);
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kRun));
+}
+
+TEST_F(NativeRunExceptionTest, InjectedOutOfMemoryIsHandledLikeARealOne) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  setenv("SHERPA_ONNX_INJECT_OOM", "enhancement:init", 1);
+  const auto init = enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory) << init.error;
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  setenv("SHERPA_ONNX_INJECT_OOM", "enhancement", 1);
+  const auto run = enh.runSamples(kPcm, 16000);
+  EXPECT_TRUE(run.outOfMemory) << run.error;
+  EXPECT_TRUE(run.samples.empty());
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_TRUE(enh.runSamples(kPcm, 16000).error.empty());
 }

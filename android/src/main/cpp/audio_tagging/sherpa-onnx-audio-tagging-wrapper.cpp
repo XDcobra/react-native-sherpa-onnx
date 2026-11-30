@@ -1,4 +1,5 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -74,6 +75,7 @@ class AudioTaggingWrapper::Impl {
 
     NativeRunFailure createFailure;
     if (!GuardNativeRunReport("SherpaOnnxCreateAudioTagging", &createFailure, [&] {
+          SHERPAONNX_INJECT_OOM("audio_tagging", kInit);
           handle_ = SherpaOnnxCreateAudioTagging(&config);
         })) {
       handle_ = nullptr;
@@ -121,6 +123,7 @@ class AudioTaggingWrapper::Impl {
     bool streamNull = false;
     NativeRunFailure runFailure;
     const bool ran = GuardNativeRunReport("SherpaOnnxAudioTaggingCompute", &runFailure, [&] {
+      SHERPAONNX_INJECT_OOM("audio_tagging", kRun);
       const SherpaOnnxOfflineStream* stream =
           SherpaOnnxAudioTaggingCreateOfflineStream(handle_);
       if (stream == nullptr) {

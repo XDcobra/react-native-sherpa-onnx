@@ -17,6 +17,7 @@ This guide helps you plan model selection, estimate peak RAM, and avoid OOM cras
 - [Segment links metadata](#segment-links-metadata)
 - [Platform limits and OOM signals](#platform-limits-and-oom-signals)
   - [Out-of-memory error codes](#out-of-memory-error-codes)
+  - [Testing out-of-memory handling](#testing-out-of-memory-handling)
 - [Practical checklist](#practical-checklist)
 
 ---
@@ -165,6 +166,17 @@ A failed allocation inside the engine rejects with the module's code, on every o
 | Diarization | `DIARIZATION_OUT_OF_MEMORY` |
 | Voice activity detection | `VAD_OUT_OF_MEMORY` |
 | Keyword spotting | `KWS_OUT_OF_MEMORY` |
+
+### Testing out-of-memory handling
+
+> **Debug builds only.** The fault injection below is compiled only into debug native builds (Android: CMake build type Debug, no `NDEBUG`; iOS: Debug configuration, `DEBUG` defined). Release binaries do not contain it.
+
+To prove the whole chain (native guard, bridge, Kotlin or Objective-C, JS error code) without a real allocation failure, a debug build throws `std::bad_alloc` at the start of a guarded native call. The switch is read at every call, so it can change without restarting the app.
+
+- Android: system property `debug.sherpaonnx.inject_oom`, for example `adb shell setprop debug.sherpaonnx.inject_oom enhancement:run` (clear with `adb shell setprop debug.sherpaonnx.inject_oom ""`).
+- iOS: environment variable `SHERPA_ONNX_INJECT_OOM` (Xcode scheme, or `SIMCTL_CHILD_SHERPA_ONNX_INJECT_OOM=... xcrun simctl launch ...`).
+
+The value is a comma-separated list of `<module>[:run|:init]` entries; without a suffix the phase is `run`. Modules: `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, or `all`. A fired injection logs one line (`debug OOM injection fired: module=... phase=...`).
 
 ### General signals
 

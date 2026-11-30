@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 #ifdef __ANDROID__
@@ -94,6 +95,7 @@ class VadEngineWrapper::Impl {
 
     const float bufferSec = std::max(1.0f, config.bufferSizeSeconds);
     if (!GuardNativeRunResult("SherpaOnnxCreateVoiceActivityDetector", &out, [&] {
+          SHERPAONNX_INJECT_OOM("vad", kInit);
           handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec);
         })) {
       handle_ = nullptr;
@@ -114,11 +116,13 @@ class VadEngineWrapper::Impl {
 
   void acceptWaveform(const float* samples, int32_t n) {
     if (handle_ == nullptr || samples == nullptr || n <= 0) return;
+    SHERPAONNX_INJECT_OOM("vad", kRun);
     SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, samples, n);
   }
 
   void flush() {
     if (handle_ == nullptr) return;
+    SHERPAONNX_INJECT_OOM("vad", kRun);
     SherpaOnnxVoiceActivityDetectorFlush(handle_);
   }
 

@@ -1,6 +1,7 @@
 #include "pyannote-segmentation-model.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <array>
@@ -175,6 +176,7 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kInit);
     auto impl = std::make_unique<Impl>();
     impl->session_options.SetIntraOpNumThreads(
         std::max(1, options.num_threads));
@@ -313,6 +315,7 @@ Status PyannoteSegmentationModel::ForwardWindow(
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kRun);
     auto memory_info =
         Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     std::array<int64_t, 3> shape = {1, 1, meta_.window_size};

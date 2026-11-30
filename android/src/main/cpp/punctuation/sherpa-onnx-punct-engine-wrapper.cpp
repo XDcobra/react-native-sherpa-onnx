@@ -1,6 +1,7 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "punct-text-spacing.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -58,6 +59,7 @@ class OfflinePunctuationWrapper::Impl {
     config.model.provider = provider_.c_str();
 
     if (!GuardNativeRunResult("SherpaOnnxCreateOfflinePunctuation", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kInit);
           handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
         })) {
       handle_ = nullptr;
@@ -83,6 +85,7 @@ class OfflinePunctuationWrapper::Impl {
     }
     const char* result = nullptr;
     if (!GuardNativeRunResult("SherpaOfflinePunctuationAddPunct", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
@@ -171,6 +174,7 @@ class OnlinePunctuationWrapper::Impl {
     config.model.provider = provider_.c_str();
 
     if (!GuardNativeRunResult("SherpaOnnxCreateOnlinePunctuation", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kInit);
           handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
         })) {
       handle_ = nullptr;
@@ -197,6 +201,7 @@ class OnlinePunctuationWrapper::Impl {
     }
     const char* result = nullptr;
     if (!GuardNativeRunResult("SherpaOnnxOnlinePunctuationAddPunct", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());

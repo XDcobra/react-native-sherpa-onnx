@@ -3,6 +3,7 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-separation.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -226,6 +227,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
         engineConfig.uvrModel.c_str()
     );
     if (!GuardNativeRunResult("SherpaOnnxCreateOfflineSourceSeparation", &result, [&] {
+            SHERPAONNX_INJECT_OOM("separation", kInit);
             pImpl->separation =
                 SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
         })) {
@@ -302,6 +304,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
         engineConfig.uvrModel.c_str()
     );
     if (!GuardNativeRunResult("SherpaOnnxCreateOfflineSourceSeparation", &result, [&] {
+            SHERPAONNX_INJECT_OOM("separation", kInit);
             pImpl->separation =
                 SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
         })) {
@@ -359,6 +362,7 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
     bool nullOutput = false;
     const bool ran = GuardNativeRunResult(
         "SherpaOnnxOfflineSourceSeparationProcess", &result, [&] {
+            SHERPAONNX_INJECT_OOM("separation", kRun);
             // Spleeter's native path always reads channel 0 and 1; mono input alone
             // triggers SHERPA_ONNX_EXIT inside sherpa-onnx. UVR tolerates missing ch1.
             // Right channel is a copy; left is the caller view (read-only during Process).
