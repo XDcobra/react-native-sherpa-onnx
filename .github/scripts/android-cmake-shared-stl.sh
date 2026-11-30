@@ -4,7 +4,7 @@
 # Usage: android-cmake-shared-stl.sh <shim-dir>
 #
 # The upstream sherpa-onnx Android scripts default to c++_static and offer no
-# hook to change it. ONNX Runtime's build script takes no STL option either.
+# hook to change it. (ONNX Runtime has its own --android_cpp_shared option.)
 # This writes a small `cmake` wrapper into <shim-dir>; put <shim-dir> first on
 # PATH and every `cmake` configure run adds -DANDROID_STL=c++_shared. Build,
 # install, -E and -P invocations pass through unchanged. If a run already sets

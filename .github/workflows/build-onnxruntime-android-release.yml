@@ -105,13 +105,6 @@ jobs:
           add-to-path: true
           local-cache: false  # disable local cache to avoid linking errors: https://github.com/nttld/setup-ndk/issues/518#event-16541651206
 
-      - name: Use the shared libc++ (ANDROID_STL=c++_shared) for every CMake configure
-        run: |
-          # ONNX Runtime builds with a static libc++ unless --android_cpp_shared is given, and the build script passes no such option. With a static
-          # libc++ each .so has its own std::type_info, so the SDK cannot catch engine exceptions.
-          shim_dir="$(.github/scripts/android-cmake-shared-stl.sh "$RUNNER_TEMP/cmake-shared-stl")"
-          echo "$shim_dir" >> "$GITHUB_PATH"
-
       - name: Cache QNN SDK
         uses: actions/cache@v6
         id: qnn-cache
