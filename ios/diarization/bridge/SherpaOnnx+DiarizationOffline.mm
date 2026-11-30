@@ -108,13 +108,6 @@ NSDictionary *ProcessResultToDictWritten(
   return out;
 }
 
-NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &result) {
-  if (!result.errorCode.empty()) {
-    return [NSString stringWithUTF8String:result.errorCode.c_str()];
-  }
-  return @"DIARIZATION_FAILED";
-}
-
 }  // namespace
 
 @implementation SherpaOnnx (DiarizationOffline)
