@@ -9,6 +9,7 @@ import type {
 } from './streamingTypes';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import { resolvePipelineTextBufferId } from '../textbuffer';
 import { sdkError } from '../sdkError';
 
@@ -207,10 +208,14 @@ export async function createStreamingStt(
               pipelineId: started.pipelineId,
             });
           }
-          await SherpaOnnx.flushStreamingPipeline(started.pipelineId);
+          await runStreamingPipelineControl(started.pipelineId, () =>
+            SherpaOnnx.flushStreamingPipeline(started.pipelineId)
+          );
         },
         async reset(): Promise<void> {
-          await SherpaOnnx.resetStreamingPipeline(started.pipelineId);
+          await runStreamingPipelineControl(started.pipelineId, () =>
+            SherpaOnnx.resetStreamingPipeline(started.pipelineId)
+          );
         },
         async getStatus() {
           return SherpaOnnx.getStreamingPipelineStatus(started.pipelineId);
