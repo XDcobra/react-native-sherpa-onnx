@@ -125,6 +125,7 @@ export interface KwsEngine {
    * @throws {Error} `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` — audio sample rate does not match the model.
    * @throws {Error} `KWS_PIPELINE_ALREADY_RUNNING` — another spot pipeline is already active.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
+   * @throws {Error} `KWS_OUT_OF_MEMORY` — native ran out of memory; the pipeline stops and `completed` rejects with it.
    * @throws {Error} `PIPELINE_FAILED` — native pipeline worker failed.
    */
   spot(
