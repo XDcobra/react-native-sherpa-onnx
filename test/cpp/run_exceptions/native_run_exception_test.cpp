@@ -503,14 +503,17 @@ TEST_F(NativeRunExceptionTest, EveryEngineRunFailureIsNoInitFallback) {
   }
 }
 
-TEST_F(NativeRunExceptionTest, EveryEngineXnnpackCreateFailureFallsBackToCpu) {
+TEST_F(NativeRunExceptionTest, EveryEngineXnnpackCreateFailureRejects) {
+  // xnnpack / nnapi are one step: no cpu retry at init.
   for (const Engine& e : AllEngines()) {
-    fake_engine::Reset();
-    S().createFailSteps = {"xnnpack"};
-    const auto r = e.init("xnnpack");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "cpu") << e.name;
-    e.release();
+    for (const std::string provider : {"xnnpack", "nnapi"}) {
+      fake_engine::Reset();
+      S().createFailSteps = {provider};
+      const auto r = e.init(provider);
+      EXPECT_FALSE(r.first) << e.name << " " << provider;
+      EXPECT_EQ(S().createdSteps, (std::vector<std::string>{provider})) << e.name;
+      e.release();
+    }
   }
 }
 

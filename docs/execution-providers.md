@@ -194,7 +194,7 @@ Every engine (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio taggin
 | `'coreml'`, iOS 17+ | Core ML with `ModelFormat=MLProgram` → Core ML with ONNX Runtime's defaults (NeuralNetwork) → `cpu` |
 | `'coreml'`, iOS 15.1–16 | Core ML with ONNX Runtime's defaults (NeuralNetwork) → `cpu` |
 | `'coreml:<file>'` | Core ML with the file's keys → `cpu` |
-| `'xnnpack'`, `'nnapi'` | the provider → `cpu` |
+| `'xnnpack'`, `'nnapi'` | the provider (a create failure fails the init) |
 | `'qnn'` | `qnn` (QNN context binaries do not run on cpu) |
 
 A step counts when the engine builds with it. Init falls back to the next step only when the provider cannot build the engine: ONNX Runtime rejects the provider's options, or creating the engine fails. Init runs no inference. A run that fails later rejects with `<MODULE>_PROVIDER_FAILED` (see [Run failures](#run-failures-module_provider_failed)); the SDK does not switch the provider then.

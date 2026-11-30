@@ -279,7 +279,6 @@ std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provide
     return attempts;
   }
   attempts.push_back(std::move(first));
-  if (kind == ProviderKind::kXnnpack || kind == ProviderKind::kNnapi) attempts.push_back(CpuAttempt());
   return attempts;
 }
 

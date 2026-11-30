@@ -7,8 +7,7 @@
  *   plain `coreml` (ONNX Runtime's defaults: NeuralNetwork), then `cpu`;
  * - `coreml`, below iOS 17: plain `coreml`, then `cpu`;
  * - `coreml:<file>`: the caller's string unchanged, then `cpu`;
- * - xnnpack / nnapi: the provider, then `cpu`;
- * - anything else (cpu, qnn): one step.
+ * - anything else (cpu, xnnpack, nnapi, qnn): one step, as requested.
  * Each step gets a provider string the engine passes on as it is; the SDK's own
  * sessions read it the same way (OrtProviderAttemptFor).
  *

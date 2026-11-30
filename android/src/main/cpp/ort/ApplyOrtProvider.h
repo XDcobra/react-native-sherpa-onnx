@@ -58,8 +58,8 @@ struct OrtProviderAttempt {
  *   loads an ML Program on iOS 16, which no fallback catches.
  * - `coreml:<file>`: the caller's file as it is (its `ModelFormat` decides the
  *   format), then cpu; a file that cannot be read: cpu.
- * - xnnpack, nnapi: the provider, then cpu.
- * - cpu, qnn (its own artifacts) and every other string: one step.
+ * - every other provider (cpu, xnnpack, nnapi, qnn, ...): one step, as
+ *   requested; a create failure fails the init.
  * A provider ONNX Runtime does not list, or a name no engine knows: cpu.
  */
 std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider);

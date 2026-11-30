@@ -86,8 +86,9 @@ std::string ReadAll(const std::string& path) {
 TEST_F(ProviderLadderTest, StepsPerProvider) {
   EXPECT_EQ(Steps("cpu"), (std::vector<std::string>{"cpu"}));
   EXPECT_EQ(Steps(""), (std::vector<std::string>{""}));
-  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack", "cpu"}));
-  EXPECT_EQ(Steps("nnapi"), (std::vector<std::string>{"nnapi", "cpu"}));
+  // The Android providers are one step: a create failure fails the init.
+  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack"}));
+  EXPECT_EQ(Steps("nnapi"), (std::vector<std::string>{"nnapi"}));
   // QNN needs its own artifacts; a cpu step could not load them.
   EXPECT_EQ(Steps("qnn"), (std::vector<std::string>{"qnn"}));
 #if defined(__APPLE__)
@@ -218,7 +219,7 @@ TEST_F(ProviderLadderTest, ProviderOrtLacksPlansCpu) {
   EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
   // An unknown provider list changes nothing.
   SetOrtAvailableProvidersForTesting({});
-  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack", "cpu"}));
+  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack"}));
 }
 
 TEST_F(ProviderLadderTest, CpuBuildsOnce) {
@@ -237,13 +238,13 @@ TEST_F(ProviderLadderTest, CpuCreateFailureRejectsWithItsError) {
   EXPECT_EQ(res.error, "create threw at cpu");
 }
 
-TEST_F(ProviderLadderTest, XnnpackCreateFailureFallsBackToCpu) {
+TEST_F(ProviderLadderTest, XnnpackCreateFailureRejects) {
   Recorder r;
   r.failCreate = {"xnnpack"};
   const auto res = r.Run("xnnpack");
-  EXPECT_TRUE(res.ok);
-  EXPECT_EQ(res.execution_provider, "cpu");
-  EXPECT_EQ(r.built, (std::vector<std::string>{"xnnpack", "cpu"}));
+  EXPECT_FALSE(res.ok);
+  EXPECT_EQ(res.error, "create failed at xnnpack");
+  EXPECT_EQ(r.built, (std::vector<std::string>{"xnnpack"}));
   ASSERT_EQ(res.fallbacks.size(), 1u);
   EXPECT_EQ(res.fallbacks[0], "xnnpack create: create failed at xnnpack");
 }
