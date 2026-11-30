@@ -161,7 +161,7 @@ bool FinishVadInitialize(
   const auto init = engine->initialize(runtimeCfg);
   if (!init.success) {
     reject(
-      @"VAD_INIT_FAILED",
+      init.outOfMemory ? @"VAD_OUT_OF_MEMORY" : @"VAD_INIT_FAILED",
       [NSString stringWithUTF8String:(init.error.empty()
                                          ? "Failed to create iOS VAD runtime"
                                          : init.error.c_str())],

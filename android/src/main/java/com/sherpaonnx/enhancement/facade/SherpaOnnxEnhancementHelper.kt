@@ -14,6 +14,8 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.enhancement.config.EnhancementInitOptionsParser
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
 import com.sherpaonnx.enhancement.core.EnhancementInstance
@@ -219,6 +221,13 @@ internal class SherpaOnnxEnhancementHelper(
     if (result["success"] as? Boolean != true) {
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize enhancement"
+      if (NativeFailures.isOutOfMemory(result)) {
+        promise.reject(
+          EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
+          OfflineOomError.message("enhancement", error),
+        )
+        return
+      }
       promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
       return
     }
@@ -337,16 +346,14 @@ internal class SherpaOnnxEnhancementHelper(
         OfflineOomError.message("enhancement"),
         e
       )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e(EnhancementErrorCodes.TAG, "OOM Enhancement offline failed (native): ${e.message}", e)
+      promise.reject(
+        EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
+        OfflineOomError.message("enhancement", e.message),
+        e
+      )
     } catch (e: Exception) {
-      // A std::bad_alloc inside the engine comes back as text; keep the OOM code.
-      if (e.message?.contains("bad_alloc") == true) {
-        promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
-          OfflineOomError.message("enhancement"),
-          e
-        )
-        return
-      }
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_FAILED,
         "Failed to enhance audio: ${e.message}",
@@ -410,6 +417,13 @@ internal class SherpaOnnxEnhancementHelper(
       if (result == null || result["success"] as? Boolean != true) {
         val error = (result?.get("error") as? String)?.takeIf { it.isNotBlank() }
           ?: "Failed to set VoxLock voice sample"
+        if (NativeFailures.isOutOfMemory(result)) {
+          promise.reject(
+            EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
+            OfflineOomError.message("enhancement", error),
+          )
+          return
+        }
         promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, error)
         return
       }
@@ -569,6 +583,13 @@ internal class SherpaOnnxEnhancementHelper(
     if (result["success"] as? Boolean != true) {
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize online enhancement"
+      if (NativeFailures.isOutOfMemory(result)) {
+        promise.reject(
+          EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
+          OfflineOomError.message("enhancement", error),
+        )
+        return
+      }
       promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
       return
     }
@@ -781,6 +802,7 @@ internal class SherpaOnnxEnhancementHelper(
       if (result == null || result["success"] as? Boolean != true) {
         val error = (result?.get("error") as? String)?.takeIf { it.isNotBlank() }
           ?: "Enhancement run failed"
+        NativeFailures.throwIfOutOfMemory(result, error)
         throw IllegalStateException(error)
       }
       val samples = result["samples"] as? FloatArray ?: FloatArray(0)

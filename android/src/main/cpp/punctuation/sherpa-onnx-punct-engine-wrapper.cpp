@@ -57,7 +57,7 @@ class OfflinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
     config.model.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOfflinePunctuation", &out, [&] {
           handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
         })) {
       handle_ = nullptr;
@@ -82,7 +82,7 @@ class OfflinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOfflinePunctuationAddPunct", &out, [&] {
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
@@ -170,7 +170,7 @@ class OnlinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
     config.model.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOnlinePunctuation", &out, [&] {
           handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
         })) {
       handle_ = nullptr;
@@ -196,7 +196,7 @@ class OnlinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxOnlinePunctuationAddPunct", &out, [&] {
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());

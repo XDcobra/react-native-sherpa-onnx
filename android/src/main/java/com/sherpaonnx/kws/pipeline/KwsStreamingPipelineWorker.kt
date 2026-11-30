@@ -97,6 +97,7 @@ class KwsStreamingPipelineWorker(
   private fun runLoop() {
     if (!NativeInstanceGate.beginUse(gateKey)) {
       error = "KWS instance unavailable"
+      errorCode = KwsErrorCodes.INSTANCE_NOT_FOUND
       Log.e(LOG_TAG, "$PREFIX beginUse failed pipelineId=$pipelineId")
       finishCleanup()
       return

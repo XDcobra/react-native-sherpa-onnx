@@ -1,5 +1,6 @@
 #include "pyannote-segmentation-model.h"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/NativeRunGuard.h"
 
 #include <algorithm>
 #include <array>
@@ -288,11 +289,12 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
     return Status::Ok();
   } catch (const Ort::Exception& e) {
     Release();
-    return Status::Fail(kErrModelLoad,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrModelLoad,
                         std::string("ORT exception: ") + e.what());
   } catch (const std::exception& e) {
     Release();
-    return Status::Fail(kErrModelLoad, std::string("exception: ") + e.what());
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrModelLoad,
+                        std::string("exception: ") + e.what());
   }
 }
 
@@ -353,10 +355,10 @@ Status PyannoteSegmentationModel::ForwardWindow(
     *out_num_frames = num_frames;
     return Status::Ok();
   } catch (const Ort::Exception& e) {
-    return Status::Fail(kErrInference,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrInference,
                         std::string("ORT Run failed: ") + e.what());
   } catch (const std::exception& e) {
-    return Status::Fail(kErrInference,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrInference,
                         std::string("inference exception: ") + e.what());
   }
 }

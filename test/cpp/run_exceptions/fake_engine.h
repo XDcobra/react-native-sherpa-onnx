@@ -15,6 +15,7 @@ enum class Throw {
   kRuntimeError,  // like Ort::Exception: derived from std::exception
   kBadAlloc,
   kNonStd,        // a thrown int: not a std::exception
+  kOrtBadAllocText,  // Ort::Exception whose text reports std::bad_alloc (ORT caught it)
 };
 
 struct State {

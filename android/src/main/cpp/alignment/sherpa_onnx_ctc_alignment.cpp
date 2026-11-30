@@ -9,6 +9,7 @@
 
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/NativeRunGuard.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -21,6 +22,7 @@
 #include <fstream>
 #include <locale.h>
 #include <mutex>
+#include <new>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -51,6 +53,10 @@ namespace {
 
 #if defined(SHERPA_ONNX_HAS_ORT_C_API)
 
+// The ONNX Runtime C API turns a std::bad_alloc inside Run / CreateSession into a
+// status that carries what() ("std::bad_alloc") or the arena text ("Failed to
+// allocate memory ..."). It is rethrown as a std::bad_alloc so the module's typed
+// out-of-memory handling applies; the status text is kept.
 static void CheckOrtStatus(const OrtApi* api, OrtStatus* status, const char* prefix) {
   if (status == nullptr) {
     return;
@@ -59,6 +65,9 @@ static void CheckOrtStatus(const OrtApi* api, OrtStatus* status, const char* pre
   message += ": ";
   message += api->GetErrorMessage(status);
   api->ReleaseStatus(status);
+  if (sherpaonnx::IsAllocationFailureText(message.c_str())) {
+    throw sherpaonnx::NativeBadAlloc(std::move(message));
+  }
   throw std::runtime_error(message);
 }
 

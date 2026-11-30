@@ -147,7 +147,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
         provider,
         debug.has_value() && debug.value());
     if (!result.success) {
-      reject(@"KWS_INIT_FAILED",
+      reject(result.outOfMemory ? @"KWS_OUT_OF_MEMORY" : @"KWS_INIT_FAILED",
              [NSString stringWithUTF8String:result.error.c_str()], nil);
       return;
     }
@@ -303,7 +303,17 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       std::to_string(
           std::chrono::steady_clock::now().time_since_epoch().count());
 
-  if (!wrapper->createStream(streamId, keywordsOverride)) {
+  bool streamCreated = false;
+  try {
+    streamCreated = wrapper->createStream(streamId, keywordsOverride);
+  } catch (const std::bad_alloc &e) {
+    // createStream rethrows a failed allocation instead of reporting it as bad keywords.
+    reject(@"KWS_OUT_OF_MEMORY",
+           [NSString stringWithFormat:@"Not enough memory to create the keyword stream: %s", e.what()],
+           nil);
+    return;
+  }
+  if (!streamCreated) {
     reject(
         @"PIPELINE_FAILED",
         @"Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. "

@@ -199,7 +199,7 @@ static NSString *const kOfflineSeparationOomMessage =
           ? @"Failed to initialize separation"
           : [NSString stringWithUTF8String:result.error.c_str()];
       RCTLogWarn(@"[SherpaOnnxSeparation] initializeSeparation failed: %@", errorMsg);
-      reject(@"SEPARATION_INIT_FAILED", errorMsg, nil);
+      reject(result.outOfMemory ? kOfflineOomCode : @"SEPARATION_INIT_FAILED", errorMsg, nil);
       return;
     }
 
@@ -360,7 +360,7 @@ static NSString *const kOfflineSeparationOomMessage =
     }
 
     if (!processResult.success) {
-      if (processResult.error.rfind("SEPARATION_OUT_OF_MEMORY", 0) == 0) {
+      if (processResult.outOfMemory) {
         reject(kOfflineOomCode, kOfflineSeparationOomMessage, nil);
         return;
       }

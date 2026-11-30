@@ -16,6 +16,12 @@ namespace sherpaonnx {
 // std::bad_alloc throws com.sherpaonnx.errors.NativeOutOfMemoryException (a
 // RuntimeException) instead, so the Kotlin caller can map it to its module's
 // <MODULE>_OUT_OF_MEMORY code.
+// Key of a result map (a module's HashMap result) that is set to true when the
+// native call failed with std::bad_alloc. The Kotlin side maps it to the module's
+// <MODULE>_OUT_OF_MEMORY code (errors/NativeFailures.kt). The key name is
+// referenced from Kotlin.
+inline constexpr const char* kJniOutOfMemoryKey = "outOfMemory";
+
 inline void JniThrowRuntimeException(JNIEnv* env, const std::string& message) {
   if (env == nullptr || env->ExceptionCheck()) return;
   jclass cls = env->FindClass("java/lang/RuntimeException");

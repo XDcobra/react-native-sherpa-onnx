@@ -27,6 +27,7 @@ namespace {
 
 static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
+static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 static NSString *kTxtKind = @"TEXT_BUFFER_KIND_MISMATCH";
 static NSString *kTxtState = @"TEXT_INVALID_STATE";
@@ -272,7 +273,9 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       throw std::runtime_error(
-          result.error.empty() ? "Online punctuation failed" : result.error);
+          result.error.empty() ? "Online punctuation failed"
+          : result.outOfMemory ? "PUNCTUATION_OUT_OF_MEMORY: " + result.error
+                               : result.error);
     }
     std::string outText = result.text;
     NSMutableDictionary *meta = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -501,7 +504,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       NSString *msg = init.error.empty()
           ? @"OnlinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
-      reject(kInitErr, msg, nil);
+      reject(init.outOfMemory ? kOomErr : kInitErr, msg, nil);
       return;
     }
     auto state =
@@ -548,7 +551,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     NSString *msg = result.error.empty()
         ? @"Punctuation failed"
         : [NSString stringWithUTF8String:result.error.c_str()];
-    reject(kPunctErr, msg, nil);
+    reject(result.outOfMemory ? kOomErr : kPunctErr, msg, nil);
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();

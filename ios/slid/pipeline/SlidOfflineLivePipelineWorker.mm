@@ -75,6 +75,9 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
 
   const auto computed =
       slidState_->wrapper->compute(samples, speech.sampleRate);
+  if (!computed.success && computed.outOfMemory) {
+    throw std::runtime_error("LANGUAGE_ID_OUT_OF_MEMORY: " + computed.error);
+  }
   const std::string lang = computed.success ? computed.lang : "";
   if (lang.empty()) return;
 

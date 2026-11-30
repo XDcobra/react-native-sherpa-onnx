@@ -181,7 +181,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize speaker embedding extractor"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg, nil);
+      reject(result.errorCode == sherpaonnx::speaker_embedding::kErrOutOfMemory
+                 ? @"SPEAKER_EMBEDDING_OUT_OF_MEMORY"
+                 : @"SPEAKER_EMBEDDING_INIT_FAILED",
+             errorMsg, nil);
       return;
     }
 

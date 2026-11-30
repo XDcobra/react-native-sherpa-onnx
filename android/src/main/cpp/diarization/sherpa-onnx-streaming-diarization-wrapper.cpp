@@ -104,6 +104,8 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
     result.error = st.message;
     result.errorCode = st.code == sherpaonnx::diarization::kErrInvalidArgument
                            ? "DIARIZATION_INVALID_ARGUMENT"
+                       : st.code == sherpaonnx::diarization::kErrOutOfMemory
+                           ? "DIARIZATION_OUT_OF_MEMORY"
                            : "DIARIZATION_INIT_FAILED";
     return result;
   }
@@ -154,7 +156,9 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
     if (!st.ok) {
       result.success = false;
       result.error = st.message;
-      result.errorCode = "DIARIZATION_INFERENCE_FAILED";
+      result.errorCode = st.code == sherpaonnx::diarization::kErrOutOfMemory
+                             ? "DIARIZATION_OUT_OF_MEMORY"
+                             : "DIARIZATION_INFERENCE_FAILED";
       return result;
     }
 
@@ -196,7 +200,9 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
     if (!st.ok) {
       result.success = false;
       result.error = st.message;
-      result.errorCode = "DIARIZATION_INFERENCE_FAILED";
+      result.errorCode = st.code == sherpaonnx::diarization::kErrOutOfMemory
+                             ? "DIARIZATION_OUT_OF_MEMORY"
+                             : "DIARIZATION_INFERENCE_FAILED";
       return result;
     }
     elapsed_samples_ += static_cast<int64_t>(audio_buffer_.size());

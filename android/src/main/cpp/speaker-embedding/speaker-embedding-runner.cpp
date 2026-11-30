@@ -160,13 +160,14 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   config.provider = key.provider.c_str();
 
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
-  std::string createError;
-  if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingExtractor", &createError,
-                      [&] {
-                        extractor =
-                            SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
-                      })) {
-    return Status::Fail(kErrInit, createError);
+  NativeRunFailure createFailure;
+  if (!GuardNativeRunReport("SherpaOnnxCreateSpeakerEmbeddingExtractor",
+                            &createFailure, [&] {
+                              extractor =
+                                  SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+                            })) {
+    return Status::Fail(createFailure.outOfMemory ? kErrOutOfMemory : kErrInit,
+                        createFailure.message);
   }
   if (extractor == nullptr) {
     return Status::Fail(kErrInit,
@@ -237,9 +238,9 @@ Status SpeakerEmbeddingRunner::Compute(
   // provider error; the C++ exception becomes a failed Status.
   const SherpaOnnxOnlineStream* stream = nullptr;
   Status result = Status::Ok();
-  std::string guardError;
-  if (!GuardNativeRun("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
-                      &guardError, [&] {
+  NativeRunFailure guardFailure;
+  if (!GuardNativeRunReport("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
+                            &guardFailure, [&] {
                         result = [&]() -> Status {
       const auto* extractor = impl_->shared->extractor;
       const int32_t dim = impl_->shared->dim;
@@ -315,7 +316,8 @@ Status SpeakerEmbeddingRunner::Compute(
       SherpaOnnxDestroyOnlineStream(stream);
     }
     out_embedding->clear();
-    return Status::Fail(kErrCompute, guardError);
+    return Status::Fail(guardFailure.outOfMemory ? kErrOutOfMemory : kErrCompute,
+                        guardFailure.message);
   }
   return result;
 }

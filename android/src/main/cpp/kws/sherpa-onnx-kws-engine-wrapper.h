@@ -18,6 +18,8 @@ namespace sherpaonnx {
 
 struct KwsEngineInitResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to KWS_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 

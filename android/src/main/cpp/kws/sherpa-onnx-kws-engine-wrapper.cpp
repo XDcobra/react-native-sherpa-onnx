@@ -74,7 +74,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.keywords_threshold = keywordsThreshold;
   config.keywords_file = keywordsFile.c_str();
 
-  if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", &result.error, [&] {
+  if (!GuardNativeRunResult("SherpaOnnxCreateKeywordSpotter", &result, [&] {
         spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
       })) {
     spotter_ = nullptr;
@@ -125,8 +125,8 @@ bool KwsEngineWrapper::createStream(
     return false;
   }
   const SherpaOnnxOnlineStream* stream = nullptr;
-  std::string createError;
-  if (!GuardNativeRun("SherpaOnnxCreateKeywordStream", &createError, [&] {
+  NativeRunFailure createFailure;
+  if (!GuardNativeRunReport("SherpaOnnxCreateKeywordStream", &createFailure, [&] {
         if (keywords.empty()) {
           stream = SherpaOnnxCreateKeywordStream(spotter_);
         } else {
@@ -136,7 +136,9 @@ bool KwsEngineWrapper::createStream(
       })) {
     // Keywords that cannot be encoded against the model's tokens throw.
     KWS_LOGE("createStream failed streamId=%s: %s", streamId.c_str(),
-             createError.c_str());
+             createFailure.message.c_str());
+    // A failed allocation is not an invalid keyword: let the caller's guard report it.
+    if (createFailure.outOfMemory) throw NativeBadAlloc(createFailure.message);
     return false;
   }
   if (stream == nullptr) {

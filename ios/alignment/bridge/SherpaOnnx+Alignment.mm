@@ -490,6 +490,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   vocabPathStr,
                   providerStr,
                   numThreads);
+            } catch (const std::bad_alloc &) {
+              throw;  // keep the out-of-memory mapping of the outer catch
             } catch (const std::exception &e) {
               throw std::runtime_error(
                   std::string("ALIGNMENT_CONSTRAINED_ACCURATE_FAILED: constrained accurate run failed for anchor ") +
@@ -849,6 +851,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             vocabPathStr,
             providerStr,
             numThreadsValue);
+      } catch (const std::bad_alloc &) {
+        throw;  // keep the out-of-memory mapping of the outer catch
       } catch (const std::exception &e) {
         throw std::runtime_error(
             std::string("ALIGNMENT_NATIVE_ACCURATE_FAILED: ") + e.what());
@@ -1017,6 +1021,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             vocabPathStr,
             providerStr,
             numThreadsValue);
+      } catch (const std::bad_alloc &) {
+        throw;  // keep the out-of-memory mapping of the outer catch
       } catch (const std::exception &e) {
         throw std::runtime_error(
             std::string("ALIGNMENT_FORCED_CTC_FAILED: ") + e.what());

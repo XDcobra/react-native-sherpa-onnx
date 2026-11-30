@@ -1,5 +1,6 @@
 #include "sortformer-streaming-model.h"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/NativeRunGuard.h"
 
 #include <algorithm>
 #include <array>
@@ -403,7 +404,8 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
     Reset();
     return Status::Ok();
   } catch (const std::exception& e) {
-    return Status::Fail(kErrModelLoad, std::string("Failed to initialize Sortformer model: ") + e.what());
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrModelLoad,
+                        std::string("Failed to initialize Sortformer model: ") + e.what());
   }
 }
 
@@ -784,7 +786,7 @@ Status SortformerStreamingModel::StreamingUpdate(const float* chunk_feat,
 
     return Status::Ok();
   } catch (const std::exception& e) {
-    return Status::Fail(kErrInference,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrInference,
                         std::string("Sortformer inference error: ") + e.what());
   }
 }

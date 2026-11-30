@@ -10,6 +10,8 @@ namespace sherpaonnx {
 
 struct VadEngineInitializeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to VAD_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 

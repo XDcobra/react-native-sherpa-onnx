@@ -161,7 +161,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
+      reject(result.outOfMemory ? @"ENHANCEMENT_OUT_OF_MEMORY" : @"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
       return;
     }
 
@@ -260,7 +260,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize online enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
+      reject(result.outOfMemory ? @"ENHANCEMENT_OUT_OF_MEMORY" : @"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
       return;
     }
 

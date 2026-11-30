@@ -9,11 +9,15 @@ namespace sherpaonnx {
 
 struct PunctuationInitializeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to PUNCTUATION_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 
 struct PunctuationAddResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to PUNCTUATION_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
   std::string text;
 };

@@ -93,7 +93,7 @@ class VadEngineWrapper::Impl {
     }
 
     const float bufferSec = std::max(1.0f, config.bufferSizeSeconds);
-    if (!GuardNativeRun("SherpaOnnxCreateVoiceActivityDetector", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateVoiceActivityDetector", &out, [&] {
           handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec);
         })) {
       handle_ = nullptr;

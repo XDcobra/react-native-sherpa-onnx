@@ -6,6 +6,8 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -74,6 +76,7 @@ internal class SherpaOnnxLanguageIdHelper {
     val success = raw["success"] as? Boolean ?: false
     if (!success) {
       val err = raw["error"] as? String ?: "compute failed"
+      NativeFailures.throwIfOutOfMemory(raw, err)
       throw IllegalStateException(err)
     }
     return (raw["lang"] as? String)?.trim().orEmpty()
@@ -125,6 +128,7 @@ internal class SherpaOnnxLanguageIdHelper {
         val success = raw?.get("success") as? Boolean ?: false
         if (!success) {
           val err = raw?.get("error") as? String ?: "Failed to initialize SLID"
+          NativeFailures.throwIfOutOfMemory(raw, err)
           promise.reject(LanguageIdErrorCodes.INIT_FAILED, err)
           return@execute
         }
@@ -138,6 +142,13 @@ internal class SherpaOnnxLanguageIdHelper {
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
+          e
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID (native): ${e.message}", e)
+        promise.reject(
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
+          OfflineOomError.message("spoken-language-identification", e.message),
           e
         )
       } catch (e: Exception) {
@@ -180,6 +191,7 @@ internal class SherpaOnnxLanguageIdHelper {
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
         val err = raw["error"] as? String ?: "compute failed"
+        NativeFailures.throwIfOutOfMemory(raw, err)
         throw IllegalStateException(err)
       }
       return (raw["lang"] as? String)?.trim().orEmpty()
@@ -274,6 +286,13 @@ internal class SherpaOnnxLanguageIdHelper {
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
+          e
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification (native): ${e.message}", e)
+        promise.reject(
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
+          OfflineOomError.message("spoken-language-identification", e.message),
           e
         )
       } catch (e: Exception) {
@@ -478,6 +497,13 @@ internal class SherpaOnnxLanguageIdHelper {
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
+          e
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification labeling (native): ${e.message}", e)
+        promise.reject(
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
+          OfflineOomError.message("spoken-language-identification", e.message),
           e
         )
       } catch (e: Exception) {
