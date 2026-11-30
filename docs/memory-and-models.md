@@ -178,6 +178,8 @@ To prove the whole chain (native guard, bridge, Kotlin or Objective-C, JS error 
 
 The value is a comma-separated list of `<module>[:run|:init]` entries; without a suffix the phase is `run`. Modules: `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, or `all`. A fired injection logs one line (`debug OOM injection fired: module=... phase=...`).
 
+At runtime on both platforms (the iOS variable cannot change after launch), use `setDebugOomInjection` from `react-native-sherpa-onnx/diagnostics` ([native-diagnostics.md](./native-diagnostics.md)). Its override is checked first; the property / variable apply while no override is set. In a release build it does nothing and resolves `false`.
+
 ### General signals
 
 | Signal | Likely cause |

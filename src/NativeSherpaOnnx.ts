@@ -436,6 +436,18 @@ export interface Spec extends TurboModule {
   }): Promise<void>;
 
   /**
+   * Debug-only OOM fault injection override (`null` clears it). Resolves whether
+   * injection is compiled into this build; false (and a no-op) in release builds.
+   */
+  setDebugOomInjection(spec: string | null): Promise<boolean>;
+
+  /**
+   * The OOM injection spec in effect (override, else system property / environment
+   * variable); empty when off or in release builds.
+   */
+  getDebugOomInjection(): Promise<string>;
+
+  /**
    * Install JSI bindings for high-performance sample transport.
    * Normally auto-installed during module init. Exposed as fallback.
    */
