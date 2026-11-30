@@ -242,6 +242,9 @@ export function getDownloadFailedPath(
   )}/.download-failed-${modelId}.json`;
 }
 
+/** Token of the download manager's own temp dir `.tmp-{modelId}-{token}`. */
+export const ACTIVE_TEMP_DIR_TOKEN = 'active';
+
 export function getTempModelDir(
   category: ModelCategory,
   modelId: string,

@@ -225,7 +225,15 @@ const statePath = getDownloadStatePath(CAT, MODEL_ID, SOURCE_ID);
 const extractionStatePath = getExtractionStatePath(CAT, MODEL_ID, SOURCE_ID);
 const readyPath = getReadyMarkerPath(CAT, MODEL_ID, SOURCE_ID);
 const manifestPath = getManifestPath(CAT, MODEL_ID, SOURCE_ID);
-const tmpDir = `${getSourceModelsBaseDir(CAT, SOURCE_ID)}/.tmp-${MODEL_ID}-1`;
+const tmpDir = `${getSourceModelsBaseDir(
+  CAT,
+  SOURCE_ID
+)}/.tmp-${MODEL_ID}-active`;
+// Another model whose id starts with `${MODEL_ID}-`: its temp dir must survive.
+const otherTmpDir = `${getSourceModelsBaseDir(
+  CAT,
+  SOURCE_ID
+)}/.tmp-${MODEL_ID}-other-active`;
 const has = (path: string) => mockFsEntries.has(path);
 
 function seedInstalled(id: string, at: string) {
@@ -251,6 +259,7 @@ function seedManagerFiles() {
   mockWriteFile(extractionStatePath, 2, '{}');
   seedInstalled(MODEL_ID, '2020-01-01T00:00:00.000Z');
   mockWriteFile(`${tmpDir}/partial.bin`, 5);
+  mockWriteFile(`${otherTmpDir}/partial.bin`, 5);
 }
 
 function expectManagerFilesGone() {
@@ -260,6 +269,8 @@ function expectManagerFilesGone() {
   expect(has(archivePath)).toBe(false);
   expect(has(statePath)).toBe(false);
   expect(has(extractionStatePath)).toBe(false);
+  expect(has(tmpDir)).toBe(false);
+  expect(has(otherTmpDir)).toBe(true);
 }
 
 function expectNativeDirUntouched() {
@@ -297,6 +308,7 @@ describe('the native asset dir Documents/models/{id} is left alone', () => {
     expect(has(archivePath)).toBe(false);
     expect(has(statePath)).toBe(false);
     expect(has(tmpDir)).toBe(false);
+    expect(has(otherTmpDir)).toBe(true);
     expectNativeDirUntouched();
   });
 
@@ -305,6 +317,8 @@ describe('the native asset dir Documents/models/{id} is left alone', () => {
     await deleteIncompleteExtraction(CAT, MODEL_ID, SOURCE_ID);
     expect(has(modelDir)).toBe(false);
     expect(has(extractionStatePath)).toBe(false);
+    expect(has(tmpDir)).toBe(false);
+    expect(has(otherTmpDir)).toBe(true);
     expectNativeDirUntouched();
   });
 
@@ -321,10 +335,31 @@ describe('the native asset dir Documents/models/{id} is left alone', () => {
         signal: controller.signal,
       })
     ).rejects.toMatchObject({ name: 'AbortError' });
-    // The abort handler cleans up without being awaited by the caller.
-    await new Promise((resolve) => setImmediate(resolve));
+    // The rejection waits for the cleanup: no tick wait before inspecting.
     expect(has(statePath)).toBe(false);
     expect(has(readyPath)).toBe(false);
+    expectNativeDirUntouched();
+  });
+
+  it('aborting through the signal rejects only after the cleanup finished', async () => {
+    const controller = new AbortController();
+    mockTaskBehaviors.push((task) => {
+      mockWriteFile(task.destination, 100);
+      mockWriteFile(statePath, 2, '{}');
+      mockWriteFile(`${tmpDir}/partial.bin`, 5);
+      // Abort while the transfer runs; the task never reports done.
+      controller.abort();
+    });
+    await expect(
+      downloadModel(CAT, MODEL_ID, {
+        source: SOURCE_ID,
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(has(archivePath)).toBe(false);
+    expect(has(statePath)).toBe(false);
+    expect(has(readyPath)).toBe(false);
+    expect(has(tmpDir)).toBe(false);
     expectNativeDirUntouched();
   });
 

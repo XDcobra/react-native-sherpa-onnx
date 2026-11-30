@@ -44,6 +44,7 @@ import {
   getModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
+  ACTIVE_TEMP_DIR_TOKEN,
   getTempModelDir,
 } from './paths';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
@@ -63,7 +64,11 @@ import {
   ModelCategory,
   PauseError,
 } from './types';
-import { checkDiskSpace, removeDirectoryRecursive } from './validation';
+import {
+  checkDiskSpace,
+  removeDirectoryRecursive,
+  removeModelTempDirs,
+} from './validation';
 
 const DOWNLOAD_STATE_PREFIX = '.download-state-';
 const DOWNLOAD_STATE_SUFFIX = '.json';
@@ -157,6 +162,8 @@ async function cleanupCanceledDownload(
   } catch {
     // ignore
   }
+
+  await removeModelTempDirs(category, id, sourceId);
 }
 
 /** Configure foreground download manager (parallel multi-asset limit). */
@@ -362,6 +369,7 @@ function trackDownloadTask({
         }
 
         if (operation.aborted || opts?.signal?.aborted) {
+          // Reject only once the state is clean, so the caller can list right away.
           cleanupCanceledDownload(
             category,
             id,
@@ -370,8 +378,9 @@ function trackDownloadTask({
             downloadPath,
             modelDir,
             statePath
-          ).catch(() => {});
-          safeReject(createAbortError());
+          )
+            .catch(() => {})
+            .then(() => safeReject(createAbortError()));
           return;
         }
 
@@ -386,17 +395,22 @@ function trackDownloadTask({
     if (opts?.signal) {
       abortHandler = () => {
         operation.aborted = true;
-        cancelForegroundDownload(taskId).catch(() => {});
-        cleanupCanceledDownload(
-          category,
-          id,
-          sourceId,
-          isArchive,
-          downloadPath,
-          modelDir,
-          statePath
-        ).catch(() => {});
-        safeReject(createAbortError());
+        // The caller's promise rejects after the cleanup, so it finds a clean state.
+        cancelForegroundDownload(taskId)
+          .catch(() => {})
+          .then(() =>
+            cleanupCanceledDownload(
+              category,
+              id,
+              sourceId,
+              isArchive,
+              downloadPath,
+              modelDir,
+              statePath
+            )
+          )
+          .catch(() => {})
+          .then(() => safeReject(createAbortError()));
       };
       opts.signal.addEventListener('abort', abortHandler);
     }
@@ -456,7 +470,12 @@ async function downloadModelOnce(
   const isArchive = model.layout.kind === 'archive';
   const modelDir = getModelDir(category, id, sourceId);
   const statePath = getDownloadStatePath(category, id, sourceId);
-  const tempDir = getTempModelDir(category, id, 'active', sourceId);
+  const tempDir = getTempModelDir(
+    category,
+    id,
+    ACTIVE_TEMP_DIR_TOKEN,
+    sourceId
+  );
 
   const diskSpaceCheck = await checkDiskSpace(model.bytes);
   if (!diskSpaceCheck.success) {
@@ -1173,15 +1192,7 @@ export async function deleteIncompleteDownload(
   }
   await clearFailedDownload(category, id, sourceId);
 
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
-  if (await exists(baseDir)) {
-    const entries = await readDir(baseDir);
-    for (const entry of entries) {
-      if (entry.name.startsWith(`.tmp-${id}-`) && entry.isDirectory()) {
-        await removeDirectoryRecursive(`${baseDir}/${entry.name}`);
-      }
-    }
-  }
+  await removeModelTempDirs(category, id, sourceId);
 
   try {
     const list = await listDownloadedModels(category, { source: sourceId });
