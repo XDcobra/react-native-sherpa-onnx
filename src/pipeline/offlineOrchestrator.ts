@@ -92,7 +92,7 @@ export interface SkippedSegmentInfo {
   segmentIndex: number;
   segmentId: string;
   error: string;
-  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Text-to-audio runs fill it. */
+  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Every offline pipeline fills it when the native rejection had one. */
   code?: string;
   retryCount: number;
 }
@@ -101,7 +101,7 @@ export interface FailedSegmentInfo {
   segmentIndex: number;
   segmentId: string;
   error: string;
-  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Text-to-audio runs fill it. */
+  /** Native error code (e.g. `TTS_OUT_OF_MEMORY`) when the error carried one. Every offline pipeline fills it when the native rejection had one. */
   code?: string;
   retryCount: number;
 }
@@ -1144,6 +1144,7 @@ async function runOfflineAudioSegmentLoop(
         } catch (err) {
           if (isOrchestrationCancelledError(err)) throw err;
           const error = formatError(err);
+          const code = errorCodeField(err);
           session.markRecovering();
 
           if (strategy === 'retry' && attempts < maxRetries) {
@@ -1188,6 +1189,7 @@ async function runOfflineAudioSegmentLoop(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             completed = true;
@@ -1196,6 +1198,7 @@ async function runOfflineAudioSegmentLoop(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             if (writers) {
@@ -1218,6 +1221,7 @@ async function runOfflineAudioSegmentLoop(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             completed = true;
@@ -1304,6 +1308,7 @@ async function runOfflineAudioSegmentLoop(
         segmentIndex: -1,
         segmentId: `${session.sessionId}_fatal`,
         error: formatError(err),
+        ...errorCodeField(err),
         retryCount: 0,
       },
       processingTimeMs: Date.now() - session.startedAtMs,
@@ -1509,6 +1514,7 @@ export async function runOfflineTextPipeline(
         } catch (err) {
           if (isOrchestrationCancelledError(err)) throw err;
           const error = formatError(err);
+          const code = errorCodeField(err);
           session.markRecovering();
 
           if (strategy === 'retry' && attempts < maxRetries) {
@@ -1527,6 +1533,7 @@ export async function runOfflineTextPipeline(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             completed = true;
@@ -1535,6 +1542,7 @@ export async function runOfflineTextPipeline(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             session.markCompleting();
@@ -1544,6 +1552,7 @@ export async function runOfflineTextPipeline(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             completed = true;
@@ -1610,6 +1619,7 @@ export async function runOfflineTextPipeline(
         segmentIndex: -1,
         segmentId: `${session.sessionId}_fatal`,
         error: formatError(err),
+        ...errorCodeField(err),
         retryCount: 0,
       },
       processingTimeMs: Date.now() - session.startedAtMs,
@@ -2197,6 +2207,7 @@ export async function runOfflineAudioToTextPipeline(
         } catch (err) {
           if (isOrchestrationCancelledError(err)) throw err;
           const error = formatError(err);
+          const code = errorCodeField(err);
           session.markRecovering();
 
           if (strategy === 'retry' && attempts < maxRetries) {
@@ -2222,6 +2233,7 @@ export async function runOfflineAudioToTextPipeline(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             completed = true;
@@ -2230,6 +2242,7 @@ export async function runOfflineAudioToTextPipeline(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             session.markCompleting();
@@ -2239,6 +2252,7 @@ export async function runOfflineAudioToTextPipeline(
               segmentIndex: seg.segmentIndex,
               segmentId: seg.segmentId,
               error,
+              ...code,
               retryCount: attempts,
             });
             completed = true;
@@ -2316,6 +2330,7 @@ export async function runOfflineAudioToTextPipeline(
         segmentIndex: -1,
         segmentId: `${session.sessionId}_fatal`,
         error: formatError(err),
+        ...errorCodeField(err),
         retryCount: 0,
       },
       processingTimeMs: Date.now() - session.startedAtMs,

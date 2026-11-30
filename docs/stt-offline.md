@@ -243,6 +243,8 @@ const engine = await createStt({
 
 Writes recognition output into the given **offline text buffer**. Resolves when native transcription finishes (or throws on failure).
 
+**Failure code.** A failed run throws an `Error` whose `code` is the native code of the failure (for example `STT_OUT_OF_MEMORY`), like a native rejection; the message starts with it as `CODE: detail`. The code is also on `failedSegment.code` / `skippedSegments[i].code` of the results that report failures instead of throwing (offline enhancement, separation, punctuation, text-to-speech, ...).
+
 ```ts
 transcribe(
   audio: OfflineAudioBufferRef | OfflineBufferHandle | string,

@@ -45,6 +45,7 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import type { SttPipelineHandle } from './streamingTypes';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
@@ -120,10 +121,14 @@ function createSttPipelineHandle(
       }
     },
     async flush(): Promise<void> {
-      await SherpaOnnx.flushStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.flushStreamingPipeline(pipelineId)
+      );
     },
     async reset(): Promise<void> {
-      await SherpaOnnx.resetStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.resetStreamingPipeline(pipelineId)
+      );
     },
     async getStatus() {
       return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
@@ -595,7 +600,9 @@ export async function createStt(
         const message =
           orchestrated.failedSegment?.error ??
           'STT segmented transcription failed';
-        throw new Error(message);
+        const failedCode = orchestrated.failedSegment?.code;
+        // Keep the native rejection code on the thrown error, as a native rejection has it.
+        throw failedCode ? sdkError(failedCode, message) : new Error(message);
       }
 
       let linkMap = batchOptions?.linkMap;
