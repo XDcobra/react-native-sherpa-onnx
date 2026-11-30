@@ -91,28 +91,6 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
           return false;
         }
         return true;
-      },
-      [&](std::string* error) {
-        // 0.3 s of silence through a throwaway stream.
-        return GuardNativeRun("SherpaOnnxDecodeKeywordStream", error, [&] {
-          const SherpaOnnxOnlineStream* stream = SherpaOnnxCreateKeywordStream(spotter_);
-          if (stream == nullptr) return;
-          struct Owner {
-            const SherpaOnnxOnlineStream* s;
-            ~Owner() { SherpaOnnxDestroyOnlineStream(s); }
-          } owner{stream};
-          std::vector<float> silence(static_cast<size_t>(sampleRate_) * 3 / 10, 0.0f);
-          SherpaOnnxOnlineStreamAcceptWaveform(stream, sampleRate_, silence.data(),
-                                               static_cast<int32_t>(silence.size()));
-          SherpaOnnxOnlineStreamInputFinished(stream);
-          while (SherpaOnnxIsKeywordStreamReady(spotter_, stream) == 1) {
-            SherpaOnnxDecodeKeywordStream(spotter_, stream);
-          }
-        });
-      },
-      [&]() {
-        SherpaOnnxDestroyKeywordSpotter(spotter_);
-        spotter_ = nullptr;
       });
   if (!ladder.ok) {
     result.error = ladder.error;

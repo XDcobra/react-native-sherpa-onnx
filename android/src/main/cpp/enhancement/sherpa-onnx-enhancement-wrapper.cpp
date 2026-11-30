@@ -300,20 +300,6 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
                 return false;
             }
             return true;
-        },
-        [&](std::string* error) {
-            // VoxLock needs an enrolled voice first; its create still falls back.
-            if (detect.selectedKind == EnhancementModelKind::kVoxLock) return true;
-            return GuardNativeRun("SherpaOnnxOfflineSpeechDenoiserRun", error, [&] {
-                const int32_t sr = SherpaOnnxOfflineSpeechDenoiserGetSampleRate(created);
-                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
-                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOfflineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
-                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
-            });
-        },
-        [&]() {
-            SherpaOnnxDestroyOfflineSpeechDenoiser(created);
-            created = nullptr;
         });
     if (!ladder.ok) {
         result.error = ladder.error;
@@ -388,20 +374,6 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
                 return false;
             }
             return true;
-        },
-        [&](std::string* error) {
-            // VoxLock needs an enrolled voice first; its create still falls back.
-            if (selectedKind == EnhancementModelKind::kVoxLock) return true;
-            return GuardNativeRun("SherpaOnnxOfflineSpeechDenoiserRun", error, [&] {
-                const int32_t sr = SherpaOnnxOfflineSpeechDenoiserGetSampleRate(created);
-                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
-                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOfflineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
-                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
-            });
-        },
-        [&]() {
-            SherpaOnnxDestroyOfflineSpeechDenoiser(created);
-            created = nullptr;
         });
     if (!ladder.ok) {
         result.error = ladder.error;
@@ -573,21 +545,6 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
                 return false;
             }
             return true;
-        },
-        [&](std::string* error) {
-            // VoxLock needs an enrolled voice first; its create still falls back.
-            if (detect.selectedKind == EnhancementModelKind::kVoxLock) return true;
-            return GuardNativeRun("SherpaOnnxOnlineSpeechDenoiserRun", error, [&] {
-                const int32_t sr = SherpaOnnxOnlineSpeechDenoiserGetSampleRate(created);
-                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
-                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOnlineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
-                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
-                    SherpaOnnxOnlineSpeechDenoiserReset(created);
-            });
-        },
-        [&]() {
-            SherpaOnnxDestroyOnlineSpeechDenoiser(created);
-            created = nullptr;
         });
     if (!ladder.ok) {
         result.error = ladder.error;
@@ -664,21 +621,6 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
                 return false;
             }
             return true;
-        },
-        [&](std::string* error) {
-            // VoxLock needs an enrolled voice first; its create still falls back.
-            if (selectedKind == EnhancementModelKind::kVoxLock) return true;
-            return GuardNativeRun("SherpaOnnxOnlineSpeechDenoiserRun", error, [&] {
-                const int32_t sr = SherpaOnnxOnlineSpeechDenoiserGetSampleRate(created);
-                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 16000) * 3 / 10, 0.0f);
-                const SherpaOnnxDenoisedAudio* audio = SherpaOnnxOnlineSpeechDenoiserRun(created, silence.data(), static_cast<int32_t>(silence.size()), sr);
-                if (audio != nullptr) SherpaOnnxDestroyDenoisedAudio(audio);
-                    SherpaOnnxOnlineSpeechDenoiserReset(created);
-            });
-        },
-        [&]() {
-            SherpaOnnxDestroyOnlineSpeechDenoiser(created);
-            created = nullptr;
         });
     if (!ladder.ok) {
         result.error = ladder.error;

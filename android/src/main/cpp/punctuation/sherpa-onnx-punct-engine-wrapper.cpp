@@ -71,24 +71,6 @@ class OfflinePunctuationWrapper::Impl {
             return false;
           }
           return true;
-        },
-        [&](std::string* error) {
-          const char* r = nullptr;
-          if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", error, [&] {
-                r = SherpaOfflinePunctuationAddPunct(handle_, "hello how are you");
-              })) {
-            return false;
-          }
-          if (r == nullptr) {
-            *error = "SherpaOfflinePunctuationAddPunct returned null";
-            return false;
-          }
-          SherpaOfflinePunctuationFreeText(r);
-          return true;
-        },
-        [&]() {
-          SherpaOnnxDestroyOfflinePunctuation(handle_);
-          handle_ = nullptr;
         });
     if (!ladder.ok) {
       out.error = ladder.error;
@@ -223,24 +205,6 @@ class OnlinePunctuationWrapper::Impl {
             return false;
           }
           return true;
-        },
-        [&](std::string* error) {
-          const char* r = nullptr;
-          if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", error, [&] {
-                r = SherpaOnnxOnlinePunctuationAddPunct(handle_, "hello how are you");
-              })) {
-            return false;
-          }
-          if (r == nullptr) {
-            *error = "SherpaOnnxOnlinePunctuationAddPunct returned null";
-            return false;
-          }
-          SherpaOnnxOnlinePunctuationFreeText(r);
-          return true;
-        },
-        [&]() {
-          SherpaOnnxDestroyOnlinePunctuation(handle_);
-          handle_ = nullptr;
         });
     if (!ladder.ok) {
       out.error = ladder.error;

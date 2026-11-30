@@ -345,8 +345,8 @@ TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
 
 // ---- init fallback: a failure forced at each provider step ------------------
 // The fake engine reads the step from the provider string the ladder hands
-// over (`coreml:<config file>` -> `coreml/<ModelFormat>`), fails Create or the
-// warm-up Run there, and records every Create.
+// over (`coreml:<config file>` -> `coreml/<ModelFormat>`), fails Create or a
+// Run there, and records every Create. Init creates the engine and runs nothing.
 
 namespace {
 
@@ -473,10 +473,10 @@ const std::string kNn = "coreml/NeuralNetwork";
 
 }  // namespace
 
-TEST_F(NativeRunExceptionTest, EveryEngineCpuInitHasOneCreateAndNoWarmUp) {
+TEST_F(NativeRunExceptionTest, EveryEngineCpuInitHasOneCreateAndNoRun) {
   for (const Engine& e : AllEngines()) {
     fake_engine::Reset();
-    S().runFailSteps = {"cpu"};  // a warm-up on cpu would fail init
+    S().runFailSteps = {"cpu"};  // a run during init would fail it
     const auto r = e.init("cpu");
     EXPECT_TRUE(r.first) << e.name;
     EXPECT_EQ(r.second, "cpu") << e.name;
@@ -485,14 +485,20 @@ TEST_F(NativeRunExceptionTest, EveryEngineCpuInitHasOneCreateAndNoWarmUp) {
   }
 }
 
-TEST_F(NativeRunExceptionTest, EveryEngineXnnpackFallsBackToCpuOnWarmUpFailure) {
+TEST_F(NativeRunExceptionTest, EveryEngineRunFailureIsNoInitFallback) {
+  // A provider that creates the engine but fails its runs: init keeps it, the
+  // run reports the failure.
   for (const Engine& e : AllEngines()) {
     fake_engine::Reset();
     S().runFailSteps = {"xnnpack"};
     const auto r = e.init("xnnpack");
     EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "cpu") << e.name;
-    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"xnnpack", "cpu"})) << e.name;
+    EXPECT_EQ(r.second, "xnnpack") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"xnnpack"})) << e.name;
+    if (e.runErrorCode) {
+      const std::string code = e.runErrorCode();
+      EXPECT_NE(code.find("_PROVIDER_FAILED"), std::string::npos) << e.name << ": " << code;
+    }
     e.release();
   }
 }
@@ -521,26 +527,14 @@ TEST_F(NativeRunExceptionTest, EveryEngineCoreMlCreateFailureAtMlProgramUsesNeur
   }
 }
 
-TEST_F(NativeRunExceptionTest, EveryEngineCoreMlWarmUpFailureAtMlProgramUsesNeuralNetwork) {
+TEST_F(NativeRunExceptionTest, EveryEngineCoreMlRunFailureKeepsTheFirstStep) {
   for (const Engine& e : AllEngines()) {
     fake_engine::Reset();
     S().runFailSteps = {kMlp};
     const auto r = e.init("coreml");
     EXPECT_TRUE(r.first) << e.name;
     EXPECT_EQ(r.second, "coreml") << e.name;
-    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn})) << e.name;
-    e.release();
-  }
-}
-
-TEST_F(NativeRunExceptionTest, EveryEngineCoreMlWarmUpFailuresLandOnCpu) {
-  for (const Engine& e : AllEngines()) {
-    fake_engine::Reset();
-    S().runFailSteps = {kMlp, kNn};
-    const auto r = e.init("coreml");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "cpu") << e.name;
-    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn, "cpu"})) << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp})) << e.name;
     e.release();
   }
 }
@@ -736,11 +730,10 @@ TEST_F(NativeRunExceptionTest, RunEngineMapsOnlyEngineFailuresOffCpu) {
 
 TEST_F(NativeRunExceptionTest, ProviderOrtDoesNotListRunsAndReportsCpu) {
   // An accelerated provider this ONNX Runtime lacks: the engine is created on cpu
-  // (no warm-up) and reports cpu, so a cpu run failure keeps its code.
+  // and reports cpu, so a cpu run failure keeps its code.
   sherpa_onnx::SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
   for (const Engine& e : AllEngines()) {
     fake_engine::Reset();
-    S().runFailSteps = {"cpu"};  // a warm-up would fail
     const auto r = e.init("xnnpack");
     EXPECT_TRUE(r.first) << e.name;
     EXPECT_EQ(r.second, "cpu") << e.name;

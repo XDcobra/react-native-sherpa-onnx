@@ -257,23 +257,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         recognizerOut =
             std::make_unique<sherpa_onnx::cxx::OnlineRecognizer>(std::move(rec));
         return true;
-      },
-      [&](std::string* error) {
-        // 0.3 s of silence through a throwaway stream.
-        try {
-          std::vector<float> silence(4800, 0.0f);
-          auto stream = recognizerOut->CreateStream();
-          stream.AcceptWaveform(16000, silence.data(), static_cast<int32_t>(silence.size()));
-          stream.InputFinished();
-          while (recognizerOut->IsReady(&stream)) recognizerOut->Decode(&stream);
-          (void)recognizerOut->GetResult(&stream);
-          return true;
-        } catch (const std::exception& e) {
-          *error = e.what();
-        }
-        return false;
-      },
-      [&]() { recognizerOut.reset(); });
+      });
   if (!ladder.ok) {
     result.error = "OnlineRecognizer Create failed: " + ladder.error;
     LOGE("[SherpaOnnx:init] online-stt Create Get()==null branch=reject: %s",

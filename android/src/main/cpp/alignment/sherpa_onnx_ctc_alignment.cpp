@@ -866,9 +866,8 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
     throw std::runtime_error(
         "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
   }
-  // CoreML: MLProgram -> NeuralNetwork -> cpu (xnnpack / nnapi -> cpu), each
-  // step with a warm-up run on 0.3 s of silence; the cache key stays the
-  // requested provider.
+  // The init fallback (ProviderLadder.h): the next step when this one cannot
+  // build the session; the cache key stays the requested provider.
   const auto ladder = RunProviderLadder(
       provider, {model_path}, "alignment",
       [&](const ProviderStep& step, std::string* error) {
@@ -881,13 +880,7 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
           throw;
         }
         return true;
-      },
-      [&](std::string* error) {
-        (void)error;
-        (void)RunOrtInferenceLocked(std::vector<float>(4800, 0.0f));
-        return true;
-      },
-      [&]() { ReleaseOrtSessionLocked(); });
+      });
   if (!ladder.ok) {
     ReleaseOrtSessionLocked();
     throw std::runtime_error(ladder.error);

@@ -110,20 +110,6 @@ class VadEngineWrapper::Impl {
             return false;
           }
           return true;
-        },
-        [&](std::string* error) {
-          // 0.3 s of silence, then back to a clean state.
-          return GuardNativeRun("SherpaOnnxVoiceActivityDetectorAcceptWaveform", error, [&] {
-            std::vector<float> silence(static_cast<size_t>(sampleRate_) * 3 / 10, 0.0f);
-            SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, silence.data(),
-                                                          static_cast<int32_t>(silence.size()));
-            SherpaOnnxVoiceActivityDetectorReset(handle_);
-            SherpaOnnxVoiceActivityDetectorClear(handle_);
-          });
-        },
-        [&]() {
-          SherpaOnnxDestroyVoiceActivityDetector(handle_);
-          handle_ = nullptr;
         });
     if (!ladder.ok) {
       out.error = ladder.error;

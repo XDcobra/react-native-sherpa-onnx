@@ -160,8 +160,8 @@ void PyannoteSegmentationModel::Release() {
 
 Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
   Release();
-  // CoreML: MLProgram -> NeuralNetwork -> cpu (xnnpack / nnapi -> cpu), each
-  // step with one window of silence as warm-up.
+  // The init fallback (ProviderLadder.h): the next step when this one cannot
+  // build the session.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
       options.provider.empty() ? "cpu" : options.provider, {options.model_path},
@@ -170,19 +170,13 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
         PyannoteLoadOptions step_options = options;
         step_options.provider = step.engine_provider;
         last = LoadOnce(step_options);
-        if (!last.ok) *error = last.message;
+        if (!last.ok) {
+          // A half-built session is not kept for the next step.
+          Release();
+          *error = last.message;
+        }
         return last.ok;
-      },
-      [&](std::string* error) {
-        std::vector<float> silence(static_cast<size_t>(std::max(1, meta_.window_size)), 0.0f);
-        std::vector<float> logits;
-        int32_t frames = 0;
-        const Status st = ForwardWindow(silence.data(), static_cast<int32_t>(silence.size()),
-                                        &logits, &frames);
-        if (!st.ok) *error = st.message;
-        return st.ok;
-      },
-      [&]() { Release(); });
+      });
   if (!ladder.ok) {
     if (!last.ok) return last;
     return Status::Fail(kErrModelLoad, ladder.error);

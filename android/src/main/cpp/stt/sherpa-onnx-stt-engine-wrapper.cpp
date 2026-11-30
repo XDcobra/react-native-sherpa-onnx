@@ -203,27 +203,6 @@ public:
     std::string executionProvider = "cpu";
 };
 
-namespace {
-
-/** Init warm-up: 0.3 s of silence through a throwaway stream. Only a thrown error counts. */
-bool WarmUpOfflineStt(sherpa_onnx::cxx::OfflineRecognizer& recognizer, std::string* error) {
-    try {
-        std::vector<float> silence(4800, 0.0f);
-        auto stream = recognizer.CreateStream();
-        stream.AcceptWaveform(16000, silence.data(), static_cast<int32_t>(silence.size()));
-        recognizer.Decode(&stream);
-        (void)recognizer.GetResult(&stream);
-        return true;
-    } catch (const std::exception& e) {
-        *error = e.what();
-    } catch (...) {
-        *error = "unknown C++ exception";
-    }
-    return false;
-}
-
-}  // namespace
-
 SttWrapper::SttWrapper() : pImpl(std::make_unique<Impl>()) {
     LOGI("SttWrapper created");
 }
@@ -545,11 +524,7 @@ SttInitializeResult SttWrapper::initialize(
                     }
                     pImpl->recognizer = std::move(created);
                     return true;
-                },
-                [&](std::string* error) {
-                    return WarmUpOfflineStt(pImpl->recognizer.value(), error);
-                },
-                [&]() { pImpl->recognizer.reset(); });
+                });
             if (!ladder.ok) {
                 result.error = ladder.error;
                 result.success = false;
@@ -874,11 +849,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                     }
                     pImpl->recognizer = std::move(created);
                     return true;
-                },
-                [&](std::string* error) {
-                    return WarmUpOfflineStt(pImpl->recognizer.value(), error);
-                },
-                [&]() { pImpl->recognizer.reset(); });
+                });
             if (!ladder.ok) {
                 result.error = ladder.error;
                 LOGE("[SherpaOnnx:init] stt custom Create Get()==null branch=reject");

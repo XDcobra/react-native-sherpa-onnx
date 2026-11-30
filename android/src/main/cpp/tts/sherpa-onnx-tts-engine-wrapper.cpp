@@ -114,24 +114,6 @@ void SetGenerateError(TtsWrapper::AudioResult* out, const TtsGenerateError& erro
     out->errorMessage = error.message;
 }
 
-/**
- * Init warm-up: one short generate through the engine. Zipvoice and Pocket
- * need reference audio, so their warm-up is skipped (their create still
- * falls back). Only a thrown error counts; no audio for the text does not.
- */
-bool WarmUpTts(sherpa_onnx::cxx::OfflineTts& tts, TtsModelKind kind, std::string* error) {
-    if (kind == TtsModelKind::kZipvoice || kind == TtsModelKind::kPocket) return true;
-    try {
-        (void)tts.Generate("Hi.", 0, 1.0f);
-        return true;
-    } catch (const std::exception& e) {
-        *error = e.what();
-    } catch (...) {
-        *error = "unknown C++ exception";
-    }
-    return false;
-}
-
 }  // namespace
 
 class TtsWrapper::Impl {
@@ -338,11 +320,7 @@ TtsInitializeResult TtsWrapper::initialize(
                 }
                 pImpl->tts = std::move(created);
                 return true;
-            },
-            [&](std::string* error) {
-                return WarmUpTts(pImpl->tts.value(), detect.selectedKind, error);
-            },
-            [&]() { pImpl->tts.reset(); });
+            });
         if (!ladder.ok) {
             result.error = ladder.error;
             LOGE("[SherpaOnnx:init] tts Create Get()==null branch=reject");
@@ -529,11 +507,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 }
                 pImpl->tts = std::move(created);
                 return true;
-            },
-            [&](std::string* error) {
-                return WarmUpTts(pImpl->tts.value(), selectedKind, error);
-            },
-            [&]() { pImpl->tts.reset(); });
+            });
         if (!ladder.ok) {
             result.error = ladder.error;
             LOGE("[SherpaOnnx:init] tts custom Create Get()==null branch=reject");

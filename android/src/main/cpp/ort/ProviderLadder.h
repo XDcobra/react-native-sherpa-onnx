@@ -10,16 +10,16 @@
  * on as it is: `coreml:<config file>` (sherpa-onnx's `name:<config file>`
  * route; the SDK's own sessions read the same file) or the plain name.
  *
- * A step counts when the engine builds and, unless it is the last step, one
- * warm-up run with a tiny synthetic input through the feature's own engine
- * path succeeds. A failed step logs ("Failed to enable ... Fallback to ...")
- * and the next one is tried. A CoreML step that failed (create or warm-up)
- * while a later step won leaves a marker in its cache directory; later inits
+ * A step counts when the engine builds with it. A failed step (the options are
+ * rejected or engine creation fails) logs ("Failed to enable ... Fallback to
+ * ...") and the next one is tried; a failure of a later run is the caller's
+ * (<MODULE>_PROVIDER_FAILED). A CoreML step that failed to create while a later
+ * step won leaves a marker in its cache directory; later inits
  * on the same OS version and build, with the same sherpa-onnx build, skip it
  * ("Skipping ..."). The cache
  * directory is keyed by the model files, the ONNX Runtime version and the
  * options, so a changed model, runtime or option retries; deleting the cache
- * removes the markers. Run-time failures after init leave no marker.
+ * removes the markers.
  * The result names the provider of the step that won.
  */
 #pragma once
@@ -71,7 +71,7 @@ std::string StepFailureMarkerPath(const ProviderStep& step);
  */
 bool ReadStepFailureMarker(const ProviderStep& step, std::string* reason);
 
-/** Records that `step` failed (`phase`: create / warm-up) for later inits. */
+/** Records that `step` failed (`phase`: create) for later inits. */
 void WriteStepFailureMarker(const ProviderStep& step, const std::string& phase,
                             const std::string& error);
 
@@ -86,7 +86,7 @@ struct ProviderLadderResult {
   std::string step;
   /** The last step's error when !ok. */
   std::string error;
-  /** One entry per failed or skipped step: `<step> <create|warm-up|skipped>: <error>`. */
+  /** One entry per failed or skipped step: `<step> <create|skipped>: <error>`. */
   std::vector<std::string> fallbacks;
   /** Steps skipped because of a failure marker. */
   int skipped = 0;
@@ -108,14 +108,13 @@ bool Guarded(Fn&& fn, std::string* error) {
 
 /**
  * `build(step, &error) -> bool` creates the engine with `step.engine_provider`
- * (and leaves nothing behind when it fails); `warmup(&error) -> bool` runs the
- * tiny input; `teardown()` destroys what `build` made. All three may throw.
+ * and leaves nothing behind when it fails (a half-built engine is released
+ * before it returns false or throws). It may throw.
  */
-template <class Build, class Warmup, class Teardown>
+template <class Build>
 ProviderLadderResult RunProviderLadder(std::string_view requested,
                                        const std::vector<std::string>& model_paths,
-                                       const char* what, Build&& build, Warmup&& warmup,
-                                       Teardown&& teardown) {
+                                       const char* what, Build&& build) {
   ProviderLadderResult r;
   const std::vector<ProviderStep> steps = PlanProviderSteps(requested, model_paths);
   // Failed CoreML steps; recorded only when a later step wins (when every step
@@ -134,32 +133,13 @@ ProviderLadderResult RunProviderLadder(std::string_view requested,
       }
     }
     std::string error;
-    std::string phase = "create";
     bool ok = !step.attempt.IsCoreMl() || CheckCoreMlStepOptions(step, &error);
     if (ok) {
       ok = ladder_detail::Guarded([&] { return build(step, &error); }, &error);
       if (!ok && error.empty()) error = "engine creation failed";
     }
-    if (ok && has_next) {
-      phase = "warm-up";
-      ok = ladder_detail::Guarded([&] { return warmup(&error); }, &error);
-      if (!ok) {
-        if (error.empty()) error = "warm-up run failed";
-        std::string ignored;
-        ladder_detail::Guarded(
-            [&] {
-              teardown();
-              return true;
-            },
-            &ignored);
-      }
-    }
     if (ok) {
-      for (const auto& f : failed) {
-        const std::size_t colon = f.second.find(": ");
-        WriteStepFailureMarker(steps[f.first], f.second.substr(0, colon),
-                               colon == std::string::npos ? f.second : f.second.substr(colon + 2));
-      }
+      for (const auto& f : failed) WriteStepFailureMarker(steps[f.first], "create", f.second);
       r.ok = true;
       r.step = step.attempt.Describe();
       r.execution_provider = ReportedProvider(step, what);
@@ -167,11 +147,10 @@ ProviderLadderResult RunProviderLadder(std::string_view requested,
       return r;
     }
     r.error = error;
-    r.fallbacks.push_back(step.attempt.Describe() + " " + phase + ": " + error);
+    r.fallbacks.push_back(step.attempt.Describe() + " create: " + error);
     if (!has_next) return r;
-    if (step.attempt.IsCoreMl() && !step.cache_dir.empty()) failed.emplace_back(i, phase + ": " + error);
-    LogOrtProviderFallback(step.attempt, steps[i + 1].attempt, what,
-                           (phase == "warm-up" ? "warm-up run: " + error : error).c_str());
+    if (step.attempt.IsCoreMl() && !step.cache_dir.empty()) failed.emplace_back(i, error);
+    LogOrtProviderFallback(step.attempt, steps[i + 1].attempt, what, error.c_str());
   }
   return r;
 }

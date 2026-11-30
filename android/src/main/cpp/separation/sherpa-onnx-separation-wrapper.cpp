@@ -252,24 +252,6 @@ SeparationInitializeResult SeparationWrapper::initialize(
                 return false;
             }
             return true;
-        },
-        [&](std::string* error) {
-            // 0.3 s of stereo silence at the engine rate.
-            return GuardNativeRun("SherpaOnnxOfflineSourceSeparationProcess", error, [&] {
-                const int32_t sr =
-                    SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(pImpl->separation);
-                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 44100) * 3 / 10, 0.0f);
-                const float* channels[] = {silence.data(), silence.data()};
-                const SherpaOnnxSourceSeparationOutput* output =
-                    SherpaOnnxOfflineSourceSeparationProcess(
-                        pImpl->separation, channels, 2, static_cast<int32_t>(silence.size()),
-                        sr > 0 ? sr : 44100);
-                if (output != nullptr) SherpaOnnxDestroySourceSeparationOutput(output);
-            });
-        },
-        [&]() {
-            SherpaOnnxDestroyOfflineSourceSeparation(pImpl->separation);
-            pImpl->separation = nullptr;
         });
     if (!ladder.ok) {
         result.error = ladder.error;
@@ -354,24 +336,6 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
                 return false;
             }
             return true;
-        },
-        [&](std::string* error) {
-            // 0.3 s of stereo silence at the engine rate.
-            return GuardNativeRun("SherpaOnnxOfflineSourceSeparationProcess", error, [&] {
-                const int32_t sr =
-                    SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(pImpl->separation);
-                std::vector<float> silence(static_cast<size_t>(sr > 0 ? sr : 44100) * 3 / 10, 0.0f);
-                const float* channels[] = {silence.data(), silence.data()};
-                const SherpaOnnxSourceSeparationOutput* output =
-                    SherpaOnnxOfflineSourceSeparationProcess(
-                        pImpl->separation, channels, 2, static_cast<int32_t>(silence.size()),
-                        sr > 0 ? sr : 44100);
-                if (output != nullptr) SherpaOnnxDestroySourceSeparationOutput(output);
-            });
-        },
-        [&]() {
-            SherpaOnnxDestroyOfflineSourceSeparation(pImpl->separation);
-            pImpl->separation = nullptr;
         });
     if (!ladder.ok) {
         result.error = ladder.error;

@@ -274,10 +274,7 @@ namespace {
 
 struct Recorder {
   std::vector<std::string> built;
-  std::vector<std::string> warmed;
-  int teardowns = 0;
   std::vector<std::string> failCreate;
-  std::vector<std::string> failWarmup;
   bool live = false;
 
   static std::string Name(const ProviderStep& s) { return s.attempt.Describe(); }
@@ -298,18 +295,6 @@ struct Recorder {
           }
           live = true;
           return true;
-        },
-        [&](std::string* error) {
-          warmed.push_back(current);
-          if (Has(failWarmup, current)) {
-            *error = "warm-up failed at " + current;
-            return false;
-          }
-          return true;
-        },
-        [&]() {
-          ++teardowns;
-          live = false;
         });
   }
 };
@@ -321,7 +306,7 @@ const char* kNn = "CoreML (ModelFormat=NeuralNetwork)";
 
 TEST_F(ProviderLadderTest, ProviderOrtLacksPlansCpu) {
   // sherpa-onnx and the SDK's own sessions run such a request on cpu; the plan
-  // says so, so the engine reports cpu and spends no warm-up.
+  // says so, so the engine reports cpu.
   SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
   EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"cpu"}));
   EXPECT_EQ(Steps("nnapi"), (std::vector<std::string>{"cpu"}));
@@ -332,24 +317,21 @@ TEST_F(ProviderLadderTest, ProviderOrtLacksPlansCpu) {
   EXPECT_EQ(Steps("qnn"), (std::vector<std::string>{"qnn"}));
   EXPECT_EQ(Steps("cpu"), (std::vector<std::string>{"cpu"}));
   Recorder r;
-  r.failWarmup = {"cpu"};
   const auto res = r.Run("xnnpack");
   EXPECT_TRUE(res.ok);
   EXPECT_EQ(res.execution_provider, "cpu");
   EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
-  EXPECT_TRUE(r.warmed.empty());
   // An unknown provider list changes nothing.
   SetOrtAvailableProvidersForTesting({});
   EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack", "cpu"}));
 }
 
-TEST_F(ProviderLadderTest, CpuBuildsOnceWithoutWarmUp) {
+TEST_F(ProviderLadderTest, CpuBuildsOnce) {
   Recorder r;
   const auto res = r.Run("cpu");
   EXPECT_TRUE(res.ok);
   EXPECT_EQ(res.execution_provider, "cpu");
   EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
-  EXPECT_TRUE(r.warmed.empty());
 }
 
 TEST_F(ProviderLadderTest, CpuCreateFailureRejectsWithItsError) {
@@ -360,24 +342,22 @@ TEST_F(ProviderLadderTest, CpuCreateFailureRejectsWithItsError) {
   EXPECT_EQ(res.error, "create threw at cpu");
 }
 
-TEST_F(ProviderLadderTest, XnnpackWarmUpFailureFallsBackToCpu) {
+TEST_F(ProviderLadderTest, XnnpackCreateFailureFallsBackToCpu) {
   Recorder r;
-  r.failWarmup = {"xnnpack"};
+  r.failCreate = {"xnnpack"};
   const auto res = r.Run("xnnpack");
   EXPECT_TRUE(res.ok);
   EXPECT_EQ(res.execution_provider, "cpu");
   EXPECT_EQ(r.built, (std::vector<std::string>{"xnnpack", "cpu"}));
-  EXPECT_EQ(r.warmed, (std::vector<std::string>{"xnnpack"}));  // never on the last step
-  EXPECT_EQ(r.teardowns, 1);
   ASSERT_EQ(res.fallbacks.size(), 1u);
-  EXPECT_EQ(res.fallbacks[0], "xnnpack warm-up: warm-up failed at xnnpack");
+  EXPECT_EQ(res.fallbacks[0], "xnnpack create: create failed at xnnpack");
 }
 
 TEST_F(ProviderLadderTest, XnnpackWorks) {
   Recorder r;
   const auto res = r.Run("xnnpack");
   EXPECT_EQ(res.execution_provider, "xnnpack");
-  EXPECT_EQ(r.warmed, (std::vector<std::string>{"xnnpack"}));
+  EXPECT_EQ(r.built, (std::vector<std::string>{"xnnpack"}));
 }
 
 TEST_F(ProviderLadderTest, QnnHasNoFallback) {
@@ -386,7 +366,6 @@ TEST_F(ProviderLadderTest, QnnHasNoFallback) {
   const auto res = r.Run("qnn");
   EXPECT_FALSE(res.ok);
   EXPECT_EQ(r.built, (std::vector<std::string>{"qnn"}));
-  EXPECT_TRUE(r.warmed.empty());
 }
 
 #if defined(__APPLE__)
@@ -397,7 +376,6 @@ TEST_F(ProviderLadderTest, CoreMlMlProgramWins) {
   EXPECT_EQ(res.execution_provider, "coreml");
   EXPECT_EQ(res.step, kMlp);
   EXPECT_EQ(r.built, (std::vector<std::string>{kMlp}));
-  EXPECT_EQ(r.warmed, (std::vector<std::string>{kMlp}));
 }
 
 TEST_F(ProviderLadderTest, CoreMlCreateFailureAtMlProgram) {
@@ -407,31 +385,17 @@ TEST_F(ProviderLadderTest, CoreMlCreateFailureAtMlProgram) {
   EXPECT_EQ(res.execution_provider, "coreml");
   EXPECT_EQ(res.step, kNn);
   EXPECT_EQ(r.built, (std::vector<std::string>{kMlp, kNn}));
-  EXPECT_EQ(r.teardowns, 0);
-}
-
-TEST_F(ProviderLadderTest, CoreMlWarmUpFailureAtMlProgram) {
-  Recorder r;
-  r.failWarmup = {kMlp};
-  const auto res = r.Run("coreml");
-  EXPECT_EQ(res.step, kNn);
-  EXPECT_EQ(r.teardowns, 1);
-  EXPECT_TRUE(r.live);
 }
 
 TEST_F(ProviderLadderTest, CoreMlFailsAtBothFormatsLandsOnCpu) {
-  for (int variant = 0; variant < 4; ++variant) {
-    Recorder r;
-    // create / warm-up failures in every combination of the two CoreML steps
-    (variant & 1 ? r.failCreate : r.failWarmup).push_back(kMlp);
-    (variant & 2 ? r.failCreate : r.failWarmup).push_back(kNn);
-    const auto res = r.Run("coreml");
-    EXPECT_TRUE(res.ok) << variant;
-    EXPECT_EQ(res.execution_provider, "cpu") << variant;
-    EXPECT_EQ(r.built, (std::vector<std::string>{kMlp, kNn, "cpu"})) << variant;
-    EXPECT_EQ(res.fallbacks.size(), 2u) << variant;
-    EXPECT_TRUE(r.live) << variant;
-  }
+  Recorder r;
+  r.failCreate = {kMlp, kNn};
+  const auto res = r.Run("coreml");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(r.built, (std::vector<std::string>{kMlp, kNn, "cpu"}));
+  EXPECT_EQ(res.fallbacks.size(), 2u);
+  EXPECT_TRUE(r.live);
 }
 
 TEST_F(ProviderLadderTest, CoreMlEveryStepFailsRejectsWithTheCpuError) {
@@ -495,20 +459,6 @@ TEST_F(ProviderLadderTest, FailedStepWritesAMarkerAndLaterInitsSkipIt) {
   EXPECT_EQ(res.skipped, 1);
   EXPECT_EQ(second.built, (std::vector<std::string>{kNn}));
   EXPECT_EQ(res.step, kNn);
-}
-
-TEST_F(ProviderLadderTest, WarmUpFailureWritesAMarkerToo) {
-  MarkerFixture f;
-  Recorder r;
-  r.failWarmup = {kMlp, kNn};
-  const auto res = r.Run("coreml", f.Paths());
-  EXPECT_EQ(res.execution_provider, "cpu");
-  const auto steps = PlanProviderSteps("coreml", f.Paths());
-  EXPECT_NE(ReadAll(StepFailureMarkerPath(steps[0])).find("phase=warm-up"), std::string::npos);
-  EXPECT_TRUE(fs::exists(StepFailureMarkerPath(steps[1])));
-  Recorder again;
-  EXPECT_EQ(again.Run("coreml", f.Paths()).skipped, 2);
-  EXPECT_EQ(again.built, (std::vector<std::string>{"cpu"}));
 }
 
 TEST_F(ProviderLadderTest, IncompleteMarkerIsIgnoredAndKept) {

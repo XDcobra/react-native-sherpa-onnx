@@ -189,6 +189,20 @@ const errText = (e: unknown) => {
   return `${err?.code ?? ''} ${err?.message ?? String(e)}`.trim();
 };
 
+/**
+ * A run that failed on the provider the engine was created with: init does not
+ * fall back for it, the run rejects with `<MODULE>_PROVIDER_FAILED`.
+ */
+const providerFailure = (e: unknown) => {
+  const err = e as { code?: string; userInfo?: { provider?: string } };
+  const code = typeof err?.code === 'string' ? err.code : undefined;
+  return {
+    code,
+    providerFailed: code?.endsWith('_PROVIDER_FAILED') === true,
+    failedProvider: err?.userInfo?.provider,
+  };
+};
+
 async function speech16k(ctx: Ctx) {
   return createOfflineAudioBufferFromFile(fsSource(ctx.speechPath), {
     targetSampleRateHz: 16000,
@@ -1325,7 +1339,12 @@ export async function runProviderChecks(): Promise<void> {
           )} ms`
         );
       } catch (e) {
-        perProvider.push({ provider, ok: false, error: errText(e) });
+        perProvider.push({
+          provider,
+          ok: false,
+          error: errText(e),
+          ...providerFailure(e),
+        });
         console.log(`${TAG} ${c.id} ${provider} failed ${errText(e)}`);
       }
       if (logPass && phase === 'cold' && provider !== 'cpu') {
@@ -1347,6 +1366,7 @@ export async function runProviderChecks(): Promise<void> {
         } catch (e) {
           rec.ok = false;
           rec.error = errText(e);
+          Object.assign(rec, providerFailure(e));
           rec.wallEndMs = Date.now();
         }
         perProvider.push(rec);

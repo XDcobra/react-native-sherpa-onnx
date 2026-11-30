@@ -101,33 +101,6 @@ void CopyDetectPaths(OcrLoadOptions& options, const OcrDetectResult& detect) {
   options.path_pos_embed = detect.posEmbedPath;
 }
 
-// Init warm-up: one recognize of a blank 64x64 image. Vision-language
-// families stop after their first decode step (cancel), so the warm-up runs
-// every session once without a full generation. Only a thrown error counts.
-bool WarmUpOcr(OcrBackend& backend, std::string* error) {
-  std::vector<uint8_t> rgb(64 * 64 * 3, 255);
-  OcrFrameView frame;
-  frame.rgb = rgb.data();
-  frame.width = 64;
-  frame.height = 64;
-  bool decoding = false;
-  OcrRecognizeContext ctx;
-  ctx.progress_min_interval_ms = 0;
-  ctx.progress = [&](const OcrProgressTick& tick) {
-    if (tick.phase == kOcrPhaseDecode) decoding = true;
-  };
-  ctx.cancel = [&]() { return decoding; };
-  try {
-    (void)backend.Recognize(frame, ctx);
-    return true;
-  } catch (const OcrCancelled&) {
-    return true;
-  } catch (const std::exception& e) {
-    *error = e.what() != nullptr ? e.what() : "unknown";
-  }
-  return false;
-}
-
 }  // namespace
 
 void OcrEngine::Load(const std::string& model_type, const std::string& model_dir,
@@ -173,11 +146,6 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
           return false;
         }
         return true;
-      },
-      [&](std::string* error) { return WarmUpOcr(*backend_, error); },
-      [&]() {
-        backend_->Release();
-        backend_.reset();
       });
   if (!ladder.ok) {
     OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),

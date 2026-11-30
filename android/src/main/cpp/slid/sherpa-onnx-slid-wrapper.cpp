@@ -71,17 +71,6 @@ class SpokenLanguageIdWrapper::Impl {
             return false;
           }
           return true;
-        },
-        [&](std::string* error) {
-          std::vector<float> silence(4800, 0.0f);
-          const SlidComputeResult r =
-              compute(silence.data(), static_cast<int32_t>(silence.size()), 16000);
-          if (!r.success) *error = r.error;
-          return r.success;
-        },
-        [&]() {
-          SherpaOnnxDestroySpokenLanguageIdentification(handle_);
-          handle_ = nullptr;
         });
     if (!ladder.ok) {
       out.error = ladder.error;

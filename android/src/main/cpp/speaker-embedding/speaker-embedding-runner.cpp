@@ -183,30 +183,6 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
           return false;
         }
         return true;
-      },
-      [&](std::string* error) {
-        // 1 s of silence; a stream that is not ready yet is no failure.
-        return GuardNativeRun("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding", error, [&] {
-          const SherpaOnnxOnlineStream* stream =
-              SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor);
-          if (stream == nullptr) return;
-          struct StreamOwner {
-            const SherpaOnnxOnlineStream* s;
-            ~StreamOwner() { SherpaOnnxDestroyOnlineStream(s); }
-          } owner{stream};
-          std::vector<float> silence(16000, 0.0f);
-          SherpaOnnxOnlineStreamAcceptWaveform(stream, 16000, silence.data(),
-                                               static_cast<int32_t>(silence.size()));
-          SherpaOnnxOnlineStreamInputFinished(stream);
-          if (SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor, stream) == 1) {
-            const float* v = SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor, stream);
-            if (v != nullptr) SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(v);
-          }
-        });
-      },
-      [&]() {
-        SherpaOnnxDestroySpeakerEmbeddingExtractor(extractor);
-        extractor = nullptr;
       });
   if (!ladder.ok) {
     return Status::Fail(kErrInit, ladder.error);

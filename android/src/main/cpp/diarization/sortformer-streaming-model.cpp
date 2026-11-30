@@ -328,8 +328,8 @@ Status SortformerStreamingModel::LoadMetadata(const std::string& model_path,
 }
 
 Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& config) {
-  // CoreML: MLProgram -> NeuralNetwork -> cpu (xnnpack / nnapi -> cpu), each
-  // step with 0.3 s of silence as warm-up (Flush, then Reset).
+  // The init fallback (ProviderLadder.h): the next step when this one cannot
+  // build the session.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
       config.provider.empty() ? "cpu" : config.provider, {config.model_path}, "sortformer",
@@ -337,18 +337,13 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
         StreamingDiarizerConfig step_config = config;
         step_config.provider = step.engine_provider;
         last = InitializeOnce(step_config);
-        if (!last.ok) *error = last.message;
+        if (!last.ok) {
+          // A half-built session is not kept for the next step.
+          Release();
+          *error = last.message;
+        }
         return last.ok;
-      },
-      [&](std::string* error) {
-        std::vector<float> silence(4800, 0.0f);
-        std::vector<DiarizationSegment> segments;
-        const Status st = Flush(silence.data(), silence.size(), 0, segments);
-        Reset();
-        if (!st.ok) *error = st.message;
-        return st.ok;
-      },
-      [&]() { Release(); });
+      });
   if (!ladder.ok) {
     if (!last.ok) return last;
     return Status::Fail(kErrModelLoad, ladder.error);

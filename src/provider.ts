@@ -7,9 +7,10 @@ import SherpaOnnx from './NativeSherpaOnnx';
 /**
  * The execution provider an engine was created with, in the terms of the
  * `provider` option: the provider of the init step that won. Engines try the
- * requested provider first and fall back to `'cpu'` when it cannot build the
- * engine or fails a short warm-up run (Core ML: ML Program from iOS 17, then
- * NeuralNetwork, then cpu). A provider ONNX Runtime does not list is `'cpu'`.
+ * requested provider first and fall back to `'cpu'` only when it cannot build
+ * the engine (Core ML: ML Program from iOS 17, then NeuralNetwork, then cpu).
+ * A run that fails later rejects with `<MODULE>_PROVIDER_FAILED`. A provider
+ * ONNX Runtime does not list is `'cpu'`.
  * It does not say how many nodes run on the provider (ONNX Runtime may place
  * all of them on cpu); the `SherpaOnnx:ort` log has the placement.
  */
