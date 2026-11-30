@@ -101,6 +101,7 @@ void KwsStreamingPipelineWorker::runLoop() {
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in KWS pipeline";
+    errorCode_ = "KWS_INTERNAL_ERROR";
   }
 
   if (cursorId_ >= 0) {

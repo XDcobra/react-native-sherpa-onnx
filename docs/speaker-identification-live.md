@@ -132,7 +132,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Label **already-committed** spans. Does not force a mid-utterance cut; the open tail is emitted on `stop` / input finalize. |
 | `reset()` | Clears progress counters on the handle (`chunksProcessed` / `unitsRead` / `unitsWritten`) while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` (`unitsRead` = samples consumed for extract, `unitsWritten` = labeled segments appended). |
-| `completed` | Resolves on graceful input finalize (`reason: 'completed'`) or `stop()` (`reason: 'stopped'`); rejects on fatal labeling errors (`code: 'PIPELINE_FAILED'`). |
+| `completed` | Resolves on graceful input finalize (`reason: 'completed'`) or `stop()` (`reason: 'stopped'`); rejects on fatal labeling errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
 
 ## API reference
 
@@ -252,7 +252,7 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | `SPEAKER_IDENTIFICATION_DESTROYED` | A method was called after `destroy()`. |
 | `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
 | `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
-| `PIPELINE_FAILED` | Fatal error during labeling; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal labeling error when native sends no module code. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |
 
 ## Use case examples

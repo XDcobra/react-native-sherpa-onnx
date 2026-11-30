@@ -88,8 +88,9 @@ void VadPipelineWorker::runLoop() {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = "Unknown VAD pipeline error";
+      errorCode_ = "VAD_INTERNAL_ERROR";
     }
-    emit("pipeline.error", {}, {{"error", "Unknown VAD pipeline error"}});
+    emit("pipeline.error", {}, {{"error", "Unknown VAD pipeline error"}, {"errorCode", "VAD_INTERNAL_ERROR"}});
   }
 
   if (cursorId_ >= 0) {

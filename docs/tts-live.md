@@ -113,7 +113,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Synthesize **already-committed** text spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
 
 ## API reference
 
@@ -221,7 +221,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `TTS_OFFLINE_LIVE_PIPELINE_FAILED` | The offline-model live pipeline could not be started. |
 | `TTS_NUM_STEPS_UNSUPPORTED` / `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `numSteps` on a model that ignores it, or on Zipvoice / Pocket without `voiceClone` (checked at start). |
 | `TTS_INTERNAL_ERROR` | The segmentation engine gave no segment buffer for a speech-domain policy (a bug: report it). |
-| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | Other `TTS_*` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
 
 ## Use case examples

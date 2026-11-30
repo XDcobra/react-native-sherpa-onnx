@@ -6,6 +6,7 @@ import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
@@ -199,7 +200,13 @@ class SttPipelineWorker(
     } catch (e: OutOfMemoryError) {
       failOutOfMemory(e.message)
     } catch (e: Exception) {
-      error = e.message ?: "Unknown error in STT pipeline"
+      if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {
+        // A native wrapper reported the allocation failure as text.
+        failOutOfMemory(e.message)
+      } else {
+        errorCode = SttErrorCodes.TRANSCRIBE_FAILED
+        error = e.message ?: "Unknown error in STT pipeline"
+      }
     } catch (e: Error) {
       // No Error may end the worker unreported.
       errorCode = SttErrorCodes.INTERNAL_ERROR

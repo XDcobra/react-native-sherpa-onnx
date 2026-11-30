@@ -123,6 +123,7 @@ function settlePendingCompletion(
           `Streaming pipeline ${completion.pipelineId} failed with unknown error`
       ),
       {
+        // The module code of the failure; PIPELINE_FAILED only when native sent none.
         code: completion.errorCode ?? 'PIPELINE_FAILED',
         completion,
       }

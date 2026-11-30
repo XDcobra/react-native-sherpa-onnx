@@ -122,7 +122,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Tag **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
 
 ## API reference
 
@@ -256,7 +256,7 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Non-live audio/text, bad span policy, or non-live `targetSegmentBuffer`. |
 | `AUDIO_TAGGING_TAG_FAILED` | Live start / tag path failed. |
-| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | `AUDIO_TAGGING_*` / `SEGMENT_*` | Same codes as [offline audio tagging](audio-tagging-offline.md#error-codes). |
 
 ## Use case examples
