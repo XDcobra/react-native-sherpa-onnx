@@ -125,11 +125,11 @@ export type DownloadFailedStep =
   | 'finalize';
 
 /**
- * Where a retry of a failed download continues. `download` starts over (the failed
+ * Where a resume or retry continues. `download` starts over (for a failure, the failed
  * files are already removed); `finish` keeps the extracted model and only fetches the
  * supplement files and writes the ready marker.
  */
-export type DownloadRetryFrom = 'download' | 'finish';
+export type DownloadResumeFrom = 'download' | 'finish';
 
 /** A download whose post-download processing failed. Nothing retries it by itself. */
 export type FailedDownload = {
@@ -141,16 +141,21 @@ export type FailedDownload = {
   failedStep: DownloadFailedStep;
   errorCode: DownloadErrorCode;
   message: string;
-  retryFrom: DownloadRetryFrom;
+  retryFrom: DownloadResumeFrom;
   /** ISO timestamp. */
   failedAt: string;
 };
 
-/** A download that was paused or interrupted during the transfer; resumable. */
+/**
+ * A download that was paused or interrupted; resumable. `resumeFrom: 'finish'` means it
+ * was paused while the supplement files were fetched: the model is already extracted
+ * and a resume only finishes the install.
+ */
 export type InterruptedDownload = {
   modelId: string;
   category: ModelCategory;
   phase: 'downloading';
+  resumeFrom: DownloadResumeFrom;
   startedAt: string;
   downloadPath: string;
   model: ModelMeta;

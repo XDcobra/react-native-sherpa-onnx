@@ -54,6 +54,7 @@ import {
 import {
   type DownloadOptions,
   type DownloadResult,
+  type DownloadResumeFrom,
   type IncompleteDownload,
   type InterruptedDownload,
   type ModelMeta,
@@ -77,6 +78,10 @@ type DownloadStateFile = {
   nextAssetIndex?: number;
   totalBytes?: number;
   failedAssetIndices?: number[];
+  /** `finish`: paused while fetching supplements; the model is extracted. */
+  resumeFrom?: DownloadResumeFrom;
+  /** Extracted size, for the manifest of a `finish` resume. */
+  sizeOnDisk?: number;
 };
 
 export type DownloadManagerConfig = {
@@ -702,35 +707,6 @@ async function downloadModelOnce(
       }
 
       await moveFile(tempDir, modelDir);
-
-      const firstRelativePath = normalizeRelativePath(
-        primaryAsset.relativePath
-      );
-      const finalPrimaryPath = `${modelDir}/${firstRelativePath}`;
-
-      return runPostDownloadProcessing({
-        category,
-        id,
-        model,
-        downloadPath: finalPrimaryPath,
-        modelDir,
-        isArchive: false,
-        statePath,
-        signal: opts?.signal,
-        verifyChecksum: false,
-        verifySupplementChecksum: opts?.verifyChecksum,
-        onChecksumMismatch: opts?.onChecksumMismatch,
-        deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
-        onProgress: opts?.onProgress,
-        showExtractionNotifications: opts?.showExtractionNotifications,
-        getDownloadedList: () =>
-          listDownloadedModels(category, { source: sourceId }),
-        extractionOperationId: `extract:${makeModelOperationKey(
-          category,
-          id,
-          sourceId
-        )}`,
-      });
     } catch (error) {
       if (error instanceof PauseError) {
         throw error;
@@ -746,6 +722,37 @@ async function downloadModelOnce(
       await removeIfExists(statePath);
       throw error;
     }
+
+    // Outside the try above: its cleanup is for transfer errors only. Post-processing
+    // keeps what a retry or resume needs (failure record, extracted model dir, paused
+    // finish state) and must not have that undone.
+    const finalPrimaryPath = `${modelDir}/${normalizeRelativePath(
+      primaryAsset.relativePath
+    )}`;
+
+    return await runPostDownloadProcessing({
+      category,
+      id,
+      model,
+      downloadPath: finalPrimaryPath,
+      modelDir,
+      isArchive: false,
+      statePath,
+      signal: opts?.signal,
+      verifyChecksum: false,
+      verifySupplementChecksum: opts?.verifyChecksum,
+      onChecksumMismatch: opts?.onChecksumMismatch,
+      deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
+      onProgress: opts?.onProgress,
+      showExtractionNotifications: opts?.showExtractionNotifications,
+      getDownloadedList: () =>
+        listDownloadedModels(category, { source: sourceId }),
+      extractionOperationId: `extract:${makeModelOperationKey(
+        category,
+        id,
+        sourceId
+      )}`,
+    });
   }
 
   if (!isArchive) {
@@ -867,6 +874,7 @@ export async function getIncompleteDownloads(
         modelId,
         category,
         phase: 'downloading',
+        resumeFrom: state.resumeFrom === 'finish' ? 'finish' : 'download',
         startedAt: state.startedAt ?? new Date().toISOString(),
         downloadPath:
           state.downloadPath ??
@@ -927,12 +935,43 @@ export async function getIncompleteDownloads(
   return [...statesByModelId.values(), ...failed];
 }
 
+/** The state of a download paused while fetching supplements, if there is one. */
+async function readPausedFinish(
+  category: ModelCategory,
+  modelId: string,
+  sourceId: string
+): Promise<Parameters<typeof finishInstallFromKept>[0] | null> {
+  try {
+    const raw = await readFile(
+      getDownloadStatePath(category, modelId, sourceId),
+      'utf8'
+    );
+    const state = JSON.parse(raw) as Partial<DownloadStateFile>;
+    if (state.resumeFrom !== 'finish' || !state.model) {
+      return null;
+    }
+    return {
+      category,
+      modelId,
+      sourceId,
+      model: state.model,
+      sizeOnDisk: state.sizeOnDisk,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Retry of a failed download from `finish`: the extracted model directory is still
- * there, so only the supplement files and the ready marker are missing.
+ * Retry of a failed download, or resume of one paused while fetching supplements, from
+ * `finish`: the extracted model directory is still there, so only the supplement files
+ * and the ready marker are missing.
  */
-async function finishFailedDownload(
-  record: FailedDownloadRecord,
+async function finishInstallFromKept(
+  record: Pick<FailedDownloadRecord, 'modelId' | 'sizeOnDisk' | 'model'> & {
+    category: ModelCategory;
+    sourceId: string;
+  },
   opts?: DownloadOptions
 ): Promise<DownloadResult> {
   const { category, modelId, model } = record;
@@ -977,7 +1016,8 @@ async function finishFailedDownload(
 /**
  * Resume an incomplete download for `id`. For a failed download (see
  * `getIncompleteDownloads`) it continues from its `retryFrom` step; the failure record
- * goes away on success.
+ * goes away on success. A download paused while fetching supplements
+ * (`resumeFrom: 'finish'`) only finishes the install.
  * @throws {DownloadError} `DOWNLOAD_UNKNOWN_SOURCE` — `source` is not registered.
  * @throws {DownloadError} `DOWNLOAD_NETWORK_FAILED` — transport failed before an HTTP status.
  * @throws {DownloadError} `DOWNLOAD_HTTP_STATUS` — server returned a non-success status.
@@ -1002,7 +1042,13 @@ export async function resumeDownload(
 
   const failed = await readFailedDownload(category, id, sourceId);
   if (failed?.retryFrom === 'finish') {
-    return finishFailedDownload(failed, opts);
+    return finishInstallFromKept(failed, opts);
+  }
+  if (!failed) {
+    const paused = await readPausedFinish(category, id, sourceId);
+    if (paused) {
+      return finishInstallFromKept(paused, opts);
+    }
   }
   if (failed) {
     // A source can replace a file under the same name; take the current digest.

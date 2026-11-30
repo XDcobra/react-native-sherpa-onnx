@@ -8,7 +8,7 @@ import {
 import { getDownloadFailedPath, getSourceModelsBaseDir } from './paths';
 import {
   type DownloadFailedStep,
-  type DownloadRetryFrom,
+  type DownloadResumeFrom,
   type FailedDownload,
   type ModelCategory,
 } from './types';
@@ -30,7 +30,7 @@ import {
  * after `supplements` / `finalize` only when `deleteArchiveAfterExtract` is `false`.
  */
 export const RETRY_FROM_BY_STEP: Readonly<
-  Record<DownloadFailedStep, DownloadRetryFrom>
+  Record<DownloadFailedStep, DownloadResumeFrom>
 > = {
   extract: 'download',
   checksum: 'download',

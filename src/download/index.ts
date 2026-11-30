@@ -9,7 +9,7 @@ export {
   type DownloadProgressListener,
   type DownloadFailedStep,
   type DownloadResult,
-  type DownloadRetryFrom,
+  type DownloadResumeFrom,
   type DownloadState,
   type ExtractOptions,
   type ExtractionState,

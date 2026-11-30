@@ -273,6 +273,59 @@ async function recordFailure(
   }
 }
 
+/**
+ * A pause while the supplements are fetched: the model is extracted and validated, so
+ * the archive is dropped and the entry stays listed as paused with `resumeFrom: 'finish'`
+ * (see `InterruptedDownload`). The resume state is the download state file.
+ */
+async function keepPausedFinish(
+  options: RunPostDownloadProcessingOptions,
+  ctx: StepContext
+): Promise<void> {
+  const { category, id, model, downloadPath, isArchive, statePath } = options;
+  const sourceId = model.sourceId;
+
+  let startedAt = new Date().toISOString();
+  try {
+    const prev = JSON.parse(await readFile(statePath, 'utf8')) as {
+      startedAt?: unknown;
+    };
+    if (typeof prev.startedAt === 'string') {
+      startedAt = prev.startedAt;
+    }
+  } catch {
+    // no earlier state; keep the default
+  }
+
+  await discardResumeState(category, id, sourceId, statePath);
+  await clearFailedDownload(category, id, sourceId);
+  if (isArchive && options.deleteArchiveAfterExtract !== false) {
+    await removePath(downloadPath);
+  }
+
+  try {
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        modelId: id,
+        sourceId,
+        category,
+        phase: 'downloading',
+        resumeFrom: 'finish',
+        startedAt,
+        downloadPath,
+        layout: model.layout,
+        model,
+        totalBytes: model.bytes,
+        ...(ctx.extractedBytes > 0 ? { sizeOnDisk: ctx.extractedBytes } : {}),
+      }),
+      'utf8'
+    );
+  } catch {
+    // Without the state the entry is gone; the model dir is cleaned by the next download.
+  }
+}
+
 export async function runPostDownloadProcessing(
   options: RunPostDownloadProcessingOptions
 ): Promise<DownloadResult> {
@@ -293,11 +346,14 @@ export async function runPostDownloadProcessing(
     return result;
   } catch (error) {
     // A pause or cancel keeps its resume state (an abort is how a paused extraction
-    // leaves). Any other error is a failure: drop the resume state, or the entry is
-    // listed as an incomplete (paused) download after every app restart, and leave a
-    // failure record that says where a retry continues.
+    // leaves). A pause while the supplements are fetched keeps the extracted model and
+    // resumes from `finish`. Any other error is a failure: drop the resume state, or the
+    // entry is listed as an incomplete (paused) download after every app restart, and
+    // leave a failure record that says where a retry continues.
     if (!(error instanceof Error && error.name === 'AbortError')) {
-      if (ctx.installed || isPauseError(error)) {
+      if (isPauseError(error) && ctx.step === 'supplements' && !ctx.installed) {
+        await keepPausedFinish(options, ctx);
+      } else if (ctx.installed || isPauseError(error)) {
         await discardResumeState(category, id, sourceId, options.statePath);
       } else {
         await recordFailure(options, ctx, error);

@@ -3,6 +3,7 @@ import {
   deleteIncompleteDownload,
   downloadModel,
   getIncompleteDownloads,
+  pauseDownload,
   resumeDownload,
 } from '../downloadTask';
 import { extractTarBz2 } from '../../extraction/extractTarBz2';
@@ -571,6 +572,221 @@ describe('clearing the record', () => {
     await expect(
       downloadModel(CAT, MODEL_ID, { source: SOURCE_ID, overwrite: true })
     ).rejects.toThrow('offline');
+    expect(has(failedPath)).toBe(false);
+  });
+});
+
+/** Lets pending mocked I/O run until `done()` holds. */
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 200 && !done(); i += 1) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+};
+
+describe('pause while the supplements are fetched', () => {
+  /** Runs post-processing until the supplement task is pending, then pauses it. */
+  async function pauseSupplements(extra: Parameters<typeof runPost>[1] = {}) {
+    mockTaskBehaviors.push(() => {});
+    const run = runPost(makeModel(), extra);
+    const settled = run.catch((e: unknown) => e);
+    await until(() => mockCreatedTasks.length === 1);
+    expect(mockCreatedTasks).toHaveLength(1);
+    await pauseDownload(CAT, MODEL_ID, SOURCE_ID);
+    const error = await settled;
+    expect(error).toMatchObject({ name: 'PauseError' });
+  }
+
+  it('keeps the extracted dir, drops the archive and lists a paused finish entry', async () => {
+    await pauseSupplements();
+    expect(has(`${packDir}/model.onnx`)).toBe(true);
+    expect(has(archivePath)).toBe(false);
+    expect(has(extractionStatePath)).toBe(false);
+    expect(has(failedPath)).toBe(false);
+    expect(has(readyPath)).toBe(false);
+
+    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      modelId: MODEL_ID,
+      phase: 'downloading',
+      resumeFrom: 'finish',
+    });
+  });
+
+  it('keeps the archive when asked to keep it', async () => {
+    await pauseSupplements({ deleteArchiveAfterExtract: false });
+    expect(has(archivePath)).toBe(true);
+  });
+
+  it('resume runs only the finishing step and clears the state', async () => {
+    await pauseSupplements();
+    mockCreatedTasks = [];
+    mockedExtract.mockClear();
+    mockTaskBehaviors.push(mockCompleteWith(10));
+
+    const result = await resumeDownload(CAT, MODEL_ID, { source: SOURCE_ID });
+
+    expect(result.modelId).toBe(MODEL_ID);
+    expect(mockedExtract).not.toHaveBeenCalled();
+    expect(mockCreatedTasks).toHaveLength(1);
+    expect(mockCreatedTasks[0]?.url).toBe(
+      'https://example.invalid/lexicon-en-us.txt'
+    );
+    expect(has(`${packDir}/lexicon-en-us.txt`)).toBe(true);
+    expect(has(readyPath)).toBe(true);
+    expect(has(getManifestPath(CAT, MODEL_ID, SOURCE_ID))).toBe(true);
+    expect(has(statePath)).toBe(false);
+    expect(has(failedPath)).toBe(false);
+    expect(await getIncompleteDownloads(CAT, { source: SOURCE_ID })).toEqual(
+      []
+    );
+  });
+
+  it('resume with the model dir gone downloads again', async () => {
+    await pauseSupplements();
+    mockRemove(modelDir);
+    mockCreatedTasks = [];
+    mockTaskBehaviors.push(mockCompleteWith(100), mockCompleteWith(10));
+    await resumeDownload(CAT, MODEL_ID, { source: SOURCE_ID });
+    expect(mockCreatedTasks[0]?.url).toBe(
+      'https://example.invalid/zipvoice.tar.bz2'
+    );
+    expect(has(readyPath)).toBe(true);
+  });
+
+  it('a second pause keeps the finish entry', async () => {
+    await pauseSupplements();
+    mockCreatedTasks = [];
+    mockTaskBehaviors.push(() => {});
+    const resumed = resumeDownload(CAT, MODEL_ID, {
+      source: SOURCE_ID,
+    }).catch((e: unknown) => e);
+    await until(() => mockCreatedTasks.length === 1);
+    await pauseDownload(CAT, MODEL_ID, SOURCE_ID);
+    expect(await resumed).toMatchObject({ name: 'PauseError' });
+    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
+    expect(list[0]).toMatchObject({
+      phase: 'downloading',
+      resumeFrom: 'finish',
+    });
+  });
+
+  it('a cancel during the supplements still keeps the old resume behaviour', async () => {
+    const controller = new AbortController();
+    mockTaskBehaviors.push(() => {});
+    const run = runPost(makeModel(), { signal: controller.signal }).catch(
+      (e: unknown) => e
+    );
+    await until(() => mockCreatedTasks.length === 1);
+    controller.abort();
+    expect(await run).toMatchObject({ name: 'AbortError' });
+    expect(has(failedPath)).toBe(false);
+    expect(has(statePath)).toBe(true);
+    expect(has(`${packDir}/model.onnx`)).toBe(true);
+  });
+
+  it('a transfer pause lists resumeFrom download', async () => {
+    mockWriteFile(
+      statePath,
+      2,
+      JSON.stringify({
+        modelId: MODEL_ID,
+        sourceId: SOURCE_ID,
+        category: CAT,
+        phase: 'downloading',
+        downloadPath: archivePath,
+        model: makeModel(),
+      })
+    );
+    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
+    expect(list[0]).toMatchObject({
+      phase: 'downloading',
+      resumeFrom: 'download',
+    });
+  });
+});
+
+describe('multi-asset folder flow', () => {
+  const folderModel = () =>
+    makeModel({
+      layout: { kind: 'folder', format: 'none', extract: false },
+      assets: [
+        {
+          relativePath: 'model.onnx',
+          url: 'https://example.invalid/m',
+          bytes: 40,
+        },
+        {
+          relativePath: 'tokens.txt',
+          url: 'https://example.invalid/t',
+          bytes: 5,
+        },
+      ],
+      bytes: 55,
+    });
+
+  beforeEach(() => {
+    mockedGetModelById.mockImplementation(async () => folderModel());
+    mockFsEntries.delete(archivePath);
+    mockFsEntries.delete(extractionStatePath);
+    mockFsEntries.delete(statePath);
+  });
+
+  it('a supplement failure keeps the failure record and the model dir', async () => {
+    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5), (task) =>
+      task.handlers.error?.({ error: 'HTTP 404', errorCode: 404 })
+    );
+    await expect(
+      downloadModel(CAT, MODEL_ID, { source: SOURCE_ID })
+    ).rejects.toThrow('HTTP 404');
+    expect(readFailed()).toMatchObject({
+      failedStep: 'supplements',
+      retryFrom: 'finish',
+    });
+    expect(has(modelDir)).toBe(true);
+    expect(has(statePath)).toBe(false);
+  });
+
+  it('a validation failure keeps its record (download) and removes the files', async () => {
+    mockValidateFiles.mockResolvedValue({ success: false, message: 'bad' });
+    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5));
+    await expect(
+      downloadModel(CAT, MODEL_ID, { source: SOURCE_ID })
+    ).rejects.toMatchObject({ code: 'DOWNLOAD_VALIDATION_FAILED' });
+    expect(readFailed()).toMatchObject({
+      failedStep: 'validate',
+      retryFrom: 'download',
+    });
+    expect(has(modelDir)).toBe(false);
+  });
+
+  it('a pause in the supplements keeps the model dir and a finish entry', async () => {
+    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5), () => {});
+    const run = downloadModel(CAT, MODEL_ID, { source: SOURCE_ID }).catch(
+      (e: unknown) => e
+    );
+    await until(() => mockCreatedTasks.length === 3);
+    await pauseDownload(CAT, MODEL_ID, SOURCE_ID);
+    expect(await run).toMatchObject({ name: 'PauseError' });
+    expect(has(modelDir)).toBe(true);
+    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
+    expect(list[0]).toMatchObject({
+      phase: 'downloading',
+      resumeFrom: 'finish',
+    });
+  });
+
+  it('a transfer-phase failure still cleans up', async () => {
+    const fs = jest.requireMock('@dr.pogodin/react-native-fs') as {
+      moveFile: jest.Mock;
+    };
+    fs.moveFile.mockRejectedValueOnce(new Error('rename failed'));
+    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5));
+    await expect(
+      downloadModel(CAT, MODEL_ID, { source: SOURCE_ID })
+    ).rejects.toThrow('rename failed');
+    expect(has(modelDir)).toBe(false);
+    expect(has(statePath)).toBe(false);
     expect(has(failedPath)).toBe(false);
   });
 });
