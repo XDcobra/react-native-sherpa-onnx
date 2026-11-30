@@ -32,7 +32,7 @@ import {
   type ModelCategory,
   PauseError,
 } from './types';
-import { resolveActualModelDir } from './validation';
+import { removeModelTempDirs, resolveActualModelDir } from './validation';
 
 const EXTRACTION_STATE_PREFIX = '.extraction-state-';
 const EXTRACTION_STATE_SUFFIX = '.json';
@@ -407,4 +407,6 @@ export async function deleteIncompleteExtraction(
       // ignore – may already be removed by a concurrent cleanup
     }
   }
+
+  await removeModelTempDirs(category, id, sourceId);
 }

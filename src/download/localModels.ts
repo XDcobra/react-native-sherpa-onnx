@@ -27,7 +27,7 @@ import {
   type ModelWithMetadata,
   type SourceSelectorOptions,
 } from './types';
-import { resolveActualModelDir } from './validation';
+import { removeModelTempDirs, resolveActualModelDir } from './validation';
 
 function resolveSourceId(source?: string | 'default'): string {
   if (!source || source === 'default') {
@@ -323,6 +323,7 @@ export async function deleteModel(
     await unlink(extractionStatePath);
   }
   await clearFailedDownload(category, id, sourceId);
+  await removeModelTempDirs(category, id, sourceId);
 
   const list = await listDownloadedModels(category, { source: sourceId });
   emitModelsListUpdated(category, list);

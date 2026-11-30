@@ -6,6 +6,8 @@ import {
   unlink,
 } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import { ACTIVE_TEMP_DIR_TOKEN, getSourceModelsBaseDir } from './paths';
+import type { ModelCategory } from './types';
 
 export type ValidationError =
   | 'DOWNLOAD_CHECKSUM_MISMATCH'
@@ -62,6 +64,33 @@ export async function removeDirectoryRecursive(dirPath: string): Promise<void> {
     await unlink(dirPath);
   } catch {
     // ignore
+  }
+}
+
+/**
+ * Removes the download manager's own temp dir of a model (`.tmp-{id}-active`) in its
+ * source folder. Only that exact name is touched, so a model whose id starts with
+ * `{id}-` keeps its temp dir. Best-effort and a no-op when nothing is there.
+ */
+export async function removeModelTempDirs(
+  category: ModelCategory,
+  modelId: string,
+  sourceId?: string
+): Promise<void> {
+  try {
+    const baseDir = getSourceModelsBaseDir(category, sourceId);
+    if (!(await exists(baseDir))) {
+      return;
+    }
+    const tempName = `.tmp-${modelId}-${ACTIVE_TEMP_DIR_TOKEN}`;
+    const entries = await readDir(baseDir);
+    for (const entry of entries) {
+      if (entry.name === tempName && entry.isDirectory()) {
+        await removeDirectoryRecursive(`${baseDir}/${entry.name}`);
+      }
+    }
+  } catch {
+    // best-effort
   }
 }
 
