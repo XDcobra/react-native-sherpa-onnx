@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -553,6 +554,17 @@ class PreviewPlayer {
   bool pumpClosed_ = false;
   std::atomic<bool> pumpRun_{false};
   std::thread pump_;
+  /**
+   * The pump's pace: how long it sleeps after a round (set by PumpOnce), and
+   * the wake-up a command posts so its work does not wait for that sleep.
+   */
+  std::atomic<int64_t> pumpIntervalUs_{5000};
+  std::mutex pumpWakeMu_;
+  std::condition_variable pumpWakeCv_;
+  bool pumpWake_ = false;
+  void WakePump();
+  /** The pause after this round: short while something is in motion, longer while video only plays or holds. */
+  int64_t NextPumpIntervalUs(bool fed) const;
   mutable std::recursive_mutex mu_;
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;

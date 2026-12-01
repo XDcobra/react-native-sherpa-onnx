@@ -202,6 +202,8 @@ int64_t PreviewPlayer::NowNs() const {
 
 HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
                                  int64_t nowNs) {
+  // The pump acts on what this input changes as soon as the player's lock is free.
+  WakePump();
   std::lock_guard<std::recursive_mutex> lock(mu_);
   if (input.kind == PreviewInputKind::Play && pendingVideo_ && !videoBusy_.ok) {
     // The view waits for a display decoder: one more try (another preview
@@ -1388,7 +1390,7 @@ void PreviewPlayer::PumpOnce() {
   if (state_.state == PreviewState::Playing) {
     EmitProgress(false);
   }
-  if (vfeed_) vfeed_->Pump();
+  const int fed = vfeed_ ? vfeed_->Pump() : 0;
   // A renderer that refuses the packets of a seek will show no frame for it:
   // the seek ends where it was going (as without a view), so the command's
   // promise settles instead of waiting for good.
@@ -1485,6 +1487,43 @@ void PreviewPlayer::PumpOnce() {
 #endif
     video_->Drain(clockUs, NowNs(), vs);
   }
+  pumpIntervalUs_.store(NextPumpIntervalUs(fed > 0), std::memory_order_relaxed);
+}
+
+int64_t PreviewPlayer::NextPumpIntervalUs(bool fed) const {
+  constexpr int64_t kBusyUs = 5'000;
+  // Anything in motion keeps the 5 ms pace: a seek, the start, a live
+  // buffer, sound (its output is fed from here), a feed that is filling up.
+  if (fed || state_.isLive || pendingVideo_ || (audio_ && state_.audioPlayable)) return kBusyUs;
+  switch (state_.state) {
+    case PreviewState::Playing: {
+      // Video alone: the renderer holds what it was fed (a display layer
+      // queue, the compositor's decoded frames) and every frame is released
+      // up to two vsyncs ahead of its time, so half a frame is soon enough.
+      int64_t frameUs = 33'333;
+      if (entry_ && entry_->packets()) {
+        const auto& fps = entry_->packets()->track().nominalFps;
+        if (fps.num > 0 && fps.den > 0) frameUs = 1'000'000LL * fps.den / fps.num;
+      }
+      return std::clamp<int64_t>(frameUs / 2, kBusyUs, 16'000);
+    }
+    case PreviewState::Paused:
+    case PreviewState::Ready:
+    case PreviewState::Ended:
+    case PreviewState::Error:
+      // Nothing moves until a command, which wakes the pump.
+      return 20'000;
+    default:
+      return kBusyUs;
+  }
+}
+
+void PreviewPlayer::WakePump() {
+  {
+    std::lock_guard<std::mutex> lock(pumpWakeMu_);
+    pumpWake_ = true;
+  }
+  pumpWakeCv_.notify_one();
 }
 
 int PreviewPlayer::AudioRate() const {
@@ -1923,7 +1962,11 @@ void PreviewPlayer::EnsurePump() {
   pump_ = std::thread([this] {
     while (pumpRun_.load()) {
       PumpOnce();
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      std::unique_lock<std::mutex> lock(pumpWakeMu_);
+      pumpWakeCv_.wait_for(lock,
+                           std::chrono::microseconds(pumpIntervalUs_.load(std::memory_order_relaxed)),
+                           [this] { return pumpWake_ || !pumpRun_.load(); });
+      pumpWake_ = false;
     }
   });
 }
@@ -1934,6 +1977,7 @@ void PreviewPlayer::StopPump() {
     std::lock_guard<std::mutex> lock(pumpMu_);
     pumpClosed_ = true;
     pumpRun_.store(false);
+    WakePump();
     t = std::move(pump_);
   }
   // Joined outside the lock: the pump thread may itself be inside EnsurePump.
