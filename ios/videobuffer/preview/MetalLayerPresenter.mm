@@ -43,6 +43,8 @@ namespace {
  */
 class DisplayLinkThread {
  public:
+  static constexpr float kVsyncSampleHz = 10;
+
   explicit DisplayLinkThread(std::shared_ptr<VsyncGrid> grid) {
     target_ = [SherpaVsyncLinkTarget new];
     target_->grid = std::move(grid);
@@ -55,6 +57,14 @@ class DisplayLinkThread {
     dispatch_semaphore_t done = done_;
     thread_ = [[NSThread alloc] initWithBlock:^{
       CADisplayLink *link = [CADisplayLink displayLinkWithTarget:target selector:@selector(tick:)];
+      // The grid needs the vsync phase and the refresh period, not every
+      // vsync: a few ticks a second keep it (the period is the display's,
+      // `duration`), and the thread no longer wakes 60-120 times a second.
+      if (@available(iOS 15.0, macOS 14.0, *)) {
+        link.preferredFrameRateRange = CAFrameRateRangeMake(kVsyncSampleHz, kVsyncSampleHz, kVsyncSampleHz);
+      } else {
+        link.preferredFramesPerSecond = static_cast<NSInteger>(kVsyncSampleHz);
+      }
       [link addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
       *loopOut = CFRunLoopGetCurrent();
       CFRetain(*loopOut);
