@@ -38,6 +38,8 @@ Handles are typed per feature (`SttPipelineHandle`, `EnhancementPipelineHandle`,
 
 **Observing `completed`:** the SDK marks `completed` as handled, so a failed pipeline whose handle nobody awaits does not raise an "unhandled promise rejection". Await it (or chain `.then`/`.catch`) when the failure matters; `getStatus()` and the `streamingPipelineCompleted` event carry the same code.
 
+**Stop versus failure:** if a worker already failed (for example `STT_OUT_OF_MEMORY`) when `stop()` is called, `completed` rejects with that failure and its code, not with `reason: 'stopped'`. A failure that is a consequence of the stop itself, or that happens after the stop request, still completes with `reason: 'stopped'`. Same on Android and iOS.
+
 **Calls on a finished handle:** `flush()` and `reset()` on a handle whose pipeline already ended are not sent to native. A pipeline that **failed** rejects with that failure: the same `Error` shape as `completed` (`code` = module code such as `PUNCTUATION_OUT_OF_MEMORY`, `completion` = payload), not a "Pipeline not found" error. A pipeline that ended normally or was stopped rejects with `PIPELINE_NOT_RUNNING`. `stop()` stays a harmless no-op. Applies to every module that returns a pipeline handle, on Android and iOS.
 
 **`completed` typing:** Pipeline handles expose **`Promise<StreamingPipelineCompletion>`** (see `StreamingPipelineHandle` in `react-native-sherpa-onnx/audiobuffer`).

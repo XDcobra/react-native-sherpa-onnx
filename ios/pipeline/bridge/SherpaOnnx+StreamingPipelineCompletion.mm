@@ -31,9 +31,17 @@ void so_start_streaming_pipeline_completion_watcher(
       status.error = "Unknown pipeline completion error";
     }
 
-    const bool stopRequested = so_take_streaming_pipeline_stop_requested(pipelineId);
+    StreamingPipelineStopRequest stopRequest;
+    const bool stopRequested =
+        so_take_streaming_pipeline_stop_requested(pipelineId, &stopRequest);
     std::string reason;
-    if (stopRequested) {
+    if (stopRequested && !stopRequest.errorBeforeStop.empty()) {
+      // The worker had already failed when the stop arrived: report that
+      // failure (with its code), not "stopped".
+      reason = "error";
+      status.error = stopRequest.errorBeforeStop;
+      status.errorCode = stopRequest.errorCodeBeforeStop;
+    } else if (stopRequested) {
       reason = "stopped";
     } else if (!status.error.empty()) {
       reason = "error";

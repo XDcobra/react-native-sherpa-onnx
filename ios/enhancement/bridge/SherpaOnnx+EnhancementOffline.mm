@@ -46,7 +46,7 @@ void StopActiveEnhancementLivePipeline(const std::string &instanceIdStr) {
     return;
   }
 
-  so_mark_streaming_pipeline_stop_requested(pipelineId);
+  so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
   worker->stop();
 
   using namespace std::chrono_literals;

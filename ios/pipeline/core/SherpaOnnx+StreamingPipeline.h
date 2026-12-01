@@ -60,8 +60,20 @@ extern std::mutex g_streaming_pipeline_mutex;
 
 // Tracks explicit stop requests so terminal completion can distinguish
 // normal drain completion from user-requested stop.
-extern std::unordered_set<std::string> g_streaming_pipeline_stop_requests;
+// A stop request also records the worker error that existed at request time:
+// an error recorded before the stop wins over "stopped" in the completion.
+struct StreamingPipelineStopRequest {
+  std::string errorBeforeStop;
+  std::string errorCodeBeforeStop;
+};
+extern std::unordered_map<std::string, StreamingPipelineStopRequest> g_streaming_pipeline_stop_requests;
 extern std::mutex g_streaming_pipeline_stop_requests_mutex;
 
-void so_mark_streaming_pipeline_stop_requested(const std::string &pipelineId);
-bool so_take_streaming_pipeline_stop_requested(const std::string &pipelineId);
+// Call BEFORE worker->stop(); snapshots the worker's current error (if any).
+void so_mark_streaming_pipeline_stop_requested(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+// Returns true when a stop was requested; fills the pre-stop error snapshot.
+bool so_take_streaming_pipeline_stop_requested(
+    const std::string &pipelineId,
+    StreamingPipelineStopRequest *request = nullptr);
