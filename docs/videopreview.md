@@ -154,7 +154,7 @@ The native surface that shows `player`. `player={null}` renders an empty `View`.
 | Prop | Default | Meaning |
 | --- | --- | --- |
 | `resizeMode` | `'contain'` | `'contain'` \| `'cover'` \| `'stretch'`. |
-| `androidViewType` | `'surfaceView'` | `'textureView'` for overlays, animations and rounded corners. iOS ignores it. |
+| `androidViewType` | `'surfaceView'` | `'textureView'` for rotation, rounded corners, fades or views drawn under the video. A TextureView redraws the app's window for every video frame: a preview on it used about 1.4 to 1.5 times the CPU of the same preview on a SurfaceView. A SurfaceView follows the position and scale of its parents. iOS ignores it. |
 
 ### `player.play()`
 

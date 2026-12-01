@@ -586,5 +586,12 @@ export interface VideoPreviewPlayer {
 export interface VideoPreviewViewProps extends ViewProps {
   player: VideoPreviewPlayer | null;
   resizeMode?: 'contain' | 'cover' | 'stretch';
+  /**
+   * Android: the view the picture goes to. `'surfaceView'` (default) is its
+   * own layer that the display composes. `'textureView'` takes rotation,
+   * rounded corners, fades and views drawn under it, but the app redraws its
+   * window for every video frame (about 1.4 to 1.5 times the CPU of the
+   * SurfaceView). iOS ignores it.
+   */
   androidViewType?: 'surfaceView' | 'textureView';
 }
