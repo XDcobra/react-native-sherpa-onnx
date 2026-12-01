@@ -93,28 +93,31 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
   BOOL _mirror;
 }
 
-- (instancetype)initWithFrame:(CGRect)frame {
-  if ((self = [super initWithFrame:frame])) {
-    [self installDisplayLayer];
-  }
-  return self;
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder {
-  if ((self = [super initWithCoder:coder])) {
-    [self installDisplayLayer];
-  }
-  return self;
-}
-
-- (void)installDisplayLayer {
-  _displayLayer = [AVSampleBufferDisplayLayer layer];
-  _displayLayer.videoGravity = AVLayerVideoGravityResizeAspect;
-  [self.layer addSublayer:_displayLayer];
-}
-
+/**
+ * The legacy renderers' layer, made when a legacy renderer first needs it: a
+ * compositor preview never creates one (an idle display layer still keeps a
+ * video queue and its timebase sync running in the media server). Any thread
+ * (the compositor's fallback hands over from the pump thread); the layer joins
+ * the tree on the main thread, below the compositor's layer.
+ */
 - (AVSampleBufferDisplayLayer *)displayLayer {
-  return _displayLayer;
+  @synchronized(self) {
+    if (_displayLayer == nil) {
+      AVSampleBufferDisplayLayer *layer = [AVSampleBufferDisplayLayer layer];
+      layer.videoGravity = [self gravity];
+      _displayLayer = layer;
+      dispatch_block_t install = ^{
+        [self.layer insertSublayer:layer atIndex:0];
+        [self layoutDisplayLayer];
+      };
+      if ([NSThread isMainThread]) {
+        install();
+      } else {
+        dispatch_async(dispatch_get_main_queue(), install);
+      }
+    }
+    return _displayLayer;
+  }
 }
 
 /**
@@ -170,7 +173,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
 - (void)setResizeMode:(NSString *)resizeMode {
   _resizeMode = [resizeMode copy];
-  self.displayLayer.videoGravity = [self gravity];
+  _displayLayer.videoGravity = [self gravity];
   [self applyMetalGravity];
 }
 
@@ -245,7 +248,6 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
   if (!p) return;
   _attachedPlayerId = [self.playerId copy];
 
-  void *displayLayer = (__bridge void *)self.displayLayer;
   PreviewPlayer *raw = p.get();
   if (p->entry() && p->entry()->packets()) {
     // The legacy layer shows the coded picture: turn it like the clip is displayed.
@@ -283,7 +285,8 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
       return std::make_unique<CompositorRenderer>(std::move(o));
     };
     __weak CAMetalLayer *weakMetal = _metalLayer;
-    Status st = p->AttachCompositor(factory, [raw, displayLayer, weakMetal]() {
+    __weak VideoPreviewView *weakSelf = self;
+    Status st = p->AttachCompositor(factory, [raw, weakSelf, weakMetal]() {
       // Auto: the GPU path cannot run here; the display layer shows the clip.
       CAMetalLayer *ml = weakMetal;
       if (ml != nil) {
@@ -291,13 +294,15 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
           ml.hidden = YES;
         });
       }
-      return AttachLegacy(raw, displayLayer);
+      VideoPreviewView *view = weakSelf;
+      if (view == nil) return Status::Fail(sherpa_onnx::video::kErrPreviewRenderFailed, "the view is gone");
+      return AttachLegacy(raw, (__bridge void *)view.displayLayer);
     });
     // An explicit `renderer: 'compositor'` reports its failure (as an error event).
     if (st.ok || p->options().renderer == RendererMode::Compositor) return;
   }
   if (_metalLayer != nil) _metalLayer.hidden = YES;
-  (void)AttachLegacy(raw, displayLayer);
+  (void)AttachLegacy(raw, (__bridge void *)self.displayLayer);
 }
 
 @end
