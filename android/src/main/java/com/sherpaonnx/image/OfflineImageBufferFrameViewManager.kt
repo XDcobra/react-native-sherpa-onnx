@@ -3,11 +3,17 @@ package com.sherpaonnx.image
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
-import com.facebook.react.uimanager.annotations.ReactProp
+import com.facebook.react.uimanager.ViewManagerDelegate
+import com.facebook.react.viewmanagers.SherpaImageBufferFrameViewManagerDelegate
+import com.facebook.react.viewmanagers.SherpaImageBufferFrameViewManagerInterface
 
 @ReactModule(name = OfflineImageBufferFrameViewManager.REACT_CLASS)
 class OfflineImageBufferFrameViewManager :
-  SimpleViewManager<OfflineImageBufferFrameView>() {
+  SimpleViewManager<OfflineImageBufferFrameView>(),
+  SherpaImageBufferFrameViewManagerInterface<OfflineImageBufferFrameView> {
+  private val delegate = SherpaImageBufferFrameViewManagerDelegate(this)
+
+  override fun getDelegate(): ViewManagerDelegate<OfflineImageBufferFrameView> = delegate
 
   override fun getName(): String = REACT_CLASS
 
@@ -15,27 +21,23 @@ class OfflineImageBufferFrameViewManager :
     return OfflineImageBufferFrameView(reactContext)
   }
 
-  @ReactProp(name = "bufferId")
-  fun setBufferId(view: OfflineImageBufferFrameView, bufferId: String?) {
-    view.setBufferId(bufferId)
+  override fun setBufferId(view: OfflineImageBufferFrameView, bufferId: String?) {
+    view.setBufferId(bufferId?.takeIf { it.isNotEmpty() })
   }
 
-  @ReactProp(name = "frameIndex", defaultInt = 0)
-  fun setFrameIndex(view: OfflineImageBufferFrameView, frameIndex: Int) {
+  override fun setFrameIndex(view: OfflineImageBufferFrameView, frameIndex: Int) {
     view.setFrameIndex(frameIndex)
   }
 
-  @ReactProp(name = "maxSide", defaultInt = 0)
-  fun setMaxSide(view: OfflineImageBufferFrameView, maxSide: Int) {
+  override fun setMaxSide(view: OfflineImageBufferFrameView, maxSide: Int) {
     view.setMaxSide(maxSide)
   }
 
-  @ReactProp(name = "resizeMode")
-  fun setResizeMode(view: OfflineImageBufferFrameView, resizeMode: String?) {
+  override fun setResizeMode(view: OfflineImageBufferFrameView, resizeMode: String?) {
     view.setResizeMode(resizeMode)
   }
 
   companion object {
-    const val REACT_CLASS = "OfflineImageBufferFrameView"
+    const val REACT_CLASS = "SherpaImageBufferFrameView"
   }
 }

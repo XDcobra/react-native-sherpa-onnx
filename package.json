@@ -385,7 +385,8 @@
       "componentProvider": {
         "SherpaReaderView": "SherpaReaderComponentView",
         "SherpaReaderInsertView": "SherpaReaderInsertComponentView",
-        "SherpaVideoPreviewView": "SherpaVideoPreviewComponentView"
+        "SherpaVideoPreviewView": "SherpaVideoPreviewComponentView",
+        "SherpaImageBufferFrameView": "SherpaImageBufferFrameComponentView"
       }
     }
   },

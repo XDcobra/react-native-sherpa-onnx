@@ -19,12 +19,12 @@ jest.mock('react-native', () => {
     },
     Platform: { OS: 'ios' },
     StyleSheet: { create: (s: unknown) => s },
-    requireNativeComponent: jest.fn(() => {
+    codegenNativeComponent: () => {
       const React = require('react');
       return function MockNativeView() {
-        return React.createElement('OfflineImageBufferFrameView');
+        return React.createElement('SherpaImageBufferFrameView');
       };
-    }),
+    },
     NativeEventEmitter: class {
       addListener(
         event: string,

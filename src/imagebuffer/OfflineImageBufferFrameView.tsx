@@ -1,23 +1,8 @@
 import * as React from 'react';
-import {
-  requireNativeComponent,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 import type { ImageFrameResizeMode, OfflineImageBufferIdSource } from './types';
 import { sdkError } from '../sdkError';
-
-type NativeProps = {
-  bufferId: string;
-  frameIndex?: number;
-  maxSide?: number;
-  resizeMode?: ImageFrameResizeMode;
-  style?: StyleProp<ViewStyle>;
-};
-
-const NativeOfflineImageBufferFrameView = requireNativeComponent<NativeProps>(
-  'OfflineImageBufferFrameView'
-);
+import NativeOfflineImageBufferFrameView from './SherpaImageBufferFrameViewNativeComponent';
 
 function resolveBufferId(source: OfflineImageBufferIdSource): string {
   if (typeof source === 'string') return source;
