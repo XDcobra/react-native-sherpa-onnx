@@ -61,7 +61,7 @@ jest.mock('react-native', () => {
     },
     TurboModuleRegistry: { getEnforcing: () => mockNative },
     Platform: { OS: 'ios' },
-    requireNativeComponent: () => 'View',
+    codegenNativeComponent: () => 'View',
     View: 'View',
     __mockNative: mockNative,
     __emit: (e: unknown) => {

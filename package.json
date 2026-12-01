@@ -384,7 +384,8 @@
     "ios": {
       "componentProvider": {
         "SherpaReaderView": "SherpaReaderComponentView",
-        "SherpaReaderInsertView": "SherpaReaderInsertComponentView"
+        "SherpaReaderInsertView": "SherpaReaderInsertComponentView",
+        "SherpaVideoPreviewView": "SherpaVideoPreviewComponentView"
       }
     }
   },
