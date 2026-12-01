@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -298,6 +299,13 @@ class CompositorRenderer : public IVideoRenderer {
   /** `withLayers`: after a lost session, the further sources' decoders are opened again too. */
   Status ReopenDecoderOnRenderThread(bool withLayers);
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
+  /** The canvas target at the scene's size (made or remade on the render thread). */
+  Status EnsureCanvas(const compose::Scene& scene);
+  /** Submit, present, hold the frame to the fence and report the frame shown. */
+  Status FinishPresent(Job& job, const std::shared_ptr<compose::FrameBinding>& binding,
+                       const compose::TargetTexture& view,
+                       std::chrono::steady_clock::time_point t0, double bindMs, int64_t ptsUs,
+                       int64_t srcPtsUs, int64_t pres);
   Status BuildComposition();
   /** E5: the composition of `opts_.composition` with the decoder's range and the overlays uploaded. */
   Status BuildSequenceComposition(const PreviewCompositionSpec& spec);
@@ -428,6 +436,12 @@ class CompositorRenderer : public IVideoRenderer {
   codec::Lease lease_;
   codec::Decision decision_;
   compose::TargetTexture canvas_;
+  // The last frame went to the view in one pass (`Renderer::DirectToView`):
+  // the canvas does not hold it. A capture renders it from this scene and the
+  // still latched image (the binding without its lease).
+  bool canvasStale_ = false;
+  compose::Scene directScene_;
+  compose::FrameBinding directBinding_;
   std::unique_ptr<compose::InFlightFrames> inflight_;
   /**
    * E24: the further video sources (layers, segments of other files). Render

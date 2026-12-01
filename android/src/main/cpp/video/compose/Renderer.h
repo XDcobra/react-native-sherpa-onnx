@@ -108,6 +108,24 @@ class Renderer {
   Status ToViewRgba(const TargetTexture& canvas, const TargetTexture& view);
 
   /**
+   * True when the canvas of `scene` is exactly one frame of the clip: one
+   * opaque video draw of the main source that fills the canvas without crop,
+   * scaling, rotation, mirror, mask, border, opacity, colour stage or LUT, over
+   * a plain background. Then `Render` + `ToViewRgba` and `DirectToView` show
+   * the same picture.
+   */
+  static bool IsIdentityScene(const Scene& scene);
+
+  /**
+   * The preview of an identity scene in one pass: the bound external frame
+   * (a SurfaceTexture image) converted to RGB straight onto `view`, scaled
+   * onto the whole view, instead of the input pass, the canvas pass and the
+   * view pass. The canvas is not drawn; a caller that needs it (a capture)
+   * renders it with `Render`.
+   */
+  Status DirectToView(const Scene& scene, const FrameBinding& frame, const TargetTexture& view);
+
+  /**
    * Format of a video source's RGB intermediate: the canvas format, except
    * that a 10-bit source on an 8-bit canvas keeps RGBA16F where it is
    * renderable (no rounding to 8 bits before the draw's filtering).

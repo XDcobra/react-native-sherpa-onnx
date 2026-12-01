@@ -1398,18 +1398,29 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
     st = SceneFor(pres, ptsUs, &scene);
   }
   if (!st.ok) return st;
-  if (canvas_.texture == 0 || canvas_.width != scene.canvas.width ||
-      canvas_.height != scene.canvas.height) {
-    if (canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
-    // E25: a 10-bit canvas for an HDR preview, as the export's.
-    const compose::TextureFormat fmt =
-        opts_.outputRequest.range == compose::DynamicRange::KeepHdr
-            ? compose::SelectCanvasFormat(platform_->device()->caps(), 10)
-            : compose::TextureFormat::Rgba8;
-    auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, fmt);
-    if (!c.ok()) return c.status;
-    canvas_ = c.value;
+  // A clip frame shown as it is (an SDR preview without framing, texts or
+  // colour operations): one pass from the decoded image to the view.
+  const bool direct = !sequence && !job.blank &&
+                      opts_.outputRequest.range != compose::DynamicRange::KeepHdr &&
+                      binding->external &&
+                      binding->externalMode != compose::ExternalMode::Upload &&
+                      compose::Renderer::IsIdentityScene(scene);
+  if (direct) {
+    auto target = presenter_->BeginFrame(scene.canvas.width, scene.canvas.height);
+    if (target.ok()) {
+      st = renderer_->DirectToView(scene, *binding, target.value);
+      if (!st.ok) return st;
+      canvasStale_ = true;
+      directScene_ = scene;
+      directBinding_ = *binding;
+      directBinding_.lease.reset();
+      return FinishPresent(job, binding, target.value, t0, bindMs, ptsUs, srcPtsUs, pres);
+    }
+    // No view to draw into now: the full path below records the scene and
+    // drops the frame as for any other frame.
   }
+  st = EnsureCanvas(scene);
+  if (!st.ok) return st;
   const compose::FrameBinding* bp = binding.get();
   st = renderer_->Render(
       scene,
@@ -1453,9 +1464,35 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   }
   st = renderer_->ToViewRgba(canvas_, target.value);
   if (!st.ok) return st;
+  canvasStale_ = false;
+  return FinishPresent(job, binding, target.value, t0, bindMs, ptsUs, srcPtsUs, pres);
+}
+
+Status CompositorRenderer::EnsureCanvas(const compose::Scene& scene) {
+  if (canvas_.texture != 0 && canvas_.width == scene.canvas.width &&
+      canvas_.height == scene.canvas.height) {
+    return Status::Ok();
+  }
+  if (canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
+  // E25: a 10-bit canvas for an HDR preview, as the export's.
+  const compose::TextureFormat fmt = opts_.outputRequest.range == compose::DynamicRange::KeepHdr
+                                         ? compose::SelectCanvasFormat(platform_->device()->caps(), 10)
+                                         : compose::TextureFormat::Rgba8;
+  auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, fmt);
+  if (!c.ok()) return c.status;
+  canvas_ = c.value;
+  return Status::Ok();
+}
+
+Status CompositorRenderer::FinishPresent(Job& job,
+                                         const std::shared_ptr<compose::FrameBinding>& binding,
+                                         const compose::TargetTexture& view,
+                                         std::chrono::steady_clock::time_point t0, double bindMs,
+                                         int64_t ptsUs, int64_t srcPtsUs, int64_t pres) {
+  compose::GpuDevice* device = platform_->device();
   const auto tSubmit = std::chrono::steady_clock::now();
   compose::FenceValue fence = 0;
-  st = presenter_->SubmitAndPresent(job.presentAtNs, &fence);
+  Status st = presenter_->SubmitAndPresent(job.presentAtNs, &fence);
   if (!st.ok) return st;
   inflight_->Hold(fence, binding->lease);
   inflight_->Hold(fence, binding);
@@ -1470,8 +1507,8 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   PushMean(&renderMs_, totalMs);
   PushMean(&bindMs_, bindMs);
   ++readouts_.presented;
-  readouts_.viewWidth = target.value.width;
-  readouts_.viewHeight = target.value.height;
+  readouts_.viewWidth = view.width;
+  readouts_.viewHeight = view.height;
   lastPtsUs_ = srcPtsUs;
   lastOutPtsUs_ = ptsUs;
   lastIndex_ = pres;
@@ -1487,6 +1524,19 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
 
 void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   Status& st = *job.captureStatus;
+  if (opened_ && havePresented_ && canvasStale_) {
+    // The last frame went to the view in one pass: draw its canvas now, from
+    // the image the SurfaceTexture still holds (the next frame is latched on
+    // this thread, after this job).
+    st = EnsureCanvas(directScene_);
+    if (!st.ok) return;
+    const compose::FrameBinding* bp = &directBinding_;
+    st = renderer_->Render(
+        directScene_, [bp](const compose::Draw&) -> const compose::FrameBinding* { return bp; },
+        canvas_);
+    if (!st.ok) return;
+    canvasStale_ = false;
+  }
   if (!opened_ || !havePresented_ || canvas_.texture == 0) {
     st = Status::Fail(kErrPreviewInvalidState, "no frame presented yet");
     return;
