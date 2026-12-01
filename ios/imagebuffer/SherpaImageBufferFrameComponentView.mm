@@ -58,6 +58,10 @@ using namespace facebook::react;
   _frameView.frameIndex = 0;
   _frameView.maxSide = 0;
   _frameView.resizeMode = nil;
+  // updateProps diffs against _props: back to the defaults, so the next mount
+  // applies every prop again instead of seeing no change.
+  static const auto defaultProps = std::make_shared<const SherpaImageBufferFrameViewProps>();
+  _props = defaultProps;
 }
 
 @end

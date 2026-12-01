@@ -51,6 +51,10 @@ using namespace facebook::react;
   // Drops the player's renderer from this view's layer before the view is reused.
   _preview.playerId = nil;
   _preview.resizeMode = nil;
+  // updateProps diffs against _props: back to the defaults, so the next mount
+  // applies every prop (resizeMode, playerId) again instead of seeing no change.
+  static const auto defaultProps = std::make_shared<const SherpaVideoPreviewViewProps>();
+  _props = defaultProps;
 }
 
 @end
