@@ -70,6 +70,8 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
 @property (nonatomic, copy, nullable) NSString *appliedRoutePrefKey;
 @property (nonatomic, assign) BOOL routeChangePending;
 @property (nonatomic, assign) BOOL routePrefDirty;
+@property (nonatomic, assign) CFAbsoluteTime driftWindowStart;
+@property (nonatomic, assign) NSInteger driftReapplies;
 @end
 
 static _Atomic uint32_t gRouteChangeCount = 0;      // notifications received
@@ -156,6 +158,8 @@ static BOOL PaRouteChangeReasonIsSelfCaused(AVAudioSessionRouteChangeReason reas
   }
 }
 
+static const NSTimeInterval kDriftWindowSeconds = 3.0;
+static const NSInteger kDriftMaxReapplies = 3;
 static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
 
 - (void)handleRouteChange:(NSNotification *)notification {
@@ -165,7 +169,26 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
       (AVAudioSessionRouteChangeReason)[reasonValue unsignedIntegerValue];
   uint32_t n = atomic_fetch_add(&gRouteChangeCount, 1) + 1;
   if (PaRouteChangeReasonIsSelfCaused(reason)) {
-    NSLog(@"[%@] route change #%u reason=%lu ignored (session-config change)", kLogTag, n, (unsigned long)reason);
+    // Normally our own call. Only when another component changed the category away from
+    // what the owners need (the live category differs) is a bounded re-apply worthwhile.
+    dispatch_async(_serialQueue, ^{
+      if (![self sessionDriftedInternal]) {
+        NSLog(@"[%@] route change #%u reason=%lu ignored (matches wanted config)", kLogTag, n, (unsigned long)reason);
+        return;
+      }
+      CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+      if (now - self.driftWindowStart > kDriftWindowSeconds) {
+        self.driftWindowStart = now;
+        self.driftReapplies = 0;
+      }
+      if (self.driftReapplies >= kDriftMaxReapplies) {
+        NSLog(@"[%@] route change #%u reason=%lu: category was changed by another component, re-apply budget used up", kLogTag, n, (unsigned long)reason);
+        return;
+      }
+      self.driftReapplies++;
+      NSLog(@"[%@] route change #%u reason=%lu: category was changed by another component, re-applying (%ld/%d)", kLogTag, n, (unsigned long)reason, (long)self.driftReapplies, kDriftMaxReapplies);
+      [self reconcileInternal];
+    });
     return;
   }
   // Devices appeared or vanished: the preferred input/output may now be selectable or lost.
@@ -393,6 +416,36 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
   return PaAudioProfileInactive;
 }
 
+- (void)getDesiredCategory:(AVAudioSessionCategory *)outCategory
+                  options:(AVAudioSessionCategoryOptions *)outOptions
+               forProfile:(PaAudioProfile)profile {
+  AVAudioSessionCategoryOptions options = 0;
+  if (profile == PaAudioProfileDuplex) {
+    *outCategory = AVAudioSessionCategoryPlayAndRecord;
+    if (self.policy.defaultToSpeakerWhenDuplex) {
+      options |= AVAudioSessionCategoryOptionDefaultToSpeaker;
+    }
+    if (self.policy.preferBluetoothForDuplex) {
+      options |= AVAudioSessionCategoryOptionAllowBluetooth;
+      options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP;
+    }
+  } else {
+    *outCategory = AVAudioSessionCategoryPlayback;
+  }
+  *outOptions = options;
+}
+
+// YES when an owner needs the session but the live category/options are not the wanted ones.
+- (BOOL)sessionDriftedInternal {
+  PaAudioProfile profile = [self computeProfileInternal];
+  if (profile == PaAudioProfileInactive || !self.appliedActive) return NO;
+  AVAudioSessionCategory category = nil;
+  AVAudioSessionCategoryOptions options = 0;
+  [self getDesiredCategory:&category options:&options forProfile:profile];
+  AVAudioSession *session = [AVAudioSession sharedInstance];
+  return !([session.category isEqualToString:category] && session.categoryOptions == options);
+}
+
 - (BOOL)reconcileInternal {
   return [self reconcileInternalWithError:nil];
 }
@@ -406,20 +459,9 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
   switch (profile) {
     case PaAudioProfileDuplex:
     case PaAudioProfilePlayback: {
-      AVAudioSessionCategory category;
+      AVAudioSessionCategory category = nil;
       AVAudioSessionCategoryOptions options = 0;
-      if (profile == PaAudioProfileDuplex) {
-        category = AVAudioSessionCategoryPlayAndRecord;
-        if (self.policy.defaultToSpeakerWhenDuplex) {
-          options |= AVAudioSessionCategoryOptionDefaultToSpeaker;
-        }
-        if (self.policy.preferBluetoothForDuplex) {
-          options |= AVAudioSessionCategoryOptionAllowBluetooth;
-          options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP;
-        }
-      } else {
-        category = AVAudioSessionCategoryPlayback;
-      }
+      [self getDesiredCategory:&category options:&options forProfile:profile];
 
       // Only touch the category when the live session differs from what is wanted.
       BOOL categoryMatches = [session.category isEqualToString:category] &&
