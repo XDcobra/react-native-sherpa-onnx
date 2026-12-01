@@ -160,6 +160,35 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
   });
 }
 
+- (BOOL)acquireIntent:(PaAudioSessionIntent *)intent error:(NSError *__autoreleasing *)error {
+  __block BOOL ok = YES;
+  __block NSError *failure = nil;
+  dispatch_sync(_serialQueue, ^{
+    self.owners[intent.ownerId] = intent;
+    ok = [self reconcileInternalWithError:&failure];
+  });
+  if (!ok && error) *error = failure;
+  return ok;
+}
+
+- (BOOL)reactivateWithError:(NSError *__autoreleasing *)error {
+  __block BOOL ok = YES;
+  __block NSError *failure = nil;
+  dispatch_sync(_serialQueue, ^{
+    NSError *offError = nil;
+    // Failure here is tolerated: the session may already be inactive.
+    [[AVAudioSession sharedInstance] setActive:NO
+                                   withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                                         error:&offError];
+    if (offError) {
+      RCTLogInfo(@"%@: reactivate setActive NO: %@ (%ld)", kLogTag, offError.localizedDescription, (long)offError.code);
+    }
+    ok = [self reconcileInternalWithError:&failure];
+  });
+  if (!ok && error) *error = failure;
+  return ok;
+}
+
 - (void)releaseIntent:(NSString *)ownerId {
   dispatch_sync(_serialQueue, ^{
     [self.owners removeObjectForKey:ownerId];
@@ -285,6 +314,10 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
 }
 
 - (BOOL)reconcileInternal {
+  return [self reconcileInternalWithError:nil];
+}
+
+- (BOOL)reconcileInternalWithError:(NSError *__autoreleasing *)outError {
   PaAudioProfile profile = [self computeProfileInternal];
 
   AVAudioSession *session = [AVAudioSession sharedInstance];
@@ -305,11 +338,13 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
                            mode:AVAudioSessionModeDefault
                         options:options
                           error:&error]) {
-        RCTLogWarn(@"%@: setCategory PlayAndRecord failed: %@", kLogTag, error.localizedDescription);
+        RCTLogWarn(@"%@: setCategory PlayAndRecord failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
+        if (outError) *outError = error;
         return NO;
       }
       if (![session setActive:YES withOptions:0 error:&error]) {
-        RCTLogWarn(@"%@: setActive YES failed: %@", kLogTag, error.localizedDescription);
+        RCTLogWarn(@"%@: setActive YES failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
+        if (outError) *outError = error;
         return NO;
       }
       [self applyRoutePreferenceInternal];
@@ -322,10 +357,12 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
                         options:0
                           error:&error]) {
         RCTLogWarn(@"%@: setCategory Playback failed: %@", kLogTag, error.localizedDescription);
+        if (outError) *outError = error;
         return NO;
       }
       if (![session setActive:YES withOptions:0 error:&error]) {
-        RCTLogWarn(@"%@: setActive YES failed: %@", kLogTag, error.localizedDescription);
+        RCTLogWarn(@"%@: setActive YES failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
+        if (outError) *outError = error;
         return NO;
       }
       [self applyRoutePreferenceInternal];

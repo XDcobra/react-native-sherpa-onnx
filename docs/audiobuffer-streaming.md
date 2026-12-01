@@ -655,7 +655,7 @@ import {
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
 | `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API |
-| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue |
+| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue. On iOS the message names the failing step and its OSStatus (number and four-char code, for example `AudioQueueStart failed (OSStatus -66681 ...)`); transient session statuses get one start retry after re-activating the audio session |
 | `AUDIO_INVALID_STATE` | Live buffer is not in required state (`recording`/`finished`) |
 | `AUDIO_ALREADY_FINALIZED` | Operation expects recording buffer but buffer is already finalized |
 | `DECODE_NOT_FOUND` | Ingest source file not found or not accessible |
