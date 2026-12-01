@@ -893,6 +893,9 @@ Status CompositorRenderer::OpenOnRenderThread() {
   auto created = opts_.makePlatform();
   if (!created.ok()) return created.status;
   platform_ = std::move(created.value);
+  // Playback: MediaCodec decoders report their buffers through callbacks
+  // instead of being polled by the pump.
+  platform_->SetCallbackDecoders(true);
   compose::GpuDevice* device = platform_->device();
   renderer_ = std::make_unique<compose::Renderer>(device);
   inflight_ = std::make_unique<compose::InFlightFrames>();

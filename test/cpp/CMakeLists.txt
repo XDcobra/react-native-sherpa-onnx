@@ -1460,6 +1460,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_live_hold_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/codec_callback_queue_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"

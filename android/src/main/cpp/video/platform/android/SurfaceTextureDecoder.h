@@ -26,10 +26,16 @@ namespace video {
  *
  * MediaCodec emits in presentation order. Frames handed out before a `Flush`
  * or `Close` are stale afterwards and release nothing.
+ *
+ * With `callbacks` (playback) the codec runs in MediaCodec's asynchronous
+ * mode where the platform has it (API 28+): input slots and decoded buffers
+ * come from its callbacks instead of a `dequeue*Buffer` round trip to the
+ * codec's thread on every poll. The behaviour seen through `DecoderBackend`
+ * is the same in both modes.
  */
 class SurfaceTextureDecoder : public DecoderBackend {
  public:
-  SurfaceTextureDecoder(std::string codecName, ANativeWindow* window);
+  SurfaceTextureDecoder(std::string codecName, ANativeWindow* window, bool callbacks = false);
   ~SurfaceTextureDecoder() override;
 
   Status Configure(const VideoTrackInfo& track) override;
@@ -64,9 +70,12 @@ class SurfaceTextureDecoder : public DecoderBackend {
   void Pump(int64_t timeoutUs);
   void ReadOutputFormat();
   bool Pop(DecodedRawFrame* out);
+  ssize_t DequeueInput(int64_t timeoutUs);
+  void NoteQueued();
 
   std::string name_;
   ANativeWindow* window_ = nullptr;
+  bool callbacks_ = false;
   std::shared_ptr<Codec> codec_;
   VideoTrackInfo track_;
   std::mutex mu_;

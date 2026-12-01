@@ -4,11 +4,13 @@
 
 #include "VideoLog.h"
 #include "platform/android/AMediaCodecDecoder.h"
+#include "platform/android/AsyncMediaCodec.h"
 
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
 #include <cstring>
+#include <memory>
 
 namespace sherpa_onnx {
 namespace video {
@@ -16,11 +18,17 @@ namespace preview {
 
 namespace {
 
-/** `SurfaceCodecPort` over an AMediaCodec decoder bound to a surface. */
+/**
+ * `SurfaceCodecPort` over an AMediaCodec decoder bound to a surface. With a
+ * callback queue (API 28+) the codec runs in asynchronous mode: free input
+ * slots and decoded buffers come from its callbacks, so a pump round that
+ * finds nothing costs no round trip to the codec's thread.
+ */
 class AMediaCodecPort : public SurfaceCodecPort {
  public:
-  AMediaCodecPort(AMediaCodec* codec, std::string name)
-      : codec_(codec), name_(std::move(name)) {}
+  AMediaCodecPort(AMediaCodec* codec, std::string name,
+                  std::unique_ptr<CodecCallbackQueue> callbacks)
+      : codec_(codec), name_(std::move(name)), callbacks_(std::move(callbacks)) {}
 
   ~AMediaCodecPort() override {
     if (codec_) {
@@ -32,6 +40,7 @@ class AMediaCodecPort : public SurfaceCodecPort {
   const char* name() const override { return name_.c_str(); }
 
   ssize_t DequeueInput(int64_t timeoutUs) override {
+    if (callbacks_) return callbacks_->TakeInput(timeoutUs);
     return AMediaCodec_dequeueInputBuffer(codec_, timeoutUs);
   }
 
@@ -51,16 +60,32 @@ class AMediaCodecPort : public SurfaceCodecPort {
         AMediaCodec_getInputBuffer(codec_, static_cast<size_t>(slot), &cap);
     if (buf == nullptr || cap < size) return false;
     if (size > 0) std::memcpy(buf, data, size);
+    if (callbacks_) callbacks_->NoteQueued();
     AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(slot), 0, size,
                                  static_cast<uint64_t>(ptsUs), flags);
     return true;
   }
 
   void ReturnInput(ssize_t slot) override {
+    if (callbacks_) callbacks_->NoteQueued();
     AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(slot), 0, 0, 0, 0);
   }
 
   OutKind DequeueOutput(int64_t timeoutUs, Output* out) override {
+    if (callbacks_) {
+      CodecCallbackQueue::Output o;
+      switch (callbacks_->TakeOutput(timeoutUs, &o)) {
+        case CodecCallbackQueue::Kind::Buffer:
+          out->index = o.index;
+          out->ptsUs = o.ptsUs;
+          out->flags = o.flags;
+          return OutKind::Buffer;
+        case CodecCallbackQueue::Kind::FormatChanged:
+          return OutKind::FormatChanged;
+        default:
+          return OutKind::TryAgain;
+      }
+    }
     AMediaCodecBufferInfo info;
     const ssize_t ix = AMediaCodec_dequeueOutputBuffer(codec_, &info, timeoutUs);
     if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
@@ -84,11 +109,22 @@ class AMediaCodecPort : public SurfaceCodecPort {
     }
   }
 
-  void Flush() override { AMediaCodec_flush(codec_); }
+  void Flush() override {
+    AMediaCodec_flush(codec_);
+    if (callbacks_) {
+      // Asynchronous mode: the indices announced before are invalid, and the
+      // codec stays flushed until it is started again.
+      callbacks_->Clear();
+      AMediaCodec_start(codec_);
+    }
+  }
 
  private:
   AMediaCodec* codec_;
   std::string name_;
+  // Declared after codec_ and destroyed after the destructor body deleted the
+  // codec: no callback reaches it once it is gone.
+  std::unique_ptr<CodecCallbackQueue> callbacks_;
 };
 
 }  // namespace
@@ -122,6 +158,9 @@ MediaCodecSurfaceRenderer::MediaCodecSurfaceRenderer() {
       *status = Status::Fail(kErrDecoderUnavailable, allowedName_.c_str());
       return nullptr;
     }
+    // Callback mode where the platform has it (API 28+), as before configure.
+    auto callbacks = std::make_unique<CodecCallbackQueue>();
+    if (!InstallCodecCallbacks(codec, callbacks.get())) callbacks.reset();
     const media_status_t ms =
         AMediaCodec_configure(codec, fmt, window_, nullptr, 0);
     AMediaFormat_delete(fmt);
@@ -131,9 +170,9 @@ MediaCodecSurfaceRenderer::MediaCodecSurfaceRenderer() {
       return nullptr;
     }
     AMediaCodec_start(codec);
-    VIDEO_LOGI("video.preview amc surface %s %dx%d", allowedName_.c_str(),
-               track.codedWidth, track.codedHeight);
-    return std::make_unique<AMediaCodecPort>(codec, allowedName_);
+    VIDEO_LOGI("video.preview amc surface %s %dx%d%s", allowedName_.c_str(),
+               track.codedWidth, track.codedHeight, callbacks ? " async" : "");
+    return std::make_unique<AMediaCodecPort>(codec, allowedName_, std::move(callbacks));
   });
 }
 
