@@ -97,6 +97,9 @@ struct ViewLog {
   std::vector<compose::FenceValue> fences;
   /** Each present takes this long (a busy render thread). */
   std::atomic<int> presentDelayMs{0};
+  /** Read each presented view back (RGBA8, `width` x `height`) into `lastView`. */
+  bool readView = false;
+  std::vector<uint8_t> lastView;
 };
 
 class FakePresenter : public PreviewPresenter {
@@ -145,10 +148,25 @@ class FakePresenter : public PreviewPresenter {
     if (log_->presentDelayMs.load() > 0) {
       std::this_thread::sleep_for(std::chrono::milliseconds(log_->presentDelayMs.load()));
     }
+    uint32_t readback = 0;
+    if (log_->readView) {
+      auto rb = d_->RequestReadback(target_, compose::RectI{0, 0, log_->width, log_->height});
+      if (!rb.ok()) return rb.status;
+      readback = rb.value;
+    }
     auto f = d_->Submit();
     if (!f.ok()) return f.status;
     *fence = f.value;
+    std::vector<uint8_t> view;
+    if (readback != 0) {
+      Status st = d_->Wait(f.value, 2'000'000);
+      if (!st.ok) return st;
+      view.resize(static_cast<size_t>(log_->width) * log_->height * 4);
+      st = d_->ReadPixels(readback, view.data(), static_cast<size_t>(log_->width) * 4);
+      if (!st.ok) return st;
+    }
     std::lock_guard<std::mutex> l(log_->mu);
+    if (readback != 0) log_->lastView = std::move(view);
     log_->presentAt.push_back(at);
     log_->fences.push_back(f.value);
     ++log_->frames;
@@ -1333,6 +1351,51 @@ TEST(PreviewCompositorParity, PreviewFrameAtTIsTheExportFrameAtT) {
                 static_cast<long long>(info.sourceFrameIndex), psnr, maxErr,
                 path.c_str());
     reg.Release(img);
+  }
+}
+
+// A plain clip frame goes to the view in one pass (Y and CbCr planes straight
+// onto the view): the view shows the pixels the three passes show, and a
+// capture still reads the canvas, drawn on demand from the frame kept for it.
+TEST(PreviewCompositorParity, AOnePassViewIsTheCanvasShownAsItIs) {
+  if (!compose::HasGpuExportPlatform()) GTEST_SKIP() << "no GPU platform";
+  RegisterBundledVideoSwDecoders();
+  RegisterDecoderFactory(
+      []() { return std::unique_ptr<DecoderBackend>(new FfmpegVideoDecoder()); });
+  struct ResetFactory {
+    ~ResetFactory() { ResetDecoderFactoryForTest(); }
+  } resetFactory;
+  for (const int64_t tUs : {int64_t{0}, int64_t{1'250'000}}) {
+    SCOPED_TRACE("t=" + std::to_string(tUs));
+    Harness h("mkv_h264_bf_3s.mkv", false, 0, false, /*realGpu=*/true);
+    const auto& track = h.entry->packets()->track();
+    // The view at the canvas size: the three passes end in a 1:1 copy.
+    h.view->width = track.codedWidth;
+    h.view->height = track.codedHeight;
+    h.view->readView = true;
+    h.Open();
+    h.Seek(tUs, 1);
+    ASSERT_TRUE(h.PumpUntilFirst(tUs, 3000));
+    CompositorRenderer::Capture cap;
+    {
+      Status cs = h.r->CaptureLast(&cap, 3'000'000);
+      ASSERT_TRUE(cs.ok) << cs.errorMessage;
+    }
+    h.r->Close();
+    std::vector<uint8_t> view;
+    {
+      std::lock_guard<std::mutex> l(h.view->mu);
+      view = h.view->lastView;
+    }
+    ASSERT_EQ(cap.width, h.view->width);
+    ASSERT_EQ(cap.height, h.view->height);
+    ASSERT_EQ(view.size(), cap.rgba.size());
+    int maxErr = 0;
+    for (size_t i = 0; i < view.size(); ++i) {
+      if (i % 4 == 3) continue;
+      maxErr = std::max(maxErr, std::abs(int(view[i]) - int(cap.rgba[i])));
+    }
+    EXPECT_EQ(maxErr, 0) << "the one-pass view differs from the canvas";
   }
 }
 

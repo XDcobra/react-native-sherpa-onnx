@@ -117,11 +117,12 @@ class Renderer {
   static bool IsIdentityScene(const Scene& scene);
 
   /**
-   * The preview of an identity scene in one pass: the bound external frame
-   * (a SurfaceTexture image) converted to RGB straight onto `view`, scaled
-   * onto the whole view, instead of the input pass, the canvas pass and the
-   * view pass. The canvas is not drawn; a caller that needs it (a capture)
-   * renders it with `Render`.
+   * The preview of an identity scene in one pass: the bound frame (an
+   * external SurfaceTexture image, or the Y and CbCr planes of a decoded
+   * pixel buffer) converted to RGB straight onto `view`, scaled onto the
+   * whole view, instead of the input pass, the canvas pass and the view pass.
+   * The canvas is not drawn; a caller that needs it (a capture) renders it
+   * with `Render`.
    */
   Status DirectToView(const Scene& scene, const FrameBinding& frame, const TargetTexture& view);
 

@@ -253,3 +253,28 @@ TEST(ComposeRenderer, DirectToViewIsOneExternalPassOntoTheView) {
   FrameBinding planes;
   EXPECT_FALSE(r.DirectToView(s, planes, view.value).ok);
 }
+
+TEST(ComposeRenderer, DirectToViewTakesTheYAndCbCrPlanesOfAPixelBuffer) {
+  FakeGpuDevice dev;
+  Renderer r(&dev);
+  FrameBinding f;
+  f.planes[0] = Tex(dev, TextureFormat::R8, 16, 8);
+  f.planes[1] = Tex(dev, TextureFormat::Rg8, 8, 4);
+  f.planeCount = 2;
+  Scene s;
+  s.canvas.width = 16;
+  s.canvas.height = 8;
+  s.draws.push_back(VideoDraw(16, 8));
+  auto view = r.CreateTarget(40, 20, TextureFormat::Rgba16F);
+  ASSERT_TRUE(view.ok());
+  dev.log.clear();
+  ASSERT_TRUE(r.DirectToView(s, f, view.value).ok)
+      << (dev.errors.empty() ? "" : dev.errors.back());
+  EXPECT_EQ(Count(dev.log, "pass "), 1) << "the input pass, straight onto the view";
+  EXPECT_EQ(Count(dev.log, "draw "), 1);
+  EXPECT_EQ(r.pooledIntermediates(), 0u) << "no intermediate, no canvas";
+
+  FrameBinding onePlane = f;
+  onePlane.planeCount = 1;
+  EXPECT_FALSE(r.DirectToView(s, onePlane, view.value).ok) << "a Y plane without CbCr";
+}

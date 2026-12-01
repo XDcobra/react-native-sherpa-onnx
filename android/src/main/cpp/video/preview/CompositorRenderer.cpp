@@ -1406,11 +1406,12 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   }
   if (!st.ok) return st;
   // A clip frame shown as it is (an SDR preview without framing, texts or
-  // colour operations): one pass from the decoded image to the view.
+  // colour operations): one pass from the decoded image (a SurfaceTexture
+  // image, or the planes of a decoded pixel buffer) to the view.
   const bool direct = !sequence && !job.blank &&
                       opts_.outputRequest.range != compose::DynamicRange::KeepHdr &&
-                      binding->external &&
-                      binding->externalMode != compose::ExternalMode::Upload &&
+                      (binding->external ? binding->externalMode != compose::ExternalMode::Upload
+                                         : binding->planeCount == 2) &&
                       compose::Renderer::IsIdentityScene(scene);
   if (direct) {
     auto target = presenter_->BeginFrame(scene.canvas.width, scene.canvas.height);
@@ -1420,11 +1421,16 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
       canvasStale_ = true;
       directScene_ = scene;
       directBinding_ = *binding;
-      directBinding_.lease.reset();
+      // The SurfaceTexture keeps its latched image until the next latch, on
+      // this thread; its lease must go, or the next frame cannot be latched.
+      // A pixel buffer's planes live as long as their lease: it is kept until
+      // the next frame is shown, for a capture.
+      if (binding->external) directBinding_.lease.reset();
       return FinishPresent(job, binding, target.value, t0, bindMs, ptsUs, srcPtsUs, pres);
     }
-    // No view to draw into now: the full path below records the scene and
-    // drops the frame as for any other frame.
+    // No view to draw into now: dropped, nothing was recorded for it.
+    if (target.status.errorCode == kErrTryAgain) return DropRefusedFrame(job, binding, ptsUs);
+    return target.status;
   }
   st = EnsureCanvas(scene);
   if (!st.ok) return st;
@@ -1439,40 +1445,42 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   if (!st.ok) return st;
   auto target = presenter_->BeginFrame(canvas_.width, canvas_.height);
   if (!target.ok()) {
-    // A presenter that cannot take a frame now (iOS in the background): dropped.
-    // The scene was recorded already: submit it, holding its frames to that
-    // fence, so the device does not keep every dropped frame's passes and
-    // source images until the next present (Metal: one growing command buffer).
-    if (target.status.errorCode == kErrTryAgain) {
-      auto dropped = device->Submit();
-      if (dropped.ok()) {
-        inflight_->Hold(dropped.value, binding->lease);
-        inflight_->Hold(dropped.value, binding);
-        layers_.HoldBindings(inflight_.get(), dropped.value);
-      }
-      inflight_->Collect(*device);
-      std::lock_guard<std::mutex> jl(jobsMu_);
-      ++droppedRender_;
-      if (job.first) {
-        // The pump holds every later frame until the first one after a flush
-        // was shown; a dropped first frame would hold them for good (the
-        // preview froze after a seek or a start while the app was inactive).
-        // It counts as shown: the next frames go to the view once it takes them.
-        Event e;
-        e.gen = job.gen;
-        e.ptsUs = ptsUs;
-        e.presentAtNs = job.presentAtNs;
-        e.first = true;
-        events_.push_back(e);
-      }
-      return Status::Ok();
-    }
+    // A presenter that cannot take a frame now: dropped (the recorded scene is submitted).
+    if (target.status.errorCode == kErrTryAgain) return DropRefusedFrame(job, binding, ptsUs);
     return target.status;
   }
   st = renderer_->ToViewRgba(canvas_, target.value);
   if (!st.ok) return st;
   canvasStale_ = false;
+  directBinding_ = compose::FrameBinding();
   return FinishPresent(job, binding, target.value, t0, bindMs, ptsUs, srcPtsUs, pres);
+}
+
+Status CompositorRenderer::DropRefusedFrame(
+    Job& job, const std::shared_ptr<compose::FrameBinding>& binding, int64_t ptsUs) {
+  compose::GpuDevice* device = platform_->device();
+  auto dropped = device->Submit();
+  if (dropped.ok()) {
+    inflight_->Hold(dropped.value, binding->lease);
+    inflight_->Hold(dropped.value, binding);
+    layers_.HoldBindings(inflight_.get(), dropped.value);
+  }
+  inflight_->Collect(*device);
+  std::lock_guard<std::mutex> jl(jobsMu_);
+  ++droppedRender_;
+  if (job.first) {
+    // The pump holds every later frame until the first one after a flush
+    // was shown; a dropped first frame would hold them for good (the
+    // preview froze after a seek or a start while the app was inactive).
+    // It counts as shown: the next frames go to the view once it takes them.
+    Event e;
+    e.gen = job.gen;
+    e.ptsUs = ptsUs;
+    e.presentAtNs = job.presentAtNs;
+    e.first = true;
+    events_.push_back(e);
+  }
+  return Status::Ok();
 }
 
 Status CompositorRenderer::EnsureCanvas(const compose::Scene& scene) {
@@ -1591,6 +1599,9 @@ void CompositorRenderer::CaptureOnRenderThread(Job& job) {
 
 void CompositorRenderer::CloseOnRenderThread() {
   if (platform_ && inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
+  // The frame kept for a capture goes with its decoder and before the device.
+  directBinding_ = compose::FrameBinding();
+  canvasStale_ = false;
   // The pump thread no longer calls the decoder: `Close` stopped feeding first.
   {
     std::lock_guard<std::mutex> jl(jobsMu_);

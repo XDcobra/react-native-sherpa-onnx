@@ -299,6 +299,14 @@ class CompositorRenderer : public IVideoRenderer {
   /** `withLayers`: after a lost session, the further sources' decoders are opened again too. */
   Status ReopenDecoderOnRenderThread(bool withLayers);
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
+  /**
+   * A frame the presenter cannot take now (iOS in the background): dropped.
+   * What was recorded for it is submitted, holding its frames to that fence,
+   * so the device does not keep every dropped frame's passes and source
+   * images until the next present (Metal: one growing command buffer).
+   */
+  Status DropRefusedFrame(Job& job, const std::shared_ptr<compose::FrameBinding>& binding,
+                          int64_t ptsUs);
   /** The canvas target at the scene's size (made or remade on the render thread). */
   Status EnsureCanvas(const compose::Scene& scene);
   /** A frame is swapped this long before its presentation time, at the earliest. */
@@ -442,7 +450,8 @@ class CompositorRenderer : public IVideoRenderer {
   compose::TargetTexture canvas_;
   // The last frame went to the view in one pass (`Renderer::DirectToView`):
   // the canvas does not hold it. A capture renders it from this scene and the
-  // still latched image (the binding without its lease).
+  // frame: the still latched image (the binding without its lease), or the
+  // pixel buffer's planes (the binding with its lease, until the next frame).
   bool canvasStale_ = false;
   compose::Scene directScene_;
   compose::FrameBinding directBinding_;

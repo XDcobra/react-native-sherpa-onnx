@@ -511,8 +511,12 @@ bool Renderer::IsIdentityScene(const Scene& scene) {
 
 Status Renderer::DirectToView(const Scene& scene, const FrameBinding& frame,
                               const TargetTexture& view) {
-  if (!IsIdentityScene(scene) || !frame.external || frame.externalMode == ExternalMode::Upload) {
-    return Invalid("one pass needs an identity scene of an external frame");
+  if (!IsIdentityScene(scene)) {
+    return Invalid("one pass needs an identity scene");
+  }
+  if (frame.external ? frame.externalMode == ExternalMode::Upload
+                     : frame.planeCount != 2 || frame.planes[0] == 0 || frame.planes[1] == 0) {
+    return Invalid("one pass needs an external frame or a Y and a CbCr plane");
   }
   // The input pass packs its uniforms (chroma siting) in source pixels; the
   // viewport is the view's own size, so the frame fills the whole view.
