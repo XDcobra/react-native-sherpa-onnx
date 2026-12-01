@@ -2,6 +2,8 @@
 
 #include "platform/android/EglPreviewPresenter.h"
 
+#include <algorithm>
+
 #include <android/api-level.h>
 #include <android/choreographer.h>
 #include <time.h>
@@ -62,12 +64,20 @@ void ChoreographerVsync::OnFrame(int64_t frameTimeNs) {
   }
   lastNs_ = frameTimeNs;
   ++count_;
-  if (!stop_.load()) Post();
+  posted_ = false;
+  if (++burst_ < kBurstFrames) {
+    if (!stop_.load()) Post();
+    return;
+  }
+  // Pause the callbacks; Run starts the next burst.
+  burst_ = 0;
+  nextBurstNs_ = MonotonicNs() + kPauseNs;
 }
 
 void ChoreographerVsync::Post() {
   auto* c = static_cast<AChoreographer*>(choreographer_);
   if (c == nullptr) return;
+  posted_ = true;
   if (__builtin_available(android 29, *)) {
     AChoreographer_postFrameCallback64(
         c, [](int64_t t, void* self) { static_cast<ChoreographerVsync*>(self)->OnFrame(t); }, this);
@@ -94,7 +104,16 @@ void ChoreographerVsync::Run() {
   }
   Post();
   while (!stop_.load()) {
-    ALooper_pollOnce(100, nullptr, nullptr, nullptr);
+    int timeoutMs = 100;
+    if (!posted_) {
+      const int64_t wait = nextBurstNs_ - MonotonicNs();
+      if (wait <= 0) {
+        Post();
+      } else {
+        timeoutMs = static_cast<int>(std::min<int64_t>(wait / 1'000'000 + 1, 100));
+      }
+    }
+    ALooper_pollOnce(timeoutMs, nullptr, nullptr, nullptr);
   }
   // A callback still posted never runs: the looper goes with this thread.
   looper_.store(nullptr);

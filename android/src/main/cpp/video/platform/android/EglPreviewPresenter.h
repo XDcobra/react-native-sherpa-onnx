@@ -40,6 +40,16 @@ class ChoreographerVsync {
   void Post();
   void OnFrame(int64_t frameTimeNs);
 
+  /**
+   * The grid needs the phase and the period, not every vsync: a few
+   * consecutive callbacks (the period is tracked across them), then a pause.
+   * The period is stable, so the grid extrapolates across the pause.
+   */
+  static constexpr int kBurstFrames = 4;
+  static constexpr int64_t kPauseNs = 1'000'000'000LL;
+  int burst_ = 0;
+  int64_t nextBurstNs_ = 0;
+  bool posted_ = false;
   std::shared_ptr<VsyncGrid> grid_;
   std::thread thread_;
   std::atomic<bool> stop_{false};
