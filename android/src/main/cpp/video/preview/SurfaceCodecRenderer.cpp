@@ -225,8 +225,10 @@ void SurfaceCodecRenderer::Drain(int64_t clockUs, int64_t nowNs,
 
     SurfaceCodecPort::Output info;
     SurfaceCodecPort::OutKind kind = SurfaceCodecPort::OutKind::TryAgain;
+    // Non-blocking: the pump calls again within a few milliseconds. A wait
+    // here held the player's lock for up to 5 ms per round.
     for (int n = 0; n < 4; ++n) {
-      kind = port_->DequeueOutput(n == 0 ? 5000 : 0, &info);
+      kind = port_->DequeueOutput(0, &info);
       if (kind == SurfaceCodecPort::OutKind::TryAgain) {
         if (watchdog_.Silent(nowNs)) {
           fireFail = true;
