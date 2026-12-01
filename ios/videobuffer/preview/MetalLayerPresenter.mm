@@ -141,7 +141,10 @@ class MetalLayerPresenter final : public PreviewPresenter {
       return r;
     }
     // The drawable holds the picture at its aspect, no larger than the layer
-    // shows it; the layer's contentsGravity fits it into the view.
+    // shows it; the layer's contentsGravity fits it into the view. Shown
+    // "aspect fill", the picture is as large as the layer's longer side needs
+    // (fitting it inside the layer made the drawable smaller than the view
+    // shows it, and the layer then scaled a blurred, aliased picture up).
     const CGSize b = layer_.bounds.size;
     const CGFloat scale = layer_.contentsScale > 0 ? layer_.contentsScale : 1;
     double w = contentWidth > 0 ? contentWidth : b.width * scale;
@@ -149,9 +152,17 @@ class MetalLayerPresenter final : public PreviewPresenter {
     const double maxW = b.width * scale;
     const double maxH = b.height * scale;
     if (maxW >= 1 && maxH >= 1 && w > 0 && h > 0) {
-      const double f = std::min(1.0, std::min(maxW / w, maxH / h));
-      w = std::max(1.0, std::round(w * f));
-      h = std::max(1.0, std::round(h * f));
+      NSString *gravity = layer_.contentsGravity;
+      double fw = std::min(maxW / w, maxH / h);
+      double fh = fw;
+      if ([gravity isEqualToString:kCAGravityResizeAspectFill]) {
+        fw = fh = std::max(maxW / w, maxH / h);
+      } else if ([gravity isEqualToString:kCAGravityResize]) {
+        fw = maxW / w;
+        fh = maxH / h;
+      }
+      w = std::max(1.0, std::round(w * std::min(1.0, fw)));
+      h = std::max(1.0, std::round(h * std::min(1.0, fh)));
     }
     if (w < 1 || h < 1) {
       r.status = Status::Fail(kErrTryAgain, "layer has no size yet");
