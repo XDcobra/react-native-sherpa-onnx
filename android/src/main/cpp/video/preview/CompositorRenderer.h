@@ -301,6 +301,10 @@ class CompositorRenderer : public IVideoRenderer {
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
   /** The canvas target at the scene's size (made or remade on the render thread). */
   Status EnsureCanvas(const compose::Scene& scene);
+  /** A frame is swapped this long before its presentation time, at the earliest. */
+  static constexpr int64_t kPresentLeadNs = 4'000'000;
+  /** Bound of that wait (a presentation time far ahead is not waited for). */
+  static constexpr int64_t kMaxPresentWaitNs = 50'000'000;
   /** Submit, present, hold the frame to the fence and report the frame shown. */
   Status FinishPresent(Job& job, const std::shared_ptr<compose::FrameBinding>& binding,
                        const compose::TargetTexture& view,

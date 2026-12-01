@@ -1497,6 +1497,18 @@ Status CompositorRenderer::FinishPresent(Job& job,
                                          std::chrono::steady_clock::time_point t0, double bindMs,
                                          int64_t ptsUs, int64_t srcPtsUs, int64_t pres) {
   compose::GpuDevice* device = platform_->device();
+  // A view that ignores presentation timestamps (a TextureView latches the
+  // newest buffer when the app draws) shows a frame as soon as it is swapped:
+  // two frames swapped within one display frame lose the first. Swap close to
+  // the frame's own time instead (the queue holds the next frames meanwhile).
+  if (job.presentAtNs > 0) {
+    const int64_t wait = job.presentAtNs - kPresentLeadNs - Now();
+    if (wait > 0) {
+      std::unique_lock<std::mutex> jl(jobsMu_);
+      jobsCv_.wait_for(jl, std::chrono::nanoseconds(std::min<int64_t>(wait, kMaxPresentWaitNs)),
+                       [&] { return stop_ || job.gen != renderGen_.load(); });
+    }
+  }
   const auto tSubmit = std::chrono::steady_clock::now();
   compose::FenceValue fence = 0;
   Status st = presenter_->SubmitAndPresent(job.presentAtNs, &fence);
