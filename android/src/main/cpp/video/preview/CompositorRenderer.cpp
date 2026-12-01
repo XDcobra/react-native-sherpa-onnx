@@ -225,6 +225,7 @@ void CompositorRenderer::Flush(uint64_t gen) {
   // A sequence ends without a decoder end-of-stream from here: its session
   // restarts the decoder with a flush at its next start.
   const bool afterEos = eosSignaled_ && !sequence;
+  bool flushAfterEos = false;
   eosWanted_ = eosSignaled_ = eosFired_ = false;
   {
     // Frames handed to the render thread and not started go back too; a frame
@@ -236,9 +237,15 @@ void CompositorRenderer::Flush(uint64_t gen) {
     }
     jobsCv_.wait_for(jl, std::chrono::seconds(2), [&] { return !busy_; });
     events_.clear();
+    // An Android MediaCodec decoder (frames through a SurfaceTexture) returns
+    // to the flushed state after the end of the stream, as MediaCodec
+    // documents; a new instance cost a decoder start and a visible pause at
+    // every loop. Other decoders get a new instance after the end of the stream.
+    flushAfterEos =
+        readouts_.decodePath == "surface-texture" || readouts_.decodePath == "yuv-target";
   }
   if (!decoder_) return;
-  if (afterEos) {
+  if (afterEos && !flushAfterEos) {
     // After end of stream a flush is not enough on some decoders: the next
     // loop / seek decodes from a new instance of the same decoder.
     decoder_.reset();
