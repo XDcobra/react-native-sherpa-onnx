@@ -9,6 +9,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <React/RCTLog.h>
 #import <UIKit/UIKit.h>
+#import <stdatomic.h>
 
 static NSString *const kLogTag = @"PaAudioSessionCoordinator";
 
@@ -62,7 +63,18 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
 @property (nonatomic, strong) PaAudioSessionPolicy *policy;
 @property (nonatomic, assign) PaAudioProfile lastAppliedProfile;
 @property (nonatomic, assign) BOOL observersRegistered;
+// What the coordinator last applied to AVAudioSession (serial queue only). Reconcile
+// compares the desired configuration against this and the live session and only calls
+// AVAudioSession where they differ.
+@property (nonatomic, assign) BOOL appliedActive;
+@property (nonatomic, copy, nullable) NSString *appliedRoutePrefKey;
+@property (nonatomic, assign) BOOL routeChangePending;
+@property (nonatomic, assign) BOOL routePrefDirty;
 @end
+
+static _Atomic uint32_t gRouteChangeCount = 0;      // notifications received
+static _Atomic uint32_t gRouteChangeReconciles = 0; // notifications that led to a reconcile
+static _Atomic uint32_t gSessionCalls = 0;          // setCategory/setActive/override/preferred calls
 
 @implementation PaAudioSessionCoordinator
 
@@ -114,6 +126,10 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
              name:AVAudioSessionInterruptionNotification
            object:nil];
   [nc addObserver:self
+         selector:@selector(handleMediaServicesReset:)
+             name:AVAudioSessionMediaServicesWereResetNotification
+           object:nil];
+  [nc addObserver:self
          selector:@selector(handleAppDidBecomeActive:)
              name:UIApplicationDidBecomeActiveNotification
            object:nil];
@@ -125,10 +141,50 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
   [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+// Route changes the SDK itself causes (setCategory, overrideOutputAudioPort, setPreferredInput,
+// setActive) or that only report a configuration update must not trigger another reconcile:
+// each reconcile call can post one of these again, which made a feedback loop that kept
+// mediaserverd busy and starved the app.
+static BOOL PaRouteChangeReasonIsSelfCaused(AVAudioSessionRouteChangeReason reason) {
+  switch (reason) {
+    case AVAudioSessionRouteChangeReasonCategoryChange:
+    case AVAudioSessionRouteChangeReasonOverride:
+    case AVAudioSessionRouteChangeReasonRouteConfigurationChange:
+      return YES;
+    default:
+      return NO;
+  }
+}
+
+static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
+
 - (void)handleRouteChange:(NSNotification *)notification {
+  // Runs on the posting thread. Nothing here touches AVAudioSession.
+  NSNumber *reasonValue = notification.userInfo[AVAudioSessionRouteChangeReasonKey];
+  AVAudioSessionRouteChangeReason reason =
+      (AVAudioSessionRouteChangeReason)[reasonValue unsignedIntegerValue];
+  uint32_t n = atomic_fetch_add(&gRouteChangeCount, 1) + 1;
+  if (PaRouteChangeReasonIsSelfCaused(reason)) {
+    NSLog(@"[%@] route change #%u reason=%lu ignored (session-config change)", kLogTag, n, (unsigned long)reason);
+    return;
+  }
+  // Devices appeared or vanished: the preferred input/output may now be selectable or lost.
+  BOOL deviceSetChanged = (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+                           reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable);
   dispatch_async(_serialQueue, ^{
-    RCTLogInfo(@"%@: route change detected, re-reconciling", kLogTag);
-    [self reconcileInternal];
+    if (deviceSetChanged) self.routePrefDirty = YES;
+    if (self.routeChangePending) {
+      NSLog(@"[%@] route change #%u reason=%lu coalesced", kLogTag, n, (unsigned long)reason);
+      return;
+    }
+    self.routeChangePending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kRouteChangeCoalesceNs), self.serialQueue, ^{
+      self.routeChangePending = NO;
+      uint32_t r = atomic_fetch_add(&gRouteChangeReconciles, 1) + 1;
+      NSLog(@"[%@] route change #%u reason=%lu reconcile #%u (session calls so far: %u)", kLogTag, n,
+            (unsigned long)reason, r, (unsigned)atomic_load(&gSessionCalls));
+      [self reconcileInternal];
+    });
   });
 }
 
@@ -137,16 +193,35 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
   if (!typeValue) return;
 
   AVAudioSessionInterruptionType type = (AVAudioSessionInterruptionType)[typeValue unsignedIntegerValue];
-  if (type == AVAudioSessionInterruptionTypeEnded) {
+  if (type == AVAudioSessionInterruptionTypeBegan) {
+    // The system deactivated the session: the next reconcile has to activate it again.
     dispatch_async(_serialQueue, ^{
-      RCTLogInfo(@"%@: interruption ended, re-reconciling", kLogTag);
+      self.appliedActive = NO;
+    });
+  } else if (type == AVAudioSessionInterruptionTypeEnded) {
+    dispatch_async(_serialQueue, ^{
+      NSLog(@"[%@] interruption ended, reconciling", kLogTag);
+      self.appliedActive = NO;
       [self reconcileInternal];
     });
   }
 }
 
+- (void)handleMediaServicesReset:(NSNotification *)notification {
+  dispatch_async(_serialQueue, ^{
+    NSLog(@"[%@] media services were reset, re-applying session", kLogTag);
+    self.appliedActive = NO;
+    self.appliedRoutePrefKey = nil;
+    self.lastAppliedProfile = PaAudioProfileInactive;
+    [self reconcileInternal];
+  });
+}
+
 - (void)handleAppDidBecomeActive:(NSNotification *)notification {
   dispatch_async(_serialQueue, ^{
+    // The system may have deactivated the session while in the background (one activation per
+    // foreground transition, not per route change).
+    self.appliedActive = NO;
     [self reconcileInternal];
   });
 }
@@ -183,6 +258,9 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
     if (offError) {
       RCTLogInfo(@"%@: reactivate setActive NO: %@ (%ld)", kLogTag, offError.localizedDescription, (long)offError.code);
     }
+    atomic_fetch_add(&gSessionCalls, 1);
+    self.appliedActive = NO;
+    self.appliedRoutePrefKey = nil;
     ok = [self reconcileInternalWithError:&failure];
   });
   if (!ok && error) *error = failure;
@@ -290,6 +368,8 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
     [self.owners removeAllObjects];
     self.policy = [[PaAudioSessionPolicy alloc] init];
     self.lastAppliedProfile = PaAudioProfileInactive;
+    self.appliedActive = NO;
+    self.appliedRoutePrefKey = nil;
 
     NSError *error = nil;
     [[AVAudioSession sharedInstance] setActive:NO
@@ -324,59 +404,67 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
   NSError *error = nil;
 
   switch (profile) {
-    case PaAudioProfileDuplex: {
-      AVAudioSessionCategoryOptions options = 0;
-      if (self.policy.defaultToSpeakerWhenDuplex) {
-        options |= AVAudioSessionCategoryOptionDefaultToSpeaker;
-      }
-      if (self.policy.preferBluetoothForDuplex) {
-        options |= AVAudioSessionCategoryOptionAllowBluetooth;
-        options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP;
-      }
-
-      if (![session setCategory:AVAudioSessionCategoryPlayAndRecord
-                           mode:AVAudioSessionModeDefault
-                        options:options
-                          error:&error]) {
-        RCTLogWarn(@"%@: setCategory PlayAndRecord failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
-        if (outError) *outError = error;
-        return NO;
-      }
-      if (![session setActive:YES withOptions:0 error:&error]) {
-        RCTLogWarn(@"%@: setActive YES failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
-        if (outError) *outError = error;
-        return NO;
-      }
-      [self applyRoutePreferenceInternal];
-      break;
-    }
-
+    case PaAudioProfileDuplex:
     case PaAudioProfilePlayback: {
-      if (![session setCategory:AVAudioSessionCategoryPlayback
-                           mode:AVAudioSessionModeDefault
-                        options:0
-                          error:&error]) {
-        RCTLogWarn(@"%@: setCategory Playback failed: %@", kLogTag, error.localizedDescription);
-        if (outError) *outError = error;
-        return NO;
+      AVAudioSessionCategory category;
+      AVAudioSessionCategoryOptions options = 0;
+      if (profile == PaAudioProfileDuplex) {
+        category = AVAudioSessionCategoryPlayAndRecord;
+        if (self.policy.defaultToSpeakerWhenDuplex) {
+          options |= AVAudioSessionCategoryOptionDefaultToSpeaker;
+        }
+        if (self.policy.preferBluetoothForDuplex) {
+          options |= AVAudioSessionCategoryOptionAllowBluetooth;
+          options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP;
+        }
+      } else {
+        category = AVAudioSessionCategoryPlayback;
       }
-      if (![session setActive:YES withOptions:0 error:&error]) {
-        RCTLogWarn(@"%@: setActive YES failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
-        if (outError) *outError = error;
-        return NO;
+
+      // Only touch the category when the live session differs from what is wanted.
+      BOOL categoryMatches = [session.category isEqualToString:category] &&
+                             [session.mode isEqualToString:AVAudioSessionModeDefault] &&
+                             session.categoryOptions == options;
+      if (!categoryMatches) {
+        atomic_fetch_add(&gSessionCalls, 1);
+        if (![session setCategory:category mode:AVAudioSessionModeDefault options:options error:&error]) {
+          RCTLogWarn(@"%@: setCategory %@ failed: %@ (%ld)", kLogTag, category, error.localizedDescription, (long)error.code);
+          if (outError) *outError = error;
+          return NO;
+        }
+        self.appliedRoutePrefKey = nil;  // a category change resets overrides
       }
-      [self applyRoutePreferenceInternal];
+      // Never re-activate a session this coordinator already activated.
+      if (!self.appliedActive || self.lastAppliedProfile == PaAudioProfileInactive) {
+        atomic_fetch_add(&gSessionCalls, 1);
+        if (![session setActive:YES withOptions:0 error:&error]) {
+          RCTLogWarn(@"%@: setActive YES failed: %@ (%ld)", kLogTag, error.localizedDescription, (long)error.code);
+          if (outError) *outError = error;
+          return NO;
+        }
+        self.appliedActive = YES;
+      }
+      NSString *prefKey = [NSString stringWithFormat:@"%ld|%@|%@", (long)profile,
+                           self.policy.preferredOutputDeviceId ?: @"", self.policy.preferredInputDeviceId ?: @""];
+      if (self.routePrefDirty || ![prefKey isEqualToString:self.appliedRoutePrefKey]) {
+        self.routePrefDirty = NO;
+        [self applyRoutePreferenceInternal];
+        self.appliedRoutePrefKey = prefKey;
+      }
       break;
     }
 
     case PaAudioProfileInactive: {
-      if (!self.policy.keepActiveWhenIdle) {
+      if (!self.policy.keepActiveWhenIdle && (self.appliedActive || self.lastAppliedProfile != PaAudioProfileInactive)) {
+        atomic_fetch_add(&gSessionCalls, 1);
         if (![session setActive:NO
                     withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
                           error:&error]) {
           // setActive:NO can fail if another audio session is active; this is expected.
           RCTLogInfo(@"%@: setActive NO failed (expected if other audio active): %@", kLogTag, error.localizedDescription);
         }
+        self.appliedActive = NO;
+        self.appliedRoutePrefKey = nil;
       }
       break;
     }
@@ -394,11 +482,13 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
   // Output route preference
   NSString *outputPref = self.policy.preferredOutputDeviceId;
   if ([outputPref isEqualToString:@"ios_builtin_speaker"]) {
+    atomic_fetch_add(&gSessionCalls, 1);
     [session overrideOutputAudioPort:AVAudioSessionPortOverrideSpeaker error:&error];
     if (error) {
       RCTLogWarn(@"%@: overrideOutputAudioPort speaker failed: %@", kLogTag, error.localizedDescription);
     }
   } else if ([outputPref isEqualToString:@"ios_builtin_receiver"]) {
+    atomic_fetch_add(&gSessionCalls, 1);
     [session overrideOutputAudioPort:AVAudioSessionPortOverrideNone error:&error];
     if (error) {
       RCTLogWarn(@"%@: overrideOutputAudioPort none failed: %@", kLogTag, error.localizedDescription);
@@ -411,15 +501,18 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
     for (AVAudioSessionPortDescription *input in inputs) {
       if ([input.UID isEqualToString:outputPref]) {
         outputUsesPreferredInput = YES;
+        atomic_fetch_add(&gSessionCalls, 1);
         [session setPreferredInput:input error:&error];
         if (error) {
           RCTLogWarn(@"%@: setPreferredInput for output %@ failed: %@", kLogTag, outputPref, error.localizedDescription);
         }
+        atomic_fetch_add(&gSessionCalls, 1);
         [session overrideOutputAudioPort:AVAudioSessionPortOverrideNone error:nil];
         break;
       }
     }
   } else {
+    atomic_fetch_add(&gSessionCalls, 1);
     [session overrideOutputAudioPort:AVAudioSessionPortOverrideNone error:&error];
     if (error) {
       RCTLogWarn(@"%@: clear output override failed: %@", kLogTag, error.localizedDescription);
@@ -433,6 +526,7 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
     for (AVAudioSessionPortDescription *input in inputs) {
       if ([input.UID isEqualToString:inputPref]) {
         error = nil;
+        atomic_fetch_add(&gSessionCalls, 1);
         [session setPreferredInput:input error:&error];
         if (error) {
           RCTLogWarn(@"%@: setPreferredInput %@ failed: %@", kLogTag, inputPref, error.localizedDescription);
@@ -442,6 +536,7 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
     }
   } else if (!outputUsesPreferredInput) {
     error = nil;
+    atomic_fetch_add(&gSessionCalls, 1);
     [session setPreferredInput:nil error:&error];
     if (error) {
       RCTLogWarn(@"%@: clear preferred input failed: %@", kLogTag, error.localizedDescription);
