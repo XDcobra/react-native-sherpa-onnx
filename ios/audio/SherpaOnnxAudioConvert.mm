@@ -43,7 +43,7 @@ static std::string convertToFormat(const char* inputPath, const char* outputPath
     // Open input
     AVFormatContext* inFmt = nullptr;
     if (avformat_open_input(&inFmt, inputPath, nullptr, nullptr) < 0) {
-        RCTLogError(@"[SherpaOnnxAudioConvert] Failed to open input file: inputPath=%s", inputPath ? inputPath : "(null)");
+        NSLog(@"[SherpaOnnxAudioConvert] Failed to open input file: inputPath=%s", inputPath ? inputPath : "(null)");
         return std::string("Failed to open input file");
     }
     if (avformat_find_stream_info(inFmt, nullptr) < 0) {
@@ -460,7 +460,7 @@ static std::string convertToFormat(const char* inputPath, const char* outputPath
         if (initRet < 0) {
             char errbuf[256];
             av_strerror(initRet, errbuf, sizeof(errbuf));
-            RCTLogError(@"[SherpaOnnxAudioConvert] swr_init failed: %s", errbuf);
+            NSLog(@"[SherpaOnnxAudioConvert] swr_init failed: %s", errbuf);
             av_channel_layout_uninit(&in_ch_layout2);
             swr_free(&swr);
             av_channel_layout_uninit(&resampled->ch_layout);
