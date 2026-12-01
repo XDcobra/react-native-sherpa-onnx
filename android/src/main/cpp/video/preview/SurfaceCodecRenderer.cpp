@@ -119,17 +119,11 @@ void SurfaceCodecRenderer::Flush(uint64_t gen) {
   inputsSinceOutput_ = 0;
   watchdog_.OnFlush();
   if (!port_) return;
-  // After BUFFER_FLAG_END_OF_STREAM, flush is not enough on some devices —
-  // recreate so the next loop/seek can decode from the start again.
-  if (afterEos) {
-    VIDEO_LOGW("video.preview.flush recreate_after_eos gen=%llu",
-               static_cast<unsigned long long>(gen));
-    ClosePortLocked();
-    (void)EnsurePort();
-    queuedSinceStart_ = false;
-    return;
-  }
-  if (queuedSinceStart_) {
+  // After BUFFER_FLAG_END_OF_STREAM a flush returns the decoder to the
+  // flushed state (synchronous mode needs no start), as the compositor's
+  // decoder does on every loop. Re-creating it here cost a decoder start on
+  // every loop and a visible pause at the loop point.
+  if (queuedSinceStart_ || afterEos) {
     port_->Flush();
     queuedSinceStart_ = false;
   }
