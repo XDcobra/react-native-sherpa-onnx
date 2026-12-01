@@ -239,7 +239,7 @@ static void paMicAQInputCallback(
     g_pa_mic_live_entry = live;
 
     auto failStart = ^(NSString *message) {
-      RCTLogError(@"[PipelineAudioMic] %@", message);
+      NSLog(@"[PipelineAudioMic] %@", message);
       paMicStopQueue();
       g_pa_mic_live_entry = nullptr;
       [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
