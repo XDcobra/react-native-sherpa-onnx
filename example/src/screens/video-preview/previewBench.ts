@@ -32,6 +32,7 @@ import {
 } from 'react-native-sherpa-onnx/codec';
 import {
   createVideoPreviewPlayer,
+  type VideoPreviewComposition,
   type VideoPreviewPlayer,
   type VideoPreviewRendererMode,
   type VideoPreviewStatus,
@@ -69,6 +70,15 @@ export type BenchCase = {
   playMs: number;
   /** Where playback starts (an exact seek), µs on the preview's timeline. */
   startAtUs?: number;
+  /**
+   * After playback: an exact seek to this time (µs from the clip's start), then
+   * the picture stays for `holdMs` (default 4000) so a host script can take a
+   * screenshot of the frame (`[G6-PREVIEW] hold <name>` marks it).
+   */
+  holdAtUs?: number;
+  holdMs?: number;
+  /** With `holdAtUs`: call `captureFrame` while the frame is held and record the outcome. */
+  captureAtHold?: boolean;
   /** After playback: an exact seek here (µs from the clip's start), then the preview's frame against the export's. */
   parityAtUs?: number;
   /** Timeline thumbnails of the clip (count, longest side). */
@@ -83,6 +93,8 @@ export type BenchCase = {
    * written to `g6-preview/out/<name>.preview.png` / `.export.png`.
    */
   texts?: VideoText[];
+  /** A composition to play instead of the clip (`renderer: 'auto'` then resolves to the compositor). */
+  composition?: VideoPreviewComposition;
   /** E25: `'keepHdr'` shows an HDR clip as HDR where it can; the result's renderer stats say. */
   dynamicRange?: 'sdr' | 'keepHdr';
   /**
@@ -104,6 +116,10 @@ export type BenchCaseResult = {
   dropped?: number;
   measuredMs?: number;
   fps?: number;
+  /** The frame held for a screenshot (`holdAtUs`): its position and the renderer that drew it. */
+  hold?: { positionUs: number; rendererKind: string | null };
+  /** `captureFrame` at the hold: the error it rejected with, or `captured` when it worked. */
+  capture?: { captured: boolean; code?: string; message?: string };
   parity?: {
     previewFrame: number;
     exportFrame: number;
@@ -183,6 +199,7 @@ async function runCase(
       fit: c.fit,
       crop: c.crop,
       texts: c.texts,
+      composition: c.composition,
       dynamicRange: c.dynamicRange,
       onVideoSizeChanged: (size) => {
         eventSize = size;
@@ -237,6 +254,33 @@ async function runCase(
       result.presented = ra.framesPresented - rb.framesPresented;
       result.dropped = ra.framesDropped - rb.framesDropped;
       result.fps = (result.presented * 1000) / measuredMs;
+    }
+    if (c.holdAtUs !== undefined) {
+      const at = (video.info.seekableStartUs ?? 0) + c.holdAtUs;
+      await player.seekTo(at, { mode: 'exact' });
+      await waitFor(player, (s) => s.state === 'paused', 3000);
+      await sleep(300);
+      const held = await player.getStatus();
+      result.hold = {
+        positionUs: held.positionUs,
+        rendererKind: held.stats.renderer?.kind ?? null,
+      };
+      if (c.captureAtHold) {
+        try {
+          const cap = await player.captureFrame();
+          result.capture = { captured: true };
+          await releasePipelineImageBuffer(cap.image).catch(() => {});
+        } catch (e) {
+          const err = e as { code?: string; message?: string };
+          result.capture = {
+            captured: false,
+            code: err.code,
+            message: err.message,
+          };
+        }
+      }
+      console.log(`[G6-PREVIEW] hold ${c.name}`);
+      await sleep(c.holdMs ?? 4000);
     }
     if (c.parityAtUs !== undefined && ra?.kind === 'compositor') {
       // Clip times on both sides: the preview's position and the still's.
