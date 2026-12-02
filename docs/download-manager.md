@@ -362,7 +362,9 @@ function listModels(
 ): Promise<ModelMeta[]>;
 ```
 
-Reads cached model list for one category and source.
+Reads cached model list for one category and source. It never fetches; call `refreshModels` to update the cache (a cache older than the TTL, 24 h by default, is refetched on the next `refreshModels`; if that fails the cached list is returned as fallback).
+
+The detect fields of each entry (`modelType`, `languages`, `quantization`, `sizeTier`, `isStreaming`) are derived again from the model id with the current detect every time the cache file is loaded, so a cache written by an older SDK version never keeps outdated values. Entries the current detect does not recognise, and entries of the `huggingface` source (which declares them itself), keep their stored values.
 
 ### `getModelById(category, modelId, options?)`
 
@@ -659,7 +661,7 @@ function listDownloadedModels(
 ): Promise<ModelMeta[]>;
 ```
 
-Lists downloaded models.
+Lists downloaded models. The detect fields (`modelType`, `isStreaming`, ...) are derived from the model id with the current detect, not read from the `manifest.json` written at install time; an installed model from an older SDK version therefore needs no reinstall.
 
 ### `listDownloadedModelsWithMetadata(category, options?)`
 
@@ -670,7 +672,7 @@ function listDownloadedModelsWithMetadata(
 ): Promise<ModelWithMetadata[]>;
 ```
 
-Lists installed models with manifest metadata.
+Lists installed models with manifest metadata. Like `listDownloadedModels`, it derives the detect fields (`isStreaming`, `modelType`, ...) from the model id with the current detect instead of trusting the copy stored in `manifest.json` at install time, so models installed by an older SDK version read correctly without reinstalling.
 
 ### `deleteModel(category, modelId, source?)`
 
