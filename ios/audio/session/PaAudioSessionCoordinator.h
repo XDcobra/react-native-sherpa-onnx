@@ -53,6 +53,14 @@ typedef NS_ENUM(NSInteger, PaAudioProfile) {
 - (void)acquireIntent:(PaAudioSessionIntent *)intent;
 - (void)releaseIntent:(NSString *)ownerId;
 
+// Same as acquireIntent:, but reports a failed category/activation step (with the
+// underlying NSError, whose code is the OSStatus) instead of only logging it.
+- (BOOL)acquireIntent:(PaAudioSessionIntent *)intent error:(NSError *_Nullable *_Nullable)error;
+
+// Deactivates and re-applies the session for the current owners. The documented remedy
+// before retrying a capture start that failed with a transient session status.
+- (BOOL)reactivateWithError:(NSError *_Nullable *_Nullable)error;
+
 // Policy
 - (BOOL)configurePolicy:(PaAudioSessionPolicy *)policy error:(NSError *_Nullable *_Nullable)error;
 

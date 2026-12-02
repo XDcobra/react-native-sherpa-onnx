@@ -37,6 +37,45 @@ static NSString *pa_input_kind_for_port(AVAudioSessionPort portType) {
   return @"unknown";
 }
 
+// "560557684" (OSType) -> "'!rec'" when printable, so logs and messages show both forms.
+static NSString *pa_mic_status_text(OSStatus status) {
+  char code[5] = {
+    (char)((status >> 24) & 0xFF), (char)((status >> 16) & 0xFF),
+    (char)((status >> 8) & 0xFF), (char)(status & 0xFF), 0
+  };
+  BOOL printable = YES;
+  for (int i = 0; i < 4; i++) {
+    if (code[i] < 0x20 || code[i] > 0x7E) printable = NO;
+  }
+  if (printable) {
+    return [NSString stringWithFormat:@"OSStatus %d '%s'", (int)status, code];
+  }
+  return [NSString stringWithFormat:@"OSStatus %d", (int)status];
+}
+
+static NSString *pa_mic_error_text(NSError *error) {
+  if (error == nil) return @"unknown error";
+  return [NSString stringWithFormat:@"%@ (%@)", error.localizedDescription,
+          pa_mic_status_text((OSStatus)error.code)];
+}
+
+// Statuses for which re-activating the audio session and starting again is the
+// documented remedy (transient session state, not a permanent failure).
+static BOOL pa_mic_start_status_is_retryable(OSStatus status) {
+  switch (status) {
+    case kAudioQueueErr_CannotStart:                  // -66681
+    case 0x21696E74:  // '!int' cannot interrupt others
+    case 0x21707269:  // '!pri' insufficient priority
+    case 0x21726563:  // '!rec' cannot start recording
+    case 0x21616374:  // '!act' session not active
+    case 0x21636174:  // '!cat' incompatible category
+    case 0x21726573:  // '!res' resource not available
+      return YES;
+    default:
+      return NO;
+  }
+}
+
 static std::vector<int16_t> pa_mic_resample_int16(
   const int16_t *input,
   size_t inputSize,
@@ -184,13 +223,43 @@ static void paMicAQInputCallback(
       return;
     }
 
+    // Microphone permission: a denied permission can never start a capture queue.
+    {
+      BOOL denied = NO;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      denied = [AVAudioSession sharedInstance].recordPermission == AVAudioSessionRecordPermissionDenied;
+#pragma clang diagnostic pop
+      if (denied) {
+        reject(kPAMicErrCaptureError, @"Microphone permission is denied", nil);
+        return;
+      }
+    }
+
     g_pa_mic_live_entry = live;
+
+    auto failStart = ^(NSString *message) {
+      NSLog(@"[PipelineAudioMic] %@", message);
+      paMicStopQueue();
+      g_pa_mic_live_entry = nullptr;
+      [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
+      reject(kPAMicErrCaptureError, message, nil);
+    };
 
     // Register mic intent with coordinator (handles AVAudioSession category/activation)
     PaAudioSessionIntent *micIntent = [PaAudioSessionIntent intentWithOwnerId:@"mic"
                                                                    needsInput:YES
                                                                   needsOutput:NO];
-    [[PaAudioSessionCoordinator shared] acquireIntent:micIntent];
+    NSError *sessionError = nil;
+    if (![[PaAudioSessionCoordinator shared] acquireIntent:micIntent error:&sessionError]) {
+      failStart([NSString stringWithFormat:@"Audio session activation failed: %@",
+                 pa_mic_error_text(sessionError)]);
+      return;
+    }
+    if (![AVAudioSession sharedInstance].isInputAvailable) {
+      failStart(@"No audio input is available");
+      return;
+    }
 
     AudioStreamBasicDescription fmt;
     memset(&fmt, 0, sizeof(fmt));
@@ -202,40 +271,72 @@ static void paMicAQInputCallback(
     fmt.mBytesPerFrame = 2;
     fmt.mFramesPerPacket = 1;
 
-    OSStatus status = noErr;
-    int chosenRate = 16000;
-    for (size_t r = 0; r < kPaMicCaptureRatesCount; r++) {
-      chosenRate = kPaMicCaptureRates[r];
-      fmt.mSampleRate = (Float64)chosenRate;
-      status = AudioQueueNewInput(&fmt, paMicAQInputCallback, NULL, NULL, NULL, 0, &g_pa_mic_audio_queue);
-      if (status == noErr) break;
-      g_pa_mic_audio_queue = NULL;
-    }
-    if (status != noErr || g_pa_mic_audio_queue == NULL) {
-      [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
-      reject(kPAMicErrCaptureError, @"AudioQueueNewInput failed", nil);
-      return;
-    }
-    g_pa_mic_capture_rate = chosenRate;
-
-    UInt32 bufferByteSize = 2048;
-    for (UInt32 i = 0; i < kPaMicAQNumberBuffers; i++) {
-      status = AudioQueueAllocateBuffer(g_pa_mic_audio_queue, bufferByteSize, &g_pa_mic_aq_buffers[i]);
-      if (status != noErr) {
-        paMicStopQueue();
-        [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
-        reject(kPAMicErrCaptureError, @"AudioQueueAllocateBuffer failed", nil);
-        return;
+    // Creates the queue, buffers and starts it. At most two attempts: after a transient
+    // session status the session is re-activated and the whole queue is built again.
+    NSString *failure = nil;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      failure = nil;
+      OSStatus status = noErr;
+      int chosenRate = 16000;
+      NSMutableString *newInputLog = [NSMutableString string];
+      for (size_t r = 0; r < kPaMicCaptureRatesCount; r++) {
+        chosenRate = kPaMicCaptureRates[r];
+        fmt.mSampleRate = (Float64)chosenRate;
+        g_pa_mic_audio_queue = NULL;
+        status = AudioQueueNewInput(&fmt, paMicAQInputCallback, NULL, NULL, NULL, 0, &g_pa_mic_audio_queue);
+        if (status == noErr) break;
+        [newInputLog appendFormat:@" %dHz: %@;", chosenRate, pa_mic_status_text(status)];
+        g_pa_mic_audio_queue = NULL;
       }
-      AudioQueueEnqueueBuffer(g_pa_mic_audio_queue, g_pa_mic_aq_buffers[i], 0, NULL);
-    }
+      if (status != noErr || g_pa_mic_audio_queue == NULL) {
+        failure = [NSString stringWithFormat:@"AudioQueueNewInput failed (%@)", newInputLog];
+        break;  // format/hardware problem: re-activating the session does not help
+      }
+      g_pa_mic_capture_rate = chosenRate;
 
-    g_pa_mic_aq_running = YES;
-    status = AudioQueueStart(g_pa_mic_audio_queue, NULL);
-    if (status != noErr) {
+      UInt32 bufferByteSize = 2048;
+      for (UInt32 i = 0; i < kPaMicAQNumberBuffers && failure == nil; i++) {
+        status = AudioQueueAllocateBuffer(g_pa_mic_audio_queue, bufferByteSize, &g_pa_mic_aq_buffers[i]);
+        if (status != noErr) {
+          failure = [NSString stringWithFormat:@"AudioQueueAllocateBuffer failed (%@)",
+                     pa_mic_status_text(status)];
+          break;
+        }
+        status = AudioQueueEnqueueBuffer(g_pa_mic_audio_queue, g_pa_mic_aq_buffers[i], 0, NULL);
+        if (status != noErr) {
+          failure = [NSString stringWithFormat:@"AudioQueueEnqueueBuffer failed (%@)",
+                     pa_mic_status_text(status)];
+        }
+      }
+      if (failure != nil) {
+        paMicStopQueue();
+        g_pa_mic_live_entry = live;
+        break;
+      }
+
+      g_pa_mic_aq_running = YES;
+      status = AudioQueueStart(g_pa_mic_audio_queue, NULL);
+      if (status == noErr) {
+        break;
+      }
+      failure = [NSString stringWithFormat:@"AudioQueueStart failed (%@, %d Hz, attempt %d)",
+                 pa_mic_status_text(status), chosenRate, attempt + 1];
+      RCTLogWarn(@"[PipelineAudioMic] %@", failure);
       paMicStopQueue();
-      [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
-      reject(kPAMicErrCaptureError, @"AudioQueueStart failed", nil);
+      g_pa_mic_live_entry = live;
+      if (attempt == 0 && pa_mic_start_status_is_retryable(status)) {
+        NSError *reactivateError = nil;
+        if (![[PaAudioSessionCoordinator shared] reactivateWithError:&reactivateError]) {
+          failure = [NSString stringWithFormat:@"%@; session re-activation failed: %@",
+                     failure, pa_mic_error_text(reactivateError)];
+          break;
+        }
+        continue;
+      }
+      break;
+    }
+    if (failure != nil) {
+      failStart(failure);
       return;
     }
 
