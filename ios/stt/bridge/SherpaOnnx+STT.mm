@@ -354,16 +354,16 @@ static void FillSttModelPathsFromDict(
             NSString *errorMsg = result.error.empty()
                 ? [NSString stringWithFormat:@"Failed to initialize sherpa-onnx with model directory: %@", modelDir]
                 : [NSString stringWithUTF8String:result.error.c_str()];
-            RCTLogError(@"%@", errorMsg);
+            NSLog(@"%@", errorMsg);
             reject(result.error.rfind("STT_OUT_OF_MEMORY", 0) == 0 ? kSttErrOfflineOom : kSttErrInitFailed, errorMsg, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInitFailed, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInitFailed, errorMsg, nil);
     }
 }
@@ -427,11 +427,11 @@ static void FillSttModelPathsFromDict(
         resolve(resultDict);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"STT_DETECT_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"STT_DETECT_FAILED", errorMsg, nil);
     }
 }
@@ -486,16 +486,16 @@ static void FillSttModelPathsFromDict(
             resolve(nil);
         } catch (const std::exception& e) {
             NSString *reason = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Unknown error";
-            RCTLogError(@"setSttConfig: %@", reason);
+            NSLog(@"setSttConfig: %@", reason);
             reject(kSttErrConfigFailed, reason, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception in setSttConfig: %@", exception.reason ?: @""];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrConfigFailed, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception in setSttConfig: %@", @"unexpected native error" ?: @""];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrConfigFailed, errorMsg, nil);
     }
 }
@@ -652,11 +652,11 @@ static void FillSttModelPathsFromDict(
         resolve(nil);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInternalError, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInternalError, errorMsg, nil);
     }
 }

@@ -229,7 +229,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             NSString *errorMsg = result.error.empty()
                 ? @"Failed to initialize TTS"
                 : [NSString stringWithUTF8String:result.error.c_str()];
-            RCTLogError(@"TTS init failed: %@", errorMsg);
+            NSLog(@"TTS init failed: %@", errorMsg);
             NSString *lexiconMissingCode = @(sherpaonnx::kTtsErrorLexiconMissing);
             NSString *oomCode = @(sherpaonnx::kTtsErrorOom);
             NSString *errorCode = [errorMsg hasPrefix:lexiconMissingCode]
@@ -239,11 +239,11 @@ static NSString *TtsTrimmedString(NSString *value) {
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS init: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_INIT_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS init: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_INIT_FAILED", errorMsg, nil);
     }
 }
@@ -318,11 +318,11 @@ static NSString *TtsTrimmedString(NSString *value) {
         resolve(resultDict);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"TTS model detection failed: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_DETECT_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"TTS model detection failed: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_DETECT_FAILED", errorMsg, nil);
     }
 }
@@ -428,7 +428,7 @@ static NSString *TtsTrimmedString(NSString *value) {
 
         if (!result.success) {
             NSString *errorMsg = @"Failed to update TTS params";
-            RCTLogError(@"%@", errorMsg);
+            NSLog(@"%@", errorMsg);
             reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
             return;
         }
@@ -454,11 +454,11 @@ static NSString *TtsTrimmedString(NSString *value) {
         resolve(resultDict);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS update: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS update: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
     }
 }

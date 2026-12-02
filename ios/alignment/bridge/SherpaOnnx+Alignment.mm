@@ -737,6 +737,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen struct is only valid for the duration of this call; copy
+  // everything needed before the async block.
+  const auto descriptor = pcmSliceFromCodegen(
+      pcm.audioBufferId(),
+      pcm.startSample(),
+      pcm.sampleCount());
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     try {
       const std::string modelPathStr =
@@ -779,10 +785,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         return;
       }
 
-      const auto descriptor = pcmSliceFromCodegen(
-          pcm.audioBufferId(),
-          pcm.startSample(),
-          pcm.sampleCount());
       if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
         reject(kAlignmentErrAnchorOutOfRange,
                @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId must reference an offline audio buffer.",
@@ -904,6 +906,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen struct is only valid for the duration of this call; copy
+  // everything needed before the async block.
+  const auto descriptor = pcmSliceFromCodegen(
+      pcm.audioBufferId(),
+      pcm.startSample(),
+      pcm.sampleCount());
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     try {
       const std::string modelPathStr =
@@ -945,10 +953,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         return;
       }
 
-      const auto descriptor = pcmSliceFromCodegen(
-          pcm.audioBufferId(),
-          pcm.startSample(),
-          pcm.sampleCount());
       if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
         reject(kAlignmentErrAnchorOutOfRange,
                @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId must reference an offline audio buffer.",
