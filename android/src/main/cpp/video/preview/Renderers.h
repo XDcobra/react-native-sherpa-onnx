@@ -149,6 +149,12 @@ class IAudioRenderer {
    */
   virtual bool PlayedOut() { return true; }
   /**
+   * The output keeps playing across the end of a looping clip: the feeder writes the
+   * clip's sound again right behind its end, with no stop and flush, so the sound
+   * of the next run starts at once instead of after the output's start-up latency.
+   */
+  virtual bool SupportsContinuousLoop() { return false; }
+  /**
    * How often the platform output ran out of sound while it played (AudioTrack's
    * underrun count), or -1 when the output keeps no such count: the player then
    * counts the times it played out everything written while playing and

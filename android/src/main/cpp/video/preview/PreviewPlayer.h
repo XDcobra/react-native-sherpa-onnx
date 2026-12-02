@@ -581,6 +581,16 @@ class PreviewPlayer {
   AudioClockEstimator audioClock_;
   /** Ends the output's stream once the end of the clip's sound is written. */
   AudioDrain audioDrain_;
+  /**
+   * Looping with a continuous sound output: the feeder wrapped to the start of the
+   * sound (`wrapFrame_`: the output's frame where the next run starts); the picture
+   * restarts when the output reaches it, and the output is not stopped or flushed.
+   */
+  bool wrapActive_ = false;
+  int64_t wrapFrame_ = 0;
+  /** The loop restart ran through the output: the clock's next segment starts at `wrapMapFrame_`. */
+  bool wrapMap_ = false;
+  int64_t wrapMapFrame_ = 0;
   /** When the pump began to wait for the output to play out (0: not waiting). */
   int64_t drainWaitSinceNs_ = 0;
   // The pump thread belongs to pumpMu_: EnsurePump starts it, StopPump closes

@@ -111,7 +111,7 @@ HandleResult EndPlayback(ControllerState s, int64_t nowMediaUs,
 // request over: the command's result comes from the frame it then shows.
 HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
                        bool resumeAfter, PreviewState from,
-                       bool userSeek = false) {
+                       bool userSeek = false, bool loopRestart = false) {
   const char* reason = nullptr;
   const int64_t clamped = ClampLive(s, t, &reason);
   if (userSeek || from != PreviewState::Seeking) {
@@ -146,12 +146,14 @@ HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
   fx.push_back(clk);
   PreviewEffect flush = Eff(PreviewEffectKind::FlushAll);
   flush.gen = s.gen;
+  flush.loopRestart = loopRestart;
   fx.push_back(flush);
   PreviewEffect feed = Eff(PreviewEffectKind::StartFeed);
   feed.tUs = clamped;
   feed.mode = mode;
   feed.gen = s.gen;
   feed.resumeAfter = resumeAfter;
+  feed.loopRestart = loopRestart;
   fx.push_back(feed);
   return Ok(s, std::move(fx), from);
 }
@@ -177,7 +179,7 @@ HandleResult LeaveBuffering(ControllerState s, int64_t nowMediaUs,
   // input was left to end it and the clock ran past the end for good.
   if (s.resumeAfter && EndReached(s)) {
     if (s.loop) {
-      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from, false, true);
     }
     return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
   }
@@ -715,7 +717,7 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
   const bool videoDone = s.videoEos || s.noVideoRenderer;
   if (from == PreviewState::Playing && EndReached(s)) {
     if (s.loop) {
-      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from, false, true);
     }
     return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
   }

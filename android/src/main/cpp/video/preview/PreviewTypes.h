@@ -212,6 +212,8 @@ struct PreviewEffect {
   uint64_t gen = 0;
   SeekMode mode = SeekMode::Accurate;
   bool resumeAfter = false;
+  /** FlushAll / StartFeed of the restart at the end of a loop (the sound may run on through it). */
+  bool loopRestart = false;
   std::string code;
   std::string message;
   int64_t actualUs = 0;

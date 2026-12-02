@@ -1117,9 +1117,34 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
   }
-  if (audio_ && entry_ && state_.audioPlayable &&
+  if (e.loopRestart && wrapActive_ && audio_ && afeed_) {
+    // The sound ran on through the end of the clip: only the picture restarts, and the
+    // clock's next segment starts where the output's next run does.
+    afeed_->SetGeneration(e.gen);
+    afeed_->WrapConsumed();
+    wrapMap_ = true;
+    wrapMapFrame_ = wrapFrame_;
+    wrapActive_ = false;
+  } else if (audio_ && entry_ && state_.audioPlayable &&
       (entry_->audioTrack() != nullptr || audioProvider_ != nullptr)) {
+    wrapActive_ = false;
     afeed_ = std::make_unique<AudioFeeder>(entry_, audio_, audioProvider_);
+    afeed_->wantsLoop = [this] { return desiredLoop_.load() && !live_; };
+    afeed_->acceptsWrap = [this](int64_t frame) {
+      const int rate = std::max(AudioRate(), 1);
+      const int64_t endUs =
+          audioClock_.anchorPtsUs + ((frame - audioClock_.anchorFrame) * 1000000LL) / rate;
+      return std::llabs(endUs - state_.seekableEndUs) <= 150'000;
+    };
+    afeed_->onWrap = [this](uint64_t g, int64_t frame) {
+      wrapFrame_ = frame;
+      wrapActive_ = true;
+      // The sound is fed to its end as far as the controller is concerned.
+      PreviewInput in;
+      in.kind = PreviewInputKind::AudioEos;
+      in.gen = g;
+      Post(in, state_.positionUs, NowNs());
+    };
     // A composition's sound ends with its picture; a provider needs no clip track.
     if (timing_) afeed_->SetDurationUs(timing_->durationUs());
     // A failure from here on (the output's open or a write, both on this
@@ -1195,7 +1220,12 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           if (AudioRate() > 0) {
             audioClock_.sampleRate = AudioRate();
           }
-          audioClock_.ResetSegment(e.tUs, head, NowNs());
+          if (wrapMap_) {
+            audioClock_.ResetSegment(0, wrapMapFrame_, NowNs());
+            wrapMap_ = false;
+          } else {
+            audioClock_.ResetSegment(e.tUs, head, NowNs());
+          }
           audioClock_.framesWritten = audio_->FramesWritten();
           audioClock_.rate = e.rate;
         }
@@ -1211,19 +1241,24 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
       case PreviewEffectKind::AudioPause:
         if (audio_) audio_->Pause();
         break;
-      case PreviewEffectKind::FlushAll:
+      case PreviewEffectKind::FlushAll: {
         gen_.store(e.gen);
+        const bool keepSound = e.loopRestart && wrapActive_ && audio_ && afeed_;
         if (video_) video_->Flush(e.gen);
-        if (audio_) audio_->Flush(e.gen);
-        audioFlushNs_ = NowNs();
+        if (!keepSound) {
+          if (audio_) audio_->Flush(e.gen);
+          audioFlushNs_ = NowNs();
+          wrapActive_ = false;
+        }
         audioDrain_.Reset();
         drainWaitSinceNs_ = 0;
         starved_ = false;
         starvedWritten_ = 0;
         drySinceNs_ = 0;
         if (vfeed_) vfeed_->Flush(e.gen);
-        if (afeed_) afeed_->Flush(e.gen);
+        if (afeed_ && !keepSound) afeed_->Flush(e.gen);
         break;
+      }
       case PreviewEffectKind::StartFeed:
         // The seek command being posted owns this seek; one the player starts
         // itself carries the running command over.
@@ -1468,7 +1503,7 @@ void PreviewPlayer::PumpOnce() {
   // The sound is over and all of it is in the output: tell the output now (it plays
   // what it holds and stops) rather than leave it started until it runs empty before
   // the picture ends (the platform counts that as an underrun, once per loop).
-  if (audio_ && state_.audioEos && state_.state == PreviewState::Playing &&
+  if (audio_ && state_.audioEos && state_.state == PreviewState::Playing && !wrapActive_ &&
       audioDrain_.ShouldEnd(true, audio_->FramesWritten())) {
     audio_->EndOfStream();
   }
@@ -1482,9 +1517,11 @@ void PreviewPlayer::PumpOnce() {
     const int64_t now = NowNs();
     if (drainWaitSinceNs_ == 0) drainWaitSinceNs_ = now;
     constexpr int64_t kMaxDrainWaitNs = 1'500'000'000LL;
-    if (!audio_ || audio_->PlayedOut() ||
+    // A sound that wraps is played out when the output reaches the start of its next run.
+    const bool reachedWrap = wrapActive_ && audio_ && audio_->HeadPosition() >= wrapFrame_;
+    if (!audio_ || (wrapActive_ ? reachedWrap : audio_->PlayedOut()) ||
         now - drainWaitSinceNs_ > kMaxDrainWaitNs) {
-      const bool timedOut = audio_ && !audio_->PlayedOut();
+      const bool timedOut = audio_ && !wrapActive_ && !audio_->PlayedOut();
       VIDEO_LOGI("video.preview.audio drained id=%s written=%lld waitedMs=%lld%s",
                  id_.c_str(),
                  static_cast<long long>(audio_ ? audio_->FramesWritten() : 0),
