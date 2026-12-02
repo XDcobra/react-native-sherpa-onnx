@@ -69,29 +69,11 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
     NSString *initMode = options.initMode();
-    const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
     NSString *modelDir = options.modelDir();
     NSString *modelType = options.modelType();
-    if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
-        reject(@"STT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-        return;
-    }
-    if (isCustomInit && (modelType == nil || [modelType length] == 0)) {
-        reject(@"STT_INIT_FAILED", @"modelType is required for initMode custom", nil);
-        return;
-    }
-
-    std::string instanceIdStr = [instanceId UTF8String];
-    std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
-    std::string modelTypeStr = (modelType != nil && [modelType length] > 0) ? [modelType UTF8String] : "transducer";
-
     auto enableEndpoint = options.enableEndpoint();
     NSString *decodingMethod = options.decodingMethod();
     auto maxActivePaths = options.maxActivePaths();
@@ -115,6 +97,28 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     auto rule3MinUtteranceLength = SecondsFromMs(options.rule3MinUtteranceLengthMs());
     NSString *modelingUnit = options.modelingUnit();
     NSString *bpeVocab = options.bpeVocab();
+    id pathsRaw = options.modelPaths();
+
+    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
+    if (instanceId == nil || [instanceId length] == 0) {
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
+        return;
+    }
+
+    const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
+    if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
+        reject(@"STT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
+        return;
+    }
+    if (isCustomInit && (modelType == nil || [modelType length] == 0)) {
+        reject(@"STT_INIT_FAILED", @"modelType is required for initMode custom", nil);
+        return;
+    }
+
+    std::string instanceIdStr = [instanceId UTF8String];
+    std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
+    std::string modelTypeStr = (modelType != nil && [modelType length] > 0) ? [modelType UTF8String] : "transducer";
+
     std::string modelingUnitStr = modelingUnit != nil ? [modelingUnit UTF8String] : "";
     std::string bpeVocabStr = bpeVocab != nil ? [bpeVocab UTF8String] : "";
 
@@ -132,7 +136,6 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         auto wrapper = std::make_unique<sherpaonnx::OnlineSttWrapper>();
         sherpaonnx::OnlineSttInitResult result;
         if (isCustomInit) {
-            id pathsRaw = options.modelPaths();
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {

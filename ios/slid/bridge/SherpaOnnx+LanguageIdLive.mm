@@ -24,6 +24,12 @@
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+  NSString *targetOpt = options.targetSegmentLiveBufferId();
+
   SherpaOnnxRunPipelineStartOnInstance(@"languageId", instanceId, @"LANGUAGE_ID_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
@@ -38,13 +44,11 @@
     return;
   }
 
-  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
     reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
-  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
     reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"options.segmentLiveBufferId is required", nil);
     return;
@@ -96,7 +100,6 @@
   (void)segmentInputEntry;
 
   std::string targetSegmentsOutIdStr;
-  NSString *targetOpt = options.targetSegmentLiveBufferId();
   if (targetOpt != nil && [targetOpt length] > 0) {
     targetSegmentsOutIdStr = [targetOpt UTF8String];
     auto targetEntry = seg_get_live_entry(targetSegmentsOutIdStr);

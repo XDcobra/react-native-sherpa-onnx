@@ -108,17 +108,9 @@ static void FillSttModelPathsFromDict(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"stt", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-
-    NSString *initMode = options.initMode();
-    if (initMode == nil || [initMode length] == 0) {
-        initMode = @"auto";
-    }
-
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *initModeRaw = options.initMode();
     NSString *modelType = options.modelType();
     auto debug = options.debug();
     NSString *hotwordsFile = options.hotwordsFile();
@@ -129,12 +121,28 @@ static void FillSttModelPathsFromDict(
     NSString *ruleFars = options.ruleFars();
     auto dither = options.dither();
     id modelOptionsRaw = options.modelOptions();
+    NSString *modelDir = options.modelDir();
+    NSString *quantization = options.quantization();
+    NSString *modelingUnit = options.modelingUnit();
+    NSString *bpeVocab = options.bpeVocab();
+    id pathsRaw = options.modelPaths();
+
+    SherpaOnnxRunModelLifecycle(@"stt", ^{
+    if (instanceId == nil || [instanceId length] == 0) {
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
+        return;
+    }
+
+    NSString *initMode = initModeRaw;
+    if (initMode == nil || [initMode length] == 0) {
+        initMode = @"auto";
+    }
+
     NSDictionary *modelOptions =
         [modelOptionsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)modelOptionsRaw : nil;
     std::string instanceIdStr = [instanceId UTF8String];
 
     const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
-    NSString *modelDir = options.modelDir();
     if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
         reject(kSttErrInitFailed, @"modelDir is required for initMode auto", nil);
         return;
@@ -156,7 +164,6 @@ static void FillSttModelPathsFromDict(
 
         std::string quantizationStr = "";
         if (!isCustomInit) {
-            NSString *quantization = options.quantization();
             if (quantization != nil && [quantization length] > 0) {
                 quantizationStr = [quantization UTF8String];
             }
@@ -204,13 +211,11 @@ static void FillSttModelPathsFromDict(
             ditherOpt = (float)dither.value();
         }
 
-        NSString *modelingUnit = options.modelingUnit();
         std::optional<std::string> modelingUnitOpt = std::nullopt;
         if (modelingUnit != nil && [modelingUnit length] > 0) {
             modelingUnitOpt = [modelingUnit UTF8String];
         }
 
-        NSString *bpeVocab = options.bpeVocab();
         std::optional<std::string> bpeVocabOpt = std::nullopt;
         if (bpeVocab != nil && [bpeVocab length] > 0) {
             bpeVocabOpt = [bpeVocab UTF8String];
@@ -290,7 +295,6 @@ static void FillSttModelPathsFromDict(
 
         sherpaonnx::SttInitializeResult result;
         if (isCustomInit) {
-            id pathsRaw = options.modelPaths();
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {
@@ -536,6 +540,11 @@ static void FillSttModelPathsFromDict(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+
   SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(kSttErrInstanceNotFound, @"instanceId is required", nil);
@@ -550,13 +559,11 @@ static void FillSttModelPathsFromDict(
         return;
     }
 
-    NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
     if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
         reject(kSttErrInvalidArgument, @"options.attachedSegmentationEngineId is required", nil);
         return;
     }
 
-    NSString *segmentLiveBufferId = options.segmentLiveBufferId();
     if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
         reject(kSttErrInvalidArgument, @"options.segmentLiveBufferId is required", nil);
         return;

@@ -132,19 +132,26 @@ static NSString *const kOfflineSeparationOomMessage =
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *initModeValue = options.initMode();
+    NSString *modelType = options.modelType();
+    id pathsRaw = options.modelPaths();
+    NSString *modelDir = options.modelDir();
+    const SeparationInitScalars scalars = ParseSeparationInitScalars(options);
+
     SherpaOnnxRunModelLifecycle(@"separation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
-  NSString *initMode = options.initMode();
+  NSString *initMode = initModeValue;
   if (initMode == nil || [initMode length] == 0) {
     initMode = @"auto";
   }
   const bool isCustomInit = [initMode isEqualToString:@"custom"];
   const std::string instanceIdStr = [instanceId UTF8String];
-  const SeparationInitScalars scalars = ParseSeparationInitScalars(options);
 
   @try {
     // The model load below takes seconds; g_separation_mutex is held only for the swap
@@ -154,12 +161,10 @@ static NSString *const kOfflineSeparationOomMessage =
 
     sherpaonnx::SeparationInitializeResult result;
     if (isCustomInit) {
-      NSString *modelType = options.modelType();
       if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
         reject(@"SEPARATION_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
       }
-      id pathsRaw = options.modelPaths();
       NSDictionary *pathsDict =
           [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
       if (pathsDict == nil || pathsDict.count == 0) {
@@ -176,12 +181,10 @@ static NSString *const kOfflineSeparationOomMessage =
           scalars.provider,
           scalars.debug);
     } else {
-      NSString *modelDir = options.modelDir();
       if (modelDir == nil || [modelDir length] == 0) {
         reject(@"SEPARATION_INIT_FAILED", @"modelDir is required for initMode auto", nil);
         return;
       }
-      NSString *modelType = options.modelType();
       result = wrapper->initialize(
           std::string([modelDir UTF8String]),
           ModelTypeOrAuto(modelType),
@@ -496,6 +499,11 @@ static NSString *const kOfflineSeparationOomMessage =
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+
   SherpaOnnxRunPipelineStart(@"separation", @"SEPARATION_FAILED", reject, ^{
   if (!instanceId || !audioInLiveBufferId || !audioOutLiveBufferIds) {
     reject(@"SEPARATION_FAILED", @"Missing required buffer IDs", nil);
@@ -560,8 +568,6 @@ static NSString *const kOfflineSeparationOomMessage =
     liveAudioOuts.push_back(liveAudioOut);
   }
 
-  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
-  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
 
   if (!attachedSegmentationEngineId || !segmentLiveBufferId) {
     reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Missing attachedSegmentationEngineId or segmentLiveBufferId", nil);

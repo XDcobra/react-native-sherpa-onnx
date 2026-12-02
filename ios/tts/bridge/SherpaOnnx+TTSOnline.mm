@@ -54,6 +54,20 @@ static std::mutex g_tts_pipeline_mutex;
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  const auto attachedSegmentationEngineIdValue = options.attachedSegmentationEngineId();
+  const auto segmentLiveBufferIdValue = options.segmentLiveBufferId();
+  const auto sidValue = options.sid();
+  const auto speedValue = options.speed();
+  const auto langValue = options.lang();
+  const auto numStepsValue = options.numSteps();
+  const auto referenceAudioBufferIdValue = options.referenceAudioBufferId();
+  const auto referenceTextValue = options.referenceText();
+  const auto silenceScaleValue = options.silenceScale();
+  const auto phonemeCodepointsValue = options.phonemeCodepoints();
+  const auto tokensValue = options.tokens();
+
   SherpaOnnxRunPipelineStart(@"tts", @"TTS_OFFLINE_LIVE_PIPELINE_FAILED", reject, ^{
     if (!instanceId || [instanceId length] == 0) {
         reject(@"TTS_PIPELINE_INSTANCE_NOT_FOUND", @"TTS engine instance not found", nil);
@@ -68,12 +82,12 @@ static std::mutex g_tts_pipeline_mutex;
         return;
     }
 
-    NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+    NSString *attachedSegmentationEngineId = attachedSegmentationEngineIdValue;
     if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
         reject(@"TTS_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
         return;
     }
-    NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+    NSString *segmentLiveBufferId = segmentLiveBufferIdValue;
 
     std::string instanceKey = [instanceId UTF8String];
     std::string textBufferKey = [textInLiveBufferId UTF8String];
@@ -169,22 +183,22 @@ static std::mutex g_tts_pipeline_mutex;
 
     int32_t defaultSid = 0;
     float defaultSpeed = 1.0f;
-    if (auto sidOpt = options.sid()) defaultSid = static_cast<int32_t>(sidOpt.value());
-    if (auto speedOpt = options.speed()) defaultSpeed = static_cast<float>(speedOpt.value());
+    if (auto sidOpt = sidValue) defaultSid = static_cast<int32_t>(sidOpt.value());
+    if (auto speedOpt = speedValue) defaultSpeed = static_cast<float>(speedOpt.value());
 
     std::optional<std::string> defaultLang;
-    NSString *langStr = options.lang();
+    NSString *langStr = langValue;
     if (langStr != nil && [langStr length] > 0) {
         defaultLang = std::string([langStr UTF8String]);
     }
 
     std::optional<int32_t> defaultNumSteps;
-    if (auto stepsOpt = options.numSteps()) {
+    if (auto stepsOpt = numStepsValue) {
         defaultNumSteps = static_cast<int32_t>(stepsOpt.value());
     }
 
     std::optional<sherpaonnx::VoiceCloneOptions> voiceClone;
-    NSString *refBufferId = options.referenceAudioBufferId();
+    NSString *refBufferId = referenceAudioBufferIdValue;
     if (refBufferId != nil && [refBufferId length] > 0) {
         auto modelKind = inst->wrapper->getModelKind();
         if (modelKind != sherpaonnx::TtsModelKind::kPocket) {
@@ -208,9 +222,9 @@ static std::mutex g_tts_pipeline_mutex;
         clone.reference_pcm_count = static_cast<int32_t>(refView.count);
         clone.reference_keepalive = refView.entry;
         clone.reference_sample_rate = static_cast<int32_t>(refView.sampleRate);
-        NSString *refText = options.referenceText();
+        NSString *refText = referenceTextValue;
         clone.reference_text = refText != nil ? std::string([refText UTF8String] ?: "") : "";
-        if (auto silenceOpt = options.silenceScale()) {
+        if (auto silenceOpt = silenceScaleValue) {
             clone.silence_scale = static_cast<float>(silenceOpt.value());
         } else {
             clone.silence_scale = 0.2f;
@@ -221,8 +235,8 @@ static std::mutex g_tts_pipeline_mutex;
         } else {
             clone.num_steps = kDefaultVoiceCloneNumSteps;
         }
-        clone.phoneme_codepoints = PhonemeCodepointsFromId(options.phonemeCodepoints());
-        clone.tokens = TokensFromId(options.tokens());
+        clone.phoneme_codepoints = PhonemeCodepointsFromId(phonemeCodepointsValue);
+        clone.tokens = TokensFromId(tokensValue);
         voiceClone = std::move(clone);
     } else if (defaultNumSteps.has_value()) {
         auto modelKind = inst->wrapper->getModelKind();
@@ -258,8 +272,8 @@ static std::mutex g_tts_pipeline_mutex;
           std::move(voiceClone),
           std::move(defaultLang),
           std::move(defaultNumSteps),
-          PhonemeCodepointsFromId(options.phonemeCodepoints()),
-          TokensFromId(options.tokens())
+          PhonemeCodepointsFromId(phonemeCodepointsValue),
+          TokensFromId(tokensValue)
         );
 
         {

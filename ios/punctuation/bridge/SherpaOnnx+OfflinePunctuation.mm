@@ -117,26 +117,32 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *initModeValue = options.initMode();
+    NSString *modelType = options.modelType();
+    id pathsRaw = options.modelPaths();
+    NSString *modelDir = options.modelDir();
+    const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
+
     SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
-  NSString *initMode = options.initMode();
+  NSString *initMode = initModeValue;
   if (initMode == nil || [initMode length] == 0) {
     initMode = @"auto";
   }
   const bool isCustomInit = [initMode isEqualToString:@"custom"];
   std::string idStr = [instanceId UTF8String];
-  const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
 
   @try {
     std::string ctPath;
     NSMutableArray *models = [NSMutableArray array];
 
     if (isCustomInit) {
-      NSString *modelType = options.modelType();
       if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
         reject(kInitErr, @"modelType is required for initMode custom", nil);
         return;
@@ -149,7 +155,6 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                nil);
         return;
       }
-      id pathsRaw = options.modelPaths();
       NSDictionary *pathsDict =
           [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
       if (pathsDict == nil || pathsDict.count == 0) {
@@ -173,12 +178,10 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       ctPath = paths.ct_transformer;
       [models addObject:@{@"type": @"ct_transformer", @"modelDir": @"custom"}];
     } else {
-      NSString *modelDir = options.modelDir();
       if (modelDir == nil || [modelDir length] == 0) {
         reject(kInitErr, @"modelDir is required for initMode auto", nil);
         return;
       }
-      NSString *modelType = options.modelType();
       if (modelType != nil) {
         NSString *trimmed =
             [modelType stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -457,6 +460,11 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                                      resolve:(RCTPromiseResolveBlock)resolve
                                       reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+
   SherpaOnnxRunPipelineStart(@"punctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(kInvalidArg, @"instanceId is required", nil);
@@ -471,13 +479,11 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     return;
   }
 
-  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
     reject(kInvalidArg, @"options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
-  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
     reject(kInvalidArg, @"options.segmentLiveBufferId is required", nil);
     return;

@@ -51,50 +51,68 @@ static NSString *TtsTrimmedString(NSString *value) {
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    const auto initModeValue = options.initMode();
+    const auto modelDirValue = options.modelDir();
+    const auto modelTypeValue = options.modelType();
+    const auto lexiconLanguageIdValue = options.lexiconLanguageId();
+    const auto numThreadsValue = options.numThreads();
+    const auto debugValue = options.debug();
+    const auto noiseScaleValue = options.noiseScale();
+    const auto noiseScaleWValue = options.noiseScaleW();
+    const auto lengthScaleValue = options.lengthScale();
+    const auto ruleFstsValue = options.ruleFsts();
+    const auto ruleFarsValue = options.ruleFars();
+    const auto maxNumSentencesValue = options.maxNumSentences();
+    const auto silenceScaleValue = options.silenceScale();
+    const auto providerValue = options.provider();
+    const auto modelPathsValue = options.modelPaths();
+
     SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
 
-    NSString *initMode = options.initMode();
+    NSString *initMode = initModeValue;
     if (initMode == nil || [initMode length] == 0) {
         initMode = @"auto";
     }
     const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
 
-    NSString *modelDir = TtsTrimmedString(options.modelDir());
+    NSString *modelDir = TtsTrimmedString(modelDirValue);
     if (!isCustomInit && modelDir == nil) {
         reject(@"TTS_INIT_FAILED", @"modelDir is required for initMode auto", nil);
         return;
     }
-    NSString *modelType = TtsTrimmedString(options.modelType()) ?: @"auto";
+    NSString *modelType = TtsTrimmedString(modelTypeValue) ?: @"auto";
     if (isCustomInit && (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"])) {
         reject(@"TTS_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
     }
-    if (isCustomInit && TtsTrimmedString(options.lexiconLanguageId()) != nil) {
+    if (isCustomInit && TtsTrimmedString(lexiconLanguageIdValue) != nil) {
         reject(@"TTS_INIT_FAILED", @"lexiconLanguageId is only supported for initMode auto", nil);
         return;
     }
-    auto numThreadsOpt = options.numThreads();
+    auto numThreadsOpt = numThreadsValue;
     double numThreads = numThreadsOpt.has_value() ? numThreadsOpt.value() : 2.0;
-    auto debugOpt = options.debug();
+    auto debugOpt = debugValue;
     BOOL debug = debugOpt.has_value() ? debugOpt.value() : NO;
     NSNumber *noiseScale = nil;
-    if (auto v = options.noiseScale()) noiseScale = @(v.value());
+    if (auto v = noiseScaleValue) noiseScale = @(v.value());
     NSNumber *noiseScaleW = nil;
-    if (auto v = options.noiseScaleW()) noiseScaleW = @(v.value());
+    if (auto v = noiseScaleWValue) noiseScaleW = @(v.value());
     NSNumber *lengthScale = nil;
-    if (auto v = options.lengthScale()) lengthScale = @(v.value());
-    NSString *ruleFsts = TtsTrimmedString(options.ruleFsts());
-    NSString *ruleFars = TtsTrimmedString(options.ruleFars());
+    if (auto v = lengthScaleValue) lengthScale = @(v.value());
+    NSString *ruleFsts = TtsTrimmedString(ruleFstsValue);
+    NSString *ruleFars = TtsTrimmedString(ruleFarsValue);
     NSNumber *maxNumSentences = nil;
-    if (auto v = options.maxNumSentences()) maxNumSentences = @(static_cast<int>(v.value()));
+    if (auto v = maxNumSentencesValue) maxNumSentences = @(static_cast<int>(v.value()));
     NSNumber *silenceScale = nil;
-    if (auto v = options.silenceScale()) silenceScale = @(v.value());
-    NSString *provider = TtsTrimmedString(options.provider());
-    NSString *lexiconLanguageId = TtsTrimmedString(options.lexiconLanguageId());
+    if (auto v = silenceScaleValue) silenceScale = @(v.value());
+    NSString *provider = TtsTrimmedString(providerValue);
+    NSString *lexiconLanguageId = TtsTrimmedString(lexiconLanguageIdValue);
 
     std::string instanceIdStr = [instanceId UTF8String];
     RCTLogInfo(@"Initializing TTS instance %@ initMode=%@ modelDir=%@, modelType: %@", instanceId, initMode, modelDir, modelType);
@@ -149,7 +167,7 @@ static NSString *TtsTrimmedString(NSString *value) {
 
         sherpaonnx::TtsInitializeResult result;
         if (isCustomInit) {
-            id pathsRaw = options.modelPaths();
+            id pathsRaw = modelPathsValue;
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {

@@ -10,6 +10,7 @@
 #include "../pipeline/VadPipelineWorker.h"
 
 #include <cmath>
+#include <optional>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -92,50 +93,81 @@ std::unordered_map<std::string, VadInstanceState> g_vad_instances;
 std::unordered_map<std::string, VadPipelineState> g_vad_pipelines;
 std::unordered_map<std::string, std::string> g_vad_instance_to_pipeline;
 
+// Owned copy of the scalar init options. The codegen struct only lives for the
+// duration of the TurboModule call, so it is read into this before the model
+// lifecycle block runs on another queue.
+struct VadInitScalars {
+  std::optional<double> sampleRate;
+  std::optional<double> numThreads;
+  NSString *provider = nil;
+  std::optional<bool> debug;
+  std::optional<double> threshold;
+  std::optional<double> minSpeechDurationMs;
+  std::optional<double> speechDurationMs;
+  std::optional<double> silenceDurationMs;
+  std::optional<double> windowSize;
+  std::optional<double> maxSpeechDurationS;
+};
+
+VadInitScalars ReadVadInitScalars(const JS::NativeSherpaOnnx::VadInitBridgeOptions &options) {
+  VadInitScalars scalars;
+  scalars.sampleRate = options.sampleRate();
+  scalars.numThreads = options.numThreads();
+  scalars.provider = options.provider();
+  scalars.debug = options.debug();
+  scalars.threshold = options.threshold();
+  scalars.minSpeechDurationMs = options.minSpeechDurationMs();
+  scalars.speechDurationMs = options.speechDurationMs();
+  scalars.silenceDurationMs = options.silenceDurationMs();
+  scalars.windowSize = options.windowSize();
+  scalars.maxSpeechDurationS = options.maxSpeechDurationS();
+  return scalars;
+}
+
 void ApplyVadInitScalars(
     VadInstanceState &state,
-    const JS::NativeSherpaOnnx::VadInitBridgeOptions &options,
+    const VadInitScalars &options,
     NSString *resolvedModelType) {
-  auto sampleRate = options.sampleRate();
+  auto sampleRate = options.sampleRate;
   if (sampleRate.has_value()) {
     state.sampleRate = MAX(1, (int)sampleRate.value());
   }
-  auto numThreads = options.numThreads();
+  auto numThreads = options.numThreads;
   if (numThreads.has_value()) {
     state.numThreads = MAX(1, (int)numThreads.value());
   }
-  NSString *provider = options.provider();
+  NSString *provider = options.provider;
   if (provider != nil && [provider length] > 0) {
     state.provider = std::string([provider UTF8String]);
   }
-  auto debug = options.debug();
+  auto debug = options.debug;
   if (debug.has_value()) {
     state.debug = debug.value();
   }
-  auto threshold = options.threshold();
+  auto threshold = options.threshold;
   if (threshold.has_value()) {
     state.scoreThreshold = MAX(0.0, threshold.value());
   }
-  auto minSpeechDurationMs = options.minSpeechDurationMs();
+  auto minSpeechDurationMs = options.minSpeechDurationMs;
   if (minSpeechDurationMs.has_value()) {
     state.minSpeechDurationMs = MAX(0, (int)minSpeechDurationMs.value());
   } else {
-    auto speechDurationMs = options.speechDurationMs();
+    auto speechDurationMs = options.speechDurationMs;
     if (speechDurationMs.has_value()) {
       state.minSpeechDurationMs = MAX(0, (int)speechDurationMs.value());
     }
   }
-  auto silenceDurationMs = options.silenceDurationMs();
+  auto silenceDurationMs = options.silenceDurationMs;
   if (silenceDurationMs.has_value()) {
     state.minSilenceDurationMs = MAX(0, (int)silenceDurationMs.value());
   }
-  auto windowSize = options.windowSize();
+  auto windowSize = options.windowSize;
   if (windowSize.has_value()) {
     state.windowSize = MAX(1, (int)windowSize.value());
   } else if ([resolvedModelType isEqualToString:@"ten_vad"]) {
     state.windowSize = 256;
   }
-  auto maxSpeechDurationS = options.maxSpeechDurationS();
+  auto maxSpeechDurationS = options.maxSpeechDurationS;
   if (maxSpeechDurationS.has_value()) {
     state.maxSpeechDurationMs =
         MAX(0, (int)llround(maxSpeechDurationS.value() * 1000.0));
@@ -283,13 +315,21 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    const auto initModeValue = options.initMode();
+    const auto modelTypeValue = options.modelType();
+    const auto modelPathsValue = options.modelPaths();
+    const auto modelDirValue = options.modelDir();
+    const VadInitScalars scalars = ReadVadInitScalars(options);
+
     SherpaOnnxRunModelLifecycle(@"vad", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
-  NSString *initMode = options.initMode();
+  NSString *initMode = initModeValue;
   if (initMode == nil || [initMode length] == 0) {
     initMode = @"auto";
   }
@@ -297,12 +337,12 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   const std::string instanceIdStr = [instanceId UTF8String];
 
   if (isCustomInit) {
-    NSString *modelType = options.modelType();
+    NSString *modelType = modelTypeValue;
     if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
       reject(@"VAD_INIT_FAILED", @"modelType is required for initMode custom", nil);
       return;
     }
-    id pathsRaw = options.modelPaths();
+    id pathsRaw = modelPathsValue;
     NSDictionary *pathsDict =
         [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
     if (pathsDict == nil || pathsDict.count == 0) {
@@ -328,18 +368,18 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     VadInstanceState state;
     state.modelType = modelTypeStr;
     state.modelPath = paths.model;
-    ApplyVadInitScalars(state, options, modelType);
+    ApplyVadInitScalars(state, scalars, modelType);
     FinishVadInitialize(instanceIdStr, state, resolve, reject);
     return;
   }
 
-  NSString *modelDir = options.modelDir();
+  NSString *modelDir = modelDirValue;
   if (modelDir == nil || [modelDir length] == 0) {
     reject(@"VAD_INIT_FAILED", @"modelDir is required for initMode auto", nil);
     return;
   }
 
-  NSString *requestedModelTypeNs = options.modelType();
+  NSString *requestedModelTypeNs = modelTypeValue;
   const std::string requestedModelType =
       (requestedModelTypeNs != nil && [requestedModelTypeNs length] > 0)
           ? std::string([requestedModelTypeNs UTF8String])
@@ -366,7 +406,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   VadInstanceState state;
   state.modelType = [resolvedModelType UTF8String];
   state.modelPath = detect.paths.model;
-  ApplyVadInitScalars(state, options, resolvedModelType);
+  ApplyVadInitScalars(state, scalars, resolvedModelType);
   FinishVadInitialize(instanceIdStr, state, resolve, reject);
     });
 }

@@ -91,6 +91,21 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *encoderValue = options.encoder();
+    NSString *decoderValue = options.decoder();
+    NSString *joinerValue = options.joiner();
+    NSString *tokensValue = options.tokens();
+    NSString *keywordsValue = options.keywords();
+    const auto keywordsScore = options.keywordsScore();
+    const auto keywordsThreshold = options.keywordsThreshold();
+    const auto numTrailingBlanks = options.numTrailingBlanks();
+    const auto maxActivePaths = options.maxActivePaths();
+    const auto numThreads = options.numThreads();
+    const auto debug = options.debug();
+    NSString *providerValue = options.provider();
+
     SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"KWS_INVALID_ARGUMENT", @"instanceId is required", nil);
@@ -102,22 +117,15 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   std::string joiner;
   std::string tokens;
   std::string keywords;
-  if (!ReadRequiredPath(options.encoder(), "encoder", encoder, reject) ||
-      !ReadRequiredPath(options.decoder(), "decoder", decoder, reject) ||
-      !ReadRequiredPath(options.joiner(), "joiner", joiner, reject) ||
-      !ReadRequiredPath(options.tokens(), "tokens", tokens, reject) ||
-      !ReadRequiredPath(options.keywords(), "keywords", keywords, reject)) {
+  if (!ReadRequiredPath(encoderValue, "encoder", encoder, reject) ||
+      !ReadRequiredPath(decoderValue, "decoder", decoder, reject) ||
+      !ReadRequiredPath(joinerValue, "joiner", joiner, reject) ||
+      !ReadRequiredPath(tokensValue, "tokens", tokens, reject) ||
+      !ReadRequiredPath(keywordsValue, "keywords", keywords, reject)) {
     return;
   }
 
   const std::string key = [instanceId UTF8String];
-  const auto keywordsScore = options.keywordsScore();
-  const auto keywordsThreshold = options.keywordsThreshold();
-  const auto numTrailingBlanks = options.numTrailingBlanks();
-  const auto maxActivePaths = options.maxActivePaths();
-  const auto numThreads = options.numThreads();
-  const auto debug = options.debug();
-  NSString *providerValue = options.provider();
   const std::string provider =
       providerValue != nil && [providerValue length] > 0
           ? std::string([providerValue UTF8String])
