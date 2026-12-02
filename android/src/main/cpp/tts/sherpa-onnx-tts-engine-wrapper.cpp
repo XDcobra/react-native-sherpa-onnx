@@ -492,7 +492,10 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         result.detectedModels.push_back({modelType, "custom"});
         return result;
     } catch (const std::exception& e) {
-        result.error = std::string("TTS custom init exception: ") + e.what();
+        const TtsGenerateError oom = TtsErrorFromException(e);
+        result.error = oom.code == kTtsErrorOom
+            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            : std::string("TTS custom init exception: ") + e.what();
         LOGE("TTS: Exception during custom initialization: %s", e.what());
         return result;
     } catch (...) {

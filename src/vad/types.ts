@@ -40,7 +40,7 @@ export type VadPipelineStatus = {
   unitsWritten: number;
   error: string | null;
   /** Module error code of `error` (for example `VAD_OUT_OF_MEMORY`), when the failure has one. */
-  errorCode: string | null;
+  errorCode?: string | null;
 };
 
 export type VadSummary = {
@@ -222,8 +222,9 @@ export interface VadEngine {
    * @throws {Error} `VAD_INVALID_OPTIONS` — `onProgress` or `onSegment` is not a function.
    * @throws {Error} `VAD_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
    * @throws {Error} `VAD_BUFFER_KIND_MISMATCH` — buffer is not the required kind.
-   * @throws {Error} `VAD_INTERNAL_ERROR` — native VAD failed.
-   * @throws {Error} `VAD_OUT_OF_MEMORY` — native ran out of memory; a live pipeline stops and `completed` rejects with it.
+   * @throws {Error} `VAD_INTERNAL_ERROR` — native VAD failed (offline run, or a live worker failure: `completed` rejects with it).
+   * @throws {Error} `VAD_OUT_OF_MEMORY` — native ran out of memory (offline run, or a live pipeline that stops and rejects `completed` with it).
+   * @throws {Error} `PIPELINE_FAILED` — `completed` fallback code, used only when native sends no code.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — offline `options.signal` aborted.
    */
   process(

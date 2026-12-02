@@ -38,7 +38,7 @@ jest.mock('../../segmentbuffer', () => ({
   resolvePipelineSegmentBufferId: (source: unknown) => String(source),
 }));
 
-import type { VadPipelineHandle } from '../types';
+import type { VadPipelineHandle, VadPipelineStatus } from '../types';
 
 const { createStreamingVad } = jest.requireActual(
   '../engine'
@@ -123,5 +123,19 @@ describe('VAD live pipeline errors', () => {
     await expect(handle.getStatus()).resolves.toMatchObject({
       errorCode: null,
     });
+  });
+
+  it('accepts a status without errorCode (optional like StreamingPipelineStatus)', () => {
+    const status: VadPipelineStatus = {
+      pipelineId: 'vad-p1',
+      isRunning: true,
+      isFlushing: false,
+      queueDepth: 0,
+      chunksProcessed: 0,
+      unitsRead: 0,
+      unitsWritten: 0,
+      error: null,
+    };
+    expect(status.errorCode).toBeUndefined();
   });
 });

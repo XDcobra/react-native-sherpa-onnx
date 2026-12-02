@@ -48,7 +48,9 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     !defaultTokens_.empty() ||
     (voiceClone_.has_value() &&
      (!voiceClone_->phoneme_codepoints.empty() || !voiceClone_->tokens.empty()));
-  if (textSeg.text.empty() && !hasPhonemes) return;
+  // Blank (empty or whitespace-only) text without phonemes is skipped, not an error.
+  const bool blankText = textSeg.text.find_first_not_of(" \t\n\r\f\v") == std::string::npos;
+  if (blankText && !hasPhonemes) return;
 
   int32_t effectiveSid = defaultSid_;
   float effectiveSpeed = defaultSpeed_;

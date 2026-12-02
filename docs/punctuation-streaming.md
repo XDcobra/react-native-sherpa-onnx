@@ -341,7 +341,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |
 | `TEXT_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
 | `PIPELINE_NOT_FOUND` | Pipeline id is unknown (already stopped, reset, or invalid handle) |
-| `PIPELINE_FAILED` | Generic streaming pipeline runtime failure |
+| `PUNCTUATION_PIPELINE_FAILED` | Streaming pipeline runtime failure; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
 
 Additional `FILEIO_*` errors can occur during model path/source resolution before native init.
 

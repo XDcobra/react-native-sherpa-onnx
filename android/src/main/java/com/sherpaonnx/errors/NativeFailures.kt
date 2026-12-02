@@ -9,6 +9,17 @@ package com.sherpaonnx.errors
 internal object NativeFailures {
   const val OUT_OF_MEMORY_KEY = "outOfMemory"
 
+  private val ALLOCATION_FAILURE_TEXTS =
+    listOf("bad_alloc", "bad allocation", "failed to allocate memory", "out of memory")
+
+  /**
+   * True when an exception text reports a failed allocation (case-insensitive). Mirrors
+   * `IsAllocationFailureText` in `ort/NativeRunGuard.h`, so Kotlin and C++ agree on what
+   * ONNX Runtime and libc++ emit.
+   */
+  fun isAllocationFailureText(text: String?): Boolean =
+    text != null && ALLOCATION_FAILURE_TEXTS.any { text.contains(it, ignoreCase = true) }
+
   fun isOutOfMemory(raw: Map<*, *>?): Boolean = raw?.get(OUT_OF_MEMORY_KEY) == true
 
   /** Throws [NativeOutOfMemoryException] with [message] when [raw] reports a native out-of-memory. */

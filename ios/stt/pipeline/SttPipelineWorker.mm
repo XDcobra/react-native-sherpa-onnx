@@ -146,10 +146,11 @@ void SttPipelineWorker::runLoop() {
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = e.what();
-    errorCode_ = so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "");
+    errorCode_ = so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_TRANSCRIBE_FAILED");
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in STT pipeline";
+    errorCode_ = "STT_INTERNAL_ERROR";
   }
 
   if (cursorId_ >= 0) {

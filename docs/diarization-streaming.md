@@ -482,7 +482,8 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
-| `PIPELINE_FAILED` | Fatal pipeline worker thread exception. |
+| `DIARIZATION_FAILED` | Fatal pipeline worker exception; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
+| `DIARIZATION_OUT_OF_MEMORY` | A native allocation failed; the pipeline stops and `completed` rejects with this `code`. |
 
 ---
 

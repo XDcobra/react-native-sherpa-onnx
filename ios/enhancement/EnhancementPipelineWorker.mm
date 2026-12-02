@@ -97,6 +97,7 @@ void EnhancementPipelineWorker::runLoop() {
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in enhancement pipeline";
+    errorCode_ = "ENHANCEMENT_FAILED";
   }
 
   // Cleanup

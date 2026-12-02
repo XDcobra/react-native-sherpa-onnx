@@ -64,6 +64,36 @@ describe('streaming pipeline completion', () => {
     await expect(promise).rejects.toMatchObject({ code: 'PIPELINE_FAILED' });
   });
 
+  it('rejects with a non-out-of-memory module code too', async () => {
+    const promise = createStreamingPipelineCompletionPromise('p-kws');
+    emit({
+      pipelineId: 'p-kws',
+      reason: 'error',
+      ...base,
+      error: 'decode failed',
+      errorCode: 'KWS_INTERNAL_ERROR',
+    });
+    await expect(promise).rejects.toMatchObject({
+      code: 'KWS_INTERNAL_ERROR',
+    });
+  });
+
+  it('falls back to PIPELINE_FAILED for an absent or empty code', async () => {
+    const absent = createStreamingPipelineCompletionPromise('p-absent');
+    emit({ pipelineId: 'p-absent', reason: 'error', ...base, error: 'x' });
+    await expect(absent).rejects.toMatchObject({ code: 'PIPELINE_FAILED' });
+
+    const empty = createStreamingPipelineCompletionPromise('p-empty');
+    emit({
+      pipelineId: 'p-empty',
+      reason: 'error',
+      ...base,
+      error: 'x',
+      errorCode: '',
+    });
+    await expect(empty).rejects.toMatchObject({ code: 'PIPELINE_FAILED' });
+  });
+
   it('resolves a completed pipeline with no error code', async () => {
     const promise = createStreamingPipelineCompletionPromise('p-ok');
     emit({ pipelineId: 'p-ok', reason: 'completed', ...base, error: null });

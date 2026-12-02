@@ -10,9 +10,8 @@
 #define SHERPA_ONNX_TTS_GENERATE_ERROR_H
 
 #include "sherpa-onnx-model-detect.h"
+#include "../ort/NativeRunGuard.h"
 
-#include <algorithm>
-#include <cctype>
 #include <exception>
 #include <new>
 #include <string>
@@ -23,6 +22,8 @@ namespace sherpaonnx {
 inline constexpr const char* kTtsErrorOom = "TTS_OUT_OF_MEMORY";
 /** Generation threw, or the engine was not ready. */
 inline constexpr const char* kTtsErrorGenerate = "TTS_GENERATE_FAILED";
+/** The engine handle is gone or was never created (same code as the Kotlin/TS `TTS_NOT_INITIALIZED`). */
+inline constexpr const char* kTtsErrorNotInitialized = "TTS_NOT_INITIALIZED";
 /** The model ran without an error but returned no audio for non-empty input. */
 inline constexpr const char* kTtsErrorEmptyOutput = "TTS_EMPTY_OUTPUT";
 
@@ -31,20 +32,9 @@ struct TtsGenerateError {
     std::string message;
 };
 
-/** True when an exception text describes a failed memory allocation. */
-inline bool IsOutOfMemoryText(const std::string& what) {
-    std::string lower(what);
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return lower.find("bad_alloc") != std::string::npos ||
-        lower.find("bad allocation") != std::string::npos ||
-        lower.find("failed to allocate") != std::string::npos ||
-        lower.find("out of memory") != std::string::npos;
-}
-
 inline TtsGenerateError TtsErrorFromException(const std::exception& e) {
     const std::string what = e.what() != nullptr ? e.what() : "";
-    if (dynamic_cast<const std::bad_alloc*>(&e) != nullptr || IsOutOfMemoryText(what)) {
+    if (IsOutOfMemory(e)) {
         return {kTtsErrorOom, "Not enough memory for text-to-speech: " + what};
     }
     return {kTtsErrorGenerate, "TTS generation failed: " + what};
@@ -55,7 +45,7 @@ inline TtsGenerateError TtsErrorFromUnknownException() {
 }
 
 inline TtsGenerateError TtsErrorNotInitialized() {
-    return {kTtsErrorGenerate, "TTS not initialized. Call initialize() first."};
+    return {kTtsErrorNotInitialized, "TTS not initialized. Call initialize() first."};
 }
 
 inline TtsGenerateError TtsErrorEmptyText() {

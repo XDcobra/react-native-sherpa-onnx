@@ -6,7 +6,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,6 +27,21 @@
 #include "sherpa-onnx-slid-wrapper.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "fake_engine.h"
+
+
+// Test hook: while g_failNewAfterThrow is set, every allocation fails with
+// std::bad_alloc, which is what a handler sees when memory is really exhausted.
+namespace {
+bool g_failNewAfterThrow = false;
+}  // namespace
+
+void* operator new(std::size_t size) {
+  if (g_failNewAfterThrow) throw std::bad_alloc();
+  if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 using fake_engine::S;
 using fake_engine::Throw;
@@ -476,19 +495,39 @@ TEST_F(NativeRunExceptionTest, GuardResultFlagsOutOfMemory) {
 
 TEST_F(NativeRunExceptionTest, AllocationFailureTextIsRecognized) {
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("std::bad_alloc"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("bad_alloc"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("bad allocation"));
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText(
       "Failed to allocate memory for requested buffer of size 123"));
-  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("different ranks"));
-  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(nullptr));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("CUDA out of memory"));
+  // Case-insensitive.
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("STD::BAD_ALLOC"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("Out Of Memory"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("FAILED TO ALLOCATE MEMORY"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText(std::string("x: std::bad_alloc")));
 }
 
-TEST_F(NativeRunExceptionTest, NativeBadAllocKeepsTextAndIsCaughtAsOutOfMemory) {
-  sherpaonnx::NativeRunFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport("Op", &failure, [] {
-    throw sherpaonnx::NativeBadAlloc("arena exhausted");
-  }));
-  EXPECT_TRUE(failure.outOfMemory);
-  EXPECT_TRUE(Contains(failure.message, "arena exhausted")) << failure.message;
+TEST_F(NativeRunExceptionTest, AllocationFailureTextIgnoresOtherOrtMessages) {
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("different ranks"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(nullptr));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(""));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(fake_engine::kRunMessage));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(
+      "Non-zero status code returned while running Conv node. Name:'/conv1'"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(
+      "Got invalid dimensions for input: input for the following indices"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(
+      "Load model from /m/model.onnx failed:Protobuf parsing failed."));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(
+      "Type Error: Tensor element type mismatch (allocator not found)"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("Failed to load the model"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("memory mapped file is empty"));
+}
+
+TEST_F(NativeRunExceptionTest, IsOutOfMemoryMatchesTypeOrText) {
+  EXPECT_TRUE(sherpaonnx::IsOutOfMemory(std::bad_alloc()));
+  EXPECT_TRUE(sherpaonnx::IsOutOfMemory(std::runtime_error("std::bad_alloc")));
+  EXPECT_FALSE(sherpaonnx::IsOutOfMemory(std::runtime_error("different ranks")));
 }
 
 TEST_F(NativeRunExceptionTest, SttGuardMapsAllocationFailureTextToOutOfMemory) {
@@ -700,4 +739,50 @@ TEST_F(NativeRunExceptionTest, InjectedOutOfMemoryIsHandledLikeARealOne) {
   EXPECT_TRUE(run.samples.empty());
   unsetenv("SHERPA_ONNX_INJECT_OOM");
   EXPECT_TRUE(enh.runSamples(kPcm, 16000).error.empty());
+}
+
+// ---- the handlers must not allocate their way out of a bad_alloc -------------
+// When memory is really gone, building the failure text can throw bad_alloc again.
+// The guard must still return false with the out-of-memory flag set and must not
+// let an exception escape to JNI / Objective-C.
+
+TEST_F(NativeRunExceptionTest, GuardSurvivesAllocationFailureWhileReporting) {
+  sherpaonnx::NativeRunFailure failure;
+  const std::string longOperation(200, 'x');  // does not fit the inline buffer
+  g_failNewAfterThrow = true;
+  bool ok = true;
+  EXPECT_NO_THROW(ok = sherpaonnx::GuardNativeRunReport(
+                      longOperation.c_str(), &failure, [] { throw std::bad_alloc(); }));
+  g_failNewAfterThrow = false;
+  EXPECT_FALSE(ok);
+  EXPECT_TRUE(failure.outOfMemory);
+  EXPECT_FALSE(failure.message.empty());
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardSurvivesAllocationFailureWhileReporting) {
+  sherpaonnx::SttNativeFailure failure;
+  g_failNewAfterThrow = true;
+  bool ok = true;
+  EXPECT_NO_THROW(ok = sherpaonnx::GuardSttNativeRun(
+                      &failure, [] { throw std::bad_alloc(); }));
+  g_failNewAfterThrow = false;
+  EXPECT_FALSE(ok);
+  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, NativeBadAllocCopiesWithoutAllocating) {
+  const sherpaonnx::NativeBadAlloc original(std::string(200, 'y'));
+  g_failNewAfterThrow = true;
+  const sherpaonnx::NativeBadAlloc copy(original);  // shares the text
+  const size_t length = std::strlen(copy.what());
+  g_failNewAfterThrow = false;
+  EXPECT_EQ(length, 200u);
+}
+
+TEST_F(NativeRunExceptionTest, NativeBadAllocFallsBackToStdText) {
+  const std::string text(200, 'z');
+  g_failNewAfterThrow = true;
+  const sherpaonnx::NativeBadAlloc fallback(text);
+  g_failNewAfterThrow = false;
+  EXPECT_STREQ(fallback.what(), "std::bad_alloc");
 }

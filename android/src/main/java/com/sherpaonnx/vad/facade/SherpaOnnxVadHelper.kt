@@ -573,6 +573,14 @@ class SherpaOnnxVadHelper(
         liveOut = liveOut,
         records = records,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e("SherpaOnnxVad", "runVadOffline", e)
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, offlineOomMessage(e.message), e)
+      return
+    } catch (e: OutOfMemoryError) {
+      Log.e("SherpaOnnxVad", "runVadOffline", e)
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, offlineOomMessage(e.message), e)
+      return
     } catch (e: Exception) {
       Log.e("SherpaOnnxVad", "runVadOffline", e)
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD failed: ${e.message}", e)
@@ -591,6 +599,11 @@ class SherpaOnnxVadHelper(
       putDouble("speechDurationUs", stats.speechDurationUs.toDouble())
     }
     promise.resolve(out)
+  }
+
+  private fun offlineOomMessage(detail: String?): String {
+    val base = "Not enough memory for offline voice activity detection. Use a streaming VAD pipeline for large inputs."
+    return if (detail.isNullOrBlank()) base else "$base ($detail)"
   }
 
   private data class OfflineInferenceStats(

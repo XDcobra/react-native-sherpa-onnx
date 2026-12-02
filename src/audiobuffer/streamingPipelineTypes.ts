@@ -45,7 +45,9 @@ export interface StreamingPipelineHandle {
    *
    * - Resolves with `reason: 'completed'` when normal drain/flush finished.
    * - Resolves with `reason: 'stopped'` when explicitly stopped.
-   * - Rejects when `reason: 'error'` (the error details are attached on the thrown error as `completion`).
+   * - Rejects when `reason: 'error'`. The thrown error's `code` is the module code of the failure
+   *   (for example `STT_OUT_OF_MEMORY`, `KWS_INTERNAL_ERROR`); `PIPELINE_FAILED` only when native sends
+   *   no code. The error details are attached as `completion`.
    */
   readonly completed: Promise<StreamingPipelineCompletion>;
   stop(): Promise<void>;

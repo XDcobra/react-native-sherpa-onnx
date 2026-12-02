@@ -141,14 +141,14 @@ internal class SherpaOnnxLanguageIdHelper {
         Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID", e)
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
-          OfflineOomError.message("spoken-language-identification"),
+          OfflineOomError.initMessage("spoken-language-identification"),
           e
         )
       } catch (e: NativeOutOfMemoryException) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID (native): ${e.message}", e)
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
-          OfflineOomError.message("spoken-language-identification", e.message),
+          OfflineOomError.initMessage("spoken-language-identification", e.message),
           e
         )
       } catch (e: Exception) {

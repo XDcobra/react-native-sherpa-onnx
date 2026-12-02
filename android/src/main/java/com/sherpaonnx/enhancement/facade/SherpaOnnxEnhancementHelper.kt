@@ -224,7 +224,7 @@ internal class SherpaOnnxEnhancementHelper(
       if (NativeFailures.isOutOfMemory(result)) {
         promise.reject(
           EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
-          OfflineOomError.message("enhancement", error),
+          OfflineOomError.initMessage("enhancement", error),
         )
         return
       }
@@ -586,7 +586,7 @@ internal class SherpaOnnxEnhancementHelper(
       if (NativeFailures.isOutOfMemory(result)) {
         promise.reject(
           EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
-          OfflineOomError.message("enhancement", error),
+          OfflineOomError.initMessage("enhancement", error),
         )
         return
       }

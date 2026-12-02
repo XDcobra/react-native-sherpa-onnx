@@ -19,6 +19,27 @@ struct SttNativeFailure {
 };
 
 /**
+ * Fills *failure without throwing: the handler may run because an allocation just
+ * failed, so building the message can fail again (falls back to a short text).
+ */
+inline void SetSttFailure(SttNativeFailure* failure, bool outOfMemory, const char* what) noexcept {
+  if (failure == nullptr) return;
+  try {
+    if (outOfMemory) {
+      *failure = {kSttErrorOutOfMemory, std::string("Not enough memory for speech-to-text: ") + what};
+    } else {
+      *failure = {"", what};
+    }
+  } catch (...) {
+    failure->code = outOfMemory ? kSttErrorOutOfMemory : "";
+    try {
+      failure->message.assign(outOfMemory ? "out of memory" : "failed");
+    } catch (...) {
+    }
+  }
+}
+
+/**
  * Runs fn(). Returns true when it completed. A C++ exception from the engine
  * must not leave the JNI frame: std::bad_alloc (or an allocation-failure text) becomes
  * STT_OUT_OF_MEMORY, any
@@ -32,18 +53,10 @@ bool GuardSttNativeRun(SttNativeFailure* failure, F&& fn) {
     std::forward<F>(fn)();
     return true;
   } catch (const std::bad_alloc& e) {
-    if (failure != nullptr) {
-      *failure = {kSttErrorOutOfMemory,
-                  std::string("Not enough memory for speech-to-text: ") + e.what()};
-    }
+    SetSttFailure(failure, true, e.what());
   } catch (const std::exception& e) {
-    if (failure != nullptr) {
-      // An allocation failure ONNX Runtime caught and rethrew as text counts too.
-      *failure = IsOutOfMemory(e)
-          ? SttNativeFailure{kSttErrorOutOfMemory,
-                             std::string("Not enough memory for speech-to-text: ") + e.what()}
-          : SttNativeFailure{"", e.what()};
-    }
+    // An allocation failure ONNX Runtime caught and rethrew as text counts too.
+    SetSttFailure(failure, IsOutOfMemory(e), e.what());
   } catch (...) {
     if (failure != nullptr) *failure = {"", "Recognition failed"};
   }

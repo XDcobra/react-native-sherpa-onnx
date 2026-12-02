@@ -39,8 +39,9 @@ internal class TtsOfflineLivePipelineWorker(
 
   /**
    * Audio of a generate result. A failed result is reported with the native error code
-   * (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, ...) instead of dropping the segment; a
-   * successful result or an empty-output result without audio stays silent.
+   * (`TTS_OUT_OF_MEMORY`, `TTS_NOT_INITIALIZED`, `TTS_GENERATE_FAILED`, ...) instead of dropping
+   * the segment; a successful result or an empty-output result without audio stays silent.
+   * Blank segments never reach this point: [onSegmentCommitted] skips them first.
    */
   private fun readGenerated(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
     val audio = TtsNative.readAudioResult(raw)

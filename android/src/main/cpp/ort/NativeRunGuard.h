@@ -1,7 +1,8 @@
 #pragma once
 
-#include <cstring>
+#include <cctype>
 #include <exception>
+#include <memory>
 #include <new>
 #include <string>
 #include <utility>
@@ -13,27 +14,45 @@ namespace sherpaonnx {
 // Compute / Decode / AddPunct. A C++ exception that leaves a wrapper reaches a
 // JNI frame or an Objective-C frame and ends in std::terminate, so every call
 // into the engine goes through this guard. The exception text is kept.
-inline std::string DescribeNativeException(const char* operation,
-                                           const std::exception& e) {
-  return std::string(operation) + " failed: " + e.what();
+
+// ONE detector for "this exception text reports a failed allocation", used by
+// every C++ path (and mirrored in Kotlin / Objective-C). ONNX Runtime turns an
+// allocation failure it caught into a status (and the C++ API into an
+// Ort::Exception) whose text names std::bad_alloc (libc++ what() is
+// "std::bad_alloc"; MSVC says "bad allocation"), the arena's "Failed to allocate
+// memory for requested buffer ..." message, or an execution provider's "out of
+// memory". Case-insensitive, allocation-free and noexcept so it can run inside
+// a handler that is itself handling a bad_alloc.
+inline bool ContainsIgnoreCase(const char* text, const char* needle) noexcept {
+  if (text == nullptr || needle == nullptr || *needle == '\0') return false;
+  for (; *text != '\0'; ++text) {
+    const char* t = text;
+    const char* n = needle;
+    while (*t != '\0' && *n != '\0' &&
+           std::tolower(static_cast<unsigned char>(*t)) ==
+               std::tolower(static_cast<unsigned char>(*n))) {
+      ++t;
+      ++n;
+    }
+    if (*n == '\0') return true;
+  }
+  return false;
 }
 
-inline std::string DescribeUnknownNativeException(const char* operation) {
-  return std::string(operation) + " failed: unknown C++ exception";
+inline bool IsAllocationFailureText(const char* what) noexcept {
+  return ContainsIgnoreCase(what, "bad_alloc") ||
+         ContainsIgnoreCase(what, "bad allocation") ||
+         ContainsIgnoreCase(what, "failed to allocate memory") ||
+         ContainsIgnoreCase(what, "out of memory");
 }
 
-// ONNX Runtime turns an allocation failure it caught into a status (and the C++
-// API into an Ort::Exception) whose text names std::bad_alloc or the arena's
-// "Failed to allocate memory ..." message, so a failed allocation inside the
-// engine is not always a typed std::bad_alloc when it reaches the guard.
-inline bool IsAllocationFailureText(const char* what) {
-  return what != nullptr && (std::strstr(what, "bad_alloc") != nullptr ||
-                             std::strstr(what, "Failed to allocate memory") != nullptr);
+inline bool IsAllocationFailureText(const std::string& what) noexcept {
+  return IsAllocationFailureText(what.c_str());
 }
 
 // True for a std::bad_alloc (typed catches match: the SDK and the engine share
 // one libc++) or an exception whose text reports an allocation failure.
-inline bool IsOutOfMemory(const std::exception& e) {
+inline bool IsOutOfMemory(const std::exception& e) noexcept {
   return dynamic_cast<const std::bad_alloc*>(&e) != nullptr ||
          IsAllocationFailureText(e.what());
 }
@@ -41,13 +60,22 @@ inline bool IsOutOfMemory(const std::exception& e) {
 // A std::bad_alloc that carries a message. A wrapper that reports a failure as a
 // value (a bool, a status) but must not hide an out-of-memory rethrows one so the
 // outer guard (GuardNativeRunReport / JniGuardNativeRun) maps it like any other.
+// The text is shared (copying the exception never allocates) and falls back to
+// "std::bad_alloc" when even the message cannot be allocated.
 class NativeBadAlloc : public std::bad_alloc {
  public:
-  explicit NativeBadAlloc(std::string message) : message_(std::move(message)) {}
-  const char* what() const noexcept override { return message_.c_str(); }
+  explicit NativeBadAlloc(const std::string& message) noexcept {
+    try {
+      message_ = std::make_shared<const std::string>(message);
+    } catch (...) {
+    }
+  }
+  const char* what() const noexcept override {
+    return message_ ? message_->c_str() : "std::bad_alloc";
+  }
 
  private:
-  std::string message_;
+  std::shared_ptr<const std::string> message_;
 };
 
 // Why a guarded call failed. `outOfMemory` is set for std::bad_alloc (or an engine exception whose text reports an allocation failure) so a caller
@@ -62,6 +90,25 @@ struct NativeRunFailure {
 // and fills *failure (when non-null): `message` as above, `outOfMemory` true
 // for std::bad_alloc or an allocation-failure text (IsOutOfMemory). The catch clauses match the engine's exceptions because
 // the SDK and the engine libraries share one libc++ on Android.
+// Fills *failure without ever throwing: the handler may be running because an
+// allocation just failed, so building the message can fail again. The flag is set
+// first (no allocation); a message that cannot be built falls back to a short
+// text that fits the string's inline buffer.
+inline void SetNativeFailure(NativeRunFailure* failure, bool outOfMemory,
+                             const char* operation, const char* what) noexcept {
+  if (failure == nullptr) return;
+  failure->outOfMemory = outOfMemory;
+  try {
+    failure->message = std::string(operation) + " failed: " +
+                       (what != nullptr ? what : "unknown C++ exception");
+  } catch (...) {
+    try {
+      failure->message.assign(outOfMemory ? "out of memory" : "failed");
+    } catch (...) {
+    }
+  }
+}
+
 template <class F>
 bool GuardNativeRunReport(const char* operation, NativeRunFailure* failure,
                           F&& fn) {
@@ -69,20 +116,11 @@ bool GuardNativeRunReport(const char* operation, NativeRunFailure* failure,
     std::forward<F>(fn)();
     return true;
   } catch (const std::bad_alloc& e) {
-    if (failure != nullptr) {
-      failure->outOfMemory = true;
-      failure->message = DescribeNativeException(operation, e);
-    }
+    SetNativeFailure(failure, true, operation, e.what());
   } catch (const std::exception& e) {
-    if (failure != nullptr) {
-      failure->outOfMemory = IsOutOfMemory(e);
-      failure->message = DescribeNativeException(operation, e);
-    }
+    SetNativeFailure(failure, IsOutOfMemory(e), operation, e.what());
   } catch (...) {
-    if (failure != nullptr) {
-      failure->outOfMemory = false;
-      failure->message = DescribeUnknownNativeException(operation);
-    }
+    SetNativeFailure(failure, false, operation, nullptr);
   }
   return false;
 }

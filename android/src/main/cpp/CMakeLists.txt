@@ -677,6 +677,14 @@ add_library(sherpaonnx SHARED
     ${SOURCES}
 )
 
+# ort/OomInjection.h (debug-only OOM fault injection) compiles in whenever NDEBUG is
+# undefined. A release-like build type must never get it: the header turns the
+# combination "SHERPAONNX_RELEASE_BUILD without NDEBUG" into a compile error, so a
+# toolchain that drops -DNDEBUG fails the build instead of shipping the injection.
+if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    target_compile_definitions(sherpaonnx PRIVATE SHERPAONNX_RELEASE_BUILD=1)
+endif()
+
 # sherpa-onnx C-API: link by directory + library name only (no IMPORTED target).
 # The .so and headers land in jniLibs and cpp/include/sherpa-onnx via:
 #   (1) local third_party build, (2) Maven AAR extraction (libs + c-api headers), or (3) GitHub release zip (last resort).

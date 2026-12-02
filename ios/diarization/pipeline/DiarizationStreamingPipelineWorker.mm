@@ -148,8 +148,9 @@ void DiarizationStreamingPipelineWorker::runLoop() {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = "Unknown diarization pipeline error";
+      errorCode_ = "DIARIZATION_FAILED";
     }
-    emit("pipeline.error", {}, {{"error", "Unknown diarization pipeline error"}});
+    emit("pipeline.error", {}, {{"error", "Unknown diarization pipeline error"}, {"errorCode", "DIARIZATION_FAILED"}});
   }
 
   if (cursorId_ >= 0) {

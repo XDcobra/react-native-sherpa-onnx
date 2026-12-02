@@ -368,7 +368,7 @@ class SherpaOnnxPunctuationHelper(
       if (NativeFailures.isOutOfMemory(raw)) {
         promise.reject(
           PunctuationErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.message("punctuation", err),
+          OfflineOomError.initMessage("punctuation", err),
           null
         )
         return

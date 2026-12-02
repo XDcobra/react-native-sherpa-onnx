@@ -24,7 +24,8 @@ type StreamingEnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — live buffer is unknown.
    * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — audio buffer is not in the native registry.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was released while the pipeline ran.
-   * @throws {Error} `PIPELINE_FAILED` — native pipeline worker failed.
+   * @throws {Error} `ENHANCEMENT_OUT_OF_MEMORY` — native ran out of memory; the pipeline stops and `completed` rejects with it.
+   * @throws {Error} `PIPELINE_FAILED` — the pipeline could not be started. A worker that fails later rejects `completed` with its module code (`ENHANCEMENT_FAILED`, `ENHANCEMENT_OUT_OF_MEMORY`); `PIPELINE_FAILED` is its fallback only when native sends no code.
    */
   enhance(
     inputBufferId: string,
