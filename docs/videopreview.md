@@ -507,13 +507,13 @@ A preview with a mounted view takes one **display** slot (`hwVideoDisplay`); OCR
 | `decodePolicy` | Display decoder |
 | --- | --- |
 | `preferHardware` (default) | The platform's hardware decoder, else its software decoder. |
-| `hardware` | Hardware only; `VIDEO_DECODER_UNAVAILABLE` on a device without one. |
+| `hardware` | Hardware only, never a software decoder. A clip no hardware decoder can show (a device without one, or a stream such as 10-bit HDR that the display path or the decoder does not take) ends the preview in `error` with `VIDEO_DECODER_UNAVAILABLE`, and `play()` rejects with it. It also holds when the hardware decoder takes the packets and produces no picture: no switch to software. |
 | `software` | A software decoder (the bundled one needs `ffmpeg-vsw`, else `VIDEO_SW_DECODER_DISABLED`). |
 
 | Code | Means | What to do |
 | --- | --- | --- |
 | `VIDEO_PREVIEW_DECODER_BUSY` | A view attached while every display decoder the `decodePolicy` allows is taken (with `preferHardware`: the hardware display slot and the software decode slot). | The view stays empty (`videoAttached: false`) and takes a decoder by itself when one is freed; `play()` rejects with this code until then. `destroy()` the other preview (or unmount its view), wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay`. A preview without a mounted view needs no display slot and plays its sound. |
-| `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy. | Do not retry the same `decodePolicy`; the default `preferHardware` already falls back. |
+| `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy. The preview is in `error` (an `error` event) and `play()` rejects with it. | Do not retry the same `decodePolicy`; the default `preferHardware` already falls back. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process-wide decoded-frame cap. | Release other clips / ImageBuffers. A preview alone rarely hits it; parallel export or `'all'` sampling is the usual trigger. |
 
 ## JS Events

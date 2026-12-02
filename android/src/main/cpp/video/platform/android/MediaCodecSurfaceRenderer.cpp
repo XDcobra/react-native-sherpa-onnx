@@ -161,7 +161,7 @@ MediaCodecSurfaceRenderer::MediaCodecSurfaceRenderer() {
       return nullptr;
     }
     if (allowedName_.empty()) {
-      *status = Status::Fail(kErrDecoderUnavailable, "no decoder name");
+      *status = Status::Fail(kErrDecoderUnavailable, "no decoder can show this stream for the decode policy");
       return nullptr;
     }
     AMediaFormat* fmt = AMediaFormat_new();

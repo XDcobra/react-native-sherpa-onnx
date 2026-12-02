@@ -477,6 +477,7 @@ export interface VideoPreviewPlayer {
   /**
    * Start or resume playback. Resolves without an error and changes nothing when the preview already plays.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DECODER_BUSY` — the mounted view has no decoder: every display decoder slot its decode policy allows is taken (it attaches by itself when one frees). Without a view the sound plays.
+   * @throws {VideoPreviewError} `VIDEO_DECODER_UNAVAILABLE` — no decoder can show the clip for its decode policy (for example `hardware` with a stream no hardware decoder takes); the preview is in `error`.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — the preview is not prepared yet or it failed.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_RENDER_FAILED` — first-frame or present failed.

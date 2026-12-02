@@ -205,6 +205,15 @@ HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
   // The pump acts on what this input changes as soon as the player's lock is free.
   WakePump();
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (input.kind == PreviewInputKind::Play && !videoUnavailable_.ok &&
+      state_.state == PreviewState::Error) {
+    VIDEO_LOGW("video.preview.reject id=%s input=play code=%s msg=%s", id_.c_str(),
+               videoUnavailable_.errorCode.c_str(), videoUnavailable_.errorMessage.c_str());
+    HandleResult unavailable;
+    unavailable.state = state_;
+    unavailable.status = videoUnavailable_;
+    return unavailable;
+  }
   if (input.kind == PreviewInputKind::Play && pendingVideo_ && !videoBusy_.ok) {
     // The view waits for a display decoder: one more try (another preview
     // may have let one go), then play() says why there is no picture.
@@ -847,10 +856,14 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
     b.composition = [this] { return composition(); };
     b.entry = entry_;
   }
-  b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+  b.policy = DisplayPolicy();
+  return b;
+}
+
+sherpa_onnx::codec::Policy PreviewPlayer::DisplayPolicy() const {
+  return sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
       sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
       entry_ ? entry_->decodePolicy() : std::nullopt);
-  return b;
 }
 
 Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, PlatformFactory platform) {
@@ -876,6 +889,7 @@ Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, PlatformFac
       forcePlatform_ = true;
       return platformFactory_();
     }
+    ReportVideoUnavailable(st);
     return st;
   }
   ownedVideo_ = std::move(r);
@@ -896,6 +910,17 @@ void PreviewPlayer::HandleCompositorFailure() {
                               fail.errorCode == kErrSwDecoderDisabled;
   VIDEO_LOGW("video.preview compositor failed (%s: %s)", fail.errorCode.c_str(),
              fail.errorMessage.c_str());
+  if (decoderProblem && DisplayPolicy() == sherpa_onnx::codec::Policy::Hardware) {
+    // `hardware` never shows the picture with a software decoder: no switch.
+    vfeed_.reset();
+    video_ = nullptr;
+    CloseHeld(ownedVideo_);
+    usingCompositor_ = false;
+    ReportVideoUnavailable(Status::Fail(
+        kErrDecoderUnavailable,
+        "the hardware decoder cannot show this stream (" + fail.errorMessage + ")"));
+    return;
+  }
   if (decoderProblem && compositorFactory_ && !compositorSwitched_ && entry_ &&
       entry_->packets()) {
     // One switch per preview, to a software decoder from the current position.
@@ -935,6 +960,8 @@ void PreviewPlayer::HandleCompositorFailure() {
       SettleSeekWithoutView();
       return;
     }
+    // No decoder for the policy: the platform renderer reported it already.
+    if (!videoUnavailable_.ok) return;
   }
   PreviewInput in;
   in.kind = PreviewInputKind::RendererFailed;
@@ -2142,6 +2169,19 @@ void PreviewPlayer::TrackUnderruns() {
   }
 }
 
+bool PreviewPlayer::IsDecoderUnavailable(const Status& st) {
+  return st.errorCode == kErrDecoderUnavailable || st.errorCode == kErrSwDecoderDisabled;
+}
+
+void PreviewPlayer::ReportVideoUnavailable(const Status& st) {
+  if (st.ok || !IsDecoderUnavailable(st) || !videoUnavailable_.ok) return;
+  videoUnavailable_ = st;
+  PreviewInput in;
+  in.kind = PreviewInputKind::RendererUnavailable;
+  in.status = st;
+  Post(in, state_.positionUs, NowNs());
+}
+
 Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   Status st = Status::Ok();
   std::unique_ptr<IVideoRenderer> r = MakeOnDisplayPlan(TrackNow(), make, &st);
@@ -2161,6 +2201,7 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
     }
     VIDEO_LOGW("video.preview id=%s no renderer for the view: %s %s", id_.c_str(),
                st.errorCode.c_str(), st.errorMessage.c_str());
+    ReportVideoUnavailable(st);
     return st;
   }
   if (!videoBusy_.ok) {
@@ -2168,6 +2209,7 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
                id_.c_str());
   }
   videoBusy_ = Status::Ok();
+  videoUnavailable_ = Status::Ok();
   lastBusyTryNs_ = 0;
   vfeed_.reset();
   // The readout names the display plan's decoder (`displayDecision_`).
@@ -2445,6 +2487,17 @@ void PreviewPlayer::HandleRendererFailure() {
                    next->name.c_str(), st.errorMessage.c_str());
       }
     }
+  }
+  if (decoderProblem && next == nullptr &&
+      DisplayPolicy() == sherpa_onnx::codec::Policy::Hardware) {
+    // `hardware` has no other decoder to switch to.
+    vfeed_.reset();
+    video_ = nullptr;
+    CloseHeld(ownedVideo_);
+    ReportVideoUnavailable(Status::Fail(
+        kErrDecoderUnavailable,
+        "the hardware decoder cannot show this stream (" + rendererFail_.errorMessage + ")"));
+    return;
   }
   PreviewInput in;
   in.kind = PreviewInputKind::RendererFailed;

@@ -634,6 +634,24 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       restart.state.atLiveEdge = s.atLiveEdge;
       return restart;
     }
+    case PreviewInputKind::RendererUnavailable: {
+      if (!Active(from)) return Illegal(s, input.kind);
+      // Nothing can show the picture under the decode policy, and trying again
+      // gives the same answer: the preview ends, its sound with it.
+      s.state = PreviewState::Error;
+      std::vector<PreviewEffect> fx;
+      PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
+      clk.rate = 0;
+      clk.tUs = nowMediaUs;
+      fx.push_back(clk);
+      fx.push_back(Eff(PreviewEffectKind::AudioPause));
+      PreviewEffect err = Eff(PreviewEffectKind::EmitError);
+      err.code = input.status.errorCode.empty() ? kErrDecoderUnavailable
+                                                : input.status.errorCode;
+      err.message = input.status.errorMessage;
+      fx.push_back(err);
+      return Ok(s, std::move(fx), from);
+    }
     case PreviewInputKind::LiveUpdate: {
       if (!s.isLive) {
         HandleResult r;

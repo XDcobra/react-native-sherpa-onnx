@@ -386,6 +386,16 @@ class PreviewPlayer {
    */
   Status MakeVideoRenderer(const VideoRendererFactory& make);
   /**
+   * No decoder can show the clip for the decode policy (the view's renderer
+   * did not open, or the compositor's hardware decoder produced no picture
+   * under `hardware`): the preview ends in `error` with the status's code, and
+   * play() rejects with it. Only for a status that retrying does not change.
+   */
+  void ReportVideoUnavailable(const Status& st);
+  static bool IsDecoderUnavailable(const Status& st);
+  /** The display decode policy in force (create option, else the clip's, else the global one). */
+  sherpa_onnx::codec::Policy DisplayPolicy() const;
+  /**
    * The view's renderer on the display plan for `track`: each step in turn
    * (the decoder the preview switched to first), each on its slot in the
    * codec arbiter, whose lease the player then holds. A step whose slot is
@@ -465,6 +475,8 @@ class PreviewPlayer {
   VideoRendererFactory pendingVideo_;
   /** Not ok while the waiting view's decoders are all taken (VIDEO_PREVIEW_DECODER_BUSY). */
   Status videoBusy_ = Status::Ok();
+  /** Not ok once no decoder can show the clip for the policy (see ReportVideoUnavailable). */
+  Status videoUnavailable_ = Status::Ok();
   /** When the waiting view last tried for a decoder. */
   int64_t lastBusyTryNs_ = 0;
   sherpa_onnx::codec::Decision displayDecision_;
