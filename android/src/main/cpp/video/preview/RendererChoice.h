@@ -40,15 +40,29 @@ inline const char* RendererModeName(RendererMode m) {
 }
 
 /**
+ * Whether the platform renderer turns a mirrored clip (a clip whose display
+ * matrix flips it). The iOS display layer does; Android's MediaCodec surface
+ * takes a rotation only, so there a mirrored clip needs the compositor.
+ */
+#if defined(__ANDROID__)
+inline constexpr bool kPlatformRendererMirrors = false;
+#else
+inline constexpr bool kPlatformRendererMirrors = true;
+#endif
+
+/**
  * What only the compositor draws, so `Auto` keeps it: a framed picture
  * (canvas / fit / crop), texts, an HDR / Log clip (only the compositor tone
- * maps; the platform layer would show the HDR signal as SDR) and
- * `dynamicRange: 'keepHdr'` (only the compositor's EDR layer carries it).
+ * maps; the platform layer would show the HDR signal as SDR),
+ * `dynamicRange: 'keepHdr'` (only the compositor's EDR layer carries it) and a
+ * mirrored clip where the platform renderer cannot mirror
+ * (`needsMirror` = mirrored and `!kPlatformRendererMirrors`).
  * A composition is another one; `ResolveRendererMode` takes it as its own
  * argument because the player refuses `Platform` with it.
  */
-inline bool AutoKeepsCompositor(bool framed, bool texts, bool hdrOrLog, bool keepHdr = false) {
-  return framed || texts || hdrOrLog || keepHdr;
+inline bool AutoKeepsCompositor(bool framed, bool texts, bool hdrOrLog, bool keepHdr = false,
+                                bool needsMirror = false) {
+  return framed || texts || hdrOrLog || keepHdr || needsMirror;
 }
 
 /**

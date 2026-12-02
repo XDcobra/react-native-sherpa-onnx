@@ -239,7 +239,7 @@ class PreviewPlayer {
   Status AttachCompositor(CompositorFactory compositor, PlatformFactory platform);
   /** The renderer this preview uses for a view now (Compositor or Platform). */
   RendererMode ResolvedRenderer() const;
-  /** A framed picture, texts, an HDR / Log clip or keepHdr: what `Auto` keeps on the compositor. */
+  /** A framed picture, texts, an HDR / Log clip, keepHdr or a clip the platform renderer cannot mirror: what `Auto` keeps on the compositor. */
   bool CompositorOnlyFeature() const;
   /** E25: the clip is HDR or Log (only the compositor tone maps it). */
   bool HdrOrLogClip() const;

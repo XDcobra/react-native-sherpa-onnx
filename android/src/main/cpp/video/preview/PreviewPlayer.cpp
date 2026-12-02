@@ -814,8 +814,10 @@ bool PreviewPlayer::HdrOrLogClip() const {
 }
 
 bool PreviewPlayer::CompositorOnlyFeature() const {
+  const bool mirrored = entry_ && entry_->packets() &&
+                        entry_->packets()->track().transform.mirrorHorizontal;
   return AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip(),
-                             opts_.keepHdr);
+                             opts_.keepHdr, mirrored && !kPlatformRendererMirrors);
 }
 
 RendererMode PreviewPlayer::ResolvedRenderer() const {

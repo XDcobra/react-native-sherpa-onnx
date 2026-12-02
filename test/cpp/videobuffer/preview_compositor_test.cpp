@@ -1012,6 +1012,8 @@ TEST(RendererChoice, AutoIsThePlatformRendererForAPlainClip) {
             M::Compositor);  // HDR / Log clip
   EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(false, false, false, true)),
             M::Compositor);  // keepHdr
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(false, false, false, false, true)),
+            M::Compositor);  // a mirrored clip the platform renderer cannot mirror
   EXPECT_EQ(ResolveRendererMode(M::Auto, true, false, true), M::Compositor);  // composition
 }
 

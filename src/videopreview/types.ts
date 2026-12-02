@@ -362,8 +362,8 @@ export interface VideoPreviewPlayerOptions {
    *   `composition`, `texts`, `canvas` / `fit` / `crop`, HDR and `captureFrame`.
    * - `'auto'` (default): `'platform'`, unless the player is created with
    *   something only the compositor does: a `composition`, `texts`, `canvas` /
-   *   `fit` / `crop`, `dynamicRange: 'keepHdr'`, or an HDR / Log clip (shown
-   *   tone mapped). Then `'compositor'`. If the compositor cannot start on this
+   *   `fit` / `crop`, `dynamicRange: 'keepHdr'`, an HDR / Log clip (shown tone
+   *   mapped), or on Android a mirrored clip. Then `'compositor'`. If the compositor cannot start on this
    *   GPU the view falls back to the platform renderer.
    */
   renderer?: VideoPreviewRendererMode;
