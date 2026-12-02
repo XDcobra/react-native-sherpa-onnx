@@ -108,17 +108,10 @@ EnhancementInitScalars ParseEnhancementInitScalars(
   const EnhancementInitScalars scalars = ParseEnhancementInitScalars(options);
 
   @try {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
-      sherpaonnx::enhancement::bridge::g_enhancement_instances[instanceIdStr] =
-          std::make_unique<sherpaonnx::enhancement::bridge::EnhancementInstanceState>();
-    }
-
-    auto *inst = sherpaonnx::enhancement::bridge::g_enhancement_instances[instanceIdStr].get();
-    if (inst->wrapper == nullptr) {
-      inst->wrapper = std::make_unique<sherpaonnx::EnhancementWrapper>();
-    }
+    // The model load below takes seconds; g_enhancement_mutex is held only for the swap
+    // after it, so other instances stay reachable. The new engine is built on its own
+    // wrapper and replaces the instance's previous one when it is done.
+    auto wrapper = std::make_unique<sherpaonnx::EnhancementWrapper>();
 
     sherpaonnx::EnhancementInitializeResult result;
     if (isCustomInit) {
@@ -137,7 +130,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
 
       sherpaonnx::EnhancementModelPaths paths;
       FillEnhancementModelPathsFromDict(pathsDict, paths);
-      result = inst->wrapper->initializeCustom(
+      result = wrapper->initializeCustom(
           std::string([modelType UTF8String]),
           paths,
           scalars.numThreads,
@@ -151,12 +144,32 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       }
       NSString *modelType = options.modelType();
       std::string modelTypeStr = sherpaonnx::enhancement::bridge::ModelTypeOrAuto(modelType);
-      result = inst->wrapper->initialize(
+      result = wrapper->initialize(
           std::string([modelDir UTF8String]),
           modelTypeStr,
           scalars.numThreads,
           scalars.provider,
           scalars.debug);
+    }
+
+    {
+      // A failed re-init leaves the instance uninitialized, as before; a failed first init
+      // registers nothing.
+      std::unique_ptr<sherpaonnx::EnhancementWrapper> replaced;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
+        auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
+        if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() && result.success) {
+          it = sherpaonnx::enhancement::bridge::g_enhancement_instances
+                   .emplace(instanceIdStr,
+                            std::make_unique<sherpaonnx::enhancement::bridge::EnhancementInstanceState>())
+                   .first;
+        }
+        if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
+          replaced = std::move(it->second->wrapper);
+          it->second->wrapper = std::move(wrapper);
+        }
+      }
     }
 
     if (!result.success) {
@@ -209,17 +222,10 @@ EnhancementInitScalars ParseEnhancementInitScalars(
   const EnhancementInitScalars scalars = ParseEnhancementInitScalars(options);
 
   @try {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
-    if (it == sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end()) {
-      sherpaonnx::enhancement::bridge::g_online_enhancement_instances[instanceIdStr] =
-          std::make_unique<sherpaonnx::enhancement::bridge::OnlineEnhancementInstanceState>();
-    }
-
-    auto *inst = sherpaonnx::enhancement::bridge::g_online_enhancement_instances[instanceIdStr].get();
-    if (inst->wrapper == nullptr) {
-      inst->wrapper = std::make_shared<sherpaonnx::OnlineEnhancementWrapper>();
-    }
+    // The model load below takes seconds; g_enhancement_mutex is held only for the swap
+    // after it, so other instances stay reachable. The new engine is built on its own
+    // wrapper and replaces the instance's previous one when it is done.
+    auto wrapper = std::make_shared<sherpaonnx::OnlineEnhancementWrapper>();
 
     sherpaonnx::EnhancementInitializeResult result;
     if (isCustomInit) {
@@ -238,7 +244,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
 
       sherpaonnx::EnhancementModelPaths paths;
       FillEnhancementModelPathsFromDict(pathsDict, paths);
-      result = inst->wrapper->initializeCustom(
+      result = wrapper->initializeCustom(
           std::string([modelType UTF8String]),
           paths,
           scalars.numThreads,
@@ -252,12 +258,32 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       }
       NSString *modelType = options.modelType();
       std::string modelTypeStr = sherpaonnx::enhancement::bridge::ModelTypeOrAuto(modelType);
-      result = inst->wrapper->initialize(
+      result = wrapper->initialize(
           std::string([modelDir UTF8String]),
           modelTypeStr,
           scalars.numThreads,
           scalars.provider,
           scalars.debug);
+    }
+
+    {
+      // A failed re-init leaves the instance uninitialized, as before; a failed first init
+      // registers nothing.
+      std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> replaced;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
+        auto it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
+        if (it == sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() && result.success) {
+          it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances
+                   .emplace(instanceIdStr,
+                            std::make_unique<sherpaonnx::enhancement::bridge::OnlineEnhancementInstanceState>())
+                   .first;
+        }
+        if (it != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end()) {
+          replaced = std::move(it->second->wrapper);
+          it->second->wrapper = std::move(wrapper);
+        }
+      }
     }
 
     if (!result.success) {

@@ -145,15 +145,10 @@ static void FillSttModelPathsFromDict(
     RCTLogInfo(@"Initializing STT instance %@ initMode=%@ modelDir=%@", instanceId, initMode, modelDir);
 
     @try {
-        std::lock_guard<std::mutex> lock(g_stt_mutex);
-        auto it = g_stt_instances.find(instanceIdStr);
-        if (it == g_stt_instances.end()) {
-            g_stt_instances[instanceIdStr] = std::make_unique<SttInstanceState>();
-        }
-        SttInstanceState *inst = g_stt_instances[instanceIdStr].get();
-        if (inst->wrapper == nullptr) {
-            inst->wrapper = std::make_shared<sherpaonnx::SttWrapper>();
-        }
+        // The model load below takes seconds; g_stt_mutex is held only for the swap after it,
+        // so other instances (and isInitialized checks) stay reachable. The new engine is
+        // built on its own wrapper and replaces the instance's previous one when it is done.
+        auto wrapper = std::make_shared<sherpaonnx::SttWrapper>();
 
         std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
 
@@ -302,7 +297,7 @@ static void FillSttModelPathsFromDict(
             }
             sherpaonnx::SttModelPaths paths;
             FillSttModelPathsFromDict(pathsDict, paths);
-            result = inst->wrapper->initializeCustom(
+            result = wrapper->initializeCustom(
                 modelTypeOpt.value_or(""),
                 paths,
                 debugVal,
@@ -323,12 +318,28 @@ static void FillSttModelPathsFromDict(
                 bpeVocabOpt
             );
         } else {
-            result = inst->wrapper->initialize(
+            result = wrapper->initialize(
                 modelDirStr, quantizationStr, modelTypeOpt, debugVal, hotwordsFileOpt, hotwordsScoreOpt,
                 numThreadsOpt, providerOpt, ruleFstsOpt, ruleFarsOpt, ditherOpt,
                 whisperOptsPtr, senseVoiceOptsPtr, canaryOptsPtr, funasrNanoOptsPtr, qwen3AsrOptsPtr,
                 cohereTranscribeOptsPtr, modelingUnitOpt, bpeVocabOpt);
         }
+
+        std::shared_ptr<sherpaonnx::SttWrapper> replaced;
+        {
+            // A failed re-init leaves the instance uninitialized, as before; a failed first
+            // init registers nothing.
+            std::lock_guard<std::mutex> lock(g_stt_mutex);
+            auto it = g_stt_instances.find(instanceIdStr);
+            if (it == g_stt_instances.end() && result.success) {
+                it = g_stt_instances.emplace(instanceIdStr, std::make_unique<SttInstanceState>()).first;
+            }
+            if (it != g_stt_instances.end()) {
+                replaced = std::move(it->second->wrapper);
+                it->second->wrapper = wrapper;
+            }
+        }
+        replaced.reset();
 
         if (result.success) {
             RCTLogInfo(@"Sherpa-onnx initialized successfully");

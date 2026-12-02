@@ -160,8 +160,8 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
 
   dispatch_async(DiarizationSerialQueue(), ^{
     @try {
-      std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_diarization_mutex);
-      // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
+      // The model load below takes seconds; g_diarization_mutex is held only for the map
+      // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
       auto inst = std::make_shared<sherpaonnx::DiarizationWrapper>();
 
       sherpaonnx::DiarizationInitializeResult result = inst->initialize(
@@ -177,8 +177,22 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
           provider,
           debug);
 
+      std::shared_ptr<sherpaonnx::DiarizationWrapper> replaced;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_diarization_mutex);
+        auto &instances = sherpaonnx::diarization::bridge::g_diarization_instances;
+        auto it = instances.find(instanceIdStr);
+        if (it != instances.end()) {
+          replaced = std::move(it->second);
+          instances.erase(it);
+        }
+        if (result.success) {
+          instances[instanceIdStr] = std::move(inst);
+        }
+      }
+      replaced.reset();
+
       if (!result.success) {
-        sherpaonnx::diarization::bridge::g_diarization_instances.erase(instanceIdStr);
         NSString *errorMsg = result.error.empty()
             ? @"Failed to initialize diarization"
             : [NSString stringWithUTF8String:result.error.c_str()];
@@ -189,9 +203,6 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
         reject(errorCode, errorMsg, nil);
         return;
       }
-
-      sherpaonnx::diarization::bridge::g_diarization_instances[instanceIdStr] =
-          std::move(inst);
 
       NSMutableDictionary *out = [@{
         @"success": @YES,

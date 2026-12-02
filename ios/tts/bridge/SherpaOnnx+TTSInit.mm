@@ -99,17 +99,11 @@ static NSString *TtsTrimmedString(NSString *value) {
     RCTLogInfo(@"Initializing TTS instance %@ initMode=%@ modelDir=%@, modelType: %@", instanceId, initMode, modelDir, modelType);
 
     @try {
-        std::lock_guard<std::mutex> lock(g_tts_mutex);
-        auto it = g_tts_instances.find(instanceIdStr);
-        if (it == g_tts_instances.end()) {
-            g_tts_instances[instanceIdStr] = std::make_shared<TtsInstanceState>();
-        }
-        TtsInstanceState *inst = g_tts_instances[instanceIdStr].get();
-        // Waits for a running batch synthesis on this instance.
-        std::lock_guard<std::mutex> engineLock(*inst->engineMutex);
-        if (inst->wrapper == nullptr) {
-            inst->wrapper = std::make_shared<sherpaonnx::TtsWrapper>();
-        }
+        // The model load below takes seconds; g_tts_mutex is held only for the swap after it,
+        // so other instances (and isInitialized checks) stay reachable. The new engine is built
+        // on its own wrapper and replaces the instance's previous one when it is done; a
+        // synthesis that is already running keeps the previous wrapper alive until it ends.
+        auto wrapper = std::make_shared<sherpaonnx::TtsWrapper>();
 
         std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
         std::string modelTypeStr = [modelType UTF8String];
@@ -163,7 +157,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             }
             sherpaonnx::TtsModelPaths paths;
             FillTtsModelPathsFromDict(pathsDict, paths);
-            result = inst->wrapper->initializeCustom(
+            result = wrapper->initializeCustom(
                 modelTypeStr,
                 paths,
                 static_cast<int32_t>(numThreads),
@@ -178,7 +172,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                 providerOpt
             );
         } else {
-            result = inst->wrapper->initialize(
+            result = wrapper->initialize(
                 modelDirStr,
                 modelTypeStr,
                 static_cast<int32_t>(numThreads),
@@ -195,21 +189,39 @@ static NSString *TtsTrimmedString(NSString *value) {
             );
         }
 
+        std::shared_ptr<sherpaonnx::TtsWrapper> replaced;
+        {
+            // A failed re-init leaves the instance uninitialized, as before; a failed first
+            // init registers nothing.
+            std::lock_guard<std::mutex> lock(g_tts_mutex);
+            auto it = g_tts_instances.find(instanceIdStr);
+            if (it == g_tts_instances.end() && result.success) {
+                it = g_tts_instances.emplace(instanceIdStr, std::make_shared<TtsInstanceState>()).first;
+            }
+            if (it != g_tts_instances.end()) {
+                TtsInstanceState *inst = it->second.get();
+                replaced = std::move(inst->wrapper);
+                inst->wrapper = wrapper;
+                if (result.success) {
+                    inst->modelDir = isCustomInit ? [@"custom" copy] : [modelDir copy];
+                    inst->modelType = [modelType copy];
+                    inst->numThreads = static_cast<int32_t>(numThreads);
+                    inst->debug = debug;
+                    inst->noiseScale = noiseScale ? [noiseScale copy] : nil;
+                    inst->noiseScaleW = noiseScaleW ? [noiseScaleW copy] : nil;
+                    inst->lengthScale = lengthScale ? [lengthScale copy] : nil;
+                    inst->ruleFsts = ruleFsts ? [ruleFsts copy] : nil;
+                    inst->ruleFars = ruleFars ? [ruleFars copy] : nil;
+                    inst->maxNumSentences = (maxNumSentences != nil && [maxNumSentences intValue] >= 1) ? [maxNumSentences copy] : nil;
+                    inst->silenceScale = silenceScale ? [silenceScale copy] : nil;
+                    inst->provider = provider ? [provider copy] : nil;
+                }
+            }
+        }
+        replaced.reset();
+
         if (result.success) {
             RCTLogInfo(@"TTS initialization successful for instance %@", instanceId);
-
-            inst->modelDir = isCustomInit ? [@"custom" copy] : [modelDir copy];
-            inst->modelType = [modelType copy];
-            inst->numThreads = static_cast<int32_t>(numThreads);
-            inst->debug = debug;
-            inst->noiseScale = noiseScale ? [noiseScale copy] : nil;
-            inst->noiseScaleW = noiseScaleW ? [noiseScaleW copy] : nil;
-            inst->lengthScale = lengthScale ? [lengthScale copy] : nil;
-            inst->ruleFsts = ruleFsts ? [ruleFsts copy] : nil;
-            inst->ruleFars = ruleFars ? [ruleFars copy] : nil;
-            inst->maxNumSentences = (maxNumSentences != nil && [maxNumSentences intValue] >= 1) ? [maxNumSentences copy] : nil;
-            inst->silenceScale = silenceScale ? [silenceScale copy] : nil;
-            inst->provider = provider ? [provider copy] : nil;
 
             NSMutableArray *detectedModelsArray = [NSMutableArray array];
             for (const auto& model : result.detectedModels) {
@@ -335,6 +347,7 @@ static NSString *TtsTrimmedString(NSString *value) {
            resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
@@ -462,6 +475,7 @@ static NSString *TtsTrimmedString(NSString *value) {
         RCTLogError(@"%@", errorMsg);
         reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
     }
+    });
 }
 
 @end

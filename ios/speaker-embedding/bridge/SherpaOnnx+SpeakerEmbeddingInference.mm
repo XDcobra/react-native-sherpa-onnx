@@ -153,9 +153,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           options.modelType());
     }
 
-    std::lock_guard<std::mutex> lock(
-        sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_mutex);
-    // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
+    // The model load below takes seconds; g_speaker_embedding_mutex is held only for the map
+    // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
     auto inst = std::make_shared<sherpaonnx::SpeakerEmbeddingExtractorWrapper>();
 
     sherpaonnx::SpeakerEmbeddingInitializeResult result;
@@ -175,18 +174,29 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           scalars.debug);
     }
 
+    std::shared_ptr<sherpaonnx::SpeakerEmbeddingExtractorWrapper> replaced;
+    {
+      std::lock_guard<std::mutex> lock(
+          sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_mutex);
+      auto &extractors = sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_extractors;
+      auto it = extractors.find(instanceIdStr);
+      if (it != extractors.end()) {
+        replaced = std::move(it->second);
+        extractors.erase(it);
+      }
+      if (result.success) {
+        extractors[instanceIdStr] = std::move(inst);
+      }
+    }
+    replaced.reset();
+
     if (!result.success) {
-      sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_extractors.erase(
-          instanceIdStr);
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize speaker embedding extractor"
           : [NSString stringWithUTF8String:result.error.c_str()];
       reject(@"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg, nil);
       return;
     }
-
-    sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_extractors[instanceIdStr] =
-        std::move(inst);
 
     resolve(@{
       @"success": @YES,
@@ -1129,9 +1139,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 
   const std::string managerIdStr = [managerId UTF8String];
   @try {
-    std::lock_guard<std::mutex> lock(
-        sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_mutex);
-    // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
+    // The model load below takes seconds; g_speaker_embedding_mutex is held only for the map
+    // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
     auto inst = std::make_shared<sherpaonnx::SpeakerEmbeddingManagerWrapper>();
     if (!inst->create(dimInt)) {
       sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_managers.erase(

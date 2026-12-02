@@ -145,17 +145,10 @@ static NSString *const kOfflineSeparationOomMessage =
   const SeparationInitScalars scalars = ParseSeparationInitScalars(options);
 
   @try {
-    std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
-    auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
-    if (it == sherpaonnx::separation::bridge::g_separation_instances.end()) {
-      sherpaonnx::separation::bridge::g_separation_instances[instanceIdStr] =
-          std::make_unique<sherpaonnx::separation::bridge::SeparationInstanceState>();
-    }
-
-    auto *inst = sherpaonnx::separation::bridge::g_separation_instances[instanceIdStr].get();
-    if (inst->wrapper == nullptr) {
-      inst->wrapper = std::make_unique<sherpaonnx::SeparationWrapper>();
-    }
+    // The model load below takes seconds; g_separation_mutex is held only for the swap
+    // after it, so other instances stay reachable. The new engine is built on its own
+    // wrapper and replaces the instance's previous one when it is done.
+    auto wrapper = std::make_unique<sherpaonnx::SeparationWrapper>();
 
     sherpaonnx::SeparationInitializeResult result;
     if (isCustomInit) {
@@ -174,7 +167,7 @@ static NSString *const kOfflineSeparationOomMessage =
 
       sherpaonnx::SeparationModelPaths paths;
       FillSeparationModelPathsFromDict(pathsDict, paths);
-      result = inst->wrapper->initializeCustom(
+      result = wrapper->initializeCustom(
           std::string([modelType UTF8String]),
           paths,
           scalars.numThreads,
@@ -187,7 +180,7 @@ static NSString *const kOfflineSeparationOomMessage =
         return;
       }
       NSString *modelType = options.modelType();
-      result = inst->wrapper->initialize(
+      result = wrapper->initialize(
           std::string([modelDir UTF8String]),
           ModelTypeOrAuto(modelType),
           scalars.numThreads,
@@ -195,8 +188,32 @@ static NSString *const kOfflineSeparationOomMessage =
           scalars.debug);
     }
 
+    {
+      // A failed init removes the instance, as before.
+      std::unique_ptr<sherpaonnx::SeparationWrapper> replaced;
+      std::unique_ptr<sherpaonnx::separation::bridge::SeparationInstanceState> erased;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
+        auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
+        if (!result.success) {
+          if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
+            erased = std::move(it->second);
+            sherpaonnx::separation::bridge::g_separation_instances.erase(it);
+          }
+        } else {
+          if (it == sherpaonnx::separation::bridge::g_separation_instances.end()) {
+            it = sherpaonnx::separation::bridge::g_separation_instances
+                     .emplace(instanceIdStr,
+                              std::make_unique<sherpaonnx::separation::bridge::SeparationInstanceState>())
+                     .first;
+          }
+          replaced = std::move(it->second->wrapper);
+          it->second->wrapper = std::move(wrapper);
+        }
+      }
+    }
+
     if (!result.success) {
-      sherpaonnx::separation::bridge::g_separation_instances.erase(instanceIdStr);
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize separation"
           : [NSString stringWithUTF8String:result.error.c_str()];
