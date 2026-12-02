@@ -339,6 +339,12 @@ class PreviewPlayer {
   int64_t audioUnderruns() const { return underruns_.load(); }
 
   std::string SnapshotJson() const;
+  /**
+   * Frames shown on the view's surface since it was last attached. The
+   * Android SurfaceView keeps its window region closed until this is above 0,
+   * so a new surface shows what lies under the view instead of an empty hole.
+   */
+  int64_t framesSinceAttach() const { return framesSinceAttach_.load(); }
 
 #ifdef __ANDROID__
   Status AttachSurface(ANativeWindow* window, double refreshHz);
@@ -583,6 +589,7 @@ class PreviewPlayer {
   /** E23: the last picture size sent as a `videoSizeChanged` event (width << 32 | height). */
   std::atomic<int64_t> videoSizeSent_{0};
   Status rendererFail_ = Status::Ok();
+  std::atomic<int64_t> framesSinceAttach_{0};
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;
   /** The decoder provider of the legacy renderer in use (`TakeVideoRenderer`). */

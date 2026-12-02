@@ -397,6 +397,14 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetMuted(
   if (p) p->SetMuted(muted == JNI_TRUE);
 }
 
+/** Frames shown on the surface since it was last attached (0 for an unknown player). */
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeFramesSinceAttach(
+    JNIEnv* env, jclass, jstring jId) {
+  auto p = Player(env, jId);
+  return p ? static_cast<jlong>(p->framesSinceAttach()) : 0;
+}
+
 /** E23: the size of the picture the preview shows, `[width, height]`, or null. */
 JNIEXPORT jintArray JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeVideoSize(

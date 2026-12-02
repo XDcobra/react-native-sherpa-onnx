@@ -12,6 +12,7 @@
 #include "VideoLog.h"
 #include "demux/BitstreamUtil.h"
 #include "platform/android/AMediaCodecDecoder.h"
+#include "platform/android/AsyncMediaCodec.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -21,6 +22,9 @@ struct SurfaceTextureDecoder::Codec {
   std::mutex mu;
   AMediaCodec* codec = nullptr;
   uint64_t generation = 0;
+  // Asynchronous mode only: what the codec's callbacks announced. Replaced
+  // only after the codec it serves was deleted.
+  std::unique_ptr<CodecCallbackQueue> queue;
 };
 
 namespace {
@@ -42,8 +46,12 @@ struct PendingOutput {
 
 }  // namespace
 
-SurfaceTextureDecoder::SurfaceTextureDecoder(std::string codecName, ANativeWindow* window)
-    : name_(std::move(codecName)), window_(window), codec_(std::make_shared<Codec>()) {}
+SurfaceTextureDecoder::SurfaceTextureDecoder(std::string codecName, ANativeWindow* window,
+                                             bool callbacks)
+    : name_(std::move(codecName)),
+      window_(window),
+      callbacks_(callbacks),
+      codec_(std::make_shared<Codec>()) {}
 
 SurfaceTextureDecoder::~SurfaceTextureDecoder() { Close(); }
 
@@ -64,18 +72,27 @@ Status SurfaceTextureDecoder::Configure(const VideoTrackInfo& track) {
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, track.codedWidth);
   AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, track.codedHeight);
   AMediaCodecDecoder::ApplyCsd(fmt, track.codec, track.codecConfig);
+  // Close() deleted the previous codec, so no callback reaches the old queue.
+  std::unique_ptr<CodecCallbackQueue> queue;
+  if (callbacks_) {
+    queue = std::make_unique<CodecCallbackQueue>();
+    if (!InstallCodecCallbacks(c, queue.get())) queue.reset();
+  }
   const media_status_t ms = AMediaCodec_configure(c, fmt, window_, nullptr, 0);
   AMediaFormat_delete(fmt);
   if (ms != AMEDIA_OK || AMediaCodec_start(c) != AMEDIA_OK) {
     AMediaCodec_delete(c);
     return Status::Fail(kErrDecoderUnavailable, "configure " + name_);
   }
+  const bool async = queue != nullptr;
   {
     std::lock_guard<std::mutex> lock(codec_->mu);
     codec_->codec = c;
+    codec_->queue = std::move(queue);
     ++codec_->generation;
   }
-  VIDEO_LOGI("video.gpu st-decoder %s %dx%d", name_.c_str(), track.codedWidth, track.codedHeight);
+  VIDEO_LOGI("video.gpu st-decoder %s %dx%d%s", name_.c_str(), track.codedWidth,
+             track.codedHeight, async ? " async" : "");
   return Status::Ok();
 }
 
@@ -94,7 +111,7 @@ Status SurfaceTextureDecoder::Submit(const EncodedPacket& packet) {
     size = annexb.size();
   }
   Pump(0);
-  const ssize_t ix = AMediaCodec_dequeueInputBuffer(c, 0);
+  const ssize_t ix = DequeueInput(0);
   if (ix == AMEDIACODEC_INFO_TRY_AGAIN_LATER) return Status::Fail(kErrTryAgain, "input buffer");
   if (ix < 0) return Status::Fail(kErrDecodeFailed, "input buffer");
   size_t cap = 0;
@@ -102,11 +119,13 @@ Status SurfaceTextureDecoder::Submit(const EncodedPacket& packet) {
   if (buf == nullptr || cap < size) {
     // The slot was dequeued: queue it empty, or the decoder loses an input
     // slot for every oversized packet.
+    NoteQueued();
     AMediaCodec_queueInputBuffer(c, static_cast<size_t>(ix), 0, 0, 0, 0);
     return Status::Fail(kErrDecodeFailed, "input size");
   }
   std::memcpy(buf, data, size);
   const uint32_t flags = (packet.flags & kSampleKey) ? AMEDIACODEC_BUFFER_FLAG_KEY_FRAME : 0;
+  NoteQueued();
   AMediaCodec_queueInputBuffer(c, static_cast<size_t>(ix), 0, size,
                                static_cast<uint64_t>(packet.ptsUs), flags);
   queued_ = true;
@@ -121,8 +140,9 @@ Status SurfaceTextureDecoder::SignalEnd() {
   // emitting); bounded, a decoder that stops producing fails.
   for (int i = 0; i < 200; ++i) {
     Pump(0);
-    const ssize_t ix = AMediaCodec_dequeueInputBuffer(c, 10000);
+    const ssize_t ix = DequeueInput(10000);
     if (ix >= 0) {
+      NoteQueued();
       AMediaCodec_queueInputBuffer(c, static_cast<size_t>(ix), 0, 0, 0,
                                    AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
       endQueued_ = true;
@@ -141,6 +161,12 @@ Status SurfaceTextureDecoder::Flush() {
   ++codec_->generation;
   if (codec_->codec != nullptr && (queued_ || endQueued_)) {
     AMediaCodec_flush(codec_->codec);
+    if (codec_->queue) {
+      // Asynchronous mode: the indices announced before are invalid, and the
+      // codec stays flushed until it is started again.
+      codec_->queue->Clear();
+      AMediaCodec_start(codec_->codec);
+    }
   }
   queued_ = false;
   sawEos_ = false;
@@ -167,13 +193,45 @@ void SurfaceTextureDecoder::ReadOutputFormat() {
   AMediaFormat_delete(f);
 }
 
+ssize_t SurfaceTextureDecoder::DequeueInput(int64_t timeoutUs) {
+  CodecCallbackQueue* q = codec_->queue.get();
+  if (q == nullptr) return AMediaCodec_dequeueInputBuffer(codec_->codec, timeoutUs);
+  const int32_t ix = q->TakeInput(timeoutUs);
+  return ix >= 0 ? ix : AMEDIACODEC_INFO_TRY_AGAIN_LATER;
+}
+
+void SurfaceTextureDecoder::NoteQueued() {
+  if (codec_->queue) codec_->queue->NoteQueued();
+}
+
 void SurfaceTextureDecoder::Pump(int64_t timeoutUs) {
   AMediaCodec* c = codec_->codec;
   if (c == nullptr) return;
+  CodecCallbackQueue* q = codec_->queue.get();
   int64_t wait = timeoutUs;
   for (int spin = 0; spin < 16; ++spin) {
     AMediaCodecBufferInfo info;
-    const ssize_t ix = AMediaCodec_dequeueOutputBuffer(c, &info, wait);
+    ssize_t ix;
+    if (q != nullptr) {
+      CodecCallbackQueue::Output o;
+      const auto kind = q->TakeOutput(wait, &o);
+      if (kind == CodecCallbackQueue::Kind::Buffer) {
+        ix = o.index;
+        info.offset = 0;
+        info.size = o.size;
+        info.presentationTimeUs = o.ptsUs;
+        info.flags = o.flags;
+      } else if (kind == CodecCallbackQueue::Kind::FormatChanged) {
+        ix = AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED;
+      } else if (kind == CodecCallbackQueue::Kind::Error &&
+                 (q->lastError() == 1100 || q->lastError() == 1101)) {
+        ix = -q->lastError();  // insufficient resource / reclaimed, as below
+      } else {
+        ix = AMEDIACODEC_INFO_TRY_AGAIN_LATER;
+      }
+    } else {
+      ix = AMediaCodec_dequeueOutputBuffer(c, &info, wait);
+    }
     wait = 0;
     if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
       ReadOutputFormat();

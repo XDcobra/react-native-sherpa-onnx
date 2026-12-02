@@ -432,6 +432,7 @@ set(SOURCES
     video/preview/PreviewOptions.cpp
     video/preview/DisplayDecoderChoice.cpp
     video/preview/SurfaceCodecRenderer.cpp
+    video/platform/android/AsyncMediaCodec.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
     video/platform/android/FfmpegSurfaceRenderer.cpp
     video/platform/android/EglWindowGl.cpp

@@ -43,7 +43,7 @@ int MatrixCodeOf(const VideoTrackInfo& t) { return compose::MatrixCode(t.matrix)
 
 Result<std::unique_ptr<SurfaceTextureInput>> SurfaceTextureInput::Create(
     GlesGpuDevice* device, const std::string& decoderName, const ExternalPlan& plan,
-    const VideoTrackInfo& track, LatchPath latch) {
+    const VideoTrackInfo& track, LatchPath latch, bool callbacks) {
   Result<std::unique_ptr<SurfaceTextureInput>> r;
   if (plan.mode == ExternalMode::Upload) {
     r.status = Status::Fail(kErrInvalidArgument, "the colour plan of this stream is upload");
@@ -69,7 +69,8 @@ Result<std::unique_ptr<SurfaceTextureInput>> SurfaceTextureInput::Create(
   }
   in->sink_ = std::move(sink.value);
   in->sink_->SetLatchPath(latch);  // Java where the NDK one does not exist
-  in->decoder_ = std::make_shared<SurfaceTextureDecoder>(decoderName, in->sink_->window());
+  in->decoder_ =
+      std::make_shared<SurfaceTextureDecoder>(decoderName, in->sink_->window(), callbacks);
   r.value = std::move(in);
   return r;
 }

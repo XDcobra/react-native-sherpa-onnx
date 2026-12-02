@@ -693,6 +693,7 @@ std::string ErrorJson(const char* code, const std::string& message) {
 }  // namespace
 
 void PreviewPlayer::RecordFrameShown() {
+  framesSinceAttach_.fetch_add(1);
   const int64_t now = NowNs();
   std::lock_guard<std::mutex> l(shownMu_);
   shownNs_.push_back(now);
@@ -2321,6 +2322,7 @@ std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeSurfaceRenderer(
 
 Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  framesSinceAttach_.store(0);
   refreshHz_ = refreshHz > 1 ? refreshHz : 60.0;
   vsync_->SetPeriod(static_cast<int64_t>(1e9 / refreshHz_));
   // A renderer still holding the previous window lets go of it first: the
