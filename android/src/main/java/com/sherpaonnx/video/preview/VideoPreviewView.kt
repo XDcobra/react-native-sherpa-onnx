@@ -54,8 +54,10 @@ class VideoPreviewView(
       Choreographer.getInstance().postFrameCallback(this)
     }
   }
-  private val surfaceView: SurfaceView?
-  private val textureView: TextureView?
+  // The picture child. A real player change replaces it (see [setPlayerId]); callbacks of a
+  // replaced child are ignored.
+  private var surfaceView: SurfaceView? = null
+  private var textureView: TextureView? = null
   private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
   private val displayListener = object : DisplayManager.DisplayListener {
     override fun onDisplayAdded(displayId: Int) {}
@@ -68,41 +70,54 @@ class VideoPreviewView(
 
   init {
     clipChildren = true
+    createChild()
+    displayManager?.registerDisplayListener(displayListener, handler)
+  }
+
+  /** Makes the SurfaceView / TextureView that shows the picture; a new one has no picture. */
+  private fun createChild() {
     if (useTexture) {
-      surfaceView = null
       val tv = TextureView(context)
       textureView = tv
       tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+          if (tv !== textureView) return
           attach(Surface(st))
         }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+          if (tv !== textureView) return
           layoutChild()
         }
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-          detach()
+          if (tv === textureView) detach()
           return true
         }
         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
       }
       addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     } else {
-      textureView = null
       val sv = SurfaceView(context)
       surfaceView = sv
       sv.holder.addCallback(object : SurfaceHolder.Callback2 {
         override fun surfaceCreated(holder: SurfaceHolder) {
+          if (sv !== surfaceView) return
           attach(holder.surface)
         }
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+          if (sv !== surfaceView) return
           layoutChild()
         }
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+          if (sv !== surfaceView) return
           finishReveal()
           detach()
         }
         override fun surfaceRedrawNeeded(holder: SurfaceHolder) {}
         override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
+          if (sv !== surfaceView) {
+            drawingFinished.run()
+            return
+          }
           pendingDrawFinished?.run()
           pendingDrawFinished = null
           if (revealing) {
@@ -114,17 +129,39 @@ class VideoPreviewView(
       })
       addView(sv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     }
-    displayManager?.registerDisplayListener(displayListener, handler)
+  }
+
+  /**
+   * A surface keeps the last picture its producer put on it. After a real player change the old
+   * clip's picture must not stay (the new player may never show one: decoder unavailable, error),
+   * so the picture child is replaced by a fresh one, which is empty like a new view.
+   */
+  private fun replaceChild() {
+    finishReveal()
+    surfaceView?.let { removeView(it) }
+    textureView?.let { removeView(it) }
+    surfaceView = null
+    textureView = null
+    // The Surface of a TextureView is ours; a SurfaceView's belongs to its holder.
+    if (useTexture) surface?.release()
+    surface = null
+    createChild()
   }
 
   fun setPlayerId(id: String?) {
     if (playerId == id) return
-    if (playerId != null) {
-      VideoPreviewService.detachSurface(playerId!!)
+    val old = playerId
+    if (old != null) {
+      // The old player gives the surface back (its decoder / EGL surface closes) before the
+      // picture child is replaced; the old player itself may live on.
+      VideoPreviewService.detachSurface(old)
+      replaceChild()
     }
     playerId = id
     // A player swapped on a mounted view lays out at its own picture's aspect.
-    if (updateVideoSize()) layoutChild()
+    updateVideoSize()
+    // A replaced child is not laid out until this: the view's own layout pass is not repeated.
+    layoutChild()
     surface?.let { s ->
       if (id != null) {
         hideUntilFirstFrame()
