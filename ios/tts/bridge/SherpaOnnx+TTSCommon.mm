@@ -1,4 +1,5 @@
 #import "SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 @interface SherpaOnnx (TTSCommonInternal)
 - (void)so_initializeTts:(NSString *)instanceId
@@ -37,7 +38,9 @@
           quantization:(NSString * _Nullable)quantization
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunDetect( ^{
   [self so_detectTtsModel:modelDir assetName:assetName modelType:modelType quantization:quantization resolve:resolve reject:reject];
+  });
 }
 
 - (void)getTtsSampleRate:(NSString *)instanceId

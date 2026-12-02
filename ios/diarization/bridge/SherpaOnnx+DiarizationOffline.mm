@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -20,15 +21,6 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
     return std::nullopt;
   }
   return std::string([value UTF8String]);
-}
-
-dispatch_queue_t DiarizationSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.diarization", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
 }
 
 float OptFloat(std::optional<double> value, float fallback) {
@@ -158,10 +150,10 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     debug = debugOpt.value();
   }
 
-  dispatch_async(DiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
-      std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_diarization_mutex);
-      // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
+      // The model load below takes seconds; g_diarization_mutex is held only for the map
+      // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
       auto inst = std::make_shared<sherpaonnx::DiarizationWrapper>();
 
       sherpaonnx::DiarizationInitializeResult result = inst->initialize(
@@ -177,8 +169,22 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
           provider,
           debug);
 
+      std::shared_ptr<sherpaonnx::DiarizationWrapper> replaced;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_diarization_mutex);
+        auto &instances = sherpaonnx::diarization::bridge::g_diarization_instances;
+        auto it = instances.find(instanceIdStr);
+        if (it != instances.end()) {
+          replaced = std::move(it->second);
+          instances.erase(it);
+        }
+        if (result.success) {
+          instances[instanceIdStr] = std::move(inst);
+        }
+      }
+      replaced.reset();
+
       if (!result.success) {
-        sherpaonnx::diarization::bridge::g_diarization_instances.erase(instanceIdStr);
         NSString *errorMsg = result.error.empty()
             ? @"Failed to initialize diarization"
             : [NSString stringWithUTF8String:result.error.c_str()];
@@ -189,9 +195,6 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
         reject(errorCode, errorMsg, nil);
         return;
       }
-
-      sherpaonnx::diarization::bridge::g_diarization_instances[instanceIdStr] =
-          std::move(inst);
 
       NSMutableDictionary *out = [@{
         @"success": @YES,
@@ -290,7 +293,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     }
   }
 
-  dispatch_async(DiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
       PaOfflineSampleView pcmView;
       std::string pcmErrCode;
@@ -428,7 +431,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   }
 
   std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(DiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
       auto wrapper =
           sherpaonnx::diarization::bridge::LookupDiarization(instanceIdStr);
@@ -473,7 +476,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
   }
 
   std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(DiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
       auto wrapper =
           sherpaonnx::diarization::bridge::LookupDiarization(instanceIdStr);
@@ -548,7 +551,7 @@ NSString *RejectCodeForProcess(const sherpaonnx::DiarizationProcessResult &resul
     return;
   }
   const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(DiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
       std::shared_ptr<sherpaonnx::DiarizationWrapper> doomed;
       {

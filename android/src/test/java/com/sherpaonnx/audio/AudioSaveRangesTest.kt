@@ -7,29 +7,29 @@ import org.junit.Test
 class AudioSaveRangesTest {
   @Test
   fun normalizeMergesOverlappingAndTouching() {
-    val merged = AudioSaveRanges.normalizeMs(
+    val merged = AudioSaveRanges.normalizeUs(
       listOf(
-        AudioSaveRanges.MsRange(100.0, 200.0),
-        AudioSaveRanges.MsRange(50.0, 80.0),
-        AudioSaveRanges.MsRange(180.0, 250.0),
-        AudioSaveRanges.MsRange(250.0, 300.0),
+        AudioSaveRanges.UsRange(100_000.0, 200_000.0),
+        AudioSaveRanges.UsRange(50_000.0, 80_000.0),
+        AudioSaveRanges.UsRange(180_000.0, 250_000.0),
+        AudioSaveRanges.UsRange(250_000.0, 300_000.0),
       )
     )
     assertEquals(2, merged.size)
-    assertEquals(50.0, merged[0].startMs, 0.0)
-    assertEquals(80.0, merged[0].endMs, 0.0)
-    assertEquals(100.0, merged[1].startMs, 0.0)
-    assertEquals(300.0, merged[1].endMs, 0.0)
+    assertEquals(50_000.0, merged[0].fromUs, 0.0)
+    assertEquals(80_000.0, merged[0].toUs, 0.0)
+    assertEquals(100_000.0, merged[1].fromUs, 0.0)
+    assertEquals(300_000.0, merged[1].toUs, 0.0)
   }
 
   @Test
   fun toFrameSpansClampsAndDropsEmpty() {
-    // 16 kHz: 1000 ms = 16000 frames
+    // 16 kHz: 1 s (1_000_000 µs) = 16000 frames
     val spans = AudioSaveRanges.toFrameSpans(
       listOf(
-        AudioSaveRanges.MsRange(-100.0, 500.0),
-        AudioSaveRanges.MsRange(900.0, 2000.0),
-        AudioSaveRanges.MsRange(1500.0, 1500.0),
+        AudioSaveRanges.UsRange(-100_000.0, 500_000.0),
+        AudioSaveRanges.UsRange(900_000.0, 2000_000.0),
+        AudioSaveRanges.UsRange(1500_000.0, 1500_000.0),
       ),
       sampleRate = 16000,
       totalFrames = 16000L,
@@ -45,7 +45,7 @@ class AudioSaveRangesTest {
   @Test
   fun emptySelectionWhenAllOutOfBounds() {
     val spans = AudioSaveRanges.toFrameSpans(
-      listOf(AudioSaveRanges.MsRange(5000.0, 6000.0)),
+      listOf(AudioSaveRanges.UsRange(5000_000.0, 6000_000.0)),
       sampleRate = 16000,
       totalFrames = 16000L,
     )

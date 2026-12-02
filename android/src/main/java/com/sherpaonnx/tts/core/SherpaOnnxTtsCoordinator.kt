@@ -33,14 +33,12 @@ internal class SherpaOnnxTtsCoordinator(
   private val reactContext = context
   private val repository = TtsEngineRepository()
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val ttsInitExecutor = Executors.newSingleThreadExecutor()
 
   private val initializationService = TtsInitializationService(
     context,
     repository,
     detectTtsModel,
     mainHandler,
-    ttsInitExecutor
   )
 
   private val ttsSynthesisExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -52,7 +50,6 @@ internal class SherpaOnnxTtsCoordinator(
 
   private val lifecycleService = TtsLifecycleService(
     repository,
-    ttsInitExecutor,
     detectTtsModel
   )
 

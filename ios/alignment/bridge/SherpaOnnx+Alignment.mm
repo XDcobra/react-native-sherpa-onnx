@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -221,6 +222,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     std::string modelDirStr = (modelDir != nil) ? [modelDir UTF8String] : "";
     std::string modelTypeStr =
@@ -241,6 +243,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                                       @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)alignOfflineTextToAudio:(NSString *)textInBufferId

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "../core/LanguageIdBridgeUtils.h"
 
@@ -25,6 +26,7 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     auto modelDirOpt = OptionalUtf8String(modelDir);
     auto assetNameOpt = OptionalUtf8String(assetName);
@@ -41,6 +43,7 @@ std::optional<std::string> OptionalUtf8String(NSString *value) {
            [NSString stringWithFormat:@"Language ID detect failed: %@", exception.reason],
            nil);
   }
+  });
 }
 
 @end

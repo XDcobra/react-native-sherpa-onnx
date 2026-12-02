@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -14,15 +15,6 @@
 #include <vector>
 
 namespace {
-
-dispatch_queue_t LanguageIdSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.languageid", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 }  // namespace
 
@@ -61,7 +53,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     provider = [options.provider() UTF8String];
   }
 
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
       auto wrapper = std::make_shared<sherpaonnx::SpokenLanguageIdWrapper>();
       const auto init = wrapper->initialize(
@@ -158,7 +150,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     return;
   }
 
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
       int sampleRate = inSampleRate;
       int rangeStart = -1;
@@ -246,7 +238,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     return;
   }
   const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     sherpaonnx::language_id::bridge::RemoveLanguageId(instanceIdStr);
     resolve(nil);
   });
@@ -352,7 +344,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     }
   }
 
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
       std::vector<SegRecord> speechSpans;
       speechSpans.reserve(inputSegments.size());

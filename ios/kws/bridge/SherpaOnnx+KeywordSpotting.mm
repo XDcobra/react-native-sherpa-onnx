@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -89,6 +90,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"KWS_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -121,13 +123,17 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
           : "cpu";
 
   try {
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    if (g_kws_instances.find(key) != g_kws_instances.end()) {
-      reject(@"KWS_INIT_FAILED",
-             [NSString stringWithFormat:
-                 @"Keyword spotting instance already exists: %@", instanceId],
-             nil);
-      return;
+    // The model load below takes seconds; g_kws_mutex is held only for the lookup before
+    // and the insert after it, so other instances stay reachable.
+    {
+      std::lock_guard<std::mutex> lock(g_kws_mutex);
+      if (g_kws_instances.find(key) != g_kws_instances.end()) {
+        reject(@"KWS_INIT_FAILED",
+               [NSString stringWithFormat:
+                   @"Keyword spotting instance already exists: %@", instanceId],
+               nil);
+        return;
+      }
     }
 
     auto wrapper = std::make_unique<sherpaonnx::KwsEngineWrapper>();
@@ -152,7 +158,18 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       return;
     }
 
-    g_kws_instances.emplace(key, std::move(wrapper));
+    {
+      std::lock_guard<std::mutex> lock(g_kws_mutex);
+      if (g_kws_instances.find(key) != g_kws_instances.end()) {
+        wrapper->unload();
+        reject(@"KWS_INIT_FAILED",
+               [NSString stringWithFormat:
+                   @"Keyword spotting instance already exists: %@", instanceId],
+               nil);
+        return;
+      }
+      g_kws_instances.emplace(key, std::move(wrapper));
+    }
     RCTLogInfo(@"[SherpaOnnx:kws] initialized instanceId=%@", instanceId);
     resolve(@{@"success" : @YES});
   } catch (const std::exception &e) {
@@ -160,6 +177,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   } catch (...) {
     reject(@"KWS_INIT_FAILED", @"Unknown keyword spotting init error", nil);
   }
+    });
 }
 
 - (void)startKwsPipeline:(NSString *)instanceId
@@ -377,6 +395,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -422,6 +441,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   } catch (...) {
     reject(@"KWS_INTERNAL_ERROR", @"Unknown keyword spotting unload error", nil);
   }
+    });
 }
 
 @end

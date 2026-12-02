@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 
 #include "sherpa-onnx-model-detect.h"
@@ -28,6 +29,7 @@ NSString *String(const std::string &value) {
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     const auto result = sherpaonnx::DetectKwsModel(
         OptionalUtf8(modelDir),
@@ -73,6 +75,7 @@ NSString *String(const std::string &value) {
            [NSString stringWithFormat:@"KWS detect failed: %@", exception.reason],
            nil);
   }
+  });
 }
 
 @end

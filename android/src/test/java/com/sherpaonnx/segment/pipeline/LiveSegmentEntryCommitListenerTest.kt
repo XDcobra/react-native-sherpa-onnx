@@ -39,7 +39,7 @@ class LiveSegmentEntryCommitListenerTest {
       startSample = 0,
       endSample = 1600,
       sampleRate = 16000,
-      durationMs = 100,
+      durationUs = 100_000L,
       confidence = null,
       payloadJson = """{"source":"manual"}""",
     )
@@ -64,7 +64,7 @@ class LiveSegmentEntryCommitListenerTest {
       startSample = 0,
       endSample = 1600,
       sampleRate = 16000,
-      durationMs = 100,
+      durationUs = 100_000L,
       confidence = null,
       payloadJson = """{"source":"manual"}""",
     )
@@ -75,7 +75,7 @@ class LiveSegmentEntryCommitListenerTest {
       startSample = 1600,
       endSample = 3200,
       sampleRate = 16000,
-      durationMs = 100,
+      durationUs = 100_000L,
       confidence = null,
       payloadJson = """{"source":"manual"}""",
     )
@@ -98,7 +98,7 @@ class LiveSegmentEntryCommitListenerTest {
       startSample = 0,
       endSample = 1600,
       sampleRate = 16000,
-      durationMs = 100,
+      durationUs = 100_000L,
       confidence = null,
       payloadJson = """{"source":"manual"}""",
     )
@@ -111,7 +111,7 @@ class LiveSegmentEntryCommitListenerTest {
         startSample = 1600,
         endSample = 3200,
         sampleRate = 16000,
-        durationMs = 100,
+        durationUs = 100_000L,
         confidence = null,
         payloadJson = """{"source":"manual"}""",
       )

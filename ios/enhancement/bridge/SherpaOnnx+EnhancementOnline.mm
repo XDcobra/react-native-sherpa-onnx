@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
@@ -18,6 +19,7 @@
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -37,6 +39,7 @@
     sherpaonnx::enhancement::bridge::g_online_enhancement_instances.erase(it);
   }
   resolve(nil);
+    });
 }
 
 - (void)startEnhancementPipeline:(NSString *)instanceId

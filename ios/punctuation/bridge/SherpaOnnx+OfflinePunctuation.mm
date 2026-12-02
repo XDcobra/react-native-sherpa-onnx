@@ -1,4 +1,6 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -114,6 +116,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -253,6 +256,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   } @catch (...) {
     reject(kInitErr, [NSString stringWithFormat:@"Offline punctuation init: %@", @"unexpected native error"], nil);
   }
+    });
 }
 
 - (void)punctuateOfflineTextBuffers:(NSString *)instanceId
@@ -272,6 +276,9 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     reject(kNotFound, [NSString stringWithFormat:@"Offline punctuation instance not found: %@", instanceId], nil);
     return;
   }
+  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
+  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  SherpaOnnxRunInference(@"punctuation", instanceId, ^{
   if (textInId == nil || [textInId hasPrefix:@"txt_off_"] == NO) {
     reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text in, got %@", textInId], nil);
     return;
@@ -344,6 +351,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     return;
   }
   resolve(@{@"processingTimeMs" : @(ms)});
+  });
 }
 
 - (void)punctuateOfflineString:(NSString *)instanceId
@@ -367,6 +375,9 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     reject(kNotFound, [NSString stringWithFormat:@"Offline punctuation instance not found: %@", instanceId], nil);
     return;
   }
+  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
+  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  SherpaOnnxRunInference(@"punctuation", instanceId, ^{
   if (textOutId == nil || [textOutId hasPrefix:@"txt_off_"] == NO) {
     reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text out, got %@", textOutId], nil);
     return;
@@ -420,12 +431,14 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     return;
   }
   resolve(@{@"processingTimeMs" : @(ms)});
+  });
 }
 
 - (void)destroyPunctuation:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -433,6 +446,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   std::string iid = [instanceId UTF8String];
   sherpaonnx::punctuation::bridge::RemoveOfflinePunctuation(iid);
   resolve(nil);
+    });
 }
 
 - (void)startPunctuationOfflineLivePipeline:(NSString *)instanceId

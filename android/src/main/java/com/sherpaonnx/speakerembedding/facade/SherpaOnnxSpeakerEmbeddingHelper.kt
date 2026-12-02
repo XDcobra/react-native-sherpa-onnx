@@ -23,7 +23,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     quantization: String?
   ) -> HashMap<String, Any>?,
 ) {
-  private val executor = Executors.newSingleThreadExecutor()
 
   // Standalone embedding calls run here so the module thread stays free to
   // deliver a cancel while one is computing.
@@ -33,7 +32,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   private fun extractorGateKey(instanceId: String): String = "speaker-emb:$instanceId"
 
   fun shutdown() {
-    executor.shutdownNow()
     computeExecutor.shutdownNow()
     val ids = activeExtractorIds.toList()
     activeExtractorIds.clear()
@@ -855,7 +853,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
 
-    executor.execute {
+    computeExecutor.execute {
       try {
         val sampleRate = audioInEntry.sampleRate
         val allSegments = segmentsInEntry.snapshotSegments()

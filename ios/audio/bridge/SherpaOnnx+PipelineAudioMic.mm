@@ -5,6 +5,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -200,6 +201,7 @@ static void paMicAQInputCallback(
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
   @try {
     paMicStopQueue();
 
@@ -344,14 +346,17 @@ static void paMicAQInputCallback(
   } @catch (NSException *e) {
     reject(kPAMicErrCaptureError, e.reason, nil);
   }
+  });
 }
 
 - (void)stopMicToLiveAudioBuffer:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
   paMicStopQueue();
   [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
   resolve(nil);
+  });
 }
 
 - (void)listAvailableInputDevices:(RCTPromiseResolveBlock)resolve

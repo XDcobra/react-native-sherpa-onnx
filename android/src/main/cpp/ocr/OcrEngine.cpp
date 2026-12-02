@@ -379,7 +379,7 @@ OcrEngineRegistry& OcrEngineRegistry::Instance() {
 OcrEngine& OcrEngineRegistry::Create(const std::string& instance_id) {
   std::lock_guard<std::mutex> lock(mutex_);
   auto& slot = engines_[instance_id];
-  slot = std::make_unique<OcrEngine>();
+  slot = std::make_shared<OcrEngine>();
   return *slot;
 }
 
@@ -390,14 +390,24 @@ OcrEngine* OcrEngineRegistry::Get(const std::string& instance_id) {
   return it->second.get();
 }
 
-bool OcrEngineRegistry::Destroy(const std::string& instance_id) {
+std::shared_ptr<OcrEngine> OcrEngineRegistry::Acquire(const std::string& instance_id) {
   std::lock_guard<std::mutex> lock(mutex_);
   auto it = engines_.find(instance_id);
-  if (it == engines_.end()) return false;
-  if (it->second) {
-    it->second->Release();
+  if (it == engines_.end()) return nullptr;
+  return it->second;
+}
+
+bool OcrEngineRegistry::Destroy(const std::string& instance_id) {
+  std::shared_ptr<OcrEngine> removed;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = engines_.find(instance_id);
+    if (it == engines_.end()) return false;
+    removed = std::move(it->second);
+    engines_.erase(it);
   }
-  engines_.erase(it);
+  // The engine is released when the last reference goes, outside the registry lock.
+  removed.reset();
   return true;
 }
 

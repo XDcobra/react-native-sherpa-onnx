@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
@@ -100,6 +101,7 @@ std::string ModelTypeOrAuto(NSString *modelType) {
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     auto modelDirOpt = OptionalUtf8String(modelDir);
     auto assetNameOpt = OptionalUtf8String(assetName);
@@ -114,6 +116,7 @@ std::string ModelTypeOrAuto(NSString *modelType) {
            [NSString stringWithFormat:@"Separation detect failed: %@", exception.reason],
            nil);
   }
+  });
 }
 
 @end

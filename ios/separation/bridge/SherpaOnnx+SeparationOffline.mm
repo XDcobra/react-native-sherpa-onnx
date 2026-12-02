@@ -1,4 +1,6 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -129,6 +131,7 @@ static NSString *const kOfflineSeparationOomMessage =
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"separation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -143,17 +146,10 @@ static NSString *const kOfflineSeparationOomMessage =
   const SeparationInitScalars scalars = ParseSeparationInitScalars(options);
 
   @try {
-    std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
-    auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
-    if (it == sherpaonnx::separation::bridge::g_separation_instances.end()) {
-      sherpaonnx::separation::bridge::g_separation_instances[instanceIdStr] =
-          std::make_unique<sherpaonnx::separation::bridge::SeparationInstanceState>();
-    }
-
-    auto *inst = sherpaonnx::separation::bridge::g_separation_instances[instanceIdStr].get();
-    if (inst->wrapper == nullptr) {
-      inst->wrapper = std::make_unique<sherpaonnx::SeparationWrapper>();
-    }
+    // The model load below takes seconds; g_separation_mutex is held only for the swap
+    // after it, so other instances stay reachable. The new engine is built on its own
+    // wrapper and replaces the instance's previous one when it is done.
+    auto wrapper = std::make_unique<sherpaonnx::SeparationWrapper>();
 
     sherpaonnx::SeparationInitializeResult result;
     if (isCustomInit) {
@@ -172,7 +168,7 @@ static NSString *const kOfflineSeparationOomMessage =
 
       sherpaonnx::SeparationModelPaths paths;
       FillSeparationModelPathsFromDict(pathsDict, paths);
-      result = inst->wrapper->initializeCustom(
+      result = wrapper->initializeCustom(
           std::string([modelType UTF8String]),
           paths,
           scalars.numThreads,
@@ -185,7 +181,7 @@ static NSString *const kOfflineSeparationOomMessage =
         return;
       }
       NSString *modelType = options.modelType();
-      result = inst->wrapper->initialize(
+      result = wrapper->initialize(
           std::string([modelDir UTF8String]),
           ModelTypeOrAuto(modelType),
           scalars.numThreads,
@@ -193,8 +189,32 @@ static NSString *const kOfflineSeparationOomMessage =
           scalars.debug);
     }
 
+    {
+      // A failed init removes the instance, as before.
+      std::shared_ptr<sherpaonnx::SeparationWrapper> replaced;
+      std::unique_ptr<sherpaonnx::separation::bridge::SeparationInstanceState> erased;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
+        auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
+        if (!result.success) {
+          if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
+            erased = std::move(it->second);
+            sherpaonnx::separation::bridge::g_separation_instances.erase(it);
+          }
+        } else {
+          if (it == sherpaonnx::separation::bridge::g_separation_instances.end()) {
+            it = sherpaonnx::separation::bridge::g_separation_instances
+                     .emplace(instanceIdStr,
+                              std::make_unique<sherpaonnx::separation::bridge::SeparationInstanceState>())
+                     .first;
+          }
+          replaced = std::move(it->second->wrapper);
+          it->second->wrapper = std::move(wrapper);
+        }
+      }
+    }
+
     if (!result.success) {
-      sherpaonnx::separation::bridge::g_separation_instances.erase(instanceIdStr);
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize separation"
           : [NSString stringWithUTF8String:result.error.c_str()];
@@ -227,6 +247,7 @@ static NSString *const kOfflineSeparationOomMessage =
            [NSString stringWithFormat:@"Separation init failed: %@", @"unexpected native error"],
            nil);
   }
+    });
 }
 
 - (void)separateOfflineAudioBuffers:(NSString *)instanceId
@@ -250,6 +271,25 @@ static NSString *const kOfflineSeparationOomMessage =
 
   std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [audioInBufferId UTF8String];
+
+  // The engine is looked up here, on the module queue, in call order: a destroySeparation that
+  // follows can only defer the engine's free, never make this call fail. The feature mutex
+  // covers only the lookup; the run is off the module queue and holds this engine's own lock.
+  std::shared_ptr<sherpaonnx::SeparationWrapper> wrapperRef;
+  std::shared_ptr<std::mutex> engineMutex;
+  {
+    std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
+    auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
+    if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
+      wrapperRef = it->second->wrapper;
+      engineMutex = it->second->engineMutex;
+    }
+  }
+  if (wrapperRef == nullptr || engineMutex == nullptr) {
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
+    return;
+  }
+  SherpaOnnxRunInference(@"separation", instanceId, ^{
 
   if (audioInId.find("off_") != 0) {
     reject(@"SEPARATION_BUFFER_KIND_MISMATCH",
@@ -344,14 +384,8 @@ static NSString *const kOfflineSeparationOomMessage =
       }
 
       {
-        std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
-        auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
-        if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
-            it->second->wrapper == nullptr) {
-          reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
-          return;
-        }
-        processResult = it->second->wrapper->processMonoSamples(
+        std::lock_guard<std::mutex> engineLock(*engineMutex);
+        processResult = wrapperRef->processMonoSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
       }
     } catch (const std::bad_alloc &) {
@@ -413,6 +447,7 @@ static NSString *const kOfflineSeparationOomMessage =
            [NSString stringWithFormat:@"Separation failed: %@", reason],
            nil);
   }
+  });
 }
 
 - (void)getSeparationSampleRate:(NSString *)instanceId
@@ -576,6 +611,7 @@ static NSString *const kOfflineSeparationOomMessage =
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"separation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -585,12 +621,12 @@ static NSString *const kOfflineSeparationOomMessage =
   std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
   auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
   if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
-    if (it->second->wrapper != nullptr) {
-      it->second->wrapper->release();
-    }
+    // Drop the map's reference only: a run in progress holds its own, and the engine is
+    // released when the last reference goes (the wrapper's destructor releases it).
     sherpaonnx::separation::bridge::g_separation_instances.erase(it);
   }
   resolve(nil);
+    });
 }
 
 @end

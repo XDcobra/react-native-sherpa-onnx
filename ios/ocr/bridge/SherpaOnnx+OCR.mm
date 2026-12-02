@@ -1,4 +1,6 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "ImageRegistry.h"
 #include "OcrCapabilities.h"
@@ -79,6 +81,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
           quantization:(NSString *)quantization
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunDetect( ^{
   @try {
     const std::string type =
         (modelType != nil && modelType.length > 0) ? [modelType UTF8String]
@@ -228,12 +231,14 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   } @catch (...) {
     reject(kOcrInternal, @"unexpected native error", nil);
   }
+  });
 }
 
 - (void)initializeOcr:(NSString *)instanceId
               options:(NSDictionary *)options
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
+    SherpaOnnxRunModelLifecycle(@"ocr", ^{
   @try {
     try {
       NSString *initMode = options[@"initMode"] ?: @"auto";
@@ -397,6 +402,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   } @catch (...) {
     reject(kOcrInternal, @"unexpected native error", nil);
   }
+    });
 }
 
 - (void)ocrRecognize:(NSString *)instanceId
@@ -405,10 +411,28 @@ static OcrGranularity ParseGranularity(NSString *raw) {
              options:(NSDictionary *)options
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject {
+  // Registered here, on the module queue, so a cancelOcrRecognize that follows always finds it.
+  NSString *beginOperationId = options[@"operationId"];
+  if ([beginOperationId isKindOfClass:[NSString class]] && beginOperationId.length > 0) {
+    OcrCancelRegistry::Instance().Begin([beginOperationId UTF8String]);
+  }
+  // The engine is taken here, on the module queue, in call order: a destroyOcr that follows
+  // only drops the registry's reference and can neither free the engine under the run nor make
+  // this call fail. The run is off the module queue: a page of a large document takes seconds.
+  std::shared_ptr<sherpa_onnx::ocr::OcrEngine> engineRef =
+      OcrEngineRegistry::Instance().Acquire(instanceId ? [instanceId UTF8String] : "");
+  SherpaOnnxRunInference(@"ocr", instanceId, ^{
+  std::string endOpId = ([beginOperationId isKindOfClass:[NSString class]] && beginOperationId.length > 0)
+      ? std::string([beginOperationId UTF8String]) : std::string();
+  struct OperationEnd {
+    std::string id;
+    ~OperationEnd() {
+      if (!id.empty()) OcrCancelRegistry::Instance().End(id);
+    }
+  } operationEnd{endOpId};
   @try {
     try {
-      std::string idStr = instanceId ? [instanceId UTF8String] : "";
-      auto *engine = OcrEngineRegistry::Instance().Get(idStr);
+      auto *engine = engineRef.get();
       if (!engine) {
         reject(kOcrInstanceNotFound,
                [NSString
@@ -465,7 +489,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         }
       }
       if (!opId.empty()) {
-        OcrCancelRegistry::Instance().Begin(opId);
         ropts.cancel = [opId]() {
           return OcrCancelRegistry::Instance().IsCancelled(opId);
         };
@@ -479,9 +502,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
       }
 
       auto outcome = engine->RecognizeMulti(imageId, ropts);
-      if (!opId.empty()) {
-        OcrCancelRegistry::Instance().End(opId);
-      }
 
       if (outcome.cancelled) {
         reject(kOcrCancelled,
@@ -582,6 +602,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   } @catch (...) {
     reject(kOcrInternal, @"unexpected native error", nil);
   }
+  });
 }
 
 - (void)cancelOcrRecognize:(NSString *)operationId
@@ -595,8 +616,10 @@ static OcrGranularity ParseGranularity(NSString *raw) {
 - (void)destroyOcr:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject {
+    SherpaOnnxRunModelLifecycle(@"ocr", ^{
   OcrEngineRegistry::Instance().Destroy(instanceId ? [instanceId UTF8String] : "");
   resolve(nil);
+    });
 }
 
 @end

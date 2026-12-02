@@ -5,15 +5,23 @@ package com.sherpaonnx.ocr
  * Loaded via [com.sherpaonnx.SherpaOnnxNativeLoader].
  */
 internal object OcrNative {
-  @Volatile
-  var progressListener: ((
+  /** Progress listeners by operationId: concurrent recognizes on different instances each keep their own. */
+  private val progressListeners =
+    java.util.concurrent.ConcurrentHashMap<
+      String,
+      (operationId: String, done: Int, total: Int, phase: String, frameIndex: Int, frameCount: Int) -> Unit,
+    >()
+
+  fun registerProgressListener(
     operationId: String,
-    done: Int,
-    total: Int,
-    phase: String,
-    frameIndex: Int,
-    frameCount: Int,
-  ) -> Unit)? = null
+    listener: (operationId: String, done: Int, total: Int, phase: String, frameIndex: Int, frameCount: Int) -> Unit,
+  ) {
+    progressListeners[operationId] = listener
+  }
+
+  fun unregisterProgressListener(operationId: String) {
+    progressListeners.remove(operationId)
+  }
 
   @JvmStatic
   external fun nativeLoad(
@@ -73,7 +81,7 @@ internal object OcrNative {
     frameCount: Int,
   ) {
     val op = operationId ?: return
-    progressListener?.invoke(
+    progressListeners[op]?.invoke(
       op,
       done,
       total,
