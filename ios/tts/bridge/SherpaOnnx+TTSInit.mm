@@ -3,6 +3,7 @@
  */
 
 #import "SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 #import <React/RCTUtils.h>
 
@@ -49,6 +50,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
@@ -244,6 +246,7 @@ static NSString *TtsTrimmedString(NSString *value) {
         RCTLogError(@"%@", errorMsg);
         reject(@"TTS_INIT_FAILED", errorMsg, nil);
     }
+    });
 }
 
 - (void)so_detectTtsModel:(NSString *)modelDir

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -113,6 +114,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -252,6 +254,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   } @catch (...) {
     reject(kInitErr, [NSString stringWithFormat:@"Offline punctuation init: %@", @"unexpected native error"], nil);
   }
+    });
 }
 
 - (void)punctuateOfflineTextBuffers:(NSString *)instanceId
@@ -425,6 +428,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -432,6 +436,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   std::string iid = [instanceId UTF8String];
   sherpaonnx::punctuation::bridge::RemoveOfflinePunctuation(iid);
   resolve(nil);
+    });
 }
 
 - (void)startPunctuationOfflineLivePipeline:(NSString *)instanceId

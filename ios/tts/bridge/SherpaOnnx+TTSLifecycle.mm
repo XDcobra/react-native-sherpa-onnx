@@ -3,6 +3,7 @@
  */
 
 #import "SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -72,6 +73,7 @@
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         resolve(nil);
         return;
@@ -115,6 +117,7 @@
         RCTLogError(@"%@", errorMsg);
         reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
     }
+    });
 }
 
 @end

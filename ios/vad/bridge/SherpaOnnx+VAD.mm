@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
@@ -278,6 +279,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"vad", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -362,6 +364,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   state.modelPath = detect.paths.model;
   ApplyVadInitScalars(state, options, resolvedModelType);
   FinishVadInitialize(instanceIdStr, state, resolve, reject);
+    });
 }
 
 - (void)startVadPipeline:(NSString *)instanceId
@@ -834,6 +837,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"vad", ^{
   (void)reject;
   std::string iid = [instanceId UTF8String];
   std::vector<std::shared_ptr<VadPipelineWorker>> workersToStop;
@@ -873,6 +877,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     runtimeToClose->reset();
   }
   resolve(nil);
+    });
 }
 
 @end

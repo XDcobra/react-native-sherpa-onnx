@@ -8,6 +8,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -67,6 +68,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
@@ -116,10 +118,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     std::string bpeVocabStr = bpeVocab != nil ? [bpeVocab UTF8String] : "";
 
     @try {
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
-            reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
-            return;
+        // The model load below takes seconds; g_online_stt_mutex is held only for the
+        // lookups before and the insert after it, so other instances stay reachable.
+        {
+            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
+            if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
+                reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
+                return;
+            }
         }
 
         auto wrapper = std::make_unique<sherpaonnx::OnlineSttWrapper>();
@@ -196,7 +202,15 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             return;
         }
 
-        g_online_stt_instances[instanceIdStr] = std::move(wrapper);
+        {
+            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
+            if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
+                wrapper->unload();
+                reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
+                return;
+            }
+            g_online_stt_instances[instanceIdStr] = std::move(wrapper);
+        }
         resolve(@{ @"success": @YES });
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", exception.reason];
@@ -205,6 +219,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", @"unexpected native error"];
         reject(@"STT_INIT_FAILED", errorMsg, nil);
     }
+    });
 }
 
 - (void)startSttPipeline:(NSString *)instanceId
@@ -362,6 +377,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         resolve(nil);
         return;
@@ -407,6 +423,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     } @catch (...) {
         reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", @"unexpected native error"], nil);
     }
+    });
 }
 
 @end

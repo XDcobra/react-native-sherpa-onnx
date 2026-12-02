@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "ImageRegistry.h"
 #include "OcrCapabilities.h"
@@ -234,6 +235,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
               options:(NSDictionary *)options
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
+    SherpaOnnxRunModelLifecycle(@"ocr", ^{
   @try {
     try {
       NSString *initMode = options[@"initMode"] ?: @"auto";
@@ -397,6 +399,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   } @catch (...) {
     reject(kOcrInternal, @"unexpected native error", nil);
   }
+    });
 }
 
 - (void)ocrRecognize:(NSString *)instanceId
@@ -595,8 +598,10 @@ static OcrGranularity ParseGranularity(NSString *raw) {
 - (void)destroyOcr:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject {
+    SherpaOnnxRunModelLifecycle(@"ocr", ^{
   OcrEngineRegistry::Instance().Destroy(instanceId ? [instanceId UTF8String] : "");
   resolve(nil);
+    });
 }
 
 @end

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
@@ -92,6 +93,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"enhancement", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -184,6 +186,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
            [NSString stringWithFormat:@"Enhancement init failed: %@", exception.reason],
            nil);
   }
+    });
 }
 
 - (void)initializeStreamingEnhancement:(NSString *)instanceId
@@ -191,6 +194,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"ENHANCEMENT_INIT_FAILED", @"instanceId is required", nil);
     return;
@@ -275,6 +279,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
            [NSString stringWithFormat:@"Online enhancement init failed: %@", exception.reason],
            nil);
   }
+    });
 }
 
 @end

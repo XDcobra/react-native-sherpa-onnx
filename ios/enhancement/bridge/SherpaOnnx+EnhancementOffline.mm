@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -359,6 +360,7 @@ static NSString *const kOfflineEnhancementOomMessage =
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"enhancement", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -372,6 +374,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     sherpaonnx::enhancement::bridge::g_enhancement_instances.erase(it);
   }
   resolve(nil);
+    });
 }
 
 - (void)startEnhancementOfflineLivePipeline:(NSString *)instanceId

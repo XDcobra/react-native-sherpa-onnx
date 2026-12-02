@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -89,6 +90,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"KWS_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -160,6 +162,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   } catch (...) {
     reject(@"KWS_INIT_FAILED", @"Unknown keyword spotting init error", nil);
   }
+    });
 }
 
 - (void)startKwsPipeline:(NSString *)instanceId
@@ -367,6 +370,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -412,6 +416,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   } catch (...) {
     reject(@"KWS_INTERNAL_ERROR", @"Unknown keyword spotting unload error", nil);
   }
+    });
 }
 
 @end

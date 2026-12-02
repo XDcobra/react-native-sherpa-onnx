@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -129,6 +130,7 @@ static NSString *const kOfflineSeparationOomMessage =
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"separation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -227,6 +229,7 @@ static NSString *const kOfflineSeparationOomMessage =
            [NSString stringWithFormat:@"Separation init failed: %@", @"unexpected native error"],
            nil);
   }
+    });
 }
 
 - (void)separateOfflineAudioBuffers:(NSString *)instanceId
@@ -576,6 +579,7 @@ static NSString *const kOfflineSeparationOomMessage =
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"separation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SEPARATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -591,6 +595,7 @@ static NSString *const kOfflineSeparationOomMessage =
     sherpaonnx::separation::bridge::g_separation_instances.erase(it);
   }
   resolve(nil);
+    });
 }
 
 @end

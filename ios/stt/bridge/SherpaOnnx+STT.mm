@@ -6,6 +6,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -105,6 +106,7 @@ static void FillSttModelPathsFromDict(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"stt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
@@ -366,6 +368,7 @@ static void FillSttModelPathsFromDict(
         RCTLogError(@"%@", errorMsg);
         reject(kSttErrInitFailed, errorMsg, nil);
     }
+    });
 }
 
 - (void)detectSttModel:(NSString *)modelDir
@@ -625,6 +628,7 @@ static void FillSttModelPathsFromDict(
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"stt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         resolve(nil);
         return;
@@ -654,6 +658,7 @@ static void FillSttModelPathsFromDict(
         RCTLogError(@"%@", errorMsg);
         reject(kSttErrInternalError, errorMsg, nil);
     }
+    });
 }
 
 // ==================== Transcribe ====================
