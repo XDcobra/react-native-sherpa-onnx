@@ -19,7 +19,13 @@ object StreamingPipelineRegistry {
   private val pipelines = ConcurrentHashMap<String, StreamingPipelineWorker>()
   private val completionCallbacks =
     ConcurrentHashMap<String, (StreamingPipelineCompletion) -> Unit>()
-  private val stopRequested = ConcurrentHashMap.newKeySet<String>()
+  /**
+   * Stop requests with the worker error that existed when the stop was requested.
+   * An error recorded before the stop wins over "stopped" in the completion.
+   */
+  private data class StopRequest(val errorBeforeStop: String?, val errorCodeBeforeStop: String?)
+
+  private val stopRequested = ConcurrentHashMap<String, StopRequest>()
   // Lazy: JVM unit tests replace [completionPoster] and must not touch Looper at class init.
   private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -77,8 +83,13 @@ object StreamingPipelineRegistry {
         )
       }
 
+      val stopRequest = stopRequested.remove(worker.pipelineId)
+      val errorBeforeStop = stopRequest?.errorBeforeStop?.takeIf { it.isNotBlank() }
+      val codeBeforeStop = stopRequest?.errorCodeBeforeStop
+      val failedBeforeStop = errorBeforeStop != null
       val reason = when {
-        stopRequested.remove(worker.pipelineId) -> "stopped"
+        failedBeforeStop -> "error"
+        stopRequest != null -> "stopped"
         !status.error.isNullOrBlank() -> "error"
         else -> "completed"
       }
@@ -89,8 +100,8 @@ object StreamingPipelineRegistry {
         chunksProcessed = status.chunksProcessed,
         unitsRead = status.unitsRead,
         unitsWritten = status.unitsWritten,
-        error = status.error,
-        errorCode = status.errorCode,
+        error = if (failedBeforeStop) errorBeforeStop else status.error,
+        errorCode = if (failedBeforeStop) codeBeforeStop else status.errorCode,
       )
 
       val callback = completionCallbacks.remove(worker.pipelineId)
@@ -108,7 +119,13 @@ object StreamingPipelineRegistry {
 
   fun stop(pipelineId: String) {
     val worker = pipelines[pipelineId] ?: return
-    stopRequested.add(pipelineId)
+    // Snapshot the error before stop() so a failure caused by the stop itself is not counted.
+    val before = try {
+      worker.getStatus()
+    } catch (_: Exception) {
+      null
+    }
+    stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode))
     worker.stop()
   }
 

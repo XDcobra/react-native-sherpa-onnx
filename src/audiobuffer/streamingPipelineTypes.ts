@@ -44,7 +44,9 @@ export interface StreamingPipelineHandle {
    * Settles exactly once when the native pipeline reaches a terminal state.
    *
    * - Resolves with `reason: 'completed'` when normal drain/flush finished.
-   * - Resolves with `reason: 'stopped'` when explicitly stopped.
+   * - Resolves with `reason: 'stopped'` when explicitly stopped. A failure recorded before the stop
+   *   request still rejects with its error code; a failure caused by the stop itself or occurring after
+   *   the request is reported as `'stopped'`.
    * - Rejects when `reason: 'error'`. The thrown error's `code` is the module code of the failure
    *   (for example `STT_OUT_OF_MEMORY`, `KWS_INTERNAL_ERROR`); `PIPELINE_FAILED` only when native sends
    *   no code. The error details are attached as `completion`.
