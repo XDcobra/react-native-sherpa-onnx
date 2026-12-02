@@ -20,6 +20,12 @@
 
 namespace sherpaonnx {
 
+/**
+ * Value for the upstream OnlineModelConfig::model_type of an online STT kind.
+ * Empty for transducers: upstream then reads model_type from the encoder metadata.
+ */
+std::string OnlineSttUpstreamModelType(const std::string& modelType);
+
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
