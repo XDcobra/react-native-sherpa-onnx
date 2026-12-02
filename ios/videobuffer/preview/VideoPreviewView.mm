@@ -70,6 +70,16 @@ Status AttachPlatform(PreviewPlayer *p, void *displayLayer) {
   if (auto *clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(p->clock())) {
     clock->AttachVideoLayer(displayLayer);
   }
+  // The layer keeps the screen awake (its default) only while the preview plays
+  // sound: a muted preview, or a clip without audio, lets the display dim and lock.
+  {
+    __weak AVSampleBufferDisplayLayer *weakLayer = (__bridge AVSampleBufferDisplayLayer *)displayLayer;
+    p->SetAudibleListener([weakLayer](bool audible) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        weakLayer.preventsDisplaySleepDuringVideoPlayback = audible;
+      });
+    });
+  }
   // A live buffer without its codec config yet: the renderer is made when it
   // arrives (the player keeps `make`); the same when every display decoder is
   // taken (VIDEO_PREVIEW_DECODER_BUSY), until one is released.
@@ -105,6 +115,7 @@ Status AttachPlatform(PreviewPlayer *p, void *displayLayer) {
     if (_displayLayer == nil) {
       AVSampleBufferDisplayLayer *layer = [AVSampleBufferDisplayLayer layer];
       layer.videoGravity = [self gravity];
+      layer.preventsDisplaySleepDuringVideoPlayback = NO;
       _displayLayer = layer;
       dispatch_block_t install = ^{
         [self.layer insertSublayer:layer atIndex:0];

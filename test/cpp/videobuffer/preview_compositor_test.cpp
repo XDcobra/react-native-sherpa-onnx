@@ -3469,3 +3469,53 @@ TEST(PreviewPlayerComposition, ALostDecoderSessionIsOpenedAgainAndTheComposition
   const std::string snap = run.player->SnapshotJson();
   EXPECT_NE(snap.find("\"fellBack\":false"), std::string::npos) << snap;
 }
+
+namespace {
+
+/** A sound output that plays nothing: enough for the audible readout. */
+class NullAudioOutput : public IAudioRenderer {
+ public:
+  Status Open(int, int) override { return Status::Ok(); }
+  void Start() override {}
+  void Pause() override {}
+  void Flush(uint64_t) override {}
+  void SetVolume(float v) override { volume = v; }
+  int64_t queuedFrames() const override { return 0; }
+  int Write(const float*, int frames, int64_t) override { return frames; }
+  void Close() override {}
+  float volume = 1.f;
+};
+
+}  // namespace
+
+// What keeps a display awake (iOS): only a preview with a sound output, not
+// muted, with volume. A clip without sound (no output) is never audible.
+TEST(PreviewPlayerAudible, OnlyASoundOutputThatIsNotMutedIsAudible) {
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+  ASSERT_TRUE(opened.ok());
+  PreviewPlayerOptions o;
+  o.audioDecision = AudioDecision::Absent;
+  PreviewPlayer p("vprev_audible", opened.value, o);
+  std::vector<bool> seen;
+  p.SetAudibleListener([&seen](bool a) { seen.push_back(a); });
+  EXPECT_FALSE(p.AudiblePlayback());
+  ASSERT_EQ(seen.size(), 1u);
+  EXPECT_FALSE(seen[0]);
+  p.SetMuted(true);  // no output: still not audible, no new event
+  EXPECT_EQ(seen.size(), 1u);
+  p.SetMuted(false);
+  p.TakeAudioRenderer(std::make_unique<NullAudioOutput>());
+  EXPECT_TRUE(p.AudiblePlayback());
+  p.SetMuted(true);
+  EXPECT_FALSE(p.AudiblePlayback());
+  p.SetMuted(false);
+  p.SetVolume(0.f);
+  EXPECT_FALSE(p.AudiblePlayback());
+  p.SetVolume(0.5f);
+  EXPECT_TRUE(p.AudiblePlayback());
+  EXPECT_EQ(seen, (std::vector<bool>{false, true, false, true, false, true}));
+  p.SetAudibleListener(nullptr);
+  p.SetMuted(true);
+  EXPECT_EQ(seen.size(), 6u);
+  VideoRegistry::Instance().Release(opened.value->id());
+}

@@ -329,6 +329,18 @@ class PreviewPlayer {
    * without the `audio` background mode) or came back to the foreground.
    */
   void AppLifecycle(bool background, bool suspends);
+  /**
+   * Whether the preview plays sound the viewer can hear: a sound output
+   * exists (a clip without audio, or a failed output, has none), not muted,
+   * volume above 0.
+   */
+  bool AudiblePlayback() const;
+  /**
+   * `fn(audible)` runs now and whenever `AudiblePlayback()` changes (on any
+   * thread; it must not block). iOS: the display layer keeps the screen awake
+   * only while the preview is audible. `nullptr` removes it.
+   */
+  void SetAudibleListener(std::function<void(bool)> fn);
   float volume() const { return volume_; }
   bool muted() const { return muted_; }
   /** The reason of the last audio interruption since the last play ("" when none). */
@@ -548,6 +560,10 @@ class PreviewPlayer {
   sherpa_onnx::codec::Lease displayLease_;
   std::atomic<uint64_t> gen_{0};
   std::atomic<bool> desiredLoop_{false};
+  void NotifyAudible();
+  std::mutex audibleMu_;
+  std::function<void(bool)> audibleListener_;
+  int audibleSent_ = -1;
   float volume_ = 1.f;
   bool muted_ = false;
   AudioClockEstimator audioClock_;

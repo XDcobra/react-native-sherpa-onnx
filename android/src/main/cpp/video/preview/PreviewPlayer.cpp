@@ -289,6 +289,7 @@ void PreviewPlayer::SetAudioRenderer(IAudioRenderer* r) {
   if (r != audio_) afeed_.reset();
   audio_ = r;
   WatchOutputReset(audio_, &outputResetPending_);
+  NotifyAudible();
 }
 
 void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
@@ -298,6 +299,7 @@ void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
   ownedAudio_ = std::move(r);
   audio_ = ownedAudio_.get();
   WatchOutputReset(audio_, &outputResetPending_);
+  NotifyAudible();
 }
 
 bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
@@ -585,11 +587,39 @@ void PreviewPlayer::HandleOutputReset() {
 void PreviewPlayer::SetVolume(float v) {
   volume_ = v < 0 ? 0 : (v > 1 ? 1 : v);
   if (audio_) audio_->SetVolume(muted_ ? 0.f : volume_);
+  NotifyAudible();
 }
 
 void PreviewPlayer::SetMuted(bool muted) {
   muted_ = muted;
   if (audio_) audio_->SetVolume(muted_ ? 0.f : volume_);
+  NotifyAudible();
+}
+
+bool PreviewPlayer::AudiblePlayback() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return audio_ != nullptr && !muted_ && volume_ > 0.f;
+}
+
+void PreviewPlayer::SetAudibleListener(std::function<void(bool)> fn) {
+  {
+    std::lock_guard<std::mutex> l(audibleMu_);
+    audibleListener_ = std::move(fn);
+    audibleSent_ = -1;
+  }
+  NotifyAudible();
+}
+
+void PreviewPlayer::NotifyAudible() {
+  const bool audible = AudiblePlayback();
+  std::function<void(bool)> fn;
+  {
+    std::lock_guard<std::mutex> l(audibleMu_);
+    if (!audibleListener_ || audibleSent_ == (audible ? 1 : 0)) return;
+    audibleSent_ = audible ? 1 : 0;
+    fn = audibleListener_;
+  }
+  fn(audible);
 }
 
 void PreviewPlayer::SetLoop(bool loop) {
@@ -1283,6 +1313,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           audio_->onFailed = nullptr;
           audio_->Close();
           audio_ = nullptr;
+          NotifyAudible();
         }
         starved_ = false;
         const int64_t at = state_.positionUs;
