@@ -66,6 +66,28 @@ class AMediaCodecPort : public SurfaceCodecPort {
     return true;
   }
 
+  uint8_t* InputBuffer(ssize_t slot, size_t* capacity) override {
+    size_t cap = 0;
+    uint8_t* buf =
+        AMediaCodec_getInputBuffer(codec_, static_cast<size_t>(slot), &cap);
+    if (capacity != nullptr) *capacity = buf != nullptr ? cap : 0;
+    return buf;
+  }
+
+  bool QueueInputFilled(ssize_t slot, size_t size, int64_t ptsUs,
+                        uint32_t flags) override {
+    if (callbacks_) callbacks_->NoteQueued();
+    return AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(slot), 0, size,
+                                        static_cast<uint64_t>(ptsUs),
+                                        flags) == AMEDIA_OK;
+  }
+
+  bool SetInputWake(std::function<void()> fn) override {
+    if (!callbacks_) return false;
+    callbacks_->SetInputListener(std::move(fn));
+    return true;
+  }
+
   void ReturnInput(ssize_t slot) override {
     if (callbacks_) callbacks_->NoteQueued();
     AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(slot), 0, 0, 0, 0);

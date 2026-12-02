@@ -1482,14 +1482,22 @@ void PreviewPlayer::PumpOnce() {
 #endif
     video_->Drain(clockUs, NowNs(), vs);
   }
-  pumpIntervalUs_.store(NextPumpIntervalUs(fed > 0), std::memory_order_relaxed);
+  pumpIntervalUs_.store(NextPumpIntervalUs(fed), std::memory_order_relaxed);
 }
 
-int64_t PreviewPlayer::NextPumpIntervalUs(bool fed) const {
+int64_t PreviewPlayer::NextPumpIntervalUs(int fed) const {
   constexpr int64_t kBusyUs = 5'000;
+  // A decoder that announces its free input slots wakes the pump to feed them:
+  // a round that stopped short of the burst (the decoder took what it had
+  // room for) needs no poll after it.
+  const bool wakesOnInput = video_ != nullptr && video_->WakesPumpOnInput() &&
+                            fed < VideoFeeder::kBurst;
   // Anything in motion keeps the 5 ms pace: a seek, the start, a live
   // buffer, sound (its output is fed from here), a feed that is filling up.
-  if (fed || state_.isLive || pendingVideo_ || (audio_ && state_.audioPlayable)) return kBusyUs;
+  if ((fed > 0 && !wakesOnInput) || fed >= VideoFeeder::kBurst || state_.isLive ||
+      pendingVideo_ || (audio_ && state_.audioPlayable)) {
+    return kBusyUs;
+  }
   switch (state_.state) {
     case PreviewState::Playing: {
       if (video_ != nullptr) {
@@ -2164,6 +2172,7 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   platformDecoder_.clear();
   ownedVideo_ = std::move(r);
   video_ = ownedVideo_.get();
+  video_->SetPumpWake([this] { WakePump(); });
   PreviewInput in;
   in.kind = PreviewInputKind::SurfaceAttached;
   Post(in, state_.positionUs, NowNs());
@@ -2424,6 +2433,7 @@ void PreviewPlayer::HandleRendererFailure() {
           fallbackProvider_ = next->name;
           ownedVideo_ = std::move(made);
           video_ = ownedVideo_.get();
+          video_->SetPumpWake([this] { WakePump(); });
           PreviewInput in;
           in.kind = PreviewInputKind::SurfaceAttached;
           Post(in, state_.positionUs, NowNs());

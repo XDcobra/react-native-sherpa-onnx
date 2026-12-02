@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 
 namespace sherpa_onnx {
@@ -39,12 +40,28 @@ class CodecCallbackQueue {
   // --- The codec's callback thread ---------------------------------------
 
   void OnInput(int32_t index) {
-    std::lock_guard<std::mutex> lock(mu_);
-    for (int32_t i : inputs_) {
-      if (i == index) return;
+    std::function<void()> wake;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      for (int32_t i : inputs_) {
+        if (i == index) return;
+      }
+      inputs_.push_back(index);
+      cv_.notify_all();
+      wake = onInput_;
     }
-    inputs_.push_back(index);
-    cv_.notify_all();
+    if (wake) wake();
+  }
+
+  /**
+   * `fn` runs on the codec's callback thread whenever an input slot is
+   * announced (outside the queue's lock; it must not block): a pump that
+   * sleeps between rounds wakes to feed it. Set before the codec starts, or
+   * clear with `nullptr`.
+   */
+  void SetInputListener(std::function<void()> fn) {
+    std::lock_guard<std::mutex> lock(mu_);
+    onInput_ = std::move(fn);
   }
 
   void OnOutput(int32_t index, int64_t ptsUs, uint32_t flags, int32_t size) {
@@ -149,6 +166,7 @@ class CodecCallbackQueue {
   std::condition_variable cv_;
   std::deque<int32_t> inputs_;
   std::deque<Entry> outputs_;
+  std::function<void()> onInput_;
   int64_t queuedSinceClear_ = 0;
   int64_t droppedStale_ = 0;
   int32_t lastError_ = 0;

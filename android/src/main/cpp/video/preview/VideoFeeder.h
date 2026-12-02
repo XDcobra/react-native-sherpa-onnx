@@ -54,8 +54,8 @@ class VideoFeeder {
    * would make the preview wait for it.
    */
   /** Returns how many packets went to the renderer (up to the burst of 8). */
+  static constexpr int kBurst = 8;
   int Pump() {
-    constexpr int kBurst = 8;
     for (int n = 0; n < kBurst; ++n) {
       if (!PumpOne()) return n;
     }

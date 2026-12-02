@@ -26,6 +26,19 @@ TEST(CodecCallbackQueueTest, InputsComeOutInOrderAndOnce) {
   EXPECT_EQ(q.TakeInput(0), -1);
 }
 
+TEST(CodecCallbackQueueTest, TheInputListenerRunsForEveryNewSlot) {
+  CodecCallbackQueue q;
+  std::atomic<int> woke{0};
+  q.SetInputListener([&woke] { ++woke; });
+  q.OnInput(2);
+  q.OnInput(5);
+  q.OnInput(2);  // a duplicate: listed once, no wake
+  EXPECT_EQ(woke.load(), 2);
+  q.SetInputListener(nullptr);
+  q.OnInput(7);
+  EXPECT_EQ(woke.load(), 2);
+}
+
 TEST(CodecCallbackQueueTest, OutputBeforeAnyInputOfTheRunIsDropped) {
   CodecCallbackQueue q;
   q.OnOutput(0, 1000, 0, 10);  // nothing was queued: a stale buffer
@@ -121,6 +134,10 @@ class AsyncFakePort : public SurfaceCodecPort {
 
   ssize_t DequeueInput(int64_t timeoutUs) override { return q_.TakeInput(timeoutUs); }
   size_t InputCapacity(ssize_t) override { return 1 << 20; }
+  bool SetInputWake(std::function<void()> fn) override {
+    q_.SetInputListener(std::move(fn));
+    return true;
+  }
   bool QueueInput(ssize_t slot, const uint8_t*, size_t size, int64_t ptsUs,
                   uint32_t flags) override {
     q_.NoteQueued();
@@ -299,4 +316,18 @@ TEST(PreviewAsyncCodecTest, LateStaleBufferAfterFlushIsIgnored) {
   q.OnOutput(3, 5 * kFrameUs, kPortEndOfStream, 0);
   CodecCallbackQueue::Output o;
   EXPECT_EQ(q.TakeOutput(0, &o), Kind::Empty);
+}
+
+// A decoder in callback mode wakes the pump for a free input slot, and the
+// renderer says so: the player then needs no poll after a round that fed.
+TEST(PreviewInputWakeTest, ACallbackPortWakesThePumpAndTheRendererReportsIt) {
+  AsyncRig rig(30);
+  EXPECT_FALSE(rig.renderer.WakesPumpOnInput());
+  std::atomic<int> woke{0};
+  rig.renderer.SetPumpWake([&woke] { ++woke; });
+  EXPECT_TRUE(rig.renderer.WakesPumpOnInput());
+  rig.port->Deliver();
+  EXPECT_GE(woke.load(), 4);  // every announced slot
+  rig.renderer.Close();
+  EXPECT_FALSE(rig.renderer.WakesPumpOnInput());
 }

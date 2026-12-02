@@ -56,6 +56,15 @@ class IVideoRenderer {
   virtual int64_t PlayingPumpIntervalUs() const { return 0; }
 
   /**
+   * A renderer whose decoder announces free input slots (MediaCodec's
+   * callback mode) calls `fn` then, and returns true from
+   * `WakesPumpOnInput()`: the pump does not poll after a round that fed
+   * packets. Set once when the renderer is installed.
+   */
+  virtual void SetPumpWake(std::function<void()> fn) { (void)fn; }
+  virtual bool WakesPumpOnInput() const { return false; }
+
+  /**
    * E5: a renderer that plays a composition decodes and orders its output
    * frames itself (`StartSequence`) instead of being fed packets: the player
    * starts it at an output time and the frames come out in output order,

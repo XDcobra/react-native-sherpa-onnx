@@ -588,7 +588,7 @@ class PreviewPlayer {
   bool pumpWake_ = false;
   void WakePump();
   /** The pause after this round: short while something is in motion, longer while video only plays or holds. */
-  int64_t NextPumpIntervalUs(bool fed) const;
+  int64_t NextPumpIntervalUs(int fed) const;
   mutable std::recursive_mutex mu_;
   double clockRate_ = 0;
   int64_t lastProgressEmitNs_ = 0;

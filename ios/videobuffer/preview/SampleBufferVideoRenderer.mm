@@ -117,7 +117,7 @@ Status SampleBufferVideoRenderer::Submit(const EncodedPacket& pkt, bool displayF
   CMSampleBufferRef sample = nullptr;
   const size_t one = pkt.payload.size();
   CMSampleTimingInfo timing;
-  timing.duration = CMTimeMake(1, 30);
+  timing.duration = CMTimeMake(frameUs_, 1000000);  // the clip's frame duration
   timing.presentationTimeStamp = CMTimeMake(pkt.ptsUs, 1000000);
   timing.decodeTimeStamp = kCMTimeInvalid;
   os = CMSampleBufferCreateReady(kCFAllocatorDefault, block, fmt, 1, 1, &timing,

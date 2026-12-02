@@ -2249,6 +2249,17 @@ TEST(PreviewLayers, EveryOutputFrameWithEveryLayerInOrder) {
   ReleaseLayerSpec(&ls);
 }
 
+// The duration the display layer's samples carry is the clip's own frame duration.
+TEST(LateFrameCounter, FrameUsFollowsTheClipsFrameRate) {
+  VideoTrackInfo t;
+  t.nominalFps = {60, 1};
+  EXPECT_EQ(LateFrameCounter::FrameUs(t), 16'666);
+  t.nominalFps = {30000, 1001};
+  EXPECT_EQ(LateFrameCounter::FrameUs(t), 33'366);
+  t.nominalFps = {0, 0};
+  EXPECT_EQ(LateFrameCounter::FrameUs(t), 33'333);
+}
+
 TEST(PreviewLayers, LateFramesAreDroppedWithoutLosingALayersFrame) {
   LayerSpec ls = MakeLayerSpec(2'000'000);
   {

@@ -45,6 +45,18 @@ class BitstreamUtil {
                                const std::vector<uint8_t>& config,
                                const uint8_t* data, size_t size,
                                std::vector<uint8_t>* out, bool* converted);
+  /**
+   * As `SampleToAnnexB`, written into `dst` (`cap` bytes, e.g. a codec's input
+   * buffer) instead of a vector: no intermediate copy. `*written` is the
+   * converted size when `*converted` is true; otherwise `dst` is untouched and
+   * the caller queues `data` as it is. Fails with `kErrDecodeFailed` when the
+   * converted sample does not fit `cap`.
+   */
+  static Status SampleToAnnexBInto(VideoCodec codec,
+                                   const std::vector<uint8_t>& config,
+                                   const uint8_t* data, size_t size,
+                                   uint8_t* dst, size_t cap, size_t* written,
+                                   bool* converted);
   static bool LooksAnnexB(const uint8_t* data, size_t size);
 
   /**

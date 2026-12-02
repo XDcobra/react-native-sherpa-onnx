@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <sys/types.h>
 
 namespace sherpa_onnx {
@@ -39,6 +40,34 @@ class SurfaceCodecPort {
    *  a packet that was not queued. Without it the decoder loses the slot. */
   virtual void ReturnInput(ssize_t slot) {
     QueueInput(slot, nullptr, 0, 0, 0);
+  }
+  /**
+   * The input buffer of a dequeued `slot` and its capacity, to write the
+   * sample into directly (then `QueueInputFilled`), or nullptr when the port
+   * only takes a copy (`QueueInput`).
+   */
+  virtual uint8_t* InputBuffer(ssize_t slot, size_t* capacity) {
+    (void)slot;
+    if (capacity != nullptr) *capacity = 0;
+    return nullptr;
+  }
+  /** Queues `slot` after `size` bytes were written into its `InputBuffer`. */
+  virtual bool QueueInputFilled(ssize_t slot, size_t size, int64_t ptsUs,
+                                uint32_t flags) {
+    (void)slot;
+    (void)size;
+    (void)ptsUs;
+    (void)flags;
+    return false;
+  }
+  /**
+   * Callback mode: `fn` runs (any thread, must not block) when a free input
+   * slot appears, so the pump needs no poll after feeding. False when the
+   * port is polled (the hook is ignored).
+   */
+  virtual bool SetInputWake(std::function<void()> fn) {
+    (void)fn;
+    return false;
   }
   virtual OutKind DequeueOutput(int64_t timeoutUs, Output* out) = 0;
   virtual void ReleaseOutput(ssize_t index, bool render, int64_t atNs) = 0;
