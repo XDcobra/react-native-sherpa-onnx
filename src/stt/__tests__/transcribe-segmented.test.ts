@@ -494,6 +494,42 @@ describe('stt segmented transcribe', () => {
     ).rejects.toThrow('boom');
   });
 
+  it('keeps the native error code on the error it throws for a failed segmented run', async () => {
+    (runOfflineAudioToTextPipeline as jest.Mock).mockResolvedValue({
+      status: 'failed',
+      totalSegments: 2,
+      completedSegments: 0,
+      skippedSegments: [],
+      failedSegment: {
+        segmentIndex: 0,
+        segmentId: 'sp_1',
+        error: 'STT_OUT_OF_MEMORY: Not enough memory',
+        code: 'STT_OUT_OF_MEMORY',
+        retryCount: 0,
+      },
+      processingTimeMs: 3,
+      segmentMappings: [],
+    });
+    const stt = await createStt({
+      modelSource: { kind: 'fs', path: '/models/stt' },
+    });
+    const run = stt.transcribe(
+      'off_11111111-1111-1111-1111-111111111111',
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      {
+        segmentation: {
+          mode: 'auto',
+          policy: { evaluator: 'speech_energy_silence' },
+        },
+      }
+    );
+    await expect(run).rejects.toMatchObject({
+      code: 'STT_OUT_OF_MEMORY',
+      // The prefix is not doubled when the native text already carries it.
+      message: 'STT_OUT_OF_MEMORY: Not enough memory',
+    });
+  });
+
   describe('signal and onSegment', () => {
     const AUDIO = 'off_11111111-1111-1111-1111-111111111111';
     const TEXT_OUT = 'txt_off_11111111-1111-1111-1111-111111111111';

@@ -173,7 +173,11 @@ describe('alignment/native bridge error mapping', () => {
         model: { modelSource: { kind: 'fs', path: '/m' } },
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_OUT_OF_MEMORY' });
+    ).rejects.toMatchObject({
+      code: 'ALIGNMENT_OUT_OF_MEMORY',
+      // The native text already starts with the code; it is not added twice.
+      message: 'ALIGNMENT_OUT_OF_MEMORY: native out of memory',
+    });
   });
 
   test('maps unknown native forced-ctc failures to ALIGNMENT_NATIVE_UNKNOWN', async () => {

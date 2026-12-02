@@ -27,12 +27,16 @@ export type PunctuateResult = {
     segmentIndex: number;
     segmentId: string;
     error: string;
+    /** Native error code (e.g. `PUNCTUATION_OUT_OF_MEMORY`) when the error carried one. */
+    code?: string;
     retryCount: number;
   }>;
   failedSegment?: {
     segmentIndex: number;
     segmentId: string;
     error: string;
+    /** Native error code (e.g. `PUNCTUATION_OUT_OF_MEMORY`) when the error carried one. */
+    code?: string;
     retryCount: number;
   };
 };

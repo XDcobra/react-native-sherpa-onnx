@@ -1,3 +1,4 @@
+import { sdkError } from '../../sdkError';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
   getPipelineAudioBufferInfo,
@@ -75,10 +76,8 @@ function createChunkedForcedCtcError(
   message: string,
   cause?: unknown
 ): ChunkedForcedCtcRuntimeError {
-  const error = new Error(
-    `${code}: ${message}`
-  ) as ChunkedForcedCtcRuntimeError;
-  error.code = code;
+  // `message` is often the native text, which already starts with the code.
+  const error = sdkError(code, message) as ChunkedForcedCtcRuntimeError;
   if (cause instanceof Error) {
     (error as Error & { cause?: unknown }).cause = cause;
   }

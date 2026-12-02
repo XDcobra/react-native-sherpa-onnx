@@ -1,5 +1,9 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import {
+  runStreamingPipelineControl,
+  markPipelineCompletionHandled,
+} from '../audiobuffer/streamingPipelineControl';
 import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
@@ -39,10 +43,9 @@ function createPunctuationPipelineHandle(
     }
   };
 
-  const completed =
-    createStreamingPipelineCompletionPromise(pipelineId).finally(
-      detachIfNeeded
-    );
+  const completed = markPipelineCompletionHandled(
+    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
+  );
 
   return {
     instanceId,
@@ -58,10 +61,14 @@ function createPunctuationPipelineHandle(
       }
     },
     async flush(): Promise<void> {
-      await SherpaOnnx.flushStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.flushStreamingPipeline(pipelineId)
+      );
     },
     async reset(): Promise<void> {
-      await SherpaOnnx.resetStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.resetStreamingPipeline(pipelineId)
+      );
     },
     async getStatus(): Promise<StreamingPipelineStatus> {
       return SherpaOnnx.getStreamingPipelineStatus(pipelineId);

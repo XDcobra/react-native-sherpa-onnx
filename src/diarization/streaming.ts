@@ -2,6 +2,7 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolvePipelineSegmentBufferId } from '../segmentbuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
 import {
   assertDiarizationCustomConfig,
@@ -50,10 +51,14 @@ function createDiarizationPipelineHandle(
       await SherpaOnnx.stopStreamingPipeline(pipelineId);
     },
     async flush(): Promise<void> {
-      await SherpaOnnx.flushStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.flushStreamingPipeline(pipelineId)
+      );
     },
     async reset(): Promise<void> {
-      await SherpaOnnx.resetStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.resetStreamingPipeline(pipelineId)
+      );
     },
     async getStatus(): Promise<StreamingPipelineStatus> {
       return SherpaOnnx.getStreamingPipelineStatus(pipelineId);

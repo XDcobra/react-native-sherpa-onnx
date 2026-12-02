@@ -253,7 +253,22 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             promise.reject(CANCELLED, "Speaker embedding cancelled", e)
           } else {
             Log.e(TAG, "Speaker embedding compute failed", e)
-            promise.reject(COMPUTE_FAILED, "Speaker embedding compute failed: ${e.message}", e)
+            // The native result carries a module code (`SPEAKER_EMBEDDING_OUT_OF_MEMORY`, ...) as `CODE: detail`.
+            val message = e.message.orEmpty()
+            val code =
+              if (message.startsWith("SPEAKER_EMBEDDING_")) {
+                message.substringBefore(':').trim().ifBlank { COMPUTE_FAILED }
+              } else {
+                COMPUTE_FAILED
+              }
+            val detail =
+              when {
+                message.startsWith("SPEAKER_EMBEDDING_") && message.contains(':') ->
+                  message.substringAfter(':').trim()
+                message.isNotBlank() -> message
+                else -> "Speaker embedding compute failed"
+              }
+            promise.reject(code, detail, e)
           }
         }
       }

@@ -1,5 +1,9 @@
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import {
+  markPipelineCompletionHandled,
+  runStreamingPipelineControl,
+} from '../audiobuffer/streamingPipelineControl';
 import type {
   LiveAudioBufferIdSource,
   LiveAudioBufferRef,
@@ -297,6 +301,7 @@ function createAudioTaggingPipelineHandle(
       throw err;
     }
   );
+  markPipelineCompletionHandled(completed);
 
   return {
     instanceId,
@@ -307,10 +312,14 @@ function createAudioTaggingPipelineHandle(
       await completed.catch(() => undefined);
     },
     async flush(): Promise<void> {
-      await SherpaOnnx.flushStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.flushStreamingPipeline(pipelineId)
+      );
     },
     async reset(): Promise<void> {
-      await SherpaOnnx.resetStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.resetStreamingPipeline(pipelineId)
+      );
     },
     async getStatus(): Promise<StreamingPipelineStatus> {
       return SherpaOnnx.getStreamingPipelineStatus(pipelineId);

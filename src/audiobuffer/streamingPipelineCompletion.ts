@@ -1,5 +1,10 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  markPipelineCompletionHandled,
+  pipelineFailureError,
+  rememberFinishedPipeline,
+} from './streamingPipelineControl';
 import type {
   StreamingPipelineCompletion,
   StreamingPipelineCompletionReason,
@@ -33,6 +38,7 @@ type PendingCompletion = {
 };
 
 const pendingCompletions = new Map<string, PendingCompletion>();
+
 let completionSubscription: NativeSubscription | null = null;
 
 function normalizeReason(value: unknown): StreamingPipelineCompletionReason {
@@ -114,20 +120,11 @@ function settlePendingCompletion(
 
   pending.settled = true;
   pendingCompletions.delete(completion.pipelineId);
+  rememberFinishedPipeline(completion);
 
   if (completion.reason === 'error') {
     logStreamingPipelineCompletion(completion);
-    const error = Object.assign(
-      new Error(
-        completion.error ??
-          `Streaming pipeline ${completion.pipelineId} failed with unknown error`
-      ),
-      {
-        // The module code of the failure; PIPELINE_FAILED only when native sent none.
-        code: completion.errorCode ?? 'PIPELINE_FAILED',
-        completion,
-      }
-    );
+    const error = pipelineFailureError(completion);
     pending.reject(error);
   } else {
     logStreamingPipelineCompletion(completion);
@@ -199,6 +196,8 @@ export function createStreamingPipelineCompletionPromise(
     }
   );
 
+  // A failed pipeline whose handle nobody awaits must not raise an unhandled rejection.
+  markPipelineCompletionHandled(promise);
   pendingCompletions.set(trimmedPipelineId, {
     promise,
     resolve: resolveFn!,

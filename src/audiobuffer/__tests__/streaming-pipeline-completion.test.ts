@@ -20,6 +20,11 @@ jest.mock('../../NativeSherpaOnnx', () => ({
 }));
 
 import { createStreamingPipelineCompletionPromise } from '../streamingPipelineCompletion';
+import {
+  markPipelineCompletionHandled,
+  resetFinishedStreamingPipelinesForTests,
+  runStreamingPipelineControl,
+} from '../streamingPipelineControl';
 
 function emit(event: unknown) {
   mockListeners.forEach((cb) => cb(event));
@@ -102,5 +107,79 @@ describe('streaming pipeline completion', () => {
       error: null,
       errorCode: null,
     });
+  });
+
+  describe('control calls on a finished pipeline', () => {
+    beforeEach(() => {
+      resetFinishedStreamingPipelinesForTests();
+    });
+
+    it('rejects flush with the failure of a pipeline that already failed', async () => {
+      const completed = createStreamingPipelineCompletionPromise('p-punct');
+      emit({
+        pipelineId: 'p-punct',
+        reason: 'error',
+        ...base,
+        error: 'Not enough memory for punctuation',
+        errorCode: 'PUNCTUATION_OUT_OF_MEMORY',
+      });
+      await expect(completed).rejects.toMatchObject({
+        code: 'PUNCTUATION_OUT_OF_MEMORY',
+      });
+      const native = jest
+        .fn()
+        .mockRejectedValue(new Error('Pipeline not found'));
+      await expect(
+        runStreamingPipelineControl('p-punct', native)
+      ).rejects.toMatchObject({
+        code: 'PUNCTUATION_OUT_OF_MEMORY',
+        message: 'Not enough memory for punctuation',
+        completion: { errorCode: 'PUNCTUATION_OUT_OF_MEMORY' },
+      });
+      expect(native).not.toHaveBeenCalled();
+    });
+
+    it('rejects with PIPELINE_NOT_RUNNING after a normal end', async () => {
+      const completed = createStreamingPipelineCompletionPromise('p-done');
+      emit({ pipelineId: 'p-done', reason: 'completed', ...base, error: null });
+      await completed;
+      await expect(
+        runStreamingPipelineControl('p-done', jest.fn())
+      ).rejects.toMatchObject({ code: 'PIPELINE_NOT_RUNNING' });
+    });
+
+    it('passes the call through while the pipeline runs', async () => {
+      const native = jest.fn().mockResolvedValue('ok');
+      await expect(runStreamingPipelineControl('p-live', native)).resolves.toBe(
+        'ok'
+      );
+    });
+  });
+
+  it('does not raise an unhandled rejection for a failed pipeline nobody awaits', async () => {
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const derived = markPipelineCompletionHandled(
+        createStreamingPipelineCompletionPromise('p-unawaited').finally(
+          () => undefined
+        )
+      );
+      emit({
+        pipelineId: 'p-unawaited',
+        reason: 'error',
+        ...base,
+        error: 'boom',
+        errorCode: 'STT_OUT_OF_MEMORY',
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+      // A caller that does await it still gets the rejection.
+      await expect(derived).rejects.toMatchObject({
+        code: 'STT_OUT_OF_MEMORY',
+      });
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });
