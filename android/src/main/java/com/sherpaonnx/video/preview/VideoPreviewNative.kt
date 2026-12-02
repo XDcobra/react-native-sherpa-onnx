@@ -35,6 +35,9 @@ internal object VideoPreviewNative {
 
   external fun nativeSetLoop(playerId: String, loop: Boolean)
 
+  /** Frames shown on the surface since it was last attached. */
+  external fun nativeFramesSinceAttach(playerId: String): Long
+
   /** The size of the picture the preview shows (the canvas), `[width, height]`, or null. */
   external fun nativeVideoSize(playerId: String): IntArray?
   /**

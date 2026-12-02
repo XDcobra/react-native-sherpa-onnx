@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
+import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -25,6 +27,31 @@ class VideoPreviewView(
   private var videoW = 0
   private var videoH = 0
   private var surface: Surface? = null
+  // SurfaceView only: the window region over a new surface stays closed (what is under the
+  // view shows) until the player has shown a frame on it, or a short timeout passed.
+  private var pendingDrawFinished: Runnable? = null
+  private var drawWaitStartMs = 0L
+  private val drawWaitFrame = object : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      val done = pendingDrawFinished ?: return
+      val id = playerId
+      val shown = id != null && VideoPreviewService.framesSinceAttach(id) > 0
+      if (shown || id == null || SystemClock.uptimeMillis() - drawWaitStartMs >= FIRST_FRAME_WAIT_MS) {
+        if (shown && !drawWaitShown) {
+          // The frame is on its way to the display; open the region one vsync later.
+          drawWaitShown = true
+          Choreographer.getInstance().postFrameCallback(this)
+          return
+        }
+        pendingDrawFinished = null
+        drawWaitShown = false
+        done.run()
+      } else {
+        Choreographer.getInstance().postFrameCallback(this)
+      }
+    }
+  }
+  private var drawWaitShown = false
   private val surfaceView: SurfaceView?
   private val textureView: TextureView?
   private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -61,7 +88,7 @@ class VideoPreviewView(
       textureView = null
       val sv = SurfaceView(context)
       surfaceView = sv
-      sv.holder.addCallback(object : SurfaceHolder.Callback {
+      sv.holder.addCallback(object : SurfaceHolder.Callback2 {
         override fun surfaceCreated(holder: SurfaceHolder) {
           attach(holder.surface)
         }
@@ -69,7 +96,23 @@ class VideoPreviewView(
           layoutChild()
         }
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+          finishDrawWait()
           detach()
+        }
+        override fun surfaceRedrawNeeded(holder: SurfaceHolder) {}
+        override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
+          // A SurfaceView opens its region of the window once this finishes. Until the
+          // player has shown a frame on the new surface (a new view, a view back from the
+          // background), the region would show an empty, black surface.
+          finishDrawWait()
+          if (playerId == null) {
+            drawingFinished.run()
+            return
+          }
+          pendingDrawFinished = drawingFinished
+          drawWaitShown = false
+          drawWaitStartMs = SystemClock.uptimeMillis()
+          Choreographer.getInstance().postFrameCallback(drawWaitFrame)
         }
       })
       addView(sv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
@@ -101,6 +144,7 @@ class VideoPreviewView(
   }
 
   override fun onDetachedFromWindow() {
+    finishDrawWait()
     super.onDetachedFromWindow()
     displayManager?.unregisterDisplayListener(displayListener)
     detach()
@@ -112,6 +156,14 @@ class VideoPreviewView(
     VideoPreviewService.ensure(context)
     VideoPreviewService.attachSurface(id, s, refreshHz())
     Log.i(TAG, "surface attach player=$id refresh=${refreshHz()}")
+  }
+
+  private fun finishDrawWait() {
+    val done = pendingDrawFinished ?: return
+    pendingDrawFinished = null
+    drawWaitShown = false
+    Choreographer.getInstance().removeFrameCallback(drawWaitFrame)
+    done.run()
   }
 
   private fun detach() {
@@ -182,5 +234,7 @@ class VideoPreviewView(
 
   companion object {
     private const val TAG = "SherpaOnnx:video.preview"
+    // Upper bound for keeping a new SurfaceView region closed (a first frame takes about 0.1 s).
+    private const val FIRST_FRAME_WAIT_MS = 400L
   }
 }

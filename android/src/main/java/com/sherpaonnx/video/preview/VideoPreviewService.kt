@@ -201,6 +201,8 @@ internal object VideoPreviewService : LifecycleEventListener {
     VideoPreviewNative.nativeAttachSurface(playerId, surface, refreshHz)
   }
 
+  fun framesSinceAttach(playerId: String): Long = VideoPreviewNative.nativeFramesSinceAttach(playerId)
+
   fun detachSurface(playerId: String) {
     VideoPreviewNative.nativeDetachSurface(playerId)
   }
