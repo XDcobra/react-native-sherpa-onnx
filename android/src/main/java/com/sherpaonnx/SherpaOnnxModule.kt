@@ -433,6 +433,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     micToLiveSink = null
     com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = null
     com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.clearThrottleState()
+    modelLifecycleRunner.shutdown()
     onlineSttHelper.shutdown()
     kwsHelper.shutdown()
     commonTtsHelper.shutdown()
@@ -1064,24 +1065,32 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    sttHelper.initializeStt(instanceId, options, promise)
+    runOffModuleThread("stt:$instanceId", promise, "STT_INIT_FAILED") {
+      sttHelper.initializeStt(instanceId, options, promise)
+    }
   }
 
   /**
    * Release STT resources.
    */
   override fun destroyStt(instanceId: String, promise: Promise) {
-    sttHelper.destroyStt(instanceId, promise)
+    runOffModuleThread("stt:$instanceId", promise, "STT_DESTROY_FAILED") {
+      sttHelper.destroyStt(instanceId, promise)
+    }
   }
 
   // ==================== Online (streaming) STT Methods ====================
 
   override fun initializeStreamingStt(instanceId: String, options: ReadableMap, promise: Promise) {
-    onlineSttHelper.initializeStreamingStt(instanceId, options, promise)
+    runOffModuleThread("streamingStt:$instanceId", promise, "STT_INIT_FAILED") {
+      onlineSttHelper.initializeStreamingStt(instanceId, options, promise)
+    }
   }
 
   override fun destroyStreamingStt(instanceId: String, promise: Promise) {
-    onlineSttHelper.destroyStreamingStt(instanceId, promise)
+    runOffModuleThread("streamingStt:$instanceId", promise, "STT_DESTROY_FAILED") {
+      onlineSttHelper.destroyStreamingStt(instanceId, promise)
+    }
   }
 
   override fun startSttPipeline(
@@ -1172,6 +1181,30 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // module queue, one after the other in call order, as they ran there.
   private val liveImageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "sherpa-live-image").apply { isDaemon = true }
+  }
+
+  // Model init and unload: a model load takes seconds (14 s for a streaming model on a
+  // low-end phone) and must not hold the native module thread. Same instance = one at a
+  // time in call order, so an unload never races the load it follows.
+  private val modelLifecycleRunner = com.sherpaonnx.lifecycle.InstanceSerialRunner(
+    "sherpa-model-lifecycle",
+  ) { t -> android.util.Log.e(NAME, "model lifecycle task failed: ${t.message}", t) }
+
+  /**
+   * Runs [block] (which settles [promise] itself) off the module thread. [failCode] is only
+   * used if something escapes the block, e.g. an OutOfMemoryError during a model load, so the
+   * promise still settles.
+   */
+  private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
+    val accepted = modelLifecycleRunner.run(key) {
+      try {
+        block()
+      } catch (t: Throwable) {
+        android.util.Log.e(NAME, "$failCode: ${t.message}", t)
+        promise.reject(failCode, "${t.message}", t)
+      }
+    }
+    if (!accepted) promise.reject(failCode, "module is shutting down")
   }
 
   private data class FileIngestStatus(
@@ -4140,7 +4173,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun initializeOcr(instanceId: String, options: ReadableMap, promise: Promise) {
-    ocrHelper.initializeOcr(instanceId, options, promise)
+    runOffModuleThread("ocr:$instanceId", promise, "OCR_INIT_FAILED") {
+      ocrHelper.initializeOcr(instanceId, options, promise)
+    }
   }
 
   override fun ocrRecognize(
@@ -4158,7 +4193,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyOcr(instanceId: String, promise: Promise) {
-    ocrHelper.destroyOcr(instanceId, promise)
+    runOffModuleThread("ocr:$instanceId", promise, "OCR_DESTROY_FAILED") {
+      ocrHelper.destroyOcr(instanceId, promise)
+    }
   }
 
   override fun isPdfiumEnabled(promise: Promise) {
@@ -8012,7 +8049,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    kwsHelper.initializeKws(instanceId, options, promise)
+    runOffModuleThread("kws:$instanceId", promise, "KWS_INIT_FAILED") {
+      kwsHelper.initializeKws(instanceId, options, promise)
+    }
   }
 
   override fun startKwsPipeline(
@@ -8034,7 +8073,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyKws(instanceId: String, promise: Promise) {
-    kwsHelper.destroyKws(instanceId, promise)
+    runOffModuleThread("kws:$instanceId", promise, "KWS_DESTROY_FAILED") {
+      kwsHelper.destroyKws(instanceId, promise)
+    }
   }
 
   override fun initializeAudioTagging(
@@ -8042,7 +8083,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    audioTaggingHelper.initializeAudioTagging(instanceId, options, promise)
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_INIT_FAILED") {
+      audioTaggingHelper.initializeAudioTagging(instanceId, options, promise)
+    }
   }
 
   override fun tagAudioOffline(
@@ -8064,7 +8107,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyAudioTagging(instanceId: String, promise: Promise) {
-    audioTaggingHelper.destroyAudioTagging(instanceId, promise)
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_DESTROY_FAILED") {
+      audioTaggingHelper.destroyAudioTagging(instanceId, promise)
+    }
   }
 
   override fun startAudioTaggingOfflineLivePipeline(
@@ -8088,7 +8133,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    languageIdHelper.initializeLanguageId(instanceId, options, promise)
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_INIT_FAILED") {
+      languageIdHelper.initializeLanguageId(instanceId, options, promise)
+    }
   }
 
   override fun identifyLanguageOffline(
@@ -8105,7 +8152,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     promise: Promise
   ) {
-    languageIdHelper.destroyLanguageId(instanceId, promise)
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_DESTROY_FAILED") {
+      languageIdHelper.destroyLanguageId(instanceId, promise)
+    }
   }
 
   override fun labelLanguageIdOfflineSegments(
@@ -8145,7 +8194,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    diarizationHelper.initializeDiarization(instanceId, options, promise)
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") {
+      diarizationHelper.initializeDiarization(instanceId, options, promise)
+    }
   }
 
   override fun diarizeOffline(
@@ -8191,7 +8242,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.destroyDiarization(instanceId, promise)
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
+      diarizationHelper.destroyDiarization(instanceId, promise)
+    }
   }
 
   override fun initializeStreamingDiarization(
@@ -8199,7 +8252,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    diarizationHelper.initializeStreamingDiarization(instanceId, options, promise)
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") {
+      diarizationHelper.initializeStreamingDiarization(instanceId, options, promise)
+    }
   }
 
   override fun startStreamingDiarizationPipeline(
@@ -8235,7 +8290,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.destroyStreamingDiarization(instanceId, promise)
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
+      diarizationHelper.destroyStreamingDiarization(instanceId, promise)
+    }
   }
 
   override fun initializeSpeakerEmbeddingExtractor(
@@ -8243,7 +8300,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, promise)
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_INIT_FAILED") {
+      speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, promise)
+    }
   }
 
   override fun computeSpeakerEmbeddingOffline(
@@ -8371,7 +8430,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_DESTROY_FAILED") {
+      speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
+    }
   }
 
   override fun createSpeakerEmbeddingManager(
@@ -8469,7 +8530,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    separationHelper.initializeSeparation(instanceId, options, promise)
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_INIT_FAILED") {
+      separationHelper.initializeSeparation(instanceId, options, promise)
+    }
   }
 
   override fun separateOfflineAudioBuffers(
@@ -8495,7 +8558,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySeparation(instanceId: String, promise: Promise) {
-    separationHelper.destroySeparation(instanceId, promise)
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_DESTROY_FAILED") {
+      separationHelper.destroySeparation(instanceId, promise)
+    }
   }
 
   override fun startSeparationOfflineLivePipeline(
@@ -8573,11 +8638,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.initializeEnhancement(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") {
+      enhancementHelper.initializeEnhancement(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun enhanceOfflineAudioBuffers(
@@ -8602,7 +8669,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyEnhancement(instanceId: String, promise: Promise) {
-    enhancementHelper.destroyEnhancement(instanceId, promise)
+    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
+      enhancementHelper.destroyEnhancement(instanceId, promise)
+    }
   }
 
   override fun initializeStreamingEnhancement(
@@ -8610,15 +8679,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.initializeStreamingEnhancement(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") {
+      enhancementHelper.initializeStreamingEnhancement(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun destroyStreamingEnhancement(instanceId: String, promise: Promise) {
-    enhancementHelper.unloadOnline(instanceId, promise)
+    runOffModuleThread("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
+      enhancementHelper.unloadOnline(instanceId, promise)
+    }
   }
 
   // ==================== Enhancement Pipeline ====================
@@ -8751,7 +8824,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== VAD Methods ====================
 
   override fun initializeVad(instanceId: String, options: ReadableMap, promise: Promise) {
-    vadHelper.initializeVad(instanceId, options, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_INIT_FAILED") {
+      vadHelper.initializeVad(instanceId, options, promise)
+    }
   }
 
   override fun detectVadModel(
@@ -8779,11 +8854,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    punctuationHelper.initializePunctuation(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") {
+      punctuationHelper.initializePunctuation(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun punctuateOfflineTextBuffers(
@@ -8822,7 +8899,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     promise: Promise
   ) {
-    punctuationHelper.destroyPunctuation(instanceId, promise)
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
+      punctuationHelper.destroyPunctuation(instanceId, promise)
+    }
   }
 
   override fun initializeStreamingPunctuation(
@@ -8830,11 +8909,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    onlinePunctuationHelper.initializeStreamingPunctuation(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") {
+      onlinePunctuationHelper.initializeStreamingPunctuation(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun processStreamingPunctuationChunk(
@@ -8855,7 +8936,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     promise: Promise
   ) {
-    onlinePunctuationHelper.destroyStreamingPunctuation(instanceId, promise)
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
+      onlinePunctuationHelper.destroyStreamingPunctuation(instanceId, promise)
+    }
   }
 
   override fun startStreamingPunctuationPipeline(
@@ -8931,7 +9014,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyVad(instanceId: String, promise: Promise) {
-    vadHelper.destroyVad(instanceId, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_DESTROY_FAILED") {
+      vadHelper.destroyVad(instanceId, promise)
+    }
   }
 
   // ==================== Streaming Pipeline Control (generic) ====================
