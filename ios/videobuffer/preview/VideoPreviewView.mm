@@ -194,6 +194,16 @@ Status AttachPlatform(PreviewPlayer *p, void *displayLayer) {
 - (void)setPlayerId:(NSString *)playerId {
   if ([_playerId isEqualToString:playerId]) return;
   [self detachFromPlayer];
+  // The old player's clock still holds the display layer (also after a window
+  // detach): free it for the next player.
+  if (_playerId.length > 0) {
+    auto old = PreviewRegistry::Instance().Get([_playerId UTF8String]);
+    if (old) {
+      if (auto *clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(old->clock())) {
+        clock->DetachVideoLayer();
+      }
+    }
+  }
   // Both layers keep the last picture they showed. It belongs to the old
   // player's clip: a new player that never shows one (a decoder unavailable
   // under decodePolicy 'hardware', an empty buffer) must not inherit it. Only a
