@@ -272,7 +272,23 @@ static NSString *const kOfflineSeparationOomMessage =
   std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [audioInBufferId UTF8String];
 
-  // Off the module queue, one run per instance at a time.
+  // The engine is looked up here, on the module queue, in call order: a destroySeparation that
+  // follows can only defer the engine's free, never make this call fail. The feature mutex
+  // covers only the lookup; the run is off the module queue and holds this engine's own lock.
+  std::shared_ptr<sherpaonnx::SeparationWrapper> wrapperRef;
+  std::shared_ptr<std::mutex> engineMutex;
+  {
+    std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
+    auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
+    if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
+      wrapperRef = it->second->wrapper;
+      engineMutex = it->second->engineMutex;
+    }
+  }
+  if (wrapperRef == nullptr || engineMutex == nullptr) {
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
+    return;
+  }
   SherpaOnnxRunInference(@"separation", instanceId, ^{
 
   if (audioInId.find("off_") != 0) {
@@ -368,22 +384,6 @@ static NSString *const kOfflineSeparationOomMessage =
       }
 
       {
-        // The feature mutex covers only the lookup; the run holds this engine's own lock, and
-        // our reference keeps the engine alive if destroySeparation runs meanwhile.
-        std::shared_ptr<sherpaonnx::SeparationWrapper> wrapperRef;
-        std::shared_ptr<std::mutex> engineMutex;
-        {
-          std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
-          auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
-          if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
-            wrapperRef = it->second->wrapper;
-            engineMutex = it->second->engineMutex;
-          }
-        }
-        if (wrapperRef == nullptr || engineMutex == nullptr) {
-          reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
-          return;
-        }
         std::lock_guard<std::mutex> engineLock(*engineMutex);
         processResult = wrapperRef->processMonoSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);

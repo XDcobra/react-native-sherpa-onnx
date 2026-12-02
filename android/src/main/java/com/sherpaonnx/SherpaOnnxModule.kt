@@ -8187,14 +8187,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    audioTaggingHelper.tagAudioOffline(
-      instanceId,
-      audioBufferId,
-      topK,
-      startSample,
-      endSample,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+      audioTaggingHelper.tagAudioOffline(
+        instanceId,
+        audioBufferId,
+        topK,
+        startSample,
+        endSample,
+        promise,
+      )
+    }
   }
 
   override fun destroyAudioTagging(instanceId: String, promise: Promise) {
@@ -8236,7 +8240,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+      languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
+    }
   }
 
   override fun destroyLanguageId(
@@ -8255,13 +8263,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     segmentsOutId: String,
     promise: Promise
   ) {
-    languageIdHelper.labelLanguageIdOfflineSegments(
-      instanceId,
-      audioInId,
-      segmentsInId,
-      segmentsOutId,
-      promise
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+      languageIdHelper.labelLanguageIdOfflineSegments(
+        instanceId,
+        audioInId,
+        segmentsInId,
+        segmentsOutId,
+        promise
+      )
+    }
   }
 
   override fun startLanguageIdOfflineLivePipeline(
@@ -8298,14 +8310,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    diarizationHelper.diarizeOffline(
-      instanceId,
-      audioInBufferId,
-      segmentsOutBufferId,
-      includeOverlap == true,
-      operationId?.trim()?.takeIf { it.isNotEmpty() },
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.diarizeOffline(
+        instanceId,
+        audioInBufferId,
+        segmentsOutBufferId,
+        includeOverlap == true,
+        operationId?.trim()?.takeIf { it.isNotEmpty() },
+        promise,
+      )
+    }
   }
 
   override fun reclusterDiarization(
@@ -8315,17 +8331,25 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     computeConfidence: Boolean,
     promise: Promise
   ) {
-    diarizationHelper.reclusterDiarization(
-      instanceId,
-      numClusters,
-      threshold,
-      computeConfidence,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.reclusterDiarization(
+        instanceId,
+        numClusters,
+        threshold,
+        computeConfidence,
+        promise,
+      )
+    }
   }
 
   override fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
-    diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
+    }
   }
 
   override fun cancelDiarization(instanceId: String, promise: Promise) {
@@ -8369,15 +8393,27 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioInBufferId: String,
     promise: Promise,
   ) {
-    diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
+    }
   }
 
   override fun flushStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.flushStreamingDiarization(instanceId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.flushStreamingDiarization(instanceId, promise)
+    }
   }
 
   override fun resetStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.resetStreamingDiarization(instanceId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.resetStreamingDiarization(instanceId, promise)
+    }
   }
 
   override fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
@@ -8404,14 +8440,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
-      instanceId,
-      audioBufferId,
-      startSample,
-      endSample,
-      operationId,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
+        instanceId,
+        audioBufferId,
+        startSample,
+        endSample,
+        operationId,
+        promise,
+      )
+    }
   }
 
   override fun cancelSpeakerEmbedding(operationId: String, promise: Promise) {
@@ -8428,16 +8468,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.identifySpeakerOffline(
-      instanceId,
-      managerId,
-      audioBufferId,
-      threshold,
-      startSample,
-      endSample,
-      operationId,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.identifySpeakerOffline(
+        instanceId,
+        managerId,
+        audioBufferId,
+        threshold,
+        startSample,
+        endSample,
+        operationId,
+        promise,
+      )
+    }
   }
 
   override fun verifySpeakerOffline(
@@ -8495,15 +8539,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     threshold: Double,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
-      instanceId,
-      managerId,
-      audioInId,
-      segmentsInId,
-      segmentsOutId,
-      threshold,
-      promise
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
+        instanceId,
+        managerId,
+        audioInId,
+        segmentsInId,
+        segmentsOutId,
+        threshold,
+        promise
+      )
+    }
   }
 
   override fun startSpeakerIdentificationOfflineLivePipeline(

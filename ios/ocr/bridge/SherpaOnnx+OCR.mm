@@ -416,7 +416,11 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   if ([beginOperationId isKindOfClass:[NSString class]] && beginOperationId.length > 0) {
     OcrCancelRegistry::Instance().Begin([beginOperationId UTF8String]);
   }
-  // Recognize runs off the module queue: a page of a large document takes seconds.
+  // The engine is taken here, on the module queue, in call order: a destroyOcr that follows
+  // only drops the registry's reference and can neither free the engine under the run nor make
+  // this call fail. The run is off the module queue: a page of a large document takes seconds.
+  std::shared_ptr<sherpa_onnx::ocr::OcrEngine> engineRef =
+      OcrEngineRegistry::Instance().Acquire(instanceId ? [instanceId UTF8String] : "");
   SherpaOnnxRunInference(@"ocr", instanceId, ^{
   std::string endOpId = ([beginOperationId isKindOfClass:[NSString class]] && beginOperationId.length > 0)
       ? std::string([beginOperationId UTF8String]) : std::string();
@@ -428,10 +432,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   } operationEnd{endOpId};
   @try {
     try {
-      std::string idStr = instanceId ? [instanceId UTF8String] : "";
-      // Own reference: destroyOcr during the run only drops the registry's, the engine is
-      // freed when this run lets go of it.
-      std::shared_ptr<sherpa_onnx::ocr::OcrEngine> engineRef = OcrEngineRegistry::Instance().Acquire(idStr);
       auto *engine = engineRef.get();
       if (!engine) {
         reject(kOcrInstanceNotFound,

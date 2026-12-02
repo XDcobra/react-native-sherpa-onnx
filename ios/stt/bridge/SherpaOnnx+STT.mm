@@ -463,8 +463,9 @@ static void FillSttModelPathsFromDict(
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
-    // Same per-instance queue as transcribe: a config change never overlaps a run.
-    SherpaOnnxRunInference(@"stt", instanceId, ^{
+    // Looked up here, on the module queue, in call order: a destroyStt that follows can only
+    // defer the engine's free, never make this call fail. Same per-instance queue as
+    // transcribe, so a config change never overlaps a run.
     std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
     {
         std::lock_guard<std::mutex> lock(g_stt_mutex);
@@ -477,6 +478,7 @@ static void FillSttModelPathsFromDict(
         reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
         return;
     }
+    SherpaOnnxRunInference(@"stt", instanceId, ^{
     sherpaonnx::SttWrapper *wrapper = wrapperRef.get();
     @try {
         sherpaonnx::SttRuntimeConfigOptions opts;
@@ -700,9 +702,9 @@ static void FillSttModelPathsFromDict(
     std::string bufferIdStr = [bufferId UTF8String];
     std::string textOutIdStr = [textOutBufferId UTF8String];
 
-    // Off the module queue, one run per instance at a time. g_stt_mutex covers only the
-    // lookup; our own reference keeps the engine alive if destroyStt runs during the run.
-    SherpaOnnxRunInference(@"stt", instanceId, ^{
+    // g_stt_mutex covers only the lookup, done here on the module queue in call order: a
+    // destroyStt that follows can only defer the engine's free, never make this call fail.
+    // The run is off the module queue, one per instance at a time.
     std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
     {
         std::lock_guard<std::mutex> lock(g_stt_mutex);
@@ -715,6 +717,7 @@ static void FillSttModelPathsFromDict(
         reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
         return;
     }
+    SherpaOnnxRunInference(@"stt", instanceId, ^{
 
     // Verify text output buffer exists and is currently empty
     {

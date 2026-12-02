@@ -21,4 +21,29 @@ class DetectEntryPointsOffModuleThreadTest {
     }.map { it.groupValues[1] }
     assertTrue("detect entry points on the module thread: $unwrapped", unwrapped.isEmpty())
   }
+
+  /**
+   * Inference calls go through the same per-instance key as init and destroy, so a call that
+   * follows an init (or precedes a destroy) is never reordered around it.
+   */
+  @Test
+  fun everyInferenceEntryPointIsQueuedWithTheInstanceLifecycle() {
+    val source = File("src/main/java/com/sherpaonnx/SherpaOnnxModule.kt").readText()
+    val names = listOf(
+      "transcribe", "setSttConfig", "separateOfflineAudioBuffers", "enhanceOfflineAudioBuffers",
+      "enhancementSetVoiceSample", "punctuateOfflineTextBuffers", "punctuateOfflineString",
+      "processStreamingPunctuationChunk", "ocrRecognize", "verifySpeakerOffline", "enrollSpeakerOffline",
+      "runVadOffline", "diarizeOffline", "reclusterDiarization", "getDiarizationClusterEmbeddings",
+      "feedStreamingDiarization", "flushStreamingDiarization", "resetStreamingDiarization",
+      "tagAudioOffline", "identifyLanguageOffline", "labelLanguageIdOfflineSegments",
+      "computeSpeakerEmbeddingOffline", "identifySpeakerOffline",
+      "labelSpeakerIdentificationOfflineSegments",
+    )
+    val missing = names.filter { name ->
+      val m = Regex("\\n  override fun $name\\(").find(source) ?: return@filter true
+      val end = source.indexOf("\n  }\n", m.range.last)
+      !source.substring(m.range.last, end).contains("runOffModuleThread(")
+    }
+    assertTrue("inference entry points not queued with the instance lifecycle: $missing", missing.isEmpty())
+  }
 }
