@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
@@ -211,6 +212,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     auto modelDirOpt = OptionalUtf8String(modelDir);
     auto assetNameOpt = OptionalUtf8String(assetName);
@@ -272,6 +274,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
            [NSString stringWithFormat:@"VAD detect failed: %@", @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)initializeVad:(NSString *)instanceId
@@ -510,7 +513,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   }
 
   std::string iid = [instanceId UTF8String];
-  VadInstanceState cfg;
+  VadInstanceState cfgLookup;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_instances.find(iid);
@@ -518,8 +521,12 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
       return;
     }
-    cfg = it->second;
+    cfgLookup = it->second;
   }
+  // Looked up above on the module queue (a destroy that follows cannot pull the instance
+  // away); the copy holds the runtime, so the run below is off the module queue and safe.
+  SherpaOnnxRunInference(@"vad", instanceId, ^{
+  VadInstanceState cfg = cfgLookup;
 
   PaOfflineSampleView pcmView;
   std::string pcmErrCode;
@@ -664,6 +671,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   }
 
   reject(@"VAD_BUFFER_KIND_MISMATCH", @"runVadOffline expects seg_off_* or seg_live_* segment output buffer", nil);
+  });
 }
 
 - (void)flushVad:(NSString *)pipelineId

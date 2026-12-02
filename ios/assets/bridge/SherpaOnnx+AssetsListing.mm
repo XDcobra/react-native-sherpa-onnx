@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "../core/AssetModelHintUtils.h"
@@ -7,6 +8,7 @@
 
 - (void)listAssetModels:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunDetect( ^{
   @try {
     NSFileManager *fileManager = [NSFileManager defaultManager];
     NSMutableSet *folderNames = [NSMutableSet set];
@@ -24,12 +26,14 @@
     NSString *errorMsg = [NSString stringWithFormat:@"Exception listing asset models: %@", exception.reason];
     reject(@"ASSETS_LIST_FAILED", errorMsg, nil);
   }
+  });
 }
 
 - (void)listModelsAtPath:(NSString *)path
                recursive:(BOOL)recursive
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunDetect( ^{
   @try {
     if (!path || path.length == 0) {
       reject(@"ASSETS_PATH_REQUIRED", @"Path is required", nil);
@@ -113,6 +117,7 @@
     NSString *errorMsg = [NSString stringWithFormat:@"Exception listing models: %@", exception.reason];
     reject(@"ASSETS_LIST_MODELS_FAILED", errorMsg, nil);
   }
+  });
 }
 
 @end

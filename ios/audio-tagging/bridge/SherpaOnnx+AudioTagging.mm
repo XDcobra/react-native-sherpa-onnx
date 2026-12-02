@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -23,15 +24,6 @@
 #include <vector>
 
 namespace {
-
-dispatch_queue_t AudioTaggingSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.audiotagging", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 std::optional<std::string> OptionalUtf8(NSString *value) {
   if (value == nil || [value length] == 0) return std::nullopt;
@@ -179,7 +171,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     return;
   }
 
-  dispatch_async(AudioTaggingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     @try {
       RCTLogInfo(@"[SherpaOnnx:audioTagging] init branch=%@ instanceId=%@ modelType=%@ topK=%d model=%s",
                  initMode, instanceId,
@@ -292,7 +284,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       ? std::max<int32_t>(1, static_cast<int32_t>([topK intValue]))
       : state->defaultTopK;
 
-  dispatch_async(AudioTaggingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     @try {
       int sampleRate = inSampleRate;
       int rangeStart = -1;
@@ -398,7 +390,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     return;
   }
   const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(AudioTaggingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     // Stop any live overload pipeline before destroying the tagger.
     std::string pipelineId;
     {

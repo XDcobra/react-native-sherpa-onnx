@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -97,6 +98,9 @@ static NSString *const kOfflineEnhancementOomMessage =
   std::string audioInId = [audioInBufferId UTF8String];
   std::string audioOutId = [audioOutBufferId UTF8String];
 
+  // Off the module queue, one run per instance at a time.
+  SherpaOnnxRunInference(@"enhancement", instanceId, ^{
+
   if (audioInId.find("off_") != 0) {
     reject(@"ENHANCEMENT_BUFFER_KIND_MISMATCH",
            [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioIn, got: %@", audioInBufferId],
@@ -187,13 +191,24 @@ static NSString *const kOfflineEnhancementOomMessage =
 
     sherpaonnx::EnhancedAudioResult enhancedResult;
     {
-      std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-      auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-      if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() || it->second->wrapper == nullptr) {
+      // The feature mutex covers only the lookup; the run holds this engine's own lock, and
+      // our reference keeps the engine alive if destroyEnhancement runs meanwhile.
+      std::shared_ptr<sherpaonnx::EnhancementWrapper> wrapperRef;
+      std::shared_ptr<std::mutex> engineMutex;
+      {
+        std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
+        auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
+        if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
+          wrapperRef = it->second->wrapper;
+          engineMutex = it->second->engineMutex;
+        }
+      }
+      if (wrapperRef == nullptr || engineMutex == nullptr) {
         reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
         return;
       }
-      enhancedResult = it->second->wrapper->runSamples(
+      std::lock_guard<std::mutex> engineLock(*engineMutex);
+      enhancedResult = wrapperRef->runSamples(
           pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
     }
 
@@ -237,6 +252,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     // A C++ exception (std::bad_alloc, Ort::Exception ...) is not an NSException.
     reject(@"ENHANCEMENT_FAILED", @"Enhancement failed: unexpected native error", nil);
   }
+  });
 }
 
 - (void)enhancementSetVoiceSample:(NSString *)instanceId
@@ -255,6 +271,9 @@ static NSString *const kOfflineEnhancementOomMessage =
 
   std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [bufferId UTF8String];
+
+  // Behind any run on this instance, off the module queue.
+  SherpaOnnxRunInference(@"enhancement", instanceId, ^{
 
   if (audioInId.find("off_") != 0) {
     reject(@"ENHANCEMENT_BUFFER_KIND_MISMATCH",
@@ -294,23 +313,35 @@ static NSString *const kOfflineEnhancementOomMessage =
 
   sherpaonnx::SetVoiceSampleResult setResult;
   bool found = false;
+  // Lookup only under the feature mutex; the call holds this engine's own lock (offline) or
+  // its own reference (online).
+  std::shared_ptr<sherpaonnx::EnhancementWrapper> offlineRef;
+  std::shared_ptr<std::mutex> offlineEngineMutex;
+  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> onlineRef;
   {
     std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
     auto offlineIt = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
     if (offlineIt != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
         offlineIt->second->wrapper != nullptr) {
-      found = true;
-      setResult = offlineIt->second->wrapper->setVoiceSample(
-          pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+      offlineRef = offlineIt->second->wrapper;
+      offlineEngineMutex = offlineIt->second->engineMutex;
     } else {
       auto onlineIt = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
       if (onlineIt != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() &&
           onlineIt->second->wrapper != nullptr) {
-        found = true;
-        setResult = onlineIt->second->wrapper->setVoiceSample(
-            pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+        onlineRef = onlineIt->second->wrapper;
       }
     }
+  }
+  if (offlineRef != nullptr) {
+    found = true;
+    std::lock_guard<std::mutex> engineLock(*offlineEngineMutex);
+    setResult = offlineRef->setVoiceSample(
+        pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+  } else if (onlineRef != nullptr) {
+    found = true;
+    setResult = onlineRef->setVoiceSample(
+        pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
   }
 
   if (!found) {
@@ -325,6 +356,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     return;
   }
   resolve(nil);
+  });
 }
 
 - (void)getEnhancementSampleRate:(NSString *)instanceId
@@ -370,7 +402,8 @@ static NSString *const kOfflineEnhancementOomMessage =
   std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
   auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
   if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() && it->second->wrapper != nullptr) {
-    it->second->wrapper->release();
+    // Drop the map's reference only: a run in progress holds its own, and the engine is
+    // released when the last reference goes (the wrapper's destructor releases it).
     sherpaonnx::enhancement::bridge::g_enhancement_instances.erase(it);
   }
   resolve(nil);

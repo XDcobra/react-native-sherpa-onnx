@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -190,7 +191,7 @@ static NSString *const kOfflineSeparationOomMessage =
 
     {
       // A failed init removes the instance, as before.
-      std::unique_ptr<sherpaonnx::SeparationWrapper> replaced;
+      std::shared_ptr<sherpaonnx::SeparationWrapper> replaced;
       std::unique_ptr<sherpaonnx::separation::bridge::SeparationInstanceState> erased;
       {
         std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
@@ -270,6 +271,9 @@ static NSString *const kOfflineSeparationOomMessage =
 
   std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [audioInBufferId UTF8String];
+
+  // Off the module queue, one run per instance at a time.
+  SherpaOnnxRunInference(@"separation", instanceId, ^{
 
   if (audioInId.find("off_") != 0) {
     reject(@"SEPARATION_BUFFER_KIND_MISMATCH",
@@ -364,14 +368,24 @@ static NSString *const kOfflineSeparationOomMessage =
       }
 
       {
-        std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
-        auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
-        if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
-            it->second->wrapper == nullptr) {
+        // The feature mutex covers only the lookup; the run holds this engine's own lock, and
+        // our reference keeps the engine alive if destroySeparation runs meanwhile.
+        std::shared_ptr<sherpaonnx::SeparationWrapper> wrapperRef;
+        std::shared_ptr<std::mutex> engineMutex;
+        {
+          std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
+          auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
+          if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
+            wrapperRef = it->second->wrapper;
+            engineMutex = it->second->engineMutex;
+          }
+        }
+        if (wrapperRef == nullptr || engineMutex == nullptr) {
           reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
           return;
         }
-        processResult = it->second->wrapper->processMonoSamples(
+        std::lock_guard<std::mutex> engineLock(*engineMutex);
+        processResult = wrapperRef->processMonoSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
       }
     } catch (const std::bad_alloc &) {
@@ -433,6 +447,7 @@ static NSString *const kOfflineSeparationOomMessage =
            [NSString stringWithFormat:@"Separation failed: %@", reason],
            nil);
   }
+  });
 }
 
 - (void)getSeparationSampleRate:(NSString *)instanceId
@@ -606,9 +621,8 @@ static NSString *const kOfflineSeparationOomMessage =
   std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
   auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
   if (it != sherpaonnx::separation::bridge::g_separation_instances.end()) {
-    if (it->second->wrapper != nullptr) {
-      it->second->wrapper->release();
-    }
+    // Drop the map's reference only: a run in progress holds its own, and the engine is
+    // released when the last reference goes (the wrapper's destructor releases it).
     sherpaonnx::separation::bridge::g_separation_instances.erase(it);
   }
   resolve(nil);

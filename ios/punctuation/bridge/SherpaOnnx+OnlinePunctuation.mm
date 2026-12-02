@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -538,6 +539,9 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     reject(kNotFound, @"Online punctuation instance not found", nil);
     return;
   }
+  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
+  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
   const std::string mode = punct_resolve_text_input_normalization(textInputNormalization);
   const std::string normalized =
       punct_normalize_input_text(text.UTF8String ?: "", mode);
@@ -554,6 +558,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   resolve(@{
     @"punctuatedText": [NSString stringWithUTF8String:result.text.c_str()] ?: @"",
     @"processingTimeMs": @((t1 - t0) * 1000.0),
+  });
   });
 }
 

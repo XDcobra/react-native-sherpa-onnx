@@ -67,9 +67,10 @@ struct TtsInstanceState {
     BatchPcmSink sink;
 
     /**
-     * Held while batch synthesis generates and while init / updateTtsParams
-     * (re)initializes the wrapper, so the two never overlap. Batch synthesis holds
-     * only this lock (not g_tts_mutex) during generate. Lock order: g_tts_mutex first.
+     * Held while batch synthesis generates and while updateTtsParams
+     * re-initializes the wrapper, so the two never overlap. Neither holds
+     * g_tts_mutex while waiting for or holding this lock; g_tts_mutex may be taken
+     * briefly while holding it, never the other way round.
      */
     std::shared_ptr<std::mutex> engineMutex = std::make_shared<std::mutex>();
 };

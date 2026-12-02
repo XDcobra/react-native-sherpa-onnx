@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -20,15 +21,6 @@
 #include <vector>
 
 namespace {
-
-dispatch_queue_t SpeakerEmbeddingSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.speakerembedding", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 std::optional<std::string> OptionalUtf8String(NSString *value) {
   if (value == nil || [value length] == 0) {
@@ -271,7 +263,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // kept by the registry and applied here.
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
-  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
   sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
   @try {
     int rangeStart = -1;
@@ -418,7 +410,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // Off the method queue so a cancel can be delivered while it computes.
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
-  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
   sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
   @try {
     int rangeStart = -1;
@@ -569,6 +561,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
 
+  // Off the module queue, one call per instance at a time.
+  SherpaOnnxRunInference(@"speakerEmbedding", instanceId, ^{
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -648,6 +642,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
            [NSString stringWithFormat:@"Speaker verify offline failed: %@", @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)enrollSpeakerOffline:(NSString *)instanceId
@@ -702,6 +697,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string managerIdStr = [managerId UTF8String];
   const std::string nameStr = [name UTF8String];
 
+  // Off the module queue, one call per instance at a time.
+  SherpaOnnxRunInference(@"speakerEmbedding", instanceId, ^{
   @try {
     auto extractor =
         sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
@@ -863,6 +860,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
            [NSString stringWithFormat:@"Speaker enroll offline failed: %@", @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)labelSpeakerIdentificationOfflineSegments:(NSString *)instanceId
@@ -981,7 +979,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
   }
 
-  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
     @try {
       std::vector<SegRecord> speechSpans;
       speechSpans.reserve(inputSegments.size());

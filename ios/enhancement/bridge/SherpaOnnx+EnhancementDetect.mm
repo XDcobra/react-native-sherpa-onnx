@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "sherpa-onnx-enhancement-wrapper.h"
@@ -72,6 +73,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     auto modelDirOpt = OptionalUtf8String(modelDir);
     auto assetNameOpt = OptionalUtf8String(assetName);
@@ -86,6 +88,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
            [NSString stringWithFormat:@"Enhancement detect failed: %@", exception.reason],
            nil);
   }
+  });
 }
 
 - (void)initializeEnhancement:(NSString *)instanceId
@@ -155,7 +158,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
     {
       // A failed re-init leaves the instance uninitialized, as before; a failed first init
       // registers nothing.
-      std::unique_ptr<sherpaonnx::EnhancementWrapper> replaced;
+      std::shared_ptr<sherpaonnx::EnhancementWrapper> replaced;
       {
         std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
         auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);

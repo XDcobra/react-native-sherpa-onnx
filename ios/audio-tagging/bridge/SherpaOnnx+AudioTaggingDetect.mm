@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 
 #include "sherpa-onnx-model-detect.h"
@@ -39,6 +40,7 @@ NSString *AudioTaggingKindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     const auto result = sherpaonnx::DetectAudioTaggingModel(
         OptionalUtf8(modelDir),
@@ -80,6 +82,7 @@ NSString *AudioTaggingKindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
            [NSString stringWithFormat:@"Audio tagging detect failed: %@", exception.reason],
            nil);
   }
+  });
 }
 
 @end

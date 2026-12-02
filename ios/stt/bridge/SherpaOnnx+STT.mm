@@ -7,6 +7,7 @@
 
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -390,6 +391,7 @@ static void FillSttModelPathsFromDict(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
     RCTLogInfo(@"Detecting STT model: modelDir=%@ assetName=%@", modelDir, assetName);
     @try {
         std::optional<std::string> modelDirOpt = std::nullopt;
@@ -448,6 +450,7 @@ static void FillSttModelPathsFromDict(
         RCTLogError(@"%@", errorMsg);
         reject(@"STT_DETECT_FAILED", errorMsg, nil);
     }
+  });
 }
 
 - (void)setSttConfig:(NSString *)instanceId
@@ -460,13 +463,21 @@ static void FillSttModelPathsFromDict(
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
-    std::lock_guard<std::mutex> lock(g_stt_mutex);
-    auto it = g_stt_instances.find(instanceIdStr);
-    if (it == g_stt_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
+    // Same per-instance queue as transcribe: a config change never overlaps a run.
+    SherpaOnnxRunInference(@"stt", instanceId, ^{
+    std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
+    {
+        std::lock_guard<std::mutex> lock(g_stt_mutex);
+        auto it = g_stt_instances.find(instanceIdStr);
+        if (it != g_stt_instances.end() && it->second->wrapper != nullptr && it->second->wrapper->isInitialized()) {
+            wrapperRef = it->second->wrapper;
+        }
+    }
+    if (wrapperRef == nullptr) {
         reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
         return;
     }
-    sherpaonnx::SttWrapper *wrapper = it->second->wrapper.get();
+    sherpaonnx::SttWrapper *wrapper = wrapperRef.get();
     @try {
         sherpaonnx::SttRuntimeConfigOptions opts;
         if (options[@"decodingMethod"] != nil) {
@@ -512,6 +523,7 @@ static void FillSttModelPathsFromDict(
         RCTLogError(@"%@", errorMsg);
         reject(kSttErrConfigFailed, errorMsg, nil);
     }
+    });
 }
 
 - (void)startSttOfflineLivePipeline:(NSString *)instanceId
@@ -688,9 +700,18 @@ static void FillSttModelPathsFromDict(
     std::string bufferIdStr = [bufferId UTF8String];
     std::string textOutIdStr = [textOutBufferId UTF8String];
 
-    std::lock_guard<std::mutex> lock(g_stt_mutex);
-    auto it = g_stt_instances.find(instanceIdStr);
-    if (it == g_stt_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
+    // Off the module queue, one run per instance at a time. g_stt_mutex covers only the
+    // lookup; our own reference keeps the engine alive if destroyStt runs during the run.
+    SherpaOnnxRunInference(@"stt", instanceId, ^{
+    std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
+    {
+        std::lock_guard<std::mutex> lock(g_stt_mutex);
+        auto it = g_stt_instances.find(instanceIdStr);
+        if (it != g_stt_instances.end() && it->second->wrapper != nullptr && it->second->wrapper->isInitialized()) {
+            wrapperRef = it->second->wrapper;
+        }
+    }
+    if (wrapperRef == nullptr) {
         reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
         return;
     }
@@ -732,9 +753,8 @@ static void FillSttModelPathsFromDict(
         return;
     }
 
-    SttInstanceState *inst = it->second.get();
     try {
-        sherpaonnx::SttRecognitionResult result = inst->wrapper->transcribeSamples(
+        sherpaonnx::SttRecognitionResult result = wrapperRef->transcribeSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), static_cast<int32_t>(pcmView.sampleRate));
         std::string populateError;
         if (!txt_populate_offline_if_empty(
@@ -760,6 +780,7 @@ static void FillSttModelPathsFromDict(
     } catch (...) {
         reject(kSttErrTranscribeFailed, @"Unknown error during buffer transcription", nil);
     }
+    });
 }
 
 @end
