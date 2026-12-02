@@ -723,6 +723,55 @@ TEST(OomInjectionTest, ThrowsBadAllocOnlyWhenTheEnvironmentSwitchMatches) {
   EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kRun));
 }
 
+TEST(OomInjectionTest, RuntimeOverrideTakesPrecedenceOverTheEnvironment) {
+  using sherpaonnx::MaybeInjectOom;
+  using sherpaonnx::OomPhase;
+  EXPECT_TRUE(sherpaonnx::IsOomInjectionAvailable());
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  sherpaonnx::SetOomInjectionOverride(nullptr);
+
+  // Override alone switches the injection on, and CurrentOomInjectionSpec shows it.
+  EXPECT_TRUE(sherpaonnx::SetOomInjectionOverride("vad:init"));
+  EXPECT_EQ(sherpaonnx::CurrentOomInjectionSpec(), "vad:init");
+  EXPECT_THROW(MaybeInjectOom("vad", OomPhase::kInit), std::bad_alloc);
+  EXPECT_NO_THROW(MaybeInjectOom("vad", OomPhase::kRun));
+
+  // The override wins over a different environment value ...
+  setenv("SHERPA_ONNX_INJECT_OOM", "kws", 1);
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kRun));
+  EXPECT_THROW(MaybeInjectOom("vad", OomPhase::kInit), std::bad_alloc);
+
+  // ... an empty override switches the injection off although the variable is set ...
+  sherpaonnx::SetOomInjectionOverride("");
+  EXPECT_EQ(sherpaonnx::CurrentOomInjectionSpec(), "");
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kRun));
+
+  // ... and clearing it falls back to the environment.
+  sherpaonnx::SetOomInjectionOverride(nullptr);
+  EXPECT_EQ(sherpaonnx::CurrentOomInjectionSpec(), "kws");
+  EXPECT_THROW(MaybeInjectOom("kws", OomPhase::kRun), std::bad_alloc);
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_EQ(sherpaonnx::CurrentOomInjectionSpec(), "");
+}
+
+TEST(OomInjectionTest, OverrideHoldsAllModulesBothPhasesBeyondOneHundredTwentyEightBytes) {
+  using sherpaonnx::MaybeInjectOom;
+  using sherpaonnx::OomPhase;
+  std::string spec;
+  for (const char* m : {"stt", "tts", "enhancement", "separation", "audio_tagging",
+                        "language_id", "punctuation", "speaker_embedding", "alignment",
+                        "diarization", "vad"}) {
+    spec += std::string(m) + ":run," + m + ":init,";
+  }
+  spec += "kws:init";
+  ASSERT_GT(spec.size(), 128u);
+  sherpaonnx::SetOomInjectionOverride(spec.c_str());
+  EXPECT_THROW(MaybeInjectOom("vad", OomPhase::kRun), std::bad_alloc);
+  EXPECT_THROW(MaybeInjectOom("kws", OomPhase::kInit), std::bad_alloc);
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kRun));
+  sherpaonnx::SetOomInjectionOverride(nullptr);
+}
+
 TEST_F(NativeRunExceptionTest, InjectedOutOfMemoryIsHandledLikeARealOne) {
   sherpaonnx::EnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;

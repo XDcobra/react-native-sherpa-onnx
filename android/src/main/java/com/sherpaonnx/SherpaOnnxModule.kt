@@ -480,6 +480,22 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun setDebugOomInjection(spec: String?, promise: Promise) {
+    try {
+      promise.resolve(nativeSetDebugOomInjection(spec))
+    } catch (e: Exception) {
+      promise.reject("DIAGNOSTICS_OOM_INJECTION_FAILED", e.message, e)
+    }
+  }
+
+  override fun getDebugOomInjection(promise: Promise) {
+    try {
+      promise.resolve(nativeGetDebugOomInjection())
+    } catch (e: Exception) {
+      promise.reject("DIAGNOSTICS_OOM_INJECTION_FAILED", e.message, e)
+    }
+  }
+
   override fun configureNativeDiagnostics(config: ReadableMap?, promise: Promise) {
     try {
       val enabled = if (config != null && config.hasKey("enabled") && !config.isNull("enabled")) {
@@ -9197,6 +9213,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
     @JvmStatic
     private external fun nativeGetDiagnosticSnapshot(): String
+
+    /** Debug-only OOM injection override; null clears. Returns false in release builds. */
+    @JvmStatic
+    private external fun nativeSetDebugOomInjection(spec: String?): Boolean
+
+    /** Spec in effect (override, else system property); "" when off or in release builds. */
+    @JvmStatic
+    private external fun nativeGetDebugOomInjection(): String
 
     /** True if QNN HTP backend can be initialized (QnnBackend_create + free). */
     @JvmStatic

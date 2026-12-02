@@ -9,22 +9,29 @@
 // there, so the module's existing catch / mapping code handles it exactly like a
 // real allocation failure.
 //
-// Switch (read at every call, so it can be toggled without restarting):
-//   Android: system property  debug.sherpaonnx.inject_oom
-//   iOS:     environment variable SHERPA_ONNX_INJECT_OOM
+// Switch (read at every call, so it can be toggled without restarting). The first
+// source that is set wins:
+//   1. the in-process override, set at runtime with SetOomInjectionOverride (the
+//      JS API setDebugOomInjection ends up there; works on both platforms);
+//   2. Android: system property  debug.sherpaonnx.inject_oom
+//      iOS:     environment variable SHERPA_ONNX_INJECT_OOM
+// An override of "" switches the injection off even when the property / variable is
+// set; clearing the override (nullptr) falls back to the property / variable.
 // Value: comma-separated entries "<module>[:run|:init]" (default phase run), where
 // <module> is one of stt, tts, enhancement, separation, audio_tagging,
 // language_id, punctuation, speaker_embedding, alignment, diarization, vad, kws,
-// or "all". Example: "enhancement:run" or "stt:init,vad". The spec is read into a
-// 128-byte buffer, so entries past 127 characters are ignored (an Android system
-// property value is 91 characters at most anyway).
+// or "all". Example: "enhancement:run" or "stt:init,vad". The property / variable is
+// read into a 512-byte buffer, so entries past 511 characters are ignored (an
+// Android system property value is 91 characters at most anyway).
 //
 // Compiled only when SHERPAONNX_DEBUG_OOM_INJECTION is defined below, which needs
 // NDEBUG to be undefined: Android release builds (CMake build type Release adds
 // -DNDEBUG) and iOS Release builds (no DEBUG define) contain none of this code;
 // SHERPAONNX_INJECT_OOM expands to ((void)0) there. The Android CMake build defines
 // SHERPAONNX_RELEASE_BUILD for Release / RelWithDebInfo / MinSizeRel, and the header
-// refuses to compile when that is combined with a missing NDEBUG.
+// refuses to compile when that is combined with a missing NDEBUG. In a release build
+// the runtime API below is a no-op (SetOomInjectionOverride returns false,
+// IsOomInjectionAvailable is false) and none of the injection strings exist.
 
 #if !defined(NDEBUG) &&                                              \
     (defined(__ANDROID__) || (defined(__APPLE__) && defined(DEBUG)) || \
@@ -41,7 +48,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <new>
+#include <string>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -85,10 +94,44 @@ inline bool OomInjectionMatches(const char* spec, const char* module, OomPhase p
   return false;
 }
 
-// Reads the switch into `buf` (an empty string when unset).
+namespace oom_detail {
+struct Override {
+  std::mutex mutex;
+  bool isSet = false;
+  std::string spec;
+};
+inline Override& GetOverride() {
+  static Override instance;
+  return instance;
+}
+}  // namespace oom_detail
+
+// Sets (spec != nullptr) or clears (nullptr) the in-process override. Thread-safe.
+// Returns true: injection is compiled into this build.
+inline bool SetOomInjectionOverride(const char* spec) {
+  auto& o = oom_detail::GetOverride();
+  std::lock_guard<std::mutex> lock(o.mutex);
+  o.isSet = spec != nullptr;
+  o.spec = spec != nullptr ? spec : "";
+  return true;
+}
+
+inline bool IsOomInjectionAvailable() { return true; }
+
+// Reads the switch into `buf` (an empty string when unset): the override first,
+// then the system property / environment variable.
 inline void ReadOomInjectionSpec(char* buf, size_t size) {
   if (size == 0) return;
   buf[0] = '\0';
+  {
+    auto& o = oom_detail::GetOverride();
+    std::lock_guard<std::mutex> lock(o.mutex);
+    if (o.isSet) {
+      std::strncpy(buf, o.spec.c_str(), size - 1);
+      buf[size - 1] = '\0';
+      return;
+    }
+  }
 #ifdef __ANDROID__
   char value[PROP_VALUE_MAX] = {0};
   if (__system_property_get("debug.sherpaonnx.inject_oom", value) > 0) {
@@ -104,8 +147,15 @@ inline void ReadOomInjectionSpec(char* buf, size_t size) {
 #endif
 }
 
+// The spec that is in effect now (override, else property / variable); "" when off.
+inline std::string CurrentOomInjectionSpec() {
+  char spec[512];
+  ReadOomInjectionSpec(spec, sizeof(spec));
+  return std::string(spec);
+}
+
 inline void MaybeInjectOom(const char* module, OomPhase phase) {
-  char spec[128];
+  char spec[512];
   ReadOomInjectionSpec(spec, sizeof(spec));
   if (spec[0] == '\0') return;
   if (!OomInjectionMatches(spec, module, phase)) return;
@@ -126,6 +176,14 @@ inline void MaybeInjectOom(const char* module, OomPhase phase) {
   ::sherpaonnx::MaybeInjectOom(module, ::sherpaonnx::OomPhase::phase)
 
 #else  // release: no injection code
+
+#include <string>
+
+namespace sherpaonnx {
+inline bool SetOomInjectionOverride(const char*) { return false; }
+inline bool IsOomInjectionAvailable() { return false; }
+inline std::string CurrentOomInjectionSpec() { return std::string(); }
+}  // namespace sherpaonnx
 
 #define SHERPAONNX_INJECT_OOM(module, phase) ((void)0)
 
