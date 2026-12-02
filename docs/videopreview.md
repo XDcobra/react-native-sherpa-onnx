@@ -154,7 +154,7 @@ The native surface that shows `player`. `player={null}` renders an empty `View`.
 | Prop | Default | Meaning |
 | --- | --- | --- |
 | `resizeMode` | `'contain'` | `'contain'` \| `'cover'` \| `'stretch'`. |
-| `androidViewType` | `'surfaceView'` | `'surfaceView'` (default) or `'textureView'`. A TextureView makes Android redraw part of the app's view tree on every video frame: a preview on it used about a third more CPU than the same preview on a SurfaceView on a low-end phone. A SurfaceView follows scale and press animations, scrolling, clipping in a parent and overlays correctly on API 29+, and keeps the first frame hidden until it shows. Use `'textureView'` only when the view itself needs alpha, rounded-corner outlines or similar that a SurfaceView cannot do. iOS ignores it. |
+| `androidViewType` | `'surfaceView'` | `'surfaceView'` (default) or `'textureView'`. A TextureView makes Android redraw part of the app's view tree on every video frame: a preview on it used about a third more CPU than the same preview on a SurfaceView on a low-end phone. A SurfaceView follows scale and press animations, scrolling, clipping in a parent and overlays correctly on API 29+, and keeps the first frame hidden until it shows (on API 29+: the view is transparent until the first frame, 0.4 s at most; below API 29 only a window that is not on screen yet, such as the app back from the background, stays closed, and a screen popped back to can show the empty surface for a moment). Use `'textureView'` only when the view itself needs alpha, rounded-corner outlines or similar that a SurfaceView cannot do. iOS ignores it. |
 
 ### `player.play()`
 

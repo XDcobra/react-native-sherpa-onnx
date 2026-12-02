@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -161,7 +162,9 @@ class VideoPreviewView(
   /** SurfaceView: keeps the region transparent until the player shows a frame on the new surface. */
   private fun hideUntilFirstFrame() {
     val sv = surfaceView ?: return
-    sv.alpha = 0f
+    // Before API 29 a SurfaceView does not reliably apply its alpha to the surface content:
+    // there only the draw hold below stays (a window not on screen yet), nothing is hidden.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) sv.alpha = 0f
     revealing = true
     revealShown = false
     revealStartMs = SystemClock.uptimeMillis()
