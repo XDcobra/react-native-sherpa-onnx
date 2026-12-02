@@ -7598,7 +7598,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    commonTtsHelper.initializeTts(instanceId, options, promise)
+    // Init, param update (re-init) and destroy of one instance run serially off the module thread.
+    runOffModuleThread("tts:$instanceId", promise, "TTS_INIT_FAILED") {
+      commonTtsHelper.initializeTts(instanceId, options, promise)
+    }
   }
 
   /**
@@ -7624,7 +7627,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     lengthScale: Double?,
     promise: Promise
   ) {
-    offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
+    runOffModuleThread("tts:$instanceId", promise, "TTS_UPDATE_FAILED") {
+      offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
+    }
   }
 
   /**
@@ -7783,7 +7788,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Release TTS resources.
    */
   override fun destroyTts(instanceId: String, promise: Promise) {
-    commonTtsHelper.destroyTts(instanceId, promise)
+    runOffModuleThread("tts:$instanceId", promise, "TTS_DESTROY_FAILED") {
+      commonTtsHelper.destroyTts(instanceId, promise)
+    }
   }
 
   // ==================== Speech Enhancement Methods ====================

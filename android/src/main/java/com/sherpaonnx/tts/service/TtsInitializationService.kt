@@ -17,14 +17,14 @@ import com.sherpaonnx.tts.core.TtsInitState
 import com.sherpaonnx.tts.nativeapi.TtsNative
 
 /**
- * Single-thread executor for TTS init so the RN bridge thread is not blocked.
+ * TTS init and param update. Both block for the whole model load, so the caller runs them
+ * off the module thread, serialized per instance with destroy (see SherpaOnnxModule.runOffModuleThread).
  */
 internal class TtsInitializationService(
   private val context: ReactApplicationContext,
   private val repository: TtsEngineRepository,
   private val detectTtsModel: (modelDir: String, assetName: String?, modelType: String?, quantization: String?) -> HashMap<String, Any>?,
   private val mainHandler: Handler,
-  private val ttsInitExecutor: java.util.concurrent.ExecutorService
 ) {
   private fun resolveOnUiThread(promise: Promise, result: com.facebook.react.bridge.WritableMap) {
     mainHandler.post { promise.resolve(result) }
@@ -71,26 +71,24 @@ internal class TtsInitializationService(
       return
     }
 
-    ttsInitExecutor.execute init@{
-      try {
-        if (parsed.initMode == "custom") {
-          initializeTtsCustom(instanceId, parsed, promise)
-        } else {
-          initializeTtsAuto(instanceId, parsed, promise)
-        }
-      } catch (e: OutOfMemoryError) {
-        // Not an Exception: without this branch the init promise never settles.
-        Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject OOM", e)
-        rejectOnUiThread(
-          promise,
-          "TTS_OUT_OF_MEMORY",
-          "Not enough memory to load the TTS model. Free memory or use a smaller model.",
-          e
-        )
-      } catch (e: Throwable) {
-        Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject ${e.message}", e)
-        rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to initialize TTS: ${e.message}", e)
+    try {
+      if (parsed.initMode == "custom") {
+        initializeTtsCustom(instanceId, parsed, promise)
+      } else {
+        initializeTtsAuto(instanceId, parsed, promise)
       }
+    } catch (e: OutOfMemoryError) {
+      // Not an Exception: without this branch the init promise never settles.
+      Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject OOM", e)
+      rejectOnUiThread(
+        promise,
+        "TTS_OUT_OF_MEMORY",
+        "Not enough memory to load the TTS model. Free memory or use a smaller model.",
+        e
+      )
+    } catch (e: Throwable) {
+      Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject ${e.message}", e)
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to initialize TTS: ${e.message}", e)
     }
   }
 

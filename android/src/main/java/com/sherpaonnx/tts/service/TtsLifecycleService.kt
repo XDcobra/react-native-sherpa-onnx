@@ -10,27 +10,16 @@ import com.sherpaonnx.tts.core.dispatchSampleRate
 import com.sherpaonnx.tts.nativeapi.TtsNative
 
 /**
- * Engine lifecycle, metadata, catalog helpers, and init executor shutdown.
+ * Engine lifecycle, metadata and catalog helpers.
  */
 internal class TtsLifecycleService(
   private val repository: TtsEngineRepository,
-  private val ttsInitExecutor: java.util.concurrent.ExecutorService,
   private val nativeDetectTtsModel: (String, String?, String?, String?) -> HashMap<String, Any>?,
 ) {
   /**
-   * Shuts down the TTS init executor and releases all engine instances.
-   * Call from the native module's onCatalystInstanceDestroy() to avoid leaking the executor thread.
+   * Releases all engine instances. Call from the native module's onCatalystInstanceDestroy().
    */
   fun shutdown() {
-    try {
-      ttsInitExecutor.shutdown()
-      if (!ttsInitExecutor.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)) {
-        ttsInitExecutor.shutdownNow()
-      }
-    } catch (e: InterruptedException) {
-      Thread.currentThread().interrupt()
-      ttsInitExecutor.shutdownNow()
-    }
     repository.forEachInstance { inst ->
       inst.releaseEngines()
     }
