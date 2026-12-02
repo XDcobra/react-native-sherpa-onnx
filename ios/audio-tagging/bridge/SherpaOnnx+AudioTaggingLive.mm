@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -67,6 +68,7 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
                                     resolve:(RCTPromiseResolveBlock)resolve
                                      reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStartOnInstance(@"audioTagging", instanceId, @"AUDIO_TAGGING_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -200,6 +202,7 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   } catch (...) {
     reject(@"AUDIO_TAGGING_TAG_FAILED", @"Failed to start audio tagging live pipeline", nil);
   }
+  });
 }
 
 @end

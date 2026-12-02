@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -23,6 +24,7 @@
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStartOnInstance(@"languageId", instanceId, @"LANGUAGE_ID_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -139,6 +141,7 @@
   } catch (...) {
     reject(@"LANGUAGE_ID_IDENTIFY_FAILED", @"Failed to start SLID live pipeline", nil);
   }
+  });
 }
 
 @end

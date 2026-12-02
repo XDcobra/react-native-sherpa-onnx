@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
@@ -419,6 +420,7 @@ static NSString *const kOfflineEnhancementOomMessage =
                                     resolve:(RCTPromiseResolveBlock)resolve
                                      reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"enhancement", @"PIPELINE_FAILED", reject, ^{
   if (!instanceId || !audioInLiveBufferId || !audioOutLiveBufferId) {
     reject(@"ENHANCEMENT_FAILED", @"Missing required buffer IDs", nil);
     return;
@@ -495,6 +497,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
+  });
 }
 
 @end

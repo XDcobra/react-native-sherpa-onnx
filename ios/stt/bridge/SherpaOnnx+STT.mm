@@ -6,6 +6,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
@@ -535,6 +536,7 @@ static void FillSttModelPathsFromDict(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(kSttErrInstanceNotFound, @"instanceId is required", nil);
         return;
@@ -652,6 +654,7 @@ static void FillSttModelPathsFromDict(
     } catch (...) {
         reject(kSttErrTranscribeFailed, @"Failed to start live offline STT pipeline", nil);
     }
+  });
 }
 
 - (void)destroyStt:(NSString *)instanceId

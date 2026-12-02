@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -377,6 +378,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"vad", @"VAD_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -493,6 +495,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
 
   worker->start();
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
+  });
 }
 
 - (void)runVadOffline:(NSString *)instanceId
@@ -686,6 +689,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
          resolve:(RCTPromiseResolveBlock)resolve
           reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::string pid = pipelineId ? [pipelineId UTF8String] : "";
   std::shared_ptr<VadPipelineWorker> worker;
   {
@@ -723,12 +727,14 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     }
   }
   resolve(nil);
+  });
 }
 
 - (void)resetVad:(NSString *)pipelineId
          resolve:(RCTPromiseResolveBlock)resolve
           reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::shared_ptr<VadPipelineWorker> worker;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
@@ -751,12 +757,14 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     return;
   }
   resolve(nil);
+  });
 }
 
 - (void)stopVadPipeline:(NSString *)pipelineId
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::string pid = [pipelineId UTF8String];
   std::string iid;
   std::shared_ptr<VadPipelineWorker> worker;
@@ -767,13 +775,20 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
       return;
     }
-    worker = DetachPipelineLocked(pid, &iid);
+    worker = it->second.worker;
   }
 
+  // Stop (join) first, then detach: a destroy that runs meanwhile still finds the pipeline
+  // and waits for its stop instead of unloading the detector under the running worker.
   if (worker) {
     worker->stop();
   }
+  {
+    std::lock_guard<std::mutex> lock(g_vad_mutex);
+    DetachPipelineLocked(pid, &iid);
+  }
   resolve(nil);
+  });
 }
 
 - (void)getVadPipelineStatus:(NSString *)pipelineId

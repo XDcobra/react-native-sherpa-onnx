@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
 #include "PaLiveEntry.h"
@@ -48,6 +49,7 @@
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"streamingEnhancement", @"PIPELINE_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"ENHANCEMENT_FAILED", @"instanceId is required", nil);
     return;
@@ -137,6 +139,7 @@
 
   resolve(@{
     @"pipelineId": [NSString stringWithUTF8String:pid.c_str()],
+  });
   });
 }
 

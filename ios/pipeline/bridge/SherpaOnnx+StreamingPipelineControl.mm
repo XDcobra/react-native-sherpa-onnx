@@ -7,6 +7,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
 #include "../core/SherpaOnnx+StreamingPipeline.h"
 #include <string>
@@ -17,6 +18,7 @@
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineControl(pipelineId, @"PIPELINE_STOP_FAILED", reject, ^{
     std::string pid = [pipelineId UTF8String];
     std::shared_ptr<StreamingPipelineWorker> worker;
     {
@@ -28,17 +30,27 @@
             return;
         }
         worker = it->second;
-        g_streaming_pipelines.erase(it);
     }
     so_mark_streaming_pipeline_stop_requested(pid, worker);
+    // Stop (join) first, then drop the registry entry: a destroy that runs meanwhile still
+    // finds the worker and waits for its stop instead of unloading the engine under it.
     worker->stop();
+    {
+        std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+        auto it = g_streaming_pipelines.find(pid);
+        if (it != g_streaming_pipelines.end() && it->second == worker) {
+            g_streaming_pipelines.erase(it);
+        }
+    }
     resolve(nil);
+  });
 }
 
 - (void)flushStreamingPipeline:(NSString *)pipelineId
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineControl(pipelineId, @"PIPELINE_FLUSH_FAILED", reject, ^{
     std::shared_ptr<StreamingPipelineWorker> worker;
     {
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
@@ -59,12 +71,14 @@
         reject(@"PIPELINE_FLUSH_FAILED",
                [NSString stringWithUTF8String:e.what()], nil);
     }
+  });
 }
 
 - (void)resetStreamingPipeline:(NSString *)pipelineId
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineControl(pipelineId, @"PIPELINE_RESET_FAILED", reject, ^{
     std::shared_ptr<StreamingPipelineWorker> worker;
     {
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
@@ -85,6 +99,7 @@
         reject(@"PIPELINE_RESET_FAILED",
                [NSString stringWithUTF8String:e.what()], nil);
     }
+  });
 }
 
 - (void)getStreamingPipelineStatus:(NSString *)pipelineId

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -587,6 +588,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"streamingPunctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
   auto state = sherpaonnx::punctuation::bridge::LookupOnlinePunctuation(
       instanceId.UTF8String ?: "");
   if (!state || !state->isReady()) {
@@ -618,6 +620,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   worker->start();
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
   resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
+  });
 }
 
 @end

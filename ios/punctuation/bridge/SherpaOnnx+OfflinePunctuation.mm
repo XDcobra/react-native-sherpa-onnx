@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -456,6 +457,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                                      resolve:(RCTPromiseResolveBlock)resolve
                                       reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"punctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(kInvalidArg, @"instanceId is required", nil);
     return;
@@ -566,6 +568,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   } catch (...) {
     reject(kPunctErr, @"Failed to start live offline punctuation pipeline", nil);
   }
+  });
 }
 
 @end

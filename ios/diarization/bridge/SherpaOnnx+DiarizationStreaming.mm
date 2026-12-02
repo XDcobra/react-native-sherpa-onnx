@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
@@ -128,6 +129,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                                   options:(NSDictionary *)options
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunPipelineStartOnInstance(@"streamingDiarization", instanceId, @"DIARIZATION_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -219,6 +221,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   } catch (...) {
     reject(@"DIARIZATION_FAILED", @"Failed to start streaming diarization pipeline", nil);
   }
+  });
 }
 
 - (void)feedStreamingDiarization:(NSString *)instanceId

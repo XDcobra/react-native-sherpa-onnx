@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "engine/TtsEngineStore.h"
 #include "pipeline/TtsOfflineLivePipelineWorker.h"
 #include "options/TtsGenerationOptionsHelpers.h"
@@ -53,6 +54,7 @@ static std::mutex g_tts_pipeline_mutex;
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"tts", @"TTS_OFFLINE_LIVE_PIPELINE_FAILED", reject, ^{
     if (!instanceId || [instanceId length] == 0) {
         reject(@"TTS_PIPELINE_INSTANCE_NOT_FOUND", @"TTS engine instance not found", nil);
         return;
@@ -277,6 +279,7 @@ static std::mutex g_tts_pipeline_mutex;
     } catch (...) {
         reject(@"TTS_OFFLINE_LIVE_PIPELINE_FAILED", @"Failed to start offline live TTS pipeline", nil);
     }
+  });
 }
 
 - (void)createPcmPlayer:(NSString *)playerId

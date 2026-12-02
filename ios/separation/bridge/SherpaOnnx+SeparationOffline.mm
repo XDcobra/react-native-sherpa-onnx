@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
@@ -495,6 +496,7 @@ static NSString *const kOfflineSeparationOomMessage =
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"separation", @"SEPARATION_FAILED", reject, ^{
   if (!instanceId || !audioInLiveBufferId || !audioOutLiveBufferIds) {
     reject(@"SEPARATION_FAILED", @"Missing required buffer IDs", nil);
     return;
@@ -605,6 +607,7 @@ static NSString *const kOfflineSeparationOomMessage =
   so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
+  });
 }
 
 - (void)destroySeparation:(NSString *)instanceId

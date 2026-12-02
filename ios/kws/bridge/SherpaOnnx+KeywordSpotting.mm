@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
@@ -188,6 +189,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"kws", @"KWS_INTERNAL_ERROR", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"KWS_PIPELINE_INSTANCE_NOT_FOUND",
            @"Keyword spotting instance not found", nil);
@@ -389,6 +391,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     reject(@"PIPELINE_FAILED",
            @"Failed to start keyword spotting pipeline", nil);
   }
+  });
 }
 
 - (void)destroyKws:(NSString *)instanceId

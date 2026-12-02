@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -25,6 +26,7 @@
                                               resolve:(RCTPromiseResolveBlock)resolve
                                                reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStartOnInstance(@"speakerEmbedding", instanceId, @"SPEAKER_IDENTIFICATION_LABEL_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -143,6 +145,7 @@
   } catch (...) {
     reject(@"SPEAKER_IDENTIFICATION_LABEL_FAILED", @"Failed to start SID live pipeline", nil);
   }
+  });
 }
 
 @end
