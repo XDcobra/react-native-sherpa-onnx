@@ -933,6 +933,17 @@ TEST(PreviewCompositor, OnlyAViewThatShowsTheNewestFrameWaitsForTheFramesTime) {
   }
 }
 
+// A view that presents at the time needs each frame decided on time: the
+// compositor keeps the pump at the busy pace there, the others at its default.
+TEST(PreviewCompositor, AViewThatPresentsAtTheTimeKeepsTheBusyPumpPace) {
+  for (const bool atTime : {false, true}) {
+    Harness h("mkv_h264_bf_3s.mkv");
+    h.view->presentsAtTime = atTime;
+    h.Open();
+    EXPECT_EQ(h.r->PlayingPumpIntervalUs(), atTime ? 5'000 : 0);
+  }
+}
+
 TEST(PreviewCompositorCapture, ReadsBackTheLastPresentedCanvas) {
   Harness h("mkv_h264_bf_3s.mkv");
   h.Open();

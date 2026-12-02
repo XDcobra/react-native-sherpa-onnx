@@ -899,6 +899,7 @@ Status CompositorRenderer::OpenOnRenderThread() {
   auto pres = opts_.makePresenter(device);
   if (!pres.ok()) return pres.status;
   presenter_ = std::move(pres.value);
+  presentsAtTime_.store(presenter_->PresentsAtTime());
 
   // `track_` is fixed while the render thread runs (set before it starts).
   const VideoTrackInfo& track = track_;

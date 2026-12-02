@@ -198,6 +198,13 @@ class CompositorRenderer : public IVideoRenderer {
   Status Configure(const VideoTrackInfo& track) override;
   Status Submit(const EncodedPacket& pkt, bool displayFlag, uint64_t gen) override;
   bool ReadyForMore() const override;
+  /**
+   * A view that presents at the time (iOS) shows a frame at the vsync it
+   * names only when the frame reaches it early enough: the frame decisions
+   * keep the busy 5 ms pace there. Released up to half a frame later, about
+   * a fifth of the frames reached the display a vsync late.
+   */
+  int64_t PlayingPumpIntervalUs() const override { return presentsAtTime_.load() ? 5'000 : 0; }
   void Flush(uint64_t gen) override;
   void SetPrerollUntil(int64_t tUs) override;
   void SignalEos(uint64_t gen) override;
@@ -451,6 +458,8 @@ class CompositorRenderer : public IVideoRenderer {
   /** After `renderer_`: destroyed first, it releases its textures into the device. */
   std::unique_ptr<compose::text::TextStage> texts_;
   std::unique_ptr<PreviewPresenter> presenter_;
+  /** The presenter's `PresentsAtTime`, read by the pump thread. */
+  std::atomic<bool> presentsAtTime_{false};
   compose::GpuSourceDecoder source_;
   codec::Lease lease_;
   codec::Decision decision_;
