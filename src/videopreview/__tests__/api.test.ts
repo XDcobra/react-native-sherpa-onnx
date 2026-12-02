@@ -164,6 +164,73 @@ describe('videopreview api', () => {
     });
   });
 
+  it("accepts 'platform' and refuses the old name", async () => {
+    await createVideoPreviewPlayer(OFF, { renderer: 'platform' });
+    expect(mockNative.createVideoPreviewPlayer).toHaveBeenLastCalledWith(
+      OFF,
+      expect.objectContaining({ renderer: 'platform' })
+    );
+    await expect(
+      createVideoPreviewPlayer(OFF, { renderer: 'legacy' as never })
+    ).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+    });
+  });
+
+  it('rejects texts with the platform renderer', async () => {
+    await expect(
+      createVideoPreviewPlayer(OFF, {
+        renderer: 'platform',
+        texts: [
+          {
+            text: 'Hi',
+            fromUs: 0,
+            toUs: 1_000_000,
+            style: { fontSize: 40 },
+          } as never,
+        ],
+      })
+    ).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
+    });
+  });
+
+  it('captureFrame on a platform player says to create it with the compositor', async () => {
+    const p = await createVideoPreviewPlayer(OFF, { renderer: 'platform' });
+    await expect(p.captureFrame()).rejects.toMatchObject({
+      code: VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE,
+      message: expect.stringContaining("renderer: 'compositor'"),
+    });
+    expect(mockNative.videoPreviewCaptureFrame).not.toHaveBeenCalled();
+  });
+
+  it('reads the platform renderer readout', async () => {
+    mockNative.getVideoPreviewPlayerStatus.mockResolvedValue(
+      snapshot({
+        stats: {
+          framesRendered: 1,
+          framesDropped: 0,
+          audioUnderruns: 0,
+          avOffsetMs: 0,
+          renderer: {
+            kind: 'platform',
+            requested: 'platform',
+            fps: 30,
+            framesPresented: 1,
+            framesDropped: 0,
+            decoders: [{ provider: 'x', path: 'surface' }],
+            dynamicRange: 'sdr',
+            dynamicRangeReason: 'platform renderer',
+          },
+        },
+      })
+    );
+    const p = await createVideoPreviewPlayer(OFF);
+    const s = await p.getStatus();
+    expect(s.stats.renderer?.kind).toBe('platform');
+    expect(s.stats.renderer?.requested).toBe('platform');
+  });
+
   it('parses the renderer readouts', async () => {
     mockNative.getVideoPreviewPlayerStatus.mockResolvedValue(
       snapshot({
@@ -696,10 +763,10 @@ describe('videopreview canvas and video size', () => {
     expect(opts.canvasColor).toBe('#1d4ed8');
   });
 
-  it('rejects a canvas with the legacy renderer and an invalid canvas', async () => {
+  it('rejects a canvas with the platform renderer and an invalid canvas', async () => {
     await expect(
       createVideoPreviewPlayer(OFF, {
-        renderer: 'legacy',
+        renderer: 'platform',
         canvas: { width: 100, height: 100 },
       })
     ).rejects.toMatchObject({

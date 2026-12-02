@@ -156,7 +156,7 @@ Status CompositorRenderer::Submit(const EncodedPacket& pkt, bool displayFlag, ui
   watchdog_.OnInput(Now());
   // What the decoder made comes out at once: a CPU decoder (FFmpeg) keeps
   // every decoded frame until it is taken, so `ReadyForMore` only bounds the
-  // feed if the frames are counted here (as the legacy FFmpeg renderer does).
+  // feed if the frames are counted here (as the platform FFmpeg renderer does).
   (void)PullLocked(SIZE_MAX);
   return Status::Ok();
 }
@@ -603,7 +603,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
       // would otherwise be shown too, before the player pauses (an exact
       // seek showing the frame after its target). The Drain that delivers
       // the first frame's event decides nothing more either; the player acts
-      // on that event first (the legacy renderers release one frame per
+      // on that event first (the platform renderers release one frame per
       // Drain and report it at its end, the same order).
       bool firstNow = false;
       for (const auto& e : events) firstNow = firstNow || e.first;
@@ -614,7 +614,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         std::lock_guard<std::mutex> jl(jobsMu_);
         holdForFirst = holdForFirst || recomposeChangedTiming_;
       }
-      // One decision per frame, the legacy renderers' rules.
+      // One decision per frame, the platform renderers' rules.
       const int64_t vs = vsyncNs > 0 ? vsyncNs : 16'666'666;
       while (!failed_ && !ready_.empty() && !holdForFirst) {
         size_t frameJobs = 0;
@@ -937,17 +937,6 @@ Status CompositorRenderer::OpenOnRenderThread() {
     source_ = std::move(*selected.backend);
     lease_ = std::move(selected.lease);
     decision_ = selected.decision;
-  }
-  if (opts_.zeroCopyOnly && source_.path == "upload") {
-    // Auto: frames that reach the GPU through a CPU copy and a plane upload
-    // play slower here than on the legacy renderer (measured), which takes them.
-    VIDEO_LOGI("video.preview compositor: decoder %s needs the upload path; legacy renderer",
-               decision_.provider.c_str());
-    if (source_.decoder) source_.decoder->Close();
-    source_ = compose::GpuSourceDecoder();
-    lease_.Reset();
-    return Status::Fail(kErrGpuUnavailable,
-                        "auto renderer: decoded frames would reach the GPU through an upload");
   }
   {
     std::lock_guard<std::mutex> jl(jobsMu_);

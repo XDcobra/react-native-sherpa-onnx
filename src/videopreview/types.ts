@@ -27,8 +27,8 @@ export type VideoPreviewAudioOption =
  * description `exportVideo` takes, on the output timeline, so the picture and
  * sound at time t are what an export of it shows at t. Position, duration,
  * seeks, steps, loop and the end are in output time. It needs the compositor
- * (`renderer` `'auto'` or `'compositor'`; `'legacy'` is refused, the legacy
- * renderers cannot composite) and an offline buffer.
+ * (`renderer` `'auto'` or `'compositor'`; `'platform'` is refused, the
+ * platform renderer cannot composite) and an offline buffer.
  */
 export interface VideoPreviewComposition {
   /**
@@ -351,14 +351,20 @@ export interface VideoPreviewPlayerOptions {
   progressIntervalMs?: number;
   /**
    * Which renderer draws the picture:
+   * - `'platform'`: the decoder straight into the platform's video layer
+   *   (Android: MediaCodec into the view's surface, FFmpeg frames as the
+   *   fallback; iOS: VideoToolbox into an `AVSampleBufferDisplayLayer`). A plain
+   *   display with the widest decoder support (hardware and software) and the
+   *   lowest cost; no compositor features.
    * - `'compositor'`: the GPU compositor, the same picture `exportVideo` makes
    *   (rotation, `exportVideoFrame`'s frame rule). Android: GLES into the
-   *   view's surface; iOS: Metal into a `CAMetalLayer`.
-   * - `'legacy'`: the renderers from before the compositor (Android: decoder
-   *   straight to the surface, or FFmpeg frames; iOS: `AVSampleBufferDisplayLayer`).
-   * - `'auto'` (default): the compositor on iOS, and on Android for streams a
-   *   hardware decoder takes; the legacy renderer otherwise, and whenever the
-   *   compositor cannot start on this GPU.
+   *   view's surface; iOS: Metal into a `CAMetalLayer`. Needed for a
+   *   `composition`, `texts`, `canvas` / `fit` / `crop`, HDR and `captureFrame`.
+   * - `'auto'` (default): `'platform'`, unless the player is created with
+   *   something only the compositor does: a `composition`, `texts`, `canvas` /
+   *   `fit` / `crop`, `dynamicRange: 'keepHdr'`, or an HDR / Log clip (shown
+   *   tone mapped). Then `'compositor'`. If the compositor cannot start on this
+   *   GPU the view falls back to the platform renderer.
    */
   renderer?: VideoPreviewRendererMode;
   /**
@@ -374,7 +380,7 @@ export interface VideoPreviewPlayerOptions {
    * The picture's frame, as for `exportVideo`: the preview shows the
    * clip on this canvas with `fit` and `crop`, exactly what an export of the
    * same options shows. A framed preview needs the compositor: `'auto'`
-   * resolves to it, `'legacy'` is rejected.
+   * resolves to it, `'platform'` is rejected.
    */
   canvas?: import('../videobuffer/types').ExportVideoCanvas;
   fit?: import('../videobuffer/types').ExportVideoFit;
@@ -390,7 +396,7 @@ export interface VideoPreviewPlayerOptions {
    * the same native text engine as `exportVideo({ texts })`, so the preview
    * shows what the export burns in. Times are on the clip's own timeline (0 =
    * its first frame), or with a `composition` on its output timeline. Only the compositor draws them: `'auto'` then means the
-   * compositor, `'legacy'` is rejected. `style.fontFile` must be
+   * compositor, `'platform'` is rejected. `style.fontFile` must be
    * `{ kind: 'fs', path }` here.
    */
   texts?: import('../videobuffer/texts').VideoText[];
@@ -398,12 +404,12 @@ export interface VideoPreviewPlayerOptions {
   onError?: (error: VideoPreviewError) => void;
 }
 
-export type VideoPreviewRendererMode = 'auto' | 'compositor' | 'legacy';
+export type VideoPreviewRendererMode = 'auto' | 'compositor' | 'platform';
 
 /** One decoder the renderer uses, and how its frames reach the GPU. */
 export interface VideoPreviewRendererDecoder {
   provider: string;
-  /** `'surface-texture'`, `'yuv-target'`, `'pixel-buffer'`, `'upload'`; `'surface'` for the legacy MediaCodec renderer. */
+  /** `'surface-texture'`, `'yuv-target'`, `'pixel-buffer'`, `'upload'`; `'surface'` for the platform MediaCodec renderer. */
   path: string;
   /** The composition source it decodes (0 = the clip; a layer or a segment of another video). */
   source?: number;
@@ -414,12 +420,12 @@ export interface VideoPreviewRendererDecoder {
 /** Readouts of the renderer in use (`status.stats.renderer`). */
 export interface VideoPreviewRendererStats {
   /** The renderer in use. */
-  kind: 'compositor' | 'legacy';
+  kind: 'compositor' | 'platform';
   /** The option asked for. */
   requested: VideoPreviewRendererMode;
   /** Frames shown per second over the last second of playback. */
   fps: number;
-  /** Frames presented (compositor) or released to the surface (legacy) since the renderer started. */
+  /** Frames presented (compositor) or released to the surface (platform) since the renderer started. */
   framesPresented: number;
   /** Decoded frames dropped because they were late. */
   framesDropped: number;
@@ -441,7 +447,7 @@ export interface VideoPreviewRendererStats {
   fellBack: boolean;
   /** What the preview shows (`'sdr'`, or `'hlg'` / `'pq'` on an HDR display). */
   dynamicRange: 'sdr' | 'hlg' | 'pq';
-  /** Why (`'the clip is SDR'`, `'HDR display'`, `'legacy renderer'`, ...). */
+  /** Why (`'the clip is SDR'`, `'HDR display'`, `'platform renderer'`, ...). */
   dynamicRangeReason: string;
 }
 
@@ -562,7 +568,7 @@ export interface VideoPreviewPlayer {
    * image buffer. With `compareTo` (an image of the same size, e.g. from
    * `exportVideoFrame`'s composited still) the difference is measured
    * natively. Compositor renderer only.
-   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — no view, the legacy renderer, or no frame shown yet.
+   * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_STATE` — no view, a `'platform'` renderer (create the player with `renderer: 'compositor'`), or no frame shown yet.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_INVALID_ARGUMENT` — `compareTo` is not an image of the same size.
    * @throws {VideoPreviewError} `VIDEO_PREVIEW_DESTROYED` — player was already destroyed.
    */

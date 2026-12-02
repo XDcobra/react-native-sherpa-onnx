@@ -46,7 +46,7 @@ struct PreviewPlayerOptions {
   float volume = 1.f;
   bool muted = false;
   int progressIntervalMs = 250;
-  /** G6: the compositor, the legacy renderers, or the rule (`ResolveRendererMode`). */
+  /** G6: the compositor, the platform renderers, or the rule (`ResolveRendererMode`). */
   RendererMode renderer = RendererMode::Auto;
   /**
    * E23: the canvas, fit and crop of the preview's picture, a
@@ -176,7 +176,7 @@ class PreviewPlayer {
   /** As `SetAudioRenderer`, owning the output. */
   void TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r);
   /**
-   * Installs a legacy (not compositor) renderer. `decoder`: the decoder provider
+   * Installs a platform (not compositor) renderer. `decoder`: the decoder provider
    * it plays with (iOS: the codec plan's choice), shown in
    * `stats.renderer.decoders`; empty when the platform layer decodes unseen.
    */
@@ -185,7 +185,7 @@ class PreviewPlayer {
     vfeed_.reset();
     ownedVideo_ = std::move(r);
     video_ = ownedVideo_.get();
-    legacyDecoder_ = std::move(decoder);
+    platformDecoder_ = std::move(decoder);
   }
   /**
    * A view attached: its renderer is made by `make` on the display plan
@@ -227,18 +227,20 @@ class PreviewPlayer {
    */
   using CompositorFactory = std::function<std::unique_ptr<IVideoRenderer>(bool softwareOnly)>;
   /**
-   * G6: installs the legacy renderer on the same view and posts
+   * G6: installs the platform renderer on the same view and posts
    * `SurfaceAttached` (Auto hands over to it when the GPU path fails).
    */
-  using LegacyFactory = std::function<Status()>;
+  using PlatformFactory = std::function<Status()>;
   /**
    * Installs the compositor as the video renderer (configured; it opens on
    * its own thread), with the factories for its one software switch and the
-   * Auto mode's hand-over to the legacy renderer. Posts `SurfaceAttached`.
+   * Auto mode's hand-over to the platform renderer. Posts `SurfaceAttached`.
    */
-  Status AttachCompositor(CompositorFactory compositor, LegacyFactory legacy);
-  /** The renderer this preview uses for a view now (Compositor or Legacy). */
+  Status AttachCompositor(CompositorFactory compositor, PlatformFactory platform);
+  /** The renderer this preview uses for a view now (Compositor or Platform). */
   RendererMode ResolvedRenderer() const;
+  /** A framed picture, texts, an HDR / Log clip or keepHdr: what `Auto` keeps on the compositor. */
+  bool CompositorOnlyFeature() const;
   /** E25: the clip is HDR or Log (only the compositor tone maps it). */
   bool HdrOrLogClip() const;
   /** The display's vsync grid, shared with the compositor's presenter. */
@@ -248,8 +250,6 @@ class PreviewPlayer {
     sherpa_onnx::codec::Policy policy = sherpa_onnx::codec::Policy::PreferHardware;
     const Timeline* timeline = nullptr;
     std::shared_ptr<VsyncGrid> vsync;
-    /** `renderer: auto`: the compositor only on a zero-copy decode path. */
-    bool zeroCopyOnly = false;
     /** E23: see `PreviewPlayerOptions::framing`. */
     compose::FramingWire framing;
     /**
@@ -293,7 +293,7 @@ class PreviewPlayer {
    * composition in place: a change of the overlays does not touch the feeds; a
    * change of the frames restarts the video feed at the same output time (the
    * sound is swapped live, never flushed). Needs the compositor renderer
-   * (`VIDEO_PREVIEW_INVALID_ARGUMENT` for `renderer: 'legacy'`, a live
+   * (`VIDEO_PREVIEW_INVALID_ARGUMENT` for `renderer: 'platform'`, a live
    * buffer, or an unusable range).
    *
    * Nothing is taken before the view's compositor took the new composition
@@ -420,10 +420,10 @@ class PreviewPlayer {
       const sherpa_onnx::codec::Provider* provider, const VideoTrackInfo& track,
       Status* st);
   void HandleRendererFailure();
-  Status AttachSurfaceLegacy();
+  Status AttachSurfacePlatform();
 #endif
   /**
-   * A compositor failure: one software switch, the Auto hand-over (to a legacy
+   * A compositor failure: one software switch, the Auto hand-over (to a platform
    * renderer that may wait for a display decoder: the view is then detached),
    * or the generic failure.
    */
@@ -581,9 +581,9 @@ class PreviewPlayer {
   // G6: renderer choice and readouts.
   std::shared_ptr<VsyncGrid> vsync_ = std::make_shared<VsyncGrid>();
   CompositorFactory compositorFactory_;
-  LegacyFactory legacyFactory_;
+  PlatformFactory platformFactory_;
   bool compositorSwitched_ = false;
-  bool forceLegacy_ = false;
+  bool forcePlatform_ = false;
   bool usingCompositor_ = false;
   std::atomic<bool> rendererFailPending_{false};
   /** E23: the last picture size sent as a `videoSizeChanged` event (width << 32 | height). */
@@ -592,8 +592,8 @@ class PreviewPlayer {
   std::atomic<int64_t> framesSinceAttach_{0};
   mutable std::mutex shownMu_;
   std::deque<int64_t> shownNs_;
-  /** The decoder provider of the legacy renderer in use (`TakeVideoRenderer`). */
-  std::string legacyDecoder_;
+  /** The decoder provider of the platform renderer in use (`TakeVideoRenderer`). */
+  std::string platformDecoder_;
 #ifdef __ANDROID__
   double refreshHz_ = 60.0;
   ANativeWindow* window_ = nullptr;

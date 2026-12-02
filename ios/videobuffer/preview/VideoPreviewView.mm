@@ -32,13 +32,13 @@ using sherpa_onnx::video::preview::SampleBufferVideoRenderer;
 namespace {
 
 /**
- * The legacy renderer (before G6) on the view's display layer: VideoToolbox
+ * The platform renderer (before G6) on the view's display layer: VideoToolbox
  * into AVSampleBufferDisplayLayer, or a software decoder's frames into it,
  * paced by the player's clock. The renderer is made for the buffer's track on
  * the decoder the player picks from its display plan (it holds that decoder's
  * slot in the codec arbiter; when every slot is taken the view waits for one).
  */
-Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
+Status AttachPlatform(PreviewPlayer *p, void *displayLayer) {
   auto make = [displayLayer](const sherpa_onnx::codec::Provider *provider,
                              const sherpa_onnx::video::VideoTrackInfo &track,
                              sherpa_onnx::video::Status *st)
@@ -84,7 +84,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
   /** G6: the compositor's drawables (a sublayer over the display layer). */
   CAMetalLayer *_metalLayer;
   /**
-   * The legacy renderers' layer. A sublayer of its own (not the view's
+   * The platform renderers' layer. A sublayer of its own (not the view's
    * backing layer) so that the clip's display rotation and mirror, which a
    * sample buffer layer ignores, can be applied to it (E23).
    */
@@ -94,7 +94,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 }
 
 /**
- * The legacy renderers' layer, made when a legacy renderer first needs it: a
+ * The platform renderers' layer, made when a platform renderer first needs it: a
  * compositor preview never creates one (an idle display layer still keeps a
  * video queue and its timebase sync running in the media server). Any thread
  * (the compositor's fallback hands over from the pump thread); the layer joins
@@ -253,7 +253,7 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
 
   PreviewPlayer *raw = p.get();
   if (p->entry() && p->entry()->packets()) {
-    // The legacy layer shows the coded picture: turn it like the clip is displayed.
+    // The platform layer shows the coded picture: turn it like the clip is displayed.
     const auto &transform = p->entry()->packets()->track().transform;
     _rotationDegrees = ((transform.rotationDegrees % 360) + 360) % 360;
     _mirror = transform.mirrorHorizontal;
@@ -271,7 +271,6 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
       o.softwareOnly = softwareOnly;
       o.timeline = base.timeline;
       o.vsync = base.vsync;
-      o.zeroCopyOnly = base.zeroCopyOnly;
       o.framing = base.framing;
       if (base.composition) {
         o.composition = base.composition();
@@ -299,13 +298,13 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
       }
       VideoPreviewView *view = weakSelf;
       if (view == nil) return Status::Fail(sherpa_onnx::video::kErrPreviewRenderFailed, "the view is gone");
-      return AttachLegacy(raw, (__bridge void *)view.displayLayer);
+      return AttachPlatform(raw, (__bridge void *)view.displayLayer);
     });
     // An explicit `renderer: 'compositor'` reports its failure (as an error event).
     if (st.ok || p->options().renderer == RendererMode::Compositor) return;
   }
   if (_metalLayer != nil) _metalLayer.hidden = YES;
-  (void)AttachLegacy(raw, (__bridge void *)self.displayLayer);
+  (void)AttachPlatform(raw, (__bridge void *)self.displayLayer);
 }
 
 @end

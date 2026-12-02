@@ -36,7 +36,7 @@ struct DecodedRawFrame {
  * broken: a new instance decodes the stream again from a keyframe. Frame access and
  * the CPU export open it again (`VideoEntry::TryReopenAfterSessionLoss`); the GPU export
  * starts the attempt over (`VIDEO_EXPORT_RESTART`); the preview opens it again and
- * restarts the picture at its position (the legacy renderers through
+ * restarts the picture at its position (the platform renderers through
  * `IVideoRenderer::TakeFailure`, the compositor through `IVideoRenderer::onDecoderLost`).
  */
 using codec::kDecoderSessionLostCode;

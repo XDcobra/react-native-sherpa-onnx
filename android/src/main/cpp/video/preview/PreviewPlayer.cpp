@@ -747,7 +747,7 @@ std::string PreviewPlayer::RendererJson() const {
   }
   const VideoRenderStats st = video_->stats();
   // The decoder the platform named (TakeVideoRenderer), else the display plan's.
-  std::string provider = legacyDecoder_.empty() ? displayDecision_.provider : legacyDecoder_;
+  std::string provider = platformDecoder_.empty() ? displayDecision_.provider : platformDecoder_;
   std::string path = "display-layer";
 #ifdef __ANDROID__
   provider = displayDecision_.provider;
@@ -756,7 +756,7 @@ std::string PreviewPlayer::RendererJson() const {
 #else
   const bool fellBack = false;
 #endif
-  o << ",\"kind\":\"legacy\",\"framesPresented\":" << st.rendered
+  o << ",\"kind\":\"platform\",\"framesPresented\":" << st.rendered
     << ",\"framesDropped\":" << st.dropped
     << ",\"prerollSkipped\":0,\"gpuMsPerFrame\":null,\"renderMsPerFrame\":null,"
        "\"bindMsPerFrame\":null,\"gpu\":null,\"decoders\":[";
@@ -764,7 +764,7 @@ std::string PreviewPlayer::RendererJson() const {
     o << "{\"provider\":\"" << JsonEscape(provider) << "\",\"path\":\"" << path << "\"}";
   }
   o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false")
-    << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"legacy renderer\"}";
+    << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"platform renderer\"}";
   return o.str();
 }
 
@@ -783,52 +783,19 @@ bool PreviewPlayer::HdrOrLogClip() const {
   return compose::IsHdrSource(compose::SourceColorForTrack(t, t.range));
 }
 
+bool PreviewPlayer::CompositorOnlyFeature() const {
+  return AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip(),
+                             opts_.keepHdr);
+}
+
 RendererMode PreviewPlayer::ResolvedRenderer() const {
   if (composition_) {
-    // A composition needs the compositor (the legacy renderers cannot composite).
-    return ResolveRendererMode(opts_.renderer, PreviewHost::Other, compose::HasGpuExportPlatform(),
-                               false, state_.isLive, 0, true);
+    // A composition needs the compositor (the platform renderers cannot composite).
+    return ResolveRendererMode(opts_.renderer, compose::HasGpuExportPlatform(), true, true);
   }
-  if (forceLegacy_) return RendererMode::Legacy;
-#if defined(__ANDROID__)
-  const PreviewHost host = PreviewHost::Android;
-#elif defined(__APPLE__)
-  const PreviewHost host = PreviewHost::Apple;
-#else
-  const PreviewHost host = PreviewHost::Other;
-#endif
-  bool hardware = false;
-  double pixelsPerSecond = 0;
-  if (entry_ && entry_->packets()) {
-    const VideoTrackInfo& t = entry_->packets()->track();
-    if (t.nominalFps.num > 0 && t.nominalFps.den > 0) {
-      pixelsPerSecond = static_cast<double>(t.codedWidth) * t.codedHeight * t.nominalFps.num /
-                        t.nominalFps.den;
-    }
-    // Would the GPU path decode this stream in hardware (the Auto rule)?
-    auto req = MakeDisplayRequest(
-        entry_->packets()->track(),
-        sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-            sherpa_onnx::codec::Use::Display, opts_.decodePolicy, entry_->decodePolicy()),
-        id_);
-    req.stream.gpuInput = true;
-    const auto plan =
-        sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
-    for (const auto& step : plan.steps) {
-      if (step.provider == nullptr) continue;
-      hardware = step.provider->tier != sherpa_onnx::codec::Tier::Software;
-      break;
-    }
-  }
-  // Framed pictures (E23), texts (E26) and HDR / Log clips (E25) are the
-  // compositor's: Auto must not hand the view to a legacy renderer.
-  const RendererMode requested =
-      opts_.renderer == RendererMode::Auto &&
-              AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip())
-          ? RendererMode::Compositor
-          : opts_.renderer;
-  return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
-                             state_.isLive, pixelsPerSecond);
+  if (forcePlatform_) return RendererMode::Platform;
+  return ResolveRendererMode(opts_.renderer, compose::HasGpuExportPlatform(),
+                             CompositorOnlyFeature());
 }
 
 PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
@@ -836,11 +803,6 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.ownerKey = id_;
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
-  // A composition cannot go to the legacy renderer: never hand over on the upload path.
-  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto &&
-                   !AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(),
-                                        HdrOrLogClip()) &&
-                   composition_ == nullptr;
   b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
   {
@@ -859,10 +821,10 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   return b;
 }
 
-Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, LegacyFactory legacy) {
+Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, PlatformFactory platform) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   compositorFactory_ = std::move(compositor);
-  legacyFactory_ = std::move(legacy);
+  platformFactory_ = std::move(platform);
   rendererFailPending_.store(false);
   // The previous renderer gives the view back before the compositor opens on it.
   vfeed_.reset();
@@ -878,9 +840,9 @@ Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, LegacyFacto
   if (!st.ok) {
     if (r) r->Close();
     VIDEO_LOGW("video.preview compositor did not start: %s", st.errorMessage.c_str());
-    if (opts_.renderer == RendererMode::Auto && legacyFactory_) {
-      forceLegacy_ = true;
-      return legacyFactory_();
+    if (opts_.renderer == RendererMode::Auto && platformFactory_) {
+      forcePlatform_ = true;
+      return platformFactory_();
     }
     return st;
   }
@@ -920,19 +882,19 @@ void PreviewPlayer::HandleCompositorFailure() {
       return;
     }
   }
-  if (!decoderProblem && opts_.renderer == RendererMode::Auto && legacyFactory_ && !forceLegacy_ &&
+  if (!decoderProblem && opts_.renderer == RendererMode::Auto && platformFactory_ && !forcePlatform_ &&
       composition_ == nullptr) {
-    // The GPU path cannot run on this device: the legacy renderer, once.
-    forceLegacy_ = true;
+    // The GPU path cannot run on this device: the platform renderer, once.
+    forcePlatform_ = true;
     vfeed_.reset();
     video_ = nullptr;
     CloseHeld(ownedVideo_);
     usingCompositor_ = false;
-    VIDEO_LOGW("video.preview compositor: handing the view to the legacy renderer");
-    const Status legacy = legacyFactory_();
-    if (legacy.ok) return;
-    if (legacy.errorCode == kErrPreviewDecoderBusy) {
-      // The legacy renderer waits for a display decoder (it attaches by itself
+    VIDEO_LOGW("video.preview compositor: handing the view to the platform renderer");
+    const Status platform = platformFactory_();
+    if (platform.ok) return;
+    if (platform.errorCode == kErrPreviewDecoderBusy) {
+      // The platform renderer waits for a display decoder (it attaches by itself
       // when one is released; play() rejects with the code until then). The
       // compositor's attach is gone: the view shows nothing meanwhile.
       PreviewInput gone;
@@ -955,7 +917,8 @@ std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
     if (dynamic_cast<CompositorRenderer*>(video_) == nullptr) {
       return ErrorJson(kErrPreviewInvalidState,
                        video_ == nullptr ? "the preview has no view"
-                                         : "captureFrame needs the compositor renderer");
+                                         : "captureFrame needs the compositor renderer: create the player with "
+                                         "renderer: 'compositor'");
     }
     if (ownedVideo_.get() != video_) {
       return ErrorJson(kErrPreviewInvalidState, "the preview's compositor is not its own");
@@ -1712,9 +1675,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
       return Status::Fail(kErrPreviewInvalidArgument,
                           "a composition needs an offline video buffer");
     }
-    if (opts_.renderer == RendererMode::Legacy) {
+    if (opts_.renderer == RendererMode::Platform) {
       return Status::Fail(kErrPreviewInvalidArgument,
-                          "a composition needs the compositor: renderer 'legacy' cannot composite "
+                          "a composition needs the compositor: renderer 'platform' cannot composite "
                           "segments, blanks or overlays");
     }
     if (!compose::HasGpuExportPlatform()) {
@@ -1723,7 +1686,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     }
     if (video_ != nullptr && !video_->IsSequenceRenderer()) {
       return Status::Fail(kErrPreviewInvalidState,
-                          "set the composition before a view is attached (the view runs the clip)");
+                          "the view runs the clip without a composition: create the player with a "
+                            "composition (renderer 'compositor' or 'auto'), or update it before a "
+                            "view is attached");
     }
     runningMixer = trackMixer_;
   }
@@ -1802,7 +1767,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
       std::lock_guard<std::recursive_mutex> lock(mu_);
       if (video_ != nullptr && !video_->IsSequenceRenderer()) {
         return Status::Fail(kErrPreviewInvalidState,
-                            "set the composition before a view is attached (the view runs the clip)");
+                            "the view runs the clip without a composition: create the player with a "
+                            "composition (renderer 'compositor' or 'auto'), or update it before a "
+                            "view is attached");
       }
       if (ownedVideo_.get() == video_ && dynamic_cast<CompositorRenderer*>(video_) != nullptr) {
         current = ownedVideo_;
@@ -2163,7 +2130,7 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   lastBusyTryNs_ = 0;
   vfeed_.reset();
   // The readout names the display plan's decoder (`displayDecision_`).
-  legacyDecoder_.clear();
+  platformDecoder_.clear();
   ownedVideo_ = std::move(r);
   video_ = ownedVideo_.get();
   PreviewInput in;
@@ -2283,8 +2250,8 @@ void PreviewPlayer::DetachVideoRenderer() {
   }
   usingCompositor_ = false;
   compositorFactory_ = nullptr;
-  legacyFactory_ = nullptr;
-  legacyDecoder_.clear();
+  platformFactory_ = nullptr;
+  platformDecoder_.clear();
   // The decoder is closed: its slot in the arbiter goes back to the pool so a
   // second preview can use the hardware decoder while this view is detached.
   displayLease_.Reset();
@@ -2344,7 +2311,6 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.softwareOnly = softwareOnly;
       o.timeline = base.timeline;
       o.vsync = base.vsync;
-      o.zeroCopyOnly = base.zeroCopyOnly;
       o.framing = base.framing;
       if (base.composition) {
         o.composition = base.composition();
@@ -2359,12 +2325,12 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       };
       return std::make_unique<CompositorRenderer>(std::move(o));
     };
-    return AttachCompositor(factory, [this]() { return AttachSurfaceLegacy(); });
+    return AttachCompositor(factory, [this]() { return AttachSurfacePlatform(); });
   }
-  return AttachSurfaceLegacy();
+  return AttachSurfacePlatform();
 }
 
-Status PreviewPlayer::AttachSurfaceLegacy() {
+Status PreviewPlayer::AttachSurfacePlatform() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   vfeed_.reset();
   video_ = nullptr;

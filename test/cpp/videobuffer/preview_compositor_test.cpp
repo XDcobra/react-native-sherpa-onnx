@@ -1,6 +1,6 @@
 // G6: the preview on the GPU compositor (`CompositorRenderer`), over a
 // recording GPU device and the real FFmpeg decoder with the plane upload, fed
-// by the preview's own `VideoFeeder` from a real clip. Covers the legacy
+// by the preview's own `VideoFeeder` from a real clip. Covers the platform
 // renderers' rules the compositor keeps: the first frame after a seek shows at
 // once under a frozen clock, late frames are dropped, early ones wait, the
 // exact-seek preroll is never shown, EOS only after the last frame, the
@@ -34,6 +34,7 @@
 #include "mix/AudioMixer.h"
 #include "mix/MixBridge.h"
 #include "preview/CompositorRenderer.h"
+#include "preview/LateFrameCounter.h"
 #include "preview/LayerSources.h"
 #include "preview/PreviewPlayer.h"
 #include "preview/RendererChoice.h"
@@ -819,7 +820,7 @@ TEST(PreviewCompositor, CloseGivesTheViewBackBeforeItReturns) {
   h.Pump([](int64_t) { return int64_t{0}; }, 200);
   EXPECT_EQ(h.view->closes.load(), 0);
   h.r->Close();
-  // The next producer (a legacy decoder, the next compositor) may connect now.
+  // The next producer (a platform decoder, the next compositor) may connect now.
   EXPECT_EQ(h.view->closes.load(), 1);
   // Nothing renders after the close.
   const int frames = h.view->frames;
@@ -974,43 +975,63 @@ TEST(VsyncGrid, NearestVsyncAndPresentTime) {
   EXPECT_EQ(g.periodNs(), 10'000'000);
 }
 
-TEST(RendererChoice, AutoRule) {
+TEST(RendererChoice, ParseAndExplicitModes) {
   using M = RendererMode;
   EXPECT_EQ(ParseRendererMode("compositor"), M::Compositor);
-  EXPECT_EQ(ParseRendererMode("legacy"), M::Legacy);
+  EXPECT_EQ(ParseRendererMode("platform"), M::Platform);
   EXPECT_EQ(ParseRendererMode(""), M::Auto);
   EXPECT_EQ(ParseRendererMode("bogus"), M::Auto);
-  // No GPU: always the legacy renderer.
-  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Android, false, true), M::Legacy);
+  EXPECT_EQ(ParseRendererMode("legacy"), M::Auto);
+  EXPECT_STREQ(RendererModeName(M::Platform), "platform");
+  EXPECT_STREQ(RendererModeName(M::Compositor), "compositor");
+  EXPECT_STREQ(RendererModeName(M::Auto), "auto");
+  // No GPU: always the platform renderer.
+  EXPECT_EQ(ResolveRendererMode(M::Compositor, false), M::Platform);
+  EXPECT_EQ(ResolveRendererMode(M::Auto, false, true), M::Platform);
   // An explicit choice stands.
-  EXPECT_EQ(ResolveRendererMode(M::Legacy, PreviewHost::Apple, true, true), M::Legacy);
-  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Android, true, false), M::Compositor);
-  // Auto.
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, false), M::Compositor);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true), M::Compositor);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, false), M::Legacy);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Other, true, true), M::Legacy);
-  // Live buffers keep the legacy renderer in Auto; an explicit choice stands.
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, true, true), M::Legacy);
-  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Apple, true, true, true),
-            M::Compositor);
-  // Android Auto up to 1080p at 30 fps (29.97 and 30 in, 60 out); an explicit
-  // choice and Apple are not capped.
-  const double p1080 = 1920.0 * 1080.0;
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false, p1080 * 30),
-            M::Compositor);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false,
-                                p1080 * 30000 / 1001),
-            M::Compositor);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false, p1080 * 60),
-            M::Legacy);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Android, true, true, false,
-                                3840.0 * 2160 * 30),
-            M::Legacy);
-  EXPECT_EQ(ResolveRendererMode(M::Compositor, PreviewHost::Android, true, true, false, p1080 * 60),
-            M::Compositor);
-  EXPECT_EQ(ResolveRendererMode(M::Auto, PreviewHost::Apple, true, true, false, p1080 * 60),
-            M::Compositor);
+  EXPECT_EQ(ResolveRendererMode(M::Platform, true), M::Platform);
+  EXPECT_EQ(ResolveRendererMode(M::Platform, true, true), M::Platform);
+  EXPECT_EQ(ResolveRendererMode(M::Compositor, true), M::Compositor);
+}
+
+// `auto` is the platform renderer for a plain clip, the compositor as soon as
+// one compositor-only feature is in use.
+TEST(RendererChoice, AutoIsThePlatformRendererForAPlainClip) {
+  using M = RendererMode;
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true), M::Platform);
+  EXPECT_FALSE(AutoKeepsCompositor(false, false, false));
+  EXPECT_FALSE(AutoKeepsCompositor(false, false, false, false));
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(false, false, false)),
+            M::Platform);
+  // Each compositor-only feature alone.
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(true, false, false)),
+            M::Compositor);  // canvas / fit / crop
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(false, true, false)),
+            M::Compositor);  // texts
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(false, false, true)),
+            M::Compositor);  // HDR / Log clip
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, AutoKeepsCompositor(false, false, false, true)),
+            M::Compositor);  // keepHdr
+  EXPECT_EQ(ResolveRendererMode(M::Auto, true, false, true), M::Compositor);  // composition
+}
+
+// The same through the player's own options: what it reads to choose.
+TEST(PreviewPlayerRenderer, EachCompositorOnlyOptionKeepsAutoOnTheCompositor) {
+  auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
+  ASSERT_TRUE(opened.ok());
+  auto make = [&](const std::function<void(PreviewPlayerOptions&)>& set) {
+    PreviewPlayerOptions o;
+    o.audioDecision = AudioDecision::Absent;
+    set(o);
+    auto p = std::make_shared<PreviewPlayer>("vprev_auto_rule", opened.value, o);
+    const bool only = p->CompositorOnlyFeature();
+    return only;
+  };
+  EXPECT_FALSE(make([](PreviewPlayerOptions&) {}));
+  EXPECT_TRUE(make([](PreviewPlayerOptions& o) { o.textsJson = "[{}]"; }));
+  EXPECT_TRUE(make([](PreviewPlayerOptions& o) { o.keepHdr = true; }));
+  EXPECT_TRUE(make([](PreviewPlayerOptions& o) { o.framing.numbers = {1920, 1080, 0, 0, 0, 0}; }));
+  VideoRegistry::Instance().Release(opened.value->id());
 }
 
 namespace {
@@ -1019,12 +1040,11 @@ namespace {
 std::unique_ptr<IVideoRenderer> MakeTestCompositor(std::shared_ptr<VideoEntry> entry,
                                                    std::shared_ptr<ViewLog> view,
                                                    bool softwareOnly, bool noGpu,
-                                                   bool zeroCopyOnly, bool uploadFirst) {
+                                                   bool uploadFirst) {
   CompositorOptions o;
   o.ownerKey = "vprev_g6_player";
   o.timeline = entry->timeline();
   o.softwareOnly = softwareOnly;
-  o.zeroCopyOnly = zeroCopyOnly;
   o.silenceTimeoutNs = 200'000'000;
   o.makePlatform = [softwareOnly, noGpu,
                     uploadFirst]() -> Result<std::unique_ptr<compose::GpuExportPlatform>> {
@@ -1049,7 +1069,7 @@ struct PlayerRun {
   std::shared_ptr<PreviewPlayer> player;
   std::shared_ptr<ViewLog> view = std::make_shared<ViewLog>();
   std::atomic<int> made{0};
-  std::atomic<int> legacy{0};
+  std::atomic<int> platform{0};
 
   PlayerRun(RendererMode mode, bool noGpu, bool uploadFirst = false) {
     auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("mkv_h264_bf_3s.mkv"));
@@ -1066,12 +1086,10 @@ struct PlayerRun {
     Status st = player->AttachCompositor(
         [this, e, v, noGpu, uploadFirst](bool softwareOnly) {
           ++made;
-          // As the platform factories do: Auto takes only a zero-copy path.
-          return MakeTestCompositor(e, v, softwareOnly, noGpu,
-                                    player->compositorBase().zeroCopyOnly, uploadFirst);
+          return MakeTestCompositor(e, v, softwareOnly, noGpu, uploadFirst);
         },
         [this]() {
-          ++legacy;
+          ++platform;
           return Status::Ok();
         });
     EXPECT_TRUE(st.ok) << st.errorMessage;
@@ -1102,7 +1120,7 @@ TEST(PreviewPlayerCompositor, SilentDecoderSwitchesOnceToSoftware) {
   PlayerRun run(RendererMode::Compositor, /*noGpu=*/false);
   run.RunFor(1500);
   EXPECT_EQ(run.made.load(), 2);
-  EXPECT_EQ(run.legacy.load(), 0);
+  EXPECT_EQ(run.platform.load(), 0);
   {
     std::lock_guard<std::mutex> l(run.view->mu);
     EXPECT_GT(run.view->frames, 5);
@@ -1114,40 +1132,32 @@ TEST(PreviewPlayerCompositor, SilentDecoderSwitchesOnceToSoftware) {
 }
 
 // Auto: a compositor that cannot start on the GPU hands the view to the
-// legacy renderer, once; an explicit `compositor` reports the failure.
-TEST(PreviewPlayerCompositor, AutoHandsOverToLegacyWhenTheGpuFails) {
+// platform renderer, once; an explicit `compositor` reports the failure.
+TEST(PreviewPlayerCompositor, AutoHandsOverToPlatformWhenTheGpuFails) {
   {
     PlayerRun run(RendererMode::Auto, /*noGpu=*/true);
     run.RunFor(500);
     EXPECT_EQ(run.made.load(), 1);
-    EXPECT_EQ(run.legacy.load(), 1);
+    EXPECT_EQ(run.platform.load(), 1);
   }
   {
     PlayerRun run(RendererMode::Compositor, /*noGpu=*/true);
     run.RunFor(500);
     EXPECT_EQ(run.made.load(), 1);
-    EXPECT_EQ(run.legacy.load(), 0);
+    EXPECT_EQ(run.platform.load(), 0);
     EXPECT_EQ(run.player->state().state, PreviewState::Error);
   }
 }
 
-// Auto takes the compositor only where decoded frames reach the GPU without
-// a CPU copy: a decoder on the plane upload (FFmpeg, a hardware decoder whose
-// colour the SurfaceTexture cannot carry) hands the view to the legacy
-// renderer, which plays those faster. An explicit `compositor` keeps it.
-TEST(PreviewPlayerCompositor, AutoTakesTheLegacyRendererForTheUploadPath) {
-  {
-    PlayerRun run(RendererMode::Auto, /*noGpu=*/false, /*uploadFirst=*/true);
-    run.RunFor(500);
-    EXPECT_EQ(run.made.load(), 1);
-    EXPECT_EQ(run.legacy.load(), 1);
-    EXPECT_NE(run.player->state().state, PreviewState::Error);
-  }
-  {
-    PlayerRun run(RendererMode::Compositor, /*noGpu=*/false, /*uploadFirst=*/true);
+// The upload path (FFmpeg, a hardware decoder whose colour the SurfaceTexture
+// cannot carry) stays on the compositor in `auto`: `auto` is the compositor
+// only for compositor-only features, which the platform renderer cannot draw.
+TEST(PreviewPlayerCompositor, TheUploadPathStaysOnTheCompositor) {
+  for (RendererMode mode : {RendererMode::Auto, RendererMode::Compositor}) {
+    PlayerRun run(mode, /*noGpu=*/false, /*uploadFirst=*/true);
     run.RunFor(800);
     EXPECT_EQ(run.made.load(), 1);
-    EXPECT_EQ(run.legacy.load(), 0);
+    EXPECT_EQ(run.platform.load(), 0);
     std::lock_guard<std::mutex> l(run.view->mu);
     EXPECT_GT(run.view->frames, 5);
   }
@@ -1861,10 +1871,10 @@ TEST(PreviewPlayerComposition, AStepFromThePositionInsideAFrameGoesToItsNeighbou
   VideoRegistry::Instance().Release(opened.value->id());
 }
 
-// A composition cannot go to the legacy renderer: the Auto rule, the explicit
+// A composition cannot go to the platform renderer: the Auto rule, the explicit
 // request and the hand-overs all end in the compositor (or an error).
 TEST(RendererChoice, AnHdrOrLogClipStaysOnTheCompositor) {
-  // E25: only the compositor tone maps; the legacy renderers would show the
+  // E25: only the compositor tone maps; the platform renderers would show the
   // HDR signal as SDR (the A03 decodes Main10 with FFmpeg, the upload path).
   EXPECT_TRUE(AutoKeepsCompositor(false, false, true));
   EXPECT_TRUE(AutoKeepsCompositor(true, false, false));
@@ -1879,16 +1889,11 @@ TEST(RendererChoice, AnHdrOrLogClipStaysOnTheCompositor) {
 }
 
 TEST(RendererChoice, ACompositionIsAlwaysTheCompositor) {
-  for (RendererMode req : {RendererMode::Auto, RendererMode::Compositor, RendererMode::Legacy}) {
-    for (PreviewHost host : {PreviewHost::Android, PreviewHost::Apple, PreviewHost::Other}) {
-      // An unusable stream for Auto (software decode, above the rate cap, live).
-      EXPECT_EQ(ResolveRendererMode(req, host, true, false, true, 1e12, true),
-                RendererMode::Compositor);
-    }
+  for (RendererMode req : {RendererMode::Auto, RendererMode::Compositor, RendererMode::Platform}) {
+    EXPECT_EQ(ResolveRendererMode(req, true, false, true), RendererMode::Compositor);
   }
   // Without a GPU nothing composites: the player reports an error instead.
-  EXPECT_EQ(ResolveRendererMode(RendererMode::Auto, PreviewHost::Apple, false, true, false, 0, true),
-            RendererMode::Legacy);
+  EXPECT_EQ(ResolveRendererMode(RendererMode::Auto, false, false, true), RendererMode::Platform);
 }
 
 // --- E5 / S1: the sound's time over a long run ---------------------------------------
@@ -3103,7 +3108,7 @@ CompositionEnd PlayCompositionToTheEnd(bool withView) {
 }  // namespace
 
 namespace {
-/** A legacy renderer that takes every packet (no picture). */
+/** A platform renderer that takes every packet (no picture). */
 class NullPicture : public IVideoRenderer {
  public:
   Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
@@ -3116,16 +3121,16 @@ class NullPicture : public IVideoRenderer {
 };
 }  // namespace
 
-// The legacy readout names the decoder the view chose (iOS: the codec plan's
+// The platform readout names the decoder the view chose (iOS: the codec plan's
 // provider); it was always empty because nothing filled it.
-TEST(PreviewPlayerLegacy, TheRendererReadoutNamesTheLegacyDecoder) {
+TEST(PreviewPlayerPlatform, TheRendererReadoutNamesThePlatformDecoder) {
   auto opened = VideoRegistry::Instance().CreateOfflineFromFile(Fixture("av_clicks_aac.mp4"));
   ASSERT_TRUE(opened.ok());
   auto entry = opened.value;
   auto player = PreviewRegistry::Instance().Create(entry, PreviewPlayerOptions());
   player->TakeVideoRenderer(std::make_unique<NullPicture>(), "vt.sw");
   std::string snap = player->SnapshotJson();
-  EXPECT_NE(snap.find("\"kind\":\"legacy\""), std::string::npos) << snap;
+  EXPECT_NE(snap.find("\"kind\":\"platform\""), std::string::npos) << snap;
   EXPECT_NE(snap.find("\"decoders\":[{\"provider\":\"vt.sw\",\"path\":\"display-layer\"}]"),
             std::string::npos)
       << snap;

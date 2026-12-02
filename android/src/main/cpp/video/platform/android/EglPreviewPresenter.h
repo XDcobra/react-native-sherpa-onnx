@@ -65,7 +65,7 @@ class ChoreographerVsync {
  * (`GlesGpuDevice::CreateWindowTarget`), sized from the surface every frame,
  * presented with `eglPresentationTimeANDROID` and `eglSwapBuffers`
  * (`PresentWindow`). `Close` destroys the EGL surface, so the window's GL
- * producer disconnects before another one (a MediaCodec decoder of the legacy
+ * producer disconnects before another one (a MediaCodec decoder of the platform
  * renderer, the next compositor) connects.
  */
 class EglPreviewPresenter final : public PreviewPresenter {

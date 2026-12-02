@@ -3097,7 +3097,7 @@ SPEC CHECKSUMS:
   fast_float: b32c788ed9c6a8c584d114d0047beda9664e7cc6
   FBLazyVector: 07433c4ab85da44d0b5ceac374ff4e1d57c7aa23
   fmt: 530618a01105dae0fa3a2f27c81ae11fa8f67eac
-  glog: 5683914934d5b6e4240e497e0f4a3b42d1854183
+  glog: 0456694f3aaf09460b660ea327cfc11defbeea4c
   hermes-engine: f37e1d6f1eb198649a60b3f17b6f685a6ac12470
   RCT-Folly: b29feb752b08042c62badaef7d453f3bb5e6ae23
   RCTDeprecation: f05668eea7b0e209e77e8ab1dc6a5e3b342f6f65
@@ -3176,7 +3176,7 @@ SPEC CHECKSUMS:
   ReactNativeFs: 5fc447c96bcf90d038b79695d721628fc7bb0170
   RNCClipboard: 4b58c780f63676367640f23c8e114e9bd0cf86ac
   RNScreens: afaf526a9c804c3b4503f950cf3e67ed81e29ada
-  SherpaOnnx: 3a7a437a82c33d5451bb188858aa97c90931d811
+  SherpaOnnx: a5087f4f971452fea026a2cfc215fd76c21fc7b5
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: d2ed98551adb569fc38be0148666854e1ff60692
 

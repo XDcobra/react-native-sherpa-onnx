@@ -106,13 +106,6 @@ struct CompositorOptions {
   std::string ownerKey = "preview";
   codec::Policy policy = codec::Policy::PreferHardware;
   /**
-   * The `Auto` renderer: fail to open (`VIDEO_GPU_UNAVAILABLE`, so the player
-   * hands the view to the legacy renderer) when the decoder's frames would
-   * reach the GPU through the plane upload instead of a zero-copy path
-   * (SurfaceTexture, YUV target, pixel buffer).
-   */
-  bool zeroCopyOnly = false;
-  /**
    * E23: the canvas, fit and crop of the picture (`compose::FramingWire`,
    * one piece); empty = the clip's own size.
    */
@@ -158,7 +151,7 @@ struct CompositorOptions {
  *  - The player's pump thread (`Submit`, `Drain`, `Flush`, `SignalEos`) feeds
  *    the decoder, collects its frames (unbound: a MediaCodec output buffer, a
  *    `CVPixelBuffer`, CPU planes) and decides per frame, with the same rules as
- *    the legacy renderers (`FrameScheduler`: drop late frames, wait for early
+ *    the platform renderers (`FrameScheduler`: drop late frames, wait for early
  *    ones; the first frame after a flush is shown at once, since a seek
  *    freezes the clock). A frame that is due goes to the render thread with
  *    the time it is presented at (snapped to the display's vsync grid).
@@ -177,7 +170,7 @@ struct CompositorOptions {
  * pump thread, so a player holding its lock while closing this renderer cannot
  * deadlock against a callback.
  *
- * Kept from the legacy renderers: the silence watchdog (a decoder that takes
+ * Kept from the platform renderers: the silence watchdog (a decoder that takes
  * packets and never emits fails with `VIDEO_CODEC_UNSUPPORTED`, so the player
  * switches once to software), the exact-seek preroll, EOS only after the last
  * frame was shown, and the hand-over: `Close` destroys the window target on

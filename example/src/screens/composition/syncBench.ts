@@ -883,8 +883,10 @@ export async function runSyncRequest(
         : preset === 'layers'
         ? buildLayersComposition(clipUs, (req.layerClips ?? []).map(inFile))
         : buildPreviewComposition(preset, video, durationMs + 5_000);
+    // The checks read frames back and update the composition: the compositor,
+    // also for the plain clip (`auto` would pick the platform renderer there).
     player = await createVideoPreviewPlayer(video, {
-      renderer: 'auto',
+      renderer: 'compositor',
       loop:
         preset !== 'long' &&
         !req.functionChecks &&

@@ -15,7 +15,7 @@ namespace preview {
 /**
  * Draws RGBA frames onto an ANativeWindow through EGL with an OpenGL ES 3.0
  * context (the compositor's API level), or ES 2.0 where the driver has no ES 3
- * config, so this legacy preview path keeps working there. Unlike
+ * config, so this platform preview path keeps working there. Unlike
  * ANativeWindow_lock, an EGL window surface disconnects its producer when it
  * is destroyed, so MediaCodec can configure on the same window afterwards.
  *
