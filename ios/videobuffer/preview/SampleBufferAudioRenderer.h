@@ -70,6 +70,13 @@ class SynchronizerClock : public IPlaybackClock {
    * previously attached layer; returns false when there is nothing to attach.
    */
   bool AttachVideoLayer(void* layer);
+  /**
+   * Takes the attached layer out of the synchronizer. A display layer can
+   * belong to one synchronizer at a time: a view that moves to another player
+   * calls this on the old player's clock first, or adding the layer to the new
+   * one throws.
+   */
+  void DetachVideoLayer();
 
   int64_t NowMediaUs() override;
   void SetRate(double rate, int64_t atMediaUs) override;

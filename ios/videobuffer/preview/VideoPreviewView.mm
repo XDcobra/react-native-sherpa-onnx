@@ -168,9 +168,47 @@ Status AttachPlatform(PreviewPlayer *p, void *displayLayer) {
   _attachedPlayerId = nil;
 }
 
+/** Blank the view: drop the display layer's image and the compositor's last drawable. */
+- (void)clearPicture {
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  AVSampleBufferDisplayLayer *display = nil;
+  @synchronized(self) {
+    display = _displayLayer;
+  }
+  if (display != nil) {
+    if (@available(iOS 17.0, *)) {
+      [display.sampleBufferRenderer flushWithRemovalOfDisplayedImage:YES completionHandler:nil];
+    } else {
+      [display flushAndRemoveImage];
+    }
+  }
+  if (_metalLayer != nil) {
+    // A CAMetalLayer keeps its last presented drawable: the next attach makes a fresh one.
+    [_metalLayer removeFromSuperlayer];
+    _metalLayer = nil;
+  }
+  [CATransaction commit];
+}
+
 - (void)setPlayerId:(NSString *)playerId {
   if ([_playerId isEqualToString:playerId]) return;
   [self detachFromPlayer];
+  // The old player's clock still holds the display layer (also after a window
+  // detach): free it for the next player.
+  if (_playerId.length > 0) {
+    auto old = PreviewRegistry::Instance().Get([_playerId UTF8String]);
+    if (old) {
+      if (auto *clock = dynamic_cast<sherpa_onnx::video::preview::SynchronizerClock *>(old->clock())) {
+        clock->DetachVideoLayer();
+      }
+    }
+  }
+  // Both layers keep the last picture they showed. It belongs to the old
+  // player's clip: a new player that never shows one (a decoder unavailable
+  // under decodePolicy 'hardware', an empty buffer) must not inherit it. Only a
+  // player change clears: leaving the window and coming back keeps the picture.
+  [self clearPicture];
   _playerId = [playerId copy];
   [self attachIfPossible];
 }
