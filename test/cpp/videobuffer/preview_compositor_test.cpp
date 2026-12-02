@@ -100,6 +100,9 @@ struct ViewLog {
   /** Read each presented view back (RGBA8, `width` x `height`) into `lastView`. */
   bool readView = false;
   std::vector<uint8_t> lastView;
+  /** The view shows each frame at its present time (iOS), and when each was submitted. */
+  bool presentsAtTime = false;
+  std::vector<int64_t> submittedNs;
 };
 
 class FakePresenter : public PreviewPresenter {
@@ -167,11 +170,13 @@ class FakePresenter : public PreviewPresenter {
     }
     std::lock_guard<std::mutex> l(log_->mu);
     if (readback != 0) log_->lastView = std::move(view);
+    log_->submittedNs.push_back(SteadyNowNs());
     log_->presentAt.push_back(at);
     log_->fences.push_back(f.value);
     ++log_->frames;
     return Status::Ok();
   }
+  bool PresentsAtTime() const override { return log_->presentsAtTime; }
   void Close() override {
     if (closed_) return;
     closed_ = true;
@@ -893,6 +898,35 @@ TEST(PreviewCompositor, PresentsOnTheVsyncGrid) {
   for (size_t i = 1; i < h.view->presentAt.size(); ++i) {
     const int64_t at = h.view->presentAt[i] + period / 2 - phase;
     EXPECT_EQ(((at % period) + period) % period, 0) << i;
+  }
+}
+
+// A frame is released up to two vsyncs before its time. A view that shows the
+// newest frame when it composes gets it shortly before that time; a view that
+// presents at the time gets it at once (held back, it missed its vsync).
+TEST(PreviewCompositor, OnlyAViewThatShowsTheNewestFrameWaitsForTheFramesTime) {
+  for (const bool atTime : {false, true}) {
+    SCOPED_TRACE(atTime ? "presents at the time" : "shows the newest frame");
+    Harness h("mkv_h264_bf_3s.mkv");
+    h.view->presentsAtTime = atTime;
+    h.Open();
+    h.Seek(0, 1);
+    const int64_t t0 = SteadyNowNs();
+    h.Pump([&](int64_t now) { return (now - t0) / 1000; }, 700);
+    h.r->Close();
+    std::lock_guard<std::mutex> l(h.view->mu);
+    int early = 0, frames = 0;
+    for (size_t i = 0; i < h.view->presentAt.size(); ++i) {
+      if (h.view->presentAt[i] <= 0) continue;  // the first frame: at once
+      ++frames;
+      if (h.view->presentAt[i] - h.view->submittedNs[i] > 8'000'000) ++early;
+    }
+    ASSERT_GT(frames, 10);
+    if (atTime) {
+      EXPECT_GT(early, frames / 2) << "frames were held back for a view that presents at the time";
+    } else {
+      EXPECT_LE(early, 1) << "frames reached a TextureView-like view long before their time";
+    }
   }
 }
 

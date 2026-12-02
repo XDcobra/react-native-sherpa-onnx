@@ -59,6 +59,13 @@ class PreviewPresenter {
   virtual Status SubmitAndPresent(int64_t presentAtNs, compose::FenceValue* fence) = 0;
   /** Gives the window / layer back (a GL producer disconnects). Idempotent. */
   virtual void Close() = 0;
+  /**
+   * True when the view shows a frame at its `presentAtNs` however early it
+   * was submitted (iOS `presentDrawable:atTime:`). False: the view shows the
+   * newest frame when it next composes (an Android TextureView), so the
+   * renderer holds each frame back until shortly before its time.
+   */
+  virtual bool PresentsAtTime() const { return false; }
 };
 
 /** What the compositor preview reports (snapshot `stats.renderer`). */

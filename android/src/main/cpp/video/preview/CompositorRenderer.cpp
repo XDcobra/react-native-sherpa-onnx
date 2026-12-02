@@ -1509,7 +1509,9 @@ Status CompositorRenderer::FinishPresent(Job& job,
   // newest buffer when the app draws) shows a frame as soon as it is swapped:
   // two frames swapped within one display frame lose the first. Swap close to
   // the frame's own time instead (the queue holds the next frames meanwhile).
-  if (job.presentAtNs > 0) {
+  // A view that presents at the time (iOS) gets the frame at once: held back,
+  // it reached the display too late for its vsync.
+  if (job.presentAtNs > 0 && !presenter_->PresentsAtTime()) {
     const int64_t wait = job.presentAtNs - kPresentLeadNs - Now();
     if (wait > 0) {
       std::unique_lock<std::mutex> jl(jobsMu_);

@@ -218,6 +218,9 @@ class MetalLayerPresenter final : public PreviewPresenter {
     return Status::Ok();
   }
 
+  // `presentDrawable:atTime:` shows the drawable at its time.
+  bool PresentsAtTime() const override { return true; }
+
   void Close() override {
     link_.reset();
 #if TARGET_OS_IPHONE
