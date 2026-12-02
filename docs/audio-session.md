@@ -213,3 +213,7 @@ console.log(state.preferredInputDeviceId, state.preferredOutputDeviceId);
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
 
+
+## iOS session reconciliation
+
+On iOS the coordinator applies category, mode, options, activation and route preference only where the live `AVAudioSession` differs from the wanted configuration, and never re-activates a session it already activated. Route-change notifications caused by the SDK itself (category change, override, route configuration change) are ignored while the live category still matches the wanted one; if another component changed the category away, the session is re-applied, at most three times in three seconds so that two components never fight in a loop. The remaining notifications (device appeared or vanished, wake from sleep) are coalesced into one reconcile after a short delay. All `AVAudioSession` calls of the coordinator run on its serial queue. The device log shows `route change #N ... reconcile #M (session calls so far: K)` lines (NSLog) so the rate is visible.
