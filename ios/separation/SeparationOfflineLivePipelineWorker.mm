@@ -60,6 +60,9 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
         "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation");
   }
 
+  if (!processResult.success && processResult.outOfMemory) {
+    throw std::runtime_error("SEPARATION_OUT_OF_MEMORY: " + processResult.error);
+  }
   if (!processResult.success) {
     const std::string msg = processResult.error.empty()
       ? "Failed to separate audio chunk"

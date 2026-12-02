@@ -9,6 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-validate-online-stt.h"
 
 #include <cstdint>
@@ -22,6 +23,8 @@ namespace sherpaonnx {
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
+    /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
+    std::string errorCode;
 };
 
 struct OnlineSttStreamResult {
@@ -102,7 +105,12 @@ public:
         const std::string& bpeVocab
     );
 
-    bool createStream(const std::string& streamId, const std::string& hotwords);
+    /**
+     * Creates a stream. Returns false on failure; when `failure` is given it
+     * says why (code STT_OUT_OF_MEMORY for a std::bad_alloc).
+     */
+    bool createStream(const std::string& streamId, const std::string& hotwords,
+                      SttNativeFailure* failure = nullptr);
     void acceptWaveform(const std::string& streamId, int32_t sampleRate, const float* samples, size_t n);
     void inputFinished(const std::string& streamId);
     void decode(const std::string& streamId);

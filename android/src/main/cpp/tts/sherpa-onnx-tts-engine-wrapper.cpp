@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "../ort/OomInjection.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
 #include "sherpa-onnx-model-detect.h"
@@ -152,6 +153,7 @@ TtsInitializeResult TtsWrapper::initialize(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kInit);
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
@@ -313,7 +315,10 @@ TtsInitializeResult TtsWrapper::initialize(
         result.detectedModels = detect.detectedModels;
         return result;
     } catch (const std::exception& e) {
-        result.error = std::string("TTS init exception: ") + e.what();
+        const TtsGenerateError oom = TtsErrorFromException(e);
+        result.error = oom.code == kTtsErrorOom
+            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            : std::string("TTS init exception: ") + e.what();
         LOGE("TTS: Exception during initialization: %s", e.what());
         return result;
     } catch (...) {
@@ -359,6 +364,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kInit);
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
@@ -517,6 +523,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Generating speech for text: %s (sid=%d, speed=%.2f)",
              text.c_str(), sid, speed);
 
@@ -566,6 +573,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Generating speech for text: %s (sid=%d, speed=%.2f, num_steps=%d)",
              text.c_str(), sid, speed, numSteps);
 
@@ -623,6 +631,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         }
 
         try {
+            SHERPAONNX_INJECT_OOM("tts", kRun);
             sherpa_onnx::cxx::GenerationConfig gc;
             gc.speed = speed;
             gc.sid = sid;
@@ -670,6 +679,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         sherpa_onnx::cxx::GenerationConfig gc;
         gc.silence_scale = cloning->silence_scale;
         gc.speed = speed;
@@ -737,6 +747,7 @@ bool TtsWrapper::generateStream(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Streaming generation for text: %s (sid=%d, speed=%.2f)",
              text.c_str(), sid, speed);
 
@@ -789,6 +800,7 @@ bool TtsWrapper::generateStream(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Streaming generation for text: %s (sid=%d, speed=%.2f, num_steps=%d)",
              text.c_str(), sid, speed, numSteps);
 
@@ -846,6 +858,7 @@ bool TtsWrapper::generateStream(
             return false;
         }
         try {
+            SHERPAONNX_INJECT_OOM("tts", kRun);
             auto callbackCopy = callback;
             auto shim = [](const float *samples, int32_t numSamples, float progress, void *arg) -> int32_t {
                 auto *cb = reinterpret_cast<TtsStreamCallback*>(arg);
@@ -897,6 +910,7 @@ bool TtsWrapper::generateStream(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         auto callbackCopy = callback;
         auto shim = [](const float *samples, int32_t numSamples, float progress, void *arg) -> int32_t {
             auto *cb = reinterpret_cast<TtsStreamCallback*>(arg);

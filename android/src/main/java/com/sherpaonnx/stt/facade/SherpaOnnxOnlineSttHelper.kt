@@ -11,6 +11,7 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.stt.config.OnlineSttInitOptionsParser
 import com.sherpaonnx.stt.pipeline.SttPipelineWorker
 import com.sherpaonnx.stt.core.SttErrorCodes
@@ -198,7 +199,12 @@ internal class SherpaOnnxOnlineSttHelper(
       if (!ok) {
         val err = raw?.get("error") as? String ?: "Online STT init failed"
         Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject $err")
-        promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init failed: $err")
+        val code = if (raw?.get("errorCode") == SttErrorCodes.STT_OUT_OF_MEMORY) {
+          SttErrorCodes.STT_OUT_OF_MEMORY
+        } else {
+          SttErrorCodes.INIT_FAILED
+        }
+        promise.reject(code, "Online STT init failed: $err")
         return
       }
 
@@ -206,6 +212,9 @@ internal class SherpaOnnxOnlineSttHelper(
       Log.i(logTag, "[SherpaOnnx:init] online-stt Create ok sampleRate=$sampleRate")
       instances[instanceId] = OnlineSttInstance(sampleRate = sampleRate)
       promise.resolve(Arguments.createMap().apply { putBoolean("success", true) })
+    } catch (e: OutOfMemoryError) {
+      Log.e(logTag, "[SherpaOnnx:init] online-stt Create OOM ${e.message}", e)
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory to load the speech-to-text model", e)
     } catch (e: Exception) {
       Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject ${e.message}", e)
       promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init failed: ${e.message}", e)
@@ -301,7 +310,14 @@ internal class SherpaOnnxOnlineSttHelper(
 
       val pipelineId = UUID.randomUUID().toString()
       val streamId = pipelineId
-      if (!nativeCreateStream(instanceId, streamId, "")) {
+      val created = try {
+        nativeCreateStream(instanceId, streamId, "")
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(logTag, "startSttPipeline OOM (native): ${e.message}", e)
+        promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message, e)
+        return
+      }
+      if (!created) {
         promise.reject("PIPELINE_FAILED", "Failed to create online STT stream")
         return
       }
@@ -330,6 +346,9 @@ internal class SherpaOnnxOnlineSttHelper(
       val out = Arguments.createMap()
       out.putString("pipelineId", pipelineId)
       promise.resolve(out)
+    } catch (e: OutOfMemoryError) {
+      Log.e(logTag, "startSttPipeline OOM: ${e.message}", e)
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory for speech-to-text", e)
     } catch (e: Exception) {
       Log.e(logTag, "startSttPipeline failed: ${e.message}", e)
       promise.reject("PIPELINE_FAILED", "Failed to start STT pipeline: ${e.message}", e)
@@ -370,6 +389,11 @@ internal class SherpaOnnxOnlineSttHelper(
           putString("error", completion.error)
         } else {
           putNull("error")
+        }
+        if (completion.errorCode != null) {
+          putString("errorCode", completion.errorCode)
+        } else {
+          putNull("errorCode")
         }
       }
 

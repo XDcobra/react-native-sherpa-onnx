@@ -10,6 +10,8 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.punctuation.config.PunctuationInitOptionsParser
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
@@ -69,7 +71,9 @@ class SherpaOnnxOnlinePunctuationHelper(
         ?: throw IllegalStateException("nativeAddPunctuationOnline returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
-        throw IllegalStateException(raw["error"] as? String ?: "Punctuation failed")
+        val err = raw["error"] as? String ?: "Punctuation failed"
+        NativeFailures.throwIfOutOfMemory(raw, err)
+        throw IllegalStateException(err)
       }
       return raw["text"] as? String ?: ""
     }
@@ -284,6 +288,14 @@ class SherpaOnnxOnlinePunctuationHelper(
     val ok = raw?.get("success") as? Boolean ?: false
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize online punctuation"
+      if (NativeFailures.isOutOfMemory(raw)) {
+        promise.reject(
+          PunctuationErrorCodes.OUT_OF_MEMORY,
+          "Not enough memory to initialize online punctuation ($err)",
+          null
+        )
+        return
+      }
       promise.reject(PunctuationErrorCodes.INIT_FAILED, err, null)
       return
     }
@@ -332,6 +344,12 @@ class SherpaOnnxOnlinePunctuationHelper(
       out.putString("punctuatedText", outText)
       out.putDouble("processingTimeMs", (t1 - t0).toDouble())
       promise.resolve(out)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(
+        PunctuationErrorCodes.OUT_OF_MEMORY,
+        "Not enough memory for streaming punctuation (${e.message})",
+        e
+      )
     } catch (e: Exception) {
       promise.reject(PunctuationErrorCodes.PUNCTUATE_FAILED, e.message ?: "Punctuation failed", e)
     }
@@ -398,6 +416,11 @@ class SherpaOnnxOnlinePunctuationHelper(
         putDouble("unitsRead", completion.unitsRead.toDouble())
         putDouble("unitsWritten", completion.unitsWritten.toDouble())
         if (completion.error != null) putString("error", completion.error) else putNull("error")
+        if (completion.errorCode != null) {
+          putString("errorCode", completion.errorCode)
+        } else {
+          putNull("errorCode")
+        }
       }
       context
         .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)

@@ -36,6 +36,8 @@ export const DiarizationErrorCode = {
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
   /** Streaming runtime failure (feed / flush inference, pipeline start). */
   FAILED: 'DIARIZATION_FAILED',
+  /** Native ran out of memory (offline run, or the streaming pipeline stops with it). */
+  OUT_OF_MEMORY: 'DIARIZATION_OUT_OF_MEMORY',
 } as const;
 
 import type { QuantizationPreference } from '../download/types';

@@ -355,7 +355,7 @@ static void FillSttModelPathsFromDict(
                 ? [NSString stringWithFormat:@"Failed to initialize sherpa-onnx with model directory: %@", modelDir]
                 : [NSString stringWithUTF8String:result.error.c_str()];
             RCTLogError(@"%@", errorMsg);
-            reject(kSttErrInitFailed, errorMsg, nil);
+            reject(result.error.rfind("STT_OUT_OF_MEMORY", 0) == 0 ? kSttErrOfflineOom : kSttErrInitFailed, errorMsg, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", exception.reason];

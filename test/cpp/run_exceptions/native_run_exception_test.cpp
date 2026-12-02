@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,8 @@
 #include "speaker-embedding-manager.h"
 #include "speaker-embedding-runner.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
+#include "stt/sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
@@ -59,6 +62,82 @@ TEST_F(NativeRunExceptionTest, GuardHandlesNonStdException) {
   std::string error;
   EXPECT_FALSE(sherpaonnx::GuardNativeRun("Op", &error, [] { throw 7; }));
   EXPECT_TRUE(Contains(error, "unknown C++ exception"));
+}
+
+// ---- out-of-memory report of the shared guard --------------------------------
+
+TEST_F(NativeRunExceptionTest, GuardReportFlagsBadAllocAsOutOfMemory) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "OnlineRecognizer Decode", &failure,
+      [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_TRUE(failure.outOfMemory);
+  EXPECT_TRUE(Contains(failure.message, "OnlineRecognizer Decode failed:"))
+      << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, GuardReportDoesNotFlagOtherFailures) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "Op", &failure, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_TRUE(Contains(failure.message, fake_engine::kRunMessage));
+
+  sherpaonnx::NativeRunFailure unknown;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "Op", &unknown, [] { fake_engine::ThrowNow(Throw::kNonStd); }));
+  EXPECT_FALSE(unknown.outOfMemory);
+  EXPECT_TRUE(Contains(unknown.message, "unknown C++ exception"));
+}
+
+TEST_F(NativeRunExceptionTest, GuardReportStaysCleanOnSuccessAndNullFailure) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_TRUE(sherpaonnx::GuardNativeRunReport("Op", &failure, [] {}));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_TRUE(failure.message.empty());
+  // A caller that does not care passes nullptr; the exception is still caught.
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "Op", nullptr, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+}
+
+TEST_F(NativeRunExceptionTest, GuardKeepsBadAllocTextForStringCallers) {
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRun(
+      "Op", &error, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_TRUE(Contains(error, "Op failed:")) << error;
+}
+
+// ---- STT native guard -------------------------------------------------------
+
+TEST_F(NativeRunExceptionTest, SttGuardMapsBadAllocToOutOfMemory) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
+  EXPECT_EQ(failure.code, "STT_OUT_OF_MEMORY");
+  EXPECT_TRUE(Contains(failure.message, "memory")) << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardKeepsStdExceptionTextWithoutCode) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
+  EXPECT_TRUE(failure.code.empty());
+  EXPECT_TRUE(Contains(failure.message, fake_engine::kRunMessage)) << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardHandlesNonStdException) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kNonStd); }));
+  EXPECT_TRUE(failure.code.empty());
+  EXPECT_FALSE(failure.message.empty());
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardReportsSuccess) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_TRUE(sherpaonnx::GuardSttNativeRun(&failure, [] {}));
+  EXPECT_TRUE(failure.code.empty());
 }
 
 TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
@@ -361,8 +440,264 @@ TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
   S().run = Throw::kBadAlloc;
   const auto oom = sep.processMonoSamples(kPcm, 44100);
   EXPECT_FALSE(oom.success);
-  EXPECT_TRUE(Contains(oom.error, "SEPARATION_OUT_OF_MEMORY")) << oom.error;
+  EXPECT_TRUE(oom.outOfMemory) << oom.error;
+  EXPECT_TRUE(Contains(oom.error, "bad_alloc")) << oom.error;
+  EXPECT_FALSE(r.outOfMemory);
   S().run = Throw::kNone;
   const auto ok = sep.processMonoSamples(kPcm, 44100);
   EXPECT_TRUE(ok.success) << ok.error;
+}
+
+// ---- out-of-memory flag of every module's offline run and init -----------------
+// A std::bad_alloc (or an ONNX Runtime allocation failure that reached the guard
+// as text) comes back as `outOfMemory` next to the original text; every other
+// failure keeps outOfMemory false.
+
+TEST_F(NativeRunExceptionTest, GuardResultFlagsOutOfMemory) {
+  struct R {
+    std::string error;
+    bool outOfMemory = false;
+  };
+  R oom;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunResult(
+      "Op", &oom, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
+  EXPECT_TRUE(oom.outOfMemory);
+  EXPECT_TRUE(Contains(oom.error, "Op failed:")) << oom.error;
+  R text;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunResult(
+      "Op", &text, [] { fake_engine::ThrowNow(Throw::kOrtBadAllocText); }));
+  EXPECT_TRUE(text.outOfMemory) << text.error;
+  EXPECT_TRUE(Contains(text.error, "std::bad_alloc")) << text.error;
+  R other;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunResult(
+      "Op", &other, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
+  EXPECT_FALSE(other.outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, AllocationFailureTextIsRecognized) {
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("std::bad_alloc"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText(
+      "Failed to allocate memory for requested buffer of size 123"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("different ranks"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText(nullptr));
+}
+
+TEST_F(NativeRunExceptionTest, NativeBadAllocKeepsTextAndIsCaughtAsOutOfMemory) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport("Op", &failure, [] {
+    throw sherpaonnx::NativeBadAlloc("arena exhausted");
+  }));
+  EXPECT_TRUE(failure.outOfMemory);
+  EXPECT_TRUE(Contains(failure.message, "arena exhausted")) << failure.message;
+}
+
+TEST_F(NativeRunExceptionTest, SttGuardMapsAllocationFailureTextToOutOfMemory) {
+  sherpaonnx::SttNativeFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
+      &failure, [] { fake_engine::ThrowNow(Throw::kOrtBadAllocText); }));
+  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, PunctuationOutOfMemoryFlag) {
+  sherpaonnx::OfflinePunctuationWrapper off;
+  S().create = Throw::kBadAlloc;
+  const auto init = off.initialize("/m/ct.onnx", 1, "cpu", false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory);
+  S().create = Throw::kNone;
+  ASSERT_TRUE(off.initialize("/m/ct.onnx", 1, "cpu", false).success);
+  S().run = Throw::kBadAlloc;
+  EXPECT_TRUE(off.addPunctuation("hello").outOfMemory);
+  S().run = Throw::kRuntimeError;
+  EXPECT_FALSE(off.addPunctuation("hello").outOfMemory);
+  sherpaonnx::OnlinePunctuationWrapper on;
+  S().run = Throw::kNone;
+  ASSERT_TRUE(on.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, "cpu", false).success);
+  S().run = Throw::kBadAlloc;
+  EXPECT_TRUE(on.addPunctuation("hello world", false).outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, EnhancementOutOfMemoryFlag) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  S().create = Throw::kBadAlloc;
+  const auto init = enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory);
+  S().create = Throw::kNone;
+  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  S().run = Throw::kBadAlloc;
+  const auto oom = enh.runSamples(kPcm, 16000);
+  EXPECT_TRUE(oom.outOfMemory);
+  EXPECT_FALSE(oom.error.empty());
+  S().run = Throw::kOrtBadAllocText;
+  EXPECT_TRUE(enh.runSamples(kPcm, 16000).outOfMemory);
+  S().run = Throw::kRuntimeError;
+  EXPECT_FALSE(enh.runSamples(kPcm, 16000).outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, AudioTaggingOutOfMemoryFlag) {
+  sherpaonnx::AudioTaggingWrapper tagger;
+  S().create = Throw::kBadAlloc;
+  const auto init = tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory);
+  S().create = Throw::kNone;
+  ASSERT_TRUE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
+  S().run = Throw::kBadAlloc;
+  const auto r = tagger.compute(kPcm, 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(r.outOfMemory);
+  S().run = Throw::kRuntimeError;
+  EXPECT_FALSE(tagger.compute(kPcm, 16000).outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, SlidOutOfMemoryFlag) {
+  sherpaonnx::SpokenLanguageIdWrapper slid;
+  S().create = Throw::kBadAlloc;
+  const auto init = slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory);
+  S().create = Throw::kNone;
+  ASSERT_TRUE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false).success);
+  S().run = Throw::kBadAlloc;
+  EXPECT_TRUE(slid.compute(kPcm, 16000).outOfMemory);
+  S().run = Throw::kRuntimeError;
+  EXPECT_FALSE(slid.compute(kPcm, 16000).outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, KwsAndVadInitOutOfMemoryFlag) {
+  sherpaonnx::KwsEngineWrapper kws;
+  S().create = Throw::kBadAlloc;
+  const auto k = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1,
+                                "cpu", false);
+  EXPECT_FALSE(k.success);
+  EXPECT_TRUE(k.outOfMemory);
+  sherpaonnx::VadEngineWrapper vad;
+  sherpaonnx::VadEngineConfig cfg;
+  cfg.modelType = "silero_vad";
+  cfg.modelPath = "/m/silero.onnx";
+  const auto v = vad.initialize(cfg);
+  EXPECT_FALSE(v.success);
+  EXPECT_TRUE(v.outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, KeywordStreamOutOfMemoryIsRethrown) {
+  sherpaonnx::KwsEngineWrapper kws;
+  ASSERT_TRUE(kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1,
+                             "cpu", false)
+                  .success);
+  S().run = Throw::kBadAlloc;
+  // Not "keywords cannot be encoded" (false): the caller's guard must see it.
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "KWS createStream", &failure, [&] { kws.createStream("s1", "bad keywords"); }));
+  EXPECT_TRUE(failure.outOfMemory);
+  S().run = Throw::kNone;
+  kws.unload();
+}
+
+TEST_F(NativeRunExceptionTest, SeparationInitOutOfMemoryFlag) {
+  sherpaonnx::SeparationWrapper sep;
+  sherpaonnx::SeparationModelPaths paths;
+  paths.vocals = "/m/vocals.onnx";
+  paths.accompaniment = "/m/accompaniment.onnx";
+  S().create = Throw::kBadAlloc;
+  const auto init = sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory);
+  S().create = Throw::kRuntimeError;
+  EXPECT_FALSE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).outOfMemory);
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingOutOfMemoryCode) {
+  using namespace sherpaonnx::speaker_embedding;
+  SpeakerEmbeddingRunner runner;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/titanet-oom.onnx";
+  S().create = Throw::kBadAlloc;
+  const Status init = runner.Acquire(opts);
+  EXPECT_FALSE(init.ok);
+  EXPECT_EQ(init.code, kErrOutOfMemory);
+  S().create = Throw::kNone;
+  ASSERT_TRUE(runner.Acquire(opts).ok);
+  std::vector<float> embedding;
+  S().run = Throw::kBadAlloc;
+  const Status st = runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000,
+                                       &embedding);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.code, kErrOutOfMemory);
+  S().run = Throw::kRuntimeError;
+  EXPECT_EQ(runner.ComputeFull(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000,
+                               &embedding)
+                .code,
+            kErrCompute);
+  S().run = Throw::kNone;
+  runner.Release();
+}
+
+// ---- debug-only fault injection: spec parser and matcher -------------------------
+
+TEST(OomInjectionTest, MatchesModulePhaseAndAll) {
+  using sherpaonnx::OomInjectionMatches;
+  using sherpaonnx::OomPhase;
+  EXPECT_TRUE(OomInjectionMatches("enhancement", "enhancement", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("enhancement", "enhancement", OomPhase::kInit));
+  EXPECT_TRUE(OomInjectionMatches("enhancement:run", "enhancement", OomPhase::kRun));
+  EXPECT_TRUE(OomInjectionMatches("enhancement:init", "enhancement", OomPhase::kInit));
+  EXPECT_FALSE(OomInjectionMatches("enhancement:init", "enhancement", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("enhancement", "separation", OomPhase::kRun));
+  EXPECT_TRUE(OomInjectionMatches("all", "language_id", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("all", "language_id", OomPhase::kInit));
+  EXPECT_TRUE(OomInjectionMatches("all:init", "kws", OomPhase::kInit));
+}
+
+TEST(OomInjectionTest, ParsesListsWithSpacesAndRejectsGarbage) {
+  using sherpaonnx::OomInjectionMatches;
+  using sherpaonnx::OomPhase;
+  EXPECT_TRUE(OomInjectionMatches("stt:init, vad ,kws:run", "vad", OomPhase::kRun));
+  EXPECT_TRUE(OomInjectionMatches("stt:init, vad ,kws:run", "stt", OomPhase::kInit));
+  EXPECT_TRUE(OomInjectionMatches("stt:init, vad ,kws:run", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("stt:init, vad ,kws:run", "stt", OomPhase::kRun));
+  // A prefix is not a match; an unknown phase matches nothing; empty and null are off.
+  EXPECT_FALSE(OomInjectionMatches("audio", "audio_tagging", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("audio_tagging", "audio", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("kws:later", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches("", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches(",,", "kws", OomPhase::kRun));
+  EXPECT_FALSE(OomInjectionMatches(nullptr, "kws", OomPhase::kRun));
+}
+
+TEST(OomInjectionTest, ThrowsBadAllocOnlyWhenTheEnvironmentSwitchMatches) {
+  using sherpaonnx::MaybeInjectOom;
+  using sherpaonnx::OomPhase;
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_NO_THROW(MaybeInjectOom("vad", OomPhase::kRun));  // unset: cheap no-op
+  setenv("SHERPA_ONNX_INJECT_OOM", "vad:init", 1);
+  EXPECT_NO_THROW(MaybeInjectOom("vad", OomPhase::kRun));
+  EXPECT_THROW(MaybeInjectOom("vad", OomPhase::kInit), std::bad_alloc);
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kInit));
+  setenv("SHERPA_ONNX_INJECT_OOM", "all", 1);
+  EXPECT_THROW(MaybeInjectOom("kws", OomPhase::kRun), std::bad_alloc);
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_NO_THROW(MaybeInjectOom("kws", OomPhase::kRun));
+}
+
+TEST_F(NativeRunExceptionTest, InjectedOutOfMemoryIsHandledLikeARealOne) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.model = "/m/gtcrn.onnx";
+  setenv("SHERPA_ONNX_INJECT_OOM", "enhancement:init", 1);
+  const auto init = enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false);
+  EXPECT_FALSE(init.success);
+  EXPECT_TRUE(init.outOfMemory) << init.error;
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  setenv("SHERPA_ONNX_INJECT_OOM", "enhancement", 1);
+  const auto run = enh.runSamples(kPcm, 16000);
+  EXPECT_TRUE(run.outOfMemory) << run.error;
+  EXPECT_TRUE(run.samples.empty());
+  unsetenv("SHERPA_ONNX_INJECT_OOM");
+  EXPECT_TRUE(enh.runSamples(kPcm, 16000).error.empty());
 }

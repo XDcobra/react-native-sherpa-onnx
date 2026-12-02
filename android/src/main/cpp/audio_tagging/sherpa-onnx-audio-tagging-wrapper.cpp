@@ -1,8 +1,10 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
@@ -71,10 +73,14 @@ class AudioTaggingWrapper::Impl {
       config.model.zipformer.model = modelPath_.c_str();
     }
 
-    if (!GuardNativeRun("SherpaOnnxCreateAudioTagging", &out.error, [&] {
+    NativeRunFailure createFailure;
+    if (!GuardNativeRunReport("SherpaOnnxCreateAudioTagging", &createFailure, [&] {
+          SHERPAONNX_INJECT_OOM("audio_tagging", kInit);
           handle_ = SherpaOnnxCreateAudioTagging(&config);
         })) {
       handle_ = nullptr;
+      out.error = std::move(createFailure.message);
+      out.outOfMemory = createFailure.outOfMemory;
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -115,7 +121,9 @@ class AudioTaggingWrapper::Impl {
     // Create / Accept / Compute throw on an ONNX Runtime Run or provider
     // error; the stream and the result list are released on every path.
     bool streamNull = false;
-    const bool ran = GuardNativeRun("SherpaOnnxAudioTaggingCompute", &out.error, [&] {
+    NativeRunFailure runFailure;
+    const bool ran = GuardNativeRunReport("SherpaOnnxAudioTaggingCompute", &runFailure, [&] {
+      SHERPAONNX_INJECT_OOM("audio_tagging", kRun);
       const SherpaOnnxOfflineStream* stream =
           SherpaOnnxAudioTaggingCreateOfflineStream(handle_);
       if (stream == nullptr) {
@@ -148,6 +156,8 @@ class AudioTaggingWrapper::Impl {
     });
     if (!ran) {
       out.events.clear();
+      out.error = std::move(runFailure.message);
+      out.outOfMemory = runFailure.outOfMemory;
       AT_LOGE("compute fail: %s", out.error.c_str());
       return out;
     }

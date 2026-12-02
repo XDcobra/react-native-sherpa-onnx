@@ -16,6 +16,8 @@ export interface StreamingPipelineStatus {
   /** Total units written to the output buffer (audio samples, text chars, …). */
   unitsWritten: number;
   error: string | null;
+  /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
+  errorCode?: string | null;
 }
 
 export type StreamingPipelineCompletionReason =
@@ -32,6 +34,8 @@ export interface StreamingPipelineCompletion {
   /** Total units written to the output buffer (audio samples, text chars, …). */
   unitsWritten: number;
   error: string | null;
+  /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
+  errorCode?: string | null;
 }
 
 export interface StreamingPipelineHandle {

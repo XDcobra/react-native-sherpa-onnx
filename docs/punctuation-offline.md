@@ -385,6 +385,7 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | --- | --- |
 | `PUNCTUATION_DETECT_FAILED` | `detectPunctuationModel` failed (null result, exception, or unusable layout for detection). |
 | `PUNCTUATION_INIT_FAILED` | `createPunctuation` failed: not a CT layout, missing `ct_transformer` onnx path, unsupported `modelType` for offline, or native construct failure. |
+| `PUNCTUATION_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model or punctuating. The message keeps the native text. |
 | `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
 | `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call. |

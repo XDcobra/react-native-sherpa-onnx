@@ -5,6 +5,8 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import com.sherpaonnx.text.pipeline.TextSegment
@@ -52,6 +54,8 @@ class SttPipelineWorker(
   private var unitsWritten = 0L
   @Volatile
   private var error: String? = null
+  @Volatile
+  private var errorCode: String? = null
   private var audioCursorId: Int = -1
   private val drainScratch = FloatArray(chunkSize)
 
@@ -106,6 +110,11 @@ class SttPipelineWorker(
     inputEntry.addAppendListener(appendListener!!)
 
     executor.submit { runLoop() }
+  }
+
+  private fun failOutOfMemory(detail: String?) {
+    errorCode = SttErrorCodes.STT_OUT_OF_MEMORY
+    error = detail?.takeIf { it.isNotBlank() } ?: "Not enough memory for speech-to-text"
   }
 
   private fun previewForLog(s: String, maxChars: Int = 96): String {
@@ -185,7 +194,15 @@ class SttPipelineWorker(
           SherpaOnnxOnlineSttHelper.nativeResetStream(instanceId, streamId)
         }
       }
+    } catch (e: NativeOutOfMemoryException) {
+      failOutOfMemory(e.message)
+    } catch (e: OutOfMemoryError) {
+      failOutOfMemory(e.message)
     } catch (e: Exception) {
+      error = e.message ?: "Unknown error in STT pipeline"
+    } catch (e: Error) {
+      // No Error may end the worker unreported.
+      errorCode = SttErrorCodes.INTERNAL_ERROR
       error = e.message ?: "Unknown error in STT pipeline"
     } finally {
       inputEntry.releaseCursor(audioCursorId)
@@ -342,6 +359,7 @@ class SttPipelineWorker(
     unitsRead = unitsRead,
     unitsWritten = unitsWritten,
     error = error,
+    errorCode = errorCode,
   )
 
   override fun release() {

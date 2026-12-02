@@ -1,5 +1,7 @@
 #include "sherpa-onnx-diarization-wrapper.h"
 
+#include "../ort/NativeRunGuard.h"
+
 #include "diarization-session.h"
 
 #include <new>
@@ -87,7 +89,16 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
   cfg.provider = provider.value_or("cpu");
   cfg.debug = debug;
 
-  auto st = pImpl->session.Initialize(cfg);
+  // Initialize reports its failures as a Status; an exception that escapes
+  // (e.g. std::bad_alloc while loading) is reported the same way.
+  diarization::Status st;
+  try {
+    st = pImpl->session.Initialize(cfg);
+  } catch (const std::exception& e) {
+    st = diarization::Status::Fail(
+        IsOutOfMemory(e) ? diarization::kErrOutOfMemory : diarization::kErrModelLoad,
+        std::string("diarization initialize failed: ") + e.what());
+  }
   result.success = st.ok;
   result.error = st.message;
   result.errorCode = st.code;
@@ -136,18 +147,14 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
   try {
     return ToProcessResult(
         pImpl->session.Process(monoSamples, numSamples, sampleRate, opts));
-  } catch (const std::bad_alloc&) {
-    // Parity with separation/STT: surface catchable C++ OOM as DIARIZATION_OUT_OF_MEMORY.
-    // Does not cover OS low-memory kills or hard native aborts.
-    DiarizationProcessResult out;
-    out.errorCode = "DIARIZATION_OUT_OF_MEMORY";
-    out.error = "DIARIZATION_OUT_OF_MEMORY: Not enough memory for offline diarization";
-    return out;
   } catch (const std::exception& e) {
-    // Any other engine exception (the segmentation / embedding models catch
-    // their own Run errors; this is the backstop): reject, never terminate.
+    // Any engine exception (the segmentation / embedding models catch their own
+    // Run errors; this is the backstop): reject, never terminate. A std::bad_alloc
+    // (or an allocation-failure text) is reported as DIARIZATION_OUT_OF_MEMORY;
+    // it does not cover OS low-memory kills or hard native aborts.
     DiarizationProcessResult out;
-    out.errorCode = diarization::kErrInference;
+    out.errorCode =
+        IsOutOfMemory(e) ? diarization::kErrOutOfMemory : diarization::kErrInference;
     out.error = std::string("offline diarization failed: ") + e.what();
     return out;
   } catch (...) {

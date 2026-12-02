@@ -23,6 +23,7 @@ namespace {
 
 static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
+static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 static NSString *kInvalidArg = @"PUNCTUATION_INVALID_ARGUMENT";
 static NSString *kTxtNotFound = @"TEXT_BUFFER_NOT_FOUND";
@@ -228,7 +229,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = init.error.empty()
           ? @"OfflinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
-      reject(kInitErr, msg, nil);
+      reject(init.outOfMemory ? kOomErr : kInitErr, msg, nil);
       return;
     }
     auto state =
@@ -315,7 +316,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = result.error.empty()
           ? @"Punctuation failed"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(kPunctErr, msg, nil);
+      reject(result.outOfMemory ? kOomErr : kPunctErr, msg, nil);
       return;
     }
     outText = result.text;
@@ -391,7 +392,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = result.error.empty()
           ? @"Punctuation failed"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(kPunctErr, msg, nil);
+      reject(result.outOfMemory ? kOomErr : kPunctErr, msg, nil);
       return;
     }
     outText = result.text;
@@ -547,7 +548,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {
     NSString *msg = [NSString stringWithUTF8String:e.what()] ?: @"Failed to start live offline punctuation pipeline";
-    reject(kPunctErr, msg, nil);
+    reject(dynamic_cast<const std::bad_alloc *>(&e) != nullptr ? kOomErr : kPunctErr, msg, nil);
   } catch (...) {
     reject(kPunctErr, @"Failed to start live offline punctuation pipeline", nil);
   }

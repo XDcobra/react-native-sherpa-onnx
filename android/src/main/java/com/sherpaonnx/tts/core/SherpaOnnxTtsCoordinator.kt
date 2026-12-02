@@ -260,6 +260,11 @@ internal class SherpaOnnxTtsCoordinator(
         } else {
           putNull("error")
         }
+        if (completion.errorCode != null) {
+          putString("errorCode", completion.errorCode)
+        } else {
+          putNull("errorCode")
+        }
       }
 
       reactContext

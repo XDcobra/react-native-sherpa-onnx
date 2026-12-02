@@ -4,6 +4,8 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
+import com.sherpaonnx.diarization.core.DiarizationErrorCodes
+import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -46,6 +48,7 @@ class DiarizationStreamingPipelineWorker(
   @Volatile private var unitsWritten = 0L
   @Volatile private var segmentCount = 0
   @Volatile private var error: String? = null
+  @Volatile private var errorCode: String? = null
 
   private sealed class Cmd {
     class Flush(val done: CompletableFuture<Unit>) : Cmd()
@@ -87,9 +90,12 @@ class DiarizationStreamingPipelineWorker(
           "segmentCount" to segmentCount,
         )
       )
-    } catch (e: Exception) {
-      error = e.message ?: "Unknown diarization streaming pipeline error"
-      emitEvent("pipeline.error", mapOf("error" to error))
+    } catch (e: Throwable) {
+      // No Error may end the worker thread unreported: the status carries the failure.
+      val failure = PipelineFailures.classify(e, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, DiarizationErrorCodes.DIARIZATION_FAILED, "diarization")
+      error = failure.message
+      errorCode = failure.code
+      emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
     } finally {
       if (cursorId >= 0) inputEntry.releaseCursor(cursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -221,6 +227,7 @@ class DiarizationStreamingPipelineWorker(
       unitsRead = unitsRead,
       unitsWritten = unitsWritten,
       error = error,
+      errorCode = errorCode,
     )
   }
 

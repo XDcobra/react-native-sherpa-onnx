@@ -16,6 +16,8 @@ This guide helps you plan model selection, estimate peak RAM, and avoid OOM cras
 - [Segmentation engine, offline-only models, and OOM mitigation](#segmentation-engine-offline-only-models-and-oom-mitigation)
 - [Segment links metadata](#segment-links-metadata)
 - [Platform limits and OOM signals](#platform-limits-and-oom-signals)
+  - [Out-of-memory error codes](#out-of-memory-error-codes)
+  - [Testing out-of-memory handling](#testing-out-of-memory-handling)
 - [Practical checklist](#practical-checklist)
 
 ---
@@ -134,17 +136,47 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 ### iOS
 
 - The OS sends memory-pressure notifications; the app is killed if it exceeds a per-device threshold (no fixed number, varies from ~1 GB on older devices to > 2 GB on newer ones). Subscribe with `onMemoryPressure` from `react-native-sherpa-onnx/memory` to react to them — see [memory-pressure.md](memory-pressure.md).
-- Catchable C++ allocation failures (`std::bad_alloc`) on some offline paths (e.g. STT, alignment, separation) reject with **`<MODULE>_OUT_OF_MEMORY`**. OS process kills and hard native aborts still terminate without a JS error — watch for silent crashes in logs.
+- A catchable C++ allocation failure (`std::bad_alloc`) on an offline run or on a model init rejects with **`<MODULE>_OUT_OF_MEMORY`** (see [Out-of-memory error codes](#out-of-memory-error-codes)). OS process kills and hard native aborts still terminate without a JS error — watch for silent crashes in logs.
 - Recommendation: test on the lowest-tier device you intend to support.
 
 ### Android
 
 - The JVM + native heap share a per-process limit. Large models loaded via JNI count against native heap.
-- JVM `OutOfMemoryError` and catchable native `std::bad_alloc` on some offline paths (e.g. STT, alignment, separation) surface as **`<MODULE>_OUT_OF_MEMORY`**. That does not cover the OS low-memory killer or hard aborts inside ONNX Runtime / sherpa-onnx.
+- JVM `OutOfMemoryError` and a catchable native `std::bad_alloc` on an offline run or on a model init surface as **`<MODULE>_OUT_OF_MEMORY`** (see [Out-of-memory error codes](#out-of-memory-error-codes)). That does not cover the OS low-memory killer or hard aborts inside ONNX Runtime / sherpa-onnx.
 - The OS reports memory pressure through `onTrimMemory` / `onLowMemory`; `onMemoryPressure` delivers these to JS (see [memory-pressure.md](memory-pressure.md)). Test with `adb shell am send-trim-memory <package> RUNNING_CRITICAL`.
 - Use `adb shell dumpsys meminfo <package>` during testing to monitor native heap usage.
 - Devices with ≤ 2 GB RAM should use only small/int8 models and a single engine at a time.
 - **Video decoders and trim signals:** the video buffer drops idle decoders and decode sessions when the system reports memory pressure through `onTrimMemory`. Up to Android 13 the level `TRIM_MEMORY_COMPLETE` (80) and `onLowMemory` count as critical. Since Android 14 (API 34) the system sends only `TRIM_MEMORY_UI_HIDDEN` (20) and `TRIM_MEMORY_BACKGROUND` (40) and no longer calls `onLowMemory`, so on API 34 and newer `TRIM_MEMORY_BACKGROUND` (the app went to the background) counts as critical; `UI_HIDDEN` stays moderate on every version.
+
+### Out-of-memory error codes
+
+A failed allocation inside the engine rejects with the module's code, on every offline run and on every model init. The error message keeps the native text. Retry with smaller parts (see the [segmentation engine](segmentation-engine.md)) or a smaller model.
+
+| Module | Code |
+|--------|------|
+| Speech-to-text | `STT_OUT_OF_MEMORY` |
+| Text-to-speech | `TTS_OUT_OF_MEMORY` |
+| Speech enhancement | `ENHANCEMENT_OUT_OF_MEMORY` |
+| Source separation | `SEPARATION_OUT_OF_MEMORY` |
+| Audio tagging | `AUDIO_TAGGING_OUT_OF_MEMORY` |
+| Language identification | `LANGUAGE_ID_OUT_OF_MEMORY` |
+| Punctuation | `PUNCTUATION_OUT_OF_MEMORY` |
+| Speaker embedding / identification | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` |
+| Alignment | `ALIGNMENT_OUT_OF_MEMORY` |
+| Diarization | `DIARIZATION_OUT_OF_MEMORY` |
+| Voice activity detection | `VAD_OUT_OF_MEMORY` |
+| Keyword spotting | `KWS_OUT_OF_MEMORY` |
+
+### Testing out-of-memory handling
+
+> **Debug builds only.** The fault injection below is compiled only into debug native builds (Android: CMake build type Debug, no `NDEBUG`; iOS: Debug configuration, `DEBUG` defined). Release binaries do not contain it.
+
+To prove the whole chain (native guard, bridge, Kotlin or Objective-C, JS error code) without a real allocation failure, a debug build throws `std::bad_alloc` at the start of a guarded native call. The switch is read at every call, so it can change without restarting the app.
+
+- Android: system property `debug.sherpaonnx.inject_oom`, for example `adb shell setprop debug.sherpaonnx.inject_oom enhancement:run` (clear with `adb shell setprop debug.sherpaonnx.inject_oom ""`).
+- iOS: environment variable `SHERPA_ONNX_INJECT_OOM` (Xcode scheme, or `SIMCTL_CHILD_SHERPA_ONNX_INJECT_OOM=... xcrun simctl launch ...`).
+
+The value is a comma-separated list of `<module>[:run|:init]` entries; without a suffix the phase is `run`. Modules: `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, or `all`. A fired injection logs one line (`debug OOM injection fired: module=... phase=...`).
 
 ### General signals
 

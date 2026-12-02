@@ -17,11 +17,15 @@ struct AudioTaggingEvent {
 
 struct AudioTaggingInitializeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to AUDIO_TAGGING_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 
 struct AudioTaggingComputeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to AUDIO_TAGGING_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
   std::vector<AudioTaggingEvent> events;
 };

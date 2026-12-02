@@ -8,6 +8,7 @@ import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.slid.core.LanguageIdDebug
+import com.sherpaonnx.slid.core.LanguageIdErrorCodes
 import com.sherpaonnx.slid.core.LanguageIdInstance
 import com.sherpaonnx.slid.facade.SherpaOnnxLanguageIdHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
@@ -43,6 +44,10 @@ internal class SlidOfflineLivePipelineWorker(
         "segOut=${segmentsOutEntry?.bufferId ?: "-"}",
     )
   }
+
+  override val outOfMemoryCode = LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY
+  override val failureCode = LanguageIdErrorCodes.IDENTIFY_FAILED
+  override val featureName = "language identification"
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return

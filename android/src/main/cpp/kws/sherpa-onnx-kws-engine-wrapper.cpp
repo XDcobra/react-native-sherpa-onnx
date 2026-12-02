@@ -1,5 +1,6 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -74,7 +75,8 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.keywords_threshold = keywordsThreshold;
   config.keywords_file = keywordsFile.c_str();
 
-  if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", &result.error, [&] {
+  if (!GuardNativeRunResult("SherpaOnnxCreateKeywordSpotter", &result, [&] {
+        SHERPAONNX_INJECT_OOM("kws", kInit);
         spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
       })) {
     spotter_ = nullptr;
@@ -125,8 +127,9 @@ bool KwsEngineWrapper::createStream(
     return false;
   }
   const SherpaOnnxOnlineStream* stream = nullptr;
-  std::string createError;
-  if (!GuardNativeRun("SherpaOnnxCreateKeywordStream", &createError, [&] {
+  NativeRunFailure createFailure;
+  if (!GuardNativeRunReport("SherpaOnnxCreateKeywordStream", &createFailure, [&] {
+        SHERPAONNX_INJECT_OOM("kws", kRun);
         if (keywords.empty()) {
           stream = SherpaOnnxCreateKeywordStream(spotter_);
         } else {
@@ -136,7 +139,9 @@ bool KwsEngineWrapper::createStream(
       })) {
     // Keywords that cannot be encoded against the model's tokens throw.
     KWS_LOGE("createStream failed streamId=%s: %s", streamId.c_str(),
-             createError.c_str());
+             createFailure.message.c_str());
+    // A failed allocation is not an invalid keyword: let the caller's guard report it.
+    if (createFailure.outOfMemory) throw NativeBadAlloc(createFailure.message);
     return false;
   }
   if (stream == nullptr) {
@@ -157,6 +162,7 @@ void KwsEngineWrapper::acceptWaveform(
   if (stream == nullptr || samples == nullptr || n == 0) {
     return;
   }
+  SHERPAONNX_INJECT_OOM("kws", kRun);
   SherpaOnnxOnlineStreamAcceptWaveform(
       stream, sampleRate, samples, static_cast<int32_t>(n));
 }
@@ -182,6 +188,7 @@ void KwsEngineWrapper::decode(const std::string& streamId) {
   if (spotter_ == nullptr || stream == nullptr) {
     return;
   }
+  SHERPAONNX_INJECT_OOM("kws", kRun);
   SherpaOnnxDecodeKeywordStream(spotter_, stream);
 }
 

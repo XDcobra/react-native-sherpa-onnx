@@ -14,6 +14,8 @@ import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
@@ -201,10 +203,15 @@ internal class SherpaOnnxSeparationHelper(
           SeparationErrorCodes.TAG,
           "initializeSeparation failed: instanceId=$instanceId error=$error",
         )
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_INIT_FAILED,
-          error?.takeIf { it.isNotBlank() } ?: "Failed to initialize separation",
-        )
+        val message = error?.takeIf { it.isNotBlank() } ?: "Failed to initialize separation"
+        if (NativeFailures.isOutOfMemory(result)) {
+          promise.reject(
+            SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
+            OfflineOomError.message("separation", message),
+          )
+          return
+        }
+        promise.reject(SeparationErrorCodes.SEPARATION_INIT_FAILED, message)
         return
       }
       val sampleRate = result["sampleRate"] as? Int ?: 0
@@ -377,17 +384,14 @@ internal class SherpaOnnxSeparationHelper(
         OfflineOomError.message("separation"),
         e,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed (native): ${e.message}", e)
+      promise.reject(
+        SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
+        OfflineOomError.message("separation", e.message),
+        e,
+      )
     } catch (e: Exception) {
-      val msg = e.message.orEmpty()
-      if (msg.startsWith("SEPARATION_OUT_OF_MEMORY")) {
-        Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed", e)
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
-          OfflineOomError.message("separation"),
-          e,
-        )
-        return
-      }
       Log.e(SeparationErrorCodes.TAG, "separateOfflineAudioBuffers failed", e)
       promise.reject(
         SeparationErrorCodes.SEPARATION_FAILED,
@@ -552,21 +556,21 @@ internal class SherpaOnnxSeparationHelper(
         OfflineOomError.message("separation"),
         e,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e(SeparationErrorCodes.TAG, "OOM Separation live overload failed (native): ${e.message}", e)
+      promise.reject(
+        SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
+        OfflineOomError.message("separation", e.message),
+        e,
+      )
     } catch (e: Exception) {
       val msg = e.message ?: "live offline separation failed"
       val code = when {
-        msg.startsWith("SEPARATION_OUT_OF_MEMORY") -> SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY
         msg.startsWith("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED") ->
           "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
         else -> SeparationErrorCodes.SEPARATION_FAILED
       }
-      val rejectMsg =
-        if (code == SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY) {
-          OfflineOomError.message("separation")
-        } else {
-          msg
-        }
-      promise.reject(code, rejectMsg, e)
+      promise.reject(code, msg, e)
     }
   }
 
@@ -582,6 +586,11 @@ internal class SherpaOnnxSeparationHelper(
           putString("error", completion.error)
         } else {
           putNull("error")
+        }
+        if (completion.errorCode != null) {
+          putString("errorCode", completion.errorCode)
+        } else {
+          putNull("errorCode")
         }
       }
 

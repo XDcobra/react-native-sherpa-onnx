@@ -102,7 +102,14 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     effectiveSpeed,
     genOpt
   );
-  if (audio.samples.empty() || audio.sampleRate <= 0) return;
+  if (audio.samples.empty() || audio.sampleRate <= 0) {
+    // A failed generate is reported with its code (TTS_OUT_OF_MEMORY stops the pipeline);
+    // an empty-output result stays silent.
+    if (!audio.errorCode.empty() && audio.errorCode != "TTS_EMPTY_OUTPUT") {
+      throw std::runtime_error(audio.errorCode + ": " + audio.errorMessage);
+    }
+    return;
+  }
 
   auto appendResult = audioOutput_->tryAppendSamples(
     audio.samples.data(),

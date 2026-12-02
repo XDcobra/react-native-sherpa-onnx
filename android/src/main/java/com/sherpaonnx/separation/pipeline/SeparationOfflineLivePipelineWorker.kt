@@ -22,6 +22,10 @@ internal class SeparationOfflineLivePipelineWorker(
   audioInput = audioInputRef,
   textInput = null,
 ) {
+  override val outOfMemoryCode = SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY
+  override val failureCode = SeparationErrorCodes.SEPARATION_FAILED
+  override val featureName = "source separation"
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech
       ?: error("Expected speech segment in separation live overload")

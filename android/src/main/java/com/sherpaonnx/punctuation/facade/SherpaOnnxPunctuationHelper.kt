@@ -6,6 +6,9 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.punctuation.config.PunctuationInitOptionsParser
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
@@ -53,7 +56,9 @@ class SherpaOnnxPunctuationHelper(
         ?: throw IllegalStateException("nativeAddPunctuationOffline returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
-        throw IllegalStateException(raw["error"] as? String ?: "Punctuation failed")
+        val err = raw["error"] as? String ?: "Punctuation failed"
+        NativeFailures.throwIfOutOfMemory(raw, err)
+        throw IllegalStateException(err)
       }
       return raw["text"] as? String ?: ""
     }
@@ -360,6 +365,14 @@ class SherpaOnnxPunctuationHelper(
     val ok = raw?.get("success") as? Boolean ?: false
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize offline punctuation"
+      if (NativeFailures.isOutOfMemory(raw)) {
+        promise.reject(
+          PunctuationErrorCodes.OUT_OF_MEMORY,
+          OfflineOomError.message("punctuation", err),
+          null
+        )
+        return
+      }
       promise.reject(PunctuationErrorCodes.INIT_FAILED, err, null)
       return
     }
@@ -450,6 +463,7 @@ class SherpaOnnxPunctuationHelper(
         val err = raw["error"] as? String ?: "Punctuation failed"
         val code =
           when {
+            NativeFailures.isOutOfMemory(raw) -> PunctuationErrorCodes.OUT_OF_MEMORY
             // The engine threw (ONNX Runtime Run / provider / memory): "<call> failed: <text>".
             // The text can contain "empty" or "not found" and must stay PUNCTUATION_FAILED.
             err.contains(" failed: ") -> PunctuationErrorCodes.PUNCTUATE_FAILED
@@ -545,6 +559,14 @@ class SherpaOnnxPunctuationHelper(
     val outText: String
     try {
       outText = addPunctuationOfflineOrThrow(instanceId, normalizedPlain)
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e("SherpaOnnxPunct", "punctuateOfflineString OOM (native): ${e.message}", e)
+      promise.reject(
+        PunctuationErrorCodes.OUT_OF_MEMORY,
+        OfflineOomError.message("punctuation", e.message),
+        e
+      )
+      return
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineString", e)
       promise.reject(

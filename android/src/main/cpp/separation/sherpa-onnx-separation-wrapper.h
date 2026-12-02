@@ -13,6 +13,8 @@ namespace sherpaonnx {
 
 struct SeparationInitializeResult {
     bool success = false;
+    // The engine failed with a C++ std::bad_alloc (map to SEPARATION_OUT_OF_MEMORY).
+    bool outOfMemory = false;
     std::vector<DetectedModel> detectedModels;
     std::string error;
     std::string modelType;
@@ -27,6 +29,8 @@ struct SeparationStemAudio {
 
 struct SeparationProcessResult {
     bool success = false;
+    // The engine failed with a C++ std::bad_alloc (map to SEPARATION_OUT_OF_MEMORY).
+    bool outOfMemory = false;
     std::string error;
     std::vector<SeparationStemAudio> stems;
 };

@@ -10,11 +10,15 @@ namespace sherpaonnx {
 
 struct SlidInitializeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to LANGUAGE_ID_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 
 struct SlidComputeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to LANGUAGE_ID_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string lang;
   std::string error;
 };

@@ -1,4 +1,5 @@
 #include "sherpa-onnx-enhancement-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include "sherpa-onnx-enhancement-c-api-set-voice-sample.h"
 #include "sherpa-onnx-model-detect.h"
@@ -176,7 +177,8 @@ SetVoiceSampleResult CallSetVoiceSample(
     }
 
     int32_t rc = 0;
-    if (!GuardNativeRun("setVoiceSample", &result.error, [&] {
+    if (!GuardNativeRunResult("setVoiceSample", &result, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kRun);
             rc = nativeCall(samples, n, sampleRate);
         })) {
         log("false", "exception", 0);
@@ -223,7 +225,8 @@ EnhancedAudioResult FromDenoisedAudio(const SherpaOnnxDenoisedAudio* audio) {
 template <class F>
 EnhancedAudioResult GuardedDenoise(const char* operation, F&& run) {
     EnhancedAudioResult out;
-    if (!GuardNativeRun(operation, &out.error, [&] {
+    if (!GuardNativeRunResult(operation, &out, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kRun);
             out = FromDenoisedAudio(run());
         })) {
         out.samples.clear();
@@ -296,7 +299,8 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", &result.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOfflineSpeechDenoiser", &result, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kInit);
             created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
         })) {
         ENH_LOGE("%s", result.error.c_str());
@@ -357,7 +361,8 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", &result.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOfflineSpeechDenoiser", &result, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kInit);
             created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
         })) {
         ENH_LOGE("%s", result.error.c_str());
@@ -509,7 +514,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", &result.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOnlineSpeechDenoiser", &result, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kInit);
             created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
         })) {
         ENH_LOGE("%s", result.error.c_str());
@@ -572,7 +578,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", &result.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOnlineSpeechDenoiser", &result, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kInit);
             created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
         })) {
         ENH_LOGE("%s", result.error.c_str());

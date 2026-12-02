@@ -22,6 +22,8 @@ void ThrowNow(Throw kind) {
       throw std::bad_alloc();
     case Throw::kNonStd:
       throw 42;
+    case Throw::kOrtBadAllocText:
+      throw std::runtime_error("std::bad_alloc");
     default:
       throw std::runtime_error(kRunMessage);
   }

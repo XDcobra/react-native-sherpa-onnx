@@ -336,6 +336,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
 | `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
+| `PUNCTUATION_OUT_OF_MEMORY` | The pipeline ran out of memory and stopped |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
 | `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |
 | `TEXT_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |

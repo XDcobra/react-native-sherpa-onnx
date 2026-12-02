@@ -70,7 +70,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = init.error.empty()
             ? @"Failed to create SpokenLanguageIdWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"LANGUAGE_ID_INIT_FAILED", msg, nil);
+        reject(init.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -210,7 +210,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = computed.error.empty()
             ? @"Language identification compute failed"
             : [NSString stringWithUTF8String:computed.error.c_str()];
-        reject(@"LANGUAGE_ID_IDENTIFY_FAILED", msg, nil);
+        reject(computed.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_IDENTIFY_FAILED", msg, nil);
         return;
       }
 
@@ -417,6 +417,12 @@ dispatch_queue_t LanguageIdSerialQueue() {
         if (havePcm) {
           const auto computed = state->wrapper->compute(
               pcmView.data, static_cast<int32_t>(pcmView.count), inSampleRate);
+          if (!computed.success && computed.outOfMemory) {
+            // A failed allocation is not an unlabeled segment: reject the whole run.
+            reject(@"LANGUAGE_ID_OUT_OF_MEMORY",
+                   [NSString stringWithUTF8String:computed.error.c_str()], nil);
+            return;
+          }
           if (computed.success && !computed.lang.empty()) {
             langStr = [NSString stringWithUTF8String:computed.lang.c_str()];
           }

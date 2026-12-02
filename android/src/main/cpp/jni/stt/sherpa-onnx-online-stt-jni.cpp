@@ -125,6 +125,9 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
   return map;
 }
 
@@ -227,9 +230,15 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeCreateStream(
   const std::string sid = CopyJstring(env, streamId);
   const std::string hw = CopyJstring(env, hotwords);
   bool ok = false;
+  sherpaonnx::SttNativeFailure failure;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer CreateStream", [&] {
-        ok = inst->createStream(sid, hw);
+        ok = inst->createStream(sid, hw, &failure);
       })) {
+    return JNI_FALSE;
+  }
+  // A std::bad_alloc is not a plain "stream exists / not ready" false: raise it.
+  if (!ok && failure.code == sherpaonnx::kSttErrorOutOfMemory) {
+    sherpaonnx::JniThrowOutOfMemory(env, failure.message);
     return JNI_FALSE;
   }
   return ok ? JNI_TRUE : JNI_FALSE;

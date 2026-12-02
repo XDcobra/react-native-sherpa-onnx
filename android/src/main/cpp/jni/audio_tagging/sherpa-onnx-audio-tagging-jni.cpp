@@ -1,5 +1,6 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
+#include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -167,6 +168,9 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeIniti
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   return map;
 }
 
@@ -202,7 +206,11 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "AUDIO_TAGGING_TAG_FAILED");
+                          result.outOfMemory ? "AUDIO_TAGGING_OUT_OF_MEMORY"
+                                             : "AUDIO_TAGGING_TAG_FAILED");
+    if (result.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
   }
 
   jmethodID listAdd = nullptr;
@@ -271,7 +279,11 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "AUDIO_TAGGING_TAG_FAILED");
+                          result.outOfMemory ? "AUDIO_TAGGING_OUT_OF_MEMORY"
+                                             : "AUDIO_TAGGING_TAG_FAILED");
+    if (result.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
   }
 
   jmethodID listAdd = nullptr;

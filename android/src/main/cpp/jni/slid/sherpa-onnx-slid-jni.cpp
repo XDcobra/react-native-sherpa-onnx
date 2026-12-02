@@ -1,5 +1,6 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-slid-wrapper.h"
+#include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -101,6 +102,9 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeInitialize(
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   return map;
 }
 
@@ -131,7 +135,11 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeCompute(
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "LANGUAGE_ID_IDENTIFY_FAILED");
+                          result.outOfMemory ? "LANGUAGE_ID_OUT_OF_MEMORY"
+                                             : "LANGUAGE_ID_IDENTIFY_FAILED");
+    if (result.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
   }
   return map;
 }
@@ -174,7 +182,11 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "LANGUAGE_ID_IDENTIFY_FAILED");
+                          result.outOfMemory ? "LANGUAGE_ID_OUT_OF_MEMORY"
+                                             : "LANGUAGE_ID_IDENTIFY_FAILED");
+    if (result.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
   }
   return map;
 }

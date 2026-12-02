@@ -27,6 +27,11 @@ name: Prebuilt - ONNX Runtime (Android) Release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create the GitHub Release and publish to Maven (turn off for a build-only dry run)"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -142,7 +147,7 @@ jobs:
         id: ort-cache
         with:
           path: third_party/onnxruntime_prebuilt/android-arm64-qnn-nnapi-xnnpack
-          key: ort-android-qnn-aar-${{ steps.versions.outputs.ort_commit }}-${{ hashFiles('third_party/onnxruntime_prebuilt/build_onnxruntime_android_aar.sh', 'third_party/onnxruntime_prebuilt/VERSIONS', 'third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG') }}
+          key: ort-android-qnn-aar-cxxshared-v1-${{ steps.versions.outputs.ort_commit }}-${{ hashFiles('third_party/onnxruntime_prebuilt/build_onnxruntime_android_aar.sh', 'third_party/onnxruntime_prebuilt/VERSIONS', 'third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG') }}
 
       - name: Build ONNX Runtime (all ABIs + AAR) with QNN
         if: steps.ort-cache.outputs.cache-hit != 'true'
@@ -156,6 +161,19 @@ jobs:
           ./build_onnxruntime_android_aar.sh
         env:
           QNN_SDK_ROOT: ${{ steps.qnn.outputs.root }}
+
+      - name: Verify the native libs use the shared libc++
+        run: |
+          set -euo pipefail
+          ORT_DIR=third_party/onnxruntime_prebuilt/android-arm64-qnn-nnapi-xnnpack
+          libs=()
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            # libonnxruntime4j_jni.so is plain C (no libc++ in NEEDED), so it is not checked.
+            libs+=("$ORT_DIR/$abi/lib/libonnxruntime.so")
+          done
+          .github/scripts/verify-android-cxx-shared.sh "${libs[@]}"
+        env:
+          ANDROID_NDK: ${{ steps.setup-ndk.outputs.ndk-path }}
 
       - name: Package sherpa-onnx layout zip (from build output)
         run: |
@@ -190,6 +208,7 @@ jobs:
 
       - name: Create GitHub Release (AAR + zip)
         id: release
+        if: ${{ inputs.publish }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.versions.outputs.release_tag }}
@@ -199,6 +218,8 @@ jobs:
             Prebuilt ONNX Runtime for Android (all ABIs) with QNN, NNAPI, XNNPACK, Java.
             - **onnxruntime-android-qnn.aar** – Android library (arm64-v8a, armeabi-v7a, x86, x86_64) with `jni/*.so`, `classes.jar`, and **`include/`** (ORT C/C++ headers for native consumers).
             - **onnxruntime-android-qnn.zip** – Sherpa-onnx layout: `${{ steps.versions.outputs.ONNXRUNTIME_VERSION }}/jni/<abi>/libonnxruntime.so` and `${{ steps.versions.outputs.ONNXRUNTIME_VERSION }}/headers/`. Used by `third_party/sherpa-onnx-prebuilt/build_sherpa_onnx.sh`.
+
+            **C++ runtime:** built with `ANDROID_STL=c++_shared`; `libonnxruntime.so` and `libonnxruntime4j_jni.so` need `libc++_shared.so` (NEEDED), which is **not** bundled. The app must package exactly one copy (React Native apps already do; its NDK must be at least r29, the NDK these libs were built with).
 
             **Maven:** This AAR is also published to [GitHub Pages Maven](https://xdcobra.github.io/maven/). To use it in your Android project:
 
@@ -222,7 +243,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish ONNX Runtime AAR to GitHub Pages Maven (XDcobra/maven)
-        if: success()
+        if: ${{ inputs.publish && success() }}
         env:
           MAVEN_REPO_PAT: ${{ secrets.MAVEN_REPO_PAT }}
           MAVEN_VERSION: ${{ steps.versions.outputs.ort_maven_version }}
@@ -248,4 +269,4 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "If \`MAVEN_REPO_PAT\` is set, the AAR is also published to [GitHub Pages Maven](https://xdcobra.github.io/maven/) (\`com.xdcobra.sherpa:onnxruntime:<version>\`) with MD5/SHA1 checksums." >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Build output is cached; reuse key \`ort-android-qnn-aar-<ort_commit>-<script+VERSIONS hash>\` for other jobs if needed." >> $GITHUB_STEP_SUMMARY
+          echo "Build output is cached; reuse key \`ort-android-qnn-aar-cxxshared-v1-<ort_commit>-<script+VERSIONS hash>\` for other jobs if needed." >> $GITHUB_STEP_SUMMARY

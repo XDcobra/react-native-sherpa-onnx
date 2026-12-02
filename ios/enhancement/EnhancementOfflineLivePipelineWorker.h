@@ -19,6 +19,8 @@ public:
 
 protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
+  std::string outOfMemoryCode() const override { return "ENHANCEMENT_OUT_OF_MEMORY"; }
+  std::string failureCode() const override { return "ENHANCEMENT_FAILED"; }
   void onRelease() override;
 
 private:

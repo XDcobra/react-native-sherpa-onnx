@@ -1,5 +1,7 @@
 #include "sortformer-streaming-model.h"
 #include "ort/ApplyOrtProvider.h"
+#include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <array>
@@ -335,6 +337,7 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kInit);
     auto impl = std::make_unique<Impl>();
     impl->session_options.SetIntraOpNumThreads(std::max(1, config_.num_threads));
     impl->session_options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
@@ -403,7 +406,8 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
     Reset();
     return Status::Ok();
   } catch (const std::exception& e) {
-    return Status::Fail(kErrModelLoad, std::string("Failed to initialize Sortformer model: ") + e.what());
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrModelLoad,
+                        std::string("Failed to initialize Sortformer model: ") + e.what());
   }
 }
 
@@ -630,6 +634,7 @@ Status SortformerStreamingModel::StreamingUpdate(const float* chunk_feat,
   const int32_t subsampling = info_.subsampling;
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kRun);
     Ort::MemoryInfo& mem = impl_->memory_info;
 
     // 1. chunk tensor (1, current_len, feat_dim)
@@ -784,7 +789,7 @@ Status SortformerStreamingModel::StreamingUpdate(const float* chunk_feat,
 
     return Status::Ok();
   } catch (const std::exception& e) {
-    return Status::Fail(kErrInference,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrInference,
                         std::string("Sortformer inference error: ") + e.what());
   }
 }

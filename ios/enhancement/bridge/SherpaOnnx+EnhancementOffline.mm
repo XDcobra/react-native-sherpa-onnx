@@ -197,7 +197,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     }
 
     if (!enhancedResult.error.empty()) {
-      if (enhancedResult.error.find("bad_alloc") != std::string::npos) {
+      if (enhancedResult.outOfMemory) {
         reject(kOfflineOomCode, kOfflineEnhancementOomMessage, nil);
         return;
       }
@@ -320,7 +320,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     NSString *message = setResult.error.empty()
       ? @"Failed to set VoxLock voice sample"
       : [NSString stringWithUTF8String:setResult.error.c_str()];
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", message, nil);
+    reject(setResult.outOfMemory ? kOfflineOomCode : @"ENHANCEMENT_INVALID_ARGUMENT", message, nil);
     return;
   }
   resolve(nil);

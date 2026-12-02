@@ -1,4 +1,5 @@
 #include "sherpa_onnx_alignment_engine.hpp"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <cctype>
@@ -964,6 +965,7 @@ AlignmentResult AlignProportional(
     int32_t total_samples,
     int32_t sample_rate,
     const std::string& granularity) {
+  SHERPAONNX_INJECT_OOM("alignment", kRun);
   AssertGranularity("proportional", granularity);
 
   const std::string normalized_g =
@@ -990,6 +992,7 @@ AlignmentResult AlignEstimated(
     const std::vector<int32_t>& segment_sample_counts,
     int32_t sample_rate,
     const std::string& granularity) {
+  SHERPAONNX_INJECT_OOM("alignment", kRun);
   AssertGranularity("estimated", granularity);
 
   AlignmentResult out;

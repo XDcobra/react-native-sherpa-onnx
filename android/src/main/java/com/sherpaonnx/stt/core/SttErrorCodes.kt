@@ -27,6 +27,13 @@ object SttErrorCodes {
   const val STT_OUT_OF_MEMORY = "STT_OUT_OF_MEMORY"
   const val INTERNAL_ERROR = "STT_INTERNAL_ERROR"
 
+  /** Init failure code for a native error text: `STT_OUT_OF_MEMORY` when the text starts with it. */
+  fun initFailureCode(nativeError: String?): String =
+    if (nativeError?.startsWith(STT_OUT_OF_MEMORY) == true) STT_OUT_OF_MEMORY else INIT_FAILED
+
   const val STT_DEFAULT_SLICE_COUNT = 1024
   const val STT_MAX_SLICE_COUNT = 16384
 }
+
+/** The native recognizer ran out of memory (a C++ std::bad_alloc, not a Java OutOfMemoryError). */
+class SttOutOfMemoryException(message: String) : RuntimeException(message)

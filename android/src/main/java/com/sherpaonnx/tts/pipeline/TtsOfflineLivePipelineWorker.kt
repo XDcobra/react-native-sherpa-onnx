@@ -5,6 +5,7 @@ import com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.tts.core.TtsEngineInstance
 import com.sherpaonnx.tts.nativeapi.TtsNative
@@ -32,6 +33,28 @@ internal class TtsOfflineLivePipelineWorker(
   textInput = textInput,
 ) {
 
+  override val outOfMemoryCode = "TTS_OUT_OF_MEMORY"
+  override val failureCode = "TTS_GENERATE_FAILED"
+  override val featureName = "text-to-speech"
+
+  /**
+   * Audio of a generate result. A failed result is reported with the native error code
+   * (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, ...) instead of dropping the segment; a
+   * successful result or an empty-output result without audio stays silent.
+   */
+  private fun readGenerated(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
+    val audio = TtsNative.readAudioResult(raw)
+    if (audio != null) return audio
+    if (raw != null && raw["success"] as? Boolean == true) return null
+    val (code, message) = TtsNative.generateError(raw)
+    if (code == "TTS_EMPTY_OUTPUT") return null
+    throw PipelineFailureException(
+      code = code,
+      message = message,
+      fatal = code == outOfMemoryCode,
+    )
+  }
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return
     val hasPhonemes =
@@ -51,7 +74,7 @@ internal class TtsOfflineLivePipelineWorker(
     val audioPair = try {
       when {
         voiceClone != null -> {
-          TtsNative.readAudioResult(
+          readGenerated(
             TtsNative.nativeGenerateWithOptions(
               instanceId = ttsInstance.instanceId,
               text = text.text,
@@ -73,7 +96,7 @@ internal class TtsOfflineLivePipelineWorker(
         defaultNumSteps != null -> {
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          TtsNative.readAudioResult(
+          readGenerated(
             TtsNative.nativeGenerateWithOptions(
               instanceId = ttsInstance.instanceId,
               text = text.text,
@@ -96,7 +119,7 @@ internal class TtsOfflineLivePipelineWorker(
           defaultTokens != null -> {
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          TtsNative.readAudioResult(
+          readGenerated(
             TtsNative.nativeGenerateWithOptions(
               instanceId = ttsInstance.instanceId,
               text = text.text,
@@ -114,7 +137,7 @@ internal class TtsOfflineLivePipelineWorker(
             )
           )
         }
-        else -> TtsNative.readAudioResult(
+        else -> readGenerated(
           TtsNative.nativeGenerate(
             ttsInstance.instanceId,
             text.text,

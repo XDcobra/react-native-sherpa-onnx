@@ -6,9 +6,11 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cmath>
 #include "sherpa-onnx-stt-modeling-unit.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-validate-online-stt.h"
 
@@ -242,6 +244,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("stt", kInit);
     sherpa_onnx::cxx::OnlineRecognizer rec =
         sherpa_onnx::cxx::OnlineRecognizer::Create(config);
     if (rec.Get() == nullptr) {
@@ -254,6 +257,10 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     sampleRateOut = config.feat_config.sample_rate;
     result.success = true;
     LOGI("[SherpaOnnx:init] online-stt Create Get() ok");
+  } catch (const std::bad_alloc& e) {
+    result.errorCode = kSttErrorOutOfMemory;
+    result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
+    LOGE("%s", result.error.c_str());
   } catch (const std::exception& e) {
     result.error = std::string("OnlineRecognizer Create failed: ") + e.what();
     LOGE("%s", result.error.c_str());
@@ -368,18 +375,16 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(
 }
 
 bool OnlineSttWrapper::createStream(const std::string& streamId,
-                                    const std::string& hotwords) {
+                                    const std::string& hotwords,
+                                    SttNativeFailure* failure) {
   if (!pImpl->initialized || !pImpl->recognizer) return false;
   if (pImpl->streams.count(streamId)) return false;
-  try {
+  return GuardSttNativeRun(failure, [&] {
     sherpa_onnx::cxx::OnlineStream stream =
         hotwords.empty() ? pImpl->recognizer->CreateStream()
                          : pImpl->recognizer->CreateStream(hotwords);
     pImpl->streams.emplace(streamId, std::move(stream));
-    return true;
-  } catch (...) {
-    return false;
-  }
+  });
 }
 
 void OnlineSttWrapper::acceptWaveform(const std::string& streamId,
@@ -387,6 +392,7 @@ void OnlineSttWrapper::acceptWaveform(const std::string& streamId,
                                       size_t n) {
   auto it = pImpl->streams.find(streamId);
   if (it == pImpl->streams.end()) return;
+  SHERPAONNX_INJECT_OOM("stt", kRun);
   it->second.AcceptWaveform(sampleRate, samples, static_cast<int32_t>(n));
 }
 
@@ -399,6 +405,7 @@ void OnlineSttWrapper::inputFinished(const std::string& streamId) {
 void OnlineSttWrapper::decode(const std::string& streamId) {
   auto it = pImpl->streams.find(streamId);
   if (it == pImpl->streams.end() || !pImpl->recognizer) return;
+  SHERPAONNX_INJECT_OOM("stt", kRun);
   pImpl->recognizer->Decode(&it->second);
 }
 

@@ -1,6 +1,7 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "punct-text-spacing.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -57,7 +58,8 @@ class OfflinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
     config.model.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOfflinePunctuation", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kInit);
           handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
         })) {
       handle_ = nullptr;
@@ -82,7 +84,8 @@ class OfflinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOfflinePunctuationAddPunct", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
@@ -170,7 +173,8 @@ class OnlinePunctuationWrapper::Impl {
     config.model.debug = debug ? 1 : 0;
     config.model.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxCreateOnlinePunctuation", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kInit);
           handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
         })) {
       handle_ = nullptr;
@@ -196,7 +200,8 @@ class OnlinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", &out.error, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxOnlinePunctuationAddPunct", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());

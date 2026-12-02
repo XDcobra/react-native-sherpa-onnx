@@ -11,6 +11,8 @@ import com.sherpaonnx.audiotagging.core.AudioTaggingInstance
 import com.sherpaonnx.audiotagging.core.AudioTaggingModelConfigFactory
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
@@ -110,6 +112,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     val success = raw["success"] as? Boolean ?: false
     if (!success) {
       val err = raw["error"] as? String ?: "compute failed"
+      NativeFailures.throwIfOutOfMemory(raw, err)
       throw IllegalStateException(err)
     }
     @Suppress("UNCHECKED_CAST")
@@ -191,6 +194,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             val success = raw?.get("success") as? Boolean ?: false
             if (!success) {
               val err = raw?.get("error") as? String ?: "Failed to initialize audio tagging"
+              NativeFailures.throwIfOutOfMemory(raw, err)
               promise.reject(AudioTaggingErrorCodes.INIT_FAILED, err)
               return@execute
             }
@@ -209,6 +213,13 @@ internal class SherpaOnnxAudioTaggingHelper(
         promise.reject(
           AudioTaggingErrorCodes.OUT_OF_MEMORY,
           OfflineOomError.message("audio-tagging"),
+          e,
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging (native): ${e.message}", e)
+        promise.reject(
+          AudioTaggingErrorCodes.OUT_OF_MEMORY,
+          OfflineOomError.message("audio-tagging", e.message),
           e,
         )
       } catch (e: Exception) {
@@ -375,6 +386,7 @@ internal class SherpaOnnxAudioTaggingHelper(
           val success = raw["success"] as? Boolean ?: false
           if (!success) {
             val err = raw["error"] as? String ?: "compute failed"
+            NativeFailures.throwIfOutOfMemory(raw, err)
             throw IllegalStateException(err)
           }
           @Suppress("UNCHECKED_CAST")
@@ -409,6 +421,13 @@ internal class SherpaOnnxAudioTaggingHelper(
         promise.reject(
           AudioTaggingErrorCodes.OUT_OF_MEMORY,
           OfflineOomError.message("audio-tagging"),
+          e,
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(AudioTaggingErrorCodes.TAG, "OOM during audio tagging (native): ${e.message}", e)
+        promise.reject(
+          AudioTaggingErrorCodes.OUT_OF_MEMORY,
+          OfflineOomError.message("audio-tagging", e.message),
           e,
         )
       } catch (e: Exception) {

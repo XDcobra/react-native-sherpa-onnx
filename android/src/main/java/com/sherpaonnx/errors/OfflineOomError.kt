@@ -6,4 +6,11 @@ object OfflineOomError {
     "Not enough memory for offline $feature. Please use a streaming mode for large inputs. " +
       "Alternatively, use the segmentation engine to process smaller segments with offline models " +
       "(see docs/segmentation-engine.md)."
+
+  /** Same message with the native exception text appended, for a native `std::bad_alloc`. */
+  fun message(feature: String, nativeDetail: String?): String {
+    val base = message(feature)
+    val detail = nativeDetail?.takeIf { it.isNotBlank() } ?: return base
+    return "$base ($detail)"
+  }
 }

@@ -193,7 +193,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         NSString *msg = init.error.empty()
             ? @"Failed to create AudioTaggingWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
+        reject(init.outOfMemory ? @"AUDIO_TAGGING_OUT_OF_MEMORY" : @"AUDIO_TAGGING_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -351,7 +351,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         NSString *msg = computed.error.empty()
             ? @"Audio tagging compute failed"
             : [NSString stringWithUTF8String:computed.error.c_str()];
-        reject(@"AUDIO_TAGGING_TAG_FAILED", msg, nil);
+        reject(computed.outOfMemory ? @"AUDIO_TAGGING_OUT_OF_MEMORY" : @"AUDIO_TAGGING_TAG_FAILED", msg, nil);
         return;
       }
 

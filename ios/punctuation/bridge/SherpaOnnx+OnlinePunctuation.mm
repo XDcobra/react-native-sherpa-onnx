@@ -27,6 +27,7 @@ namespace {
 
 static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
+static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 static NSString *kTxtKind = @"TEXT_BUFFER_KIND_MISMATCH";
 static NSString *kTxtState = @"TEXT_INVALID_STATE";
@@ -188,6 +189,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     status.unitsRead = unitsRead_;
     status.unitsWritten = unitsWritten_;
     status.error = error_;
+    status.errorCode = errorCode_;
     return status;
   }
 
@@ -228,8 +230,10 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
     } catch (const std::exception &e) {
       error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "PUNCTUATION_OUT_OF_MEMORY", "PUNCTUATION_PIPELINE_FAILED");
     } catch (...) {
       error_ = "Unknown error in punctuation pipeline";
+      errorCode_ = "PUNCTUATION_PIPELINE_FAILED";
     }
     running.store(false);
     failPendingCommands();
@@ -269,7 +273,9 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       throw std::runtime_error(
-          result.error.empty() ? "Online punctuation failed" : result.error);
+          result.error.empty() ? "Online punctuation failed"
+          : result.outOfMemory ? "PUNCTUATION_OUT_OF_MEMORY: " + result.error
+                               : result.error);
     }
     std::string outText = result.text;
     NSMutableDictionary *meta = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -339,6 +345,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
   std::string error_;
+  std::string errorCode_;
   /// After input is FINISHED, runLoop exits only once a Flush has completed
   /// while the input is still finished (single worker thread).
   bool postFinishFlushCompleted_ = false;
@@ -497,7 +504,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       NSString *msg = init.error.empty()
           ? @"OnlinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
-      reject(kInitErr, msg, nil);
+      reject(init.outOfMemory ? kOomErr : kInitErr, msg, nil);
       return;
     }
     auto state =
@@ -544,7 +551,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     NSString *msg = result.error.empty()
         ? @"Punctuation failed"
         : [NSString stringWithUTF8String:result.error.c_str()];
-    reject(kPunctErr, msg, nil);
+    reject(result.outOfMemory ? kOomErr : kPunctErr, msg, nil);
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();

@@ -39,6 +39,18 @@ sealed class CommittedSegmentRef {
   ) : CommittedSegmentRef()
 }
 
+/**
+ * Thrown from [OfflineLivePipelineWorker.onSegmentCommitted] for a failure that carries a
+ * module error code. The worker stores [code] and the message as the pipeline error. A
+ * [fatal] failure also ends the pipeline: the remaining segments are not processed.
+ */
+internal class PipelineFailureException(
+  val code: String,
+  message: String,
+  val fatal: Boolean = false,
+  cause: Throwable? = null,
+) : RuntimeException(message, cause)
+
 internal abstract class OfflineLivePipelineWorker(
   override val pipelineId: String,
   protected val attachedSegmentationEngineId: String,
@@ -70,6 +82,10 @@ internal abstract class OfflineLivePipelineWorker(
   @Volatile
   private var error: String? = null
   @Volatile
+  private var errorCode: String? = null
+  @Volatile
+  private var failedFatally = false
+  @Volatile
   private var chunksProcessed: Long = 0L
   @Volatile
   private var unitsRead: Long = 0L
@@ -85,6 +101,18 @@ internal abstract class OfflineLivePipelineWorker(
     data class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
     data class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
   }
+
+  /** The module's out-of-memory code, stored as the pipeline error code on an out-of-memory failure. */
+  protected abstract val outOfMemoryCode: String
+
+  /** The module's run code for a failed segment (transcribe, generate, tag, ...). */
+  protected abstract val failureCode: String
+
+  /** Short feature name for default error messages, for example `speech-to-text`. */
+  protected abstract val featureName: String
+
+  /** True for a module-typed out-of-memory throwable beyond the shared native and Java cases. */
+  protected open fun isModuleOutOfMemory(e: Throwable): Boolean = false
 
   protected abstract fun onSegmentCommitted(segment: CommittedSegmentRef)
 
@@ -108,8 +136,9 @@ internal abstract class OfflineLivePipelineWorker(
     workerThread = thread(name = "OfflineLivePipelineWorker-$pipelineId", isDaemon = true) {
       try {
         runLoop()
-      } catch (e: Exception) {
-        error = e.message ?: "OfflineLivePipelineWorker failed"
+      } catch (e: Throwable) {
+        // No Error may end this thread unreported: the status carries the failure.
+        recordFailure(classify(e))
       } finally {
         // Complete any commands that arrived after runLoop drained the queue but
         // before running flipped false — otherwise flush()/reset() hang forever.
@@ -173,6 +202,7 @@ internal abstract class OfflineLivePipelineWorker(
     unitsRead = unitsRead,
     unitsWritten = unitsWritten,
     error = error,
+    errorCode = errorCode,
   )
 
   override fun release() {
@@ -240,13 +270,8 @@ internal abstract class OfflineLivePipelineWorker(
         continue
       }
 
-      try {
-        onSegmentCommitted(drained.segment)
-        chunksProcessed += 1
-        unitsRead += drained.unitsRead
-      } catch (e: Exception) {
-        error = e.message
-      }
+      processDrained(drained)
+      if (failedFatally) break
     }
 
     drainTail()
@@ -265,7 +290,7 @@ internal abstract class OfflineLivePipelineWorker(
             detachSegmentationEngineSafe(flushFinal = true)
             drainTail()
             cmd.completion.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -278,16 +303,39 @@ internal abstract class OfflineLivePipelineWorker(
   }
 
   private fun drainTail() {
-    while (true) {
+    while (!failedFatally) {
       val drained = drainNextSegment() ?: return
-      try {
-        onSegmentCommitted(drained.segment)
-        chunksProcessed += 1
-        unitsRead += drained.unitsRead
-      } catch (e: Exception) {
-        error = e.message
+      processDrained(drained)
+    }
+  }
+
+  /** Runs one segment; a failure is stored as the pipeline error (with its code, if any). */
+  private fun processDrained(drained: DrainedSegment) {
+    try {
+      onSegmentCommitted(drained.segment)
+      chunksProcessed += 1
+      unitsRead += drained.unitsRead
+    } catch (e: Throwable) {
+      val failure = classify(e)
+      recordFailure(failure)
+      if (failure.fatal) {
+        failedFatally = true
+        stop()
       }
     }
+  }
+
+  private fun classify(e: Throwable): PipelineFailureException = PipelineFailures.classify(
+    e,
+    outOfMemoryCode = outOfMemoryCode,
+    failureCode = failureCode,
+    feature = featureName,
+    outOfMemory = PipelineFailures.isOutOfMemory(e, outOfMemoryCode) || isModuleOutOfMemory(e),
+  )
+
+  private fun recordFailure(failure: PipelineFailureException) {
+    errorCode = failure.code
+    error = failure.message
   }
 
   private fun drainNextSegment(): DrainedSegment? {

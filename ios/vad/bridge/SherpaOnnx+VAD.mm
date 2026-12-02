@@ -161,7 +161,7 @@ bool FinishVadInitialize(
   const auto init = engine->initialize(runtimeCfg);
   if (!init.success) {
     reject(
-      @"VAD_INIT_FAILED",
+      init.outOfMemory ? @"VAD_OUT_OF_MEMORY" : @"VAD_INIT_FAILED",
       [NSString stringWithUTF8String:(init.error.empty()
                                          ? "Failed to create iOS VAD runtime"
                                          : init.error.c_str())],
@@ -786,7 +786,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     @"chunksProcessed": @((double)status.chunksProcessed),
     @"unitsRead": @((double)status.unitsRead),
     @"unitsWritten": @((double)status.unitsWritten),
-    @"error": status.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()]
+    @"error": status.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()],
+    @"errorCode": status.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.errorCode.c_str()]
   });
 }
 

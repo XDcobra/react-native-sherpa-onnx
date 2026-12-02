@@ -1,8 +1,10 @@
 #include "sherpa-onnx-slid-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
@@ -57,11 +59,15 @@ class SpokenLanguageIdWrapper::Impl {
     config.debug = debug ? 1 : 0;
     config.provider = provider_.c_str();
 
-    if (!GuardNativeRun("SherpaOnnxCreateSpokenLanguageIdentification",
-                        &out.error, [&] {
+    NativeRunFailure createFailure;
+    if (!GuardNativeRunReport("SherpaOnnxCreateSpokenLanguageIdentification",
+                              &createFailure, [&] {
+          SHERPAONNX_INJECT_OOM("language_id", kInit);
           handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config);
         })) {
       handle_ = nullptr;
+      out.error = std::move(createFailure.message);
+      out.outOfMemory = createFailure.outOfMemory;
       SLID_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -99,8 +105,10 @@ class SpokenLanguageIdWrapper::Impl {
     // error; the stream is released on every path.
     bool streamNull = false;
     const SherpaOnnxSpokenLanguageIdentificationResult* result = nullptr;
-    if (!GuardNativeRun("SherpaOnnxSpokenLanguageIdentificationCompute",
-                        &out.error, [&] {
+    NativeRunFailure runFailure;
+    if (!GuardNativeRunReport("SherpaOnnxSpokenLanguageIdentificationCompute",
+                              &runFailure, [&] {
+          SHERPAONNX_INJECT_OOM("language_id", kRun);
           SherpaOnnxOfflineStream* stream =
               SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream(handle_);
           if (stream == nullptr) {
@@ -116,6 +124,8 @@ class SpokenLanguageIdWrapper::Impl {
           result = SherpaOnnxSpokenLanguageIdentificationCompute(handle_,
                                                                  stream);
         })) {
+      out.error = std::move(runFailure.message);
+      out.outOfMemory = runFailure.outOfMemory;
       SLID_LOGE("compute fail: %s", out.error.c_str());
       return out;
     }
