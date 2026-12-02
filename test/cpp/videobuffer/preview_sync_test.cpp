@@ -297,6 +297,82 @@ TEST(PreviewPlayerSurface, PausedPictureIsNotDrainedUntilPlay) {
 
 namespace {
 
+/**
+ * A view that queues a few compressed frames and shows them by the clock
+ * itself (as a sample buffer display layer): full after `capacity` packets.
+ */
+class QueueingVideo : public IVideoRenderer {
+ public:
+  QueueingVideo(int capacity, int64_t pumpUs) : capacity_(capacity), pumpUs_(pumpUs) {}
+  Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
+  Status Submit(const EncodedPacket&, bool, uint64_t gen) override {
+    gen_ = gen;
+    ++queued_;
+    return Status::Ok();
+  }
+  bool ReadyForMore() const override { return queued_ < capacity_; }
+  void Flush(uint64_t gen) override {
+    gen_ = gen;
+    queued_ = 0;
+    shown_ = false;
+  }
+  void SignalEos(uint64_t) override {}
+  void Drain(int64_t, int64_t, int64_t) override {
+    if (!shown_ && gen_ != 0 && onFirstFrameShown) {
+      shown_ = true;
+      onFirstFrameShown(gen_, 0);
+    }
+  }
+  int64_t PlayingPumpIntervalUs() const override { return pumpUs_; }
+  VideoRenderStats stats() const override { return {}; }
+  void Close() override {}
+
+ private:
+  int capacity_;
+  int64_t pumpUs_;
+  int queued_ = 0;
+  uint64_t gen_ = 0;
+  bool shown_ = false;
+};
+
+}  // namespace
+
+// A picture-only preview whose view queues the frames itself paces its pump
+// by the renderer; the others keep half a frame. Rounds that feed stay busy.
+TEST(PreviewPlayerSurface, ARendererThatQueuesTheFramesSetsThePlayingPumpPace) {
+  for (const int64_t pace : {int64_t{0}, int64_t{50'000}}) {
+    SCOPED_TRACE("renderer pace " + std::to_string(pace));
+    auto src = std::make_unique<MemoryPacketSource>();
+    test::FillIpp(src.get(), 30, 15, false);
+    auto entry = VideoRegistry::Instance().CreateOfflineFromPackets(std::move(src));
+    ASSERT_TRUE(entry);
+    PreviewPlayerOptions opts;
+    opts.audioDecision = AudioDecision::Absent;
+    auto player = std::make_shared<PreviewPlayer>("vprev_pump_pace_test", entry, opts);
+    ASSERT_TRUE(player->Post({PreviewInputKind::Prepare}, 0).status.ok);
+    ASSERT_TRUE(player->Post({PreviewInputKind::Prepared}, 0).status.ok);
+    player->TakeVideoRenderer(std::make_unique<QueueingVideo>(4, pace));
+    PreviewInput attached;
+    attached.kind = PreviewInputKind::SurfaceAttached;
+    player->Post(attached, 0);
+    player->Post({PreviewInputKind::Play}, 0);
+    // The queue fills within the first rounds; then the rounds feed nothing.
+    for (int i = 0; i < 20; ++i) player->PumpOnce();
+    ASSERT_EQ(player->state().state, PreviewState::Playing);
+    if (pace > 0) {
+      EXPECT_EQ(player->pumpIntervalUs(), pace);
+    } else {
+      EXPECT_GT(player->pumpIntervalUs(), 5'000);
+      EXPECT_LE(player->pumpIntervalUs(), 16'000) << "half a frame at most";
+    }
+    player->Post({PreviewInputKind::Release}, 0);
+    player.reset();
+    VideoRegistry::Instance().Release(entry->id());
+  }
+}
+
+namespace {
+
 // The player's own host clock: the fake output's timestamps are compared with
 // the times the player reads from it. std::chrono::steady_clock is another
 // clock on macOS (it counts the time the Mac slept; mach_absolute_time does

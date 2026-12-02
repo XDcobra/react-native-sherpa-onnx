@@ -47,6 +47,15 @@ class IVideoRenderer {
   virtual void Close() = 0;
 
   /**
+   * The pump's pace while this renderer plays a picture without sound, µs
+   * (0: the player's own, half a frame). A renderer whose view queues the
+   * compressed frames and shows them by the clock itself (an iOS sample buffer
+   * display layer) needs the pump only to top the queue up and to notice the
+   * end. Rounds that fed packets keep the busy pace.
+   */
+  virtual int64_t PlayingPumpIntervalUs() const { return 0; }
+
+  /**
    * E5: a renderer that plays a composition decodes and orders its output
    * frames itself (`StartSequence`) instead of being fed packets: the player
    * starts it at an output time and the frames come out in output order,

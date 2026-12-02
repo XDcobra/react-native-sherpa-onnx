@@ -126,6 +126,8 @@ class PreviewPlayer {
 
   const std::string& id() const { return id_; }
   const ControllerState& state() const { return state_; }
+  /** How long the pump sleeps after its last round, µs. */
+  int64_t pumpIntervalUs() const { return pumpIntervalUs_.load(std::memory_order_relaxed); }
   std::shared_ptr<VideoEntry> entry() const { return entry_; }
   const PreviewPlayerOptions& options() const { return opts_; }
 

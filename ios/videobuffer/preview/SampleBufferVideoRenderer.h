@@ -21,6 +21,12 @@ class SampleBufferVideoRenderer : public IVideoRenderer {
                 uint64_t gen) override;
   bool ReadyForMore() const override;
   /**
+   * The display layer's queue holds the compressed frames and the
+   * synchronizer times them: a round every 50 ms keeps it filled and notices
+   * the end soon enough.
+   */
+  int64_t PlayingPumpIntervalUs() const override { return 50'000; }
+  /**
    * The frame an exact seek lands on. The layer decodes the packets itself and
    * shows them in presentation order, so the first frame shown is reported
    * when this frame's packet is queued, not with the first packet queued for

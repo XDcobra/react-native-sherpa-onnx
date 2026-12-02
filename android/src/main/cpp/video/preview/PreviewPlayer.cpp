@@ -1497,6 +1497,10 @@ int64_t PreviewPlayer::NextPumpIntervalUs(bool fed) const {
   if (fed || state_.isLive || pendingVideo_ || (audio_ && state_.audioPlayable)) return kBusyUs;
   switch (state_.state) {
     case PreviewState::Playing: {
+      if (video_ != nullptr) {
+        const int64_t own = video_->PlayingPumpIntervalUs();
+        if (own > 0) return own;
+      }
       // Video alone: the renderer holds what it was fed (a display layer
       // queue, the compositor's decoded frames) and every frame is released
       // up to two vsyncs ahead of its time, so half a frame is soon enough.
