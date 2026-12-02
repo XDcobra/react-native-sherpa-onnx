@@ -7,6 +7,9 @@
  * carries the metadata required by the upstream OnlineRecognizer to avoid
  * SHERPA_ONNX_EXIT(-1).
  *
+ * GuardTransducerOfflineCompatibility is the offline counterpart: it rejects a
+ * streaming encoder before the OfflineRecognizer sees it.
+ *
  * Model type dispatch (Icefall only):
  *   encoder metadata "model_type" → conformer | ebranchformer | lstm |
  *   zipformer | zipformer2. Each sub-type has its own required metadata set.
@@ -428,6 +431,54 @@ OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
     return out;
 }
 
+// ── Offline counterpart ────────────────────────────────────────────────
+
+OnlineGuardResult GuardTransducerOfflineCompatibility(
+    const SttModelPaths& paths,
+    const std::string& /*modelDir*/
+) {
+    OnlineGuardResult out;
+    out.passed = true;
+
+    if (paths.encoder.empty() || !FileExists(paths.encoder)) {
+        return out;
+    }
+
+    std::string reason;
+    try {
+        Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_transducer_offline_guard");
+        Ort::SessionOptions opts;
+        Ort::Session encoderSession = CreateOrtSession(env, paths.encoder, opts);
+        Ort::ModelMetadata meta = encoderSession.GetModelMetadata();
+        Ort::AllocatorWithDefaultOptions alloc;
+
+        if (!LookupMetadataValue(meta, "decode_chunk_len", alloc).empty()) {
+            reason = "the encoder metadata has 'decode_chunk_len'";
+        } else if (!LookupMetadataValue(meta, "cache_last_channel_dim1", alloc).empty()) {
+            reason = "the encoder metadata has 'cache_last_channel_dim1'";
+        } else {
+            const size_t inputCount = encoderSession.GetInputCount();
+            for (size_t i = 0; i < inputCount && reason.empty(); ++i) {
+                auto name = encoderSession.GetInputNameAllocated(i, alloc);
+                const std::string n = name ? name.get() : "";
+                if (n.rfind("cache", 0) == 0) {
+                    reason = "the encoder takes the cache input '" + n + "'";
+                }
+            }
+        }
+    } catch (const std::exception&) {
+        return out;
+    }
+
+    if (!reason.empty()) {
+        out.passed = false;
+        out.error =
+            "STT_MODEL_NOT_OFFLINE: this is a streaming transducer (" + reason +
+            "); it cannot run in the offline recognizer. Use createStreamingStt.";
+    }
+    return out;
+}
+
 #else  // !SHERPA_ONNX_STT_GUARD_HAS_ORT
 
 OnlineGuardResult GuardTransducerOnlineCompatibility(
@@ -438,6 +489,13 @@ OnlineGuardResult GuardTransducerOnlineCompatibility(
 }
 
 OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
+    const SttModelPaths& /*paths*/,
+    const std::string& /*modelDir*/
+) {
+    return OnlineGuardResult{true, ""};
+}
+
+OnlineGuardResult GuardTransducerOfflineCompatibility(
     const SttModelPaths& /*paths*/,
     const std::string& /*modelDir*/
 ) {
