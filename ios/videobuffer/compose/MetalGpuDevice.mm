@@ -50,6 +50,8 @@ MTLPixelFormat PixelFormat(TextureFormat f) {
       return MTLPixelFormatR16Uint;
     case TextureFormat::Rg16Uint:
       return MTLPixelFormatRG16Uint;
+    case TextureFormat::Bgra8:
+      return MTLPixelFormatBGRA8Unorm;
   }
   return MTLPixelFormatInvalid;
 }

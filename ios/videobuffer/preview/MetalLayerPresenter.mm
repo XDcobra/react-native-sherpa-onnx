@@ -177,8 +177,12 @@ class MetalLayerPresenter final : public PreviewPresenter {
       r.status = Status::Fail(kErrTryAgain, "no drawable");
       return r;
     }
-    auto t = compose::MetalImportDrawable(device_, (__bridge void *)drawable.texture,
-                                          compose::TextureFormat::Rgba16F);
+    // The layer's format follows the picture's dynamic range (set on the main
+    // thread, so a frame may still get the previous one): the drawable's own.
+    const compose::TextureFormat format = drawable.texture.pixelFormat == MTLPixelFormatBGRA8Unorm
+                                              ? compose::TextureFormat::Bgra8
+                                              : compose::TextureFormat::Rgba16F;
+    auto t = compose::MetalImportDrawable(device_, (__bridge void *)drawable.texture, format);
     if (!t.ok()) {
       r.status = Status::Fail(kErrPreviewRenderFailed, t.status.errorMessage);
       return r;
@@ -190,7 +194,7 @@ class MetalLayerPresenter final : public PreviewPresenter {
     tt.target = current_.target;
     tt.width = current_.width;
     tt.height = current_.height;
-    tt.format = compose::TextureFormat::Rgba16F;
+    tt.format = format;
     r.value = tt;
     return r;
   }
@@ -277,6 +281,9 @@ void ConfigureMetalLayerDynamicRange(void *layer, int surfaceTransfer) {
   if (ml == nil) return;
   const bool hdr = surfaceTransfer == 18 || surfaceTransfer == 16;
   dispatch_block_t apply = ^{
+    // An SDR picture is 8-bit from the canvas on: an 8-bit layer shows it
+    // exactly and costs the compositor half the bytes of a half-float one.
+    ml.pixelFormat = hdr ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
     if (@available(iOS 16.0, macOS 10.15, *)) {
       ml.wantsExtendedDynamicRangeContent = hdr ? YES : NO;
     }
@@ -304,8 +311,9 @@ Result<std::unique_ptr<PreviewPresenter>> CreateMetalLayerPresenter(
     r.status = Status::Fail(kErrPreviewRenderFailed, "compositor preview needs a Metal layer");
     return r;
   }
-  if (ml.pixelFormat != MTLPixelFormatRGBA16Float) {
-    r.status = Status::Fail(kErrPreviewRenderFailed, "the preview layer must be RGBA16Float");
+  if (ml.pixelFormat != MTLPixelFormatRGBA16Float && ml.pixelFormat != MTLPixelFormatBGRA8Unorm) {
+    r.status = Status::Fail(kErrPreviewRenderFailed,
+                            "the preview layer must be RGBA16Float or BGRA8Unorm");
     return r;
   }
   ConfigureMetalLayerDynamicRange(layer, surfaceTransfer);

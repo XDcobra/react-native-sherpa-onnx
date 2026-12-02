@@ -97,8 +97,9 @@ struct ViewLog {
   std::vector<compose::FenceValue> fences;
   /** Each present takes this long (a busy render thread). */
   std::atomic<int> presentDelayMs{0};
-  /** Read each presented view back (RGBA8, `width` x `height`) into `lastView`. */
+  /** Read each presented view back (`viewFormat`, `width` x `height`) into `lastView`. */
   bool readView = false;
+  compose::TextureFormat viewFormat = compose::TextureFormat::Rgba8;
   std::vector<uint8_t> lastView;
   /** The view shows each frame at its present time (iOS), and when each was submitted. */
   bool presentsAtTime = false;
@@ -125,6 +126,7 @@ class FakePresenter : public PreviewPresenter {
       compose::TextureDesc td;
       td.width = log_->width;
       td.height = log_->height;
+      td.format = log_->viewFormat;
       td.renderable = true;
       auto t = d_->CreateTexture(td);
       if (!t.ok()) {
@@ -144,6 +146,7 @@ class FakePresenter : public PreviewPresenter {
     tt.target = target_;
     tt.width = log_->width;
     tt.height = log_->height;
+    tt.format = log_->viewFormat;
     r.value = tt;
     return r;
   }
@@ -1399,14 +1402,20 @@ TEST(PreviewCompositorParity, AOnePassViewIsTheCanvasShownAsItIs) {
   struct ResetFactory {
     ~ResetFactory() { ResetDecoderFactoryForTest(); }
   } resetFactory;
-  for (const int64_t tUs : {int64_t{0}, int64_t{1'250'000}}) {
-    SCOPED_TRACE("t=" + std::to_string(tUs));
+  // RGBA8, and BGRA8 as the iOS layer of an SDR picture has it.
+  for (const auto& [tUs, format] :
+       {std::pair{int64_t{0}, compose::TextureFormat::Rgba8},
+        std::pair{int64_t{1'250'000}, compose::TextureFormat::Rgba8},
+        std::pair{int64_t{1'250'000}, compose::TextureFormat::Bgra8}}) {
+    SCOPED_TRACE("t=" + std::to_string(tUs) +
+                 (format == compose::TextureFormat::Bgra8 ? " bgra8" : " rgba8"));
     Harness h("mkv_h264_bf_3s.mkv", false, 0, false, /*realGpu=*/true);
     const auto& track = h.entry->packets()->track();
     // The view at the canvas size: the three passes end in a 1:1 copy.
     h.view->width = track.codedWidth;
     h.view->height = track.codedHeight;
     h.view->readView = true;
+    h.view->viewFormat = format;
     h.Open();
     h.Seek(tUs, 1);
     ASSERT_TRUE(h.PumpUntilFirst(tUs, 3000));
@@ -1425,9 +1434,12 @@ TEST(PreviewCompositorParity, AOnePassViewIsTheCanvasShownAsItIs) {
     ASSERT_EQ(cap.height, h.view->height);
     ASSERT_EQ(view.size(), cap.rgba.size());
     int maxErr = 0;
+    const bool bgra = format == compose::TextureFormat::Bgra8;
     for (size_t i = 0; i < view.size(); ++i) {
       if (i % 4 == 3) continue;
-      maxErr = std::max(maxErr, std::abs(int(view[i]) - int(cap.rgba[i])));
+      // BGRA8 reads back as B, G, R, A.
+      const size_t c = bgra && i % 4 != 1 ? (i % 4 == 0 ? i + 2 : i - 2) : i;
+      maxErr = std::max(maxErr, std::abs(int(view[c]) - int(cap.rgba[i])));
     }
     EXPECT_EQ(maxErr, 0) << "the one-pass view differs from the canvas";
   }

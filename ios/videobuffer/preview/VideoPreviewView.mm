@@ -189,12 +189,15 @@ Status AttachLegacy(PreviewPlayer *p, void *displayLayer) {
   }
 }
 
-/** The compositor's layer: RGBA16Float drawables, fitted into the view by its gravity. */
+/**
+ * The compositor's layer, fitted into the view by its gravity: 8-bit drawables
+ * until the preview's dynamic range asks for half-float ones (HDR).
+ */
 - (CAMetalLayer *)ensureMetalLayer {
   if (_metalLayer == nil) {
     _metalLayer = [CAMetalLayer layer];
     _metalLayer.device = MTLCreateSystemDefaultDevice();
-    _metalLayer.pixelFormat = MTLPixelFormatRGBA16Float;
+    _metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _metalLayer.framebufferOnly = YES;
     _metalLayer.opaque = YES;
     _metalLayer.backgroundColor = UIColor.blackColor.CGColor;

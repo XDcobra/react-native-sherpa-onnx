@@ -88,6 +88,8 @@ GlFormat FormatOf(TextureFormat f) {
       return {GL_R16UI, GL_RED_INTEGER, GL_UNSIGNED_SHORT};
     case TextureFormat::Rg16Uint:
       return {GL_RG16UI, GL_RG_INTEGER, GL_UNSIGNED_SHORT};
+    case TextureFormat::Bgra8:
+      break;  // an iOS layer format, never made on GLES
   }
   return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
 }
@@ -112,6 +114,8 @@ const char* FormatName(TextureFormat f) {
       return "R16UI";
     case TextureFormat::Rg16Uint:
       return "RG16UI";
+    case TextureFormat::Bgra8:
+      return "BGRA8";
   }
   return "?";
 }

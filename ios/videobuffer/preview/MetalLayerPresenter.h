@@ -12,8 +12,9 @@ namespace preview {
 
 /**
  * The compositor preview's output on iOS (G6): the drawables of a
- * `CAMetalLayer` (RGBA16Float, the layer's own `contentsGravity` fits them
- * into the view), presented from the command buffer with
+ * `CAMetalLayer` (BGRA8Unorm for an SDR picture, RGBA16Float for HDR; the
+ * layer's own `contentsGravity` fits them into the view), presented from the
+ * command buffer with
  * `presentDrawable:atTime:` at the synchronizer's time converted to host time.
  * A `CADisplayLink` on a thread of its own feeds the `VsyncGrid`. While the app
  * is not active the presenter refuses frames (`VIDEO_TRY_AGAIN`: a dropped
@@ -28,9 +29,10 @@ Result<std::unique_ptr<PreviewPresenter>> CreateMetalLayerPresenter(
 
 /**
  * E25: the layer for `surfaceTransfer` (H.273: 18 HLG, 16 PQ, else SDR): an
- * HDR preview sets `wantsExtendedDynamicRangeContent` (iOS 16+) and the
- * BT.2100 HLG / PQ colour space, so the canvas' HDR signal is shown as HDR on
- * an EDR display; SDR resets both. Runs on the main thread.
+ * HDR preview gets RGBA16Float drawables, `wantsExtendedDynamicRangeContent`
+ * (iOS 16+) and the BT.2100 HLG / PQ colour space, so the canvas' HDR signal
+ * is shown as HDR on an EDR display; SDR gets BGRA8Unorm drawables and resets
+ * both. Runs on the main thread.
  */
 void ConfigureMetalLayerDynamicRange(void* layer, int surfaceTransfer);
 
