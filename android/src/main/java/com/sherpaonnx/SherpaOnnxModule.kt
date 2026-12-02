@@ -1125,13 +1125,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     chunkSize: Double?,
     promise: Promise
   ) {
-    onlineSttHelper.startSttPipeline(
-      instanceId = instanceId,
-      audioInLiveBufferId = audioInLiveBufferId,
-      textOutLiveBufferId = textOutLiveBufferId,
-      chunkSize = chunkSize?.toInt(),
-      promise = promise,
-    )
+    runOffModuleThread("streamingStt:$instanceId", promise, "PIPELINE_FAILED") {
+      onlineSttHelper.startSttPipeline(
+        instanceId = instanceId,
+        audioInLiveBufferId = audioInLiveBufferId,
+        textOutLiveBufferId = textOutLiveBufferId,
+        chunkSize = chunkSize?.toInt(),
+        promise = promise,
+      )
+    }
   }
 
   override fun startSttOfflineLivePipeline(
@@ -1141,13 +1143,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    offlineSttLivePipelineHelper.startSttOfflineLivePipeline(
-      instanceId = instanceId,
-      audioInLiveBufferId = audioInLiveBufferId,
-      textOutLiveBufferId = textOutLiveBufferId,
-      options = options,
-      promise = promise,
-    )
+    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+      offlineSttLivePipelineHelper.startSttOfflineLivePipeline(
+        instanceId = instanceId,
+        audioInLiveBufferId = audioInLiveBufferId,
+        textOutLiveBufferId = textOutLiveBufferId,
+        options = options,
+        promise = promise,
+      )
+    }
   }
 
   // ==================== Pipeline Audio Buffers ====================
@@ -4876,32 +4880,36 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     targetSampleRateHz: Double,
     promise: Promise,
   ) {
-    try {
-      com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      val raw = com.sherpaonnx.video.VideoBufferService.startLiveAudioTap(
-        videoBufferId, liveAudioBufferId, targetSampleRateHz.toInt()
-      )
-      val err = raw?.get("errorCode") as? String
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, raw["errorMessage"] as? String ?: err)
-      } else {
-        val map = Arguments.createMap()
-        // Media time of the tap's PCM sample 0 (the oldest audio the buffer held), µs.
-        map.putDouble("mediaStartUs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble())
-        promise.resolve(map)
+    runOffModuleThread("videoAudioTap:$videoBufferId", promise, "VIDEO_INTERNAL_ERROR") {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        val raw = com.sherpaonnx.video.VideoBufferService.startLiveAudioTap(
+          videoBufferId, liveAudioBufferId, targetSampleRateHz.toInt()
+        )
+        val err = raw?.get("errorCode") as? String
+        if (!err.isNullOrEmpty()) {
+          promise.reject(err, raw["errorMessage"] as? String ?: err)
+        } else {
+          val map = Arguments.createMap()
+          // Media time of the tap's PCM sample 0 (the oldest audio the buffer held), µs.
+          map.putDouble("mediaStartUs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble())
+          promise.resolve(map)
+        }
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
       }
-    } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
   override fun stopLiveVideoAudioTap(videoBufferId: String, promise: Promise) {
-    try {
-      com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      com.sherpaonnx.video.VideoBufferService.stopLiveAudioTap(videoBufferId)
-      promise.resolve(null)
-    } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
+    runOffModuleThread("videoAudioTap:$videoBufferId", promise, "VIDEO_INTERNAL_ERROR") {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        com.sherpaonnx.video.VideoBufferService.stopLiveAudioTap(videoBufferId)
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
+      }
     }
   }
 
@@ -7808,13 +7816,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    offlineTtsHelper.startTtsOfflineLivePipeline(
-      instanceId,
-      textInLiveBufferId,
-      audioOutLiveBufferId,
-      options,
-      promise
-    )
+    runOffModuleThread("tts:$instanceId", promise, "TTS_OFFLINE_LIVE_PIPELINE_FAILED") {
+      offlineTtsHelper.startTtsOfflineLivePipeline(
+        instanceId,
+        textInLiveBufferId,
+        audioOutLiveBufferId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun createPcmPlayer(
@@ -8169,14 +8179,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     keywords: String?,
     promise: Promise
   ) {
-    kwsHelper.startKwsPipeline(
-      instanceId,
-      audioInLiveBufferId,
-      textOutLiveBufferId,
-      chunkSize?.toInt(),
-      keywords,
-      promise,
-    )
+    runOffModuleThread("kws:$instanceId", promise, "KWS_INTERNAL_ERROR") {
+      kwsHelper.startKwsPipeline(
+        instanceId,
+        audioInLiveBufferId,
+        textOutLiveBufferId,
+        chunkSize?.toInt(),
+        keywords,
+        promise,
+      )
+    }
   }
 
   override fun destroyKws(instanceId: String, promise: Promise) {
@@ -8230,13 +8242,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    audioTaggingLivePipelineHelper.startAudioTaggingOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      textOutLiveBufferId,
-      options,
-      promise,
-    )
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+      audioTaggingLivePipelineHelper.startAudioTaggingOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        textOutLiveBufferId,
+        options,
+        promise,
+      )
+    }
   }
 
   override fun initializeLanguageId(
@@ -8299,13 +8313,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    languageIdLivePipelineHelper.startLanguageIdOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      textOutLiveBufferId,
-      options,
-      promise
-    )
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+      languageIdLivePipelineHelper.startLanguageIdOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        textOutLiveBufferId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun initializeDiarization(
@@ -8395,13 +8411,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    diarizationHelper.startStreamingDiarizationPipeline(
-      instanceId,
-      audioInBufferId,
-      segmentsOutBufferId,
-      options,
-      promise,
-    )
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.startStreamingDiarizationPipeline(
+        instanceId,
+        audioInBufferId,
+        segmentsOutBufferId,
+        options,
+        promise,
+      )
+    }
   }
 
   override fun feedStreamingDiarization(
@@ -8578,14 +8596,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
-      instanceId = instanceId,
-      managerId = managerId,
-      audioInLiveBufferId = audioInLiveBufferId,
-      segmentsOutLiveBufferId = segmentsOutLiveBufferId,
-      options = options,
-      promise = promise,
-    )
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_IDENTIFICATION_LABEL_FAILED") {
+      speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
+        instanceId = instanceId,
+        managerId = managerId,
+        audioInLiveBufferId = audioInLiveBufferId,
+        segmentsOutLiveBufferId = segmentsOutLiveBufferId,
+        options = options,
+        promise = promise,
+      )
+    }
   }
 
   override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
@@ -8731,13 +8751,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    separationHelper.startSeparationOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      audioOutLiveBufferIds,
-      options,
-      promise,
-    )
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+      separationHelper.startSeparationOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        audioOutLiveBufferIds,
+        options,
+        promise,
+      )
+    }
   }
 
   override fun detectAlignmentModel(
@@ -8869,7 +8891,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     outputBufferId: String,
     promise: Promise
   ) {
-    enhancementHelper.startEnhancementPipeline(instanceId, inputBufferId, outputBufferId, promise)
+    runOffModuleThread("streamingEnhancement:$instanceId", promise, "PIPELINE_FAILED") {
+      enhancementHelper.startEnhancementPipeline(instanceId, inputBufferId, outputBufferId, promise)
+    }
   }
 
   override fun startEnhancementOfflineLivePipeline(
@@ -8879,13 +8903,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.startEnhancementOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      audioOutLiveBufferId,
-      options,
-      promise
-    )
+    runOffModuleThread("enhancement:$instanceId", promise, "PIPELINE_FAILED") {
+      enhancementHelper.startEnhancementOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        audioOutLiveBufferId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun detectModel(
@@ -9129,13 +9155,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    onlinePunctuationHelper.startStreamingPunctuationPipeline(
-      instanceId,
-      inputBufferId,
-      outputBufferId,
-      textInputNormalization,
-      promise
-    )
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+      onlinePunctuationHelper.startStreamingPunctuationPipeline(
+        instanceId,
+        inputBufferId,
+        outputBufferId,
+        textInputNormalization,
+        promise
+      )
+    }
   }
 
   override fun startPunctuationOfflineLivePipeline(
@@ -9145,13 +9173,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    offlinePunctuationLivePipelineHelper.startPunctuationOfflineLivePipeline(
-      instanceId = instanceId,
-      textInLiveBufferId = textInLiveBufferId,
-      textOutLiveBufferId = textOutLiveBufferId,
-      options = options,
-      promise = promise,
-    )
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+      offlinePunctuationLivePipelineHelper.startPunctuationOfflineLivePipeline(
+        instanceId = instanceId,
+        textInLiveBufferId = textInLiveBufferId,
+        textOutLiveBufferId = textOutLiveBufferId,
+        options = options,
+        promise = promise,
+      )
+    }
   }
 
   override fun startVadPipeline(
@@ -9161,7 +9191,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    vadHelper.startVadPipeline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+      vadHelper.startVadPipeline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    }
   }
 
   override fun runVadOffline(
@@ -9177,15 +9209,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun flushVad(pipelineId: String, promise: Promise) {
-    vadHelper.flushVad(pipelineId, promise)
+    runOffModuleThread("pipeline:$pipelineId", promise, "VAD_FAILED") {
+      vadHelper.flushVad(pipelineId, promise)
+    }
   }
 
   override fun resetVad(pipelineId: String, promise: Promise) {
-    vadHelper.resetVad(pipelineId, promise)
+    runOffModuleThread("pipeline:$pipelineId", promise, "VAD_FAILED") {
+      vadHelper.resetVad(pipelineId, promise)
+    }
   }
 
   override fun stopVadPipeline(pipelineId: String, promise: Promise) {
-    vadHelper.stopVadPipeline(pipelineId, promise)
+    runOffModuleThread("pipeline:$pipelineId", promise, "VAD_FAILED") {
+      vadHelper.stopVadPipeline(pipelineId, promise)
+    }
   }
 
   override fun getVadPipelineStatus(pipelineId: String, promise: Promise) {
@@ -9205,40 +9243,46 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== Streaming Pipeline Control (generic) ====================
 
   override fun stopStreamingPipeline(pipelineId: String, promise: Promise) {
-    try {
-      StreamingPipelineRegistry.stop(pipelineId)
-      StreamingPipelineRegistry.remove(pipelineId)
-      promise.resolve(null)
-    } catch (e: Exception) {
-      promise.reject("PIPELINE_STOP_FAILED", e.message, e)
+    runOffModuleThread("pipeline:$pipelineId", promise, "PIPELINE_STOP_FAILED") {
+      try {
+        StreamingPipelineRegistry.stop(pipelineId)
+        StreamingPipelineRegistry.remove(pipelineId)
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("PIPELINE_STOP_FAILED", e.message, e)
+      }
     }
   }
 
   override fun flushStreamingPipeline(pipelineId: String, promise: Promise) {
-    try {
-      StreamingPipelineRegistry.flush(pipelineId).whenComplete { _, error ->
-        if (error != null) {
-          promise.reject("PIPELINE_FLUSH_FAILED", error.message, error)
-        } else {
-          promise.resolve(null)
+    runOffModuleThread("pipeline:$pipelineId", promise, "PIPELINE_FLUSH_FAILED") {
+      try {
+        StreamingPipelineRegistry.flush(pipelineId).whenComplete { _, error ->
+          if (error != null) {
+            promise.reject("PIPELINE_FLUSH_FAILED", error.message, error)
+          } else {
+            promise.resolve(null)
+          }
         }
+      } catch (e: Exception) {
+        promise.reject("PIPELINE_FLUSH_FAILED", e.message, e)
       }
-    } catch (e: Exception) {
-      promise.reject("PIPELINE_FLUSH_FAILED", e.message, e)
     }
   }
 
   override fun resetStreamingPipeline(pipelineId: String, promise: Promise) {
-    try {
-      StreamingPipelineRegistry.reset(pipelineId).whenComplete { _, error ->
-        if (error != null) {
-          promise.reject("PIPELINE_RESET_FAILED", error.message, error)
-        } else {
-          promise.resolve(null)
+    runOffModuleThread("pipeline:$pipelineId", promise, "PIPELINE_RESET_FAILED") {
+      try {
+        StreamingPipelineRegistry.reset(pipelineId).whenComplete { _, error ->
+          if (error != null) {
+            promise.reject("PIPELINE_RESET_FAILED", error.message, error)
+          } else {
+            promise.resolve(null)
+          }
         }
+      } catch (e: Exception) {
+        promise.reject("PIPELINE_RESET_FAILED", e.message, e)
       }
-    } catch (e: Exception) {
-      promise.reject("PIPELINE_RESET_FAILED", e.message, e)
     }
   }
 

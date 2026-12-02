@@ -46,4 +46,25 @@ class DetectEntryPointsOffModuleThreadTest {
     }
     assertTrue("inference entry points not queued with the instance lifecycle: $missing", missing.isEmpty())
   }
+
+  /**
+   * Starting, stopping, flushing and resetting a live pipeline can join a worker thread (up to
+   * 7 s while a decoder is busy). They run off the module thread, so a Stop tap and every other
+   * SDK call stay responsive. A new start*Pipeline / stop*Pipeline that skips the wrapper
+   * fails here.
+   */
+  @Test
+  fun everyPipelineControlEntryPointRunsOffTheModuleThread() {
+    val source = File("src/main/java/com/sherpaonnx/SherpaOnnxModule.kt").readText()
+    val starts = Regex(
+      "\\n  override fun (start\\w*Pipeline|stop\\w*Pipeline|flushVad|resetVad|flushStreamingPipeline|" +
+        "resetStreamingPipeline|startLiveVideoAudioTap|stopLiveVideoAudioTap)\\(",
+    ).findAll(source).toList()
+    assertTrue("no pipeline control entry points found", starts.size >= 20)
+    val inline = starts.filter { m ->
+      val end = source.indexOf("\n  }\n", m.range.last)
+      !source.substring(m.range.last, end).contains("runOffModuleThread(")
+    }.map { it.groupValues[1] }
+    assertTrue("pipeline control entry points on the module thread: $inline", inline.isEmpty())
+  }
 }
