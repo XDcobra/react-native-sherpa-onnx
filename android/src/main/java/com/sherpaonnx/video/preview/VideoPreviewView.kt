@@ -27,31 +27,32 @@ class VideoPreviewView(
   private var videoW = 0
   private var videoH = 0
   private var surface: Surface? = null
-  // SurfaceView only: the window region over a new surface stays closed (what is under the
-  // view shows) until the player has shown a frame on it, or a short timeout passed.
+  // SurfaceView only: a new surface shows an empty black region until the player has put a
+  // frame on it. The region stays transparent (alpha 0) until the player has shown a frame
+  // on the new surface, or a short timeout passed. The window's draw report is held for the
+  // same time (`pendingDrawFinished`): that is what keeps a window that is not on screen yet
+  // (the app back from the background) closed; for a window that already is on screen (a
+  // screen popped back to) only the alpha hides the region.
   private var pendingDrawFinished: Runnable? = null
-  private var drawWaitStartMs = 0L
-  private val drawWaitFrame = object : Choreographer.FrameCallback {
+  private var revealing = false
+  private var revealShown = false
+  private var revealStartMs = 0L
+  private val revealFrame = object : Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
-      val done = pendingDrawFinished ?: return
+      if (!revealing) return
       val id = playerId
       val shown = id != null && VideoPreviewService.framesSinceAttach(id) > 0
-      if (shown || id == null || SystemClock.uptimeMillis() - drawWaitStartMs >= FIRST_FRAME_WAIT_MS) {
-        if (shown && !drawWaitShown) {
-          // The frame is on its way to the display; open the region one vsync later.
-          drawWaitShown = true
-          Choreographer.getInstance().postFrameCallback(this)
-          return
-        }
-        pendingDrawFinished = null
-        drawWaitShown = false
-        done.run()
-      } else {
-        Choreographer.getInstance().postFrameCallback(this)
+      if (id == null || SystemClock.uptimeMillis() - revealStartMs >= FIRST_FRAME_WAIT_MS ||
+        (shown && revealShown)
+      ) {
+        finishReveal()
+        return
       }
+      // The frame is on its way to the display; open the region one vsync later.
+      if (shown) revealShown = true
+      Choreographer.getInstance().postFrameCallback(this)
     }
   }
-  private var drawWaitShown = false
   private val surfaceView: SurfaceView?
   private val textureView: TextureView?
   private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -96,23 +97,18 @@ class VideoPreviewView(
           layoutChild()
         }
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-          finishDrawWait()
+          finishReveal()
           detach()
         }
         override fun surfaceRedrawNeeded(holder: SurfaceHolder) {}
         override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
-          // A SurfaceView opens its region of the window once this finishes. Until the
-          // player has shown a frame on the new surface (a new view, a view back from the
-          // background), the region would show an empty, black surface.
-          finishDrawWait()
-          if (playerId == null) {
+          pendingDrawFinished?.run()
+          pendingDrawFinished = null
+          if (revealing) {
+            pendingDrawFinished = drawingFinished
+          } else {
             drawingFinished.run()
-            return
           }
-          pendingDrawFinished = drawingFinished
-          drawWaitShown = false
-          drawWaitStartMs = SystemClock.uptimeMillis()
-          Choreographer.getInstance().postFrameCallback(drawWaitFrame)
         }
       })
       addView(sv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
@@ -129,7 +125,10 @@ class VideoPreviewView(
     // A player swapped on a mounted view lays out at its own picture's aspect.
     if (updateVideoSize()) layoutChild()
     surface?.let { s ->
-      if (id != null) VideoPreviewService.attachSurface(id, s, refreshHz())
+      if (id != null) {
+        hideUntilFirstFrame()
+        VideoPreviewService.attachSurface(id, s, refreshHz())
+      }
     }
   }
 
@@ -144,7 +143,7 @@ class VideoPreviewView(
   }
 
   override fun onDetachedFromWindow() {
-    finishDrawWait()
+    finishReveal()
     super.onDetachedFromWindow()
     displayManager?.unregisterDisplayListener(displayListener)
     detach()
@@ -154,15 +153,29 @@ class VideoPreviewView(
     surface = s
     val id = playerId ?: return
     VideoPreviewService.ensure(context)
+    hideUntilFirstFrame()
     VideoPreviewService.attachSurface(id, s, refreshHz())
     Log.i(TAG, "surface attach player=$id refresh=${refreshHz()}")
   }
 
-  private fun finishDrawWait() {
+  /** SurfaceView: keeps the region transparent until the player shows a frame on the new surface. */
+  private fun hideUntilFirstFrame() {
+    val sv = surfaceView ?: return
+    sv.alpha = 0f
+    revealing = true
+    revealShown = false
+    revealStartMs = SystemClock.uptimeMillis()
+    Choreographer.getInstance().removeFrameCallback(revealFrame)
+    Choreographer.getInstance().postFrameCallback(revealFrame)
+  }
+
+  private fun finishReveal() {
+    Choreographer.getInstance().removeFrameCallback(revealFrame)
+    revealing = false
+    revealShown = false
+    surfaceView?.alpha = 1f
     val done = pendingDrawFinished ?: return
     pendingDrawFinished = null
-    drawWaitShown = false
-    Choreographer.getInstance().removeFrameCallback(drawWaitFrame)
     done.run()
   }
 
