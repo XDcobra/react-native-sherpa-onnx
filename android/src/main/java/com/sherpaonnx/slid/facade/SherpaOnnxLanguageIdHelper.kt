@@ -14,14 +14,14 @@ import com.sherpaonnx.slid.core.LanguageIdDebug
 import com.sherpaonnx.slid.core.LanguageIdErrorCodes
 import com.sherpaonnx.slid.core.LanguageIdInstance
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import com.sherpaonnx.lifecycle.InstanceSerialRunner
 
 internal class SherpaOnnxLanguageIdHelper {
-  private val executor = Executors.newSingleThreadExecutor()
+  private val runner = InstanceSerialRunner("sherpa-language-id")
   private val instances = ConcurrentHashMap<String, LanguageIdInstance>()
 
   fun shutdown() {
-    executor.shutdownNow()
+    runner.shutdownNow()
     for ((id, inst) in instances) {
       releaseSlidSafely(inst, where = "shutdown:$id")
     }
@@ -106,7 +106,7 @@ internal class SherpaOnnxLanguageIdHelper {
     val provider = if (options.hasKey("provider")) options.getString("provider") ?: "cpu" else "cpu"
     val debug = if (options.hasKey("debug")) options.getBoolean("debug") else false
 
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         instances.remove(instanceId)?.let { old ->
           releaseSlidSafely(old, where = "reinit:$instanceId")
@@ -126,7 +126,7 @@ internal class SherpaOnnxLanguageIdHelper {
         if (!success) {
           val err = raw?.get("error") as? String ?: "Failed to initialize SLID"
           promise.reject(LanguageIdErrorCodes.INIT_FAILED, err)
-          return@execute
+          return@run
         }
 
         instances[instanceId] = LanguageIdInstance(instanceId)
@@ -233,7 +233,7 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         val t0 = SystemClock.uptimeMillis()
         val sampleRate = audioEntry.sampleRate
@@ -255,7 +255,7 @@ internal class SherpaOnnxLanguageIdHelper {
             result.putDouble("audioDurationUs", 0.0)
             result.putDouble("elapsedMs", 0.0)
             promise.resolve(result)
-            return@execute
+            return@run
           }
         }
         val audioDurationUs =
@@ -370,7 +370,7 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         val sampleRate = audioInEntry.sampleRate
         val allSegments = segmentsInEntry.snapshotSegments()
@@ -385,7 +385,7 @@ internal class SherpaOnnxLanguageIdHelper {
           emptyResult.putArray("switches", Arguments.createArray())
           emptyResult.putArray("segments", Arguments.createArray())
           promise.resolve(emptyResult)
-          return@execute
+          return@run
         }
 
         val records = ArrayList<SegmentRecord>(speechSpans.size)
@@ -500,7 +500,7 @@ internal class SherpaOnnxLanguageIdHelper {
     instanceId: String,
     promise: Promise
   ) {
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         val inst = instances.remove(instanceId)
         if (inst != null) {

@@ -75,4 +75,41 @@ class InstanceSerialRunnerTest {
     assertFalse(runner.run("a") { ran = true })
     assertFalse(ran)
   }
+
+  @Test
+  fun shutdownNow_refusesNewBlocksAndInterruptsARunningOne() {
+    val runner = InstanceSerialRunner("test-runner")
+    val started = CountDownLatch(1)
+    val interrupted = CountDownLatch(1)
+    runner.run("a") {
+      started.countDown()
+      try {
+        Thread.sleep(10_000)
+      } catch (_: InterruptedException) {
+        interrupted.countDown()
+      }
+    }
+    assertTrue(started.await(5, TimeUnit.SECONDS))
+    runner.shutdownNow()
+    assertTrue(interrupted.await(5, TimeUnit.SECONDS))
+    assertFalse(runner.run("b") {})
+  }
+
+  @Test
+  fun differentKeys_runInParallelWhileOneIsLongRunning() {
+    val runner = InstanceSerialRunner("test-runner")
+    val longStarted = CountDownLatch(1)
+    val releaseLong = CountDownLatch(1)
+    val otherRan = CountDownLatch(1)
+    runner.run("instance-a") {
+      longStarted.countDown()
+      releaseLong.await(10, TimeUnit.SECONDS)
+    }
+    assertTrue(longStarted.await(5, TimeUnit.SECONDS))
+    // A second instance (an inference or a destroy) is not held up by the long run.
+    runner.run("instance-b") { otherRan.countDown() }
+    assertTrue(otherRan.await(5, TimeUnit.SECONDS))
+    releaseLong.countDown()
+    runner.shutdown()
+  }
 }

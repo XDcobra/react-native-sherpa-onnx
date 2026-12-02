@@ -63,4 +63,9 @@ internal class InstanceSerialRunner(
   fun shutdown() {
     pool.shutdown()
   }
+
+  /** Refuses new blocks and interrupts running ones. */
+  fun shutdownNow() {
+    pool.shutdownNow()
+  }
 }

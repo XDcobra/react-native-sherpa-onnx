@@ -15,7 +15,7 @@ import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import com.sherpaonnx.lifecycle.InstanceSerialRunner
 
 internal class SherpaOnnxAudioTaggingHelper(
   private val nativeDetectAudioTaggingModel: (
@@ -30,7 +30,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     data class Err(val code: String, val message: String) : ResolveResult()
   }
 
-  private val executor = Executors.newSingleThreadExecutor()
+  private val runner = InstanceSerialRunner("sherpa-audio-tagging")
   private val instances = ConcurrentHashMap<String, AudioTaggingInstance>()
   private val activeLivePipelineByInstance = ConcurrentHashMap<String, String>()
 
@@ -59,7 +59,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     for (id in activeLivePipelineByInstance.keys.toList()) {
       stopActiveLivePipeline(id)
     }
-    executor.shutdownNow()
+    runner.shutdownNow()
     for ((id, instance) in instances) {
       releaseTaggerSafely(instance, where = "shutdown:$id")
     }
@@ -153,7 +153,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       return
     }
 
-    executor.execute {
+    runner.run("audioTagging:$instanceId") {
       try {
         when (val resolved = if (parsed.initMode == "custom") {
           resolveCustom(parsed)
@@ -162,7 +162,7 @@ internal class SherpaOnnxAudioTaggingHelper(
         }) {
           is ResolveResult.Err -> {
             promise.reject(resolved.code, resolved.message)
-            return@execute
+            return@run
           }
           is ResolveResult.Ok -> {
             instances.remove(instanceId)?.let { old ->
@@ -192,7 +192,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             if (!success) {
               val err = raw?.get("error") as? String ?: "Failed to initialize audio tagging"
               promise.reject(AudioTaggingErrorCodes.INIT_FAILED, err)
-              return@execute
+              return@run
             }
 
             instances[instanceId] =
@@ -311,7 +311,7 @@ internal class SherpaOnnxAudioTaggingHelper(
 
     val effectiveTopK = (topK?.toInt() ?: instance.defaultTopK).coerceAtLeast(1)
 
-    executor.execute {
+    runner.run("audioTagging:$instanceId") {
       try {
         val t0 = SystemClock.uptimeMillis()
         val sampleRate = audioEntry.sampleRate
@@ -334,7 +334,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             result.putDouble("elapsedMs", 0.0)
             result.putInt("topK", effectiveTopK)
             promise.resolve(result)
-            return@execute
+            return@run
           }
           Log.d(
             AudioTaggingErrorCodes.TAG,
@@ -357,7 +357,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             AudioTaggingErrorCodes.NOT_INITIALIZED,
             "Audio tagging instance released: $instanceId",
           )
-          return@execute
+          return@run
         }
 
         val events: List<Map<String, Any>>
@@ -427,7 +427,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       promise.resolve(null)
       return
     }
-    executor.execute {
+    runner.run("audioTagging:$instanceId") {
       stopActiveLivePipeline(instanceId)
       val old = instances.remove(instanceId)
       if (old != null) {
