@@ -65,6 +65,12 @@ protected:
   void addUnitsWritten(int64_t units);
   virtual void onRelease() {}
 
+  /**
+   * True once stop() (or release()) was requested. Safe to read from any thread, also from a
+   * native callback inside onSegmentCommitted, so a long-running step can end early.
+   */
+  bool isStopRequested() const { return stopRequested_.load(); }
+
   /** The module's out-of-memory code (for example STT_OUT_OF_MEMORY); empty when it has none. */
   virtual std::string outOfMemoryCode() const { return ""; }
   /** The module's run code for a failed segment (transcribe, generate, tag, ...); empty when it has none. */

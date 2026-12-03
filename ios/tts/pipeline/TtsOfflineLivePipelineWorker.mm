@@ -1,6 +1,7 @@
 #include "TtsOfflineLivePipelineWorker.h"
 
 #include <stdexcept>
+#include <vector>
 
 TtsOfflineLivePipelineWorker::TtsOfflineLivePipelineWorker(
   std::string pipelineId,
@@ -41,6 +42,9 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
   if (!audioOutput_ || !wrapper_) {
     throw std::runtime_error("Invalid offline live TTS worker state");
   }
+
+  // A stopped pipeline does not start the committed spans that are still queued.
+  if (isStopRequested()) return;
 
   const auto &textSeg = std::get<CommittedSegmentText>(segment);
   const bool hasPhonemes =
@@ -98,12 +102,33 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     }
   }
 
-  auto audio = wrapper_->generate(
+  // The callback returns 0 once stop/release was requested: the model ends after the current
+  // sentence (after the current flow-matching step for ZipVoice). Flush and reset never
+  // cancel a segment. The callback runs on this thread inside generateStream, and release()
+  // joins this thread before the worker is destroyed, so `this` outlives every call.
+  std::vector<float> collected;
+  auto streamCb = [this, &collected](const float *chunk, int32_t n, float /*progress*/) -> int32_t {
+    if (chunk != nullptr && n > 0) {
+      collected.insert(collected.end(), chunk, chunk + n);
+    }
+    return isStopRequested() ? 0 : 1;
+  };
+  sherpaonnx::TtsWrapper::AudioResult audio;
+  audio.sampleRate = 0;
+  const bool ok = wrapper_->generateStream(
     textSeg.text,
     effectiveSid,
     effectiveSpeed,
-    genOpt
+    streamCb,
+    genOpt,
+    &audio
   );
+  // A run that ended because of a stop reports no audio and no error.
+  if (isStopRequested()) return;
+  if (ok && audio.samples.empty() && !collected.empty()) {
+    audio.samples = std::move(collected);
+    audio.sampleRate = wrapper_->getSampleRate();
+  }
   if (audio.samples.empty() || audio.sampleRate <= 0) {
     // A failed generate is reported with its code (TTS_OUT_OF_MEMORY stops the pipeline);
     // an empty-output result stays silent.

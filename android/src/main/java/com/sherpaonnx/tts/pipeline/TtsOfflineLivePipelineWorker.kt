@@ -8,6 +8,7 @@ import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.tts.core.TtsEngineInstance
+import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
 
 /**
@@ -44,6 +45,8 @@ internal class TtsOfflineLivePipelineWorker(
    * Blank segments never reach this point: [onSegmentCommitted] skips them first.
    */
   private fun readGenerated(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
+    // A run that ended because of a stop reports no audio and no error.
+    if (isStopRequested) return null
     val audio = TtsNative.readAudioResult(raw)
     if (audio != null) return audio
     if (raw != null && raw["success"] as? Boolean == true) return null
@@ -56,8 +59,19 @@ internal class TtsOfflineLivePipelineWorker(
     )
   }
 
+  /**
+   * Generation callback: returning 0 ends the model after the current sentence (after the
+   * current flow-matching step for ZipVoice). It ends only for stop/release; flush and reset
+   * never cancel a segment.
+   */
+  private val continueUnlessStopped = TtsGenerateProgressCallback { _ ->
+    if (isStopRequested) 0 else 1
+  }
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return
+    // A stopped pipeline does not start the committed spans that are still queued.
+    if (isStopRequested) return
     val hasPhonemes =
       defaultPhonemeCodepoints != null ||
         defaultTokens != null ||
@@ -76,7 +90,7 @@ internal class TtsOfflineLivePipelineWorker(
       when {
         voiceClone != null -> {
           readGenerated(
-            TtsNative.nativeGenerateWithOptions(
+            TtsNative.nativeGenerateWithOptionsWithProgress(
               instanceId = ttsInstance.instanceId,
               text = text.text,
               sid = effectiveSid,
@@ -91,6 +105,8 @@ internal class TtsOfflineLivePipelineWorker(
               extra = null,
               phonemeCodepoints = voiceClone.phonemeCodepoints ?: defaultPhonemeCodepoints,
               tokens = voiceClone.tokens ?: defaultTokens,
+              textBufferId = null,
+              progressCallback = continueUnlessStopped,
             )
           )
         }
@@ -98,7 +114,7 @@ internal class TtsOfflineLivePipelineWorker(
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
           readGenerated(
-            TtsNative.nativeGenerateWithOptions(
+            TtsNative.nativeGenerateWithOptionsWithProgress(
               instanceId = ttsInstance.instanceId,
               text = text.text,
               sid = effectiveSid,
@@ -112,6 +128,9 @@ internal class TtsOfflineLivePipelineWorker(
               extra = extra,
               phonemeCodepoints = defaultPhonemeCodepoints,
               tokens = defaultTokens,
+              referenceBufferId = null,
+              textBufferId = null,
+              progressCallback = continueUnlessStopped,
             )
           )
         }
@@ -121,7 +140,7 @@ internal class TtsOfflineLivePipelineWorker(
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
           readGenerated(
-            TtsNative.nativeGenerateWithOptions(
+            TtsNative.nativeGenerateWithOptionsWithProgress(
               instanceId = ttsInstance.instanceId,
               text = text.text,
               sid = effectiveSid,
@@ -135,15 +154,20 @@ internal class TtsOfflineLivePipelineWorker(
               extra = extra,
               phonemeCodepoints = defaultPhonemeCodepoints,
               tokens = defaultTokens,
+              referenceBufferId = null,
+              textBufferId = null,
+              progressCallback = continueUnlessStopped,
             )
           )
         }
         else -> readGenerated(
-          TtsNative.nativeGenerate(
+          TtsNative.nativeGenerateWithProgress(
             ttsInstance.instanceId,
             text.text,
             effectiveSid,
             effectiveSpeed,
+            null,
+            continueUnlessStopped,
           )
         )
       }
@@ -151,6 +175,9 @@ internal class TtsOfflineLivePipelineWorker(
       NativeInstanceGate.endUse(gateKey)
     }
 
+    // A run that ended because of a stop returned null above; one that finished just as the
+    // stop arrived is dropped too, like a cancelled batch synthesis.
+    if (isStopRequested) return
     val (samples, sampleRate) = audioPair ?: return
     if (samples.isNotEmpty()) {
       val result = audioOutputEntry.tryAppendSamples(

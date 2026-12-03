@@ -121,6 +121,13 @@ internal abstract class OfflineLivePipelineWorker(
     unitsWritten += units
   }
 
+  /**
+   * True once [stop] (or [release]) was requested. Safe to read from any thread, also from a
+   * native callback inside [onSegmentCommitted], so a long-running step can end early.
+   */
+  protected val isStopRequested: Boolean
+    get() = stopRequested.get()
+
   protected open fun onRelease() = Unit
 
   override val isRunning: Boolean
