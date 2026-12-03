@@ -175,7 +175,7 @@ With segmentation on, a failing segment does not reject the call: the result has
 
 ### Cancel
 
-Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code stops at the model's next chunk boundary (ZipVoice: a group of up to 20 words; Pocket and most other models: a sentence), with `segmentation.mode: 'off'` too. The model cannot stop inside a chunk, so a long chunk still runs to its end first. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and `audioOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
+Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code stops at the model's next chunk boundary, with `segmentation.mode: 'off'` too: ZipVoice after its current flow-matching step (one of `numSteps` per group of up to 20 words), Pocket and most other models after a sentence. Those models cannot stop inside a sentence, so a long sentence still runs to its end first. ZipVoice also reports progress after each step, so `onProgress` moves inside a sentence. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and `audioOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
 
 ```ts
 const controller = new AbortController();
