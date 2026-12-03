@@ -728,6 +728,18 @@ void KeepFinalAudio(Generated& generated, TtsWrapper::AudioResult* finalAudio,
         SetGenerateError(finalAudio, TtsErrorForEmptyOutput(kind));
     }
 }
+
+// ZipVoice runs all flow-matching steps of a sentence before it calls back. With step
+// progress it also calls back after each step (n = 0 samples), so progress moves inside a
+// sentence and a stop (callback returns 0) takes effect after the current step. A value the
+// caller set in extra wins.
+void EnableStepProgress(sherpa_onnx::cxx::GenerationConfig& gc, bool hasCallback,
+                        TtsModelKind kind) {
+    if (hasCallback && kind == TtsModelKind::kZipvoice &&
+        gc.extra.find("step_progress") == gc.extra.end()) {
+        gc.extra["step_progress"] = "1";
+    }
+}
 }  // namespace
 
 bool TtsWrapper::generateStream(
@@ -877,6 +889,7 @@ bool TtsWrapper::generateStream(
             if (!cloning->extra.empty()) {
                 gc.extra = cloning->extra;
             }
+            EnableStepProgress(gc, callbackCopy != nullptr, pImpl->modelKind);
             ApplyPhonemesToGc(gc, *cloning);
             auto generated = pImpl->tts.value().Generate(
                 text,
@@ -930,6 +943,7 @@ bool TtsWrapper::generateStream(
         gc.reference_text = cloning->reference_text;
         gc.num_steps = cloning->num_steps;
         gc.extra = cloning->extra;
+        EnableStepProgress(gc, callbackCopy != nullptr, pImpl->modelKind);
         ApplyPhonemesToGc(gc, *cloning);
 
         auto generated = pImpl->tts.value().Generate(
