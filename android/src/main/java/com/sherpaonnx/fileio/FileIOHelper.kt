@@ -129,6 +129,44 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
     }
   }
 
+  /**
+   * Read a whole source as UTF-8 text. Strict decoding: invalid UTF-8 rejects with
+   * READ_FAILED instead of returning replacement characters. A leading BOM is dropped.
+   * Call from a background thread.
+   */
+  fun readText(source: ReadableMap, encoding: String, promise: Promise) {
+    try {
+      if (!encoding.equals("utf8", ignoreCase = true) && !encoding.equals("utf-8", ignoreCase = true)) {
+        throw FileIOException(FileIOErrorCodes.INVALID_ARGUMENT, "Unsupported text encoding: $encoding")
+      }
+      val bytes = resolver.resolveSource(source).use { rh ->
+        when (rh) {
+          is FileIOResolver.ReadHandle.FilePath -> rh.file.readBytes()
+          is FileIOResolver.ReadHandle.FileDescriptor ->
+            FileInputStream(rh.pfd.fileDescriptor).use { it.readBytes() }
+          is FileIOResolver.ReadHandle.Stream -> rh.inputStream.readBytes()
+        }
+      }
+      val text = try {
+        Charsets.UTF_8.newDecoder()
+          .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+          .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+          .decode(java.nio.ByteBuffer.wrap(bytes))
+          .toString()
+      } catch (e: java.nio.charset.CharacterCodingException) {
+        throw FileIOException(FileIOErrorCodes.READ_FAILED, "File is not valid UTF-8 text")
+      }
+      promise.resolve(if (text.startsWith("\uFEFF")) text.substring(1) else text)
+    } catch (e: FileIOException) {
+      promise.reject(e.code, e.message, e)
+    } catch (e: Exception) {
+      Log.e(logTag, "readText error", e)
+      promise.reject(FileIOErrorCodes.READ_FAILED, e.message, e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(FileIOErrorCodes.READ_FAILED, "File is too large to read as text", e)
+    }
+  }
+
   fun saveText(
     text: String,
     destination: ReadableMap,

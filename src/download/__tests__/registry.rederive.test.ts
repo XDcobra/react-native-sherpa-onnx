@@ -2,15 +2,27 @@ const mockFiles = new Map<string, string>();
 
 jest.mock('@dr.pogodin/react-native-fs', () => ({
   DocumentDirectoryPath: '/mock/docs',
-  exists: jest.fn(async (p: string) => mockFiles.has(p)),
-  readFile: jest.fn(async (p: string) => mockFiles.get(p) ?? ''),
-  writeFile: jest.fn(async (p: string, c: string) => {
-    mockFiles.set(p, c);
-  }),
   mkdir: jest.fn(async () => {}),
 }));
 
-jest.mock('../../NativeSherpaOnnx', () => ({ __esModule: true, default: {} }));
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: {
+    readText: jest.fn(async (src: { path: string }) => {
+      const text = mockFiles.get(src.path);
+      if (text === undefined) {
+        throw Object.assign(new Error('not found'), {
+          code: 'FILEIO_NOT_FOUND',
+        });
+      }
+      return text;
+    }),
+    saveText: jest.fn(async (text: string, dest: { path: string }) => {
+      mockFiles.set(dest.path, text);
+      return { outputKind: 'fs', outputPath: dest.path };
+    }),
+  },
+}));
 
 jest.mock('../../detect', () => {
   const { detectModelResultMatchesCategory } = jest.requireActual(

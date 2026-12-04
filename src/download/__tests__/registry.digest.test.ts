@@ -1,9 +1,20 @@
 jest.mock('@dr.pogodin/react-native-fs', () => ({
   DocumentDirectoryPath: '/mock/docs',
   exists: jest.fn(async () => false),
-  readFile: jest.fn(),
-  writeFile: jest.fn(async () => {}),
   mkdir: jest.fn(async () => {}),
+}));
+
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: {
+    readText: jest.fn(async () => {
+      throw Object.assign(new Error('not found'), { code: 'FILEIO_NOT_FOUND' });
+    }),
+    saveText: jest.fn(async (_t: string, d: { path: string }) => ({
+      outputKind: 'fs',
+      outputPath: d.path,
+    })),
+  },
 }));
 
 jest.mock('../../detect', () => ({

@@ -136,6 +136,64 @@ createParentDirectories:(BOOL)createParentDirectories
   });
 }
 
+- (void)readText:(NSDictionary *)source
+       encoding:(NSString *)encoding
+        resolve:(RCTPromiseResolveBlock)resolve
+         reject:(RCTPromiseRejectBlock)reject
+{
+  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    NSString *enc = [encoding lowercaseString];
+    if (![enc isEqualToString:@"utf8"] && ![enc isEqualToString:@"utf-8"]) {
+      reject(kFIOErrInvalidArgument,
+             [NSString stringWithFormat:@"Unsupported text encoding: %@", encoding], nil);
+      return;
+    }
+
+    NSString *errCode = nil, *errMsg = nil;
+    FileIOReadHandle *rh = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
+    if (!rh) {
+      reject(errCode ?: kFIOErrResolveError, errMsg ?: @"Cannot resolve source", nil);
+      return;
+    }
+
+    NSData *data = nil;
+    NSError *readErr = nil;
+    if (rh.isFilePath) {
+      data = [NSData dataWithContentsOfFile:rh.filePath
+                                    options:NSDataReadingMappedIfSafe
+                                      error:&readErr];
+    } else if (rh.stream) {
+      NSMutableData *buf = [NSMutableData data];
+      uint8_t chunk[64 * 1024];
+      [rh.stream open];
+      NSInteger n;
+      while ((n = [rh.stream read:chunk maxLength:sizeof(chunk)]) > 0) {
+        [buf appendBytes:chunk length:(NSUInteger)n];
+      }
+      readErr = n < 0 ? rh.stream.streamError : nil;
+      [rh.stream close];
+      data = n < 0 ? nil : buf;
+    }
+    [rh cleanup];
+
+    if (!data) {
+      reject(kFIOErrReadError, readErr ? readErr.localizedDescription : @"Read failed", readErr);
+      return;
+    }
+
+    // Strict UTF-8: invalid bytes make initWithData return nil instead of silently mangling.
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!text) {
+      reject(kFIOErrReadError, @"File is not valid UTF-8 text", nil);
+      return;
+    }
+    if (text.length > 0 && [text characterAtIndex:0] == 0xFEFF) {
+      text = [text substringFromIndex:1];
+    }
+    resolve(text);
+  });
+}
+
 - (void)saveText:(NSString *)text
      destination:(NSDictionary *)destination
         encoding:(NSString *)encoding
