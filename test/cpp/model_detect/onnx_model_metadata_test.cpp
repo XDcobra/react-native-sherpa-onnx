@@ -4,6 +4,7 @@
  */
 #include "onnx-model-metadata.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-tts-accepts-text.h"
 
 #include <gtest/gtest.h>
 
@@ -136,4 +137,75 @@ TEST(OnnxModelMetadata, DetectTtsModelReportsVitsSpeakerCount) {
   EXPECT_EQ(result.selectedKind, sherpaonnx::TtsModelKind::kVits);
   EXPECT_EQ(result.numSpeakers, 904);
   fs::remove_all(dir);
+}
+
+// --- TtsAcceptsText: lexicon / engine kind / VITS metadata "frontend" ---
+
+namespace {
+
+std::string ModelWithFrontend(const std::string& frontend, bool withKey = true) {
+  std::string m;
+  PutLengthDelimited(&m, 7, std::string(4096, 'g'));
+  if (withKey) PutLengthDelimited(&m, 14, Entry("frontend", frontend));
+  PutLengthDelimited(&m, 14, Entry("language", "English"));
+  return m;
+}
+
+}  // namespace
+
+TEST(TtsAcceptsText, VitsWithCharactersFrontendAcceptsTextWithoutLexicon) {
+  const fs::path dir = TempDir("characters");
+  WriteFile(dir / "model.onnx", ModelWithFrontend("characters"));
+  EXPECT_TRUE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kVits, "",
+                                         (dir / "model.onnx").string()));
+}
+
+TEST(TtsAcceptsText, VitsWithoutFrontendKeyOrOtherValueNeedsALexicon) {
+  const fs::path dir = TempDir("nofrontend");
+  WriteFile(dir / "none.onnx", ModelWithFrontend("", false));
+  WriteFile(dir / "other.onnx", ModelWithFrontend("phonemes"));
+  EXPECT_FALSE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kVits, "",
+                                          (dir / "none.onnx").string()));
+  EXPECT_FALSE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kVits, "",
+                                          (dir / "other.onnx").string()));
+}
+
+TEST(TtsAcceptsText, UnreadableVitsModelCountsAsNoCharacterFrontend) {
+  const fs::path dir = TempDir("unreadable");
+  WriteFile(dir / "broken.onnx", std::string("\x0a\xff\xff\xff\xff\x0f", 6));
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kVits, "",
+                                          (dir / "broken.onnx").string(), &error));
+  EXPECT_FALSE(error.empty());
+  error.clear();
+  EXPECT_FALSE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kVits, "",
+                                          (dir / "missing.onnx").string(), &error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST(TtsAcceptsText, LexiconAlwaysAcceptsAndSkipsTheMetadataRead) {
+  // The model path does not exist: with a lexicon it must not be touched.
+  for (auto kind : {sherpaonnx::TtsModelKind::kVits, sherpaonnx::TtsModelKind::kMatcha,
+                    sherpaonnx::TtsModelKind::kKokoro, sherpaonnx::TtsModelKind::kKitten,
+                    sherpaonnx::TtsModelKind::kZipvoice}) {
+    std::string error;
+    EXPECT_TRUE(sherpaonnx::TtsAcceptsText(kind, "lexicon.txt", "/nonexistent.onnx", &error));
+    EXPECT_TRUE(error.empty());
+  }
+}
+
+TEST(TtsAcceptsText, PocketAndSupertonicNeverNeedALexicon) {
+  EXPECT_TRUE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kPocket, "", ""));
+  EXPECT_TRUE(sherpaonnx::TtsAcceptsText(sherpaonnx::TtsModelKind::kSupertonic, "", ""));
+}
+
+TEST(TtsAcceptsText, OtherEnginesNeedALexicon) {
+  const fs::path dir = TempDir("others");
+  WriteFile(dir / "model.onnx", ModelWithFrontend("characters"));  // only VITS reads "frontend"
+  const std::string path = (dir / "model.onnx").string();
+  for (auto kind : {sherpaonnx::TtsModelKind::kMatcha, sherpaonnx::TtsModelKind::kKokoro,
+                    sherpaonnx::TtsModelKind::kKitten, sherpaonnx::TtsModelKind::kZipvoice,
+                    sherpaonnx::TtsModelKind::kUnknown}) {
+    EXPECT_FALSE(sherpaonnx::TtsAcceptsText(kind, "", path));
+  }
 }

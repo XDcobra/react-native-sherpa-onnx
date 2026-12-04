@@ -81,6 +81,7 @@ target_include_directories(model_detect_test PRIVATE
   "${MODEL_DETECT_DIR}/common"
   "${MODEL_DETECT_DIR}/stt"
   "${MODEL_DETECT_DIR}/tts"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts"
   "${MODEL_DETECT_DIR}/enhancement"
   "${MODEL_DETECT_DIR}/separation"
   "${MODEL_DETECT_DIR}/speaker"
@@ -2456,6 +2457,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     "${TTS_CPP_ROOT}/sherpa-onnx-tts-engine-wrapper.cpp"
     "${TTS_DETECT_ROOT}/tts/sherpa-onnx-validate-tts.cpp"
     "${TTS_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
+    "${TTS_DETECT_ROOT}/common/onnx-model-metadata.cpp"
   )
   target_include_directories(tts_host_test PRIVATE
     "${TTS_CPP_ROOT}"

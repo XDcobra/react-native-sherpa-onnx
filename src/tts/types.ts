@@ -626,11 +626,12 @@ export type TtsLivePipelineOptions = LiveOfflinePipelineBaseOptions & {
 export interface TtsEngine {
   readonly instanceId: string;
   /**
-   * Whether the engine can turn plain text into tokens. `false` when a lexicon model was
-   * started without a lexicon (see the init option `lexicon`): `synthesize` then rejects
-   * text with `TTS_LEXICON_MISSING`, while `tokens` / `phonemeCodepoints` input still
-   * works. Always `true` for models without a lexicon (Pocket, Supertonic). Init never
-   * fails because of it.
+   * Whether the engine can turn plain text into tokens: a lexicon is loaded (option
+   * `lexicon` or one found in the model folder), or the engine is Pocket / Supertonic, or
+   * it is a VITS model whose metadata says `frontend = "characters"`. When `false`,
+   * `synthesize` rejects text with `TTS_LEXICON_MISSING`, while `tokens` /
+   * `phonemeCodepoints` input still works. `true` does not mean the lexicon matches the
+   * language of the text. Init never fails because of it.
    */
   readonly acceptsText: boolean;
   /**

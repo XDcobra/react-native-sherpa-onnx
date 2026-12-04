@@ -9,6 +9,7 @@
 #include "../ort/OomInjection.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
+#include "sherpa-onnx-tts-accepts-text.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -113,8 +114,8 @@ public:
     bool initialized = false;
     std::string modelDir;
     TtsModelKind modelKind = TtsModelKind::kUnknown;
-    /** OfflineTts::HasTextFrontend() of the loaded engine. */
-    bool hasTextFrontend = true;
+    /** TtsAcceptsText() of the loaded engine (see sherpa-onnx-tts-accepts-text.h). */
+    bool acceptsText = true;
     std::optional<sherpa_onnx::cxx::OfflineTts> tts;
 };
 
@@ -318,10 +319,15 @@ TtsInitializeResult TtsWrapper::initialize(
         pImpl->initialized = true;
         pImpl->modelDir = modelDir;
         pImpl->modelKind = detect.selectedKind;
-        pImpl->hasTextFrontend = pImpl->tts.value().HasTextFrontend();
-        result.acceptsText = pImpl->hasTextFrontend;
+        {
+            std::string readError;
+            pImpl->acceptsText = TtsAcceptsText(
+                detect.selectedKind, detect.paths.lexicon, detect.paths.ttsModel, &readError);
+            if (!readError.empty()) LOGE("TTS: %s; treating the model as having no character frontend", readError.c_str());
+        }
+        result.acceptsText = pImpl->acceptsText;
 
-        LOGI("TTS: Initialization successful (acceptsText=%d)", pImpl->hasTextFrontend ? 1 : 0);
+        LOGI("TTS: Initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
         LOGI("TTS: Sample rate: %d Hz", pImpl->tts.value().SampleRate());
         LOGI("TTS: Number of speakers: %d", pImpl->tts.value().NumSpeakers());
 
@@ -500,10 +506,15 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         pImpl->initialized = true;
         pImpl->modelDir = "custom";
         pImpl->modelKind = selectedKind;
-        pImpl->hasTextFrontend = pImpl->tts.value().HasTextFrontend();
-        result.acceptsText = pImpl->hasTextFrontend;
+        {
+            std::string readError;
+            pImpl->acceptsText = TtsAcceptsText(
+                selectedKind, paths.lexicon, paths.ttsModel, &readError);
+            if (!readError.empty()) LOGE("TTS: %s; treating the model as having no character frontend", readError.c_str());
+        }
+        result.acceptsText = pImpl->acceptsText;
 
-        LOGI("TTS: Custom initialization successful (acceptsText=%d)", pImpl->hasTextFrontend ? 1 : 0);
+        LOGI("TTS: Custom initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
         result.success = true;
         result.detectedModels.push_back({modelType, "custom"});
         return result;
@@ -541,7 +552,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     }
 
-    if (!pImpl->hasTextFrontend) {
+    if (!pImpl->acceptsText) {
         SetGenerateError(&result, TtsErrorLexiconMissing());
         return result;
     }
@@ -596,7 +607,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     }
 
-    if (!pImpl->hasTextFrontend) {
+    if (!pImpl->acceptsText) {
         SetGenerateError(&result, TtsErrorLexiconMissing());
         return result;
     }
@@ -658,7 +669,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
             SetGenerateError(&result, TtsErrorEmptyText());
             return result;
         }
-        if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+        if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
             SetGenerateError(&result, TtsErrorLexiconMissing());
             return result;
         }
@@ -710,7 +721,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         SetGenerateError(&result, TtsErrorEmptyText());
         return result;
     }
-    if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+    if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
         SetGenerateError(&result, TtsErrorLexiconMissing());
         return result;
     }
@@ -795,7 +806,7 @@ bool TtsWrapper::generateStream(
         return false;
     }
 
-    if (!pImpl->hasTextFrontend) {
+    if (!pImpl->acceptsText) {
         SetGenerateError(finalAudio, TtsErrorLexiconMissing());
         return false;
     }
@@ -853,7 +864,7 @@ bool TtsWrapper::generateStream(
         return false;
     }
 
-    if (!pImpl->hasTextFrontend) {
+    if (!pImpl->acceptsText) {
         SetGenerateError(finalAudio, TtsErrorLexiconMissing());
         return false;
     }
@@ -916,7 +927,7 @@ bool TtsWrapper::generateStream(
             SetGenerateError(finalAudio, TtsErrorEmptyText());
             return false;
         }
-        if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+        if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
             SetGenerateError(finalAudio, TtsErrorLexiconMissing());
             return false;
         }
@@ -972,7 +983,7 @@ bool TtsWrapper::generateStream(
         SetGenerateError(finalAudio, TtsErrorEmptyText());
         return false;
     }
-    if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+    if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
         SetGenerateError(finalAudio, TtsErrorLexiconMissing());
         return false;
     }
@@ -1039,7 +1050,7 @@ bool TtsWrapper::isInitialized() const {
 }
 
 bool TtsWrapper::acceptsText() const {
-    return pImpl->initialized && pImpl->hasTextFrontend;
+    return pImpl->initialized && pImpl->acceptsText;
 }
 
 void TtsWrapper::release() {
@@ -1048,7 +1059,7 @@ void TtsWrapper::release() {
         pImpl->initialized = false;
         pImpl->modelDir.clear();
         pImpl->modelKind = TtsModelKind::kUnknown;
-        pImpl->hasTextFrontend = true;
+        pImpl->acceptsText = true;
         LOGI("TTS: Resources released");
     }
 }

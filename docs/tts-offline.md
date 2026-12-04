@@ -201,7 +201,24 @@ const run = tts.synthesize(textBuf, audioBuf, {
 
 VITS/Piper, Mimic3, Matcha, Kokoro, Kitten and ZipVoice turn words into tokens only through lexicon files (upstream removed espeak-ng). A word that is in none of the loaded lexicons is skipped without an error; without any lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init succeeds and raw text is rejected (`TTS_LEXICON_MISSING`, see `acceptsText`). Pocket and Supertonic have no lexicon. `espeak-ng-data` is ignored.
 
-**`acceptsText`.** `createTts` never fails because a lexicon is missing. The engine reports whether it can turn plain text into tokens as `tts.acceptsText`: `false` for a lexicon model started without a lexicon, `true` otherwise. While it is `false`, `synthesize` rejects plain text (batch, streaming and live pipeline) with `TTS_LEXICON_MISSING` instead of returning empty audio; input given as `tokens` / `phonemeCodepoints` still works.
+**`acceptsText`.** `createTts` never fails because a lexicon is missing. The engine reports whether it can turn plain text into tokens as `tts.acceptsText`. While it is `false`, `synthesize` rejects plain text (batch, streaming and live pipeline) with `TTS_LEXICON_MISSING` instead of returning empty audio; input given as `tokens` / `phonemeCodepoints` still works. The value is decided once at init:
+
+`acceptsText` = a lexicon is loaded (the `lexicon` option, or one detected in the model folder) **or** the engine is Pocket or Supertonic **or** the engine is VITS and the model's ONNX metadata has `frontend = "characters"`.
+
+| Engine | Plain text without a lexicon | Why |
+|---|---|---|
+| VITS / Piper, Mimic3, Coqui, icefall, inflect, Melo, jieba/g2pw | `false` | Upstream builds a lexicon frontend and needs the lexicon file; Melo drops every word without one, jieba/g2pw exits on an empty one |
+| VITS with metadata `frontend = "characters"` | `true` | Upstream uses its character frontend, which needs no lexicon |
+| Matcha | `false` | Text goes only through the lexicon |
+| Kokoro | `false` | Text goes only through the lexicon |
+| Kitten | `false` | Text goes only through the lexicon |
+| ZipVoice | `false` | Text goes only through the lexicons |
+| Pocket | `true` | Phonemizes internally from its own vocabulary files |
+| Supertonic | `true` | Phonemizes internally (unicode indexer) |
+
+With a lexicon, every engine above reports `true`. `true` only says that a lexicon is loaded: it does not say that the lexicon fits the language of the text. Words missing from it are still skipped, and a text with no known word ends in `TTS_EMPTY_OUTPUT`.
+
+The `frontend` key is read from the model file itself, only for a VITS model without a lexicon, straight from the protobuf header (no ONNX Runtime session, no weights loaded; a few KB read whatever the model size). If the file cannot be read, the model counts as having no character frontend and `acceptsText` is `false`. Models are read from plain files on disk.
 
 **What the SDK does.** It lists the lexicons a source publishes and downloads one into a folder shared by all models ([Lexicons in the download manager](download-manager.md#lexicons)), and it loads the lexicon you pass at init. It does not decide which model needs which lexicon, and it never downloads one by itself.
 
@@ -373,7 +390,7 @@ const { sampleRate, numSpeakers } = await tts.getModelInfo();
 readonly acceptsText: boolean
 ```
 
-`false` when the engine cannot turn plain text into tokens (a lexicon model started without a lexicon); `synthesize` then rejects text with `TTS_LEXICON_MISSING`. See [Lexicons](#lexicons).
+`false` when the engine cannot turn plain text into tokens (no lexicon loaded, and not Pocket, Supertonic or a VITS character-frontend model); `synthesize` then rejects text with `TTS_LEXICON_MISSING`. `true` does not mean the lexicon matches the text's language. Per-engine table: [Lexicons](#lexicons).
 
 ```ts
 if (!tts.acceptsText) showLexiconPicker();
@@ -607,7 +624,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed), or a generate call on an engine that is not ready (also the code of a live pipeline whose engine was released) |
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
 | `TTS_INVALID_ARGUMENT` + `lexicon` | `createTts` | The `lexicon` option does not fit the model type (an array for `vits`, any lexicon for `pocket` / `supertonic`), is empty, or a path contains ','. Native init rejects the same cases and a `lexicon` combined with `lexiconLanguageId` with `TTS_INIT_FAILED` |
-| `TTS_LEXICON_MISSING` | `synthesize` (batch, streaming, live pipeline) | Plain text was given while `tts.acceptsText` is `false`: the engine has no lexicon, so every word would be dropped. Pass `lexicon` at init, or synthesize with `tokens` / `phonemeCodepoints`. Never thrown by `createTts` |
+| `TTS_LEXICON_MISSING` | `synthesize` (batch, streaming, live pipeline) | Plain text was given while `tts.acceptsText` is `false`: the engine has no lexicon and no built-in text frontend, so every word would be dropped. Pass `lexicon` at init, or synthesize with `tokens` / `phonemeCodepoints`. Never thrown by `createTts` |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `synthesize` | `numSteps` set on Zipvoice / Pocket without `voiceClone.referenceAudio` |

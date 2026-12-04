@@ -47,7 +47,7 @@ struct TtsInitializeResult {
     /** When success is false, optional error message (e.g. from DetectTtsModel or OfflineTts::Create). */
     std::string error;
     /**
-     * Whether the engine can convert plain text to tokens (OfflineTts::HasTextFrontend()).
+     * Whether the engine can convert plain text to tokens (see sherpa-onnx-tts-accepts-text.h).
      * False e.g. for a lexicon model started without a lexicon: synthesis then needs
      * tokens or phonemes and rejects plain text with TTS_LEXICON_MISSING.
      */
