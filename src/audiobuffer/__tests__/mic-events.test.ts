@@ -3,6 +3,8 @@ jest.mock('react-native', () => {
     createEmptyLiveAudioBuffer: jest.fn(),
     releasePipelineAudioBuffer: jest.fn(),
     resumeMicToLiveAudioBuffer: jest.fn(),
+    pauseMicToLiveAudioBuffer: jest.fn(),
+    getMicCaptureState: jest.fn(),
     listAvailableInputDevices: jest.fn(),
   };
 
@@ -46,6 +48,8 @@ import {
   createEmptyLiveAudioBuffer,
   releasePipelineAudioBuffer,
   resumeMicToLiveAudioBuffer,
+  pauseMicToLiveAudioBuffer,
+  getMicCaptureState,
   PipelineAudioErrorCode,
 } from '../index';
 import { subscribeAudioInputDevicesChanged } from '../../audio';
@@ -87,11 +91,11 @@ describe('mic input routing events', () => {
 
   it('delivers inputChanged, interrupted and interruptionEnded to the buffer callbacks', async () => {
     const onMicInputChanged = jest.fn();
-    const onMicInterrupted = jest.fn();
+    const onMicPaused = jest.fn();
     const onMicInterruptionEnded = jest.fn();
     await create({
       onMicInputChanged,
-      onMicInterrupted,
+      onMicPaused,
       onMicInterruptionEnded,
     });
 
@@ -106,7 +110,7 @@ describe('mic input routing events', () => {
       },
     });
     emitEvent('pipelineLiveMicEvent', {
-      type: 'interrupted',
+      type: 'paused',
       liveBufferId,
       reason: 'interruption',
     });
@@ -117,7 +121,7 @@ describe('mic input routing events', () => {
     });
     // other buffer: ignored
     emitEvent('pipelineLiveMicEvent', {
-      type: 'interrupted',
+      type: 'paused',
       liveBufferId: 'live_33333333-3333-3333-3333-333333333333',
       reason: 'interruption',
     });
@@ -131,8 +135,8 @@ describe('mic input routing events', () => {
         kind: 'built_in_mic',
       },
     });
-    expect(onMicInterrupted).toHaveBeenCalledTimes(1);
-    expect(onMicInterrupted).toHaveBeenCalledWith({
+    expect(onMicPaused).toHaveBeenCalledTimes(1);
+    expect(onMicPaused).toHaveBeenCalledWith({
       liveBufferId,
       reason: 'interruption',
     });
@@ -181,7 +185,7 @@ describe('mic input routing events', () => {
 
   it('stops listening when the buffer is released', async () => {
     const ref = await create({
-      onMicInterrupted: jest.fn(),
+      onMicPaused: jest.fn(),
     });
     expect(rn.__listenerCount('pipelineLiveMicEvent')).toBe(1);
     await releasePipelineAudioBuffer(ref);
@@ -193,6 +197,57 @@ describe('mic input routing events', () => {
     mockNative.resumeMicToLiveAudioBuffer.mockResolvedValue(undefined);
     await resumeMicToLiveAudioBuffer();
     expect(mockNative.resumeMicToLiveAudioBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivers paused reasons and resumed', async () => {
+    const onMicPaused = jest.fn();
+    const onMicResumed = jest.fn();
+    await create({ onMicPaused, onMicResumed });
+    for (const reason of ['user', 'input_lost', 'bogus']) {
+      emitEvent('pipelineLiveMicEvent', {
+        type: 'paused',
+        liveBufferId,
+        reason,
+      });
+    }
+    emitEvent('pipelineLiveMicEvent', { type: 'resumed', liveBufferId });
+    expect(onMicPaused.mock.calls.map((c) => c[0].reason)).toEqual([
+      'user',
+      'input_lost',
+      'interruption',
+    ]);
+    expect(onMicResumed).toHaveBeenCalledWith({ liveBufferId });
+  });
+
+  it('pauses through the native module', async () => {
+    mockNative.pauseMicToLiveAudioBuffer.mockResolvedValue(undefined);
+    await pauseMicToLiveAudioBuffer();
+    expect(mockNative.pauseMicToLiveAudioBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('normalizes the capture state', async () => {
+    mockNative.getMicCaptureState.mockResolvedValue({
+      state: 'paused',
+      pauseReason: 'input_lost',
+      liveBufferId,
+    });
+    expect(await getMicCaptureState()).toEqual({
+      state: 'paused',
+      pauseReason: 'input_lost',
+      liveBufferId,
+    });
+    mockNative.getMicCaptureState.mockResolvedValue({
+      state: 'recording',
+      pauseReason: 'user',
+      liveBufferId,
+    });
+    expect((await getMicCaptureState()).pauseReason).toBeNull();
+    mockNative.getMicCaptureState.mockResolvedValue({ state: 'x' });
+    expect(await getMicCaptureState()).toEqual({
+      state: 'idle',
+      pauseReason: null,
+      liveBufferId: null,
+    });
   });
 
   it('names the mic error codes with the audio prefix', () => {

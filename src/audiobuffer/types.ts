@@ -224,15 +224,36 @@ export interface LiveAudioMicInputChangedEvent {
   reason: 'routeChange' | 'rebuild' | 'resume';
 }
 
-/** The capture is paused (call, Siri, alarm, another app holds the mic). Nothing is appended. */
-export interface LiveAudioMicInterruptedEvent {
+/** Why a mic capture is paused. */
+export type MicPauseReason = 'user' | 'interruption' | 'input_lost';
+
+/**
+ * The capture paused (always with a reason, never silently). Nothing is appended and no live
+ * results arrive until resume; the buffer, spool and live session stay the same.
+ * `user`: `pauseMicToLiveAudioBuffer`. `interruption`: call, Siri, alarm, another app holds the
+ * mic. `input_lost`: no input left or the recorder died (an error event with the code comes too).
+ */
+export interface LiveAudioMicPausedEvent {
   liveBufferId: string;
-  reason: string;
+  reason: MicPauseReason;
+}
+
+/** The capture was resumed in the same buffer. */
+export interface LiveAudioMicResumedEvent {
+  liveBufferId: string;
+}
+
+/** State of the mic capture. */
+export interface MicCaptureState {
+  state: 'idle' | 'recording' | 'paused';
+  /** Set while `paused`. */
+  pauseReason: MicPauseReason | null;
+  liveBufferId: string | null;
 }
 
 /**
- * The interruption is over. `shouldResume` is the system hint. The capture does not resume by
- * itself: call `resumeMicToLiveAudioBuffer`, or stop and finalize.
+ * The interruption is over. `shouldResume` is the system hint. The capture stays paused: call
+ * `resumeMicToLiveAudioBuffer`, or stop and finalize.
  */
 export interface LiveAudioMicInterruptionEndedEvent {
   liveBufferId: string;
@@ -245,7 +266,8 @@ export interface LiveAudioBufferCallbacks {
   onSegment?: (event: LiveAudioBufferSegmentEvent) => void;
   onError?: (event: LiveAudioBufferErrorEvent) => void;
   onMicInputChanged?: (event: LiveAudioMicInputChangedEvent) => void;
-  onMicInterrupted?: (event: LiveAudioMicInterruptedEvent) => void;
+  onMicPaused?: (event: LiveAudioMicPausedEvent) => void;
+  onMicResumed?: (event: LiveAudioMicResumedEvent) => void;
   onMicInterruptionEnded?: (event: LiveAudioMicInterruptionEndedEvent) => void;
 }
 
@@ -356,7 +378,8 @@ export interface CreateEmptyLiveAudioBufferOptions {
   /** Optional JS callback: the mic input changed while recording. */
   onMicInputChanged?: (event: LiveAudioMicInputChangedEvent) => void;
   /** Optional JS callback: the mic capture was paused by an interruption. */
-  onMicInterrupted?: (event: LiveAudioMicInterruptedEvent) => void;
+  onMicPaused?: (event: LiveAudioMicPausedEvent) => void;
+  onMicResumed?: (event: LiveAudioMicResumedEvent) => void;
   /** Optional JS callback: the interruption ended (`shouldResume` is the system hint). */
   onMicInterruptionEnded?: (event: LiveAudioMicInterruptionEndedEvent) => void;
 }

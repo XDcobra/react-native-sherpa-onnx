@@ -56,7 +56,9 @@ import type {
   LiveAudioBufferSegmentEvent,
   LiveAudioBufferErrorEvent,
   LiveAudioMicInputChangedEvent,
-  LiveAudioMicInterruptedEvent,
+  LiveAudioMicPausedEvent,
+  LiveAudioMicResumedEvent,
+  MicCaptureState,
   LiveAudioMicInterruptionEndedEvent,
   LiveAudioIngressSource,
   LiveAudioPipelineWriter,
@@ -270,7 +272,8 @@ const segmentCallbacks = new Map<
 
 type MicEventCallbacks = {
   inputChanged: Set<(event: LiveAudioMicInputChangedEvent) => void>;
-  interrupted: Set<(event: LiveAudioMicInterruptedEvent) => void>;
+  paused: Set<(event: LiveAudioMicPausedEvent) => void>;
+  resumed: Set<(event: LiveAudioMicResumedEvent) => void>;
   interruptionEnded: Set<(event: LiveAudioMicInterruptionEndedEvent) => void>;
 };
 const micCallbacks = new Map<string, MicEventCallbacks>();
@@ -341,12 +344,18 @@ function dispatchMicEvent(rawEvent: {
           : 'routeChange',
     };
     for (const cb of callbacks.inputChanged) cb(event);
-  } else if (rawEvent.type === 'interrupted') {
-    const event: LiveAudioMicInterruptedEvent = {
+  } else if (rawEvent.type === 'paused') {
+    const event: LiveAudioMicPausedEvent = {
       liveBufferId,
-      reason: rawEvent.reason ?? 'interruption',
+      reason:
+        rawEvent.reason === 'user' || rawEvent.reason === 'input_lost'
+          ? rawEvent.reason
+          : 'interruption',
     };
-    for (const cb of callbacks.interrupted) cb(event);
+    for (const cb of callbacks.paused) cb(event);
+  } else if (rawEvent.type === 'resumed') {
+    const event: LiveAudioMicResumedEvent = { liveBufferId };
+    for (const cb of callbacks.resumed) cb(event);
   } else if (rawEvent.type === 'interruptionEnded') {
     const event: LiveAudioMicInterruptionEndedEvent = {
       liveBufferId,
@@ -595,7 +604,8 @@ function maybeTearDownLiveEventSubscriptions(): void {
   const hasMicCallbacks = [...micCallbacks.values()].some(
     (set) =>
       set.inputChanged.size > 0 ||
-      set.interrupted.size > 0 ||
+      set.paused.size > 0 ||
+      set.resumed.size > 0 ||
       set.interruptionEnded.size > 0
   );
 
@@ -675,18 +685,20 @@ export function subscribeLiveAudioBufferEvents(
   }
   if (
     callbacks.onMicInputChanged ||
-    callbacks.onMicInterrupted ||
+    callbacks.onMicPaused ||
+    callbacks.onMicResumed ||
     callbacks.onMicInterruptionEnded
   ) {
     const set = micCallbacks.get(id) ?? {
       inputChanged: new Set(),
-      interrupted: new Set(),
+      paused: new Set(),
+      resumed: new Set(),
       interruptionEnded: new Set(),
     };
     if (callbacks.onMicInputChanged)
       set.inputChanged.add(callbacks.onMicInputChanged);
-    if (callbacks.onMicInterrupted)
-      set.interrupted.add(callbacks.onMicInterrupted);
+    if (callbacks.onMicPaused) set.paused.add(callbacks.onMicPaused);
+    if (callbacks.onMicResumed) set.resumed.add(callbacks.onMicResumed);
     if (callbacks.onMicInterruptionEnded)
       set.interruptionEnded.add(callbacks.onMicInterruptionEnded);
     micCallbacks.set(id, set);
@@ -697,13 +709,14 @@ export function subscribeLiveAudioBufferEvents(
     if (micSet) {
       if (callbacks.onMicInputChanged)
         micSet.inputChanged.delete(callbacks.onMicInputChanged);
-      if (callbacks.onMicInterrupted)
-        micSet.interrupted.delete(callbacks.onMicInterrupted);
+      if (callbacks.onMicPaused) micSet.paused.delete(callbacks.onMicPaused);
+      if (callbacks.onMicResumed) micSet.resumed.delete(callbacks.onMicResumed);
       if (callbacks.onMicInterruptionEnded)
         micSet.interruptionEnded.delete(callbacks.onMicInterruptionEnded);
       if (
         micSet.inputChanged.size === 0 &&
-        micSet.interrupted.size === 0 &&
+        micSet.paused.size === 0 &&
+        micSet.resumed.size === 0 &&
         micSet.interruptionEnded.size === 0
       ) {
         micCallbacks.delete(id);
@@ -1160,7 +1173,8 @@ export async function createEmptyLiveAudioBuffer(
     onSegment,
     onError,
     onMicInputChanged,
-    onMicInterrupted,
+    onMicPaused,
+    onMicResumed,
     onMicInterruptionEnded,
     streamEvents,
     retention,
@@ -1273,11 +1287,13 @@ export async function createEmptyLiveAudioBuffer(
     onSegment ||
     onError ||
     onMicInputChanged ||
-    onMicInterrupted ||
+    onMicPaused ||
+    onMicResumed ||
     onMicInterruptionEnded
       ? subscribeLiveAudioBufferEvents(info.bufferId, {
           onMicInputChanged,
-          onMicInterrupted,
+          onMicPaused,
+          onMicResumed,
           onMicInterruptionEnded,
           onFramesAppended,
           onSegment,
@@ -1551,15 +1567,46 @@ export async function startMicToLiveAudioBuffer(
 }
 
 /**
- * Resume a mic capture that an interruption paused (`onMicInterrupted`). The capture never
- * resumes by itself: after `onMicInterruptionEnded` the app decides (`shouldResume` is the
- * system hint), or stops and finalizes as usual. Audio recorded before the pause is kept and the
- * capture goes on in the same buffer.
- * @throws {Error} `AUDIO_INVALID_STATE` — no capture is paused.
+ * Pause the running mic capture. Nothing is appended and no live results arrive while paused;
+ * the buffer, spool, timeline and live session stay the same, so {@link resumeMicToLiveAudioBuffer}
+ * continues one recording. `onMicPaused` reports reason `user`.
+ * @throws {Error} `AUDIO_INVALID_STATE` — no capture is running.
+ */
+export async function pauseMicToLiveAudioBuffer(): Promise<void> {
+  await getNative().pauseMicToLiveAudioBuffer();
+}
+
+/**
+ * Resume a paused mic capture in the same buffer, whatever the pause reason (`user`,
+ * `interruption`, `input_lost`). The SDK never resumes by itself: after `onMicPaused` (and
+ * `onMicInterruptionEnded`, whose `shouldResume` is the system hint) the app decides, or stops
+ * and finalizes as usual.
+ * @throws {Error} `AUDIO_INVALID_STATE` — no capture exists.
  * @throws {Error} `AUDIO_CAPTURE_FAILED` — the microphone cannot be taken back yet; the capture stays paused.
  */
 export async function resumeMicToLiveAudioBuffer(): Promise<void> {
   await getNative().resumeMicToLiveAudioBuffer();
+}
+
+/** State of the mic capture: `idle`, `recording` or `paused` with its reason. */
+export async function getMicCaptureState(): Promise<MicCaptureState> {
+  const raw =
+    (await getNative().getMicCaptureState()) as Partial<MicCaptureState>;
+  const state =
+    raw.state === 'recording' || raw.state === 'paused' ? raw.state : 'idle';
+  const reason = raw.pauseReason;
+  return {
+    state,
+    pauseReason:
+      state === 'paused' &&
+      (reason === 'user' ||
+        reason === 'interruption' ||
+        reason === 'input_lost')
+        ? reason
+        : null,
+    liveBufferId:
+      typeof raw.liveBufferId === 'string' ? raw.liveBufferId : null,
+  };
 }
 
 /**
@@ -1772,7 +1819,10 @@ export type {
   LiveAudioBufferErrorEvent,
   LiveAudioMicInput,
   LiveAudioMicInputChangedEvent,
-  LiveAudioMicInterruptedEvent,
+  LiveAudioMicPausedEvent,
+  LiveAudioMicResumedEvent,
+  MicCaptureState,
+  MicPauseReason,
   LiveAudioMicInterruptionEndedEvent,
   AudioSegmentationMode,
   AudioSegmentationConfig,
