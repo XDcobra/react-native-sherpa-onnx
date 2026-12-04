@@ -124,9 +124,9 @@ export function getCachePath(
 }
 
 /** Directory of the downloaded lexicon files of one source, shared by all models. */
-export function getLexiconsDir(sourceId?: string): string {
+export function getLexiconsDir(sourceId: string): string {
   return `${DocumentDirectoryPath}/sherpa-onnx/lexicons/sources/${sanitizeSourceId(
-    resolveSourceId(sourceId)
+    sourceId
   )}`;
 }
 
