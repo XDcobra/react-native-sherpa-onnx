@@ -214,7 +214,7 @@ static NSString *const kOfflineEnhancementOomMessage =
       std::lock_guard<std::mutex> engineLock(*engineMutex);
       enhancedResult = wrapperRef->runSamples(
           pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
-      runProvider = it->second->wrapper->executionProvider();
+      runProvider = wrapperRef->executionProvider();
     }
 
     if (!enhancedResult.error.empty()) {

@@ -802,7 +802,7 @@ static void FillSttModelPathsFromDict(
         if (!errorMsg) errorMsg = @"Recognition failed.";
         // An engine run that failed off cpu: STT_PROVIDER_FAILED (the wrapper names it).
         SherpaRejectNativeException(reject, kSttErrTranscribeFailed, errorMsg,
-                                    inst->wrapper->executionProvider());
+                                    wrapperRef->executionProvider());
     } catch (...) {
         reject(kSttErrTranscribeFailed, @"Unknown error during buffer transcription", nil);
     }

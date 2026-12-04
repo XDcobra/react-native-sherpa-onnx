@@ -394,7 +394,7 @@ static NSString *const kOfflineSeparationOomMessage =
         std::lock_guard<std::mutex> engineLock(*engineMutex);
         processResult = wrapperRef->processMonoSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
-        runProvider = it->second->wrapper->executionProvider();
+        runProvider = wrapperRef->executionProvider();
       }
     } catch (const std::bad_alloc &) {
       reject(kOfflineOomCode, kOfflineSeparationOomMessage, nil);
