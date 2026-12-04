@@ -10,6 +10,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Accelerate/Accelerate.h>
+#import <UIKit/UIKit.h>
 #include <time.h>
 
 #include "PaLiveEntry.h"
@@ -134,6 +135,8 @@ static dispatch_source_t g_pa_mic_watchdog = nil;
 static int g_pa_mic_watchdog_strikes = 0;
 static std::atomic<int64_t> g_pa_mic_last_callback_ns{0};
 static std::atomic<bool> g_pa_mic_received_since_rebuild{false};
+static std::atomic<bool> g_pa_mic_app_inactive{false};
+static id g_pa_mic_lifecycle_observers[3] = {nil, nil, nil};
 
 static const int64_t kPaMicWatchdogStallNs = 1000LL * 1000 * 1000;       // no data for ~1 s
 static const int64_t kPaMicWatchdogTickNs = 250LL * 1000 * 1000;
@@ -445,9 +448,23 @@ static void pa_mic_handle_unexpected_stop(uint64_t generation) {
   pa_mic_report_input_if_changed(@"rebuild");
 }
 
+// YES while no audio can be expected although the queue runs: the microphone permission prompt
+// is up (permission still undetermined) or the app is inactive (system dialog over the app).
+static BOOL pa_mic_audio_not_expected(void) {
+  if (g_pa_mic_app_inactive.load()) return YES;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  return [AVAudioSession sharedInstance].recordPermission != AVAudioSessionRecordPermissionGranted;
+#pragma clang diagnostic pop
+}
+
 static void pa_mic_watchdog_tick(void) {
   if (g_pa_mic_state != PaMicRunning || g_pa_mic_audio_queue == NULL) return;
   if ([PaAudioSessionCoordinator shared].interrupted) return;
+  if (pa_mic_audio_not_expected()) {
+    g_pa_mic_last_callback_ns.store(pa_mic_now_ns());
+    return;
+  }
   int64_t idle = pa_mic_now_ns() - g_pa_mic_last_callback_ns.load(std::memory_order_relaxed);
   if (idle < kPaMicWatchdogStallNs) {
     if (g_pa_mic_received_since_rebuild.load(std::memory_order_relaxed)) g_pa_mic_watchdog_strikes = 0;
@@ -553,10 +570,26 @@ static void pa_mic_handle_session_event(PaSessionEventKind kind, NSDictionary *i
 // Installed once by the module: forwards coordinator events to the capture and to JS.
 void paMicInstallSessionHandler(SherpaOnnx *module) {
   PaAudioSessionCoordinator *coordinator = [PaAudioSessionCoordinator shared];
+  NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+  for (int i = 0; i < 3; i++) {
+    if (g_pa_mic_lifecycle_observers[i] != nil) [nc removeObserver:g_pa_mic_lifecycle_observers[i]];
+    g_pa_mic_lifecycle_observers[i] = nil;
+  }
   if (module == nil) {
     [coordinator setSessionEventHandler:nil];
     return;
   }
+  // The watchdog must not count time while a system dialog covers the app (inactive) or the
+  // app is only becoming active again; background (inactive flag cleared) still counts.
+  g_pa_mic_lifecycle_observers[0] = [nc addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+    g_pa_mic_app_inactive.store(true);
+  }];
+  void (^activeAgain)(NSNotification *) = ^(NSNotification *n) {
+    g_pa_mic_app_inactive.store(false);
+    g_pa_mic_last_callback_ns.store(pa_mic_now_ns());
+  };
+  g_pa_mic_lifecycle_observers[1] = [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:activeAgain];
+  g_pa_mic_lifecycle_observers[2] = [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:activeAgain];
   __weak SherpaOnnx *weakModule = module;
   [coordinator setSessionEventHandler:^(PaSessionEventKind kind, NSDictionary *info) {
     dispatch_async(pa_mic_queue(), ^{
