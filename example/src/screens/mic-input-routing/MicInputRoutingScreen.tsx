@@ -249,15 +249,24 @@ export default function MicInputRoutingScreen() {
     setAutoResult('running...');
     const list = await refreshDevices();
     const selectable = list.filter((d) => d.canSelect);
-    const first = selectable.find((d) => d.selected) ?? selectable[0];
-    const order = first
-      ? [first, ...selectable.filter((d) => d.id !== first.id), first]
-      : [];
     const phases: PhaseResult[] = [];
+    let order: PipelineAudioDeviceInfo[] = [];
     const startedAt = Date.now();
     try {
       await start();
       await sleep(3000);
+      // The input in use once the capture runs (the route can differ from the list before it).
+      const state = await getPipelineAudioSessionState();
+      const first =
+        selectable.find((d) => d.id === state.currentInputDeviceId) ??
+        selectable.find((d) => d.selected) ??
+        selectable[0];
+      order = first
+        ? [first, ...selectable.filter((d) => d.id !== first.id), first]
+        : [];
+      lastInputRef.current = first
+        ? { id: first.id, name: first.name, kind: first.kind }
+        : null;
       let before = (await readLevel())?.samples ?? 0;
       let prevTotal = 0;
       const record = async (
