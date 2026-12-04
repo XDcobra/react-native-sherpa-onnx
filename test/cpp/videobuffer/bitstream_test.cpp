@@ -178,6 +178,58 @@ TEST(BitstreamUtil, SampleToAnnexBLeavesAnnexBAndVp9Alone) {
   EXPECT_FALSE(converted);
 }
 
+// `SampleToAnnexBInto` writes the same bytes as `SampleToAnnexB`, straight into
+// a buffer of the caller's.
+TEST(BitstreamUtil, SampleToAnnexBIntoMatchesTheVectorVersion) {
+  const std::vector<uint8_t> nal1 = {0x26, 0x01, 0xaf, 0x08};
+  const std::vector<uint8_t> nal2 = {0x50, 0x01, 0x07};
+  for (int lenMinus1 : {3, 1}) {
+    SCOPED_TRACE(lenMinus1);
+    const int w = lenMinus1 + 1;
+    std::vector<uint8_t> sample;
+    for (const auto* n : {&nal1, &nal2}) {
+      for (int b = w - 1; b >= 0; --b) {
+        sample.push_back(static_cast<uint8_t>(n->size() >> (8 * b)));
+      }
+      sample.insert(sample.end(), n->begin(), n->end());
+    }
+    std::vector<uint8_t> vec;
+    bool conv1 = false;
+    ASSERT_TRUE(BitstreamUtil::SampleToAnnexB(VideoCodec::Hevc, MakeHvcc(lenMinus1),
+                                              sample.data(), sample.size(), &vec, &conv1)
+                    .ok);
+    std::vector<uint8_t> dst(64, 0xEE);
+    size_t written = 0;
+    bool conv2 = false;
+    ASSERT_TRUE(BitstreamUtil::SampleToAnnexBInto(VideoCodec::Hevc, MakeHvcc(lenMinus1),
+                                                  sample.data(), sample.size(), dst.data(),
+                                                  dst.size(), &written, &conv2)
+                    .ok);
+    EXPECT_TRUE(conv2);
+    ASSERT_EQ(written, vec.size());
+    EXPECT_TRUE(std::equal(vec.begin(), vec.end(), dst.begin()));
+    EXPECT_EQ(dst[written], 0xEE);  // nothing written past the sample
+    // A buffer one byte short fails instead of overrunning.
+    std::vector<uint8_t> tight(vec.size() - 1, 0);
+    EXPECT_FALSE(BitstreamUtil::SampleToAnnexBInto(VideoCodec::Hevc, MakeHvcc(lenMinus1),
+                                                   sample.data(), sample.size(), tight.data(),
+                                                   tight.size(), &written, &conv2)
+                     .ok);
+  }
+  // Annex-B and VP9 are not converted and `dst` stays untouched.
+  const std::vector<uint8_t> annexb = {0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x08};
+  std::vector<uint8_t> dst(16, 0xEE);
+  size_t written = 99;
+  bool converted = true;
+  ASSERT_TRUE(BitstreamUtil::SampleToAnnexBInto(VideoCodec::Hevc, MakeHvcc(3), annexb.data(),
+                                                annexb.size(), dst.data(), dst.size(),
+                                                &written, &converted)
+                  .ok);
+  EXPECT_FALSE(converted);
+  EXPECT_EQ(written, 0u);
+  EXPECT_EQ(dst[0], 0xEE);
+}
+
 // A NAL of 256..511 bytes has a length prefix `00 00 01 xx`, which is also how
 // a 3-byte Annex-B start code begins. A sample that walks exactly as
 // length-prefixed NAL units is length-prefixed.

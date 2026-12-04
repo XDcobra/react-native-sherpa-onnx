@@ -32,7 +32,15 @@ Handles are typed per feature (`SttPipelineHandle`, `EnhancementPipelineHandle`,
 | **`stop()`** | **Hard cancel**: tear down the worker, unblock waits. | Use for user cancel or when you will release buffers immediately. After stop, the handle is **terminal** — further control calls may fail with “pipeline not found”. |
 | **`flush()`** | **Soft barrier**: “drain remaining work now” — exact semantics **differ by feature** (tail audio, tail text segments, segmentation `flushFinal`, …). | Call when inputs are **logically complete** (e.g. mic stopped, live text **finalized**) so the worker can emit **final** partials/segments/chunks. **Not** a substitute for buffer `finalize*` if the feature still expects more commits. |
 | **`reset()`** | Clear **internal stream state** of the model/worker where supported; may **not** stop the pipeline. | Use for “new utterance / same session” patterns when the feature documents it. |
-| **`getStatus()`** | Snapshot: `isRunning`, chunk counts, `unitsRead` / `unitsWritten`, `error`. | Polling, debug UI, tests. |
+| **`getStatus()`** | Snapshot: `isRunning`, chunk counts, `unitsRead` / `unitsWritten`, `error`, and `errorCode` (the module's code for `error`, for example `STT_OUT_OF_MEMORY`; `null` when the failure has none). | Polling, debug UI, tests. |
+
+**`completed` rejection code:** when the worker fails, `completed` rejects with an `Error` whose `code` is the **module's own code** for that failure (for example `STT_OUT_OF_MEMORY`, `KWS_INTERNAL_ERROR`, `VAD_INTERNAL_ERROR`, `DIARIZATION_FAILED`) and whose `completion` property holds the payload. `PIPELINE_FAILED` is only the **fallback** used when native sends no code. A pipeline that cannot be **started** rejects `enhance` / `spot` / `start` with the module's start code (some modules use `PIPELINE_FAILED` there). The same code is on `getStatus().errorCode`.
+
+**Observing `completed`:** the SDK marks `completed` as handled, so a failed pipeline whose handle nobody awaits does not raise an "unhandled promise rejection". Await it (or chain `.then`/`.catch`) when the failure matters; `getStatus()` and the `streamingPipelineCompleted` event carry the same code.
+
+**Stop versus failure:** if a worker already failed (for example `STT_OUT_OF_MEMORY`) when `stop()` is called, `completed` rejects with that failure and its code, not with `reason: 'stopped'`. A failure that is a consequence of the stop itself, or that happens after the stop request, still completes with `reason: 'stopped'`. Same on Android and iOS.
+
+**Calls on a finished handle:** `flush()` and `reset()` on a handle whose pipeline already ended are not sent to native. A pipeline that **failed** rejects with that failure: the same `Error` shape as `completed` (`code` = module code such as `PUNCTUATION_OUT_OF_MEMORY`, `completion` = payload), not a "Pipeline not found" error. A pipeline that ended normally or was stopped rejects with `PIPELINE_NOT_RUNNING`. `stop()` stays a harmless no-op. Applies to every module that returns a pipeline handle, on Android and iOS.
 
 **`completed` typing:** Pipeline handles expose **`Promise<StreamingPipelineCompletion>`** (see `StreamingPipelineHandle` in `react-native-sherpa-onnx/audiobuffer`).
 

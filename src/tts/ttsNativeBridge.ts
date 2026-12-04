@@ -14,7 +14,10 @@ import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
-import { resolveTtsCustomConfigPaths } from './customConfig';
+import {
+  resolveTtsCustomConfigPaths,
+  resolveTtsLexiconSources,
+} from './customConfig';
 import { sdkError } from '../sdkError';
 
 export type FlattenedTtsModelNativeOptions = {
@@ -177,6 +180,10 @@ export async function buildTtsInitBridgeOptions(
   }
 
   const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const lexicon =
+    options.lexicon !== undefined
+      ? await resolveTtsLexiconSources(options.modelType, options.lexicon)
+      : undefined;
   return {
     initMode: 'auto',
     modelDir,
@@ -187,6 +194,7 @@ export async function buildTtsInitBridgeOptions(
     ...(options.lexiconLanguageId !== undefined
       ? { lexiconLanguageId: options.lexiconLanguageId }
       : {}),
+    ...(lexicon !== undefined ? { lexicon } : {}),
     ...scalarFields,
   };
 }

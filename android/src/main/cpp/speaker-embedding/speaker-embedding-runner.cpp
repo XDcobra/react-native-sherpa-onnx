@@ -1,6 +1,7 @@
 #include "speaker-embedding-runner.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
+#include "../ort/OomInjection.h"
 
 #include "speaker-embedding-registry-key.h"
 #include "../ort/NativeRunGuard.h"
@@ -172,7 +173,8 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
       key.provider, "speaker embedding",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.provider = step.engine_provider.c_str();
-        if (!GuardNativeRun("SherpaOnnxCreateSpeakerEmbeddingExtractor", error, [&] {
+        if (!GuardNativeRunRethrowOom("SherpaOnnxCreateSpeakerEmbeddingExtractor", error, [&] {
+              SHERPAONNX_INJECT_OOM("speaker_embedding", kInit);
               extractor = SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
             })) {
           extractor = nullptr;
@@ -185,7 +187,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
         return true;
       });
   if (!ladder.ok) {
-    return Status::Fail(kErrInit, ladder.error);
+    return Status::Fail(ladder.out_of_memory ? kErrOutOfMemory : kErrInit, ladder.error);
   }
 
   auto created = std::make_shared<SharedExtractor>();
@@ -253,10 +255,10 @@ Status SpeakerEmbeddingRunner::Compute(
   // provider error; the C++ exception becomes a failed Status.
   const SherpaOnnxOnlineStream* stream = nullptr;
   Status result = Status::Ok();
-  std::string guardError;
-  bool outOfMemory = false;
-  if (!GuardNativeRun("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
-                      &guardError, &outOfMemory, [&] {
+  NativeRunFailure guardFailure;
+  if (!GuardNativeRunReport("SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
+                            &guardFailure, [&] {
+                        SHERPAONNX_INJECT_OOM("speaker_embedding", kRun);
                         result = [&]() -> Status {
       const auto* extractor = impl_->shared->extractor;
       const int32_t dim = impl_->shared->dim;
@@ -333,15 +335,17 @@ Status SpeakerEmbeddingRunner::Compute(
     }
     out_embedding->clear();
     const std::string provider_code =
-        outOfMemory ? std::string()
-                    : sherpa_onnx::ProviderFailedCode("SPEAKER_EMBEDDING",
-                                                      impl_->shared->execution_provider);
+        guardFailure.outOfMemory
+            ? std::string()
+            : sherpa_onnx::ProviderFailedCode("SPEAKER_EMBEDDING",
+                                              impl_->shared->execution_provider);
     if (!provider_code.empty()) {
-      return Status::Fail(
-          provider_code.c_str(),
-          sherpa_onnx::ProviderFailedMessage(guardError, impl_->shared->execution_provider));
+      return Status::Fail(provider_code.c_str(),
+                          sherpa_onnx::ProviderFailedMessage(
+                              guardFailure.message, impl_->shared->execution_provider));
     }
-    return Status::Fail(kErrCompute, guardError);
+    return Status::Fail(guardFailure.outOfMemory ? kErrOutOfMemory : kErrCompute,
+                        guardFailure.message);
   }
   return result;
 }

@@ -26,6 +26,10 @@ import {
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import {
+  runStreamingPipelineControl,
+  markPipelineCompletionHandled,
+} from '../audiobuffer/streamingPipelineControl';
 import type {
   LiveAudioBufferIdSource,
   LiveAudioBufferRef,
@@ -91,10 +95,9 @@ function createSeparationPipelineHandle(
     }
   };
 
-  const completed =
-    createStreamingPipelineCompletionPromise(pipelineId).finally(
-      detachIfNeeded
-    );
+  const completed = markPipelineCompletionHandled(
+    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
+  );
 
   return {
     instanceId,
@@ -108,10 +111,14 @@ function createSeparationPipelineHandle(
       }
     },
     async flush(): Promise<void> {
-      await SherpaOnnx.flushStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.flushStreamingPipeline(pipelineId)
+      );
     },
     async reset(): Promise<void> {
-      await SherpaOnnx.resetStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.resetStreamingPipeline(pipelineId)
+      );
     },
     async getStatus() {
       return SherpaOnnx.getStreamingPipelineStatus(pipelineId);

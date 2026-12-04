@@ -1,5 +1,6 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
 
@@ -82,7 +83,10 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
       requestedProvider, "keyword spotting",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider.c_str();
-        if (!GuardNativeRun("SherpaOnnxCreateKeywordSpotter", error, [&] { spotter_ = SherpaOnnxCreateKeywordSpotter(&config); })) {
+        if (!GuardNativeRunRethrowOom("SherpaOnnxCreateKeywordSpotter", error, [&] {
+              SHERPAONNX_INJECT_OOM("kws", kInit);
+              spotter_ = SherpaOnnxCreateKeywordSpotter(&config);
+            })) {
           spotter_ = nullptr;
           return false;
         }
@@ -93,7 +97,9 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
         return true;
       });
   if (!ladder.ok) {
+    spotter_ = nullptr;
     result.error = ladder.error;
+    result.outOfMemory = ladder.out_of_memory;
     KWS_LOGE("init fail: %s", result.error.c_str());
     return result;
   }
@@ -142,8 +148,9 @@ bool KwsEngineWrapper::createStream(
     return false;
   }
   const SherpaOnnxOnlineStream* stream = nullptr;
-  std::string createError;
-  if (!GuardNativeRun("SherpaOnnxCreateKeywordStream", &createError, [&] {
+  NativeRunFailure createFailure;
+  if (!GuardNativeRunReport("SherpaOnnxCreateKeywordStream", &createFailure, [&] {
+        SHERPAONNX_INJECT_OOM("kws", kRun);
         if (keywords.empty()) {
           stream = SherpaOnnxCreateKeywordStream(spotter_);
         } else {
@@ -153,7 +160,9 @@ bool KwsEngineWrapper::createStream(
       })) {
     // Keywords that cannot be encoded against the model's tokens throw.
     KWS_LOGE("createStream failed streamId=%s: %s", streamId.c_str(),
-             createError.c_str());
+             createFailure.message.c_str());
+    // A failed allocation is not an invalid keyword: let the caller's guard report it.
+    if (createFailure.outOfMemory) throw NativeBadAlloc(createFailure.message);
     return false;
   }
   if (stream == nullptr) {
@@ -174,6 +183,7 @@ void KwsEngineWrapper::acceptWaveform(
   if (stream == nullptr || samples == nullptr || n == 0) {
     return;
   }
+  SHERPAONNX_INJECT_OOM("kws", kRun);
   SherpaOnnxOnlineStreamAcceptWaveform(
       stream, sampleRate, samples, static_cast<int32_t>(n));
 }
@@ -200,8 +210,10 @@ void KwsEngineWrapper::decode(const std::string& streamId) {
     return;
   }
   // Under a provider other than cpu a failure is KWS_PROVIDER_FAILED.
-  sherpa_onnx::RunEngine("KWS", executionProvider_,
-                         [&] { SherpaOnnxDecodeKeywordStream(spotter_, stream); });
+  sherpa_onnx::RunEngine("KWS", executionProvider_, [&] {
+    SHERPAONNX_INJECT_OOM("kws", kRun);
+    SherpaOnnxDecodeKeywordStream(spotter_, stream);
+  });
 }
 
 KwsEngineStreamResult KwsEngineWrapper::getResult(

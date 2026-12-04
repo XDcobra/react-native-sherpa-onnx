@@ -24,6 +24,60 @@ bool HostInferenceEnabled() {
   return v == "1" || v == "true" || v == "TRUE" || v == "yes" || v == "YES";
 }
 
+// Minimal ONNX ModelProto (one Identity node) that only carries metadata_props.
+void PutVarint(std::string& out, uint64_t v) {
+  while (v >= 0x80) {
+    out.push_back(static_cast<char>((v & 0x7f) | 0x80));
+    v >>= 7;
+  }
+  out.push_back(static_cast<char>(v));
+}
+
+void PutBytes(std::string& out, int field, const std::string& data) {
+  PutVarint(out, (static_cast<uint64_t>(field) << 3) | 2);
+  PutVarint(out, data.size());
+  out += data;
+}
+
+std::string MetadataOnlyOnnx(
+    const std::vector<std::pair<std::string, std::string>>& meta) {
+  std::string m;
+  PutVarint(m, (1u << 3) | 0);  // ir_version
+  PutVarint(m, 8);
+  std::string opset;
+  PutVarint(opset, (2u << 3) | 0);
+  PutVarint(opset, 13);
+  PutBytes(m, 8, opset);
+  auto value_info = [](const std::string& name) {
+    std::string tensor;
+    PutVarint(tensor, (1u << 3) | 0);  // elem_type = FLOAT
+    PutVarint(tensor, 1);
+    std::string type;
+    PutBytes(type, 1, tensor);
+    std::string vi;
+    PutBytes(vi, 1, name);
+    PutBytes(vi, 2, type);
+    return vi;
+  };
+  std::string node;
+  PutBytes(node, 1, "x");
+  PutBytes(node, 2, "y");
+  PutBytes(node, 4, "Identity");
+  std::string graph;
+  PutBytes(graph, 1, node);
+  PutBytes(graph, 2, "g");
+  PutBytes(graph, 11, value_info("x"));
+  PutBytes(graph, 12, value_info("y"));
+  PutBytes(m, 7, graph);
+  for (const auto& kv : meta) {
+    std::string e;
+    PutBytes(e, 1, kv.first);
+    PutBytes(e, 2, kv.second);
+    PutBytes(m, 14, e);
+  }
+  return m;
+}
+
 }  // namespace
 
 TEST(SttOnlineHost, NotInitializedUntilCreate) {
@@ -149,6 +203,39 @@ TEST(SttOnlineHost, InitAutoRejectsBpeUnitWhenModelDirHasNoVocab) {
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << r.error;
   std::filesystem::remove_all(dir);
+}
+
+TEST(SttOnlineHost, UpstreamModelTypeLeavesTransducersToEncoderMetadata) {
+  EXPECT_EQ(sherpaonnx::OnlineSttUpstreamModelType("transducer"), "");
+  EXPECT_EQ(sherpaonnx::OnlineSttUpstreamModelType("nemo_transducer"), "");
+  EXPECT_EQ(sherpaonnx::OnlineSttUpstreamModelType("paraformer"), "paraformer");
+  EXPECT_EQ(sherpaonnx::OnlineSttUpstreamModelType("zipformer2_ctc"),
+            "zipformer2");
+  EXPECT_EQ(sherpaonnx::OnlineSttUpstreamModelType("nemo_ctc"), "nemo_ctc");
+  EXPECT_EQ(sherpaonnx::OnlineSttUpstreamModelType("tone_ctc"), "t_one");
+}
+
+TEST(SttOnlineHost, InitCustomTransducerWithIncompleteEncoderMetadataIsCodedError) {
+  // Encoder says zipformer2 but lacks its metadata: upstream would exit(-1).
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_guard";
+  std::filesystem::create_directories(dir);
+  const auto onnx = (dir / "m.onnx").string();
+  {
+    std::ofstream f(onnx, std::ios::binary);
+    f << MetadataOnlyOnnx({{"model_type", "zipformer2"}});
+  }
+  { std::ofstream(dir / "tokens.txt") << "<blk> 0\n"; }
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.encoder = onnx;
+  paths.decoder = onnx;
+  paths.joiner = onnx;
+  paths.tokens = (dir / "tokens.txt").string();
+  sherpaonnx::OnlineSttWrapper stt;
+  const auto r = InitFakeTransducer(stt, paths, "", "");
+  std::filesystem::remove_all(dir);
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("not compatible"), std::string::npos) << r.error;
+  EXPECT_FALSE(stt.isInitialized());
 }
 
 TEST(SttOnlineHost, UnloadSafeWhenUninitialized) {

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -21,15 +22,6 @@
 #import "../../provider/SherpaProviderErrors.h"
 
 namespace {
-
-dispatch_queue_t SpeakerEmbeddingSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.speakerembedding", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 std::optional<std::string> OptionalUtf8String(NSString *value) {
   if (value == nil || [value length] == 0) {
@@ -154,9 +146,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           options.modelType());
     }
 
-    std::lock_guard<std::mutex> lock(
-        sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_mutex);
-    // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
+    // The model load below takes seconds; g_speaker_embedding_mutex is held only for the map
+    // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
     auto inst = std::make_shared<sherpaonnx::SpeakerEmbeddingExtractorWrapper>();
 
     sherpaonnx::SpeakerEmbeddingInitializeResult result;
@@ -176,18 +167,32 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           scalars.debug);
     }
 
+    std::shared_ptr<sherpaonnx::SpeakerEmbeddingExtractorWrapper> replaced;
+    {
+      std::lock_guard<std::mutex> lock(
+          sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_mutex);
+      auto &extractors = sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_extractors;
+      auto it = extractors.find(instanceIdStr);
+      if (it != extractors.end()) {
+        replaced = std::move(it->second);
+        extractors.erase(it);
+      }
+      if (result.success) {
+        extractors[instanceIdStr] = std::move(inst);
+      }
+    }
+    replaced.reset();
+
     if (!result.success) {
-      sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_extractors.erase(
-          instanceIdStr);
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize speaker embedding extractor"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(@"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg, nil);
+      reject(result.errorCode == sherpaonnx::speaker_embedding::kErrOutOfMemory
+                 ? @"SPEAKER_EMBEDDING_OUT_OF_MEMORY"
+                 : @"SPEAKER_EMBEDDING_INIT_FAILED",
+             errorMsg, nil);
       return;
     }
-
-    sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_extractors[instanceIdStr] =
-        std::move(inst);
 
     resolve(@{
       @"success": @YES,
@@ -263,7 +268,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // kept by the registry and applied here.
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
-  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
   sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
   @try {
     int rangeStart = -1;
@@ -410,7 +415,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // Off the method queue so a cancel can be delivered while it computes.
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
-  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
   sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
   @try {
     int rangeStart = -1;
@@ -561,6 +566,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
 
+  // Off the module queue, one call per instance at a time.
+  SherpaOnnxRunInference(@"speakerEmbedding", instanceId, ^{
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -640,6 +647,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
            [NSString stringWithFormat:@"Speaker verify offline failed: %@", @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)enrollSpeakerOffline:(NSString *)instanceId
@@ -694,6 +702,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string managerIdStr = [managerId UTF8String];
   const std::string nameStr = [name UTF8String];
 
+  // Off the module queue, one call per instance at a time.
+  SherpaOnnxRunInference(@"speakerEmbedding", instanceId, ^{
   @try {
     auto extractor =
         sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
@@ -855,6 +865,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
            [NSString stringWithFormat:@"Speaker enroll offline failed: %@", @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)labelSpeakerIdentificationOfflineSegments:(NSString *)instanceId
@@ -973,7 +984,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
   }
 
-  dispatch_async(SpeakerEmbeddingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
     @try {
       std::vector<SegRecord> speechSpans;
       speechSpans.reserve(inputSegments.size());
@@ -1131,9 +1142,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 
   const std::string managerIdStr = [managerId UTF8String];
   @try {
-    std::lock_guard<std::mutex> lock(
-        sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_mutex);
-    // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
+    // The model load below takes seconds; g_speaker_embedding_mutex is held only for the map
+    // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
     auto inst = std::make_shared<sherpaonnx::SpeakerEmbeddingManagerWrapper>();
     if (!inst->create(dimInt)) {
       sherpaonnx::speaker_embedding::bridge::g_speaker_embedding_managers.erase(

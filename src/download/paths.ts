@@ -109,13 +109,6 @@ export function sanitizeSourceId(sourceId: string): string {
   return sourceId.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
-function resolveSourceId(sourceId?: string): string {
-  if (!sourceId || sourceId === DEFAULT_SOURCE_ID) {
-    return DEFAULT_SOURCE_ID;
-  }
-  return sourceId;
-}
-
 export function getCachePath(
   category: ModelCategory,
   sourceId = DEFAULT_SOURCE_ID
@@ -130,22 +123,43 @@ export function getCachePath(
   return `${getCacheDir()}/${baseName}--${sanitizeSourceId(sourceId)}.json`;
 }
 
+/** Directory of the downloaded lexicon files of one source, shared by all models. */
+export function getLexiconsDir(sourceId: string): string {
+  return `${DocumentDirectoryPath}/sherpa-onnx/lexicons/sources/${sanitizeSourceId(
+    sourceId
+  )}`;
+}
+
+/** Catalog cache file of the lexicons of one source. */
+export function getLexiconCachePath(sourceId = DEFAULT_SOURCE_ID): string {
+  if (sourceId === DEFAULT_SOURCE_ID) {
+    return `${getCacheDir()}/lexicons.json`;
+  }
+  return `${getCacheDir()}/lexicons--${sanitizeSourceId(sourceId)}.json`;
+}
+
 export function getModelsBaseDir(category: ModelCategory): string {
   return CATEGORY_CONFIG[category].baseDir;
 }
 
+/**
+ * Folder that holds the models of one source. `sourceId` is the concrete id of the
+ * source the model was installed from (`ModelMeta.sourceId`); `'default'` is not
+ * a folder, use {@link resolveSourceIdForCategory} to turn it into the category's
+ * default source first.
+ */
 export function getSourceModelsBaseDir(
   category: ModelCategory,
-  sourceId?: string
+  sourceId: string
 ): string {
-  const sourceSegment = sanitizeSourceId(resolveSourceId(sourceId));
+  const sourceSegment = sanitizeSourceId(sourceId);
   return `${getModelsBaseDir(category)}/sources/${sourceSegment}`;
 }
 
 export function getModelDir(
   category: ModelCategory,
   modelId: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   return `${getSourceModelsBaseDir(category, sourceId)}/${modelId}`;
 }
@@ -179,7 +193,7 @@ export function getAssetDestPath(
   category: ModelCategory,
   modelId: string,
   relativePath: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   const normalized = normalizeRelativePath(relativePath);
   return `${getModelDir(category, modelId, sourceId)}/${normalized}`;
@@ -190,7 +204,7 @@ export function getArchivePath(
   modelId: string,
   layout: SourceAssetLayout,
   assets: ReadonlyArray<SourceAssetEntry>,
-  sourceId?: string
+  sourceId: string
 ): string {
   const primaryAssetFilename = getPrimaryAssetFilename(modelId, layout, assets);
   if (layout.kind === 'archive') {
@@ -206,7 +220,7 @@ export function getArchivePath(
 export function getReadyMarkerPath(
   category: ModelCategory,
   modelId: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   return `${getModelDir(category, modelId, sourceId)}/.ready`;
 }
@@ -214,7 +228,7 @@ export function getReadyMarkerPath(
 export function getManifestPath(
   category: ModelCategory,
   modelId: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   return `${getModelDir(category, modelId, sourceId)}/manifest.json`;
 }
@@ -222,7 +236,7 @@ export function getManifestPath(
 export function getDownloadStatePath(
   category: ModelCategory,
   modelId: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   return `${getSourceModelsBaseDir(
     category,
@@ -230,11 +244,26 @@ export function getDownloadStatePath(
   )}/.download-state-${modelId}.json`;
 }
 
+/** Failure record of a download whose post-download processing failed. */
+export function getDownloadFailedPath(
+  category: ModelCategory,
+  modelId: string,
+  sourceId: string
+): string {
+  return `${getSourceModelsBaseDir(
+    category,
+    sourceId
+  )}/.download-failed-${modelId}.json`;
+}
+
+/** Token of the download manager's own temp dir `.tmp-{modelId}-{token}`. */
+export const ACTIVE_TEMP_DIR_TOKEN = 'active';
+
 export function getTempModelDir(
   category: ModelCategory,
   modelId: string,
   tempToken: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   return `${getSourceModelsBaseDir(
     category,
@@ -245,18 +274,10 @@ export function getTempModelDir(
 export function getExtractionStatePath(
   category: ModelCategory,
   modelId: string,
-  sourceId?: string
+  sourceId: string
 ): string {
   return `${getSourceModelsBaseDir(
     category,
     sourceId
   )}/.extraction-state-${modelId}.json`;
-}
-
-/**
- * Directory where native `resolveAssetPath` materializes a bundled model folder.
- */
-export function getNativeAssetExtractedModelDir(modelId: string): string {
-  const safeId = modelId.replace(/[/\\]/g, '');
-  return `${DocumentDirectoryPath}/models/${safeId}`.replace(/\/+/g, '/');
 }

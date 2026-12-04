@@ -26,11 +26,11 @@ export function validateCreateOptions(
     options.renderer != null &&
     options.renderer !== 'auto' &&
     options.renderer !== 'compositor' &&
-    options.renderer !== 'legacy'
+    options.renderer !== 'platform'
   ) {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      "renderer must be 'auto', 'compositor' or 'legacy'"
+      "renderer must be 'auto', 'compositor' or 'platform'"
     );
   }
   if (options.texts != null) {
@@ -43,10 +43,10 @@ export function validateCreateOptions(
         e
       );
     }
-    if (options.texts.length > 0 && options.renderer === 'legacy') {
+    if (options.texts.length > 0 && options.renderer === 'platform') {
       throw new VideoPreviewError(
         VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-        "texts are drawn by the compositor renderer, not renderer: 'legacy'"
+        "texts are drawn by the compositor renderer, not renderer: 'platform'"
       );
     }
   }

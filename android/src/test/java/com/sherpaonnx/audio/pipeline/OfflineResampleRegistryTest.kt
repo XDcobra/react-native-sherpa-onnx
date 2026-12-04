@@ -90,7 +90,7 @@ class OfflineResampleRegistryTest(
     )
     assertEquals("$caseName source rate unchanged", sourceRate, source.sampleRate)
     assertEquals("$caseName source length unchanged", fixture.numSamples, source.numSamples)
-    assertDurationClose(caseName, fixture.durationMs, out.durationMs)
+    assertDurationClose(caseName, fixture.durationMs, out.durationUs / 1000.0)
   }
 
   @Test
@@ -114,7 +114,7 @@ class OfflineResampleRegistryTest(
       WavFixtureLoader.expectedResampledLength(fixture.numSamples, sourceRate, effective),
       out.numSamples,
     )
-    assertDurationClose(caseName, fixture.durationMs, out.durationMs)
+    assertDurationClose(caseName, fixture.durationMs, out.durationUs / 1000.0)
   }
 
   @Test

@@ -1,5 +1,12 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  markPipelineCompletionHandled,
+  pipelineFailureError,
+  rememberFinishedPipeline,
+} from './streamingPipelineControl';
+
+export { providerFailure } from './streamingPipelineControl';
 import type {
   StreamingPipelineCompletion,
   StreamingPipelineCompletionReason,
@@ -19,6 +26,7 @@ function logStreamingPipelineCompletion(
     unitsRead: completion.unitsRead,
     unitsWritten: completion.unitsWritten,
     error: completion.error,
+    errorCode: completion.errorCode,
   });
 }
 
@@ -32,6 +40,7 @@ type PendingCompletion = {
 };
 
 const pendingCompletions = new Map<string, PendingCompletion>();
+
 let completionSubscription: NativeSubscription | null = null;
 
 function normalizeReason(value: unknown): StreamingPipelineCompletionReason {
@@ -69,6 +78,11 @@ function normalizeCompletionEvent(
       ? raw.error
       : String(raw.error);
 
+  const errorCode =
+    typeof raw.errorCode === 'string' && raw.errorCode.length > 0
+      ? raw.errorCode
+      : null;
+
   return {
     pipelineId,
     reason,
@@ -76,6 +90,7 @@ function normalizeCompletionEvent(
     unitsRead: toSafeNumber(raw.unitsRead),
     unitsWritten: toSafeNumber(raw.unitsWritten),
     error,
+    errorCode,
   };
 }
 
@@ -89,6 +104,7 @@ function statusToCompletion(
     unitsRead: status.unitsRead,
     unitsWritten: status.unitsWritten,
     error: status.error,
+    errorCode: status.errorCode ?? null,
   };
 }
 
@@ -96,20 +112,6 @@ function maybeTearDownCompletionSubscription(): void {
   if (pendingCompletions.size > 0) return;
   completionSubscription?.remove();
   completionSubscription = null;
-}
-
-/**
- * A worker that failed under an execution provider other than cpu reports
- * `<MODULE>_PROVIDER_FAILED: <detail> (execution provider <p>)`.
- * @internal
- */
-export function providerFailure(
-  message: string
-): { code: string; provider: string } | undefined {
-  const m = /^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): /.exec(message);
-  if (!m) return undefined;
-  const p = /\(execution provider ([^)]+)\)\s*$/.exec(message);
-  return { code: m[1]!, provider: p ? p[1]! : 'unknown' };
 }
 
 function settlePendingCompletion(
@@ -120,18 +122,11 @@ function settlePendingCompletion(
 
   pending.settled = true;
   pendingCompletions.delete(completion.pipelineId);
+  rememberFinishedPipeline(completion);
 
   if (completion.reason === 'error') {
     logStreamingPipelineCompletion(completion);
-    const message =
-      completion.error ??
-      `Streaming pipeline ${completion.pipelineId} failed with unknown error`;
-    const provider = providerFailure(message);
-    const error = Object.assign(new Error(message), {
-      code: provider?.code ?? 'PIPELINE_FAILED',
-      completion,
-      ...(provider ? { userInfo: { provider: provider.provider } } : {}),
-    });
+    const error = pipelineFailureError(completion);
     pending.reject(error);
   } else {
     logStreamingPipelineCompletion(completion);
@@ -203,6 +198,8 @@ export function createStreamingPipelineCompletionPromise(
     }
   );
 
+  // A failed pipeline whose handle nobody awaits must not raise an unhandled rejection.
+  markPipelineCompletionHandled(promise);
   pendingCompletions.set(trimmedPipelineId, {
     promise,
     resolve: resolveFn!,

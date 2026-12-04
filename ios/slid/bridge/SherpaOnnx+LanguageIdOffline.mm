@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -15,15 +16,6 @@
 #import "../../provider/SherpaProviderErrors.h"
 
 namespace {
-
-dispatch_queue_t LanguageIdSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.languageid", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 }  // namespace
 
@@ -62,7 +54,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     provider = [options.provider() UTF8String];
   }
 
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
       auto wrapper = std::make_shared<sherpaonnx::SpokenLanguageIdWrapper>();
       const auto init = wrapper->initialize(
@@ -71,7 +63,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = init.error.empty()
             ? @"Failed to create SpokenLanguageIdWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"LANGUAGE_ID_INIT_FAILED", msg, nil);
+        reject(init.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -162,7 +154,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     return;
   }
 
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
       int sampleRate = inSampleRate;
       int rangeStart = -1;
@@ -214,8 +206,9 @@ dispatch_queue_t LanguageIdSerialQueue() {
         NSString *msg = computed.error.empty()
             ? @"Language identification compute failed"
             : [NSString stringWithUTF8String:computed.error.c_str()];
-        SherpaRejectRun(reject, @"LANGUAGE_ID_IDENTIFY_FAILED", computed.errorCode, msg,
-                        state->wrapper->executionProvider());
+        SherpaRejectRun(reject,
+                        computed.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_IDENTIFY_FAILED",
+                        computed.errorCode, msg, state->wrapper->executionProvider());
         return;
       }
 
@@ -251,7 +244,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     return;
   }
   const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     sherpaonnx::language_id::bridge::RemoveLanguageId(instanceIdStr);
     resolve(nil);
   });
@@ -357,7 +350,7 @@ dispatch_queue_t LanguageIdSerialQueue() {
     }
   }
 
-  dispatch_async(LanguageIdSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
       std::vector<SegRecord> speechSpans;
       speechSpans.reserve(inputSegments.size());
@@ -422,6 +415,12 @@ dispatch_queue_t LanguageIdSerialQueue() {
         if (havePcm) {
           const auto computed = state->wrapper->compute(
               pcmView.data, static_cast<int32_t>(pcmView.count), inSampleRate);
+          if (!computed.success && computed.outOfMemory) {
+            // A failed allocation is not an unlabeled segment: reject the whole run.
+            reject(@"LANGUAGE_ID_OUT_OF_MEMORY",
+                   [NSString stringWithUTF8String:computed.error.c_str()], nil);
+            return;
+          }
           if (computed.success && !computed.lang.empty()) {
             langStr = [NSString stringWithUTF8String:computed.lang.c_str()];
           }

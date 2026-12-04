@@ -53,11 +53,13 @@ class VideoFeeder {
    * emits its first frame only after several packets, so one packet per pump
    * would make the preview wait for it.
    */
-  void Pump() {
-    constexpr int kBurst = 8;
+  /** Returns how many packets went to the renderer (up to the burst of 8). */
+  static constexpr int kBurst = 8;
+  int Pump() {
     for (int n = 0; n < kBurst; ++n) {
-      if (!PumpOne()) return;
+      if (!PumpOne()) return n;
     }
+    return kBurst;
   }
 
   void Flush(uint64_t gen) {

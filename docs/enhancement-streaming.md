@@ -299,7 +299,7 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match expected offline/streaming input contract. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Offline output buffer must be empty before `enhance(...)`. |
-| `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement paths. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory to load the model, or for offline enhancement paths; a streaming pipeline that hits it stops and `completed` rejects with this `code`. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 | `PIPELINE_NOT_FOUND` | Pipeline id is not registered (already stopped or never started). |
 | `PIPELINE_FLUSH_FAILED` | `flush()` failed for the running pipeline. |
 | `PIPELINE_RESET_FAILED` | `reset()` failed for the running pipeline. |

@@ -12,6 +12,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 #import "fileio/FileIOResolver.h"
 #import "fileio/FileIOStreamCopy.h"
@@ -1561,6 +1562,7 @@ static std::string pa_tempDir() {
                                  resolve:(RCTPromiseResolveBlock)resolve
                                   reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
   @try {
     std::string liveId = [liveBufferId UTF8String];
     std::shared_ptr<PaLiveEntry> live;
@@ -1662,6 +1664,7 @@ static std::string pa_tempDir() {
       reject(kPAErrInternalError, e.reason, nil);
     }
   }
+  });
 }
 
 // ---- Offline: from offline ----
@@ -1670,6 +1673,7 @@ static std::string pa_tempDir() {
                                     resolve:(RCTPromiseResolveBlock)resolve
                                      reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioBufferCopy", offlineBufferId), ^{
   @try {
     std::string sourceId = [offlineBufferId UTF8String];
     std::shared_ptr<PaOfflineEntry> source;
@@ -1742,6 +1746,7 @@ static std::string pa_tempDir() {
       reject(kPAErrInternalError, e.reason, nil);
     }
   }
+  });
 }
 
 // ---- Offline: difference of two offline buffers ----
@@ -1751,6 +1756,7 @@ static std::string pa_tempDir() {
                                        resolve:(RCTPromiseResolveBlock)resolve
                                         reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioBufferCopy", mixBufferId), ^{
   @try {
     float gain = 1.0f;
     id rawGain = options[@"gain"];
@@ -1777,6 +1783,7 @@ static std::string pa_tempDir() {
   } @catch (NSException *e) {
     reject(kPAErrInternalError, e.reason, nil);
   }
+  });
 }
 
 - (void)transferOfflineAudioBufferFromLive:(NSString *)liveBufferId
@@ -1784,6 +1791,7 @@ static std::string pa_tempDir() {
                                    resolve:(RCTPromiseResolveBlock)resolve
                                     reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
   @try {
     std::string liveId = [liveBufferId UTF8String];
     std::string modeStr = mode ? [mode UTF8String] : "fullIfSpooled";
@@ -1856,6 +1864,7 @@ static std::string pa_tempDir() {
   } @catch (NSException *e) {
     reject(kPAErrInternalError, e.reason, nil);
   }
+  });
 }
 
 - (void)populateOfflineAudioBufferIfEmpty:(NSString *)targetBufferId
@@ -2034,6 +2043,7 @@ static std::string pa_tempDir() {
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
   @try {
     std::string liveId = [liveBufferId UTF8String];
     std::string offId = [offlineBufferId UTF8String];
@@ -2074,6 +2084,7 @@ static std::string pa_tempDir() {
   } @catch (NSException *e) {
     reject(kPAErrInternalError, e.reason, nil);
   }
+  });
 }
 
 // ---- Live: finalize ----
@@ -2081,6 +2092,7 @@ static std::string pa_tempDir() {
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject
 {
+  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
   @try {
     std::string liveId = [liveBufferId UTF8String];
     std::shared_ptr<PaLiveEntry> live;
@@ -2102,6 +2114,7 @@ static std::string pa_tempDir() {
   } @catch (NSException *e) {
     reject(kPAErrInternalError, e.reason, nil);
   }
+  });
 }
 
 // ---- Audio save helpers ----

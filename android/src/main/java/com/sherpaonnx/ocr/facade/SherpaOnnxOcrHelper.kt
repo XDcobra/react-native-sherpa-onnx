@@ -294,12 +294,9 @@ class SherpaOnnxOcrHelper(
       return
     }
 
-    val prevListener = OcrNative.progressListener
     if (operationId.isNotEmpty()) {
-      OcrNative.progressListener = { opId, done, total, phase, frameIndex, frameCount ->
-        if (opId == operationId) {
-          emitProgress(opId, done, total, phase, frameIndex, frameCount)
-        }
+      OcrNative.registerProgressListener(operationId) { opId, done, total, phase, frameIndex, frameCount ->
+        emitProgress(opId, done, total, phase, frameIndex, frameCount)
       }
     }
 
@@ -397,7 +394,7 @@ class SherpaOnnxOcrHelper(
       Log.e(TAG, "ocrRecognize failed", e)
       promise.reject(OcrErrorCodes.RECOGNIZE_FAILED, e.message, e)
     } finally {
-      OcrNative.progressListener = prevListener
+      if (operationId.isNotEmpty()) OcrNative.unregisterProgressListener(operationId)
       NativeInstanceGate.endUse(gateKey)
     }
   }

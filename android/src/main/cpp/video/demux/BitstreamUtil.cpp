@@ -349,6 +349,56 @@ Status BitstreamUtil::SampleToAnnexB(VideoCodec codec,
   return st;
 }
 
+Status BitstreamUtil::SampleToAnnexBInto(VideoCodec codec,
+                                         const std::vector<uint8_t>& config,
+                                         const uint8_t* data, size_t size,
+                                         uint8_t* dst, size_t cap,
+                                         size_t* written, bool* converted) {
+  if (converted != nullptr) {
+    *converted = false;
+  }
+  if (written != nullptr) {
+    *written = 0;
+  }
+  if (dst == nullptr || codec == VideoCodec::Vp9) {
+    return Status::Ok();
+  }
+  const int nalLen = NalLengthSize(codec, config);
+  if (!LooksLengthPrefixed(data, size, nalLen)) {
+    return Status::Ok();
+  }
+  const size_t prefix = static_cast<size_t>(nalLen);
+  size_t i = 0;
+  size_t o = 0;
+  while (i + prefix <= size) {
+    size_t nalSize = 0;
+    for (size_t b = 0; b < prefix; ++b) {
+      nalSize = (nalSize << 8) | data[i + b];
+    }
+    i += prefix;
+    if (i + nalSize > size) {
+      return Status::Fail(kErrFileCorrupt, "truncated AVCC NAL");
+    }
+    if (o + 4 + nalSize > cap) {
+      return Status::Fail(kErrDecodeFailed, "input size");
+    }
+    dst[o] = 0;
+    dst[o + 1] = 0;
+    dst[o + 2] = 0;
+    dst[o + 3] = 1;
+    std::memcpy(dst + o + 4, data + i, nalSize);
+    o += 4 + nalSize;
+    i += nalSize;
+  }
+  if (converted != nullptr) {
+    *converted = true;
+  }
+  if (written != nullptr) {
+    *written = o;
+  }
+  return Status::Ok();
+}
+
 Status BitstreamUtil::StripHevcParameterSets(const uint8_t* data, size_t size,
                                              bool annexB, int nalLenSize,
                                              std::vector<uint8_t>* out,

@@ -81,7 +81,7 @@ static void RejectTtsGenerateError(RCTPromiseRejectBlock reject,
                                    const sherpaonnx::TtsWrapper::AudioResult &audio,
                                    const std::string &executionProvider) {
     if (audio.errorCode == sherpaonnx::kTtsErrorOom) {
-        RCTLogError(@"synthesizeTts native OOM: %s", audio.errorMessage.c_str());
+        NSLog(@"synthesizeTts native OOM: %s", audio.errorMessage.c_str());
         reject(kOfflineOomCode, kOfflineTtsOomMessage, nil);
         return;
     }
@@ -458,7 +458,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
             return;
         }
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS synthesis: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_GENERATE_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *reason = @"unexpected native error" ?: @"";
@@ -468,7 +468,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
             return;
         }
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS synthesis: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_GENERATE_FAILED", errorMsg, nil);
     }
 }

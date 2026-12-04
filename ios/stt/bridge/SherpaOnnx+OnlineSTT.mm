@@ -8,6 +8,8 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -68,28 +70,11 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
     NSString *initMode = options.initMode();
-    const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
     NSString *modelDir = options.modelDir();
     NSString *modelType = options.modelType();
-    if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
-        reject(@"STT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-        return;
-    }
-    if (isCustomInit && (modelType == nil || [modelType length] == 0)) {
-        reject(@"STT_INIT_FAILED", @"modelType is required for initMode custom", nil);
-        return;
-    }
-
-    std::string instanceIdStr = [instanceId UTF8String];
-    std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
-    std::string modelTypeStr = (modelType != nil && [modelType length] > 0) ? [modelType UTF8String] : "transducer";
-
     auto enableEndpoint = options.enableEndpoint();
     NSString *decodingMethod = options.decodingMethod();
     auto maxActivePaths = options.maxActivePaths();
@@ -113,20 +98,45 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     auto rule3MinUtteranceLength = SecondsFromMs(options.rule3MinUtteranceLengthMs());
     NSString *modelingUnit = options.modelingUnit();
     NSString *bpeVocab = options.bpeVocab();
+    id pathsRaw = options.modelPaths();
+
+    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
+    if (instanceId == nil || [instanceId length] == 0) {
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
+        return;
+    }
+
+    const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
+    if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
+        reject(@"STT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
+        return;
+    }
+    if (isCustomInit && (modelType == nil || [modelType length] == 0)) {
+        reject(@"STT_INIT_FAILED", @"modelType is required for initMode custom", nil);
+        return;
+    }
+
+    std::string instanceIdStr = [instanceId UTF8String];
+    std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
+    std::string modelTypeStr = (modelType != nil && [modelType length] > 0) ? [modelType UTF8String] : "transducer";
+
     std::string modelingUnitStr = modelingUnit != nil ? [modelingUnit UTF8String] : "";
     std::string bpeVocabStr = bpeVocab != nil ? [bpeVocab UTF8String] : "";
 
     @try {
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
-            reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
-            return;
+        // The model load below takes seconds; g_online_stt_mutex is held only for the
+        // lookups before and the insert after it, so other instances stay reachable.
+        {
+            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
+            if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
+                reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
+                return;
+            }
         }
 
         auto wrapper = std::make_unique<sherpaonnx::OnlineSttWrapper>();
         sherpaonnx::OnlineSttInitResult result;
         if (isCustomInit) {
-            id pathsRaw = options.modelPaths();
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {
@@ -193,11 +203,20 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         }
 
         if (!result.success) {
-            reject(@"STT_INIT_FAILED", [NSString stringWithUTF8String:result.error.c_str()], nil);
+            reject(result.errorCode == "STT_OUT_OF_MEMORY" ? @"STT_OUT_OF_MEMORY" : @"STT_INIT_FAILED",
+                   [NSString stringWithUTF8String:result.error.c_str()], nil);
             return;
         }
 
-        g_online_stt_instances[instanceIdStr] = std::move(wrapper);
+        {
+            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
+            if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
+                wrapper->unload();
+                reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
+                return;
+            }
+            g_online_stt_instances[instanceIdStr] = std::move(wrapper);
+        }
         resolve(@{
             @"success": @YES,
             @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
@@ -209,6 +228,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", @"unexpected native error"];
         reject(@"STT_INIT_FAILED", errorMsg, nil);
     }
+    });
 }
 
 - (void)startSttPipeline:(NSString *)instanceId
@@ -218,6 +238,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"streamingStt", @"PIPELINE_FAILED", reject, ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"STT_PIPELINE_INSTANCE_NOT_FOUND", @"Online STT instance not found", nil);
         return;
@@ -360,12 +381,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         wrapper->releaseStream(streamId);
         reject(@"PIPELINE_FAILED", @"Failed to start STT pipeline", nil);
     }
+  });
 }
 
 - (void)destroyStreamingStt:(NSString *)instanceId
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         resolve(nil);
         return;
@@ -411,6 +434,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     } @catch (...) {
         reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", @"unexpected native error"], nil);
     }
+    });
 }
 
 @end

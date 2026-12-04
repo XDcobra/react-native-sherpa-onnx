@@ -96,6 +96,7 @@ StreamingPipelineStatus DiarizationStreamingPipelineWorker::getStatus() {
   status.unitsRead = unitsRead_;
   status.unitsWritten = unitsWritten_;
   status.error = error_;
+  status.errorCode = errorCode_;
   return status;
 }
 
@@ -141,14 +142,16 @@ void DiarizationStreamingPipelineWorker::runLoop() {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED");
     }
-    emit("pipeline.error", {}, {{"error", e.what()}});
+    emit("pipeline.error", {}, {{"error", e.what()}, {"errorCode", so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED")}});
   } catch (...) {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = "Unknown diarization pipeline error";
+      errorCode_ = "DIARIZATION_FAILED";
     }
-    emit("pipeline.error", {}, {{"error", "Unknown diarization pipeline error"}});
+    emit("pipeline.error", {}, {{"error", "Unknown diarization pipeline error"}, {"errorCode", "DIARIZATION_FAILED"}});
   }
 
   if (cursorId_ >= 0) {

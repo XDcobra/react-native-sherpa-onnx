@@ -111,7 +111,7 @@ HandleResult EndPlayback(ControllerState s, int64_t nowMediaUs,
 // request over: the command's result comes from the frame it then shows.
 HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
                        bool resumeAfter, PreviewState from,
-                       bool userSeek = false) {
+                       bool userSeek = false, bool loopRestart = false) {
   const char* reason = nullptr;
   const int64_t clamped = ClampLive(s, t, &reason);
   if (userSeek || from != PreviewState::Seeking) {
@@ -146,12 +146,14 @@ HandleResult BeginSeek(ControllerState s, int64_t t, SeekMode mode,
   fx.push_back(clk);
   PreviewEffect flush = Eff(PreviewEffectKind::FlushAll);
   flush.gen = s.gen;
+  flush.loopRestart = loopRestart;
   fx.push_back(flush);
   PreviewEffect feed = Eff(PreviewEffectKind::StartFeed);
   feed.tUs = clamped;
   feed.mode = mode;
   feed.gen = s.gen;
   feed.resumeAfter = resumeAfter;
+  feed.loopRestart = loopRestart;
   fx.push_back(feed);
   return Ok(s, std::move(fx), from);
 }
@@ -177,7 +179,7 @@ HandleResult LeaveBuffering(ControllerState s, int64_t nowMediaUs,
   // input was left to end it and the clock ran past the end for good.
   if (s.resumeAfter && EndReached(s)) {
     if (s.loop) {
-      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from, false, true);
     }
     return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
   }
@@ -634,6 +636,24 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
       restart.state.atLiveEdge = s.atLiveEdge;
       return restart;
     }
+    case PreviewInputKind::RendererUnavailable: {
+      if (!Active(from)) return Illegal(s, input.kind);
+      // Nothing can show the picture under the decode policy, and trying again
+      // gives the same answer: the preview ends, its sound with it.
+      s.state = PreviewState::Error;
+      std::vector<PreviewEffect> fx;
+      PreviewEffect clk = Eff(PreviewEffectKind::ClockSetRate);
+      clk.rate = 0;
+      clk.tUs = nowMediaUs;
+      fx.push_back(clk);
+      fx.push_back(Eff(PreviewEffectKind::AudioPause));
+      PreviewEffect err = Eff(PreviewEffectKind::EmitError);
+      err.code = input.status.errorCode.empty() ? kErrDecoderUnavailable
+                                                : input.status.errorCode;
+      err.message = input.status.errorMessage;
+      fx.push_back(err);
+      return Ok(s, std::move(fx), from);
+    }
     case PreviewInputKind::LiveUpdate: {
       if (!s.isLive) {
         HandleResult r;
@@ -697,7 +717,7 @@ HandleResult PlaybackController::Handle(const ControllerState& in,
   const bool videoDone = s.videoEos || s.noVideoRenderer;
   if (from == PreviewState::Playing && EndReached(s)) {
     if (s.loop) {
-      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from);
+      return BeginSeek(s, s.seekableStartUs, SeekMode::Accurate, true, from, false, true);
     }
     return EndPlayback(s, nowMediaUs, from, /*resolvePlay=*/false);
   }

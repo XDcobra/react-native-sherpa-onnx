@@ -43,6 +43,16 @@ const FEATURES: HomeFeature[] = [
     implemented: true,
   },
   {
+    id: 'lexicons',
+    sectionTitle: 'Download & Models',
+    title: 'Lexicons',
+    description:
+      'List the lexicon catalog, download a lexicon and use it when a TTS model starts',
+    icon: 'language-outline',
+    screen: 'Lexicons',
+    implemented: true,
+  },
+  {
     id: 'stt',
     sectionTitle: 'Speech Recognition',
     title: 'Speech-to-Text',
@@ -217,6 +227,16 @@ const FEATURES: HomeFeature[] = [
       'Stream files through live buffers to avoid offline OOM on very long audio',
     icon: 'swap-horizontal',
     screen: 'EnhancementStreaming',
+    implemented: true,
+  },
+  {
+    id: 'mic_input_routing',
+    sectionTitle: 'Voice Activity',
+    title: 'Microphone Input Routing',
+    description:
+      'List and pick the mic input (built-in, Bluetooth, wired), switch while recording, watch input and interruption events',
+    icon: 'mic-outline',
+    screen: 'MicInputRouting',
     implemented: true,
   },
   {

@@ -44,15 +44,23 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
     if (samples.empty()) return;
 
     {
-      std::lock_guard<std::mutex> lock(
-          sherpaonnx::separation::bridge::g_separation_mutex);
-      auto it = sherpaonnx::separation::bridge::g_separation_instances.find(
-          separationInstanceId_);
-      if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
-          it->second->wrapper == nullptr) {
-        throw std::runtime_error("SEPARATION_FAILED: Separation instance not found");
+      // Lookup only under the feature mutex; the run holds this engine's own lock.
+      std::shared_ptr<sherpaonnx::SeparationWrapper> wrapper;
+      std::shared_ptr<std::mutex> engineMutex;
+      {
+        std::lock_guard<std::mutex> lock(
+            sherpaonnx::separation::bridge::g_separation_mutex);
+        auto it = sherpaonnx::separation::bridge::g_separation_instances.find(
+            separationInstanceId_);
+        if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
+            it->second->wrapper == nullptr) {
+          throw std::runtime_error("SEPARATION_FAILED: Separation instance not found");
+        }
+        wrapper = it->second->wrapper;
+        engineMutex = it->second->engineMutex;
       }
-      processResult = it->second->wrapper->processMonoSamples(
+      std::lock_guard<std::mutex> engineLock(*engineMutex);
+      processResult = wrapper->processMonoSamples(
           samples,
           static_cast<int32_t>(speech.sampleRate));
     }
@@ -61,6 +69,9 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
         "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation");
   }
 
+  if (!processResult.success && processResult.outOfMemory) {
+    throw std::runtime_error("SEPARATION_OUT_OF_MEMORY: " + processResult.error);
+  }
   if (!processResult.success) {
     const std::string msg = processResult.error.empty()
       ? "Failed to separate audio chunk"

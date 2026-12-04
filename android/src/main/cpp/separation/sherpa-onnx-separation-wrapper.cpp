@@ -7,6 +7,8 @@
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-separation.h"
+#include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -238,7 +240,8 @@ SeparationInitializeResult SeparationWrapper::initialize(
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             engineConfig.provider = step.engine_provider;
             engineConfig.config.model.provider = engineConfig.provider.c_str();
-            if (!GuardNativeRun("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
+            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
+                    SHERPAONNX_INJECT_OOM("separation", kInit);
                     pImpl->separation =
                         SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
                 })) {
@@ -255,6 +258,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
         });
     if (!ladder.ok) {
         result.error = ladder.error;
+        result.outOfMemory = ladder.out_of_memory;
         LOGE("initialize failed: %s", result.error.c_str());
         return result;
     }
@@ -322,7 +326,8 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             engineConfig.provider = step.engine_provider;
             engineConfig.config.model.provider = engineConfig.provider.c_str();
-            if (!GuardNativeRun("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
+            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
+                    SHERPAONNX_INJECT_OOM("separation", kInit);
                     pImpl->separation =
                         SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
                 })) {
@@ -339,6 +344,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
         });
     if (!ladder.ok) {
         result.error = ladder.error;
+        result.outOfMemory = ladder.out_of_memory;
         LOGE("initialize failed: %s", result.error.c_str());
         return result;
     }
@@ -376,71 +382,71 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
         return result;
     }
 
-    try {
-        // Spleeter's native path always reads channel 0 and 1; mono input alone
-        // triggers SHERPA_ONNX_EXIT inside sherpa-onnx. UVR tolerates missing ch1.
-        // Right channel is a copy; left is the caller view (read-only during Process).
-        std::vector<float> stereoRight(monoSamples, monoSamples + numSamples);
-        const float* channels[] = {monoSamples, stereoRight.data()};
-        constexpr int32_t kNumChannels = 2;
-        LOGI(
-            "processMonoSamples: numSamples=%d sampleRate=%d channels=%d (mono upmixed to stereo)",
-            numSamples,
-            sampleRate,
-            kNumChannels
-        );
-        const SherpaOnnxSourceSeparationOutput* output =
-            SherpaOnnxOfflineSourceSeparationProcess(
+    // The engine throws (Ort::Exception, std::bad_alloc ...) from Process; a C++
+    // exception must not leave the wrapper. The output is released on every path.
+    struct OutputOwner {
+        const SherpaOnnxSourceSeparationOutput* output = nullptr;
+        ~OutputOwner() {
+            if (output != nullptr) SherpaOnnxDestroySourceSeparationOutput(output);
+        }
+    } owner;
+    bool nullOutput = false;
+    const bool ran = GuardNativeRunResult(
+        "SherpaOnnxOfflineSourceSeparationProcess", &result, [&] {
+            SHERPAONNX_INJECT_OOM("separation", kRun);
+            // Spleeter's native path always reads channel 0 and 1; mono input alone
+            // triggers SHERPA_ONNX_EXIT inside sherpa-onnx. UVR tolerates missing ch1.
+            // Right channel is a copy; left is the caller view (read-only during Process).
+            std::vector<float> stereoRight(monoSamples, monoSamples + numSamples);
+            const float* channels[] = {monoSamples, stereoRight.data()};
+            constexpr int32_t kNumChannels = 2;
+            LOGI(
+                "processMonoSamples: numSamples=%d sampleRate=%d channels=%d (mono upmixed to stereo)",
+                numSamples,
+                sampleRate,
+                kNumChannels
+            );
+            owner.output = SherpaOnnxOfflineSourceSeparationProcess(
                 pImpl->separation, channels, kNumChannels, numSamples, sampleRate
             );
-        if (output == nullptr) {
-            result.error = "Source separation processing failed";
-            LOGE("processMonoSamples failed: native Process returned null");
-            return result;
+            if (owner.output == nullptr) {
+                nullOutput = true;
+                return;
+            }
+            result = ToSeparationProcessResult(owner.output);
         }
-
-        result = ToSeparationProcessResult(output);
-        SherpaOnnxDestroySourceSeparationOutput(output);
-        if (result.success) {
-            LOGI(
-                "processMonoSamples ok: stems=%zu",
-                result.stems.size()
-            );
-        } else {
-            LOGE("processMonoSamples failed: %s", result.error.c_str());
-        }
-        return result;
-    } catch (const std::bad_alloc&) {
-        // Parity with STT/alignment: surface catchable C++ OOM as SEPARATION_OUT_OF_MEMORY.
+    );
+    if (!ran) {
         // Does not cover OS low-memory kills or hard native aborts.
         result.success = false;
         result.stems.clear();
-        result.error =
-            "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation";
-        LOGE("processMonoSamples failed: %s", result.error.c_str());
-        return result;
-    } catch (const std::exception& e) {
-        // ONNX Runtime Run / execution-provider errors (Ort::Exception) and any
-        // other engine exception: reject instead of terminating the process.
-        result.success = false;
-        result.stems.clear();
-        result.error =
-            std::string("SherpaOnnxOfflineSourceSeparationProcess failed: ") + e.what();
-        result.errorCode =
-            sherpa_onnx::ProviderFailedCode("SEPARATION", pImpl->executionProvider);
+        // ONNX Runtime Run / execution-provider errors (Ort::Exception): under a
+        // provider other than cpu SEPARATION_PROVIDER_FAILED; out of memory keeps
+        // its code on every provider.
+        if (!result.outOfMemory) {
+            result.errorCode =
+                sherpa_onnx::ProviderFailedCode("SEPARATION", pImpl->executionProvider);
+        }
         if (!result.errorCode.empty()) {
             result.error = sherpa_onnx::ProviderFailedMessage(result.error, pImpl->executionProvider);
         }
         LOGE("processMonoSamples failed: %s", result.error.c_str());
         return result;
-    } catch (...) {
-        result.success = false;
-        result.stems.clear();
-        result.error =
-            "SherpaOnnxOfflineSourceSeparationProcess failed: unknown C++ exception";
-        LOGE("processMonoSamples failed: %s", result.error.c_str());
+    }
+    if (nullOutput) {
+        result.error = "Source separation processing failed";
+        LOGE("processMonoSamples failed: native Process returned null");
         return result;
     }
+    if (result.success) {
+        LOGI(
+            "processMonoSamples ok: stems=%zu",
+            result.stems.size()
+        );
+    } else {
+        LOGE("processMonoSamples failed: %s", result.error.c_str());
+    }
+    return result;
 }
 
 SeparationProcessResult SeparationWrapper::processMonoSamples(

@@ -126,6 +126,9 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
   return map;
 }
 
@@ -228,9 +231,15 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeCreateStream(
   const std::string sid = CopyJstring(env, streamId);
   const std::string hw = CopyJstring(env, hotwords);
   bool ok = false;
+  sherpaonnx::SttNativeFailure failure;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer CreateStream", [&] {
-        ok = inst->createStream(sid, hw);
+        ok = inst->createStream(sid, hw, &failure);
       })) {
+    return JNI_FALSE;
+  }
+  // A std::bad_alloc is not a plain "stream exists / not ready" false: raise it.
+  if (!ok && failure.code == sherpaonnx::kSttErrorOutOfMemory) {
+    sherpaonnx::JniThrowOutOfMemory(env, failure.message);
     return JNI_FALSE;
   }
   return ok ? JNI_TRUE : JNI_FALSE;
@@ -334,6 +343,20 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     env->CallObjectMethod(map, mapPut, key, ts);
     env->DeleteLocalRef(key);
     env->DeleteLocalRef(ts);
+  }
+
+  if (result.startTimeUs >= 0) {
+    jclass longClass = env->FindClass("java/lang/Long");
+    if (longClass) {
+      jmethodID box = env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
+      jobject boxed = env->CallStaticObjectMethod(longClass, box,
+                                                  static_cast<jlong>(result.startTimeUs));
+      jstring key = env->NewStringUTF("startTimeUs");
+      env->CallObjectMethod(map, mapPut, key, boxed);
+      env->DeleteLocalRef(key);
+      env->DeleteLocalRef(boxed);
+      env->DeleteLocalRef(longClass);
+    }
   }
 
   return map;

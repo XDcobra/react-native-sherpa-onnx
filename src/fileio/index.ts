@@ -6,6 +6,7 @@ import type {
   CopyFileOptions,
   CopyFileResult,
   ResolvedFileRef,
+  ReadTextOptions,
   SaveTextOptions,
   ShareFileOptions,
   ShareResult,
@@ -29,6 +30,7 @@ export type {
   ResolvedFileRef,
   CopyFileOptions,
   CopyFileResult,
+  ReadTextOptions,
   SaveTextOptions,
   ShareFileOptions,
   ShareAnchor,
@@ -158,6 +160,34 @@ export async function copyFile(
       options.signal.removeEventListener('abort', abortHandler);
     }
   }
+}
+
+/**
+ * Read a whole file as text.
+ *
+ * Reading and decoding happen natively; the text reaches JS as one string, without
+ * the base64 and `Buffer` round trip that makes large files slow on the JS thread.
+ * A leading UTF-8 byte order mark is removed.
+ *
+ * @throws {Error} `FILEIO_INVALID_ARGUMENT` — `kind: 'auto'` or a malformed source.
+ * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
+ * @throws {Error} `FILEIO_NOT_FOUND` — source path or URI does not exist.
+ * @throws {Error} `FILEIO_PERMISSION_DENIED` — missing SAF / security-scoped permission.
+ * @throws {Error} `FILEIO_READ_FAILED` — the file could not be read or is not valid UTF-8.
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened.
+ */
+export async function readText(
+  input: FileSource,
+  options?: ReadTextOptions
+): Promise<string> {
+  if (input.kind === 'auto') {
+    throw createFileIOError(
+      FileIOErrorCode.INVALID_ARGUMENT,
+      "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to readText."
+    );
+  }
+  assertFileSourceSupportedOnPlatform(input);
+  return SherpaOnnx.readText(input as any, options?.encoding ?? 'utf8');
 }
 
 /**

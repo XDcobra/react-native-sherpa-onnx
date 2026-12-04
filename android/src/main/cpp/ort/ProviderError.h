@@ -53,7 +53,8 @@ inline bool IsProviderFailureMessage(const std::string& message) {
  * a C++ exception from it is rethrown as
  * `<MODULE>_PROVIDER_FAILED: <error> (execution provider <p>)`; the bridges,
  * pipeline workers and JNI guards keep that code. On cpu, and for out of
- * memory, the exception passes unchanged. Only the engine call goes in `fn`:
+ * memory (std::bad_alloc or an allocation-failure text, sherpaonnx::IsOutOfMemory),
+ * the exception passes unchanged. Only the engine call goes in `fn`:
  * argument checks, missing instances and buffer errors keep their own codes.
  */
 template <class F>
@@ -64,7 +65,7 @@ decltype(auto) RunEngine(const char* module, const std::string& execution_provid
     throw;
   } catch (const std::exception& e) {
     const std::string code = ProviderFailedCode(module, execution_provider);
-    if (code.empty() || IsProviderFailureMessage(e.what())) throw;
+    if (code.empty() || IsProviderFailureMessage(e.what()) || sherpaonnx::IsOutOfMemory(e)) throw;
     throw std::runtime_error(code + ": " + ProviderFailedMessage(e.what(), execution_provider));
   }
 }

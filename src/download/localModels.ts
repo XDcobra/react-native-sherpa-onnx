@@ -6,7 +6,9 @@ import {
   unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
+import { rederiveCatalogFields } from './catalogHints';
 import { emitModelsListUpdated } from './downloadEvents';
+import { clearFailedDownload } from './failedDownload';
 import {
   getCachePath,
   getCacheDir,
@@ -15,11 +17,12 @@ import {
   getManifestPath,
   getModelDir,
   getModelsBaseDir,
-  getNativeAssetExtractedModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
+  sanitizeSourceId,
 } from './paths';
 import { clearMemoryCacheForCategory } from './registry';
+import { resolveSourceIdForCategory } from './sourceResolution';
 import {
   ModelCategory,
   type ModelManifest,
@@ -27,14 +30,38 @@ import {
   type ModelWithMetadata,
   type SourceSelectorOptions,
 } from './types';
-import { removeDirectoryRecursive, resolveActualModelDir } from './validation';
+import { removeModelTempDirs, resolveActualModelDir } from './validation';
 
-function resolveSourceId(source?: string | 'default'): string {
-  if (!source || source === 'default') {
-    return 'default';
+/**
+ * Source that holds model `id`. An explicit source id is used as is. For an omitted
+ * `source` or `'default'` it is where the model is installed: the category's default
+ * source first, then any other source that has it ready (a catalog lookup falls back
+ * to other sources, so `ensureModel` can install there). Nothing installed: the
+ * category's default source.
+ */
+async function resolveInstalledSourceId(
+  category: ModelCategory,
+  id: string,
+  source?: string | 'default'
+): Promise<string> {
+  const defaultSourceId = resolveSourceIdForCategory(category, source);
+  if (source && source !== 'default') {
+    return defaultSourceId;
   }
-
-  return source;
+  if (await exists(getReadyMarkerPath(category, id, defaultSourceId))) {
+    return defaultSourceId;
+  }
+  for (const sourceDir of await listSourceDirs(category)) {
+    const name = sourceDir.replace(/\/+$/, '').split('/').pop() ?? '';
+    if (
+      name &&
+      name !== sanitizeSourceId(defaultSourceId) &&
+      (await exists(`${sourceDir}/${id}/.ready`))
+    ) {
+      return name;
+    }
+  }
+  return defaultSourceId;
 }
 
 async function listSourceDirs(category: ModelCategory): Promise<string[]> {
@@ -62,6 +89,7 @@ async function isReadyModelDir(
 }
 
 async function listDownloadedModelsAtBase(
+  category: ModelCategory,
   baseDir: string
 ): Promise<ModelMeta[]> {
   if (!(await exists(baseDir))) {
@@ -85,7 +113,7 @@ async function listDownloadedModelsAtBase(
       const raw = await readFile(manifestPath, 'utf8');
       const manifest = JSON.parse(raw) as ModelManifest;
       if (manifest.model) {
-        const sourceId = resolveSourceId(manifest.model.sourceId);
+        const sourceId = manifest.model.sourceId || 'default';
         models.push({
           ...manifest.model,
           sourceId,
@@ -96,7 +124,9 @@ async function listDownloadedModelsAtBase(
     }
   }
 
-  return models;
+  // A manifest copies the detect fields of the catalog entry at install time; derive
+  // them again so an install made with an older detect reads correctly.
+  return rederiveCatalogFields(category, models);
 }
 
 export async function listDownloadedModels(
@@ -107,14 +137,18 @@ export async function listDownloadedModels(
 
   if (sourceId) {
     return listDownloadedModelsAtBase(
-      getSourceModelsBaseDir(category, resolveSourceId(sourceId))
+      category,
+      getSourceModelsBaseDir(
+        category,
+        resolveSourceIdForCategory(category, sourceId)
+      )
     );
   }
 
   const models: ModelMeta[] = [];
   const sourceDirs = await listSourceDirs(category);
   for (const sourceDir of sourceDirs) {
-    const group = await listDownloadedModelsAtBase(sourceDir);
+    const group = await listDownloadedModelsAtBase(category, sourceDir);
     models.push(...group);
   }
 
@@ -126,9 +160,12 @@ export async function isModelDownloaded(
   id: string,
   options?: SourceSelectorOptions
 ): Promise<boolean> {
-  return exists(
-    getReadyMarkerPath(category, id, resolveSourceId(options?.source))
+  const sourceId = await resolveInstalledSourceId(
+    category,
+    id,
+    options?.source
   );
+  return exists(getReadyMarkerPath(category, id, sourceId));
 }
 
 export async function getModelPath(
@@ -136,7 +173,11 @@ export async function getModelPath(
   id: string,
   options?: SourceSelectorOptions
 ): Promise<string | null> {
-  const sourceId = resolveSourceId(options?.source);
+  const sourceId = await resolveInstalledSourceId(
+    category,
+    id,
+    options?.source
+  );
   const ready = await isModelDownloaded(category, id, { source: sourceId });
   if (!ready) {
     return null;
@@ -151,7 +192,11 @@ export async function updateModelLastUsed(
   id: string,
   options?: SourceSelectorOptions
 ): Promise<void> {
-  const sourceId = resolveSourceId(options?.source);
+  const sourceId = await resolveInstalledSourceId(
+    category,
+    id,
+    options?.source
+  );
   const manifestPath = getManifestPath(category, id, sourceId);
   if (!(await exists(manifestPath))) {
     return;
@@ -174,7 +219,10 @@ export async function listDownloadedModelsWithMetadata(
   if (options?.source) {
     return listWithMetadataAtBase(
       category,
-      getSourceModelsBaseDir(category, resolveSourceId(options.source))
+      getSourceModelsBaseDir(
+        category,
+        resolveSourceIdForCategory(category, options.source)
+      )
     );
   }
 
@@ -215,7 +263,7 @@ async function listWithMetadataAtBase(
         modelsWithMetadata.push({
           model: {
             ...manifest.model,
-            sourceId: resolveSourceId(manifest.model.sourceId),
+            sourceId: manifest.model.sourceId || 'default',
           },
           downloadedAt: manifest.downloadedAt,
           lastUsed: manifest.lastUsed ?? null,
@@ -231,7 +279,14 @@ async function listWithMetadataAtBase(
     }
   }
 
-  return modelsWithMetadata;
+  const rederived = await rederiveCatalogFields(
+    category,
+    modelsWithMetadata.map((item) => item.model)
+  );
+  return modelsWithMetadata.map((item, i) => ({
+    ...item,
+    model: rederived[i] ?? item.model,
+  }));
 }
 
 export async function cleanupLeastRecentlyUsed(
@@ -243,7 +298,7 @@ export async function cleanupLeastRecentlyUsed(
     source?: string | 'default';
   }
 ): Promise<string[]> {
-  const sourceId = resolveSourceId(options?.source);
+  const sourceId = resolveSourceIdForCategory(category, options?.source);
   const modelsWithMetadata = await listDownloadedModelsWithMetadata(category, {
     source: sourceId,
   });
@@ -297,7 +352,7 @@ export async function deleteModel(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = await resolveInstalledSourceId(category, id, source);
   const modelDir = getModelDir(category, id, sourceId);
   const legacyArchivePath = `${getSourceModelsBaseDir(
     category,
@@ -322,8 +377,8 @@ export async function deleteModel(
   if (await exists(extractionStatePath)) {
     await unlink(extractionStatePath);
   }
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
+  await clearFailedDownload(category, id, sourceId);
+  await removeModelTempDirs(category, id, sourceId);
 
   const list = await listDownloadedModels(category, { source: sourceId });
   emitModelsListUpdated(category, list);
@@ -336,7 +391,10 @@ export async function clearModelsCache(
   const sourceId = options?.source;
 
   if (sourceId) {
-    const cachePath = getCachePath(category, resolveSourceId(sourceId));
+    const cachePath = getCachePath(
+      category,
+      resolveSourceIdForCategory(category, sourceId)
+    );
     if (await exists(cachePath)) {
       await unlink(cachePath);
     }

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -24,15 +25,6 @@
 #import "../../provider/SherpaProviderErrors.h"
 
 namespace {
-
-dispatch_queue_t AudioTaggingSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.audiotagging", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 std::optional<std::string> OptionalUtf8(NSString *value) {
   if (value == nil || [value length] == 0) return std::nullopt;
@@ -180,7 +172,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     return;
   }
 
-  dispatch_async(AudioTaggingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     @try {
       RCTLogInfo(@"[SherpaOnnx:audioTagging] init branch=%@ instanceId=%@ modelType=%@ topK=%d model=%s",
                  initMode, instanceId,
@@ -194,7 +186,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         NSString *msg = init.error.empty()
             ? @"Failed to create AudioTaggingWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
+        reject(init.outOfMemory ? @"AUDIO_TAGGING_OUT_OF_MEMORY" : @"AUDIO_TAGGING_INIT_FAILED", msg, nil);
         return;
       }
 
@@ -294,7 +286,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       ? std::max<int32_t>(1, static_cast<int32_t>([topK intValue]))
       : state->defaultTopK;
 
-  dispatch_async(AudioTaggingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     @try {
       int sampleRate = inSampleRate;
       int rangeStart = -1;
@@ -353,8 +345,9 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         NSString *msg = computed.error.empty()
             ? @"Audio tagging compute failed"
             : [NSString stringWithUTF8String:computed.error.c_str()];
-        SherpaRejectRun(reject, @"AUDIO_TAGGING_TAG_FAILED", computed.errorCode, msg,
-                        state->wrapper->executionProvider());
+        SherpaRejectRun(reject,
+                        computed.outOfMemory ? @"AUDIO_TAGGING_OUT_OF_MEMORY" : @"AUDIO_TAGGING_TAG_FAILED",
+                        computed.errorCode, msg, state->wrapper->executionProvider());
         return;
       }
 
@@ -401,7 +394,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     return;
   }
   const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(AudioTaggingSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     // Stop any live overload pipeline before destroying the tagger.
     std::string pipelineId;
     {
@@ -423,7 +416,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
         }
       }
       if (worker) {
-        so_mark_streaming_pipeline_stop_requested(pipelineId);
+        so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
         worker->stop();
         using namespace std::chrono_literals;
         const auto deadline = std::chrono::steady_clock::now() + 120s;

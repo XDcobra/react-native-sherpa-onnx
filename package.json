@@ -350,7 +350,7 @@
   "peerDependencies": {
     "@dr.pogodin/react-native-fs": "*",
     "react": "*",
-    "react-native": ">=0.73.0"
+    "react-native": ">=0.74.0"
   },
   "workspaces": [
     "example"
@@ -384,7 +384,9 @@
     "ios": {
       "componentProvider": {
         "SherpaReaderView": "SherpaReaderComponentView",
-        "SherpaReaderInsertView": "SherpaReaderInsertComponentView"
+        "SherpaReaderInsertView": "SherpaReaderInsertComponentView",
+        "SherpaVideoPreviewView": "SherpaVideoPreviewComponentView",
+        "SherpaImageBufferFrameView": "SherpaImageBufferFrameComponentView"
       }
     }
   },

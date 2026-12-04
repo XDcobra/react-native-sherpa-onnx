@@ -68,6 +68,11 @@ enum class PreviewInputKind : uint8_t {
   SurfaceAttached,
   AppBackground,
   RendererFailed,
+  /**
+   * No decoder can show the clip for the decode policy (`input.status` has the code):
+   * not retried, the preview ends in `error`.
+   */
+  RendererUnavailable,
   BufferFinished,
   SeekLiveEdge,
   /** The live buffer's edge and seekable range now (the player checks them while it runs). */
@@ -123,6 +128,8 @@ inline const char* PreviewInputKindName(PreviewInputKind k) {
       return "appBackground";
     case PreviewInputKind::RendererFailed:
       return "rendererFailed";
+    case PreviewInputKind::RendererUnavailable:
+      return "rendererUnavailable";
     case PreviewInputKind::BufferFinished:
       return "bufferFinished";
     case PreviewInputKind::SeekLiveEdge:
@@ -205,6 +212,8 @@ struct PreviewEffect {
   uint64_t gen = 0;
   SeekMode mode = SeekMode::Accurate;
   bool resumeAfter = false;
+  /** FlushAll / StartFeed of the restart at the end of a loop (the sound may run on through it). */
+  bool loopRestart = false;
   std::string code;
   std::string message;
   int64_t actualUs = 0;

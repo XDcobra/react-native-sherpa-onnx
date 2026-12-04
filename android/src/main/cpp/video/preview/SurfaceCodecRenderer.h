@@ -45,6 +45,8 @@ class SurfaceCodecRenderer : public IVideoRenderer {
   bool ReadyForMore() const override;
   void Flush(uint64_t gen) override;
   void SetPrerollUntil(int64_t tUs) override;
+  void SetPumpWake(std::function<void()> fn) override;
+  bool WakesPumpOnInput() const override;
   void SignalEos(uint64_t gen) override;
   void Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) override;
   VideoRenderStats stats() const override;
@@ -63,6 +65,8 @@ class SurfaceCodecRenderer : public IVideoRenderer {
   bool TryQueueEosLocked();
 
   PortFactory makePort_;
+  std::function<void()> pumpWake_;
+  bool portWakes_ = false;
   std::function<int64_t()> now_;
   std::unique_ptr<SurfaceCodecPort> port_;
   VideoTrackInfo track_;

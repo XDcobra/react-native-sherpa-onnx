@@ -110,6 +110,10 @@ build_abi() {
     if [ "$ABI" = "arm64-v8a" ] && [ "$ENABLE_QNN" = ON ]; then
         EXTRA_ARGS+=(--use_qnn "static_lib" --qnn_home "$QNN_SDK_ROOT")
     fi
+    # Shared libc++: the SDK library uses c++_shared, and a static libc++ here
+    # would give libonnxruntime.so its own std::type_info, so the SDK could not
+    # catch Ort::Exception or std::bad_alloc by type.
+    EXTRA_ARGS+=(--android_cpp_shared)
     EXTRA_ARGS+=(--use_xnnpack)
     EXTRA_ARGS+=(--build_java)
     EXTRA_ARGS+=(--cmake_extra_defines "onnxruntime_BUILD_UNIT_TESTS=OFF")

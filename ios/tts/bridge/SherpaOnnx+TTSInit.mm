@@ -3,6 +3,7 @@
  */
 
 #import "SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 #import <React/RCTUtils.h>
 
@@ -12,6 +13,7 @@
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
 
 #include <memory>
@@ -50,65 +52,84 @@ static NSString *TtsTrimmedString(NSString *value) {
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    const auto initModeValue = options.initMode();
+    const auto modelDirValue = options.modelDir();
+    const auto modelTypeValue = options.modelType();
+    const auto lexiconLanguageIdValue = options.lexiconLanguageId();
+    const auto lexiconValue = options.lexicon();
+    const auto numThreadsValue = options.numThreads();
+    const auto debugValue = options.debug();
+    const auto noiseScaleValue = options.noiseScale();
+    const auto noiseScaleWValue = options.noiseScaleW();
+    const auto lengthScaleValue = options.lengthScale();
+    const auto ruleFstsValue = options.ruleFsts();
+    const auto ruleFarsValue = options.ruleFars();
+    const auto maxNumSentencesValue = options.maxNumSentences();
+    const auto silenceScaleValue = options.silenceScale();
+    const auto providerValue = options.provider();
+    const auto modelPathsValue = options.modelPaths();
+
+    SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
 
-    NSString *initMode = options.initMode();
+    NSString *initMode = initModeValue;
     if (initMode == nil || [initMode length] == 0) {
         initMode = @"auto";
     }
     const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
 
-    NSString *modelDir = TtsTrimmedString(options.modelDir());
+    NSString *modelDir = TtsTrimmedString(modelDirValue);
     if (!isCustomInit && modelDir == nil) {
         reject(@"TTS_INIT_FAILED", @"modelDir is required for initMode auto", nil);
         return;
     }
-    NSString *modelType = TtsTrimmedString(options.modelType()) ?: @"auto";
+    NSString *modelType = TtsTrimmedString(modelTypeValue) ?: @"auto";
     if (isCustomInit && (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"])) {
         reject(@"TTS_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
     }
-    if (isCustomInit && TtsTrimmedString(options.lexiconLanguageId()) != nil) {
+    if (isCustomInit && TtsTrimmedString(lexiconLanguageIdValue) != nil) {
         reject(@"TTS_INIT_FAILED", @"lexiconLanguageId is only supported for initMode auto", nil);
         return;
     }
-    auto numThreadsOpt = options.numThreads();
+    if (isCustomInit && TtsTrimmedString(lexiconValue) != nil) {
+        reject(@"TTS_INIT_FAILED", @"lexicon is only supported for initMode auto; use modelPaths.lexicon", nil);
+        return;
+    }
+    auto numThreadsOpt = numThreadsValue;
     double numThreads = numThreadsOpt.has_value() ? numThreadsOpt.value() : 2.0;
-    auto debugOpt = options.debug();
+    auto debugOpt = debugValue;
     BOOL debug = debugOpt.has_value() ? debugOpt.value() : NO;
     NSNumber *noiseScale = nil;
-    if (auto v = options.noiseScale()) noiseScale = @(v.value());
+    if (auto v = noiseScaleValue) noiseScale = @(v.value());
     NSNumber *noiseScaleW = nil;
-    if (auto v = options.noiseScaleW()) noiseScaleW = @(v.value());
+    if (auto v = noiseScaleWValue) noiseScaleW = @(v.value());
     NSNumber *lengthScale = nil;
-    if (auto v = options.lengthScale()) lengthScale = @(v.value());
-    NSString *ruleFsts = TtsTrimmedString(options.ruleFsts());
-    NSString *ruleFars = TtsTrimmedString(options.ruleFars());
+    if (auto v = lengthScaleValue) lengthScale = @(v.value());
+    NSString *ruleFsts = TtsTrimmedString(ruleFstsValue);
+    NSString *ruleFars = TtsTrimmedString(ruleFarsValue);
     NSNumber *maxNumSentences = nil;
-    if (auto v = options.maxNumSentences()) maxNumSentences = @(static_cast<int>(v.value()));
+    if (auto v = maxNumSentencesValue) maxNumSentences = @(static_cast<int>(v.value()));
     NSNumber *silenceScale = nil;
-    if (auto v = options.silenceScale()) silenceScale = @(v.value());
-    NSString *provider = TtsTrimmedString(options.provider());
-    NSString *lexiconLanguageId = TtsTrimmedString(options.lexiconLanguageId());
+    if (auto v = silenceScaleValue) silenceScale = @(v.value());
+    NSString *provider = TtsTrimmedString(providerValue);
+    NSString *lexiconLanguageId = TtsTrimmedString(lexiconLanguageIdValue);
+    NSString *lexicon = TtsTrimmedString(lexiconValue);
 
     std::string instanceIdStr = [instanceId UTF8String];
     RCTLogInfo(@"Initializing TTS instance %@ initMode=%@ modelDir=%@, modelType: %@", instanceId, initMode, modelDir, modelType);
 
     @try {
-        std::lock_guard<std::mutex> lock(g_tts_mutex);
-        auto it = g_tts_instances.find(instanceIdStr);
-        if (it == g_tts_instances.end()) {
-            g_tts_instances[instanceIdStr] = std::make_shared<TtsInstanceState>();
-        }
-        TtsInstanceState *inst = g_tts_instances[instanceIdStr].get();
-        // Waits for a running batch synthesis on this instance.
-        std::lock_guard<std::mutex> engineLock(*inst->engineMutex);
-        if (inst->wrapper == nullptr) {
-            inst->wrapper = std::make_shared<sherpaonnx::TtsWrapper>();
-        }
+        // The model load below takes seconds; g_tts_mutex is held only for the swap after it,
+        // so other instances (and isInitialized checks) stay reachable. The new engine is built
+        // on its own wrapper and replaces the instance's previous one when it is done; a
+        // synthesis that is already running keeps the previous wrapper alive until it ends.
+        auto wrapper = std::make_shared<sherpaonnx::TtsWrapper>();
 
         std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
         std::string modelTypeStr = [modelType UTF8String];
@@ -151,9 +172,14 @@ static NSString *TtsTrimmedString(NSString *value) {
             lexiconLanguageIdOpt = std::string([lexiconLanguageId UTF8String]);
         }
 
+        std::optional<std::string> lexiconOpt = std::nullopt;
+        if (lexicon != nil) {
+            lexiconOpt = std::string([lexicon UTF8String]);
+        }
+
         sherpaonnx::TtsInitializeResult result;
         if (isCustomInit) {
-            id pathsRaw = options.modelPaths();
+            id pathsRaw = modelPathsValue;
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {
@@ -162,7 +188,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             }
             sherpaonnx::TtsModelPaths paths;
             FillTtsModelPathsFromDict(pathsDict, paths);
-            result = inst->wrapper->initializeCustom(
+            result = wrapper->initializeCustom(
                 modelTypeStr,
                 paths,
                 static_cast<int32_t>(numThreads),
@@ -177,7 +203,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                 providerOpt
             );
         } else {
-            result = inst->wrapper->initialize(
+            result = wrapper->initialize(
                 modelDirStr,
                 modelTypeStr,
                 static_cast<int32_t>(numThreads),
@@ -190,25 +216,46 @@ static NSString *TtsTrimmedString(NSString *value) {
                 maxNumSentencesOpt,
                 silenceScaleOpt,
                 providerOpt,
-                lexiconLanguageIdOpt
+                lexiconLanguageIdOpt,
+                lexiconOpt
             );
         }
 
+        std::shared_ptr<sherpaonnx::TtsWrapper> replaced;
+        {
+            // A failed re-init leaves the instance uninitialized, as before; a failed first
+            // init registers nothing.
+            std::lock_guard<std::mutex> lock(g_tts_mutex);
+            auto it = g_tts_instances.find(instanceIdStr);
+            if (it == g_tts_instances.end() && result.success) {
+                it = g_tts_instances.emplace(instanceIdStr, std::make_shared<TtsInstanceState>()).first;
+            }
+            if (it != g_tts_instances.end()) {
+                TtsInstanceState *inst = it->second.get();
+                replaced = std::move(inst->wrapper);
+                inst->wrapper = wrapper;
+                if (result.success) {
+                    inst->modelDir = isCustomInit ? [@"custom" copy] : [modelDir copy];
+                    inst->modelType = [modelType copy];
+                    inst->numThreads = static_cast<int32_t>(numThreads);
+                    inst->debug = debug;
+                    inst->noiseScale = noiseScale ? [noiseScale copy] : nil;
+                    inst->noiseScaleW = noiseScaleW ? [noiseScaleW copy] : nil;
+                    inst->lengthScale = lengthScale ? [lengthScale copy] : nil;
+                    inst->ruleFsts = ruleFsts ? [ruleFsts copy] : nil;
+                    inst->ruleFars = ruleFars ? [ruleFars copy] : nil;
+                    inst->maxNumSentences = (maxNumSentences != nil && [maxNumSentences intValue] >= 1) ? [maxNumSentences copy] : nil;
+                    inst->silenceScale = silenceScale ? [silenceScale copy] : nil;
+                    inst->provider = provider ? [provider copy] : nil;
+                    inst->lexiconLanguageId = lexiconLanguageId ? [lexiconLanguageId copy] : nil;
+                    inst->lexicon = lexicon ? [lexicon copy] : nil;
+                }
+            }
+        }
+        replaced.reset();
+
         if (result.success) {
             RCTLogInfo(@"TTS initialization successful for instance %@", instanceId);
-
-            inst->modelDir = isCustomInit ? [@"custom" copy] : [modelDir copy];
-            inst->modelType = [modelType copy];
-            inst->numThreads = static_cast<int32_t>(numThreads);
-            inst->debug = debug;
-            inst->noiseScale = noiseScale ? [noiseScale copy] : nil;
-            inst->noiseScaleW = noiseScaleW ? [noiseScaleW copy] : nil;
-            inst->lengthScale = lengthScale ? [lengthScale copy] : nil;
-            inst->ruleFsts = ruleFsts ? [ruleFsts copy] : nil;
-            inst->ruleFars = ruleFars ? [ruleFars copy] : nil;
-            inst->maxNumSentences = (maxNumSentences != nil && [maxNumSentences intValue] >= 1) ? [maxNumSentences copy] : nil;
-            inst->silenceScale = silenceScale ? [silenceScale copy] : nil;
-            inst->provider = provider ? [provider copy] : nil;
 
             NSMutableArray *detectedModelsArray = [NSMutableArray array];
             for (const auto& model : result.detectedModels) {
@@ -222,7 +269,8 @@ static NSString *TtsTrimmedString(NSString *value) {
             NSDictionary *resultDict = @{
                 @"success": @YES,
                 @"detectedModels": detectedModelsArray,
-                @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
+                @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+                @"acceptsText": @(result.acceptsText)
             };
 
             resolve(resultDict);
@@ -230,22 +278,21 @@ static NSString *TtsTrimmedString(NSString *value) {
             NSString *errorMsg = result.error.empty()
                 ? @"Failed to initialize TTS"
                 : [NSString stringWithUTF8String:result.error.c_str()];
-            RCTLogError(@"TTS init failed: %@", errorMsg);
-            NSString *lexiconMissingCode = @(sherpaonnx::kTtsErrorLexiconMissing);
-            NSString *errorCode = [errorMsg hasPrefix:lexiconMissingCode]
-                ? lexiconMissingCode
-                : @"TTS_INIT_FAILED";
+            NSLog(@"TTS init failed: %@", errorMsg);
+            NSString *oomCode = @(sherpaonnx::kTtsErrorOom);
+            NSString *errorCode = [errorMsg hasPrefix:oomCode] ? oomCode : @"TTS_INIT_FAILED";
             reject(errorCode, errorMsg, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS init: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_INIT_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS init: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_INIT_FAILED", errorMsg, nil);
     }
+    });
 }
 
 - (void)so_detectTtsModel:(NSString *)modelDir
@@ -318,11 +365,11 @@ static NSString *TtsTrimmedString(NSString *value) {
         resolve(resultDict);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"TTS model detection failed: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_DETECT_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"TTS model detection failed: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_DETECT_FAILED", errorMsg, nil);
     }
 }
@@ -334,26 +381,77 @@ static NSString *TtsTrimmedString(NSString *value) {
            resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
-    std::lock_guard<std::mutex> lock(g_tts_mutex);
-    auto it = g_tts_instances.find(instanceIdStr);
-    if (it == g_tts_instances.end() || it->second->wrapper == nullptr || it->second->modelDir == nil || it->second->modelType == nil) {
+    // g_tts_mutex is held only to look the instance up and to read or write its fields. The
+    // wait for a running synthesis on this instance (engine lock) and the re-initialization
+    // below happen without it, so other instances and queries stay reachable meanwhile.
+    std::shared_ptr<TtsInstanceState> inst;
+    {
+        std::lock_guard<std::mutex> lock(g_tts_mutex);
+        auto it = g_tts_instances.find(instanceIdStr);
+        if (it != g_tts_instances.end()) {
+            inst = it->second;
+        }
+    }
+    if (inst == nullptr || inst->engineMutex == nullptr) {
         reject(@"TTS_NOT_INITIALIZED", @"TTS instance not found or not initialized", nil);
         return;
     }
-    TtsInstanceState *inst = it->second.get();
     // Waits for a running batch synthesis on this instance.
     std::lock_guard<std::mutex> engineLock(*inst->engineMutex);
+
+    struct TtsParamsSnapshot {
+        std::shared_ptr<sherpaonnx::TtsWrapper> wrapper;
+        NSString *modelDir = nil;
+        NSString *modelType = nil;
+        int32_t numThreads = 2;
+        BOOL debug = NO;
+        NSNumber *noiseScale = nil;
+        NSNumber *noiseScaleW = nil;
+        NSNumber *lengthScale = nil;
+        NSString *ruleFsts = nil;
+        NSString *ruleFars = nil;
+        NSNumber *maxNumSentences = nil;
+        NSNumber *silenceScale = nil;
+        NSString *provider = nil;
+        NSString *lexiconLanguageId = nil;
+        NSString *lexicon = nil;
+    } snap;
+    {
+        std::lock_guard<std::mutex> lock(g_tts_mutex);
+        auto it = g_tts_instances.find(instanceIdStr);
+        if (it == g_tts_instances.end() || it->second != inst || inst->wrapper == nullptr ||
+            inst->modelDir == nil || inst->modelType == nil) {
+            reject(@"TTS_NOT_INITIALIZED", @"TTS instance not found or not initialized", nil);
+            return;
+        }
+        snap.wrapper = inst->wrapper;
+        snap.modelDir = inst->modelDir;
+        snap.modelType = inst->modelType;
+        snap.numThreads = inst->numThreads;
+        snap.debug = inst->debug;
+        snap.noiseScale = inst->noiseScale;
+        snap.noiseScaleW = inst->noiseScaleW;
+        snap.lengthScale = inst->lengthScale;
+        snap.ruleFsts = inst->ruleFsts;
+        snap.ruleFars = inst->ruleFars;
+        snap.maxNumSentences = inst->maxNumSentences;
+        snap.silenceScale = inst->silenceScale;
+        snap.provider = inst->provider;
+        snap.lexiconLanguageId = inst->lexiconLanguageId;
+        snap.lexicon = inst->lexicon;
+    }
 
     NSNumber *nextNoiseScale = nil;
     if (noiseScale == nil) {
         nextNoiseScale = nil;
     } else if (isnan([noiseScale doubleValue])) {
-        nextNoiseScale = inst->noiseScale;
+        nextNoiseScale = snap.noiseScale;
     } else {
         nextNoiseScale = noiseScale;
     }
@@ -362,7 +460,7 @@ static NSString *TtsTrimmedString(NSString *value) {
     if (noiseScaleW == nil) {
         nextNoiseScaleW = nil;
     } else if (isnan([noiseScaleW doubleValue])) {
-        nextNoiseScaleW = inst->noiseScaleW;
+        nextNoiseScaleW = snap.noiseScaleW;
     } else {
         nextNoiseScaleW = noiseScaleW;
     }
@@ -371,7 +469,7 @@ static NSString *TtsTrimmedString(NSString *value) {
     if (lengthScale == nil) {
         nextLengthScale = nil;
     } else if (isnan([lengthScale doubleValue])) {
-        nextLengthScale = inst->lengthScale;
+        nextLengthScale = snap.lengthScale;
     } else {
         nextLengthScale = lengthScale;
     }
@@ -394,28 +492,37 @@ static NSString *TtsTrimmedString(NSString *value) {
         std::optional<std::string> ruleFarsOpt = std::nullopt;
         std::optional<int32_t> maxNumSentencesOpt = std::nullopt;
         std::optional<float> silenceScaleOpt = std::nullopt;
-        if (inst->ruleFsts != nil && [inst->ruleFsts length] > 0) {
-            ruleFstsOpt = std::string([inst->ruleFsts UTF8String]);
+        if (snap.ruleFsts != nil && [snap.ruleFsts length] > 0) {
+            ruleFstsOpt = std::string([snap.ruleFsts UTF8String]);
         }
-        if (inst->ruleFars != nil && [inst->ruleFars length] > 0) {
-            ruleFarsOpt = std::string([inst->ruleFars UTF8String]);
+        if (snap.ruleFars != nil && [snap.ruleFars length] > 0) {
+            ruleFarsOpt = std::string([snap.ruleFars UTF8String]);
         }
-        if (inst->maxNumSentences != nil && [inst->maxNumSentences intValue] >= 1) {
-            maxNumSentencesOpt = static_cast<int32_t>([inst->maxNumSentences intValue]);
+        if (snap.maxNumSentences != nil && [snap.maxNumSentences intValue] >= 1) {
+            maxNumSentencesOpt = static_cast<int32_t>([snap.maxNumSentences intValue]);
         }
-        if (inst->silenceScale != nil) {
-            silenceScaleOpt = [inst->silenceScale floatValue];
+        if (snap.silenceScale != nil) {
+            silenceScaleOpt = [snap.silenceScale floatValue];
         }
         std::optional<std::string> providerOpt = std::nullopt;
-        if (inst->provider != nil && [inst->provider length] > 0) {
-            providerOpt = std::string([inst->provider UTF8String]);
+        if (snap.provider != nil && [snap.provider length] > 0) {
+            providerOpt = std::string([snap.provider UTF8String]);
         }
 
-        sherpaonnx::TtsInitializeResult result = inst->wrapper->initialize(
-            std::string([inst->modelDir UTF8String]),
-            std::string([inst->modelType UTF8String]),
-            inst->numThreads,
-            inst->debug,
+        std::optional<std::string> lexiconLanguageIdOpt = std::nullopt;
+        std::optional<std::string> lexiconOpt = std::nullopt;
+        if (snap.lexiconLanguageId != nil && [snap.lexiconLanguageId length] > 0) {
+            lexiconLanguageIdOpt = std::string([snap.lexiconLanguageId UTF8String]);
+        }
+        if (snap.lexicon != nil && [snap.lexicon length] > 0) {
+            lexiconOpt = std::string([snap.lexicon UTF8String]);
+        }
+
+        sherpaonnx::TtsInitializeResult result = snap.wrapper->initialize(
+            std::string([snap.modelDir UTF8String]),
+            std::string([snap.modelType UTF8String]),
+            snap.numThreads,
+            snap.debug,
             noiseScaleOpt,
             noiseScaleWOpt,
             lengthScaleOpt,
@@ -423,19 +530,24 @@ static NSString *TtsTrimmedString(NSString *value) {
             ruleFarsOpt,
             maxNumSentencesOpt,
             silenceScaleOpt,
-            providerOpt
+            providerOpt,
+            lexiconLanguageIdOpt,
+            lexiconOpt
         );
 
         if (!result.success) {
             NSString *errorMsg = @"Failed to update TTS params";
-            RCTLogError(@"%@", errorMsg);
+            NSLog(@"%@", errorMsg);
             reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
             return;
         }
 
-        inst->noiseScale = nextNoiseScale ? [nextNoiseScale copy] : nil;
-        inst->noiseScaleW = nextNoiseScaleW ? [nextNoiseScaleW copy] : nil;
-        inst->lengthScale = nextLengthScale ? [nextLengthScale copy] : nil;
+        {
+            std::lock_guard<std::mutex> lock(g_tts_mutex);
+            inst->noiseScale = nextNoiseScale ? [nextNoiseScale copy] : nil;
+            inst->noiseScaleW = nextNoiseScaleW ? [nextNoiseScaleW copy] : nil;
+            inst->lengthScale = nextLengthScale ? [nextLengthScale copy] : nil;
+        }
 
         NSMutableArray *detectedModelsArray = [NSMutableArray array];
         for (const auto& model : result.detectedModels) {
@@ -449,19 +561,21 @@ static NSString *TtsTrimmedString(NSString *value) {
         NSDictionary *resultDict = @{
             @"success": @YES,
             @"detectedModels": detectedModelsArray,
-            @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
+            @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+            @"acceptsText": @(result.acceptsText)
         };
 
         resolve(resultDict);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS update: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS update: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
     }
+    });
 }
 
 @end

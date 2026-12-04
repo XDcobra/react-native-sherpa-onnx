@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -45,7 +46,7 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     return;
   }
 
-  so_mark_streaming_pipeline_stop_requested(pipelineId);
+  so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
   worker->stop();
 
   using namespace std::chrono_literals;
@@ -67,6 +68,14 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
                                     resolve:(RCTPromiseResolveBlock)resolve
                                      reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+  NSString *targetOpt = options.targetSegmentLiveBufferId();
+  auto topKOpt = options.topK();
+
+  SherpaOnnxRunPipelineStartOnInstance(@"audioTagging", instanceId, @"AUDIO_TAGGING_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -80,13 +89,11 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     return;
   }
 
-  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
     reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
-  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
     reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"options.segmentLiveBufferId is required", nil);
     return;
@@ -138,7 +145,6 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   (void)segmentInputEntry;
 
   std::string targetSegmentsOutIdStr;
-  NSString *targetOpt = options.targetSegmentLiveBufferId();
   if (targetOpt != nil && [targetOpt length] > 0) {
     targetSegmentsOutIdStr = [targetOpt UTF8String];
     auto targetEntry = seg_get_live_entry(targetSegmentsOutIdStr);
@@ -154,7 +160,6 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   }
 
   int32_t effectiveTopK = taggingState->defaultTopK;
-  auto topKOpt = options.topK();
   if (topKOpt.has_value()) {
     effectiveTopK = std::max<int32_t>(1, static_cast<int32_t>(topKOpt.value()));
   }
@@ -200,6 +205,7 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   } catch (...) {
     reject(@"AUDIO_TAGGING_TAG_FAILED", @"Failed to start audio tagging live pipeline", nil);
   }
+  });
 }
 
 @end

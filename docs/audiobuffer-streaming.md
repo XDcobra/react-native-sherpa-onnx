@@ -316,11 +316,11 @@ await releasePipelineAudioBuffer(live);
 ### Live buffer
 
 - `createEmptyLiveAudioBuffer`, `subscribeLiveAudioBufferEvents`
-- `startMicToLiveAudioBuffer`, `stopMicToLiveAudioBuffer`
+- `startMicToLiveAudioBuffer`, `pauseMicToLiveAudioBuffer`, `resumeMicToLiveAudioBuffer`, `getMicCaptureState`, `stopMicToLiveAudioBuffer`
 - `appendSamplesToLiveAudioBuffer`, `appendOfflineToLiveAudioBuffer`, `ingestFileToLiveAudioBuffer`, `finalizeLiveAudioBuffer` (returns `LiveAudioBufferFinishedRef`)
 - `getLiveAudioBufferSamplesSlice`
 - `installJsi`, `isJsiAvailable`
-- Callbacks: `onFramesAppended` / **`onSegment`** / `onError` on `createEmptyLiveAudioBuffer`, or `subscribeLiveAudioBufferEvents` (see [Live buffer callbacks](#live-buffer-callbacks-onframesappended-vs-onsegment))
+- Callbacks: `onFramesAppended` / **`onSegment`** / `onError` / `onMicInputChanged` / `onMicPaused` / `onMicResumed` / `onMicInterruptionEnded` on `createEmptyLiveAudioBuffer`, or `subscribeLiveAudioBufferEvents` (see [Live buffer callbacks](#live-buffer-callbacks-onframesappended-vs-onsegment))
 - High-frequency native → JS for appends: optional `streamEvents.framesAppended` (`enabled` + `minIntervalMs`); if omitted, registering `onFramesAppended` opts in to events (see [`CreateEmptyLiveAudioBufferOptions`](../src/audiobuffer/types.ts))
 
 Device routing belongs to `react-native-sherpa-onnx/audio`: use `listAvailableInputDevices()`, `listAvailableOutputDevices()`, and `setPipelineAudioRoutePreference(...)`.
@@ -509,7 +509,60 @@ await stopMicToLiveAudioBuffer();
 
 Append events of the mic follow the buffer's `streamEvents.framesAppended` (or `onFramesAppended`) from `createEmptyLiveAudioBuffer`.
 
-Use `setPipelineAudioRoutePreference(...)` from `react-native-sherpa-onnx/audio` for global input/output preference.
+Use `setPipelineAudioRoutePreference(...)` from `react-native-sherpa-onnx/audio` for global input/output preference. It also works while recording (see below).
+
+#### Mic pause, resume, input changes and input loss
+
+"Recording" never means "silently recording nothing". A capture is either recording or paused, and every pause comes with a reason.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Recording: startMicToLiveAudioBuffer
+  Recording --> Recording: input changed (onMicInputChanged)
+  Recording --> Paused: pauseMicToLiveAudioBuffer (user)
+  Recording --> Paused: call, Siri, another app (interruption)
+  Recording --> Paused: input lost (input_lost, onError)
+  Paused --> Recording: resumeMicToLiveAudioBuffer
+  Recording --> [*]: stopMicToLiveAudioBuffer
+  Paused --> [*]: stopMicToLiveAudioBuffer
+```
+
+Pause and resume keep ONE recording: the same live buffer, spool, timeline and live recognizer session. While paused nothing is appended and no live results arrive; resume continues feeding the same session. The SDK never resumes by itself.
+
+- **Paused** (`onMicPaused({ reason })`, `reason`: `user`, `interruption`, `input_lost`): `user` after `pauseMicToLiveAudioBuffer()`; `interruption` for a call, Siri, an alarm or another app holding the mic; `input_lost` when no input is left, the recorder died or no audio arrived and one rebuild did not help (on iOS also a media-services reset that cannot be rebuilt). `input_lost` comes with an `onError` event (`AUDIO_MIC_INPUT_LOST`, iOS reset: `AUDIO_MIC_SESSION_RESET_FAILED`). Everything recorded so far is kept. If an input was picked with `setPipelineAudioRoutePreference`, that preference is dropped when the capture ends in `input_lost` (the output preference stays): a choice that delivered no audio does not stick, `resumeMicToLiveAudioBuffer()` and the next recording use the system default input, and the `onError` message names the cleared input (`... (preferred input 10 was cleared)`). Call `listAvailableInputDevices()` again to refresh a picker.
+- **Interruption over**: `onMicInterruptionEnded({ shouldResume })` carries the system's resume hint. The capture stays paused until the app calls `resumeMicToLiveAudioBuffer()` (or stops and finalizes as usual).
+- **Resumed**: `onMicResumed` fires after a resume.
+- **Input changed** (Bluetooth or a wired headset connected or removed, or another input picked with `setPipelineAudioRoutePreference`): the recording continues in the same buffer, spool and stream. `onMicInputChanged({ input, reason })` reports the new input (`id`, `name`, `kind` as in `listAvailableInputDevices`); `input` is `null` when the system reports none.
+
+```ts
+const live = await createEmptyLiveAudioBuffer({
+  onMicInputChanged: ({ input }) => console.log('input:', input?.name, input?.kind),
+  onMicPaused: ({ reason }) => setPaused(reason),
+  onMicInterruptionEnded: ({ shouldResume }) => shouldResume && resumeMicToLiveAudioBuffer(),
+  onError: ({ code, message }) => console.warn(code, message),
+});
+```
+
+#### `pauseMicToLiveAudioBuffer()` / `resumeMicToLiveAudioBuffer()` / `getMicCaptureState()`
+
+```ts
+function pauseMicToLiveAudioBuffer(): Promise<void>;
+function resumeMicToLiveAudioBuffer(): Promise<void>;
+function getMicCaptureState(): Promise<{
+  state: 'idle' | 'recording' | 'paused';
+  pauseReason: 'user' | 'interruption' | 'input_lost' | null;
+  liveBufferId: string | null;
+}>;
+```
+
+```ts
+await pauseMicToLiveAudioBuffer(); // anytime while recording
+await resumeMicToLiveAudioBuffer(); // any pause reason; same buffer and session
+```
+
+`pause` rejects with `AUDIO_INVALID_STATE` when no capture runs. `resume` rejects with `AUDIO_INVALID_STATE` when no capture exists and with `AUDIO_CAPTURE_FAILED` when the microphone cannot be taken back yet; the capture then stays paused and you can try again. On Android an interruption is reported when another app holds the microphone; a user pause releases the microphone.
+
+Live text results carry the recognizer's per-token `timestampsUs` (`getLiveTextBufferSegments(..., { includeTimestamps: true })`); there are no separate segment start/end fields.
 
 #### `appendSamplesToLiveAudioBuffer(liveBuffer, samples, sampleRate)`
 
@@ -634,7 +687,12 @@ import type {
   CreateEmptyLiveAudioBufferOptions, // options for createEmptyLiveAudioBuffer
   LiveAudioBufferFramesAppendedEvent, // producer-agnostic append event payload
   LiveAudioBufferSegmentEvent, // notify-only speech-segment commit (`onSegment`)
-  LiveAudioBufferErrorEvent, // error event payload for live buffer
+  LiveAudioBufferErrorEvent, // error event payload for live buffer (`code` set for mic input loss)
+  LiveAudioMicInputChangedEvent, // mic input changed while recording (`onMicInputChanged`)
+  LiveAudioMicPausedEvent, // capture paused, with reason (`onMicPaused`)
+  LiveAudioMicResumedEvent, // capture resumed (`onMicResumed`)
+  MicCaptureState, // result of getMicCaptureState
+  LiveAudioMicInterruptionEndedEvent, // interruption over, `shouldResume` hint (`onMicInterruptionEnded`)
   FileIngestHandle, // controls active file ingest into live buffer
   FileIngestOptions, // options for ingestFileToLiveAudioBuffer
   PipelineAudioBufferInfo, // offline/live metadata union for info APIs
@@ -655,7 +713,9 @@ import {
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
 | `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API |
-| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue |
+| `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue. On iOS the message names the failing step and its OSStatus (number and four-char code, for example `AudioQueueStart failed (OSStatus -66681 ...)`); transient session statuses get one start retry after re-activating the audio session |
+| `AUDIO_MIC_INPUT_LOST` | Delivered through `onError` after the capture had started: no input is available any more, or the recorder died / delivered no audio and one rebuild did not help. The capture is paused (`input_lost`), the audio so far is kept, and a preferred input is cleared (the message says which) |
+| `AUDIO_MIC_SESSION_RESET_FAILED` | iOS, delivered through `onError`: the audio session or capture could not be rebuilt after the media services were reset. The capture is paused (`input_lost`), the audio so far is kept |
 | `AUDIO_INVALID_STATE` | Live buffer is not in required state (`recording`/`finished`) |
 | `AUDIO_ALREADY_FINALIZED` | Operation expects recording buffer but buffer is already finalized |
 | `DECODE_NOT_FOUND` | Ingest source file not found or not accessible |

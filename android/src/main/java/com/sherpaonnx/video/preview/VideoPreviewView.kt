@@ -4,7 +4,10 @@ import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -25,8 +28,36 @@ class VideoPreviewView(
   private var videoW = 0
   private var videoH = 0
   private var surface: Surface? = null
-  private val surfaceView: SurfaceView?
-  private val textureView: TextureView?
+  // SurfaceView only: a new surface shows an empty black region until the player has put a
+  // frame on it. The region stays transparent (alpha 0) until the player has shown a frame
+  // on the new surface, or a short timeout passed. The window's draw report is held for the
+  // same time (`pendingDrawFinished`): that is what keeps a window that is not on screen yet
+  // (the app back from the background) closed; for a window that already is on screen (a
+  // screen popped back to) only the alpha hides the region.
+  private var pendingDrawFinished: Runnable? = null
+  private var revealing = false
+  private var revealShown = false
+  private var revealStartMs = 0L
+  private val revealFrame = object : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      if (!revealing) return
+      val id = playerId
+      val shown = id != null && VideoPreviewService.framesSinceAttach(id) > 0
+      if (id == null || SystemClock.uptimeMillis() - revealStartMs >= FIRST_FRAME_WAIT_MS ||
+        (shown && revealShown)
+      ) {
+        finishReveal()
+        return
+      }
+      // The frame is on its way to the display; open the region one vsync later.
+      if (shown) revealShown = true
+      Choreographer.getInstance().postFrameCallback(this)
+    }
+  }
+  // The picture child. A real player change replaces it (see [setPlayerId]); callbacks of a
+  // replaced child are ignored.
+  private var surfaceView: SurfaceView? = null
+  private var textureView: TextureView? = null
   private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
   private val displayListener = object : DisplayManager.DisplayListener {
     override fun onDisplayAdded(displayId: Int) {}
@@ -39,54 +70,103 @@ class VideoPreviewView(
 
   init {
     clipChildren = true
+    createChild()
+    displayManager?.registerDisplayListener(displayListener, handler)
+  }
+
+  /** Makes the SurfaceView / TextureView that shows the picture; a new one has no picture. */
+  private fun createChild() {
     if (useTexture) {
-      surfaceView = null
       val tv = TextureView(context)
       textureView = tv
       tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+          if (tv !== textureView) return
           attach(Surface(st))
         }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+          if (tv !== textureView) return
           layoutChild()
         }
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-          detach()
+          if (tv === textureView) detach()
           return true
         }
         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
       }
       addView(tv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     } else {
-      textureView = null
       val sv = SurfaceView(context)
       surfaceView = sv
-      sv.holder.addCallback(object : SurfaceHolder.Callback {
+      sv.holder.addCallback(object : SurfaceHolder.Callback2 {
         override fun surfaceCreated(holder: SurfaceHolder) {
+          if (sv !== surfaceView) return
           attach(holder.surface)
         }
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+          if (sv !== surfaceView) return
           layoutChild()
         }
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+          if (sv !== surfaceView) return
+          finishReveal()
           detach()
+        }
+        override fun surfaceRedrawNeeded(holder: SurfaceHolder) {}
+        override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
+          if (sv !== surfaceView) {
+            drawingFinished.run()
+            return
+          }
+          pendingDrawFinished?.run()
+          pendingDrawFinished = null
+          if (revealing) {
+            pendingDrawFinished = drawingFinished
+          } else {
+            drawingFinished.run()
+          }
         }
       })
       addView(sv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
     }
-    displayManager?.registerDisplayListener(displayListener, handler)
+  }
+
+  /**
+   * A surface keeps the last picture its producer put on it. After a real player change the old
+   * clip's picture must not stay (the new player may never show one: decoder unavailable, error),
+   * so the picture child is replaced by a fresh one, which is empty like a new view.
+   */
+  private fun replaceChild() {
+    finishReveal()
+    surfaceView?.let { removeView(it) }
+    textureView?.let { removeView(it) }
+    surfaceView = null
+    textureView = null
+    // The Surface of a TextureView is ours; a SurfaceView's belongs to its holder.
+    if (useTexture) surface?.release()
+    surface = null
+    createChild()
   }
 
   fun setPlayerId(id: String?) {
     if (playerId == id) return
-    if (playerId != null) {
-      VideoPreviewService.detachSurface(playerId!!)
+    val old = playerId
+    if (old != null) {
+      // The old player gives the surface back (its decoder / EGL surface closes) before the
+      // picture child is replaced; the old player itself may live on.
+      VideoPreviewService.detachSurface(old)
+      replaceChild()
     }
     playerId = id
     // A player swapped on a mounted view lays out at its own picture's aspect.
-    if (updateVideoSize()) layoutChild()
+    updateVideoSize()
+    // A replaced child is not laid out until this: the view's own layout pass is not repeated.
+    layoutChild()
     surface?.let { s ->
-      if (id != null) VideoPreviewService.attachSurface(id, s, refreshHz())
+      if (id != null) {
+        hideUntilFirstFrame()
+        VideoPreviewService.attachSurface(id, s, refreshHz())
+      }
     }
   }
 
@@ -101,6 +181,7 @@ class VideoPreviewView(
   }
 
   override fun onDetachedFromWindow() {
+    finishReveal()
     super.onDetachedFromWindow()
     displayManager?.unregisterDisplayListener(displayListener)
     detach()
@@ -110,8 +191,32 @@ class VideoPreviewView(
     surface = s
     val id = playerId ?: return
     VideoPreviewService.ensure(context)
+    hideUntilFirstFrame()
     VideoPreviewService.attachSurface(id, s, refreshHz())
     Log.i(TAG, "surface attach player=$id refresh=${refreshHz()}")
+  }
+
+  /** SurfaceView: keeps the region transparent until the player shows a frame on the new surface. */
+  private fun hideUntilFirstFrame() {
+    val sv = surfaceView ?: return
+    // Before API 29 a SurfaceView does not reliably apply its alpha to the surface content:
+    // there only the draw hold below stays (a window not on screen yet), nothing is hidden.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) sv.alpha = 0f
+    revealing = true
+    revealShown = false
+    revealStartMs = SystemClock.uptimeMillis()
+    Choreographer.getInstance().removeFrameCallback(revealFrame)
+    Choreographer.getInstance().postFrameCallback(revealFrame)
+  }
+
+  private fun finishReveal() {
+    Choreographer.getInstance().removeFrameCallback(revealFrame)
+    revealing = false
+    revealShown = false
+    surfaceView?.alpha = 1f
+    val done = pendingDrawFinished ?: return
+    pendingDrawFinished = null
+    done.run()
   }
 
   private fun detach() {
@@ -182,5 +287,7 @@ class VideoPreviewView(
 
   companion object {
     private const val TAG = "SherpaOnnx:video.preview"
+    // Upper bound for keeping a new SurfaceView region closed (a first frame takes about 0.1 s).
+    private const val FIRST_FRAME_WAIT_MS = 400L
   }
 }

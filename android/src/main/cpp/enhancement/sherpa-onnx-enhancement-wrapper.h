@@ -14,6 +14,8 @@ namespace sherpaonnx {
 
 struct EnhancementInitializeResult {
     bool success = false;
+    // The engine failed with a C++ std::bad_alloc (map to ENHANCEMENT_OUT_OF_MEMORY).
+    bool outOfMemory = false;
     std::vector<DetectedModel> detectedModels;
     std::string error;
     std::string modelType;
@@ -30,10 +32,14 @@ struct EnhancedAudioResult {
     std::string error;
     /** ENHANCEMENT_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
     std::string errorCode;
+    // The engine failed with a C++ std::bad_alloc (map to ENHANCEMENT_OUT_OF_MEMORY).
+    bool outOfMemory = false;
 };
 
 struct SetVoiceSampleResult {
     bool success = false;
+    // The engine failed with a C++ std::bad_alloc (map to ENHANCEMENT_OUT_OF_MEMORY).
+    bool outOfMemory = false;
     std::string error;
 };
 

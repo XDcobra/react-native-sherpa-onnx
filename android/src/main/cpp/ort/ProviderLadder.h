@@ -16,7 +16,8 @@
  *
  * A step counts when the engine builds with it. A failed step (the options are
  * rejected or engine creation fails) logs ("Failed to enable ... Fallback to
- * ...") and the next one is tried; a failure of a later run is the caller's
+ * ...") and the next one is tried; out of memory ends the ladder
+ * (ProviderLadderResult::out_of_memory); a failure of a later run is the caller's
  * (<MODULE>_PROVIDER_FAILED). Nothing is kept across inits. The result names the
  * provider of the step that won.
  */
@@ -29,6 +30,7 @@
 
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
+#include "ort/NativeRunGuard.h"
 
 namespace sherpa_onnx {
 
@@ -62,15 +64,25 @@ struct ProviderLadderResult {
   std::string error;
   /** One entry per failed step: `<step> create: <error>`. */
   std::vector<std::string> fallbacks;
+  /**
+   * A step ran out of memory (std::bad_alloc or an allocation-failure text).
+   * Out of memory ends the ladder: no later step is tried, and the caller
+   * reports its module's <MODULE>_OUT_OF_MEMORY code with `error`.
+   */
+  bool out_of_memory = false;
 };
 
 namespace ladder_detail {
 template <class Fn>
-bool Guarded(Fn&& fn, std::string* error) {
+bool Guarded(Fn&& fn, std::string* error, bool* out_of_memory) {
   try {
     return fn();
   } catch (const std::exception& e) {
-    *error = e.what();
+    *out_of_memory = sherpaonnx::IsOutOfMemory(e);
+    try {
+      *error = e.what();
+    } catch (...) {
+    }
   } catch (...) {
     *error = "unknown C++ exception";
   }
@@ -91,10 +103,16 @@ ProviderLadderResult RunProviderLadder(std::string_view requested, const char* w
   for (std::size_t i = 0; i < steps.size(); ++i) {
     const ProviderStep& step = steps[i];
     std::string error;
+    bool out_of_memory = false;
     bool ok = !step.attempt.IsCoreMl() || CheckCoreMlStepOptions(step, &error);
     if (ok) {
-      ok = ladder_detail::Guarded([&] { return build(step, &error); }, &error);
-      if (!ok && error.empty()) error = "engine creation failed";
+      ok = ladder_detail::Guarded([&] { return build(step, &error); }, &error, &out_of_memory);
+      if (!ok && error.empty()) error = out_of_memory ? "out of memory" : "engine creation failed";
+    }
+    if (out_of_memory) {
+      r.error = error;
+      r.out_of_memory = true;
+      return r;
     }
     if (ok) {
       r.ok = true;

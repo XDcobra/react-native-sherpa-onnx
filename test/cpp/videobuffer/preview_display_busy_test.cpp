@@ -270,11 +270,11 @@ class BusyCompositor : public IVideoRenderer {
 
 }  // namespace
 
-TEST_F(PreviewDisplayBusy, ACompositorHandingABusyViewToTheLegacyRendererLeavesItWaiting) {
+TEST_F(PreviewDisplayBusy, ACompositorHandingABusyViewToThePlatformRendererLeavesItWaiting) {
   // `renderer: 'auto'`: the compositor attaches, its decoder finds every
-  // display slot taken, and the view goes to the legacy renderer, which waits
+  // display slot taken, and the view goes to the platform renderer, which waits
   // for a decoder. Until one frees the view has no renderer (videoAttached
-  // false) and play() rejects with the code; then the legacy renderer attaches.
+  // false) and play() rejects with the code; then the platform renderer attaches.
   TakeSlot(codec::ResourceClass::HwVideoDecodeDisplay);
   TakeSlot(codec::ResourceClass::SwVideoDecode);
   MakePlayer("vprev_busy_compositor");

@@ -8,11 +8,15 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
+#include "sherpa-onnx-online-stt-result-json.h"
+#include "../ort/OomInjection.h"
 
 #include <cmath>
 #include "sherpa-onnx-stt-modeling-unit.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-validate-online-stt.h"
+#include "sherpa-onnx-stt-online-guard.h"
 
 #include "sherpa-onnx/c-api/cxx-api.h"
 
@@ -161,6 +165,23 @@ static bool applyHotwordsModelingUnit(
   return true;
 }
 
+static bool GuardOnlineTransducerPaths(
+    const std::unordered_map<std::string, std::string>& paths,
+    std::string& error) {
+  SttModelPaths p;
+  p.encoder = paths.at("encoder");
+  p.decoder = paths.at("decoder");
+  p.joiner = paths.at("joiner");
+  const auto guard =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(p, "");
+  if (!guard.passed) {
+    error = "streaming transducer is not compatible with the online recognizer: " +
+            guard.error;
+    return false;
+  }
+  return true;
+}
+
 static bool applyOnlineModelPathsToConfig(
     const std::unordered_map<std::string, std::string>& paths,
     const std::string& modelType,
@@ -169,12 +190,12 @@ static bool applyOnlineModelPathsToConfig(
     config.model_config.transducer.encoder = paths.at("encoder");
     config.model_config.transducer.decoder = paths.at("decoder");
     config.model_config.transducer.joiner = paths.at("joiner");
-    config.model_config.model_type = "zipformer";
+    config.model_config.model_type = OnlineSttUpstreamModelType(modelType);
   } else if (modelType == "nemo_transducer") {
     config.model_config.transducer.encoder = paths.at("encoder");
     config.model_config.transducer.decoder = paths.at("decoder");
     config.model_config.transducer.joiner = paths.at("joiner");
-    config.model_config.model_type = "";
+    config.model_config.model_type = OnlineSttUpstreamModelType(modelType);
   } else if (modelType == "paraformer") {
     config.model_config.paraformer.encoder = paths.at("encoder");
     config.model_config.paraformer.decoder = paths.at("decoder");
@@ -241,11 +262,19 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     LOGE("%s", result.error.c_str());
     return result;
   }
+  // Upstream calls exit(-1) when the encoder metadata does not match the model
+  // class it picks. Check the metadata first and return a coded error instead.
+  if ((modelType == "transducer" || modelType == "nemo_transducer") &&
+      !GuardOnlineTransducerPaths(paths, result.error)) {
+    LOGE("%s", result.error.c_str());
+    return result;
+  }
 
   const auto ladder = sherpa_onnx::RunProviderLadder(
       provider.empty() ? "cpu" : provider, "streaming stt",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
+        SHERPAONNX_INJECT_OOM("stt", kInit);
         sherpa_onnx::cxx::OnlineRecognizer rec =
             sherpa_onnx::cxx::OnlineRecognizer::Create(config);
         if (rec.Get() == nullptr) {
@@ -257,9 +286,15 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         return true;
       });
   if (!ladder.ok) {
-    result.error = "OnlineRecognizer Create failed: " + ladder.error;
-    LOGE("[SherpaOnnx:init] online-stt Create Get()==null branch=reject: %s",
-         result.error.c_str());
+    if (ladder.out_of_memory) {
+      // An allocation failure (std::bad_alloc, or one ONNX Runtime caught and
+      // rethrew as text) ends the init fallback.
+      result.errorCode = kSttErrorOutOfMemory;
+      result.error = "Not enough memory to load the speech-to-text model: " + ladder.error;
+    } else {
+      result.error = "OnlineRecognizer Create failed: " + ladder.error;
+    }
+    LOGE("[SherpaOnnx:init] online-stt Create failed: %s", result.error.c_str());
     return result;
   }
   sampleRateOut = config.feat_config.sample_rate;
@@ -270,6 +305,19 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
 }
 
 }  // namespace
+
+std::string OnlineSttUpstreamModelType(const std::string& modelType) {
+  // Transducers (icefall zipformer/zipformer2/conformer/lstm/ebranchformer and
+  // NeMo) stay empty: upstream then reads `model_type` from the encoder
+  // metadata. A hard-coded family here selects the wrong model class for the
+  // other families and ends in upstream exit(-1).
+  if (modelType == "transducer" || modelType == "nemo_transducer") return "";
+  if (modelType == "paraformer") return "paraformer";
+  if (modelType == "zipformer2_ctc") return "zipformer2";
+  if (modelType == "nemo_ctc") return "nemo_ctc";
+  if (modelType == "tone_ctc") return "t_one";
+  return "";
+}
 
 struct OnlineSttWrapper::Impl {
   std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer> recognizer;
@@ -377,18 +425,16 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(
 }
 
 bool OnlineSttWrapper::createStream(const std::string& streamId,
-                                    const std::string& hotwords) {
+                                    const std::string& hotwords,
+                                    SttNativeFailure* failure) {
   if (!pImpl->initialized || !pImpl->recognizer) return false;
   if (pImpl->streams.count(streamId)) return false;
-  try {
+  return GuardSttNativeRun(failure, [&] {
     sherpa_onnx::cxx::OnlineStream stream =
         hotwords.empty() ? pImpl->recognizer->CreateStream()
                          : pImpl->recognizer->CreateStream(hotwords);
     pImpl->streams.emplace(streamId, std::move(stream));
-    return true;
-  } catch (...) {
-    return false;
-  }
+  });
 }
 
 void OnlineSttWrapper::acceptWaveform(const std::string& streamId,
@@ -396,6 +442,7 @@ void OnlineSttWrapper::acceptWaveform(const std::string& streamId,
                                       size_t n) {
   auto it = pImpl->streams.find(streamId);
   if (it == pImpl->streams.end()) return;
+  SHERPAONNX_INJECT_OOM("stt", kRun);
   it->second.AcceptWaveform(sampleRate, samples, static_cast<int32_t>(n));
 }
 
@@ -409,8 +456,10 @@ void OnlineSttWrapper::decode(const std::string& streamId) {
   auto it = pImpl->streams.find(streamId);
   if (it == pImpl->streams.end() || !pImpl->recognizer) return;
   // Under a provider other than cpu a failure is STT_PROVIDER_FAILED.
-  sherpa_onnx::RunEngine("STT", executionProvider(),
-                         [&] { pImpl->recognizer->Decode(&it->second); });
+  sherpa_onnx::RunEngine("STT", executionProvider(), [&] {
+    SHERPAONNX_INJECT_OOM("stt", kRun);
+    pImpl->recognizer->Decode(&it->second);
+  });
 }
 
 bool OnlineSttWrapper::isReady(const std::string& streamId) {
@@ -431,6 +480,15 @@ OnlineSttStreamResult OnlineSttWrapper::getResult(
   r.timestampsUs.reserve(res.timestamps.size());
   for (float s : res.timestamps) {
     r.timestampsUs.push_back(static_cast<int64_t>(std::llround(static_cast<double>(s) * 1e6)));
+  }
+  // start_time exists only in the result JSON (see the parser). Models without
+  // token times (e.g. streaming paraformer) never fill it, so 0 would be a wrong
+  // value, not a position.
+  double startSeconds = 0.0;
+  if (!r.timestampsUs.empty() &&
+      ParseOnlineResultStartTimeSeconds(res.json, &startSeconds) &&
+      startSeconds >= 0.0) {
+    r.startTimeUs = static_cast<int64_t>(std::llround(startSeconds * 1e6));
   }
   return r;
 }

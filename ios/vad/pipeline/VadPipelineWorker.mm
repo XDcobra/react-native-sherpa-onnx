@@ -81,14 +81,16 @@ void VadPipelineWorker::runLoop() {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "VAD_OUT_OF_MEMORY", "VAD_INTERNAL_ERROR");
     }
-    emit("pipeline.error", {}, {{"error", e.what()}});
+    emit("pipeline.error", {}, {{"error", e.what()}, {"errorCode", so_streaming_pipeline_error_code(e, "VAD_OUT_OF_MEMORY", "VAD_INTERNAL_ERROR")}});
   } catch (...) {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = "Unknown VAD pipeline error";
+      errorCode_ = "VAD_INTERNAL_ERROR";
     }
-    emit("pipeline.error", {}, {{"error", "Unknown VAD pipeline error"}});
+    emit("pipeline.error", {}, {{"error", "Unknown VAD pipeline error"}, {"errorCode", "VAD_INTERNAL_ERROR"}});
   }
 
   if (cursorId_ >= 0) {
@@ -313,6 +315,7 @@ StreamingPipelineStatus VadPipelineWorker::getStatus() {
     unitsRead_,
     unitsWritten_,
     error_,
+    errorCode_,
   };
 }
 

@@ -8,9 +8,12 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
+#include "../ort/OomInjection.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
+#include "sherpa-onnx-stt-online-guard.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -201,6 +204,25 @@ SttWrapper::SttWrapper() : pImpl(std::make_unique<Impl>()) {
     LOGI("SttWrapper created");
 }
 
+namespace {
+
+// Upstream calls exit(-1) when a streaming transducer reaches the offline
+// recognizer. Check the encoder first and return a coded error instead.
+bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::string& error) {
+    if (kind != SttModelKind::kTransducer && kind != SttModelKind::kNemoTransducer) {
+        return true;
+    }
+    const auto guard =
+        sherpaonnx::stt::online_guard::GuardTransducerOfflineCompatibility(paths, "");
+    if (!guard.passed) {
+        error = guard.error;
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 SttWrapper::~SttWrapper() {
     release();
     LOGI("SttWrapper destroyed");
@@ -255,6 +277,11 @@ SttInitializeResult SttWrapper::initialize(
             debug);
         if (!detect.ok) {
             result.error = detect.error;
+            LOGE("%s", result.error.c_str());
+            return result;
+        }
+
+        if (!GuardOfflineTransducer(detect.selectedKind, detect.paths, result.error)) {
             LOGE("%s", result.error.c_str());
             return result;
         }
@@ -504,6 +531,7 @@ SttInitializeResult SttWrapper::initialize(
                 requestedProvider, "stt",
                 [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                     config.model_config.provider = step.engine_provider;
+                    SHERPAONNX_INJECT_OOM("stt", kInit);
                     auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
                     if (created.Get() == nullptr) {
                         *error = "OfflineRecognizer::Create returned null";
@@ -513,7 +541,11 @@ SttInitializeResult SttWrapper::initialize(
                     return true;
                 });
             if (!ladder.ok) {
-                result.error = ladder.error;
+                // Out of memory ends the init fallback and keeps its code.
+                result.error = ladder.out_of_memory
+                    ? std::string(kSttErrorOutOfMemory) +
+                          ": Not enough memory to load the speech-to-text model: " + ladder.error
+                    : ladder.error;
                 result.success = false;
                 LOGE("[SherpaOnnx:init] stt Create Get()==null branch=reject");
                 return result;
@@ -521,10 +553,20 @@ SttInitializeResult SttWrapper::initialize(
             pImpl->executionProvider = ladder.execution_provider;
             result.executionProvider = ladder.execution_provider;
             LOGI("[SherpaOnnx:init] stt Create Get() ok");
+        } catch (const std::bad_alloc& e) {
+            LOGE("Out of memory creating recognizer: %s", e.what());
+            result.success = false;
+            result.error = std::string(kSttErrorOutOfMemory) +
+                           ": Not enough memory to load the speech-to-text model: " + e.what();
+            return result;
         } catch (const std::exception& e) {
             LOGE("Failed to create recognizer: %s", e.what());
             result.success = false;
-            result.error = std::string("STT_INIT_FAILED: ") + e.what();
+            // An allocation failure ONNX Runtime caught and rethrew as text is out of memory too.
+            result.error = IsOutOfMemory(e)
+                ? std::string(kSttErrorOutOfMemory) +
+                      ": Not enough memory to load the speech-to-text model: " + e.what()
+                : std::string("STT_INIT_FAILED: ") + e.what();
             return result;
         } catch (...) {
             LOGE("Unknown exception during recognizer creation");
@@ -610,6 +652,11 @@ SttInitializeResult SttWrapper::initializeCustom(
         sherpa_onnx::cxx::OfflineRecognizerConfig config;
         config.feat_config.sample_rate = 16000;
         config.feat_config.feature_dim = 80;
+
+        if (!GuardOfflineTransducer(detect.selectedKind, detect.paths, result.error)) {
+            LOGE("%s", result.error.c_str());
+            return result;
+        }
 
         switch (detect.selectedKind) {
             case SttModelKind::kTransducer:
@@ -828,6 +875,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                 requestedProvider, "stt",
                 [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                     config.model_config.provider = step.engine_provider;
+                    SHERPAONNX_INJECT_OOM("stt", kInit);
                     auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
                     if (created.Get() == nullptr) {
                         *error = "OfflineRecognizer::Create returned null";
@@ -837,15 +885,26 @@ SttInitializeResult SttWrapper::initializeCustom(
                     return true;
                 });
             if (!ladder.ok) {
-                result.error = ladder.error;
+                // Out of memory ends the init fallback and keeps its code.
+                result.error = ladder.out_of_memory
+                    ? std::string(kSttErrorOutOfMemory) +
+                          ": Not enough memory to load the speech-to-text model: " + ladder.error
+                    : ladder.error;
                 LOGE("[SherpaOnnx:init] stt custom Create Get()==null branch=reject");
                 return result;
             }
             pImpl->executionProvider = ladder.execution_provider;
             result.executionProvider = ladder.execution_provider;
             LOGI("[SherpaOnnx:init] stt custom Create Get() ok");
+        } catch (const std::bad_alloc& e) {
+            result.error = std::string(kSttErrorOutOfMemory) +
+                           ": Not enough memory to load the speech-to-text model: " + e.what();
+            return result;
         } catch (const std::exception& e) {
-            result.error = std::string("STT_INIT_FAILED: ") + e.what();
+            result.error = IsOutOfMemory(e)
+                ? std::string(kSttErrorOutOfMemory) +
+                      ": Not enough memory to load the speech-to-text model: " + e.what()
+                : std::string("STT_INIT_FAILED: ") + e.what();
             return result;
         }
 
@@ -894,7 +953,8 @@ SttRecognitionResult SttWrapper::transcribeFile(const std::string& filePath) {
     }
 
     auto fileExists = [](const std::string& path) -> bool {
-        return fs::exists(path);
+        std::error_code ec;
+        return fs::exists(path, ec) && !ec;
     };
 
     LOGI("Transcribe: file=%s", filePath.c_str());
@@ -936,6 +996,7 @@ SttRecognitionResult SttWrapper::transcribeFile(const std::string& filePath) {
     try {
         // The engine run: under a provider other than cpu a failure is STT_PROVIDER_FAILED.
         return sherpa_onnx::RunEngine("STT", pImpl->executionProvider, [&] {
+            SHERPAONNX_INJECT_OOM("stt", kRun);
             auto stream = pImpl->recognizer.value().CreateStream();
             if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
                 stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
@@ -967,6 +1028,7 @@ SttRecognitionResult SttWrapper::transcribeSamples(const float* samples, int32_t
     }
     try {
         return sherpa_onnx::RunEngine("STT", pImpl->executionProvider, [&] {
+            SHERPAONNX_INJECT_OOM("stt", kRun);
             auto stream = pImpl->recognizer.value().CreateStream();
             if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
                 stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());
@@ -1006,6 +1068,7 @@ SttRecognitionResult SttWrapper::transcribeSamplesChunked(const std::vector<floa
     const int32_t cs = std::max(1, chunkSize);
     try {
         return sherpa_onnx::RunEngine("STT", pImpl->executionProvider, [&] {
+            SHERPAONNX_INJECT_OOM("stt", kRun);
             auto stream = pImpl->recognizer.value().CreateStream();
             if (pImpl->currentModelKind == SttModelKind::kQwen3Asr && !pImpl->qwen3_hotwords_csv.empty())
                 stream.SetOption("hotwords", pImpl->qwen3_hotwords_csv.c_str());

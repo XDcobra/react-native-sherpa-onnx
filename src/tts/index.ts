@@ -74,6 +74,7 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
 import { executionProviderOf } from '../provider';
 
@@ -124,10 +125,14 @@ function createTtsPipelineHandle(
       }
     },
     async flush(): Promise<void> {
-      await SherpaOnnx.flushStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.flushStreamingPipeline(pipelineId)
+      );
     },
     async reset(): Promise<void> {
-      await SherpaOnnx.resetStreamingPipeline(pipelineId);
+      await runStreamingPipelineControl(pipelineId, () =>
+        SherpaOnnx.resetStreamingPipeline(pipelineId)
+      );
     },
     async getStatus() {
       return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
@@ -261,7 +266,8 @@ async function synthesizeLiveOverload(
  * Detect TTS model type and structure without initializing the engine.
  * Uses the same native file-based detection as createTts. Stateless; no instance required.
  * Lexicon files: `lexiconLanguages` (`{ id, path }` from `lexicon.txt` / `lexicon-*.txt`) — use with
- * init `lexiconLanguageId` on vits/matcha/kokoro/kitten/zipvoice (re-init to change).
+ * init `lexiconLanguageId` on vits/matcha/kokoro/kitten/zipvoice (re-init to change). A lexicon
+ * from anywhere else (for example a downloaded one) goes through the init option `lexicon`.
  * Catalog hints: `languages` — UI/download metadata only, not an engine switch.
  * Runtime language: `tts.synthesize({ lang })` — effective for kokoro and supertonic only; see
  * `supportsSynthesisLang` in `./languagePolicy`.
@@ -411,9 +417,8 @@ export async function detectTtsModel(
  * @param options - TTS initialization options
  * @returns Promise resolving to a TtsEngine instance
  * @throws {Error} `TTS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} `TTS_LEXICON_MISSING` — auto init of a `zipvoice` model found lexicons but
- *   no English one (the message names the file, e.g. `lexicon-en-us.txt`); `ensureModel()`
- *   fetches it for catalog models.
+ * @throws {Error} `TTS_INVALID_ARGUMENT` — the `lexicon` option does not fit the model type
+ *   (a list for `vits`, any lexicon for `pocket` / `supertonic`, an empty list, a path with ',').
  * @throws {Error} Native init failed (`TTS initialization failed` / `TTS_INIT_FAILED`).
  * @example
  * ```typescript
@@ -457,6 +462,9 @@ export async function createTts(
       ? options.modelType
       : (firstDetected?.type as TtsModelType);
 
+  // Older native builds do not report it; plain text was never refused there.
+  const acceptsText = result.acceptsText !== false;
+
   let destroyed = false;
 
   const guard = () => {
@@ -473,6 +481,9 @@ export async function createTts(
       return instanceId;
     },
     executionProvider: executionProviderOf(result),
+    get acceptsText() {
+      return acceptsText;
+    },
 
     synthesize: (async (
       textIn:

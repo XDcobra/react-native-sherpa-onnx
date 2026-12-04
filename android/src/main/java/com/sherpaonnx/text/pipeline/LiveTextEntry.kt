@@ -92,11 +92,14 @@ class LiveTextEntry(
     timestampsUs: LongArray = LongArray(0),
     source: String = "unknown",
     meta: Map<String, Any?>? = null,
+    startTimeUs: Long? = null,
   ): Int {
     check(state == State.RECORDING) { "Live text buffer is finalized: $bufferId" }
     val metaJson = meta?.let { JSONObject(it).toString() }
     val idx =
-      TextBufferNative.nativeCommitSegment(bufferId, text, tokens, timestampsUs, source, metaJson)
+      TextBufferNative.nativeCommitSegment(
+        bufferId, text, tokens, timestampsUs, source, metaJson, startTimeUs ?: -1L,
+      )
     if (idx < 0) {
       throw TextPipelineException(TextErrorCodes.INVALID_STATE, "commitSegment failed for $bufferId")
     }
@@ -105,6 +108,7 @@ class LiveTextEntry(
         text = text,
         tokens = tokens,
         timestampsUs = timestampsUs,
+        startTimeUs = startTimeUs,
         source = source,
         segmentIndex = idx,
         meta = meta,
@@ -245,6 +249,7 @@ class LiveTextEntry(
             text = obj.optString("text", ""),
             tokens = tokens,
             timestampsUs = timestampsUs,
+            startTimeUs = if (obj.has("startTimeUs")) obj.optLong("startTimeUs") else null,
             source = obj.optString("source", "unknown"),
             segmentIndex = obj.optInt("segmentIndex", i),
             meta = meta,

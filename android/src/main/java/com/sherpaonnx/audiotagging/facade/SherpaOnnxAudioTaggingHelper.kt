@@ -12,11 +12,13 @@ import com.sherpaonnx.audiotagging.core.AudioTaggingInstance
 import com.sherpaonnx.audiotagging.core.AudioTaggingModelConfigFactory
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import com.sherpaonnx.lifecycle.InstanceSerialRunner
 
 internal class SherpaOnnxAudioTaggingHelper(
   private val nativeDetectAudioTaggingModel: (
@@ -31,7 +33,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     data class Err(val code: String, val message: String) : ResolveResult()
   }
 
-  private val executor = Executors.newSingleThreadExecutor()
+  private val runner = InstanceSerialRunner("sherpa-audio-tagging")
   private val instances = ConcurrentHashMap<String, AudioTaggingInstance>()
   private val activeLivePipelineByInstance = ConcurrentHashMap<String, String>()
 
@@ -60,7 +62,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     for (id in activeLivePipelineByInstance.keys.toList()) {
       stopActiveLivePipeline(id)
     }
-    executor.shutdownNow()
+    runner.shutdownNow()
     for ((id, instance) in instances) {
       releaseTaggerSafely(instance, where = "shutdown:$id")
     }
@@ -112,6 +114,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     if (!success) {
       ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
+      NativeFailures.throwIfOutOfMemory(raw, err)
       throw IllegalStateException(err)
     }
     @Suppress("UNCHECKED_CAST")
@@ -155,7 +158,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       return
     }
 
-    executor.execute {
+    runner.run("audioTagging:$instanceId") {
       try {
         when (val resolved = if (parsed.initMode == "custom") {
           resolveCustom(parsed)
@@ -164,7 +167,7 @@ internal class SherpaOnnxAudioTaggingHelper(
         }) {
           is ResolveResult.Err -> {
             promise.reject(resolved.code, resolved.message)
-            return@execute
+            return@run
           }
           is ResolveResult.Ok -> {
             instances.remove(instanceId)?.let { old ->
@@ -193,8 +196,9 @@ internal class SherpaOnnxAudioTaggingHelper(
             val success = raw?.get("success") as? Boolean ?: false
             if (!success) {
               val err = raw?.get("error") as? String ?: "Failed to initialize audio tagging"
+              NativeFailures.throwIfOutOfMemory(raw, err)
               promise.reject(AudioTaggingErrorCodes.INIT_FAILED, err)
-              return@execute
+              return@run
             }
 
             instances[instanceId] =
@@ -211,7 +215,14 @@ internal class SherpaOnnxAudioTaggingHelper(
         Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging", e)
         promise.reject(
           AudioTaggingErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.message("audio-tagging"),
+          OfflineOomError.initMessage("audio-tagging"),
+          e,
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging (native): ${e.message}", e)
+        promise.reject(
+          AudioTaggingErrorCodes.OUT_OF_MEMORY,
+          OfflineOomError.initMessage("audio-tagging", e.message),
           e,
         )
       } catch (e: Exception) {
@@ -314,7 +325,7 @@ internal class SherpaOnnxAudioTaggingHelper(
 
     val effectiveTopK = (topK?.toInt() ?: instance.defaultTopK).coerceAtLeast(1)
 
-    executor.execute {
+    runner.run("audioTagging:$instanceId") {
       try {
         val t0 = SystemClock.uptimeMillis()
         val sampleRate = audioEntry.sampleRate
@@ -337,7 +348,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             result.putDouble("elapsedMs", 0.0)
             result.putInt("topK", effectiveTopK)
             promise.resolve(result)
-            return@execute
+            return@run
           }
           Log.d(
             AudioTaggingErrorCodes.TAG,
@@ -360,7 +371,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             AudioTaggingErrorCodes.NOT_INITIALIZED,
             "Audio tagging instance released: $instanceId",
           )
-          return@execute
+          return@run
         }
 
         val events: List<Map<String, Any>>
@@ -379,6 +390,7 @@ internal class SherpaOnnxAudioTaggingHelper(
           if (!success) {
             ProviderErrors.throwIfProviderFailure(raw)
             val err = raw["error"] as? String ?: "compute failed"
+            NativeFailures.throwIfOutOfMemory(raw, err)
             throw IllegalStateException(err)
           }
           @Suppress("UNCHECKED_CAST")
@@ -415,6 +427,13 @@ internal class SherpaOnnxAudioTaggingHelper(
           OfflineOomError.message("audio-tagging"),
           e,
         )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(AudioTaggingErrorCodes.TAG, "OOM during audio tagging (native): ${e.message}", e)
+        promise.reject(
+          AudioTaggingErrorCodes.OUT_OF_MEMORY,
+          OfflineOomError.message("audio-tagging", e.message),
+          e,
+        )
       } catch (e: Exception) {
         Log.e(AudioTaggingErrorCodes.TAG, "Audio tagging failed", e)
         if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
@@ -432,7 +451,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       promise.resolve(null)
       return
     }
-    executor.execute {
+    runner.run("audioTagging:$instanceId") {
       stopActiveLivePipeline(instanceId)
       val old = instances.remove(instanceId)
       if (old != null) {

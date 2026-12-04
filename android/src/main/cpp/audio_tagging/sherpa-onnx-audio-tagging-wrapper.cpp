@@ -1,8 +1,10 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
@@ -76,7 +78,10 @@ class AudioTaggingWrapper::Impl {
         requestedProvider_, "audio tagging",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
-          if (!GuardNativeRun("SherpaOnnxCreateAudioTagging", error, [&] { handle_ = SherpaOnnxCreateAudioTagging(&config); })) {
+          if (!GuardNativeRunRethrowOom("SherpaOnnxCreateAudioTagging", error, [&] {
+                SHERPAONNX_INJECT_OOM("audio_tagging", kInit);
+                handle_ = SherpaOnnxCreateAudioTagging(&config);
+              })) {
             handle_ = nullptr;
             return false;
           }
@@ -87,7 +92,9 @@ class AudioTaggingWrapper::Impl {
           return true;
         });
     if (!ladder.ok) {
+      handle_ = nullptr;
       out.error = ladder.error;
+      out.outOfMemory = ladder.out_of_memory;
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -125,8 +132,9 @@ class AudioTaggingWrapper::Impl {
     // Create / Accept / Compute throw on an ONNX Runtime Run or provider
     // error; the stream and the result list are released on every path.
     bool streamNull = false;
-    bool outOfMemory = false;
-    const bool ran = GuardNativeRun("SherpaOnnxAudioTaggingCompute", &out.error, &outOfMemory, [&] {
+    NativeRunFailure runFailure;
+    const bool ran = GuardNativeRunReport("SherpaOnnxAudioTaggingCompute", &runFailure, [&] {
+      SHERPAONNX_INJECT_OOM("audio_tagging", kRun);
       const SherpaOnnxOfflineStream* stream =
           SherpaOnnxAudioTaggingCreateOfflineStream(handle_);
       if (stream == nullptr) {
@@ -159,7 +167,9 @@ class AudioTaggingWrapper::Impl {
     });
     if (!ran) {
       out.events.clear();
-      if (!outOfMemory) {
+      out.error = std::move(runFailure.message);
+      out.outOfMemory = runFailure.outOfMemory;
+      if (!out.outOfMemory) {
         out.errorCode = sherpa_onnx::ProviderFailedCode("AUDIO_TAGGING", executionProvider_);
       }
       if (!out.errorCode.empty()) {

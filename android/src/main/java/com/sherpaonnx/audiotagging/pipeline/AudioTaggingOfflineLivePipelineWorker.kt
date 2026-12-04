@@ -46,6 +46,10 @@ internal class AudioTaggingOfflineLivePipelineWorker(
     )
   }
 
+  override val outOfMemoryCode = AudioTaggingErrorCodes.OUT_OF_MEMORY
+  override val failureCode = AudioTaggingErrorCodes.TAG_FAILED
+  override val featureName = "audio tagging"
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)

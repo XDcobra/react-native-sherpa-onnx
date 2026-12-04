@@ -1,8 +1,10 @@
 #include "sherpa-onnx-slid-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
@@ -62,7 +64,10 @@ class SpokenLanguageIdWrapper::Impl {
         requestedProvider_, "language identification",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.provider = step.engine_provider.c_str();
-          if (!GuardNativeRun("SherpaOnnxCreateSpokenLanguageIdentification", error, [&] { handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config); })) {
+          if (!GuardNativeRunRethrowOom("SherpaOnnxCreateSpokenLanguageIdentification", error, [&] {
+                SHERPAONNX_INJECT_OOM("language_id", kInit);
+                handle_ = SherpaOnnxCreateSpokenLanguageIdentification(&config);
+              })) {
             handle_ = nullptr;
             return false;
           }
@@ -74,6 +79,7 @@ class SpokenLanguageIdWrapper::Impl {
         });
     if (!ladder.ok) {
       out.error = ladder.error;
+      out.outOfMemory = ladder.out_of_memory;
       SLID_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -108,9 +114,10 @@ class SpokenLanguageIdWrapper::Impl {
     // error; the stream is released on every path.
     bool streamNull = false;
     const SherpaOnnxSpokenLanguageIdentificationResult* result = nullptr;
-    bool outOfMemory = false;
-    if (!GuardNativeRun("SherpaOnnxSpokenLanguageIdentificationCompute",
-                        &out.error, &outOfMemory, [&] {
+    NativeRunFailure runFailure;
+    if (!GuardNativeRunReport("SherpaOnnxSpokenLanguageIdentificationCompute",
+                              &runFailure, [&] {
+          SHERPAONNX_INJECT_OOM("language_id", kRun);
           SherpaOnnxOfflineStream* stream =
               SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream(handle_);
           if (stream == nullptr) {
@@ -126,13 +133,15 @@ class SpokenLanguageIdWrapper::Impl {
           result = SherpaOnnxSpokenLanguageIdentificationCompute(handle_,
                                                                  stream);
         })) {
-      SLID_LOGE("compute fail: %s", out.error.c_str());
-      if (!outOfMemory) {
+      out.error = std::move(runFailure.message);
+      out.outOfMemory = runFailure.outOfMemory;
+      if (!out.outOfMemory) {
         out.errorCode = sherpa_onnx::ProviderFailedCode("LANGUAGE_ID", executionProvider_);
       }
       if (!out.errorCode.empty()) {
         out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
       }
+      SLID_LOGE("compute fail: %s", out.error.c_str());
       return out;
     }
     if (streamNull) {

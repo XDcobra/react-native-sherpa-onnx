@@ -258,3 +258,67 @@ TEST(PreviewInputSlotTest, OversizedPacketReturnsItsSlot) {
   EXPECT_TRUE(renderer.Submit(small, true, 1).ok);
   EXPECT_EQ(port->queuedBytes_, 6u);  // the returned slots queued 0 bytes
 }
+
+namespace {
+
+/** A port that hands out its input buffer: length-prefixed samples are converted into it. */
+class DirectInputPort : public SmallInputPort {
+ public:
+  DirectInputPort() : SmallInputPort(64) {}
+  const char* name() const override { return "fake.directinput.decoder"; }
+  uint8_t* InputBuffer(ssize_t, size_t* capacity) override {
+    *capacity = buf_.size();
+    return buf_.data();
+  }
+  bool QueueInputFilled(ssize_t, size_t size, int64_t, uint32_t) override {
+    slotTaken_ = false;
+    filled_.assign(buf_.begin(), buf_.begin() + size);
+    ++filledCalls_;
+    return true;
+  }
+  bool QueueInput(ssize_t slot, const uint8_t* d, size_t size, int64_t p, uint32_t f) override {
+    ++copyCalls_;
+    return SmallInputPort::QueueInput(slot, d, size, p, f);
+  }
+  std::vector<uint8_t> buf_ = std::vector<uint8_t>(64, 0);
+  std::vector<uint8_t> filled_;
+  int filledCalls_ = 0;
+  int copyCalls_ = 0;
+};
+
+}  // namespace
+
+// An AVCC sample goes into the decoder's input buffer once, as Annex-B (no
+// intermediate vector, no second copy); an Annex-B sample is copied into it.
+TEST(PreviewInputSlotTest, AnAvccSampleIsConvertedIntoTheInputBuffer) {
+  SurfaceCodecRenderer renderer;
+  DirectInputPort* port = nullptr;
+  renderer.SetPortFactory([&port](const VideoTrackInfo&, Status*) -> std::unique_ptr<SurfaceCodecPort> {
+    auto p = std::make_unique<DirectInputPort>();
+    port = p.get();
+    return p;
+  });
+  VideoTrackInfo t;
+  t.codec = VideoCodec::H264;
+  t.codedWidth = 640;
+  t.codedHeight = 360;
+  ASSERT_TRUE(renderer.Configure(t).ok);
+  ASSERT_NE(port, nullptr);
+  EncodedPacket avcc;
+  avcc.flags = kSampleKey;
+  avcc.payload = {0, 0, 0, 3, 0x65, 0x88, 0x84, 0, 0, 0, 2, 0x06, 0x05};
+  ASSERT_TRUE(renderer.Submit(avcc, true, 1).ok);
+  EXPECT_EQ(port->filled_, (std::vector<uint8_t>{0, 0, 0, 1, 0x65, 0x88, 0x84, 0, 0, 0, 1, 0x06, 0x05}));
+  EncodedPacket annexb;
+  annexb.payload = {0, 0, 0, 1, 0x41, 0x9a};
+  ASSERT_TRUE(renderer.Submit(annexb, true, 1).ok);
+  EXPECT_EQ(port->filled_, annexb.payload);
+  EXPECT_EQ(port->filledCalls_, 2);
+  EXPECT_EQ(port->copyCalls_, 0);
+  // A sample that does not fit the buffer returns its slot.
+  EncodedPacket big;
+  big.payload.assign(100, 0x11);
+  big.payload[3] = 1;
+  EXPECT_FALSE(renderer.Submit(big, true, 1).ok);
+  EXPECT_FALSE(port->slotTaken_);
+}

@@ -15,6 +15,7 @@ inline constexpr const char* kErrModelLoad = "DIARIZATION_MODEL_LOAD_FAILED";
 inline constexpr const char* kErrMetadata = "DIARIZATION_METADATA_READ_FAILED";
 inline constexpr const char* kErrInference = "DIARIZATION_INFERENCE_FAILED";
 inline constexpr const char* kErrEmbedding = "DIARIZATION_EMBEDDING_FAILED";
+inline constexpr const char* kErrOutOfMemory = "DIARIZATION_OUT_OF_MEMORY";
 inline constexpr const char* kErrCancelled = "DIARIZATION_CANCELLED";
 inline constexpr const char* kErrNoSpeakers = "DIARIZATION_NO_SPEAKERS";
 inline constexpr const char* kErrInternal = "DIARIZATION_INTERNAL_ERROR";
@@ -24,6 +25,14 @@ inline constexpr float kUnavailableConfidence = -2.0f;
 
 using SampleRange = ::sherpaonnx::speaker_embedding::SampleRange;
 using Status = ::sherpaonnx::speaker_embedding::Status;
+
+/** The embedding runner reports its own out-of-memory code; a diarization call reports the module's. */
+inline Status WithDiarizationOutOfMemoryCode(Status st) {
+  if (!st.ok && st.code == ::sherpaonnx::speaker_embedding::kErrOutOfMemory) {
+    st.code = kErrOutOfMemory;
+  }
+  return st;
+}
 
 struct DiarizationSegment {
   float start = 0.f;

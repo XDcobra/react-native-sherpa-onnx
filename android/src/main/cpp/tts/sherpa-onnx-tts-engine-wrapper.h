@@ -48,6 +48,12 @@ struct TtsInitializeResult {
     std::string error;
     /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
     std::string executionProvider = "cpu";
+    /**
+     * Whether the engine can convert plain text to tokens (see sherpa-onnx-tts-accepts-text.h).
+     * False e.g. for a lexicon model started without a lexicon: synthesis then needs
+     * tokens or phonemes and rejects plain text with TTS_LEXICON_MISSING.
+     */
+    bool acceptsText = true;
 };
 
 /**
@@ -71,7 +77,9 @@ public:
         const std::optional<int32_t>& maxNumSentences = std::nullopt,
         const std::optional<float>& silenceScale = std::nullopt,
         const std::optional<std::string>& provider = std::nullopt,
-        const std::optional<std::string>& lexiconLanguageId = std::nullopt
+        const std::optional<std::string>& lexiconLanguageId = std::nullopt,
+        /** Explicit lexicon file(s), ',' joined; replaces the lexicons found in modelDir. */
+        const std::optional<std::string>& lexicon = std::nullopt
     );
 
     TtsInitializeResult initializeCustom(
@@ -172,6 +180,9 @@ public:
     int32_t getNumSpeakers() const;
 
     bool isInitialized() const;
+
+    /** Same as TtsInitializeResult::acceptsText for the loaded engine. */
+    bool acceptsText() const;
 
     /** Model kind from last successful initialize() (for voice-cloning validation). */
     TtsModelKind getModelKind() const;

@@ -16,6 +16,8 @@ export interface StreamingPipelineStatus {
   /** Total units written to the output buffer (audio samples, text chars, …). */
   unitsWritten: number;
   error: string | null;
+  /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
+  errorCode?: string | null;
 }
 
 export type StreamingPipelineCompletionReason =
@@ -32,6 +34,8 @@ export interface StreamingPipelineCompletion {
   /** Total units written to the output buffer (audio samples, text chars, …). */
   unitsWritten: number;
   error: string | null;
+  /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
+  errorCode?: string | null;
 }
 
 export interface StreamingPipelineHandle {
@@ -40,8 +44,12 @@ export interface StreamingPipelineHandle {
    * Settles exactly once when the native pipeline reaches a terminal state.
    *
    * - Resolves with `reason: 'completed'` when normal drain/flush finished.
-   * - Resolves with `reason: 'stopped'` when explicitly stopped.
-   * - Rejects when `reason: 'error'` (the error details are attached on the thrown error as `completion`).
+   * - Resolves with `reason: 'stopped'` when explicitly stopped. A failure recorded before the stop
+   *   request still rejects with its error code; a failure caused by the stop itself or occurring after
+   *   the request is reported as `'stopped'`.
+   * - Rejects when `reason: 'error'`. The thrown error's `code` is the module code of the failure
+   *   (for example `STT_OUT_OF_MEMORY`, `KWS_INTERNAL_ERROR`); `PIPELINE_FAILED` only when native sends
+   *   no code. The error details are attached as `completion`.
    */
   readonly completed: Promise<StreamingPipelineCompletion>;
   stop(): Promise<void>;

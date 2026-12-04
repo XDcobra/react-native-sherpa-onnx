@@ -48,7 +48,7 @@ class AndroidGpuExportPlatform final : public GpuExportPlatform {
     if (rep.chosen.mode != ExternalMode::Upload) {
       Result<GpuSourceDecoder> r;
       auto in = SurfaceTextureInput::Create(device_.get(), provider, rep.chosen, track,
-                                            rep.latchPath);
+                                            rep.latchPath, callbackDecoders_);
       if (!in.ok()) {
         r.status = in.status;
         return r;
@@ -71,6 +71,8 @@ class AndroidGpuExportPlatform final : public GpuExportPlatform {
     cpu->SetAllowedCodecName(provider);
     return OpenUploadDecoder(device_.get(), std::move(cpu), track);
   }
+
+  void SetCallbackDecoders(bool on) override { callbackDecoders_ = on; }
 
   std::unique_ptr<text::TextRasterizer> CreateTextRasterizer() override {
     return text::CreateAndroidTextRasterizer();
@@ -116,6 +118,7 @@ class AndroidGpuExportPlatform final : public GpuExportPlatform {
 
  private:
   std::unique_ptr<GlesGpuDevice> device_;
+  bool callbackDecoders_ = false;
 };
 
 }  // namespace

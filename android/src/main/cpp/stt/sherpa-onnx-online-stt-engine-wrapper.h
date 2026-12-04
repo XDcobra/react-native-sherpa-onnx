@@ -9,6 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
+#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-validate-online-stt.h"
 
 #include <cstdint>
@@ -19,11 +20,19 @@
 
 namespace sherpaonnx {
 
+/**
+ * Value for the upstream OnlineModelConfig::model_type of an online STT kind.
+ * Empty for transducers: upstream then reads model_type from the encoder metadata.
+ */
+std::string OnlineSttUpstreamModelType(const std::string& modelType);
+
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
     /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
     std::string executionProvider = "cpu";
+    /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
+    std::string errorCode;
 };
 
 struct OnlineSttStreamResult {
@@ -31,6 +40,12 @@ struct OnlineSttStreamResult {
     std::vector<std::string> tokens;
     /** Token start times in µs (sherpa's float seconds, rounded once here). */
     std::vector<int64_t> timestampsUs;
+    /**
+     * Position of the current segment's first frame on the stream timeline, in
+     * µs (sherpa's OnlineRecognizerResult::start_time). Token times are
+     * relative to it. -1 when the model reports no token times.
+     */
+    int64_t startTimeUs = -1;
     bool isEndpoint = false;
 };
 
@@ -104,7 +119,12 @@ public:
         const std::string& bpeVocab
     );
 
-    bool createStream(const std::string& streamId, const std::string& hotwords);
+    /**
+     * Creates a stream. Returns false on failure; when `failure` is given it
+     * says why (code STT_OUT_OF_MEMORY for a std::bad_alloc).
+     */
+    bool createStream(const std::string& streamId, const std::string& hotwords,
+                      SttNativeFailure* failure = nullptr);
     void acceptWaveform(const std::string& streamId, int32_t sampleRate, const float* samples, size_t n);
     void inputFinished(const std::string& streamId);
     void decode(const std::string& streamId);

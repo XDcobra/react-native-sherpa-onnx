@@ -43,6 +43,8 @@ namespace {
  */
 class DisplayLinkThread {
  public:
+  static constexpr float kVsyncSampleHz = 10;
+
   explicit DisplayLinkThread(std::shared_ptr<VsyncGrid> grid) {
     target_ = [SherpaVsyncLinkTarget new];
     target_->grid = std::move(grid);
@@ -55,6 +57,14 @@ class DisplayLinkThread {
     dispatch_semaphore_t done = done_;
     thread_ = [[NSThread alloc] initWithBlock:^{
       CADisplayLink *link = [CADisplayLink displayLinkWithTarget:target selector:@selector(tick:)];
+      // The grid needs the vsync phase and the refresh period, not every
+      // vsync: a few ticks a second keep it (the period is the display's,
+      // `duration`), and the thread no longer wakes 60-120 times a second.
+      if (@available(iOS 15.0, macOS 14.0, *)) {
+        link.preferredFrameRateRange = CAFrameRateRangeMake(kVsyncSampleHz, kVsyncSampleHz, kVsyncSampleHz);
+      } else {
+        link.preferredFramesPerSecond = static_cast<NSInteger>(kVsyncSampleHz);
+      }
       [link addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
       *loopOut = CFRunLoopGetCurrent();
       CFRetain(*loopOut);
@@ -131,7 +141,10 @@ class MetalLayerPresenter final : public PreviewPresenter {
       return r;
     }
     // The drawable holds the picture at its aspect, no larger than the layer
-    // shows it; the layer's contentsGravity fits it into the view.
+    // shows it; the layer's contentsGravity fits it into the view. Shown
+    // "aspect fill", the picture is as large as the layer's longer side needs
+    // (fitting it inside the layer made the drawable smaller than the view
+    // shows it, and the layer then scaled a blurred, aliased picture up).
     const CGSize b = layer_.bounds.size;
     const CGFloat scale = layer_.contentsScale > 0 ? layer_.contentsScale : 1;
     double w = contentWidth > 0 ? contentWidth : b.width * scale;
@@ -139,9 +152,17 @@ class MetalLayerPresenter final : public PreviewPresenter {
     const double maxW = b.width * scale;
     const double maxH = b.height * scale;
     if (maxW >= 1 && maxH >= 1 && w > 0 && h > 0) {
-      const double f = std::min(1.0, std::min(maxW / w, maxH / h));
-      w = std::max(1.0, std::round(w * f));
-      h = std::max(1.0, std::round(h * f));
+      NSString *gravity = layer_.contentsGravity;
+      double fw = std::min(maxW / w, maxH / h);
+      double fh = fw;
+      if ([gravity isEqualToString:kCAGravityResizeAspectFill]) {
+        fw = fh = std::max(maxW / w, maxH / h);
+      } else if ([gravity isEqualToString:kCAGravityResize]) {
+        fw = maxW / w;
+        fh = maxH / h;
+      }
+      w = std::max(1.0, std::round(w * std::min(1.0, fw)));
+      h = std::max(1.0, std::round(h * std::min(1.0, fh)));
     }
     if (w < 1 || h < 1) {
       r.status = Status::Fail(kErrTryAgain, "layer has no size yet");
@@ -156,8 +177,12 @@ class MetalLayerPresenter final : public PreviewPresenter {
       r.status = Status::Fail(kErrTryAgain, "no drawable");
       return r;
     }
-    auto t = compose::MetalImportDrawable(device_, (__bridge void *)drawable.texture,
-                                          compose::TextureFormat::Rgba16F);
+    // The layer's format follows the picture's dynamic range (set on the main
+    // thread, so a frame may still get the previous one): the drawable's own.
+    const compose::TextureFormat format = drawable.texture.pixelFormat == MTLPixelFormatBGRA8Unorm
+                                              ? compose::TextureFormat::Bgra8
+                                              : compose::TextureFormat::Rgba16F;
+    auto t = compose::MetalImportDrawable(device_, (__bridge void *)drawable.texture, format);
     if (!t.ok()) {
       r.status = Status::Fail(kErrPreviewRenderFailed, t.status.errorMessage);
       return r;
@@ -169,7 +194,7 @@ class MetalLayerPresenter final : public PreviewPresenter {
     tt.target = current_.target;
     tt.width = current_.width;
     tt.height = current_.height;
-    tt.format = compose::TextureFormat::Rgba16F;
+    tt.format = format;
     r.value = tt;
     return r;
   }
@@ -196,6 +221,9 @@ class MetalLayerPresenter final : public PreviewPresenter {
     *fence = f.value;
     return Status::Ok();
   }
+
+  // `presentDrawable:atTime:` shows the drawable at its time.
+  bool PresentsAtTime() const override { return true; }
 
   void Close() override {
     link_.reset();
@@ -253,6 +281,9 @@ void ConfigureMetalLayerDynamicRange(void *layer, int surfaceTransfer) {
   if (ml == nil) return;
   const bool hdr = surfaceTransfer == 18 || surfaceTransfer == 16;
   dispatch_block_t apply = ^{
+    // An SDR picture is 8-bit from the canvas on: an 8-bit layer shows it
+    // exactly and costs the compositor half the bytes of a half-float one.
+    ml.pixelFormat = hdr ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
     if (@available(iOS 16.0, macOS 10.15, *)) {
       ml.wantsExtendedDynamicRangeContent = hdr ? YES : NO;
     }
@@ -280,8 +311,9 @@ Result<std::unique_ptr<PreviewPresenter>> CreateMetalLayerPresenter(
     r.status = Status::Fail(kErrPreviewRenderFailed, "compositor preview needs a Metal layer");
     return r;
   }
-  if (ml.pixelFormat != MTLPixelFormatRGBA16Float) {
-    r.status = Status::Fail(kErrPreviewRenderFailed, "the preview layer must be RGBA16Float");
+  if (ml.pixelFormat != MTLPixelFormatRGBA16Float && ml.pixelFormat != MTLPixelFormatBGRA8Unorm) {
+    r.status = Status::Fail(kErrPreviewRenderFailed,
+                            "the preview layer must be RGBA16Float or BGRA8Unorm");
     return r;
   }
   ConfigureMetalLayerDynamicRange(layer, surfaceTransfer);

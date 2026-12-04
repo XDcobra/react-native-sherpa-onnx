@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -58,6 +59,13 @@ class PreviewPresenter {
   virtual Status SubmitAndPresent(int64_t presentAtNs, compose::FenceValue* fence) = 0;
   /** Gives the window / layer back (a GL producer disconnects). Idempotent. */
   virtual void Close() = 0;
+  /**
+   * True when the view shows a frame at its `presentAtNs` however early it
+   * was submitted (iOS `presentDrawable:atTime:`). False: the view shows the
+   * newest frame when it next composes (an Android TextureView), so the
+   * renderer holds each frame back until shortly before its time.
+   */
+  virtual bool PresentsAtTime() const { return false; }
 };
 
 /** What the compositor preview reports (snapshot `stats.renderer`). */
@@ -97,13 +105,6 @@ struct CompositorOptions {
   /** Owner of the codec arbiter lease (the preview's id). */
   std::string ownerKey = "preview";
   codec::Policy policy = codec::Policy::PreferHardware;
-  /**
-   * The `Auto` renderer: fail to open (`VIDEO_GPU_UNAVAILABLE`, so the player
-   * hands the view to the legacy renderer) when the decoder's frames would
-   * reach the GPU through the plane upload instead of a zero-copy path
-   * (SurfaceTexture, YUV target, pixel buffer).
-   */
-  bool zeroCopyOnly = false;
   /**
    * E23: the canvas, fit and crop of the picture (`compose::FramingWire`,
    * one piece); empty = the clip's own size.
@@ -150,7 +151,7 @@ struct CompositorOptions {
  *  - The player's pump thread (`Submit`, `Drain`, `Flush`, `SignalEos`) feeds
  *    the decoder, collects its frames (unbound: a MediaCodec output buffer, a
  *    `CVPixelBuffer`, CPU planes) and decides per frame, with the same rules as
- *    the legacy renderers (`FrameScheduler`: drop late frames, wait for early
+ *    the platform renderers (`FrameScheduler`: drop late frames, wait for early
  *    ones; the first frame after a flush is shown at once, since a seek
  *    freezes the clock). A frame that is due goes to the render thread with
  *    the time it is presented at (snapped to the display's vsync grid).
@@ -169,7 +170,7 @@ struct CompositorOptions {
  * pump thread, so a player holding its lock while closing this renderer cannot
  * deadlock against a callback.
  *
- * Kept from the legacy renderers: the silence watchdog (a decoder that takes
+ * Kept from the platform renderers: the silence watchdog (a decoder that takes
  * packets and never emits fails with `VIDEO_CODEC_UNSUPPORTED`, so the player
  * switches once to software), the exact-seek preroll, EOS only after the last
  * frame was shown, and the hand-over: `Close` destroys the window target on
@@ -190,6 +191,13 @@ class CompositorRenderer : public IVideoRenderer {
   Status Configure(const VideoTrackInfo& track) override;
   Status Submit(const EncodedPacket& pkt, bool displayFlag, uint64_t gen) override;
   bool ReadyForMore() const override;
+  /**
+   * A view that presents at the time (iOS) shows a frame at the vsync it
+   * names only when the frame reaches it early enough: the frame decisions
+   * keep the busy 5 ms pace there. Released up to half a frame later, about
+   * a fifth of the frames reached the display a vsync late.
+   */
+  int64_t PlayingPumpIntervalUs() const override { return presentsAtTime_.load() ? 5'000 : 0; }
   void Flush(uint64_t gen) override;
   void SetPrerollUntil(int64_t tUs) override;
   void SignalEos(uint64_t gen) override;
@@ -298,6 +306,25 @@ class CompositorRenderer : public IVideoRenderer {
   /** `withLayers`: after a lost session, the further sources' decoders are opened again too. */
   Status ReopenDecoderOnRenderThread(bool withLayers);
   Status SceneFor(int64_t pres, int64_t ptsUs, compose::Scene* scene);
+  /**
+   * A frame the presenter cannot take now (iOS in the background): dropped.
+   * What was recorded for it is submitted, holding its frames to that fence,
+   * so the device does not keep every dropped frame's passes and source
+   * images until the next present (Metal: one growing command buffer).
+   */
+  Status DropRefusedFrame(Job& job, const std::shared_ptr<compose::FrameBinding>& binding,
+                          int64_t ptsUs);
+  /** The canvas target at the scene's size (made or remade on the render thread). */
+  Status EnsureCanvas(const compose::Scene& scene);
+  /** A frame is swapped this long before its presentation time, at the earliest. */
+  static constexpr int64_t kPresentLeadNs = 4'000'000;
+  /** Bound of that wait (a presentation time far ahead is not waited for). */
+  static constexpr int64_t kMaxPresentWaitNs = 50'000'000;
+  /** Submit, present, hold the frame to the fence and report the frame shown. */
+  Status FinishPresent(Job& job, const std::shared_ptr<compose::FrameBinding>& binding,
+                       const compose::TargetTexture& view,
+                       std::chrono::steady_clock::time_point t0, double bindMs, int64_t ptsUs,
+                       int64_t srcPtsUs, int64_t pres);
   Status BuildComposition();
   /** E5: the composition of `opts_.composition` with the decoder's range and the overlays uploaded. */
   Status BuildSequenceComposition(const PreviewCompositionSpec& spec);
@@ -424,10 +451,19 @@ class CompositorRenderer : public IVideoRenderer {
   /** After `renderer_`: destroyed first, it releases its textures into the device. */
   std::unique_ptr<compose::text::TextStage> texts_;
   std::unique_ptr<PreviewPresenter> presenter_;
+  /** The presenter's `PresentsAtTime`, read by the pump thread. */
+  std::atomic<bool> presentsAtTime_{false};
   compose::GpuSourceDecoder source_;
   codec::Lease lease_;
   codec::Decision decision_;
   compose::TargetTexture canvas_;
+  // The last frame went to the view in one pass (`Renderer::DirectToView`):
+  // the canvas does not hold it. A capture renders it from this scene and the
+  // frame: the still latched image (the binding without its lease), or the
+  // pixel buffer's planes (the binding with its lease, until the next frame).
+  bool canvasStale_ = false;
+  compose::Scene directScene_;
+  compose::FrameBinding directBinding_;
   std::unique_ptr<compose::InFlightFrames> inflight_;
   /**
    * E24: the further video sources (layers, segments of other files). Render

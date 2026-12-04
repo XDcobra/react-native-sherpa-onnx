@@ -492,6 +492,40 @@ Status Renderer::ToOutputRgba(const TargetTexture& canvas, const Mat3& compensat
   return FullTargetPass(rgba, ShaderProgram::ToOutputRgba, &u, sizeof(u), canvas.texture);
 }
 
+bool Renderer::IsIdentityScene(const Scene& scene) {
+  if (scene.blank || scene.draws.size() != 1) return false;
+  if (scene.canvas.background.kind != BackgroundKind::Color) return false;
+  const Draw& d = scene.draws[0];
+  if (d.source.kind != DrawKind::Video || d.source.sourceIndex != 0) return false;
+  if (d.source.alpha != AlphaMode::Opaque || d.opacity < 1.0) return false;
+  if (!d.colour.identity || d.colour.lutMode != LutMode::None) return false;
+  if (d.mask.shape != MaskShape::None || d.border.width > 0) return false;
+  if (d.dst.rotationDeg != 0 || d.dst.mirror) return false;
+  const int w = scene.canvas.width;
+  const int h = scene.canvas.height;
+  if (w <= 0 || h <= 0 || d.source.width != w || d.source.height != h) return false;
+  if (d.srcRect.x != 0 || d.srcRect.y != 0 || d.srcRect.w != w || d.srcRect.h != h) return false;
+  return d.dst.cx == w / 2.0 && d.dst.cy == h / 2.0 && d.dst.width == w &&
+         ResolvedHeight(d.dst, d.srcRect) == h;
+}
+
+Status Renderer::DirectToView(const Scene& scene, const FrameBinding& frame,
+                              const TargetTexture& view) {
+  if (!IsIdentityScene(scene)) {
+    return Invalid("one pass needs an identity scene");
+  }
+  if (frame.external ? frame.externalMode == ExternalMode::Upload
+                     : frame.planeCount != 2 || frame.planes[0] == 0 || frame.planes[1] == 0) {
+    return Invalid("one pass needs an external frame or a Y and a CbCr plane");
+  }
+  // The input pass packs its uniforms (chroma siting) in source pixels; the
+  // viewport is the view's own size, so the frame fills the whole view.
+  TargetTexture dst = view;
+  dst.width = scene.canvas.width;
+  dst.height = scene.canvas.height;
+  return InputPass(scene.draws[0], frame, dst);
+}
+
 Status Renderer::ToViewRgba(const TargetTexture& canvas, const TargetTexture& view) {
   if (canvas.texture == 0 || view.width <= 0 || view.height <= 0) {
     return Invalid("view output needs a canvas and a sized view");

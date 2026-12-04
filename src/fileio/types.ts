@@ -126,6 +126,14 @@ export interface CopyFileResult {
   output: ResolvedFileRef;
 }
 
+export interface ReadTextOptions {
+  /**
+   * Text encoding.
+   * @default 'utf8'
+   */
+  encoding?: 'utf8';
+}
+
 export interface SaveTextOptions {
   /**
    * Text encoding.

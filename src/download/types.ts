@@ -1,3 +1,4 @@
+import type { DownloadErrorCode } from './sources/errors';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
 export enum ModelCategory {
@@ -47,12 +48,7 @@ export type ModelMeta = {
   sourceId: string;
   layout: SourceAssetLayout;
   assets: SourceAssetEntry[];
-  /**
-   * Files the pack does not ship, published by the source as separate assets (for example
-   * an English lexicon). The download puts them into the model directory after the assets.
-   */
-  supplements?: SourceAssetEntry[];
-  /** Total download size: every asset plus every supplement. */
+  /** Total download size of every asset. */
   bytes: number;
   sha256?: string;
   category: ModelCategory;
@@ -114,6 +110,49 @@ export type DownloadState = {
   bytesDownloaded?: number;
   totalBytes?: number;
 };
+
+/** Step of the post-download processing that failed. */
+export type DownloadFailedStep =
+  | 'extract'
+  | 'checksum'
+  | 'validate'
+  | 'finalize';
+
+/**
+ * Where a retry continues. `download` starts over (the failed files are already
+ * removed); `finish` keeps the extracted model and only writes the ready marker.
+ */
+export type DownloadResumeFrom = 'download' | 'finish';
+
+/** A download whose post-download processing failed. Nothing retries it by itself. */
+export type FailedDownload = {
+  modelId: string;
+  sourceId: string;
+  category: ModelCategory;
+  phase: 'failed';
+  model: ModelMeta;
+  failedStep: DownloadFailedStep;
+  errorCode: DownloadErrorCode;
+  message: string;
+  retryFrom: DownloadResumeFrom;
+  /** ISO timestamp. */
+  failedAt: string;
+};
+
+/** A download that was paused or interrupted; resumable. */
+export type InterruptedDownload = {
+  modelId: string;
+  category: ModelCategory;
+  phase: 'downloading';
+  startedAt: string;
+  downloadPath: string;
+  model: ModelMeta;
+  bytesDownloaded?: number;
+  totalBytes?: number;
+};
+
+/** Entry of `getIncompleteDownloads`; discriminate on `phase`. */
+export type IncompleteDownload = InterruptedDownload | FailedDownload;
 
 export type ExtractionState = {
   modelId: string;

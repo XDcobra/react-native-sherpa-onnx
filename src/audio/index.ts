@@ -293,6 +293,25 @@ export async function listAvailableInputDevices(): Promise<
 }
 
 /**
+ * Subscribe to changes of the available input devices (a device was added or removed, for
+ * example Bluetooth or a wired headset). The callback gets the fresh list, so a picker can
+ * update. Returns an unsubscribe function.
+ */
+export function subscribeAudioInputDevicesChanged(
+  callback: (devices: PipelineAudioDeviceInfo[]) => void
+): () => void {
+  const subscription = getEventEmitter().addListener(
+    'pipelineAudioInputsChanged',
+    () => {
+      listAvailableInputDevices()
+        .then(callback)
+        .catch(() => {});
+    }
+  );
+  return () => subscription.remove();
+}
+
+/**
  * List available output/playback devices for global route selection.
  * @throws {Error} `PCM_PLAYER_FAILED` — native output-device enumeration failed.
  */

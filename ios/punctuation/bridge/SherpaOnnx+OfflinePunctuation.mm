@@ -1,5 +1,8 @@
 #import "../../SherpaOnnx.h"
 #include "ort/ProviderError.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -25,6 +28,7 @@ namespace {
 
 static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
+static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 static NSString *kInvalidArg = @"PUNCTUATION_INVALID_ARGUMENT";
 static NSString *kTxtNotFound = @"TEXT_BUFFER_NOT_FOUND";
@@ -120,25 +124,32 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *initModeValue = options.initMode();
+    NSString *modelType = options.modelType();
+    id pathsRaw = options.modelPaths();
+    NSString *modelDir = options.modelDir();
+    const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
+
+    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
-  NSString *initMode = options.initMode();
+  NSString *initMode = initModeValue;
   if (initMode == nil || [initMode length] == 0) {
     initMode = @"auto";
   }
   const bool isCustomInit = [initMode isEqualToString:@"custom"];
   std::string idStr = [instanceId UTF8String];
-  const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
 
   @try {
     std::string ctPath;
     NSMutableArray *models = [NSMutableArray array];
 
     if (isCustomInit) {
-      NSString *modelType = options.modelType();
       if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
         reject(kInitErr, @"modelType is required for initMode custom", nil);
         return;
@@ -151,7 +162,6 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                nil);
         return;
       }
-      id pathsRaw = options.modelPaths();
       NSDictionary *pathsDict =
           [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
       if (pathsDict == nil || pathsDict.count == 0) {
@@ -175,12 +185,10 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       ctPath = paths.ct_transformer;
       [models addObject:@{@"type": @"ct_transformer", @"modelDir": @"custom"}];
     } else {
-      NSString *modelDir = options.modelDir();
       if (modelDir == nil || [modelDir length] == 0) {
         reject(kInitErr, @"modelDir is required for initMode auto", nil);
         return;
       }
-      NSString *modelType = options.modelType();
       if (modelType != nil) {
         NSString *trimmed =
             [modelType stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -235,7 +243,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = init.error.empty()
           ? @"OfflinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
-      reject(kInitErr, msg, nil);
+      reject(init.outOfMemory ? kOomErr : kInitErr, msg, nil);
       return;
     }
     auto state =
@@ -260,6 +268,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   } @catch (...) {
     reject(kInitErr, [NSString stringWithFormat:@"Offline punctuation init: %@", @"unexpected native error"], nil);
   }
+    });
 }
 
 - (void)punctuateOfflineTextBuffers:(NSString *)instanceId
@@ -279,6 +288,9 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     reject(kNotFound, [NSString stringWithFormat:@"Offline punctuation instance not found: %@", instanceId], nil);
     return;
   }
+  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
+  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  SherpaOnnxRunInference(@"punctuation", instanceId, ^{
   if (textInId == nil || [textInId hasPrefix:@"txt_off_"] == NO) {
     reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text in, got %@", textInId], nil);
     return;
@@ -323,7 +335,8 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = result.error.empty()
           ? @"Punctuation failed"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      SherpaRejectRun(reject, kPunctErr, result.errorCode, msg, state->wrapper->executionProvider());
+      SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
+                      state->wrapper->executionProvider());
       return;
     }
     outText = result.text;
@@ -351,6 +364,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     return;
   }
   resolve(@{@"processingTimeMs" : @(ms)});
+  });
 }
 
 - (void)punctuateOfflineString:(NSString *)instanceId
@@ -374,6 +388,9 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     reject(kNotFound, [NSString stringWithFormat:@"Offline punctuation instance not found: %@", instanceId], nil);
     return;
   }
+  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
+  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  SherpaOnnxRunInference(@"punctuation", instanceId, ^{
   if (textOutId == nil || [textOutId hasPrefix:@"txt_off_"] == NO) {
     reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text out, got %@", textOutId], nil);
     return;
@@ -399,7 +416,8 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       NSString *msg = result.error.empty()
           ? @"Punctuation failed"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      SherpaRejectRun(reject, kPunctErr, result.errorCode, msg, state->wrapper->executionProvider());
+      SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
+                      state->wrapper->executionProvider());
       return;
     }
     outText = result.text;
@@ -427,12 +445,14 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     return;
   }
   resolve(@{@"processingTimeMs" : @(ms)});
+  });
 }
 
 - (void)destroyPunctuation:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -440,6 +460,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   std::string iid = [instanceId UTF8String];
   sherpaonnx::punctuation::bridge::RemoveOfflinePunctuation(iid);
   resolve(nil);
+    });
 }
 
 - (void)startPunctuationOfflineLivePipeline:(NSString *)instanceId
@@ -449,6 +470,12 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                                      resolve:(RCTPromiseResolveBlock)resolve
                                       reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+
+  SherpaOnnxRunPipelineStart(@"punctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(kInvalidArg, @"instanceId is required", nil);
     return;
@@ -462,13 +489,11 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     return;
   }
 
-  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
     reject(kInvalidArg, @"options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
-  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
     reject(kInvalidArg, @"options.segmentLiveBufferId is required", nil);
     return;
@@ -555,10 +580,11 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {
     NSString *msg = [NSString stringWithUTF8String:e.what()] ?: @"Failed to start live offline punctuation pipeline";
-    reject(kPunctErr, msg, nil);
+    reject(dynamic_cast<const std::bad_alloc *>(&e) != nullptr ? kOomErr : kPunctErr, msg, nil);
   } catch (...) {
     reject(kPunctErr, @"Failed to start live offline punctuation pipeline", nil);
   }
+  });
 }
 
 @end

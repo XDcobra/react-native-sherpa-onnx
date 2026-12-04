@@ -1200,6 +1200,9 @@ export function liveTextNotifyToTextSegment(
     ...(Array.isArray(segment.timestampsUs)
       ? { timestampsUs: segment.timestampsUs }
       : {}),
+    ...(typeof segment.startTimeUs === 'number'
+      ? { startTimeUs: segment.startTimeUs }
+      : {}),
     ...(typeof langRaw === 'string' && langRaw.length > 0
       ? { lang: langRaw }
       : {}),
@@ -1249,6 +1252,10 @@ export async function getLiveTextBufferSegments(
     ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens } : {}),
     ...(Array.isArray(segment.timestampsUs)
       ? { timestampsUs: segment.timestampsUs }
+      : {}),
+    ...(typeof segment.startTimeUs === 'number' &&
+    Number.isFinite(segment.startTimeUs)
+      ? { startTimeUs: segment.startTimeUs }
       : {}),
     ...(segment.meta != null ? { meta: sanitizeJsonMeta(segment.meta) } : {}),
   }));

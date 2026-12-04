@@ -108,6 +108,8 @@ await releasePipelineTextBuffer(textOut);
 await releasePipelineAudioBuffer(audioIn);
 ```
 
+With `includeTimestamps: true` each segment has `timestampsUs` (token start times, relative to the segment) and `startTimeUs` (segment start on the stream timeline, µs). Token `i` is at `startTimeUs + timestampsUs[i]`, which places a line on the recording timeline.
+
 All buffer parameters accept refs directly. Raw string ids are optional; malformed ids are rejected early with `AUDIO_INVALID_ARGUMENT` or `TEXT_INVALID_ARGUMENT`.
 
 ## Endpoint tuning
@@ -377,7 +379,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
 | `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
 | `AUDIO_BUFFER_INVALIDATED` | iOS: the input live audio buffer was transferred and is invalidated |
-| `PIPELINE_FAILED` | The native stream or worker could not be started; for a running pipeline `completed` rejects with this `code` when the worker fails |
+| `PIPELINE_FAILED` | The native stream or worker could not be started; for a running pipeline `completed` rejects with the module code of the failure (`STT_OUT_OF_MEMORY`, `STT_TRANSCRIBE_FAILED`, `STT_INTERNAL_ERROR`) and with this `code` only when native sends none |
 | `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id (status on both platforms; iOS also stop, flush and reset) |
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |

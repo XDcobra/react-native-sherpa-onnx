@@ -9,6 +9,8 @@ namespace sherpaonnx {
 
 struct PunctuationInitializeResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to PUNCTUATION_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
   /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
   std::string executionProvider = "cpu";
@@ -16,6 +18,8 @@ struct PunctuationInitializeResult {
 
 struct PunctuationAddResult {
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to PUNCTUATION_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
   /** PUNCTUATION_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
   std::string errorCode;

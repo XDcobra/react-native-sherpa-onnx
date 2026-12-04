@@ -28,6 +28,7 @@ jest.mock('../../detect/resolveModelInput', () => ({
 
 import {
   assertTtsCustomConfig,
+  resolveTtsLexiconSources,
   resolveTtsCustomConfigPaths,
 } from '../customConfig';
 import {
@@ -193,6 +194,37 @@ describe('resolveTtsCustomConfigPaths', () => {
     ).rejects.toThrow(TtsErrorCode.INVALID_ARGUMENT);
     await expect(
       resolveTtsCustomConfigPaths('zipvoice', { ...base, lexicon: [] })
+    ).rejects.toThrow(TtsErrorCode.INVALID_ARGUMENT);
+  });
+
+  it('resolveTtsLexiconSources joins lists for multi-lexicon types only', async () => {
+    const list = [fsPath('/a.txt'), fsPath('/b.txt')];
+    await expect(resolveTtsLexiconSources('kokoro', list)).resolves.toBe(
+      '/a.txt,/b.txt'
+    );
+    await expect(resolveTtsLexiconSources('matcha', list)).resolves.toBe(
+      '/a.txt,/b.txt'
+    );
+    await expect(resolveTtsLexiconSources(undefined, list)).resolves.toBe(
+      '/a.txt,/b.txt'
+    );
+    await expect(
+      resolveTtsLexiconSources('vits', fsPath('/a.txt'))
+    ).resolves.toBe('/a.txt');
+    await expect(resolveTtsLexiconSources('vits', list)).rejects.toThrow(
+      TtsErrorCode.INVALID_ARGUMENT
+    );
+    await expect(
+      resolveTtsLexiconSources('pocket', fsPath('/a.txt'))
+    ).rejects.toThrow(TtsErrorCode.INVALID_ARGUMENT);
+    await expect(
+      resolveTtsLexiconSources('supertonic', fsPath('/a.txt'))
+    ).rejects.toThrow(TtsErrorCode.INVALID_ARGUMENT);
+    await expect(resolveTtsLexiconSources('kokoro', [])).rejects.toThrow(
+      TtsErrorCode.INVALID_ARGUMENT
+    );
+    await expect(
+      resolveTtsLexiconSources('kokoro', fsPath('/a,b.txt'))
     ).rejects.toThrow(TtsErrorCode.INVALID_ARGUMENT);
   });
 

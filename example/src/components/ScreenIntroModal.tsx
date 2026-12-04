@@ -77,6 +77,10 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
     title: 'Model download workflow',
     body: 'This screen is a practical view of model acquisition. It helps you inspect how downloads, extraction, pause and resume states are handled for different model categories.',
   },
+  Lexicons: {
+    title: 'Lexicon downloads',
+    body: 'Lists the lexicons the source publishes, downloads one into the shared lexicon folder and starts a TTS model with it. Words missing from every loaded lexicon are skipped.',
+  },
   VAD: {
     title: 'Voice activity detection showcase',
     body: 'This screen demonstrates standalone VAD with a pipeline-first flow: live or offline audio in, segment buffers out, speech-state callbacks, runtime metrics, and event timelines for debugging.',
@@ -132,6 +136,10 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
   AudioMix: {
     title: 'Audio mix',
     body: 'Test harness for the native mixer: pick a preset (ducking, crossfade, mute range, mono voice over stereo music) or a 4 / 8 / 16 clip load test. Play changes the plan live with no restart; the readouts show length, channels, levels per region, native memory and underruns.',
+  },
+  MicInputRouting: {
+    title: 'Microphone input routing',
+    body: 'Lists the mic inputs (built-in, Bluetooth, wired, USB) and picks one before or during a recording. The recording keeps going in the same buffer when the input changes; the event log shows input changes, interruptions and input loss, and the level readout is computed from the recorded samples. Run switch test records on every input in turn and prints the numbers.',
   },
   VideoPreview: {
     title: 'Video preview player',

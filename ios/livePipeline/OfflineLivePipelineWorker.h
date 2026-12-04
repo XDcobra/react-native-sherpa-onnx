@@ -65,6 +65,17 @@ protected:
   void addUnitsWritten(int64_t units);
   virtual void onRelease() {}
 
+  /**
+   * True once stop() (or release()) was requested. Safe to read from any thread, also from a
+   * native callback inside onSegmentCommitted, so a long-running step can end early.
+   */
+  bool isStopRequested() const { return stopRequested_.load(); }
+
+  /** The module's out-of-memory code (for example STT_OUT_OF_MEMORY); empty when it has none. */
+  virtual std::string outOfMemoryCode() const { return ""; }
+  /** The module's run code for a failed segment (transcribe, generate, tag, ...); empty when it has none. */
+  virtual std::string failureCode() const { return ""; }
+
 private:
   struct PipelineCommand {
     enum Type { Flush, Reset };
@@ -78,6 +89,12 @@ private:
   };
 
   void runLoop();
+  /**
+   * Stores a failed segment as the pipeline error with its module code. Out of memory
+   * (std::bad_alloc, native text the shared detector reports as an allocation failure, or the module's out-of-memory code at the start of the message) is
+   * fatal: the pipeline stops, later segments would fail the same way.
+   */
+  void recordFailure(const std::exception *e);
   void processCommands();
   void drainTail();
   bool isInputFinalized() const;
@@ -111,6 +128,8 @@ private:
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
   std::string error_;
+  std::string errorCode_;
+  std::atomic<bool> failedFatally_{false};
 
   int audioCursorId_ = -1;
   int textCursorId_ = -1;

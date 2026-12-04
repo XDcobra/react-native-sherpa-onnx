@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "../native/sherpa-onnx-unified-detect-bridge.h"
 #include "../native/sherpa-onnx-validate-custom-bridge.h"
@@ -65,6 +66,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
             resolve:(RCTPromiseResolveBlock)resolve
              reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
     @try {
         auto modelDirOpt = OptionalUtf8String(modelDir);
         auto assetNameOpt = OptionalUtf8String(assetName);
@@ -77,12 +79,14 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
                [NSString stringWithFormat:@"Unified model detect failed: %@", exception.reason],
                nil);
     }
+  });
 }
 
 - (void)detectModelsBatch:(NSArray *)inputs
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
     @try {
         auto nativeInputs = InputsFromNSArray(inputs);
         auto results = sherpaonnx::DetectModelsBatch(nativeInputs);
@@ -96,6 +100,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
                [NSString stringWithFormat:@"Unified batch model detect failed: %@", exception.reason],
                nil);
     }
+  });
 }
 
 - (void)validateCustomModelPaths:(NSString *)category

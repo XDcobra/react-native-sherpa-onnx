@@ -188,3 +188,93 @@ TEST(ComposeRenderer, BlankSceneClearsToTheBackgroundOnly) {
   EXPECT_EQ(px[1], 32);
   EXPECT_EQ(px[3], 128);
 }
+
+TEST(ComposeRenderer, IdentitySceneIsOneFrameShownAsItIs) {
+  Scene s;
+  s.canvas.width = 16;
+  s.canvas.height = 8;
+  s.draws.push_back(VideoDraw(16, 8));
+  EXPECT_TRUE(Renderer::IsIdentityScene(s));
+
+  auto with = [&](auto change) {
+    Scene c = s;
+    change(c);
+    return Renderer::IsIdentityScene(c);
+  };
+  EXPECT_FALSE(with([](Scene& c) { c.draws.push_back(VideoDraw(16, 8)); })) << "two draws";
+  EXPECT_FALSE(with([](Scene& c) { c.draws.clear(); })) << "no draw";
+  EXPECT_FALSE(with([](Scene& c) { c.canvas.width = 32; })) << "framed on a larger canvas";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].srcRect.x = 2; })) << "cropped";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].dst.width = 15; })) << "scaled";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].dst.rotationDeg = 90; })) << "rotated";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].dst.mirror = true; })) << "mirrored";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].opacity = 0.5; })) << "translucent";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].colour.identity = false; })) << "colour stage";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].mask.shape = MaskShape::Rounded; })) << "masked";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].border.width = 2; })) << "bordered";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].source.kind = DrawKind::Image; })) << "an image";
+  EXPECT_FALSE(with([](Scene& c) { c.draws[0].source.sourceIndex = 1; })) << "another source";
+  EXPECT_FALSE(with([](Scene& c) { c.canvas.background.kind = BackgroundKind::Blur; }))
+      << "blurred background";
+  EXPECT_FALSE(with([](Scene& c) { c.blank = true; })) << "a blank";
+}
+
+TEST(ComposeRenderer, DirectToViewIsOneExternalPassOntoTheView) {
+  FakeGpuDevice dev;
+  Renderer r(&dev);
+  ExternalImageDesc ed;
+  ed.width = 16;
+  ed.height = 8;
+  FrameBinding f;
+  f.planes[0] = dev.ImportExternal(ed).value;
+  f.planeCount = 1;
+  f.external = true;
+  f.externalMode = ExternalMode::DriverAsIs;
+  Scene s;
+  s.canvas.width = 16;
+  s.canvas.height = 8;
+  s.draws.push_back(VideoDraw(16, 8));
+  auto view = r.CreateTarget(40, 20, TextureFormat::Rgba8);
+  ASSERT_TRUE(view.ok());
+  dev.log.clear();
+  ASSERT_TRUE(r.DirectToView(s, f, view.value).ok)
+      << (dev.errors.empty() ? "" : dev.errors.back());
+  EXPECT_EQ(Count(dev.log, "pass "), 1) << "one pass, straight onto the view";
+  EXPECT_EQ(Count(dev.log, "draw "), 1);
+  EXPECT_EQ(r.pooledIntermediates(), 0u) << "no intermediate, no canvas";
+
+  // Not an identity scene, or a frame for the plane upload: refused (the caller draws the canvas).
+  Scene framed = s;
+  framed.canvas.width = 32;
+  EXPECT_FALSE(r.DirectToView(framed, f, view.value).ok);
+  FrameBinding upload = f;
+  upload.externalMode = ExternalMode::Upload;
+  EXPECT_FALSE(r.DirectToView(s, upload, view.value).ok);
+  FrameBinding planes;
+  EXPECT_FALSE(r.DirectToView(s, planes, view.value).ok);
+}
+
+TEST(ComposeRenderer, DirectToViewTakesTheYAndCbCrPlanesOfAPixelBuffer) {
+  FakeGpuDevice dev;
+  Renderer r(&dev);
+  FrameBinding f;
+  f.planes[0] = Tex(dev, TextureFormat::R8, 16, 8);
+  f.planes[1] = Tex(dev, TextureFormat::Rg8, 8, 4);
+  f.planeCount = 2;
+  Scene s;
+  s.canvas.width = 16;
+  s.canvas.height = 8;
+  s.draws.push_back(VideoDraw(16, 8));
+  auto view = r.CreateTarget(40, 20, TextureFormat::Rgba16F);
+  ASSERT_TRUE(view.ok());
+  dev.log.clear();
+  ASSERT_TRUE(r.DirectToView(s, f, view.value).ok)
+      << (dev.errors.empty() ? "" : dev.errors.back());
+  EXPECT_EQ(Count(dev.log, "pass "), 1) << "the input pass, straight onto the view";
+  EXPECT_EQ(Count(dev.log, "draw "), 1);
+  EXPECT_EQ(r.pooledIntermediates(), 0u) << "no intermediate, no canvas";
+
+  FrameBinding onePlane = f;
+  onePlane.planeCount = 1;
+  EXPECT_FALSE(r.DirectToView(s, onePlane, view.value).ok) << "a Y plane without CbCr";
+}

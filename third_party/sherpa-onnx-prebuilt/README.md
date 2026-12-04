@@ -40,7 +40,7 @@ If `QNN_SDK_ROOT` is not set or invalid, the script exits with a clear error bef
 
 ### Using built `.so` in the React Native SDK
 
-Prefer letting **Gradle** resolve prebuilts (`android/prebuilt-download.gradle`: local `jniLibs`, Maven `com.xdcobra.sherpa:sherpa-onnx`, or GitHub `ANDROID_RELEASE_TAG`). If you need a fully local layout after `./build_sherpa_onnx.sh`, copy `android/<abi>/lib/*.so` into `android/src/main/jniLibs/<abi>/` in the RN package (same paths the Gradle task would populate).
+Prefer letting **Gradle** resolve prebuilts (`android/prebuilt-download.gradle`: local `jniLibs`, Maven `com.xdcobra.sherpa:sherpa-onnx`, or GitHub `ANDROID_RELEASE_TAG`). If you need a fully local layout after `./build_sherpa_onnx.sh`, copy `android/<abi>/lib/*.so` into `android/src/main/jniLibs/<abi>/` in the RN package (same paths the Gradle task would populate). Then build with `-PsherpaOnnxLocalNative=true` (or `SHERPA_ONNX_LOCAL_NATIVE=1`) so Gradle keeps your files instead of resolving the release again; see `docs/internal/PREBUILT_RESOLUTION.md`.
 
 ## API variant: Kotlin vs Java (for Maven classifiers)
 

@@ -10,6 +10,7 @@ export type RootStackParamList = {
   LivePipelineShowcase: undefined;
   GenerateTimestamp: undefined;
   DownloadShowcase: undefined;
+  Lexicons: undefined;
   VAD: undefined;
   KeywordSpotting: undefined;
   AudioTagging: undefined;
@@ -33,6 +34,7 @@ export type RootStackParamList = {
   VideoOcrPipeline: undefined;
   Documents: undefined;
   Reader: undefined;
+  MicInputRouting: undefined;
 };
 
 export type FeatureId =
@@ -46,6 +48,7 @@ export type FeatureId =
   | 'live_pipeline_showcase'
   | 'generate_timestamp'
   | 'download_showcase'
+  | 'lexicons'
   | 'vad'
   | 'keyword_spotting'
   | 'audio_tagging'
@@ -65,7 +68,8 @@ export type FeatureId =
   | 'audio_mix'
   | 'video_ocr_pipeline'
   | 'documents'
-  | 'reader';
+  | 'reader'
+  | 'mic_input_routing';
 
 export interface Feature {
   id: FeatureId;

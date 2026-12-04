@@ -1,5 +1,6 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-slid-wrapper.h"
+#include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -102,6 +103,9 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeInitialize(
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   return map;
 }
 
@@ -132,7 +136,12 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeCompute(
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED") : result.errorCode);
+                          result.outOfMemory ? std::string("LANGUAGE_ID_OUT_OF_MEMORY")
+                          : result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED")
+                                                     : result.errorCode);
+    if (result.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
   }
   return map;
 }
@@ -175,7 +184,12 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED") : result.errorCode);
+                          result.outOfMemory ? std::string("LANGUAGE_ID_OUT_OF_MEMORY")
+                          : result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED")
+                                                     : result.errorCode);
+    if (result.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
   }
   return map;
 }

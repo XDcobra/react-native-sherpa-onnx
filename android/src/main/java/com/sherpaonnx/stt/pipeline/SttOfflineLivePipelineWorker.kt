@@ -3,6 +3,8 @@ package com.sherpaonnx.stt.pipeline
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.stt.core.SttErrorCodes
+import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.facade.SherpaOnnxSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 
@@ -21,6 +23,12 @@ internal class SttOfflineLivePipelineWorker(
 ) {
 
   private val gateKey = "stt:$instanceId"
+
+  override val outOfMemoryCode = SttErrorCodes.STT_OUT_OF_MEMORY
+  override val failureCode = SttErrorCodes.TRANSCRIBE_FAILED
+  override val featureName = "speech-to-text"
+
+  override fun isModuleOutOfMemory(e: Throwable) = e is SttOutOfMemoryException
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return

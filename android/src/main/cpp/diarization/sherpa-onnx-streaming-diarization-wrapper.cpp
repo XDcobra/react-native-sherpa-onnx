@@ -109,6 +109,8 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
     result.error = st.message;
     result.errorCode = st.code == sherpaonnx::diarization::kErrInvalidArgument
                            ? "DIARIZATION_INVALID_ARGUMENT"
+                       : st.code == sherpaonnx::diarization::kErrOutOfMemory
+                           ? "DIARIZATION_OUT_OF_MEMORY"
                            : "DIARIZATION_INIT_FAILED";
     return result;
   }
@@ -160,9 +162,12 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
     if (!st.ok) {
       result.success = false;
       result.error = st.message;
-      result.errorCode = "DIARIZATION_INFERENCE_FAILED";
-      {
-        // Under a provider other than cpu: DIARIZATION_PROVIDER_FAILED.
+      const bool outOfMemory = st.code == sherpaonnx::diarization::kErrOutOfMemory;
+      result.errorCode = outOfMemory ? "DIARIZATION_OUT_OF_MEMORY"
+                                     : "DIARIZATION_INFERENCE_FAILED";
+      if (!outOfMemory) {
+        // Under a provider other than cpu: DIARIZATION_PROVIDER_FAILED; out of
+        // memory keeps its code on every provider.
         const std::string provider = diarizer_->ExecutionProvider();
         const std::string code = sherpa_onnx::ProviderFailedCode("DIARIZATION", provider);
         if (!code.empty()) {
@@ -211,9 +216,12 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
     if (!st.ok) {
       result.success = false;
       result.error = st.message;
-      result.errorCode = "DIARIZATION_INFERENCE_FAILED";
-      {
-        // Under a provider other than cpu: DIARIZATION_PROVIDER_FAILED.
+      const bool outOfMemory = st.code == sherpaonnx::diarization::kErrOutOfMemory;
+      result.errorCode = outOfMemory ? "DIARIZATION_OUT_OF_MEMORY"
+                                     : "DIARIZATION_INFERENCE_FAILED";
+      if (!outOfMemory) {
+        // Under a provider other than cpu: DIARIZATION_PROVIDER_FAILED; out of
+        // memory keeps its code on every provider.
         const std::string provider = diarizer_->ExecutionProvider();
         const std::string code = sherpa_onnx::ProviderFailedCode("DIARIZATION", provider);
         if (!code.empty()) {

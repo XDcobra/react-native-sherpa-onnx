@@ -18,6 +18,9 @@ struct FileEntry {
 
 bool FileExists(const std::string& path);
 bool IsDirectory(const std::string& path);
+/** Non-throwing. Returns " (permission denied)" when \p path cannot be read because of access rights,
+ *  else an empty string. Appended to "does not exist or is not a directory" errors. */
+std::string AccessDeniedHint(const std::string& path);
 std::vector<std::string> ListDirectories(const std::string& path);
 std::vector<FileEntry> ListFiles(const std::string& path);
 std::vector<FileEntry> ListFilesRecursive(const std::string& path, int maxDepth = 2);

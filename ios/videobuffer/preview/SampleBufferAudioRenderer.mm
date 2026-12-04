@@ -293,7 +293,7 @@ bool SynchronizerClock::AttachVideoLayer(void* layer) {
                                    &attachedVideoRenderer_);
 }
 
-SynchronizerClock::~SynchronizerClock() {
+void SynchronizerClock::DetachVideoLayer() {
   if (attachedVideoRenderer_ && synchronizer_) {
     auto* sync = (__bridge AVSampleBufferRenderSynchronizer*)synchronizer_;
     [sync removeRenderer:(__bridge id<AVQueuedSampleBufferRendering>)attachedVideoRenderer_
@@ -304,6 +304,10 @@ SynchronizerClock::~SynchronizerClock() {
     CFRelease(attachedVideoRenderer_);
     attachedVideoRenderer_ = nullptr;
   }
+}
+
+SynchronizerClock::~SynchronizerClock() {
+  DetachVideoLayer();
   if (synchronizer_) {
     CFRelease(synchronizer_);
     synchronizer_ = nullptr;

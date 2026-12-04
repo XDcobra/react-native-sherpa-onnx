@@ -42,6 +42,8 @@ export const DiarizationErrorCode = {
    * with `provider: 'cpu'` to continue.
    */
   PROVIDER_FAILED: 'DIARIZATION_PROVIDER_FAILED',
+  /** Native ran out of memory (offline run, or the streaming pipeline stops with it). */
+  OUT_OF_MEMORY: 'DIARIZATION_OUT_OF_MEMORY',
 } as const;
 
 import type { QuantizationPreference } from '../download/types';

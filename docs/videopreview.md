@@ -82,7 +82,7 @@ Opens a preview of an offline, finished live or recording live buffer. `player.i
 | `pauseOnBackground` | `true` | Pause when the app goes to the background; `false` keeps playing where the app runs there (see [App background](#app-background)). |
 | `progressIntervalMs` | `250` | `progress` event interval, `50…5000`. |
 | `decodePolicy` | `preferHardware` | Display decoder cascade (see [Decoder budget](#decoder-budget)). |
-| `renderer` | `'auto'` | `'auto'` \| `'compositor'` \| `'legacy'` (see [Renderer](#renderer)). |
+| `renderer` | `'auto'` | `'auto'` \| `'compositor'` \| `'platform'` (see [Renderer](#renderer)). |
 | `composition` | — | Segments, blanks, overlays, layers and sound on an output timeline (see [Composition](#composition)). |
 | `canvas`, `fit`, `crop` | — | The picture's frame, as for `exportVideo` (see [Canvas and picture size](#canvas-and-picture-size)). |
 | `texts` | — | Texts and captions over the picture, as `exportVideo({ texts })`; fixed at create (see [Texts](#texts)). |
@@ -154,7 +154,7 @@ The native surface that shows `player`. `player={null}` renders an empty `View`.
 | Prop | Default | Meaning |
 | --- | --- | --- |
 | `resizeMode` | `'contain'` | `'contain'` \| `'cover'` \| `'stretch'`. |
-| `androidViewType` | `'surfaceView'` | `'textureView'` for overlays, animations and rounded corners. iOS ignores it. |
+| `androidViewType` | `'surfaceView'` | `'surfaceView'` (default) or `'textureView'`. A TextureView makes Android redraw part of the app's view tree on every video frame: a preview on it used about a third more CPU than the same preview on a SurfaceView on a low-end phone. A SurfaceView follows scale and press animations, scrolling, clipping in a parent and overlays correctly on API 29+, and keeps the first frame hidden until it shows (on API 29+: the view is transparent until the first frame, 0.4 s at most; below API 29 only a window that is not on screen yet, such as the app back from the background, stays closed, and a screen popped back to can show the empty surface for a moment). Use `'textureView'` only when the view itself needs alpha, rounded-corner outlines or similar that a SurfaceView cannot do. iOS ignores it. |
 
 ### `player.play()`
 
@@ -308,7 +308,7 @@ function captureFrame(options?: {
 const cap = await player.captureFrame({ compareTo: exportedFrame });
 ```
 
-Reads back the picture the compositor presented last, at the export's size, into a new one-frame offline image buffer (release it when done), with the source frame it shows and its time on the preview's timeline. With `compareTo` (an image of the same size) the per-channel difference to it is measured natively, for example to check the preview against the export's frame. Rejects with `VIDEO_PREVIEW_INVALID_STATE` without a view, with the legacy renderer, before the first frame or while the preview shows HDR; with `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
+Reads back the picture the compositor presented last, at the export's size, into a new one-frame offline image buffer (release it when done), with the source frame it shows and its time on the preview's timeline. With `compareTo` (an image of the same size) the per-channel difference to it is measured natively, for example to check the preview against the export's frame. Rejects with `VIDEO_PREVIEW_INVALID_STATE` without a view, with the `'platform'` renderer (create the player with `renderer: 'compositor'`), before the first frame or while the preview shows HDR; with `VIDEO_PREVIEW_INVALID_ARGUMENT` when `compareTo` has another size.
 
 ### `player.addListener(type, listener)`
 
@@ -412,7 +412,7 @@ const player = await createVideoPreviewPlayer(video, {
 
 Rules:
 
-- A composition needs an **offline** buffer (a live one rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT`) and the compositor: `renderer: 'auto'` then always means the compositor, `'legacy'` rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT`, and a device without a GPU compositor rejects with `VIDEO_GPU_UNAVAILABLE`.
+- A composition needs an **offline** buffer (a live one rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT`) and the compositor: `renderer: 'auto'` then always means the compositor, `'platform'` rejects with `VIDEO_PREVIEW_INVALID_ARGUMENT`, and a device without a GPU compositor rejects with `VIDEO_GPU_UNAVAILABLE`.
 - Every video of the composition keeps a decoder open while it plays: a preview shows at most `getMaxConcurrentVideoDecoders()` videos in all, else create / `updateComposition` rejects with `VIDEO_DECODER_BUDGET_EXCEEDED` and the player keeps its composition. `stats.renderer.decoders` lists every source's decoder with its tier.
 - Set it before a view is attached: pass it at create, then change it with `updateComposition`.
 
@@ -447,9 +447,13 @@ The picture is drawn by one of two renderers, chosen with `renderer` at create:
 
 | `renderer` | What draws the picture |
 | --- | --- |
+| `'platform'` | The decoder straight into the platform's video layer, no compositing: Android MediaCodec into the view's surface (the bundled FFmpeg decoder as the fallback), iOS VideoToolbox into an `AVSampleBufferDisplayLayer`. A plain display with the widest decoder support (hardware and software decode) and the lowest cost. No composition, canvas, texts, HDR tone mapping or `captureFrame`. |
 | `'compositor'` | The GPU compositor: the same picture `exportVideo` makes (rotation, mirror, the export's frame rule), presented at the player's clock on the display's vsync. Needed for compositions, canvas framing, texts, looks, HDR and `captureFrame`. No GPU compositor → `VIDEO_GPU_UNAVAILABLE`. |
-| `'legacy'` | Draws the decoder's frames straight to the view: no compositing. |
-| `'auto'` (default) | The compositor on iOS, and on Android for streams a hardware decoder takes up to 1080p at 30 fps (or the same pixel rate). The legacy renderer on Android for streams only the bundled FFmpeg decodes, above that rate, for recording live buffers, and when the compositor cannot start on the device's GPU. A composition, a canvas, texts or an HDR / Log clip keep `'auto'` on the compositor. |
+| `'auto'` (default) | `'platform'`, unless the player is created with something only the compositor does: a `composition`, `texts`, `canvas` / `fit` / `crop`, `dynamicRange: 'keepHdr'`, an HDR / Log clip, or on Android a mirrored clip (the platform surface cannot mirror). Then `'compositor'`. If the compositor cannot start on the device's GPU, the view falls back to the platform renderer once. |
+
+Only the compositor can do these, so a player created without them cannot take them later: `captureFrame` on a player the platform renderer shows rejects with `VIDEO_PREVIEW_INVALID_STATE` (`captureFrame needs the compositor renderer: create the player with renderer: 'compositor'`), and `updateComposition` once its view runs the clip without a composition rejects with `VIDEO_PREVIEW_INVALID_STATE` too (`VIDEO_PREVIEW_INVALID_ARGUMENT` with an explicit `'platform'`). Create the player with `renderer: 'compositor'` (or with the composition) when you need them.
+
+**Display sleep (iOS).** The platform renderer keeps the display awake only while the preview plays sound you can hear: a muted preview, volume 0, or a clip without audio lets the screen dim and lock. The compositor never holds the display awake.
 
 `status.stats.renderer` (`null` before a view attached) reports what runs: `kind` and the `requested` mode, the frame rate over the last second, presented and dropped frames, the decoders and how their frames reach the GPU, whether the decoder fell back to software once (`fellBack`), and for the compositor the GPU time and render time per frame, the GPU, and the picture and view sizes.
 
@@ -463,7 +467,7 @@ console.log(stats.renderer?.fps, stats.renderer?.gpuMsPerFrame, stats.renderer?.
 
 ### Canvas and picture size
 
-`createVideoPreviewPlayer(video, { canvas, fit, crop })` shows the clip framed as `exportVideo` does with the same options (a canvas with a blur or color background, `fit: 'fill' | 'fit'`, a `crop`), so `captureFrame({ compareTo })` against the export's frame is exact. A framed preview needs the compositor (`renderer: 'legacy'` → `VIDEO_PREVIEW_INVALID_ARGUMENT`).
+`createVideoPreviewPlayer(video, { canvas, fit, crop })` shows the clip framed as `exportVideo` does with the same options (a canvas with a blur or color background, `fit: 'fill' | 'fit'`, a `crop`), so `captureFrame({ compareTo })` against the export's frame is exact. A framed preview needs the compositor (`renderer: 'platform'` → `VIDEO_PREVIEW_INVALID_ARGUMENT`).
 
 `status.videoSize` is the size of the picture: the canvas, or the clip's upright size (rotation applied) without one; `null` while unknown (a live buffer before its first frame). The view lays itself out at its aspect. `onVideoSizeChanged` (and the event `videoSizeChanged`) reports it right after create and whenever it changes.
 
@@ -477,7 +481,7 @@ const player = await createVideoPreviewPlayer(video, {
 
 ### Texts
 
-`texts: VideoText[]` draws the same texts and captions as `exportVideo({ texts })` over the picture, so the preview shows what the export burns in (see [videobuffer-offline.md](./videobuffer-offline.md#exportvideovideo-output-format-options)). Times are on the timeline the preview plays: the clip's own (0 = its first frame), or a composition's output timeline. Only the compositor draws texts (`renderer: 'legacy'` → `VIDEO_PREVIEW_INVALID_ARGUMENT`). A `style.fontFile` must be `{ kind: 'fs', path }`. The texts are fixed at create.
+`texts: VideoText[]` draws the same texts and captions as `exportVideo({ texts })` over the picture, so the preview shows what the export burns in (see [videobuffer-offline.md](./videobuffer-offline.md#exportvideovideo-output-format-options)). Times are on the timeline the preview plays: the clip's own (0 = its first frame), or a composition's output timeline. Only the compositor draws texts (`renderer: 'platform'` → `VIDEO_PREVIEW_INVALID_ARGUMENT`). A `style.fontFile` must be `{ kind: 'fs', path }`. The texts are fixed at create.
 
 ### HDR and Log clips
 
@@ -503,13 +507,13 @@ A preview with a mounted view takes one **display** slot (`hwVideoDisplay`); OCR
 | `decodePolicy` | Display decoder |
 | --- | --- |
 | `preferHardware` (default) | The platform's hardware decoder, else its software decoder. |
-| `hardware` | Hardware only; `VIDEO_DECODER_UNAVAILABLE` on a device without one. |
+| `hardware` | Hardware only, never a software decoder. A clip no hardware decoder can show (a device without one, or a stream such as 10-bit HDR that the display path or the decoder does not take) ends the preview in `error` with `VIDEO_DECODER_UNAVAILABLE`, and `play()` rejects with it. It also holds when the hardware decoder takes the packets and produces no picture: no switch to software. |
 | `software` | A software decoder (the bundled one needs `ffmpeg-vsw`, else `VIDEO_SW_DECODER_DISABLED`). |
 
 | Code | Means | What to do |
 | --- | --- | --- |
 | `VIDEO_PREVIEW_DECODER_BUSY` | A view attached while every display decoder the `decodePolicy` allows is taken (with `preferHardware`: the hardware display slot and the software decode slot). | The view stays empty (`videoAttached: false`) and takes a decoder by itself when one is freed; `play()` rejects with this code until then. `destroy()` the other preview (or unmount its view), wait for `subscribeCodecEvents` `slotFreed`, or raise `hwVideoDisplay`. A preview without a mounted view needs no display slot and plays its sound. |
-| `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy. | Do not retry the same `decodePolicy`; the default `preferHardware` already falls back. |
+| `VIDEO_DECODER_UNAVAILABLE` | No usable display decoder for the policy. The preview is in `error` (an `error` event) and `play()` rejects with it. | Do not retry the same `decodePolicy`; the default `preferHardware` already falls back. |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Process-wide decoded-frame cap. | Release other clips / ImageBuffers. A preview alone rarely hits it; parallel export or `'all'` sampling is the usual trigger. |
 
 ## JS Events
@@ -557,7 +561,7 @@ Rejections are `VideoPreviewError` (`code`: a `VideoPreviewErrorCode`, or a `Vid
 
 | Code | Meaning |
 | --- | --- |
-| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: a non-finite `startAtUs`, seek position or latency, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`; a malformed `composition`, a composition on a live buffer, `renderer: 'legacy'` with a composition, canvas or texts; `captureFrame` `compareTo` of another size. |
+| `VIDEO_PREVIEW_INVALID_ARGUMENT` | Bad options: a non-finite `startAtUs`, seek position or latency, `volume` outside `0…1`, `progressIntervalMs` outside `50…5000`, `maxLatencyMs <= targetLatencyMs`, `stepFrame` not `1` / `-1`; a malformed `composition`, a composition on a live buffer, `renderer: 'platform'` with a composition, canvas or texts; `captureFrame` `compareTo` of another size. |
 | `VIDEO_PREVIEW_NOT_FOUND` | Unknown player (never created, or already destroyed natively). |
 | `VIDEO_PREVIEW_DESTROYED` | A method after `destroy()` (another `destroy()` is a no-op). |
 | `VIDEO_PREVIEW_INVALID_STATE` | A command not legal in the current state (`seekToLiveEdge` on an offline buffer, `captureFrame` without a view or frame, `updateComposition` the compositor could not take). Also the code of a native error code the preview does not know (see below). |
@@ -591,7 +595,7 @@ import type {
   VideoPreviewSeekMode, // 'exact' | 'keyframe' | 'closestKeyframe'
   VideoPreviewSeekResult, // { status: 'completed' | 'clamped' | 'superseded', requestedUs, actualUs }
   VideoPreviewFrameCapture, // captureFrame(): image, size, sourcePtsUs, sourceFrameIndex, outputPtsUs, difference?
-  VideoPreviewRendererMode, // 'auto' | 'compositor' | 'legacy'
+  VideoPreviewRendererMode, // 'auto' | 'compositor' | 'platform'
   VideoPreviewRendererStats, // status.stats.renderer
   VideoPreviewRendererDecoder, // one decoder of the renderer: provider, path, source?, tier?
   VideoPreviewSyncStats, // status.stats.sync (compositions)

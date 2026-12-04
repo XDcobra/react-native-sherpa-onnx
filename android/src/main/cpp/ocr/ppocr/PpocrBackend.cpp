@@ -86,7 +86,9 @@ void PpocrBackend::Load(const std::string& model_dir, const OcrLoadOptions& opti
   const std::string yml_path =
       OcrResolvePath(options.path_rec_dict, model_dir, "rec_inference.yml");
 
-  if (!fs::exists(det_path) || !fs::exists(rec_path) || !fs::exists(yml_path)) {
+  std::error_code exists_ec;
+  if (!fs::exists(det_path, exists_ec) || !fs::exists(rec_path, exists_ec) ||
+      !fs::exists(yml_path, exists_ec)) {
     throw std::runtime_error(
         "PpocrBackend: need det, rec, and rec_dict (det.onnx/rec.onnx/rec_inference.yml or path overrides)");
   }
@@ -107,7 +109,7 @@ void PpocrBackend::Load(const std::string& model_dir, const OcrLoadOptions& opti
   rec_input_name_ = FirstInputName(*rec_session_);
   rec_output_name_ = FirstOutputName(*rec_session_);
 
-  has_cls_ = options_.use_orientation_cls && fs::exists(cls_path);
+  has_cls_ = options_.use_orientation_cls && fs::exists(cls_path, exists_ec);
   if (has_cls_) {
     cls_session_ = OcrCreateOrtSession(env, *session_options_, cls_path, "cls.onnx",
                                        options_.provider);

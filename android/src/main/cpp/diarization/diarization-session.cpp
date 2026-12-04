@@ -71,7 +71,7 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   emb_opts.num_threads = config.num_threads;
   emb_opts.provider = config.provider;
   emb_opts.debug = config.debug;
-  st = embedding_.Acquire(emb_opts);
+  st = WithDiarizationOutOfMemoryCode(embedding_.Acquire(emb_opts));
   if (!st.ok) {
     segmentation_.Release();
     return st;
@@ -306,6 +306,11 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
                                    sample_indexes[static_cast<size_t>(i)].ranges,
                                    &emb);
     report("embedding", i + 1, total_emb, 0.45f, 0.45f);
+    if (!st.ok && st.code == ::sherpaonnx::speaker_embedding::kErrOutOfMemory) {
+      // A failed allocation is not a short segment: report it instead of dropping the chunk.
+      result.status = WithDiarizationOutOfMemoryCode(std::move(st));
+      return result;
+    }
     if (!st.ok) {
       // Skip short / NaN — upstream filters these.
       continue;

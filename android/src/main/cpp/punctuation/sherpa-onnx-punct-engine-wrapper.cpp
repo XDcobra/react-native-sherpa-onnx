@@ -2,6 +2,7 @@
 #include "punct-text-spacing.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
+#include "../ort/OomInjection.h"
 
 #include <cstdio>
 #include <cstring>
@@ -62,7 +63,10 @@ class OfflinePunctuationWrapper::Impl {
         requestedProvider_, "offline punctuation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
-          if (!GuardNativeRun("SherpaOnnxCreateOfflinePunctuation", error, [&] { handle_ = SherpaOnnxCreateOfflinePunctuation(&config); })) {
+          if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflinePunctuation", error, [&] {
+                SHERPAONNX_INJECT_OOM("punctuation", kInit);
+                handle_ = SherpaOnnxCreateOfflinePunctuation(&config);
+              })) {
             handle_ = nullptr;
             return false;
           }
@@ -74,6 +78,7 @@ class OfflinePunctuationWrapper::Impl {
         });
     if (!ladder.ok) {
       out.error = ladder.error;
+      out.outOfMemory = ladder.out_of_memory;
       PUNCT_LOGE("offline init fail: %s", out.error.c_str());
       return out;
     }
@@ -92,12 +97,12 @@ class OfflinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    bool outOfMemory = false;
-    if (!GuardNativeRun("SherpaOfflinePunctuationAddPunct", &out.error, &outOfMemory, [&] {
+    if (!GuardNativeRunResult("SherpaOfflinePunctuationAddPunct", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
-      if (!outOfMemory) {
+      if (!out.outOfMemory) {
         out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
       }
       if (!out.errorCode.empty()) {
@@ -199,7 +204,10 @@ class OnlinePunctuationWrapper::Impl {
         requestedProvider_, "online punctuation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
-          if (!GuardNativeRun("SherpaOnnxCreateOnlinePunctuation", error, [&] { handle_ = SherpaOnnxCreateOnlinePunctuation(&config); })) {
+          if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOnlinePunctuation", error, [&] {
+                SHERPAONNX_INJECT_OOM("punctuation", kInit);
+                handle_ = SherpaOnnxCreateOnlinePunctuation(&config);
+              })) {
             handle_ = nullptr;
             return false;
           }
@@ -211,6 +219,7 @@ class OnlinePunctuationWrapper::Impl {
         });
     if (!ladder.ok) {
       out.error = ladder.error;
+      out.outOfMemory = ladder.out_of_memory;
       PUNCT_LOGE("online init fail: %s", out.error.c_str());
       return out;
     }
@@ -230,12 +239,12 @@ class OnlinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
-    bool outOfMemory = false;
-    if (!GuardNativeRun("SherpaOnnxOnlinePunctuationAddPunct", &out.error, &outOfMemory, [&] {
+    if (!GuardNativeRunResult("SherpaOnnxOnlinePunctuationAddPunct", &out, [&] {
+          SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
         })) {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());
-      if (!outOfMemory) {
+      if (!out.outOfMemory) {
         out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
       }
       if (!out.errorCode.empty()) {

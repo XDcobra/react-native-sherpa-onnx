@@ -24,6 +24,10 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
   textInput = null,
 ) {
 
+  override val outOfMemoryCode = "SPEAKER_EMBEDDING_OUT_OF_MEMORY"
+  override val failureCode = "SPEAKER_EMBEDDING_COMPUTE_FAILED"
+  override val featureName = "speaker identification"
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)

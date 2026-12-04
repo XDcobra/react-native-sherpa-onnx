@@ -74,7 +74,7 @@ export async function previewChecksRequested(): Promise<boolean> {
 type CaseResult = { name: string; ok: boolean; [key: string]: unknown };
 
 /**
- * The request's `renderer` (`'auto'`, `'compositor'` or `'legacy'`), passed to
+ * The request's `renderer` (`'auto'`, `'compositor'` or `'platform'`), passed to
  * every preview the checks make; unset: the player's default (`'auto'`).
  */
 let requestedRenderer: VideoPreviewRendererMode | undefined;
@@ -99,7 +99,9 @@ async function readRequestedRenderer(
       renderer?: unknown;
     };
     const r = raw?.renderer;
-    return r === 'auto' || r === 'compositor' || r === 'legacy' ? r : undefined;
+    return r === 'auto' || r === 'compositor' || r === 'platform'
+      ? r
+      : undefined;
   } catch {
     return undefined;
   }

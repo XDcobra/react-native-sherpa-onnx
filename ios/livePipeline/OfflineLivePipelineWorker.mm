@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <new>
 #include <stdexcept>
 
 OfflineLivePipelineWorker::OfflineLivePipelineWorker(
@@ -50,11 +51,9 @@ void OfflineLivePipelineWorker::start() {
     try {
       runLoop();
     } catch (const std::exception &e) {
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      error_ = e.what();
+      recordFailure(&e);
     } catch (...) {
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      error_ = "OfflineLivePipelineWorker failed";
+      recordFailure(nullptr);
     }
     // Complete commands queued after runLoop drained but before running=false.
     {
@@ -131,6 +130,7 @@ StreamingPipelineStatus OfflineLivePipelineWorker::getStatus() {
     unitsRead_,
     unitsWritten_,
     error_,
+    errorCode_,
   };
 }
 
@@ -172,13 +172,39 @@ void OfflineLivePipelineWorker::runLoop() {
       chunksProcessed_ += 1;
       unitsRead_ += drained.unitsRead;
     } catch (const std::exception &e) {
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      error_ = e.what();
+      recordFailure(&e);
+    } catch (...) {
+      recordFailure(nullptr);
     }
+    if (failedFatally_.load()) break;
   }
 
   drainTail();
   drainRemainingCommands();
+}
+
+void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
+  const std::string oomCode = outOfMemoryCode();
+  const std::string what = e != nullptr ? e->what() : "";
+  const bool outOfMemory =
+    (e != nullptr && sherpaonnx::IsOutOfMemory(*e)) ||
+    (!oomCode.empty() && what.rfind(oomCode, 0) == 0);
+  {
+    std::lock_guard<std::mutex> statusLock(statusMtx_);
+    // Off cpu a failed run names its code at the start (`<MODULE>_PROVIDER_FAILED: ...`).
+    errorCode_ = outOfMemory ? oomCode
+               : sherpaonnx::IsProviderFailureMessage(what) ? what.substr(0, what.find(':'))
+                                                             : failureCode();
+    if (!what.empty()) {
+      error_ = what;
+    } else {
+      error_ = outOfMemory ? "Not enough memory" : "OfflineLivePipelineWorker failed";
+    }
+  }
+  if (outOfMemory) {
+    failedFatally_.store(true);
+    stop();
+  }
 }
 
 void OfflineLivePipelineWorker::processCommands() {
@@ -209,7 +235,7 @@ void OfflineLivePipelineWorker::processCommands() {
 }
 
 void OfflineLivePipelineWorker::drainTail() {
-  while (true) {
+  while (!failedFatally_.load()) {
     DrainedSegment drained;
     if (!drainNextSegment(&drained)) {
       return;
@@ -220,8 +246,9 @@ void OfflineLivePipelineWorker::drainTail() {
       chunksProcessed_ += 1;
       unitsRead_ += drained.unitsRead;
     } catch (const std::exception &e) {
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      error_ = e.what();
+      recordFailure(&e);
+    } catch (...) {
+      recordFailure(nullptr);
     }
   }
 }

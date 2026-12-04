@@ -20,8 +20,31 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   unlink: jest.fn(),
   writeFile: jest.fn(),
 }));
+jest.mock('../../detect', () => ({
+  detectModelsBatch: jest.fn(async (inputs: unknown[]) =>
+    inputs.map((i) => {
+      const id = (i as { assetName: string }).assetName;
+      return id.includes('streaming')
+        ? {
+            matched: true,
+            category: 'stt',
+            modelType: 'transducer',
+            languages: ['en'],
+            quantization: 'unknown',
+            sizeTier: 'unknown',
+            isStreaming: true,
+          }
+        : { matched: false };
+    })
+  ),
+  detectModelResultMatchesCategory: jest.fn(() => true),
+}));
 jest.mock('../downloadEvents', () => ({ emitModelsListUpdated: jest.fn() }));
 jest.mock('../registry', () => ({ clearMemoryCacheForCategory: jest.fn() }));
+// The fixture calls its default source 'default'.
+jest.mock('../sources/registry', () => ({
+  getDefaultSourceForCategory: () => 'default',
+}));
 jest.mock('../validation', () => ({
   removeDirectoryRecursive: jest.fn(),
   resolveActualModelDir: jest.fn(async (d: string) => d),
@@ -86,5 +109,41 @@ describe('downloaded model listing', () => {
     expect(meta.map((m) => m.model.id)).toEqual(['a']);
     const plain = await listDownloadedModels(ModelCategory.Stt);
     expect(plain.map((m) => m.id).sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('detect fields of installed models', () => {
+  function addStaleManifest(id: string) {
+    const dir = `/m/sources/default/${id}`;
+    mockDirs.add(dir);
+    mockFiles.set(
+      `${dir}/manifest.json`,
+      JSON.stringify({
+        downloadedAt: '2026-11-20T00:00:00Z',
+        model: { id, modelType: 'unknown', isStreaming: false },
+      })
+    );
+    mockFiles.set(`${dir}/.ready`, 'ready');
+  }
+
+  it('re-derives isStreaming/modelType from the id instead of trusting an old manifest', async () => {
+    addStaleManifest('sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06');
+    addStaleManifest('plain-model');
+    const list = await listDownloadedModels(ModelCategory.Stt);
+    const byId = new Map(list.map((m) => [m.id, m]));
+    expect(
+      byId.get('sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06')
+    ).toMatchObject({ isStreaming: true, modelType: 'transducer' });
+    expect(byId.get('plain-model')).toMatchObject({
+      isStreaming: false,
+      modelType: 'unknown',
+    });
+    const withMeta = await listDownloadedModelsWithMetadata(ModelCategory.Stt);
+    expect(
+      withMeta.find(
+        (m) =>
+          m.model.id === 'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06'
+      )?.model.isStreaming
+    ).toBe(true);
   });
 });

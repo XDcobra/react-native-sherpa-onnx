@@ -20,6 +20,16 @@ jest.mock('../../catalogHints', () => {
           },
         ],
         [
+          'vits-piper-en_US-lessac-low',
+          {
+            modelType: 'vits',
+            languages: ['en'],
+            quantization: 'unknown',
+            sizeTier: 'small',
+            isStreaming: false,
+          },
+        ],
+        [
           'UVR-MDX-NET-Inst_1',
           {
             modelType: 'uvr',
@@ -76,5 +86,33 @@ describe('buildSourceModelsFromGithubReleaseAssets — Separation', () => {
     });
     expect(uvr?.modelType).toBe('uvr');
     expect(uvr?.assets[0]?.relativePath).toBe('UVR-MDX-NET-Inst_1.onnx');
+  });
+});
+
+describe('buildSourceModelsFromGithubReleaseAssets — lexicons', () => {
+  it('adds no lexicon to an English lexicon-type pack', async () => {
+    const models = await buildSourceModelsFromGithubReleaseAssets(
+      ModelCategory.Tts,
+      [
+        {
+          name: 'vits-piper-en_US-lessac-low.tar.bz2',
+          size: 1000,
+          browser_download_url: 'https://example.invalid/lessac.tar.bz2',
+        },
+        {
+          name: 'lexicon-en-us.txt',
+          size: 6,
+          browser_download_url: 'https://example.invalid/lexicon-en-us.txt',
+        },
+      ]
+    );
+    expect(models).toHaveLength(1);
+    expect(models[0]).toMatchObject({
+      id: 'vits-piper-en_US-lessac-low',
+      modelType: 'vits',
+      bytes: 1000,
+    });
+    expect(models[0]).not.toHaveProperty('supplements');
+    expect(models[0]!.assets).toHaveLength(1);
   });
 });

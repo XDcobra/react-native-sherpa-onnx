@@ -19,12 +19,12 @@ import {
   getArchivePath,
   getExtractionStatePath,
   getModelDir,
-  getNativeAssetExtractedModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
 } from './paths';
+import { resolveSourceIdForCategory } from './sourceResolution';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
-import { getArchiveBytes } from './supplementFiles';
+import { getArchiveBytes } from './modelBytes';
 import { getModelById } from './registry';
 import {
   type DownloadResult,
@@ -33,7 +33,7 @@ import {
   type ModelCategory,
   PauseError,
 } from './types';
-import { removeDirectoryRecursive, resolveActualModelDir } from './validation';
+import { removeModelTempDirs, resolveActualModelDir } from './validation';
 
 const EXTRACTION_STATE_PREFIX = '.extraction-state-';
 const EXTRACTION_STATE_SUFFIX = '.json';
@@ -67,7 +67,7 @@ export function consumePausedExtractionRequest(
   id: string,
   source = 'default'
 ): boolean {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const key = makeModelOperationKey(category, id, sourceId);
   const hasRequest = pendingExplicitPauseRequests.has(key);
   if (hasRequest) {
@@ -109,8 +109,6 @@ async function cleanupCancelledExtraction(
   } catch {
     // ignore
   }
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
 }
 
 async function runExtraction(
@@ -248,7 +246,7 @@ export async function pauseExtraction(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const key = makeModelOperationKey(category, id, sourceId);
   pendingExplicitPauseRequests.add(key);
 
@@ -274,7 +272,7 @@ export async function getIncompleteExtractions(
   category: ModelCategory,
   options?: { source?: string | 'default' }
 ): Promise<ExtractionState[]> {
-  const sourceId = resolveSourceId(options?.source);
+  const sourceId = resolveSourceIdForCategory(category, options?.source);
   const baseDir = getSourceModelsBaseDir(category, sourceId);
   if (!(await exists(baseDir))) {
     return [];
@@ -345,7 +343,7 @@ export async function resumeExtraction(
   id: string,
   opts?: ExtractOptions
 ): Promise<DownloadResult> {
-  const sourceId = resolveSourceId(opts?.source);
+  const sourceId = resolveSourceIdForCategory(category, opts?.source);
   const statePath = getExtractionStatePath(category, id, sourceId);
   if (!(await exists(statePath))) {
     return extractModel(category, id, opts);
@@ -392,7 +390,7 @@ export async function deleteIncompleteExtraction(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const statePath = getExtractionStatePath(category, id, sourceId);
   if (await exists(statePath)) {
     try {
@@ -411,5 +409,5 @@ export async function deleteIncompleteExtraction(
     }
   }
 
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
+  await removeModelTempDirs(category, id, sourceId);
 }

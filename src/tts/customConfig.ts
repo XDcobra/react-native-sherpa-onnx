@@ -7,7 +7,7 @@ import {
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
 import { resolveModelFileSources } from '../detect/resolveModelInput';
-import type { TtsConcreteModelType } from './types';
+import type { TtsConcreteModelType, TtsModelType } from './types';
 
 export const TtsErrorCode = {
   /** A method was called after `destroy()`. */
@@ -52,21 +52,24 @@ export interface TtsMatchaCustomConfig {
   acousticModel: FileSource;
   vocoder: FileSource;
   tokens: FileSource;
-  lexicon?: FileSource;
+  /** One lexicon or several (all are loaded). */
+  lexicon?: FileSource | FileSource[];
 }
 
 export interface TtsKokoroCustomConfig {
   ttsModel: FileSource;
   tokens: FileSource;
   voices: FileSource;
-  lexicon?: FileSource;
+  /** One lexicon or several (all are loaded). */
+  lexicon?: FileSource | FileSource[];
 }
 
 export interface TtsKittenCustomConfig {
   ttsModel: FileSource;
   tokens: FileSource;
   voices: FileSource;
-  lexicon?: FileSource;
+  /** One lexicon or several (all are loaded). */
+  lexicon?: FileSource | FileSource[];
 }
 
 export interface TtsPocketCustomConfig {
@@ -139,12 +142,79 @@ function assertLexiconList(lexicon: unknown[]): void {
   }
 }
 
+/** Model types whose engine reads several lexicon files (`matcha`, `kokoro`, `kitten`, `zipvoice`). */
+const MULTI_LEXICON_TYPES: ReadonlySet<string> = new Set([
+  'matcha',
+  'kokoro',
+  'kitten',
+  'zipvoice',
+]);
+
 /**
- * Resolves `customConfig` to native paths. A `lexicon` array (ZipVoice only) is
- * resolved per entry and joined with ',' — the multi-lexicon form upstream reads.
+ * Resolves a lexicon option (one `FileSource` or a list) to the native form: absolute
+ * paths joined with ',' (the multi-lexicon form upstream reads). Used for the init option
+ * `lexicon` and for `customConfig.lexicon`.
+ *
+ * @param modelType Model type when known; `'auto'` / `undefined` leaves the check to native init.
+ * @throws {Error} `TTS_INVALID_ARGUMENT` — a list on a single-lexicon model type
+ * (`vits`), any lexicon on `pocket` / `supertonic`, an empty list, a value that is not a
+ * FileSource, or a path that contains ','.
+ */
+export async function resolveTtsLexiconSources(
+  modelType: TtsModelType | undefined,
+  lexicon: FileSource | FileSource[]
+): Promise<string> {
+  const sources = Array.isArray(lexicon) ? lexicon : [lexicon];
+  if (Array.isArray(lexicon)) {
+    assertLexiconList(lexicon);
+  } else if (!isFileSource(lexicon)) {
+    createInvalidArgumentError(
+      TtsErrorCode.INVALID_ARGUMENT,
+      'lexicon must be a FileSource or a non-empty array of FileSource objects'
+    );
+  }
+  if (modelType === 'pocket' || modelType === 'supertonic') {
+    createInvalidArgumentError(
+      TtsErrorCode.INVALID_ARGUMENT,
+      `lexicon is not supported for TTS modelType '${modelType}'`
+    );
+  }
+  if (
+    sources.length > 1 &&
+    modelType !== undefined &&
+    modelType !== 'auto' &&
+    !MULTI_LEXICON_TYPES.has(modelType)
+  ) {
+    createInvalidArgumentError(
+      TtsErrorCode.INVALID_ARGUMENT,
+      `lexicon as an array is only supported for ${[
+        ...MULTI_LEXICON_TYPES,
+      ].join(', ')}, not '${modelType}'`
+    );
+  }
+  const resolved = await Promise.all(
+    sources.map(async (source) => {
+      const paths = await resolveModelFileSources({ lexicon: source });
+      return paths.lexicon;
+    })
+  );
+  for (const path of resolved) {
+    if (!path || path.includes(',')) {
+      createInvalidArgumentError(
+        TtsErrorCode.INVALID_ARGUMENT,
+        `lexicon path must be set and must not contain ',': ${path}`
+      );
+    }
+  }
+  return resolved.join(',');
+}
+
+/**
+ * Resolves `customConfig` to native paths. A `lexicon` array is resolved per entry and
+ * joined with ',' — the multi-lexicon form upstream reads.
  *
  * @throws {Error} `TTS_INVALID_ARGUMENT` — invalid or unknown keys, a lexicon array on
- * another model type, or a lexicon path that contains ','.
+ * a single-lexicon model type, or a lexicon path that contains ','.
  */
 export async function resolveTtsCustomConfigPaths(
   modelType: TtsConcreteModelType,
@@ -157,32 +227,16 @@ export async function resolveTtsCustomConfigPaths(
   if (!Array.isArray(lexicon)) {
     return resolveCustomPaths(modelType, customConfig);
   }
-  if (modelType !== 'zipvoice') {
-    createInvalidArgumentError(
-      TtsErrorCode.INVALID_ARGUMENT,
-      `customConfig.lexicon as an array is only supported for zipvoice, not '${modelType}'`
-    );
-  }
   assertLexiconList(lexicon);
-  const [first, ...others] = lexicon as FileSource[];
+  const joined = await resolveTtsLexiconSources(
+    modelType,
+    lexicon as FileSource[]
+  );
   const paths = await resolveCustomPaths(modelType, {
     ...rest,
-    lexicon: first,
+    lexicon: (lexicon as FileSource[])[0],
   } as unknown as TtsCustomConfig);
-  const lexiconPaths = [paths.lexicon];
-  for (const source of others) {
-    const resolved = await resolveModelFileSources({ lexicon: source });
-    lexiconPaths.push(resolved.lexicon);
-  }
-  for (const path of lexiconPaths) {
-    if (!path || path.includes(',')) {
-      createInvalidArgumentError(
-        TtsErrorCode.INVALID_ARGUMENT,
-        `customConfig.lexicon path must be set and must not contain ',': ${path}`
-      );
-    }
-  }
-  return { ...paths, lexicon: lexiconPaths.join(',') };
+  return { ...paths, lexicon: joined };
 }
 
 function resolveCustomPaths(

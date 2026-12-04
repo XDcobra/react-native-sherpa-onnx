@@ -1,12 +1,13 @@
 package com.sherpaonnx.vad.pipeline
 
-import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
+import com.sherpaonnx.vad.core.VadErrorCodes
 import com.sherpaonnx.vad.core.VadInstanceConfig
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -51,6 +52,7 @@ class VadPipelineWorker(
   @Volatile private var unitsRead = 0L
   @Volatile private var unitsWritten = 0L
   @Volatile private var error: String? = null
+  @Volatile private var errorCode: String? = null
   @Volatile private var speech = false
 
   private var speechDurationUs = 0L
@@ -106,9 +108,12 @@ class VadPipelineWorker(
           "speechDurationUs" to speechDurationUs,
         )
       )
-    } catch (e: Exception) {
-      error = ProviderErrors.completionError(e, "Unknown VAD pipeline error")
-      emitEvent("pipeline.error", mapOf("error" to error))
+    } catch (e: Throwable) {
+      // No Error may end the worker thread unreported: the status carries the failure.
+      val failure = PipelineFailures.classify(e, VadErrorCodes.OUT_OF_MEMORY, VadErrorCodes.INTERNAL_ERROR, "voice activity detection")
+      error = failure.message
+      errorCode = failure.code
+      emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
     } finally {
       if (cursorId >= 0) inputEntry.releaseCursor(cursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -219,7 +224,7 @@ class VadPipelineWorker(
           try {
             flushInternal()
             cmd.done.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.done.completeExceptionally(e)
           }
         }
@@ -235,7 +240,7 @@ class VadPipelineWorker(
             speech = false
             pendingVadSamples = FloatArray(0)
             cmd.done.complete(Unit)
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.done.completeExceptionally(e)
           }
         }
@@ -292,6 +297,7 @@ class VadPipelineWorker(
       unitsRead = unitsRead,
       unitsWritten = unitsWritten,
       error = error,
+      errorCode = errorCode,
     )
   }
 

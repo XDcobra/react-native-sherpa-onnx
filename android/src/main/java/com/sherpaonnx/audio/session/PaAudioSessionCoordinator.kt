@@ -87,6 +87,28 @@ object PaAudioSessionCoordinator {
 
   // Device callback
   private var deviceCallback: AudioDeviceCallback? = null
+  private val inputDevicesListeners = mutableListOf<() -> Unit>()
+
+  // Bluetooth voice routing the coordinator switched on for a preferred Bluetooth input.
+  private var communicationDeviceSet = false
+  private var scoStarted = false
+
+  /** Called (main thread) when an input device was added or removed. Returns a remover. */
+  fun addInputDevicesListener(listener: () -> Unit): () -> Unit {
+    synchronized(lock) { inputDevicesListeners.add(listener) }
+    return { synchronized(lock) { inputDevicesListeners.remove(listener) } }
+  }
+
+  private fun notifyInputDevicesChanged() {
+    val copy = synchronized(lock) { inputDevicesListeners.toList() }
+    for (listener in copy) {
+      try {
+        listener()
+      } catch (e: Exception) {
+        Log.w(TAG, "input devices listener failed: ${e.message}")
+      }
+    }
+  }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────
 
@@ -100,9 +122,11 @@ object PaAudioSessionCoordinator {
         val cb = object : AudioDeviceCallback() {
           override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             reapplyRoutePreferences()
+            if (addedDevices.any { it.isSource }) notifyInputDevicesChanged()
           }
           override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
             reapplyRoutePreferences()
+            if (removedDevices.any { it.isSource }) notifyInputDevicesChanged()
           }
         }
         deviceCallback = cb
@@ -119,6 +143,7 @@ object PaAudioSessionCoordinator {
       preferredOutputDeviceId = null
       activeRecords.clear()
       activeTracks.clear()
+      applyBluetoothVoiceRouteInternal(null)
       abandonFocusInternal()
     }
   }
@@ -148,13 +173,48 @@ object PaAudioSessionCoordinator {
     }
   }
 
+  /** @throws IllegalArgumentException when a requested device is not available right now. */
   fun setRoutePreference(inputDeviceId: Int?, outputDeviceId: Int?) {
     synchronized(lock) {
+      if (inputDeviceId != null) {
+        val device = findInputDevice(inputDeviceId)
+        if (device == null || !AudioInputDevices.isRecordable(snapshotOf(device))) {
+          throw IllegalArgumentException("Input device $inputDeviceId is not available")
+        }
+      }
+      if (outputDeviceId != null && findOutputDevice(outputDeviceId) == null) {
+        throw IllegalArgumentException("Output device $outputDeviceId is not available")
+      }
       this.preferredInputDeviceId = inputDeviceId
       this.preferredOutputDeviceId = outputDeviceId
       reapplyRoutePreferencesInternal()
     }
   }
+
+  /**
+   * Drops only the preferred input (the output preference stays) and returns the dropped id, or
+   * null when none was set. Used when a preferred input delivered no audio, so the failed choice
+   * does not stick to later recordings.
+   */
+  fun clearPreferredInput(): Int? {
+    synchronized(lock) {
+      val dropped = preferredInputDeviceId ?: return null
+      preferredInputDeviceId = null
+      reapplyRoutePreferencesInternal()
+      return dropped
+    }
+  }
+
+  /** The inputs an app can record from with the SDK's capture, named per [AudioInputDevices]. */
+  fun listRecordableInputs(context: Context): List<ListedInput> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
+    val am = audioManager ?: context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    return AudioInputDevices.list(am.getDevices(AudioManager.GET_DEVICES_INPUTS).map(::snapshotOf))
+  }
+
+  /** The name [listRecordableInputs] gives this input, so events and the list agree. */
+  fun inputName(context: Context, deviceId: Int): String? =
+    listRecordableInputs(context).firstOrNull { it.id == deviceId }?.name
 
   fun clearRoutePreference() {
     synchronized(lock) {
@@ -364,7 +424,55 @@ object PaAudioSessionCoordinator {
     for (ref in activeTracks) {
       ref.get()?.setPreferredDevice(outputDevice)
     }
+
+    applyBluetoothVoiceRouteInternal(inputDevice)
   }
+
+  /**
+   * A Bluetooth headset microphone only carries audio over the voice (SCO / LE) link. A preferred
+   * Bluetooth input therefore also switches the communication device (API 31+) or starts SCO
+   * (older); both are undone when another input is wanted or the mic owner is gone.
+   */
+  @Suppress("DEPRECATION")
+  private fun applyBluetoothVoiceRouteInternal(inputDevice: AudioDeviceInfo?) {
+    val am = audioManager ?: return
+    val micOwned = owners.values.any { it.needsInput }
+    val wantBluetooth = micOwned && inputDevice != null && AudioInputKinds.isBluetoothVoice(inputDevice.type)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (wantBluetooth) {
+          val target = am.availableCommunicationDevices.firstOrNull { it.id == inputDevice!!.id }
+            ?: am.availableCommunicationDevices.firstOrNull { it.type == inputDevice!!.type }
+          if (target != null) {
+            communicationDeviceSet = am.setCommunicationDevice(target) || communicationDeviceSet
+          } else {
+            Log.w(TAG, "Bluetooth input ${inputDevice!!.id} is not a communication device")
+          }
+        } else if (communicationDeviceSet) {
+          am.clearCommunicationDevice()
+          communicationDeviceSet = false
+        }
+      } else {
+        if (wantBluetooth && !scoStarted) {
+          am.startBluetoothSco()
+          scoStarted = true
+        } else if (!wantBluetooth && scoStarted) {
+          am.stopBluetoothSco()
+          scoStarted = false
+        }
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Bluetooth voice route failed: ${e.message}")
+    }
+  }
+
+  private fun snapshotOf(d: AudioDeviceInfo): InputDeviceSnapshot = InputDeviceSnapshot(
+    id = d.id,
+    type = d.type,
+    productName = d.productName?.toString(),
+    address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) d.address else null,
+    isSource = d.isSource,
+  )
 
   private fun findInputDevice(deviceId: Int): AudioDeviceInfo? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null

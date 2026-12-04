@@ -233,9 +233,7 @@ async function finishDiarizeResult(params: {
         processingTimeMs: Date.now() - startedAtMs,
       };
     }
-    throw new Error(
-      `${code}: ${nativeResult.error?.trim() || 'diarization failed'}`
-    );
+    throw sdkError(code, nativeResult.error?.trim() || 'diarization failed');
   }
 
   const sr =

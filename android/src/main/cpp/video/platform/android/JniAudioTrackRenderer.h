@@ -35,6 +35,7 @@ class JniAudioTrackRenderer : public IAudioRenderer {
   int64_t FramesWritten() override { return written_.load(); }
   int64_t UnderrunCount() override;
   bool PlayedOut() override;
+  bool SupportsContinuousLoop() override { return true; }
 
  private:
   JNIEnv* Env();

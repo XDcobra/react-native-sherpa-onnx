@@ -320,6 +320,9 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         static_cast<int32_t>(jSampleRate),
         granularity);
     return AlignmentResultToJavaHashMap(env, result);
+  } catch (const std::bad_alloc&) {
+    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: proportional alignment out of memory");
+    return nullptr;
   } catch (const std::exception& e) {
     ThrowRuntimeException(env, e.what());
     return nullptr;
@@ -348,6 +351,9 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         static_cast<int32_t>(jSampleRate),
         granularity);
     return AlignmentResultToJavaHashMap(env, result);
+  } catch (const std::bad_alloc&) {
+    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: estimated alignment out of memory");
+    return nullptr;
   } catch (const std::exception& e) {
     ThrowRuntimeException(env, e.what());
     return nullptr;

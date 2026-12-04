@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -223,6 +224,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
   @try {
     std::string modelDirStr = (modelDir != nil) ? [modelDir UTF8String] : "";
     std::string modelTypeStr =
@@ -243,6 +245,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                                       @"unexpected native error"],
            nil);
   }
+  });
 }
 
 - (void)alignOfflineTextToAudio:(NSString *)textInBufferId
@@ -494,6 +497,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   vocabPathStr,
                   providerStr,
                   numThreads);
+            } catch (const std::bad_alloc &) {
+              throw;  // keep the out-of-memory mapping of the outer catch
             } catch (const std::exception &e) {
               throw std::runtime_error(
                   std::string("ALIGNMENT_CONSTRAINED_ACCURATE_FAILED: constrained accurate run failed for anchor ") +
@@ -747,6 +752,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen struct is only valid for the duration of this call; copy
+  // everything needed before the async block.
+  const auto descriptor = pcmSliceFromCodegen(
+      pcm.audioBufferId(),
+      pcm.startSample(),
+      pcm.sampleCount());
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
     (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
@@ -791,10 +802,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         return;
       }
 
-      const auto descriptor = pcmSliceFromCodegen(
-          pcm.audioBufferId(),
-          pcm.startSample(),
-          pcm.sampleCount());
       if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
         reject(kAlignmentErrAnchorOutOfRange,
                @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId must reference an offline audio buffer.",
@@ -863,6 +870,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             vocabPathStr,
             providerStr,
             numThreadsValue);
+      } catch (const std::bad_alloc &) {
+        throw;  // keep the out-of-memory mapping of the outer catch
       } catch (const std::exception &e) {
         // A run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED.
         if (sherpaonnx::IsProviderFailureMessage(e.what())) throw;
@@ -919,6 +928,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen struct is only valid for the duration of this call; copy
+  // everything needed before the async block.
+  const auto descriptor = pcmSliceFromCodegen(
+      pcm.audioBufferId(),
+      pcm.startSample(),
+      pcm.sampleCount());
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
     (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
@@ -962,10 +977,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         return;
       }
 
-      const auto descriptor = pcmSliceFromCodegen(
-          pcm.audioBufferId(),
-          pcm.startSample(),
-          pcm.sampleCount());
       if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
         reject(kAlignmentErrAnchorOutOfRange,
                @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId must reference an offline audio buffer.",
@@ -1038,6 +1049,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             vocabPathStr,
             providerStr,
             numThreadsValue);
+      } catch (const std::bad_alloc &) {
+        throw;  // keep the out-of-memory mapping of the outer catch
       } catch (const std::exception &e) {
         // A run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED.
         if (sherpaonnx::IsProviderFailureMessage(e.what())) throw;

@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -25,6 +26,13 @@
                                               resolve:(RCTPromiseResolveBlock)resolve
                                                reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+  const float threshold = static_cast<float>(options.threshold());
+
+  SherpaOnnxRunPipelineStartOnInstance(@"speakerEmbedding", instanceId, @"SPEAKER_IDENTIFICATION_LABEL_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -42,19 +50,16 @@
     return;
   }
 
-  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
     reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
-  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
     reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.segmentLiveBufferId is required", nil);
     return;
   }
 
-  const float threshold = static_cast<float>(options.threshold());
   if (!std::isfinite(threshold)) {
     reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.threshold must be a finite number", nil);
     return;
@@ -143,6 +148,7 @@
   } catch (...) {
     reject(@"SPEAKER_IDENTIFICATION_LABEL_FAILED", @"Failed to start SID live pipeline", nil);
   }
+  });
 }
 
 @end

@@ -38,6 +38,12 @@ enum class TextureFormat {
    */
   R16Uint,
   Rg16Uint,
+  /**
+   * 8-bit blue-green-red-alpha: the 8-bit format a CAMetalLayer takes, used
+   * only for the iOS preview's drawables of an SDR picture (GLES never makes
+   * one).
+   */
+  Bgra8,
 };
 
 enum class TextureType {
@@ -298,6 +304,7 @@ inline int BytesPerPixel(TextureFormat f) {
     case TextureFormat::Rgba16F:
       return 8;
     case TextureFormat::Rgba8:
+    case TextureFormat::Bgra8:
     case TextureFormat::Rgb10A2:
     case TextureFormat::Rg16:
     case TextureFormat::Rg16Uint:

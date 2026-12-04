@@ -163,6 +163,10 @@ function toStatus(raw: any): VadPipelineStatus {
     unitsWritten:
       typeof raw?.unitsWritten === 'number' ? Math.trunc(raw.unitsWritten) : 0,
     error: typeof raw?.error === 'string' ? raw.error : null,
+    errorCode:
+      typeof raw?.errorCode === 'string' && raw.errorCode.length > 0
+        ? raw.errorCode
+        : null,
   };
 }
 
@@ -339,6 +343,7 @@ export async function createStreamingVad(
               ts?: number;
               isSpeechDetected?: boolean;
               error?: string;
+              errorCode?: string;
               summary?: any;
             }) => {
               if (!raw || raw.instanceId !== instanceId) return;
@@ -371,7 +376,13 @@ export async function createStreamingVad(
                         ? raw.error
                         : 'Unknown VAD pipeline error'
                     ),
-                    { code: 'VAD_INTERNAL_ERROR' }
+                    {
+                      code:
+                        typeof raw.errorCode === 'string' &&
+                        raw.errorCode.length > 0
+                          ? raw.errorCode
+                          : 'VAD_INTERNAL_ERROR',
+                    }
                   )
                 );
                 return;

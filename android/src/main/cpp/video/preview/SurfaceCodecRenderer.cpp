@@ -1,5 +1,6 @@
 #include "preview/SurfaceCodecRenderer.h"
 
+#include <cstring>
 #include <chrono>
 #include <vector>
 
@@ -34,10 +35,22 @@ Status SurfaceCodecRenderer::EnsurePort() {
   if (port_ == nullptr) {
     return st.ok ? Status::Fail(kErrDecoderUnavailable, "decoder") : st;
   }
+  portWakes_ = pumpWake_ ? port_->SetInputWake(pumpWake_) : false;
   queuedSinceStart_ = false;
   inputsSinceOutput_ = 0;
   loggedFirstOutput_ = false;
   return Status::Ok();
+}
+
+void SurfaceCodecRenderer::SetPumpWake(std::function<void()> fn) {
+  std::lock_guard<std::mutex> lock(mu_);
+  pumpWake_ = std::move(fn);
+  portWakes_ = port_ ? port_->SetInputWake(pumpWake_) : false;
+}
+
+bool SurfaceCodecRenderer::WakesPumpOnInput() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return port_ != nullptr && portWakes_;
 }
 
 void SurfaceCodecRenderer::ClosePortLocked() {
@@ -61,17 +74,8 @@ Status SurfaceCodecRenderer::Submit(const EncodedPacket& pkt, bool displayFlag,
   gen_ = gen;
   auto st = EnsurePort();
   if (!st.ok) return st;
-  std::vector<uint8_t> annexb;
   const uint8_t* data = pkt.payload.data();
   size_t size = pkt.payload.size();
-  bool converted = false;
-  st = BitstreamUtil::SampleToAnnexB(track_.codec, track_.codecConfig, data,
-                                     size, &annexb, &converted);
-  if (!st.ok) return st;
-  if (converted) {
-    data = annexb.data();
-    size = annexb.size();
-  }
   const ssize_t slot = port_->DequeueInput(0);
   if (slot < 0) {
     // The decoder has no free input slot. That, and only that, ends feeding:
@@ -79,14 +83,53 @@ Status SurfaceCodecRenderer::Submit(const EncodedPacket& pkt, bool displayFlag,
     watchdog_.OnInputRefused();
     return Status::Fail(kErrTryAgain, "input buffer");
   }
-  if (port_->InputCapacity(slot) < size) {
-    port_->ReturnInput(slot);
-    return Status::Fail(kErrDecodeFailed, "input size");
-  }
   const uint32_t flags = (pkt.flags & kSampleKey) ? kPortKeyFrame : 0;
-  if (!port_->QueueInput(slot, data, size, pkt.ptsUs, flags)) {
-    port_->ReturnInput(slot);
-    return Status::Fail(kErrDecodeFailed, "input size");
+  size_t cap = 0;
+  uint8_t* dst = port_->InputBuffer(slot, &cap);
+  if (dst != nullptr) {
+    // Length-prefixed samples are converted straight into the codec's input
+    // buffer (one copy); Annex-B and VP9 samples are copied into it as they are.
+    size_t written = 0;
+    bool converted = false;
+    st = BitstreamUtil::SampleToAnnexBInto(track_.codec, track_.codecConfig, data, size,
+                                           dst, cap, &written, &converted);
+    if (!st.ok) {
+      port_->ReturnInput(slot);
+      return st;
+    }
+    if (!converted) {
+      if (cap < size) {
+        port_->ReturnInput(slot);
+        return Status::Fail(kErrDecodeFailed, "input size");
+      }
+      if (size > 0) std::memcpy(dst, data, size);
+      written = size;
+    }
+    if (!port_->QueueInputFilled(slot, written, pkt.ptsUs, flags)) {
+      port_->ReturnInput(slot);
+      return Status::Fail(kErrDecodeFailed, "input size");
+    }
+  } else {
+    std::vector<uint8_t> annexb;
+    bool converted = false;
+    st = BitstreamUtil::SampleToAnnexB(track_.codec, track_.codecConfig, data, size,
+                                       &annexb, &converted);
+    if (!st.ok) {
+      port_->ReturnInput(slot);
+      return st;
+    }
+    if (converted) {
+      data = annexb.data();
+      size = annexb.size();
+    }
+    if (port_->InputCapacity(slot) < size) {
+      port_->ReturnInput(slot);
+      return Status::Fail(kErrDecodeFailed, "input size");
+    }
+    if (!port_->QueueInput(slot, data, size, pkt.ptsUs, flags)) {
+      port_->ReturnInput(slot);
+      return Status::Fail(kErrDecodeFailed, "input size");
+    }
   }
   displayByPts_[pkt.ptsUs] = displayFlag;
   queuedSinceStart_ = true;
@@ -119,17 +162,11 @@ void SurfaceCodecRenderer::Flush(uint64_t gen) {
   inputsSinceOutput_ = 0;
   watchdog_.OnFlush();
   if (!port_) return;
-  // After BUFFER_FLAG_END_OF_STREAM, flush is not enough on some devices —
-  // recreate so the next loop/seek can decode from the start again.
-  if (afterEos) {
-    VIDEO_LOGW("video.preview.flush recreate_after_eos gen=%llu",
-               static_cast<unsigned long long>(gen));
-    ClosePortLocked();
-    (void)EnsurePort();
-    queuedSinceStart_ = false;
-    return;
-  }
-  if (queuedSinceStart_) {
+  // After BUFFER_FLAG_END_OF_STREAM a flush returns the decoder to the
+  // flushed state (synchronous mode needs no start), as the compositor's
+  // decoder does on every loop. Re-creating it here cost a decoder start on
+  // every loop and a visible pause at the loop point.
+  if (queuedSinceStart_ || afterEos) {
     port_->Flush();
     queuedSinceStart_ = false;
   }
@@ -225,8 +262,10 @@ void SurfaceCodecRenderer::Drain(int64_t clockUs, int64_t nowNs,
 
     SurfaceCodecPort::Output info;
     SurfaceCodecPort::OutKind kind = SurfaceCodecPort::OutKind::TryAgain;
+    // Non-blocking: the pump calls again within a few milliseconds. A wait
+    // here held the player's lock for up to 5 ms per round.
     for (int n = 0; n < 4; ++n) {
-      kind = port_->DequeueOutput(n == 0 ? 5000 : 0, &info);
+      kind = port_->DequeueOutput(0, &info);
       if (kind == SurfaceCodecPort::OutKind::TryAgain) {
         if (watchdog_.Silent(nowNs)) {
           fireFail = true;

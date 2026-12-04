@@ -197,13 +197,14 @@ bool txt_live_append_text(const std::shared_ptr<TxtLiveEntry> &entry, const std:
 bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                              const std::vector<std::string> &tokens,
                              const std::vector<int64_t> &timestamps, const std::string &source,
-                             const std::string &metaJson, std::string *error) {
+                             const std::string &metaJson, std::string *error,
+                             int64_t startTimeUs) {
   if (!entry) {
     if (error) *error = "Live text buffer not found";
     return false;
   }
   try {
-    entry->commitSegment(text, tokens, timestamps, source, metaJson);
+    entry->commitSegment(text, tokens, timestamps, source, metaJson, startTimeUs);
     return true;
   } catch (const std::exception &e) {
     if (error) *error = e.what();

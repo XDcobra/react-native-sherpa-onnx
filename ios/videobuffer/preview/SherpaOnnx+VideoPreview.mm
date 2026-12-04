@@ -229,9 +229,9 @@ void RemoveBackgroundObserverIfIdle() {
       return;
     }
     if (!texts.value.empty()) {
-      if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {
+      if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Platform) {
         reject(@"VIDEO_PREVIEW_INVALID_ARGUMENT",
-               @"texts are drawn by the compositor renderer, not renderer: 'legacy'", nil);
+               @"texts are drawn by the compositor renderer, not renderer: 'platform'", nil);
         return;
       }
       popts.textsJson = textsJson;

@@ -1,4 +1,6 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -90,6 +92,22 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *encoderValue = options.encoder();
+    NSString *decoderValue = options.decoder();
+    NSString *joinerValue = options.joiner();
+    NSString *tokensValue = options.tokens();
+    NSString *keywordsValue = options.keywords();
+    const auto keywordsScore = options.keywordsScore();
+    const auto keywordsThreshold = options.keywordsThreshold();
+    const auto numTrailingBlanks = options.numTrailingBlanks();
+    const auto maxActivePaths = options.maxActivePaths();
+    const auto numThreads = options.numThreads();
+    const auto debug = options.debug();
+    NSString *providerValue = options.provider();
+
+    SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"KWS_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -100,35 +118,32 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   std::string joiner;
   std::string tokens;
   std::string keywords;
-  if (!ReadRequiredPath(options.encoder(), "encoder", encoder, reject) ||
-      !ReadRequiredPath(options.decoder(), "decoder", decoder, reject) ||
-      !ReadRequiredPath(options.joiner(), "joiner", joiner, reject) ||
-      !ReadRequiredPath(options.tokens(), "tokens", tokens, reject) ||
-      !ReadRequiredPath(options.keywords(), "keywords", keywords, reject)) {
+  if (!ReadRequiredPath(encoderValue, "encoder", encoder, reject) ||
+      !ReadRequiredPath(decoderValue, "decoder", decoder, reject) ||
+      !ReadRequiredPath(joinerValue, "joiner", joiner, reject) ||
+      !ReadRequiredPath(tokensValue, "tokens", tokens, reject) ||
+      !ReadRequiredPath(keywordsValue, "keywords", keywords, reject)) {
     return;
   }
 
   const std::string key = [instanceId UTF8String];
-  const auto keywordsScore = options.keywordsScore();
-  const auto keywordsThreshold = options.keywordsThreshold();
-  const auto numTrailingBlanks = options.numTrailingBlanks();
-  const auto maxActivePaths = options.maxActivePaths();
-  const auto numThreads = options.numThreads();
-  const auto debug = options.debug();
-  NSString *providerValue = options.provider();
   const std::string provider =
       providerValue != nil && [providerValue length] > 0
           ? std::string([providerValue UTF8String])
           : "cpu";
 
   try {
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    if (g_kws_instances.find(key) != g_kws_instances.end()) {
-      reject(@"KWS_INIT_FAILED",
-             [NSString stringWithFormat:
-                 @"Keyword spotting instance already exists: %@", instanceId],
-             nil);
-      return;
+    // The model load below takes seconds; g_kws_mutex is held only for the lookup before
+    // and the insert after it, so other instances stay reachable.
+    {
+      std::lock_guard<std::mutex> lock(g_kws_mutex);
+      if (g_kws_instances.find(key) != g_kws_instances.end()) {
+        reject(@"KWS_INIT_FAILED",
+               [NSString stringWithFormat:
+                   @"Keyword spotting instance already exists: %@", instanceId],
+               nil);
+        return;
+      }
     }
 
     auto wrapper = std::make_unique<sherpaonnx::KwsEngineWrapper>();
@@ -148,12 +163,23 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
         provider,
         debug.has_value() && debug.value());
     if (!result.success) {
-      reject(@"KWS_INIT_FAILED",
+      reject(result.outOfMemory ? @"KWS_OUT_OF_MEMORY" : @"KWS_INIT_FAILED",
              [NSString stringWithUTF8String:result.error.c_str()], nil);
       return;
     }
 
-    g_kws_instances.emplace(key, std::move(wrapper));
+    {
+      std::lock_guard<std::mutex> lock(g_kws_mutex);
+      if (g_kws_instances.find(key) != g_kws_instances.end()) {
+        wrapper->unload();
+        reject(@"KWS_INIT_FAILED",
+               [NSString stringWithFormat:
+                   @"Keyword spotting instance already exists: %@", instanceId],
+               nil);
+        return;
+      }
+      g_kws_instances.emplace(key, std::move(wrapper));
+    }
     RCTLogInfo(@"[SherpaOnnx:kws] initialized instanceId=%@", instanceId);
     resolve(@{
       @"success" : @YES,
@@ -164,6 +190,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   } catch (...) {
     reject(@"KWS_INIT_FAILED", @"Unknown keyword spotting init error", nil);
   }
+    });
 }
 
 - (void)startKwsPipeline:(NSString *)instanceId
@@ -174,6 +201,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"kws", @"KWS_INTERNAL_ERROR", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"KWS_PIPELINE_INSTANCE_NOT_FOUND",
            @"Keyword spotting instance not found", nil);
@@ -307,7 +335,17 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       std::to_string(
           std::chrono::steady_clock::now().time_since_epoch().count());
 
-  if (!wrapper->createStream(streamId, keywordsOverride)) {
+  bool streamCreated = false;
+  try {
+    streamCreated = wrapper->createStream(streamId, keywordsOverride);
+  } catch (const std::bad_alloc &e) {
+    // createStream rethrows a failed allocation instead of reporting it as bad keywords.
+    reject(@"KWS_OUT_OF_MEMORY",
+           [NSString stringWithFormat:@"Not enough memory to create the keyword stream: %s", e.what()],
+           nil);
+    return;
+  }
+  if (!streamCreated) {
     reject(
         @"PIPELINE_FAILED",
         @"Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. "
@@ -365,12 +403,14 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     reject(@"PIPELINE_FAILED",
            @"Failed to start keyword spotting pipeline", nil);
   }
+  });
 }
 
 - (void)destroyKws:(NSString *)instanceId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"kws", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     resolve(nil);
     return;
@@ -416,6 +456,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   } catch (...) {
     reject(@"KWS_INTERNAL_ERROR", @"Unknown keyword spotting unload error", nil);
   }
+    });
 }
 
 @end

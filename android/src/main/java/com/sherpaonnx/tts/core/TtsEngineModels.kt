@@ -19,6 +19,9 @@ internal data class TtsInitState(
   val silenceScale: Double?,
   val provider: String?,
   val quantization: String? = null,
+  /** Init lexicon choices, applied again when a parameter update re-creates the engine. */
+  val lexiconLanguageId: String? = null,
+  val lexicon: String? = null,
 )
 
 /**

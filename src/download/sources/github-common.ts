@@ -1,8 +1,7 @@
 import { categoryUsesCatalogDetect } from '../catalogDetectCategories';
 import { buildCatalogHintsMap, type CatalogDetectHint } from '../catalogHints';
 import { ModelCategory, type Quantization, type SizeTier } from '../types';
-import { getSupplementCandidates } from './supplement-rules';
-import type { SourceAssetEntry, SourceModel } from './types';
+import type { SourceLexicon, SourceModel } from './types';
 import {
   getAssetExtension,
   isAssetSupportedForCategory,
@@ -135,52 +134,18 @@ function toSourceModel(
   };
 }
 
-/**
- * Adds the supplement files `model` may need (by its detected type and languages) when
- * the same release publishes them. A file the release lacks, or that the model already
- * lists as an asset, is skipped. Whether a listed file is fetched is decided after
- * extraction, from the files in the pack.
- */
-function attachSupplements(
-  model: SourceModel,
-  assetsByName: ReadonlyMap<string, GitHubReleaseAsset>
-): SourceModel {
-  const fileNames = getSupplementCandidates(
-    model.category,
-    model.modelType,
-    model.languages
-  );
-  if (fileNames.length === 0) {
-    return model;
-  }
-
-  const ownFiles = new Set(
-    model.assets.map((asset) => asset.relativePath.split('/').pop() ?? '')
-  );
-  const supplements: SourceAssetEntry[] = [];
-  for (const fileName of fileNames) {
-    const asset = assetsByName.get(fileName);
-    if (!asset || ownFiles.has(fileName)) {
-      continue;
-    }
-    supplements.push({
-      relativePath: fileName,
+/** Lexicon assets (`lexicon-<id>.txt`) of a GitHub release asset list. */
+export function buildSourceLexiconsFromGithubReleaseAssets(
+  assets: GitHubReleaseAsset[]
+): SourceLexicon[] {
+  return assets
+    .filter((asset) => /^lexicon-.+\.txt$/i.test(asset.name))
+    .map((asset) => ({
+      fileName: asset.name,
       url: asset.browser_download_url,
       bytes: asset.size,
       sha256: parseDigestSha256(asset.digest),
-    });
-  }
-  if (supplements.length === 0) {
-    return model;
-  }
-
-  return {
-    ...model,
-    supplements,
-    bytes:
-      model.bytes +
-      supplements.reduce((sum, supplement) => sum + (supplement.bytes ?? 0), 0),
-  };
+    }));
 }
 
 export async function buildSourceModelsFromGithubReleaseAssets(
@@ -193,7 +158,6 @@ export async function buildSourceModelsFromGithubReleaseAssets(
     hints = await buildCatalogHintsMap(category, ids);
   }
 
-  const assetsByName = new Map(assets.map((asset) => [asset.name, asset]));
   const models: SourceModel[] = [];
   for (const asset of assets) {
     const ext = getAssetExtension(asset.name);
@@ -217,7 +181,7 @@ export async function buildSourceModelsFromGithubReleaseAssets(
       continue;
     }
 
-    models.push(attachSupplements(enriched, assetsByName));
+    models.push(enriched);
   }
 
   return models;

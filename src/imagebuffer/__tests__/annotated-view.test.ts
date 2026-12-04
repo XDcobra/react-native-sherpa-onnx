@@ -25,7 +25,7 @@ jest.mock('react-native', () => ({
   },
   View: 'View',
   TouchableOpacity: 'TouchableOpacity',
-  requireNativeComponent: jest.fn(() => 'OfflineImageBufferFrameView'),
+  codegenNativeComponent: (name: string) => name,
   NativeModules: { SherpaOnnx: {} },
   Platform: { OS: 'ios' },
   NativeEventEmitter: class {

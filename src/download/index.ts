@@ -7,10 +7,15 @@ export {
   type ChecksumMismatchReason,
   type DownloadOptions,
   type DownloadProgressListener,
+  type DownloadFailedStep,
   type DownloadResult,
+  type DownloadResumeFrom,
   type DownloadState,
   type ExtractOptions,
   type ExtractionState,
+  type FailedDownload,
+  type IncompleteDownload,
+  type InterruptedDownload,
   type ModelMeta,
   type ModelWithMetadata,
   type ModelsListUpdatedListener,
@@ -26,6 +31,8 @@ export {
   subscribeDownloadProgress as onProgress,
   subscribeModelsListUpdated as onModelsListUpdated,
 } from './downloadEvents';
+
+export { CATALOG_DERIVATION_REVISION } from './catalogDerivation';
 
 export {
   listModels,
@@ -173,3 +180,5 @@ export {
   tryGetSource,
   unregisterSource,
 } from './sources';
+
+export * from './lexicons';

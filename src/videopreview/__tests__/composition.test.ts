@@ -69,7 +69,7 @@ jest.mock('react-native', () => {
     },
     TurboModuleRegistry: { getEnforcing: () => mockNative },
     Platform: { OS: 'android' },
-    requireNativeComponent: () => 'View',
+    codegenNativeComponent: () => 'View',
     View: 'View',
     __mockNative: mockNative,
   };
@@ -192,7 +192,7 @@ describe('createVideoPreviewPlayer with a composition', () => {
   it('releases the native player when the composition is refused', async () => {
     native.videoPreviewSetComposition.mockResolvedValue({
       errorCode: 'VIDEO_PREVIEW_INVALID_ARGUMENT',
-      message: 'legacy cannot composite',
+      message: 'platform cannot composite',
     });
     await expect(
       createVideoPreviewPlayer('vid_off_x', { composition: {} })

@@ -800,6 +800,78 @@ describe('offline orchestrator', () => {
     expect(result.segmentMappings).toHaveLength(0);
   });
 
+  it('audio->text and audio->audio keep the native error code of a failed or skipped segment', async () => {
+    audio.getPipelineAudioBufferInfo.mockResolvedValue({
+      bufferId: 'off_input',
+      kind: 'offlinePcmBuffer',
+      state: 'immutable',
+      sampleRate: 16000,
+      channelCount: 1,
+      numSamples: 4,
+      durationMs: 0.25,
+    });
+    segment.getSegments.mockResolvedValue([
+      {
+        segmentId: 'seg_code',
+        domain: 'speech',
+        startOffset: 0,
+        endOffset: 4,
+        reason: 'manual_commit',
+        source: 'external',
+        createdAtMs: Date.now(),
+        segmentIndex: 0,
+        sourceAudioBufferId: 'off_input',
+        sampleRate: 16000,
+        durationMs: 0.25,
+      },
+    ]);
+    const oom = Object.assign(new Error('Not enough memory'), {
+      code: 'STT_OUT_OF_MEMORY',
+    });
+
+    const failedText = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockRejectedValue(oom),
+      { segmentation: { mode: 'auto' } }
+    );
+    expect(failedText.status).toBe('failed');
+    expect(failedText.failedSegment).toEqual(
+      expect.objectContaining({
+        error: 'Not enough memory',
+        code: 'STT_OUT_OF_MEMORY',
+      })
+    );
+
+    const skippedText = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockRejectedValue(oom),
+      { segmentation: { mode: 'auto' }, errorRecovery: 'skip' }
+    );
+    expect(skippedText.skippedSegments[0]?.code).toBe('STT_OUT_OF_MEMORY');
+
+    const partialAudio = await runOfflineAudioPipeline(
+      'off_input',
+      jest.fn().mockRejectedValue(oom),
+      { segmentation: { mode: 'auto' }, errorRecovery: 'partial_result' }
+    );
+    expect(partialAudio.failedSegment?.code).toBe('STT_OUT_OF_MEMORY');
+
+    const failedAudio = await runOfflineAudioPipeline(
+      'off_input',
+      jest.fn().mockRejectedValue(oom),
+      { segmentation: { mode: 'auto' } }
+    );
+    expect(failedAudio.status).toBe('failed');
+    expect(failedAudio.failedSegment?.code).toBe('STT_OUT_OF_MEMORY');
+
+    const plain = await runOfflineAudioToTextPipeline(
+      'off_input',
+      jest.fn().mockRejectedValue(new Error('plain')),
+      { segmentation: { mode: 'auto' } }
+    );
+    expect(plain.failedSegment).not.toHaveProperty('code');
+  });
+
   it('rejects channels other than 1 for text->audio pipeline', async () => {
     const result = await runOfflineTextToAudioPipeline('txt_in', jest.fn(), {
       segmentation: { mode: 'auto' },

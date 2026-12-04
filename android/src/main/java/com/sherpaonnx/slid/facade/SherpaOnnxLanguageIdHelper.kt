@@ -7,6 +7,8 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -15,14 +17,14 @@ import com.sherpaonnx.slid.core.LanguageIdDebug
 import com.sherpaonnx.slid.core.LanguageIdErrorCodes
 import com.sherpaonnx.slid.core.LanguageIdInstance
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import com.sherpaonnx.lifecycle.InstanceSerialRunner
 
 internal class SherpaOnnxLanguageIdHelper {
-  private val executor = Executors.newSingleThreadExecutor()
+  private val runner = InstanceSerialRunner("sherpa-language-id")
   private val instances = ConcurrentHashMap<String, LanguageIdInstance>()
 
   fun shutdown() {
-    executor.shutdownNow()
+    runner.shutdownNow()
     for ((id, inst) in instances) {
       releaseSlidSafely(inst, where = "shutdown:$id")
     }
@@ -76,6 +78,7 @@ internal class SherpaOnnxLanguageIdHelper {
     if (!success) {
       ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
+      NativeFailures.throwIfOutOfMemory(raw, err)
       throw IllegalStateException(err)
     }
     return (raw["lang"] as? String)?.trim().orEmpty()
@@ -108,7 +111,7 @@ internal class SherpaOnnxLanguageIdHelper {
     val provider = if (options.hasKey("provider")) options.getString("provider") ?: "cpu" else "cpu"
     val debug = if (options.hasKey("debug")) options.getBoolean("debug") else false
 
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         instances.remove(instanceId)?.let { old ->
           releaseSlidSafely(old, where = "reinit:$instanceId")
@@ -127,8 +130,9 @@ internal class SherpaOnnxLanguageIdHelper {
         val success = raw?.get("success") as? Boolean ?: false
         if (!success) {
           val err = raw?.get("error") as? String ?: "Failed to initialize SLID"
+          NativeFailures.throwIfOutOfMemory(raw, err)
           promise.reject(LanguageIdErrorCodes.INIT_FAILED, err)
-          return@execute
+          return@run
         }
 
         instances[instanceId] = LanguageIdInstance(instanceId)
@@ -140,7 +144,14 @@ internal class SherpaOnnxLanguageIdHelper {
         Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID", e)
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
-          OfflineOomError.message("spoken-language-identification"),
+          OfflineOomError.initMessage("spoken-language-identification"),
+          e
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID (native): ${e.message}", e)
+        promise.reject(
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
+          OfflineOomError.initMessage("spoken-language-identification", e.message),
           e
         )
       } catch (e: Exception) {
@@ -184,6 +195,7 @@ internal class SherpaOnnxLanguageIdHelper {
       if (!success) {
         ProviderErrors.throwIfProviderFailure(raw)
         val err = raw["error"] as? String ?: "compute failed"
+        NativeFailures.throwIfOutOfMemory(raw, err)
         throw IllegalStateException(err)
       }
       return (raw["lang"] as? String)?.trim().orEmpty()
@@ -237,7 +249,7 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         val t0 = SystemClock.uptimeMillis()
         val sampleRate = audioEntry.sampleRate
@@ -259,7 +271,7 @@ internal class SherpaOnnxLanguageIdHelper {
             result.putDouble("audioDurationUs", 0.0)
             result.putDouble("elapsedMs", 0.0)
             promise.resolve(result)
-            return@execute
+            return@run
           }
         }
         val audioDurationUs =
@@ -278,6 +290,13 @@ internal class SherpaOnnxLanguageIdHelper {
         promise.reject(
           LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
           OfflineOomError.message("spoken-language-identification"),
+          e
+        )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification (native): ${e.message}", e)
+        promise.reject(
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
+          OfflineOomError.message("spoken-language-identification", e.message),
           e
         )
       } catch (e: Exception) {
@@ -376,7 +395,7 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         val sampleRate = audioInEntry.sampleRate
         val allSegments = segmentsInEntry.snapshotSegments()
@@ -391,7 +410,7 @@ internal class SherpaOnnxLanguageIdHelper {
           emptyResult.putArray("switches", Arguments.createArray())
           emptyResult.putArray("segments", Arguments.createArray())
           promise.resolve(emptyResult)
-          return@execute
+          return@run
         }
 
         val records = ArrayList<SegmentRecord>(speechSpans.size)
@@ -486,6 +505,13 @@ internal class SherpaOnnxLanguageIdHelper {
           OfflineOomError.message("spoken-language-identification"),
           e
         )
+      } catch (e: NativeOutOfMemoryException) {
+        Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification labeling (native): ${e.message}", e)
+        promise.reject(
+          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
+          OfflineOomError.message("spoken-language-identification", e.message),
+          e
+        )
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Language identification labeling failed", e)
         val msg = e.message.orEmpty()
@@ -506,7 +532,7 @@ internal class SherpaOnnxLanguageIdHelper {
     instanceId: String,
     promise: Promise
   ) {
-    executor.execute {
+    runner.run("languageId:$instanceId") {
       try {
         val inst = instances.remove(instanceId)
         if (inst != null) {

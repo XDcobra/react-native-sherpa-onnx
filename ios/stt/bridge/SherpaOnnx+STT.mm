@@ -6,6 +6,9 @@
  */
 
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -106,16 +109,9 @@ static void FillSttModelPathsFromDict(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-
-    NSString *initMode = options.initMode();
-    if (initMode == nil || [initMode length] == 0) {
-        initMode = @"auto";
-    }
-
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *initModeRaw = options.initMode();
     NSString *modelType = options.modelType();
     auto debug = options.debug();
     NSString *hotwordsFile = options.hotwordsFile();
@@ -126,12 +122,28 @@ static void FillSttModelPathsFromDict(
     NSString *ruleFars = options.ruleFars();
     auto dither = options.dither();
     id modelOptionsRaw = options.modelOptions();
+    NSString *modelDir = options.modelDir();
+    NSString *quantization = options.quantization();
+    NSString *modelingUnit = options.modelingUnit();
+    NSString *bpeVocab = options.bpeVocab();
+    id pathsRaw = options.modelPaths();
+
+    SherpaOnnxRunModelLifecycle(@"stt", ^{
+    if (instanceId == nil || [instanceId length] == 0) {
+        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
+        return;
+    }
+
+    NSString *initMode = initModeRaw;
+    if (initMode == nil || [initMode length] == 0) {
+        initMode = @"auto";
+    }
+
     NSDictionary *modelOptions =
         [modelOptionsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)modelOptionsRaw : nil;
     std::string instanceIdStr = [instanceId UTF8String];
 
     const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
-    NSString *modelDir = options.modelDir();
     if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
         reject(kSttErrInitFailed, @"modelDir is required for initMode auto", nil);
         return;
@@ -144,21 +156,15 @@ static void FillSttModelPathsFromDict(
     RCTLogInfo(@"Initializing STT instance %@ initMode=%@ modelDir=%@", instanceId, initMode, modelDir);
 
     @try {
-        std::lock_guard<std::mutex> lock(g_stt_mutex);
-        auto it = g_stt_instances.find(instanceIdStr);
-        if (it == g_stt_instances.end()) {
-            g_stt_instances[instanceIdStr] = std::make_unique<SttInstanceState>();
-        }
-        SttInstanceState *inst = g_stt_instances[instanceIdStr].get();
-        if (inst->wrapper == nullptr) {
-            inst->wrapper = std::make_shared<sherpaonnx::SttWrapper>();
-        }
+        // The model load below takes seconds; g_stt_mutex is held only for the swap after it,
+        // so other instances (and isInitialized checks) stay reachable. The new engine is
+        // built on its own wrapper and replaces the instance's previous one when it is done.
+        auto wrapper = std::make_shared<sherpaonnx::SttWrapper>();
 
         std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
 
         std::string quantizationStr = "";
         if (!isCustomInit) {
-            NSString *quantization = options.quantization();
             if (quantization != nil && [quantization length] > 0) {
                 quantizationStr = [quantization UTF8String];
             }
@@ -206,13 +212,11 @@ static void FillSttModelPathsFromDict(
             ditherOpt = (float)dither.value();
         }
 
-        NSString *modelingUnit = options.modelingUnit();
         std::optional<std::string> modelingUnitOpt = std::nullopt;
         if (modelingUnit != nil && [modelingUnit length] > 0) {
             modelingUnitOpt = [modelingUnit UTF8String];
         }
 
-        NSString *bpeVocab = options.bpeVocab();
         std::optional<std::string> bpeVocabOpt = std::nullopt;
         if (bpeVocab != nil && [bpeVocab length] > 0) {
             bpeVocabOpt = [bpeVocab UTF8String];
@@ -292,7 +296,6 @@ static void FillSttModelPathsFromDict(
 
         sherpaonnx::SttInitializeResult result;
         if (isCustomInit) {
-            id pathsRaw = options.modelPaths();
             NSDictionary *pathsDict =
                 [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
             if (pathsDict == nil || pathsDict.count == 0) {
@@ -301,7 +304,7 @@ static void FillSttModelPathsFromDict(
             }
             sherpaonnx::SttModelPaths paths;
             FillSttModelPathsFromDict(pathsDict, paths);
-            result = inst->wrapper->initializeCustom(
+            result = wrapper->initializeCustom(
                 modelTypeOpt.value_or(""),
                 paths,
                 debugVal,
@@ -322,12 +325,28 @@ static void FillSttModelPathsFromDict(
                 bpeVocabOpt
             );
         } else {
-            result = inst->wrapper->initialize(
+            result = wrapper->initialize(
                 modelDirStr, quantizationStr, modelTypeOpt, debugVal, hotwordsFileOpt, hotwordsScoreOpt,
                 numThreadsOpt, providerOpt, ruleFstsOpt, ruleFarsOpt, ditherOpt,
                 whisperOptsPtr, senseVoiceOptsPtr, canaryOptsPtr, funasrNanoOptsPtr, qwen3AsrOptsPtr,
                 cohereTranscribeOptsPtr, modelingUnitOpt, bpeVocabOpt);
         }
+
+        std::shared_ptr<sherpaonnx::SttWrapper> replaced;
+        {
+            // A failed re-init leaves the instance uninitialized, as before; a failed first
+            // init registers nothing.
+            std::lock_guard<std::mutex> lock(g_stt_mutex);
+            auto it = g_stt_instances.find(instanceIdStr);
+            if (it == g_stt_instances.end() && result.success) {
+                it = g_stt_instances.emplace(instanceIdStr, std::make_unique<SttInstanceState>()).first;
+            }
+            if (it != g_stt_instances.end()) {
+                replaced = std::move(it->second->wrapper);
+                it->second->wrapper = wrapper;
+            }
+        }
+        replaced.reset();
 
         if (result.success) {
             RCTLogInfo(@"Sherpa-onnx initialized successfully");
@@ -356,18 +375,19 @@ static void FillSttModelPathsFromDict(
             NSString *errorMsg = result.error.empty()
                 ? [NSString stringWithFormat:@"Failed to initialize sherpa-onnx with model directory: %@", modelDir]
                 : [NSString stringWithUTF8String:result.error.c_str()];
-            RCTLogError(@"%@", errorMsg);
-            reject(kSttErrInitFailed, errorMsg, nil);
+            NSLog(@"%@", errorMsg);
+            reject(result.error.rfind("STT_OUT_OF_MEMORY", 0) == 0 ? kSttErrOfflineOom : kSttErrInitFailed, errorMsg, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInitFailed, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInitFailed, errorMsg, nil);
     }
+    });
 }
 
 - (void)detectSttModel:(NSString *)modelDir
@@ -378,6 +398,7 @@ static void FillSttModelPathsFromDict(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunDetect( ^{
     RCTLogInfo(@"Detecting STT model: modelDir=%@ assetName=%@", modelDir, assetName);
     @try {
         std::optional<std::string> modelDirOpt = std::nullopt;
@@ -429,13 +450,14 @@ static void FillSttModelPathsFromDict(
         resolve(resultDict);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"STT_DETECT_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"STT_DETECT_FAILED", errorMsg, nil);
     }
+  });
 }
 
 - (void)setSttConfig:(NSString *)instanceId
@@ -448,13 +470,23 @@ static void FillSttModelPathsFromDict(
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
-    std::lock_guard<std::mutex> lock(g_stt_mutex);
-    auto it = g_stt_instances.find(instanceIdStr);
-    if (it == g_stt_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
+    // Looked up here, on the module queue, in call order: a destroyStt that follows can only
+    // defer the engine's free, never make this call fail. Same per-instance queue as
+    // transcribe, so a config change never overlaps a run.
+    std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
+    {
+        std::lock_guard<std::mutex> lock(g_stt_mutex);
+        auto it = g_stt_instances.find(instanceIdStr);
+        if (it != g_stt_instances.end() && it->second->wrapper != nullptr && it->second->wrapper->isInitialized()) {
+            wrapperRef = it->second->wrapper;
+        }
+    }
+    if (wrapperRef == nullptr) {
         reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
         return;
     }
-    sherpaonnx::SttWrapper *wrapper = it->second->wrapper.get();
+    SherpaOnnxRunInference(@"stt", instanceId, ^{
+    sherpaonnx::SttWrapper *wrapper = wrapperRef.get();
     @try {
         sherpaonnx::SttRuntimeConfigOptions opts;
         if (options[@"decodingMethod"] != nil) {
@@ -488,18 +520,19 @@ static void FillSttModelPathsFromDict(
             resolve(nil);
         } catch (const std::exception& e) {
             NSString *reason = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Unknown error";
-            RCTLogError(@"setSttConfig: %@", reason);
+            NSLog(@"setSttConfig: %@", reason);
             reject(kSttErrConfigFailed, reason, nil);
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception in setSttConfig: %@", exception.reason ?: @""];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrConfigFailed, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception in setSttConfig: %@", @"unexpected native error" ?: @""];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrConfigFailed, errorMsg, nil);
     }
+    });
 }
 
 - (void)startSttOfflineLivePipeline:(NSString *)instanceId
@@ -509,6 +542,12 @@ static void FillSttModelPathsFromDict(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+  // The codegen options struct only lives for the duration of this call, so
+  // copy every field into an owned local before the block runs on another queue.
+  NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
+  NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+
+  SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
     if (instanceId == nil || [instanceId length] == 0) {
         reject(kSttErrInstanceNotFound, @"instanceId is required", nil);
         return;
@@ -522,13 +561,11 @@ static void FillSttModelPathsFromDict(
         return;
     }
 
-    NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
     if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
         reject(kSttErrInvalidArgument, @"options.attachedSegmentationEngineId is required", nil);
         return;
     }
 
-    NSString *segmentLiveBufferId = options.segmentLiveBufferId();
     if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
         reject(kSttErrInvalidArgument, @"options.segmentLiveBufferId is required", nil);
         return;
@@ -616,17 +653,24 @@ static void FillSttModelPathsFromDict(
     } catch (const std::bad_alloc&) {
         reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
     } catch (const std::exception &e) {
+        // An allocation failure ONNX Runtime caught and rethrew as text is out of memory too.
+        if (sherpaonnx::IsOutOfMemory(e)) {
+            reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
+            return;
+        }
         NSString *msg = [NSString stringWithUTF8String:e.what()] ?: @"Failed to start live offline STT pipeline";
         reject(kSttErrTranscribeFailed, msg, nil);
     } catch (...) {
         reject(kSttErrTranscribeFailed, @"Failed to start live offline STT pipeline", nil);
     }
+  });
 }
 
 - (void)destroyStt:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"stt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         resolve(nil);
         return;
@@ -649,13 +693,14 @@ static void FillSttModelPathsFromDict(
         resolve(nil);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInternalError, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(kSttErrInternalError, errorMsg, nil);
     }
+    });
 }
 
 // ==================== Transcribe ====================
@@ -674,12 +719,22 @@ static void FillSttModelPathsFromDict(
     std::string bufferIdStr = [bufferId UTF8String];
     std::string textOutIdStr = [textOutBufferId UTF8String];
 
-    std::lock_guard<std::mutex> lock(g_stt_mutex);
-    auto it = g_stt_instances.find(instanceIdStr);
-    if (it == g_stt_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
+    // g_stt_mutex covers only the lookup, done here on the module queue in call order: a
+    // destroyStt that follows can only defer the engine's free, never make this call fail.
+    // The run is off the module queue, one per instance at a time.
+    std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
+    {
+        std::lock_guard<std::mutex> lock(g_stt_mutex);
+        auto it = g_stt_instances.find(instanceIdStr);
+        if (it != g_stt_instances.end() && it->second->wrapper != nullptr && it->second->wrapper->isInitialized()) {
+            wrapperRef = it->second->wrapper;
+        }
+    }
+    if (wrapperRef == nullptr) {
         reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
         return;
     }
+    SherpaOnnxRunInference(@"stt", instanceId, ^{
 
     // Verify text output buffer exists and is currently empty
     {
@@ -718,9 +773,8 @@ static void FillSttModelPathsFromDict(
         return;
     }
 
-    SttInstanceState *inst = it->second.get();
     try {
-        sherpaonnx::SttRecognitionResult result = inst->wrapper->transcribeSamples(
+        sherpaonnx::SttRecognitionResult result = wrapperRef->transcribeSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), static_cast<int32_t>(pcmView.sampleRate));
         std::string populateError;
         if (!txt_populate_offline_if_empty(
@@ -740,6 +794,10 @@ static void FillSttModelPathsFromDict(
     } catch (const std::bad_alloc&) {
         reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
     } catch (const std::exception& e) {
+        if (sherpaonnx::IsOutOfMemory(e)) {
+            reject(kSttErrOfflineOom, kSttOfflineOomMessage, nil);
+            return;
+        }
         NSString *errorMsg = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Recognition failed.";
         if (!errorMsg) errorMsg = @"Recognition failed.";
         // An engine run that failed off cpu: STT_PROVIDER_FAILED (the wrapper names it).
@@ -748,6 +806,7 @@ static void FillSttModelPathsFromDict(
     } catch (...) {
         reject(kSttErrTranscribeFailed, @"Unknown error during buffer transcription", nil);
     }
+    });
 }
 
 @end

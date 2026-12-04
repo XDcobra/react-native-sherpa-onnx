@@ -77,7 +77,9 @@ Long audio in one `enhance` call can exhaust device RAM. Auto mode splits the au
 | Evaluator | Supported | Notes |
 | --- | --- | --- |
 | `speech_energy_silence` | ✅ **Default** | Silence/low-energy boundaries; natural split points |
-| `continuous_frames` | ✅ | Fixed-interval checkpoints; `checkpointIntervalMs` |
+| `continuous_frames` | ❌ | Live-only; rejected for offline segmentation (only the [live overload](#live-overload-on-offline-enhancement-offline-weights-live-consumption) uses it) |
+| `speech_vad_model` | ✅ | Model-based speech cuts; pass VAD pack via policy `modelPath` |
+| `speech_pyannote_segmentation` | ✅ | Pyannote speech segmentation; pass model via policy `modelPath` |
 | Text evaluators | ❌ | Audio-domain input only |
 
 ```ts

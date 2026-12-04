@@ -1,4 +1,5 @@
 #import "SherpaOnnx.h"
+#import "../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../fileio/FileIOResolver.h"
 
 #include "VideoImageBridge.h"
@@ -807,6 +808,7 @@ static dispatch_queue_t VideoWorkQueue() {
            targetSampleRateHz:(double)targetSampleRateHz
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunPipelineControl([@"videoAudioTap:" stringByAppendingString:videoBufferId ?: @""], @"VIDEO_INTERNAL_ERROR", reject, ^{
   BindVideoModule(self);
   auto entry = VideoRegistry::Instance().Get(
       videoBufferId ? [videoBufferId UTF8String] : "");
@@ -838,11 +840,13 @@ static dispatch_queue_t VideoWorkQueue() {
   }
   // Media time of the tap's PCM sample 0 (the oldest audio the buffer held).
   resolve(@{ @"mediaStartUs" : @((double)mediaStartUs) });
+  });
 }
 
 - (void)stopLiveVideoAudioTap:(NSString *)videoBufferId
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunPipelineControl([@"videoAudioTap:" stringByAppendingString:videoBufferId ?: @""], @"VIDEO_INTERNAL_ERROR", reject, ^{
   std::string vid = videoBufferId ? [videoBufferId UTF8String] : "";
   std::unique_ptr<sherpa_onnx::video::LiveAudioTap> tap;
   {
@@ -855,6 +859,7 @@ static dispatch_queue_t VideoWorkQueue() {
   }
   if (tap) tap->Stop();
   resolve(nil);
+  });
 }
 
 - (void)releasePipelineVideoBuffer:(NSString *)bufferId

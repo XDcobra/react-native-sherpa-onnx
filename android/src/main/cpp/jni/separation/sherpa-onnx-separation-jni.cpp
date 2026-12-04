@@ -1,6 +1,7 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-separation-wrapper.h"
+#include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -35,18 +36,6 @@ std::optional<std::string> CopyOptionalJstring(JNIEnv* env, jstring value) {
   return out;
 }
 
-void ThrowRuntimeException(JNIEnv* env, const char* message) {
-  jclass cls = env->FindClass("java/lang/RuntimeException");
-  if (cls != nullptr) {
-    env->ThrowNew(cls, message != nullptr ? message : "Separation native failure");
-    env->DeleteLocalRef(cls);
-  }
-}
-
-bool ErrorLooksLikeOfflineOom(const std::string& error) {
-  return error.rfind("SEPARATION_OUT_OF_MEMORY", 0) == 0;
-}
-
 std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
   if (value == nullptr) return {};
   const char* chars = env->GetStringUTFChars(value, nullptr);
@@ -77,6 +66,9 @@ jobject SeparationInitializeResultToJava(
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);
 
   jobject detectedList = sherpaonnx::BuildDetectedModelsList(env, result.detectedModels);
@@ -289,11 +281,14 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     }
     if (!result.success) {
       LOGE("nativeProcessSeparation failed: %s", result.error.c_str());
-      if (ErrorLooksLikeOfflineOom(result.error)) {
-        ThrowRuntimeException(env, result.error.c_str());
+      // Surface the engine's text to Kotlin instead of a bare null.
+      if (result.outOfMemory) {
+        sherpaonnx::JniThrowOutOfMemory(env, result.error);
       } else if (!result.errorCode.empty()) {
         // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
-        ThrowRuntimeException(env, (result.errorCode + ": " + result.error).c_str());
+        sherpaonnx::JniThrowRuntimeException(env, result.errorCode + ": " + result.error);
+      } else if (!result.error.empty()) {
+        sherpaonnx::JniThrowRuntimeException(env, result.error);
       }
       return nullptr;
     }
@@ -309,9 +304,8 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
         env->NewObjectArray(static_cast<jsize>(result.stems.size()), floatArrayClass, nullptr);
     env->DeleteLocalRef(floatArrayClass);
     if (!out) {
-      ThrowRuntimeException(
-          env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
-      );
+      sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
       return nullptr;
     }
 
@@ -319,9 +313,8 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       const auto& stem = result.stems[static_cast<size_t>(i)];
       jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
       if (!stemArray) {
-        ThrowRuntimeException(
-            env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
-        );
+        sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
         return nullptr;
       }
       if (!stem.samples.empty()) {
@@ -334,9 +327,8 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     }
     return out;
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(
-        env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
-    );
+    sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
     return nullptr;
   }
 }
@@ -383,11 +375,14 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     }
     if (!result.success) {
       LOGE("nativeProcessSeparationFromBuffer failed: %s", result.error.c_str());
-      if (ErrorLooksLikeOfflineOom(result.error)) {
-        ThrowRuntimeException(env, result.error.c_str());
+      // Surface the engine's text to Kotlin instead of a bare null.
+      if (result.outOfMemory) {
+        sherpaonnx::JniThrowOutOfMemory(env, result.error);
       } else if (!result.errorCode.empty()) {
         // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
-        ThrowRuntimeException(env, (result.errorCode + ": " + result.error).c_str());
+        sherpaonnx::JniThrowRuntimeException(env, result.errorCode + ": " + result.error);
+      } else if (!result.error.empty()) {
+        sherpaonnx::JniThrowRuntimeException(env, result.error);
       }
       return nullptr;
     }
@@ -398,18 +393,16 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
         env->NewObjectArray(static_cast<jsize>(result.stems.size()), floatArrayClass, nullptr);
     env->DeleteLocalRef(floatArrayClass);
     if (!out) {
-      ThrowRuntimeException(
-          env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
-      );
+      sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
       return nullptr;
     }
     for (jsize i = 0; i < static_cast<jsize>(result.stems.size()); ++i) {
       const auto& stem = result.stems[static_cast<size_t>(i)];
       jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
       if (!stemArray) {
-        ThrowRuntimeException(
-            env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
-        );
+        sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
         return nullptr;
       }
       if (!stem.samples.empty()) {
@@ -422,9 +415,8 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     }
     return out;
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(
-        env, "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation"
-    );
+    sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
     return nullptr;
   }
 }

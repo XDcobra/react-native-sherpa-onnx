@@ -48,20 +48,31 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
 
   sherpaonnx::EnhancedAudioResult result;
   {
-    std::lock_guard<std::mutex> lock(
-        sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(
-        enhancementInstanceId_);
-    if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() ||
-        it->second->wrapper == nullptr) {
-      throw std::runtime_error("ENHANCEMENT_FAILED: Enhancement instance not found");
+    // Lookup only under the feature mutex; the run holds this engine's own lock.
+    std::shared_ptr<sherpaonnx::EnhancementWrapper> wrapper;
+    std::shared_ptr<std::mutex> engineMutex;
+    {
+      std::lock_guard<std::mutex> lock(
+          sherpaonnx::enhancement::bridge::g_enhancement_mutex);
+      auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(
+          enhancementInstanceId_);
+      if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() ||
+          it->second->wrapper == nullptr) {
+        throw std::runtime_error("ENHANCEMENT_FAILED: Enhancement instance not found");
+      }
+      wrapper = it->second->wrapper;
+      engineMutex = it->second->engineMutex;
     }
-    result = it->second->wrapper->runSamples(
+    std::lock_guard<std::mutex> engineLock(*engineMutex);
+    result = wrapper->runSamples(
         samples,
         static_cast<int32_t>(speech.sampleRate));
   }
 
   if (!result.error.empty()) {
+    if (result.outOfMemory) {
+      throw std::runtime_error("ENHANCEMENT_OUT_OF_MEMORY: " + result.error);
+    }
     // Off cpu: ENHANCEMENT_PROVIDER_FAILED (the wrapper names it).
     throw std::runtime_error(result.errorCode.empty()
                                  ? "ENHANCEMENT_FAILED: " + result.error

@@ -243,6 +243,8 @@ const engine = await createStt({
 
 Writes recognition output into the given **offline text buffer**. Resolves when native transcription finishes (or throws on failure).
 
+**Failure code.** A failed run throws an `Error` whose `code` is the native code of the failure (for example `STT_OUT_OF_MEMORY`), like a native rejection; the message starts with it as `CODE: detail`. The code is also on `failedSegment.code` / `skippedSegments[i].code` of the results that report failures instead of throwing (offline enhancement, separation, punctuation, text-to-speech, ...).
+
 ```ts
 transcribe(
   audio: OfflineAudioBufferRef | OfflineBufferHandle | string,
@@ -429,6 +431,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | --- | --- |
 | `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, the model did not load) |
 | `STT_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `STT_MODEL_NOT_OFFLINE` | Reported inside an `STT_INIT_FAILED` rejection: the transducer is a streaming model (its encoder metadata has `decode_chunk_len` or `cache_last_channel_dim1`, or it takes cache inputs). It cannot run in the offline recognizer; use `createStreamingStt`. Models whose detect result has `isStreaming: true` belong there. |
 | `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`; iOS: a live buffer is not recording or the live segment buffer is unknown |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |

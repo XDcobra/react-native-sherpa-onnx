@@ -34,7 +34,7 @@ Prerequisite reading: [videobuffer-implementation-plan.md](videobuffer-implement
 | D13 | Reverse | No reverse playback (HW decoders are forward-only). "Zurückspulen" = relative seek back / scrub / step back | Explicit in docs |
 | D14 | TS shape | Player object (lifetime independent of the view) + thin `<VideoPreviewView player={…} />`; new subpath `react-native-sherpa-onnx/videopreview` | Like `expo-video`'s player/view split; no prop/command races; `videobuffer` stays UI-free |
 | D15 | Native view, Android | Default `SurfaceView`; prop `androidViewType: 'textureView'` for overlays, animations, rounded corners | SurfaceView is the efficient HW-composited path |
-| D16 | Native component kind | Legacy `ViewManager` + `requireNativeComponent` like `OfflineImageBufferFrameView` (RN interop on new arch). Codegen Fabric component later, hidden behind the same TS component | Matches repo (`codegenConfig.type: "modules"`); control path is the TurboModule anyway |
+| D16 | Native component kind | Fabric codegen component (`SherpaVideoPreviewView`, plus `SherpaVideoPreviewTextureView` on Android), wired like the reader views: iOS `SherpaVideoPreviewComponentView` (`RCTViewComponentView` wrapping `VideoPreviewView`), Android `SimpleViewManager` with the generated delegate. A legacy interop view registered its descriptor at runtime under a lock the main thread also takes, which could deadlock a cold start | Control path is the TurboModule anyway |
 | D17 | Audio not playable (no track / unsupported codec / decode or output failure) | Video keeps playing; `audio` status in every snapshot; typed `audioUnavailable` event **and** `onAudioUnavailable` create option (no listener race); hard error only with `audio: { source: 'track', required: true }` (§9) | Developer can react (modal, later external audio) while playback works |
 | D18 | Phase order | Offline A/V preview + live video preview device-testable after phase 6; live audio in phase 7 | Earlier device feedback |
 
@@ -142,7 +142,7 @@ android/src/main/java/com/sherpaonnx/video/preview/
   VideoPreviewView.kt    VideoPreviewViewManager.kt  VideoPreviewTextureViewManager.kt
 ios/videobuffer/preview/
   SherpaOnnx+VideoPreview.mm  SampleBufferVideoRenderer.{h,mm}  SampleBufferAudioRenderer.{h,mm}
-  SynchronizerClock.{h,mm}    VideoPreviewView.{h,mm}           VideoPreviewViewManager.mm
+  SynchronizerClock.{h,mm}    VideoPreviewView.{h,mm}           SherpaVideoPreviewComponentView.{h,mm}
 src/videopreview/{index.ts, types.ts, player.ts, events.ts, validate.ts, hooks.ts, VideoPreviewView.tsx,
                   __tests__/…}
 test/cpp/videobuffer/{audio_demux_test.cpp, audio_decode_test.cpp, audio_extract_test.cpp,

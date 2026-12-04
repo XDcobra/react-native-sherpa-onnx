@@ -109,11 +109,23 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 
 | Method | Behavior |
 | --- | --- |
-| `stop()` | Stop synthesis, flush remaining committed spans, resolve `completed` with `reason: 'stopped'`. |
+| `stop()` | Cancel: ends the span that is being synthesized and drops its audio, does not start the committed spans still queued, resolves `completed` with `reason: 'stopped'`. See [Stop inside a span](#stop-inside-a-span). |
 | `flush()` | Synthesize **already-committed** text spans. Open tail emits on `stop` / input finalize. |
-| `reset()` | Clears progress counters while the pipeline remains running. |
+| `reset()` | No effect on a running synthesis: the pipeline keeps running and a span in progress is not cancelled. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
+
+### Stop inside a span
+
+A committed span can hold many sentences (for example with `maxLengthChars: 500`), and the model used to finish all of them before `stop()` took effect. Now the worker synthesizes with a generation callback that the model polls, and `stop()` (and handle release) makes it return 0:
+
+- Most models (VITS/Piper, Kokoro, Matcha, Kitten, ...) end after the sentence they are on. A single very long sentence still runs to its end.
+- Models that report finer progress end sooner: ZipVoice after the current flow-matching step (it needs a sherpa-onnx build with `step_progress`; ZipVoice cloning is batch only, see [tts-offline.md](tts-offline.md)).
+- Audio of the span that was ended is dropped, not appended to `audioOut`; audio of spans that finished before the stop stays. No empty chunks are written.
+- Committed spans still queued when `stop()` arrives are not synthesized. To synthesize them, `flush()` or finalize the text buffer first and `await completed`.
+- `flush()` never cancels: it finishes the span in progress and then synthesizes the committed spans. `reset()` does not cancel either.
+
+Android and iOS behave the same.
 
 ## API reference
 
@@ -221,7 +233,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `TTS_OFFLINE_LIVE_PIPELINE_FAILED` | The offline-model live pipeline could not be started. |
 | `TTS_NUM_STEPS_UNSUPPORTED` / `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `numSteps` on a model that ignores it, or on Zipvoice / Pocket without `voiceClone` (checked at start). |
 | `TTS_INTERNAL_ERROR` | The segmentation engine gave no segment buffer for a speech-domain policy (a bug: report it). |
-| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | Other `TTS_*` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
 
 ## Use case examples

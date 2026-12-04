@@ -81,6 +81,8 @@ export type TtsInitBridgeOptions = {
   silenceScale?: number;
   provider?: string;
   lexiconLanguageId?: string;
+  /** Explicit lexicon file path(s), ',' joined. Replaces the lexicons found in the model directory. */
+  lexicon?: string;
 };
 
 /** `initializeVad(instanceId, options)` — streaming VAD. */
@@ -436,6 +438,18 @@ export interface Spec extends TurboModule {
     enabled?: boolean;
     installSignalHandler?: boolean;
   }): Promise<void>;
+
+  /**
+   * Debug-only OOM fault injection override (`null` clears it). Resolves whether
+   * injection is compiled into this build; false (and a no-op) in release builds.
+   */
+  setDebugOomInjection(spec: string | null): Promise<boolean>;
+
+  /**
+   * The OOM injection spec in effect (override, else system property / environment
+   * variable); empty when off or in release builds.
+   */
+  getDebugOomInjection(): Promise<string>;
 
   /**
    * Install JSI bindings for high-performance sample transport.
@@ -866,6 +880,22 @@ export interface Spec extends TurboModule {
    * Append events follow the live buffer's create-time settings.
    */
   startMicToLiveAudioBuffer(liveBufferId: string): Promise<void>;
+
+  /**
+   * Pause the running mic capture: nothing is appended until resume, the buffer, spool and
+   * live session stay the same. Rejects with `AUDIO_INVALID_STATE` when no capture runs.
+   */
+  pauseMicToLiveAudioBuffer(): Promise<void>;
+
+  /**
+   * Resume a paused mic capture (any pause reason) in the same buffer. Rejects with
+   * `AUDIO_INVALID_STATE` when no capture exists and with `AUDIO_CAPTURE_FAILED` when the
+   * microphone cannot be taken back yet; the capture then stays paused.
+   */
+  resumeMicToLiveAudioBuffer(): Promise<void>;
+
+  /** `{ state: 'idle' | 'recording' | 'paused', pauseReason, liveBufferId }` of the mic capture. */
+  getMicCaptureState(): Promise<Object>;
 
   /** List available input devices for microphone capture routing. */
   listAvailableInputDevices(): Promise<
@@ -1649,6 +1679,7 @@ export interface Spec extends TurboModule {
       segmentIndex: number;
       tokens?: string[];
       timestampsUs?: number[];
+      startTimeUs?: number;
       meta?: Object;
     }>;
   }>;
@@ -2002,6 +2033,7 @@ export interface Spec extends TurboModule {
     unitsRead: number;
     unitsWritten: number;
     error: string | null;
+    errorCode?: string | null;
   }>;
 
   isVadSpeechDetected(instanceId: string): Promise<boolean>;
@@ -2028,6 +2060,8 @@ export interface Spec extends TurboModule {
     detectedModels: Array<{ type: string; modelDir: string }>;
     sampleRate: number;
     numSpeakers: number;
+    /** False when the engine cannot convert plain text to tokens (no lexicon). */
+    acceptsText: boolean;
   }>;
 
   /**
@@ -2087,6 +2121,8 @@ export interface Spec extends TurboModule {
     detectedModels: Array<{ type: string; modelDir: string }>;
     sampleRate: number;
     numSpeakers: number;
+    /** False when the engine cannot convert plain text to tokens (no lexicon). */
+    acceptsText: boolean;
   }>;
 
   /**
@@ -3142,6 +3178,7 @@ export interface Spec extends TurboModule {
     unitsRead: number;
     unitsWritten: number;
     error: string | null;
+    errorCode?: string | null;
   }>;
 
   // ==================== File I/O ====================
@@ -3166,6 +3203,14 @@ export interface Spec extends TurboModule {
     outputKind: string;
     outputPath: string;
   }>;
+
+  /**
+   * Read a whole file as text. Reads and decodes natively on a background thread, so the
+   * text reaches JS as one string (no base64 / `Buffer` round trip on the JS thread).
+   * A leading UTF-8 byte order mark is removed. Rejects with `FILEIO_NOT_FOUND` when the
+   * source does not exist and `FILEIO_READ_FAILED` when it cannot be read or is not valid UTF-8.
+   */
+  readText(source: Object, encoding: string): Promise<string>;
 
   /**
    * Write text to a destination.

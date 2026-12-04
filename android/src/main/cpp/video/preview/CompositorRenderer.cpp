@@ -156,7 +156,7 @@ Status CompositorRenderer::Submit(const EncodedPacket& pkt, bool displayFlag, ui
   watchdog_.OnInput(Now());
   // What the decoder made comes out at once: a CPU decoder (FFmpeg) keeps
   // every decoded frame until it is taken, so `ReadyForMore` only bounds the
-  // feed if the frames are counted here (as the legacy FFmpeg renderer does).
+  // feed if the frames are counted here (as the platform FFmpeg renderer does).
   (void)PullLocked(SIZE_MAX);
   return Status::Ok();
 }
@@ -225,6 +225,7 @@ void CompositorRenderer::Flush(uint64_t gen) {
   // A sequence ends without a decoder end-of-stream from here: its session
   // restarts the decoder with a flush at its next start.
   const bool afterEos = eosSignaled_ && !sequence;
+  bool flushAfterEos = false;
   eosWanted_ = eosSignaled_ = eosFired_ = false;
   {
     // Frames handed to the render thread and not started go back too; a frame
@@ -236,9 +237,15 @@ void CompositorRenderer::Flush(uint64_t gen) {
     }
     jobsCv_.wait_for(jl, std::chrono::seconds(2), [&] { return !busy_; });
     events_.clear();
+    // An Android MediaCodec decoder (frames through a SurfaceTexture) returns
+    // to the flushed state after the end of the stream, as MediaCodec
+    // documents; a new instance cost a decoder start and a visible pause at
+    // every loop. Other decoders get a new instance after the end of the stream.
+    flushAfterEos =
+        readouts_.decodePath == "surface-texture" || readouts_.decodePath == "yuv-target";
   }
   if (!decoder_) return;
-  if (afterEos) {
+  if (afterEos && !flushAfterEos) {
     // After end of stream a flush is not enough on some decoders: the next
     // loop / seek decodes from a new instance of the same decoder.
     decoder_.reset();
@@ -596,7 +603,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
       // would otherwise be shown too, before the player pauses (an exact
       // seek showing the frame after its target). The Drain that delivers
       // the first frame's event decides nothing more either; the player acts
-      // on that event first (the legacy renderers release one frame per
+      // on that event first (the platform renderers release one frame per
       // Drain and report it at its end, the same order).
       bool firstNow = false;
       for (const auto& e : events) firstNow = firstNow || e.first;
@@ -607,7 +614,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         std::lock_guard<std::mutex> jl(jobsMu_);
         holdForFirst = holdForFirst || recomposeChangedTiming_;
       }
-      // One decision per frame, the legacy renderers' rules.
+      // One decision per frame, the platform renderers' rules.
       const int64_t vs = vsyncNs > 0 ? vsyncNs : 16'666'666;
       while (!failed_ && !ready_.empty() && !holdForFirst) {
         size_t frameJobs = 0;
@@ -886,12 +893,16 @@ Status CompositorRenderer::OpenOnRenderThread() {
   auto created = opts_.makePlatform();
   if (!created.ok()) return created.status;
   platform_ = std::move(created.value);
+  // Playback: MediaCodec decoders report their buffers through callbacks
+  // instead of being polled by the pump.
+  platform_->SetCallbackDecoders(true);
   compose::GpuDevice* device = platform_->device();
   renderer_ = std::make_unique<compose::Renderer>(device);
   inflight_ = std::make_unique<compose::InFlightFrames>();
   auto pres = opts_.makePresenter(device);
   if (!pres.ok()) return pres.status;
   presenter_ = std::move(pres.value);
+  presentsAtTime_.store(presenter_->PresentsAtTime());
 
   // `track_` is fixed while the render thread runs (set before it starts).
   const VideoTrackInfo& track = track_;
@@ -926,17 +937,6 @@ Status CompositorRenderer::OpenOnRenderThread() {
     source_ = std::move(*selected.backend);
     lease_ = std::move(selected.lease);
     decision_ = selected.decision;
-  }
-  if (opts_.zeroCopyOnly && source_.path == "upload") {
-    // Auto: frames that reach the GPU through a CPU copy and a plane upload
-    // play slower here than on the legacy renderer (measured), which takes them.
-    VIDEO_LOGI("video.preview compositor: decoder %s needs the upload path; legacy renderer",
-               decision_.provider.c_str());
-    if (source_.decoder) source_.decoder->Close();
-    source_ = compose::GpuSourceDecoder();
-    lease_.Reset();
-    return Status::Fail(kErrGpuUnavailable,
-                        "auto renderer: decoded frames would reach the GPU through an upload");
   }
   {
     std::lock_guard<std::mutex> jl(jobsMu_);
@@ -1398,18 +1398,35 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
     st = SceneFor(pres, ptsUs, &scene);
   }
   if (!st.ok) return st;
-  if (canvas_.texture == 0 || canvas_.width != scene.canvas.width ||
-      canvas_.height != scene.canvas.height) {
-    if (canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
-    // E25: a 10-bit canvas for an HDR preview, as the export's.
-    const compose::TextureFormat fmt =
-        opts_.outputRequest.range == compose::DynamicRange::KeepHdr
-            ? compose::SelectCanvasFormat(platform_->device()->caps(), 10)
-            : compose::TextureFormat::Rgba8;
-    auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, fmt);
-    if (!c.ok()) return c.status;
-    canvas_ = c.value;
+  // A clip frame shown as it is (an SDR preview without framing, texts or
+  // colour operations): one pass from the decoded image (a SurfaceTexture
+  // image, or the planes of a decoded pixel buffer) to the view.
+  const bool direct = !sequence && !job.blank &&
+                      opts_.outputRequest.range != compose::DynamicRange::KeepHdr &&
+                      (binding->external ? binding->externalMode != compose::ExternalMode::Upload
+                                         : binding->planeCount == 2) &&
+                      compose::Renderer::IsIdentityScene(scene);
+  if (direct) {
+    auto target = presenter_->BeginFrame(scene.canvas.width, scene.canvas.height);
+    if (target.ok()) {
+      st = renderer_->DirectToView(scene, *binding, target.value);
+      if (!st.ok) return st;
+      canvasStale_ = true;
+      directScene_ = scene;
+      directBinding_ = *binding;
+      // The SurfaceTexture keeps its latched image until the next latch, on
+      // this thread; its lease must go, or the next frame cannot be latched.
+      // A pixel buffer's planes live as long as their lease: it is kept until
+      // the next frame is shown, for a capture.
+      if (binding->external) directBinding_.lease.reset();
+      return FinishPresent(job, binding, target.value, t0, bindMs, ptsUs, srcPtsUs, pres);
+    }
+    // No view to draw into now: dropped, nothing was recorded for it.
+    if (target.status.errorCode == kErrTryAgain) return DropRefusedFrame(job, binding, ptsUs);
+    return target.status;
   }
+  st = EnsureCanvas(scene);
+  if (!st.ok) return st;
   const compose::FrameBinding* bp = binding.get();
   st = renderer_->Render(
       scene,
@@ -1421,41 +1438,83 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   if (!st.ok) return st;
   auto target = presenter_->BeginFrame(canvas_.width, canvas_.height);
   if (!target.ok()) {
-    // A presenter that cannot take a frame now (iOS in the background): dropped.
-    // The scene was recorded already: submit it, holding its frames to that
-    // fence, so the device does not keep every dropped frame's passes and
-    // source images until the next present (Metal: one growing command buffer).
-    if (target.status.errorCode == kErrTryAgain) {
-      auto dropped = device->Submit();
-      if (dropped.ok()) {
-        inflight_->Hold(dropped.value, binding->lease);
-        inflight_->Hold(dropped.value, binding);
-        layers_.HoldBindings(inflight_.get(), dropped.value);
-      }
-      inflight_->Collect(*device);
-      std::lock_guard<std::mutex> jl(jobsMu_);
-      ++droppedRender_;
-      if (job.first) {
-        // The pump holds every later frame until the first one after a flush
-        // was shown; a dropped first frame would hold them for good (the
-        // preview froze after a seek or a start while the app was inactive).
-        // It counts as shown: the next frames go to the view once it takes them.
-        Event e;
-        e.gen = job.gen;
-        e.ptsUs = ptsUs;
-        e.presentAtNs = job.presentAtNs;
-        e.first = true;
-        events_.push_back(e);
-      }
-      return Status::Ok();
-    }
+    // A presenter that cannot take a frame now: dropped (the recorded scene is submitted).
+    if (target.status.errorCode == kErrTryAgain) return DropRefusedFrame(job, binding, ptsUs);
     return target.status;
   }
   st = renderer_->ToViewRgba(canvas_, target.value);
   if (!st.ok) return st;
+  canvasStale_ = false;
+  directBinding_ = compose::FrameBinding();
+  return FinishPresent(job, binding, target.value, t0, bindMs, ptsUs, srcPtsUs, pres);
+}
+
+Status CompositorRenderer::DropRefusedFrame(
+    Job& job, const std::shared_ptr<compose::FrameBinding>& binding, int64_t ptsUs) {
+  compose::GpuDevice* device = platform_->device();
+  auto dropped = device->Submit();
+  if (dropped.ok()) {
+    inflight_->Hold(dropped.value, binding->lease);
+    inflight_->Hold(dropped.value, binding);
+    layers_.HoldBindings(inflight_.get(), dropped.value);
+  }
+  inflight_->Collect(*device);
+  std::lock_guard<std::mutex> jl(jobsMu_);
+  ++droppedRender_;
+  if (job.first) {
+    // The pump holds every later frame until the first one after a flush
+    // was shown; a dropped first frame would hold them for good (the
+    // preview froze after a seek or a start while the app was inactive).
+    // It counts as shown: the next frames go to the view once it takes them.
+    Event e;
+    e.gen = job.gen;
+    e.ptsUs = ptsUs;
+    e.presentAtNs = job.presentAtNs;
+    e.first = true;
+    events_.push_back(e);
+  }
+  return Status::Ok();
+}
+
+Status CompositorRenderer::EnsureCanvas(const compose::Scene& scene) {
+  if (canvas_.texture != 0 && canvas_.width == scene.canvas.width &&
+      canvas_.height == scene.canvas.height) {
+    return Status::Ok();
+  }
+  if (canvas_.texture != 0) renderer_->ReleaseTarget(&canvas_);
+  // E25: a 10-bit canvas for an HDR preview, as the export's.
+  const compose::TextureFormat fmt = opts_.outputRequest.range == compose::DynamicRange::KeepHdr
+                                         ? compose::SelectCanvasFormat(platform_->device()->caps(), 10)
+                                         : compose::TextureFormat::Rgba8;
+  auto c = renderer_->CreateTarget(scene.canvas.width, scene.canvas.height, fmt);
+  if (!c.ok()) return c.status;
+  canvas_ = c.value;
+  return Status::Ok();
+}
+
+Status CompositorRenderer::FinishPresent(Job& job,
+                                         const std::shared_ptr<compose::FrameBinding>& binding,
+                                         const compose::TargetTexture& view,
+                                         std::chrono::steady_clock::time_point t0, double bindMs,
+                                         int64_t ptsUs, int64_t srcPtsUs, int64_t pres) {
+  compose::GpuDevice* device = platform_->device();
+  // A view that ignores presentation timestamps (a TextureView latches the
+  // newest buffer when the app draws) shows a frame as soon as it is swapped:
+  // two frames swapped within one display frame lose the first. Swap close to
+  // the frame's own time instead (the queue holds the next frames meanwhile).
+  // A view that presents at the time (iOS) gets the frame at once: held back,
+  // it reached the display too late for its vsync.
+  if (job.presentAtNs > 0 && !presenter_->PresentsAtTime()) {
+    const int64_t wait = job.presentAtNs - kPresentLeadNs - Now();
+    if (wait > 0) {
+      std::unique_lock<std::mutex> jl(jobsMu_);
+      jobsCv_.wait_for(jl, std::chrono::nanoseconds(std::min<int64_t>(wait, kMaxPresentWaitNs)),
+                       [&] { return stop_ || job.gen != renderGen_.load(); });
+    }
+  }
   const auto tSubmit = std::chrono::steady_clock::now();
   compose::FenceValue fence = 0;
-  st = presenter_->SubmitAndPresent(job.presentAtNs, &fence);
+  Status st = presenter_->SubmitAndPresent(job.presentAtNs, &fence);
   if (!st.ok) return st;
   inflight_->Hold(fence, binding->lease);
   inflight_->Hold(fence, binding);
@@ -1470,8 +1529,8 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
   PushMean(&renderMs_, totalMs);
   PushMean(&bindMs_, bindMs);
   ++readouts_.presented;
-  readouts_.viewWidth = target.value.width;
-  readouts_.viewHeight = target.value.height;
+  readouts_.viewWidth = view.width;
+  readouts_.viewHeight = view.height;
   lastPtsUs_ = srcPtsUs;
   lastOutPtsUs_ = ptsUs;
   lastIndex_ = pres;
@@ -1487,6 +1546,19 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
 
 void CompositorRenderer::CaptureOnRenderThread(Job& job) {
   Status& st = *job.captureStatus;
+  if (opened_ && havePresented_ && canvasStale_) {
+    // The last frame went to the view in one pass: draw its canvas now, from
+    // the image the SurfaceTexture still holds (the next frame is latched on
+    // this thread, after this job).
+    st = EnsureCanvas(directScene_);
+    if (!st.ok) return;
+    const compose::FrameBinding* bp = &directBinding_;
+    st = renderer_->Render(
+        directScene_, [bp](const compose::Draw&) -> const compose::FrameBinding* { return bp; },
+        canvas_);
+    if (!st.ok) return;
+    canvasStale_ = false;
+  }
   if (!opened_ || !havePresented_ || canvas_.texture == 0) {
     st = Status::Fail(kErrPreviewInvalidState, "no frame presented yet");
     return;
@@ -1522,6 +1594,9 @@ void CompositorRenderer::CaptureOnRenderThread(Job& job) {
 
 void CompositorRenderer::CloseOnRenderThread() {
   if (platform_ && inflight_) (void)inflight_->Drain(*platform_->device(), 1'000'000);
+  // The frame kept for a capture goes with its decoder and before the device.
+  directBinding_ = compose::FrameBinding();
+  canvasStale_ = false;
   // The pump thread no longer calls the decoder: `Close` stopped feeding first.
   {
     std::lock_guard<std::mutex> jl(jobsMu_);

@@ -67,6 +67,7 @@ set(PRODUCTION_SOURCES
 add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/model_detect_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/model_detect_test_utils.cpp"
+  "${MODEL_DETECT_TEST_DIR}/detect_fs_access_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/model_language_catalog_hints_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/custom_path_requirements_catalog_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/onnx_model_metadata_test.cpp"
@@ -80,6 +81,7 @@ target_include_directories(model_detect_test PRIVATE
   "${MODEL_DETECT_DIR}/common"
   "${MODEL_DETECT_DIR}/stt"
   "${MODEL_DETECT_DIR}/tts"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts"
   "${MODEL_DETECT_DIR}/enhancement"
   "${MODEL_DETECT_DIR}/separation"
   "${MODEL_DETECT_DIR}/speaker"
@@ -1082,6 +1084,14 @@ set_tests_properties(textbuffer_host_test PROPERTIES
 
 
 
+# Streaming STT result JSON helper (header only, no sherpa libs)
+add_executable(online_stt_result_json_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/online_stt_result_json_test.cpp")
+target_include_directories(online_stt_result_json_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt")
+target_link_libraries(online_stt_result_json_test PRIVATE ${TEXTBUFFER_GTEST_LIBS})
+add_test(NAME online_stt_result_json_test COMMAND $<TARGET_FILE:online_stt_result_json_test>)
+
 # SegmentBuffer shared registry host tests (always-on, including SEG2 spool smoke)
 set(SEGMENTBUFFER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/segmentbuffer")
 set(SEGMENTBUFFER_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/segmentbuffer")
@@ -1505,6 +1515,7 @@ add_executable(videobuffer_core_host_test
   "${VIDEOBUFFER_TEST_DIR}/preview_live_hold_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/clock_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/frame_scheduler_test.cpp"
+  "${VIDEOBUFFER_TEST_DIR}/codec_callback_queue_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/pcm_ring_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/audio_drain_test.cpp"
   "${VIDEOBUFFER_TEST_DIR}/live_audio_test.cpp"
@@ -1614,6 +1625,8 @@ if(TARGET PkgConfig::LIBAV)
     "${VIDEOBUFFER_TEST_DIR}/preview_leftovers_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_live_sound_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/preview_display_busy_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_decoder_unavailable_test.cpp"
+    "${VIDEOBUFFER_TEST_DIR}/preview_loop_sound_test.cpp"
     "${VIDEOBUFFER_TEST_DIR}/live_bframe_order_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
     ${VIDEOBUFFER_CORE_SOURCES}
@@ -2384,12 +2397,16 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_host_detect_stubs.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
+    "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
+    "${STT_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
+    "${STT_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"
   )
   target_include_directories(stt_offline_host_test PRIVATE
     "${STT_CPP_ROOT}"
     "${STT_DETECT_ROOT}/common"
     "${STT_DETECT_ROOT}/stt"
     "${SHERPA_ONNX_SRC_ROOT_STT}"
+    "${_ORT_HOST_INCLUDE}"
   )
   target_link_directories(stt_offline_host_test PRIVATE
     "${_SLID_HOST_LIBDIR}"
@@ -2435,13 +2452,16 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_host_test.cpp"
     "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-online-stt-engine-wrapper.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-validate-online-stt.cpp"
+    "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
     "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
+    "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"
   )
   target_include_directories(stt_online_host_test PRIVATE
     "${STT_ONLINE_CPP_ROOT}"
     "${STT_ONLINE_DETECT_ROOT}/common"
     "${STT_ONLINE_DETECT_ROOT}/stt"
     "${SHERPA_ONNX_SRC_ROOT_STT_ONLINE}"
+    "${_ORT_HOST_INCLUDE}"
   )
   target_link_directories(stt_online_host_test PRIVATE
     "${_SLID_HOST_LIBDIR}"
@@ -2489,6 +2509,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     "${TTS_CPP_ROOT}/sherpa-onnx-tts-engine-wrapper.cpp"
     "${TTS_DETECT_ROOT}/tts/sherpa-onnx-validate-tts.cpp"
     "${TTS_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
+    "${TTS_DETECT_ROOT}/common/onnx-model-metadata.cpp"
   )
   target_include_directories(tts_host_test PRIVATE
     "${TTS_CPP_ROOT}"
@@ -2607,4 +2628,8 @@ else()
   target_link_libraries(native_run_exception_test PRIVATE gtest_main)
 endif()
 sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
-  add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
+# The debug-only OOM fault injection (ort/OomInjection.h) is compiled in on the host
+# for this test; -UNDEBUG keeps it on in a Release host build.
+target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
+add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)

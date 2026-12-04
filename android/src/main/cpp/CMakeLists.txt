@@ -9,6 +9,14 @@ set(ANDROID_WEAK_API_DEFS ON CACHE BOOL
 
 project("sherpaonnx")
 
+# The prebuilt sherpa-onnx and ONNX Runtime libraries use the app's
+# libc++_shared.so and need libc++ symbols that NDK r25 and older do not have.
+if(ANDROID_NDK_MAJOR AND ANDROID_NDK_MAJOR LESS 26)
+    message(FATAL_ERROR "react-native-sherpa-onnx needs Android NDK r26 or newer "
+                        "(found r${ANDROID_NDK_MAJOR}). Set ndkVersion in the app's "
+                        "android/build.gradle, for example ndkVersion = \"27.1.12297006\".")
+endif()
+
 # Set C++ standard
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -435,6 +443,7 @@ set(SOURCES
     video/preview/PreviewOptions.cpp
     video/preview/DisplayDecoderChoice.cpp
     video/preview/SurfaceCodecRenderer.cpp
+    video/platform/android/AsyncMediaCodec.cpp
     video/platform/android/MediaCodecSurfaceRenderer.cpp
     video/platform/android/FfmpegSurfaceRenderer.cpp
     video/platform/android/EglWindowGl.cpp
@@ -490,7 +499,7 @@ list(APPEND SOURCES
     video/platform/android/AndroidGpuExport.cpp
 )
 
-# G6: the preview on the GPU compositor (the legacy surface renderers stay selectable).
+# G6: the preview on the GPU compositor (the platform surface renderers stay selectable).
 list(APPEND SOURCES
     video/preview/CompositorRenderer.cpp
     video/preview/LayerSources.cpp
@@ -670,6 +679,14 @@ endif(USE_PDFIUM)
 add_library(sherpaonnx SHARED
     ${SOURCES}
 )
+
+# ort/OomInjection.h (debug-only OOM fault injection) compiles in whenever NDEBUG is
+# undefined. A release-like build type must never get it: the header turns the
+# combination "SHERPAONNX_RELEASE_BUILD without NDEBUG" into a compile error, so a
+# toolchain that drops -DNDEBUG fails the build instead of shipping the injection.
+if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    target_compile_definitions(sherpaonnx PRIVATE SHERPAONNX_RELEASE_BUILD=1)
+endif()
 
 # sherpa-onnx C-API: link by directory + library name only (no IMPORTED target).
 # The .so and headers land in jniLibs and cpp/include/sherpa-onnx via:

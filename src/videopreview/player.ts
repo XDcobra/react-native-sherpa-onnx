@@ -171,9 +171,11 @@ function parseRendererStats(raw: unknown): VideoPreviewRendererStats | null {
     : [];
   const requested = String(r.requested ?? 'auto');
   return {
-    kind: r.kind === 'compositor' ? 'compositor' : 'legacy',
+    kind: r.kind === 'compositor' ? 'compositor' : 'platform',
     requested:
-      requested === 'compositor' || requested === 'legacy' ? requested : 'auto',
+      requested === 'compositor' || requested === 'platform'
+        ? requested
+        : 'auto',
     fps: Number(r.fps ?? 0),
     framesPresented: Number(r.framesPresented ?? 0),
     framesDropped: Number(r.framesDropped ?? 0),
@@ -374,6 +376,12 @@ function wrapPlayer(
       }),
     captureFrame: (opts) =>
       guard(async (): Promise<VideoPreviewFrameCapture> => {
+        if (options?.renderer === 'platform') {
+          throw new VideoPreviewError(
+            VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE,
+            "captureFrame needs the compositor renderer: create the player with renderer: 'compositor'"
+          );
+        }
         const raw = (await NativeSherpaOnnx.videoPreviewCaptureFrame(id, {
           compareTo: opts?.compareTo?.bufferId,
         })) as Record<string, unknown>;
@@ -594,10 +602,10 @@ export async function createVideoPreviewPlayer(
       e
     );
   }
-  if (framing && options?.renderer === 'legacy') {
+  if (framing && options?.renderer === 'platform') {
     throw new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
-      "canvas, fit and crop need the compositor: renderer must not be 'legacy'"
+      "canvas, fit and crop need the compositor: renderer must not be 'platform'"
     );
   }
   try {

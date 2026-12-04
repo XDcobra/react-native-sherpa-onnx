@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "../ort/NativeRunGuard.h"
+#include "../ort/OomInjection.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
 
@@ -101,7 +102,10 @@ class VadEngineWrapper::Impl {
         requestedProvider_, "vad",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           modelConfig.provider = step.engine_provider.c_str();
-          if (!GuardNativeRun("SherpaOnnxCreateVoiceActivityDetector", error, [&] { handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec); })) {
+          if (!GuardNativeRunRethrowOom("SherpaOnnxCreateVoiceActivityDetector", error, [&] {
+                SHERPAONNX_INJECT_OOM("vad", kInit);
+                handle_ = SherpaOnnxCreateVoiceActivityDetector(&modelConfig, bufferSec);
+              })) {
             handle_ = nullptr;
             return false;
           }
@@ -113,6 +117,7 @@ class VadEngineWrapper::Impl {
         });
     if (!ladder.ok) {
       out.error = ladder.error;
+      out.outOfMemory = ladder.out_of_memory;
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -129,14 +134,17 @@ class VadEngineWrapper::Impl {
     if (handle_ == nullptr || samples == nullptr || n <= 0) return;
     // Under a provider other than cpu a failure is VAD_PROVIDER_FAILED.
     sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {
+      SHERPAONNX_INJECT_OOM("vad", kRun);
       SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, samples, n);
     });
   }
 
   void flush() {
     if (handle_ == nullptr) return;
-    sherpa_onnx::RunEngine("VAD", executionProvider_,
-                           [&] { SherpaOnnxVoiceActivityDetectorFlush(handle_); });
+    sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {
+      SHERPAONNX_INJECT_OOM("vad", kRun);
+      SherpaOnnxVoiceActivityDetectorFlush(handle_);
+    });
   }
 
   void reset() {

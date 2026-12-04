@@ -3,6 +3,7 @@
  */
 
 #import "SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 #import <AVFoundation/AVFoundation.h>
 
@@ -34,7 +35,7 @@
         resolve(@(sampleRate));
     } catch (const std::exception &e) {
         NSString *errorMsg = [NSString stringWithFormat:@"Failed to get sample rate: %s", e.what()];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_QUERY_FAILED", errorMsg, nil);
     } catch (...) {
         reject(@"TTS_QUERY_FAILED", @"Failed to get sample rate", nil);
@@ -61,7 +62,7 @@
         resolve(@(numSpeakers));
     } catch (const std::exception &e) {
         NSString *errorMsg = [NSString stringWithFormat:@"Failed to get number of speakers: %s", e.what()];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_QUERY_FAILED", errorMsg, nil);
     } catch (...) {
         reject(@"TTS_QUERY_FAILED", @"Failed to get number of speakers", nil);
@@ -72,6 +73,7 @@
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"tts", ^{
     if (instanceId == nil || [instanceId length] == 0) {
         resolve(nil);
         return;
@@ -108,13 +110,14 @@
         resolve(nil);
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", exception.reason];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", @"unexpected native error"];
-        RCTLogError(@"%@", errorMsg);
+        NSLog(@"%@", errorMsg);
         reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
     }
+    });
 }
 
 @end

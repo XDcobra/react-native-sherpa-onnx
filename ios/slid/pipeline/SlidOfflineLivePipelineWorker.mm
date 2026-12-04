@@ -76,6 +76,9 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
 
   const auto computed =
       slidState_->wrapper->compute(samples, speech.sampleRate);
+  if (!computed.success && computed.outOfMemory) {
+    throw std::runtime_error("LANGUAGE_ID_OUT_OF_MEMORY: " + computed.error);
+  }
   // A run that failed off cpu ends the pipeline (as on Android); other failures stay skipped.
   if (!computed.success && sherpa_onnx::IsProviderFailureMessage(
                                sherpa_onnx::RunErrorText(computed.errorCode, computed.error))) {

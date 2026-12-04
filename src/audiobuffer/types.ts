@@ -193,12 +193,71 @@ export type LiveAudioBufferFramesAppendedEvent =
     });
 
 /**
- * Live-buffer error event. Android: the mic failed while capturing into the buffer. iOS does
- * not send it (a mic that cannot start rejects `startMicToLiveAudioBuffer`).
+ * Live-buffer error event: the mic capture ended after it had started. The audio recorded up to
+ * then stays in the buffer; finalize it as usual. A mic that cannot start rejects
+ * `startMicToLiveAudioBuffer` instead.
  */
 export interface LiveAudioBufferErrorEvent {
   liveBufferId?: string;
   message: string;
+  /**
+   * `AUDIO_MIC_INPUT_LOST` (no input any more, or the recorder died / delivered no audio and one
+   * rebuild did not help) or `AUDIO_MIC_SESSION_RESET_FAILED` (iOS: the audio session could not
+   * be rebuilt after the media services were reset). Absent for other failures.
+   */
+  code?: string;
+}
+
+/** Microphone input a capture is routed to (ids and kinds match `listAvailableInputDevices`). */
+export interface LiveAudioMicInput {
+  id: string;
+  name: string;
+  /** `built_in_mic`, `bluetooth`, `wired_headset`, `usb`, `line`, ... */
+  kind: string;
+}
+
+/** The mic input changed while recording; the capture went on in the same buffer. */
+export interface LiveAudioMicInputChangedEvent {
+  liveBufferId: string;
+  /** The new input; `null` when the system reports none. */
+  input: LiveAudioMicInput | null;
+  reason: 'routeChange' | 'rebuild' | 'resume';
+}
+
+/** Why a mic capture is paused. */
+export type MicPauseReason = 'user' | 'interruption' | 'input_lost';
+
+/**
+ * The capture paused (always with a reason, never silently). Nothing is appended and no live
+ * results arrive until resume; the buffer, spool and live session stay the same.
+ * `user`: `pauseMicToLiveAudioBuffer`. `interruption`: call, Siri, alarm, another app holds the
+ * mic. `input_lost`: no input left or the recorder died (an error event with the code comes too).
+ */
+export interface LiveAudioMicPausedEvent {
+  liveBufferId: string;
+  reason: MicPauseReason;
+}
+
+/** The capture was resumed in the same buffer. */
+export interface LiveAudioMicResumedEvent {
+  liveBufferId: string;
+}
+
+/** State of the mic capture. */
+export interface MicCaptureState {
+  state: 'idle' | 'recording' | 'paused';
+  /** Set while `paused`. */
+  pauseReason: MicPauseReason | null;
+  liveBufferId: string | null;
+}
+
+/**
+ * The interruption is over. `shouldResume` is the system hint. The capture stays paused: call
+ * `resumeMicToLiveAudioBuffer`, or stop and finalize.
+ */
+export interface LiveAudioMicInterruptionEndedEvent {
+  liveBufferId: string;
+  shouldResume: boolean;
 }
 
 /** Callback set for live buffer append/error events. */
@@ -206,6 +265,10 @@ export interface LiveAudioBufferCallbacks {
   onFramesAppended?: (event: LiveAudioBufferFramesAppendedEvent) => void;
   onSegment?: (event: LiveAudioBufferSegmentEvent) => void;
   onError?: (event: LiveAudioBufferErrorEvent) => void;
+  onMicInputChanged?: (event: LiveAudioMicInputChangedEvent) => void;
+  onMicPaused?: (event: LiveAudioMicPausedEvent) => void;
+  onMicResumed?: (event: LiveAudioMicResumedEvent) => void;
+  onMicInterruptionEnded?: (event: LiveAudioMicInterruptionEndedEvent) => void;
 }
 
 export type AudioSegmentationMode = 'off' | 'manual' | 'auto';
@@ -312,6 +375,13 @@ export interface CreateEmptyLiveAudioBufferOptions {
   onSegment?: (event: LiveAudioBufferSegmentEvent) => void;
   /** Optional JS callback for live-buffer errors. */
   onError?: (event: LiveAudioBufferErrorEvent) => void;
+  /** Optional JS callback: the mic input changed while recording. */
+  onMicInputChanged?: (event: LiveAudioMicInputChangedEvent) => void;
+  /** Optional JS callback: the mic capture was paused by an interruption. */
+  onMicPaused?: (event: LiveAudioMicPausedEvent) => void;
+  onMicResumed?: (event: LiveAudioMicResumedEvent) => void;
+  /** Optional JS callback: the interruption ended (`shouldResume` is the system hint). */
+  onMicInterruptionEnded?: (event: LiveAudioMicInterruptionEndedEvent) => void;
 }
 
 /** Mode for creating an offline buffer from a live buffer. */
@@ -407,6 +477,8 @@ export const PipelineAudioErrorCode = {
   BUFFER_EMPTY: 'AUDIO_BUFFER_EMPTY',
   SPOOL_UNAVAILABLE: 'AUDIO_SPOOL_UNAVAILABLE',
   CAPTURE_FAILED: 'AUDIO_CAPTURE_FAILED',
+  MIC_INPUT_LOST: 'AUDIO_MIC_INPUT_LOST',
+  MIC_SESSION_RESET_FAILED: 'AUDIO_MIC_SESSION_RESET_FAILED',
   ALREADY_FINALIZED: 'AUDIO_ALREADY_FINALIZED',
   CURSOR_LAG_EXCEEDED: 'AUDIO_CURSOR_LAG_EXCEEDED',
   TRANSFER_INVALID_STATE: 'AUDIO_TRANSFER_INVALID_STATE',

@@ -7,7 +7,7 @@ namespace video {
 namespace preview {
 
 /**
- * Where iOS' legacy preview puts its `AVSampleBufferDisplayLayer` (E23). The
+ * Where iOS' platform preview puts its `AVSampleBufferDisplayLayer` (E23). The
  * layer shows the coded picture and knows nothing of the clip's display
  * rotation, so it is turned like the clip is displayed: a layer of the view's
  * size whose bounds are swapped for a quarter turn (so that, rotated, it covers

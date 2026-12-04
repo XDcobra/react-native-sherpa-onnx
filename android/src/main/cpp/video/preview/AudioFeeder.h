@@ -110,9 +110,15 @@ class AudioFeeder {
           ++evictedSkips_;
           continue;
         }
+        // The run before is not played out yet: the next wrap waits for it.
+        if (wrapOutstanding_ && renderer_ && renderer_->SupportsContinuousLoop() && wantsLoop &&
+            wantsLoop()) {
+          break;
+        }
         EncodedPacket eos;
         decoder_.Submit(eos);
         Drain(true);
+        if (WrapForLoop()) continue;
         packetsEos_ = true;
         break;
       }
@@ -153,6 +159,23 @@ class AudioFeeder {
     }
   }
 
+  /**
+   * Looping with a continuous output: asked when the track has been fed to its end;
+   * true wraps the feed to the start of the track instead of ending it.
+   */
+  std::function<bool()> wantsLoop;
+  /** Whether the run that ends at `frame` is as long as the picture (else the end is the plain one). */
+  std::function<bool(int64_t frame)> acceptsWrap;
+  /**
+   * The feed wrapped: `frame` is the index (in the frames written to the output since
+   * its flush) of the first frame of the sound's next run.
+   */
+  std::function<void(uint64_t gen, int64_t frame)> onWrap;
+  /** A seek the output's sound runs through (the loop restart) only moves the generation. */
+  void SetGeneration(uint64_t gen) { gen_ = gen; }
+  /** The output played up to the wrap: the next run's end may wrap again. */
+  void WrapConsumed() { wrapOutstanding_ = false; }
+
   void Flush(uint64_t gen) {
     gen_ = gen;
     decoder_.Flush();
@@ -161,6 +184,7 @@ class AudioFeeder {
     pendingOffset_ = 0;
     packetsEos_ = false;
     eosNotified_ = false;
+    wrapOutstanding_ = false;
     evictedSkips_ = 0;
     if (renderer_) renderer_->Flush(gen);
   }
@@ -195,6 +219,25 @@ class AudioFeeder {
     }
     if (frame >= limit) return 0;
     return static_cast<int>(std::min<int64_t>(n, limit - frame));
+  }
+
+  bool WrapForLoop() {
+    if (provider_ || !renderer_ || !renderer_->SupportsContinuousLoop() || !wantsLoop ||
+        !wantsLoop()) {
+      return false;
+    }
+    // Everything the output will have been given when this run's last frame is in.
+    const int64_t frame = renderer_->FramesWritten() + (pendingFrames_ - pendingOffset_) +
+                          ring_.availableRead();
+    if (acceptsWrap && !acceptsWrap(frame)) return false;
+    if (!reader_.SeekTo(0).ok) return false;
+    decoder_.Flush();
+    if (!decoder_.Configure(*reader_.track(), 2).ok) return false;
+    targetUs_ = 0;
+    lastPtsUs_ = 0;
+    wrapOutstanding_ = true;
+    if (onWrap) onWrap(gen_, frame);
+    return true;
   }
 
   void Drain(bool) {
@@ -240,6 +283,7 @@ class AudioFeeder {
   int64_t pendingBaseUs_ = 0;
   bool packetsEos_ = false;
   bool eosNotified_ = false;
+  bool wrapOutstanding_ = false;
   int64_t evictedSkips_ = 0;
 };
 

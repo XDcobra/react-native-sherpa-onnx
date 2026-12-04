@@ -1,4 +1,4 @@
-// E23: iOS' legacy preview turns its sample-buffer layer by the clip's display
+// E23: iOS platform preview turns its sample-buffer layer by the clip's display
 // rotation and mirror. The placement is checked against the display model
 // (rotate the coded picture clockwise, then mirror it, fit it into the view) at
 // the coded corners and the centre, for every rotation, mirror and view shape.

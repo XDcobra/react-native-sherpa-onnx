@@ -6,8 +6,10 @@
  */
 
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "../ort/OomInjection.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
+#include "sherpa-onnx-tts-accepts-text.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -113,6 +115,8 @@ public:
     bool initialized = false;
     std::string modelDir;
     TtsModelKind modelKind = TtsModelKind::kUnknown;
+    /** TtsAcceptsText() of the loaded engine (see sherpa-onnx-tts-accepts-text.h). */
+    bool acceptsText = true;
     std::optional<sherpa_onnx::cxx::OfflineTts> tts;
     /** The execution provider that runs (after the init fallback). */
     std::string executionProvider = "cpu";
@@ -140,7 +144,8 @@ TtsInitializeResult TtsWrapper::initialize(
     const std::optional<int32_t>& maxNumSentences,
     const std::optional<float>& silenceScale,
     const std::optional<std::string>& provider,
-    const std::optional<std::string>& lexiconLanguageId
+    const std::optional<std::string>& lexiconLanguageId,
+    const std::optional<std::string>& lexicon
 ) {
     TtsInitializeResult result;
     result.success = false;
@@ -155,6 +160,7 @@ TtsInitializeResult TtsWrapper::initialize(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kInit);
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
@@ -169,24 +175,33 @@ TtsInitializeResult TtsWrapper::initialize(
             return result;
         }
 
-        const std::string missingLexicon = MissingTtsLexiconFile(
-            detect.selectedKind, detect.lexiconLanguages, lexiconLanguageId.value_or(""));
-        if (!missingLexicon.empty()) {
-            result.error = TtsLexiconMissingMessage(missingLexicon);
-            LOGE("%s", result.error.c_str());
-            return result;
-        }
-
-        std::string lexiconPath = ResolveTtsLexiconPaths(
-            detect.selectedKind,
-            detect.lexiconLanguages,
-            lexiconLanguageId.value_or(""));
-        if (!lexiconPath.empty()) {
-            detect.paths.lexicon = lexiconPath;
-        } else if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
-            result.error = "lexiconLanguageId '" + *lexiconLanguageId + "' not found in detected lexiconLanguages";
-            LOGE("%s", result.error.c_str());
-            return result;
+        const bool explicitLexicon = lexicon.has_value() && !lexicon->empty();
+        if (explicitLexicon) {
+            // An explicit lexicon replaces what the pack ships: no detection, no language id.
+            if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
+                result.error = "lexicon and lexiconLanguageId cannot be combined";
+                LOGE("%s", result.error.c_str());
+                return result;
+            }
+            const std::string invalid = ValidateExplicitTtsLexicon(detect.selectedKind, *lexicon);
+            if (!invalid.empty()) {
+                result.error = invalid;
+                LOGE("%s", result.error.c_str());
+                return result;
+            }
+            detect.paths.lexicon = *lexicon;
+        } else {
+            std::string lexiconPath = ResolveTtsLexiconPaths(
+                detect.selectedKind,
+                detect.lexiconLanguages,
+                lexiconLanguageId.value_or(""));
+            if (!lexiconPath.empty()) {
+                detect.paths.lexicon = lexiconPath;
+            } else if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
+                result.error = "lexiconLanguageId '" + *lexiconLanguageId + "' not found in detected lexiconLanguages";
+                LOGE("%s", result.error.c_str());
+                return result;
+            }
         }
 
         switch (detect.selectedKind) {
@@ -307,7 +322,10 @@ TtsInitializeResult TtsWrapper::initialize(
                 return true;
             });
         if (!ladder.ok) {
-            result.error = ladder.error;
+            // Out of memory ends the init fallback and keeps its code.
+            result.error = ladder.out_of_memory
+                ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + ladder.error
+                : ladder.error;
             LOGE("[SherpaOnnx:init] tts Create Get()==null branch=reject");
             return result;
         }
@@ -318,8 +336,15 @@ TtsInitializeResult TtsWrapper::initialize(
         pImpl->initialized = true;
         pImpl->modelDir = modelDir;
         pImpl->modelKind = detect.selectedKind;
+        {
+            std::string readError;
+            pImpl->acceptsText = TtsAcceptsText(
+                detect.selectedKind, detect.paths.lexicon, detect.paths.ttsModel, &readError);
+            if (!readError.empty()) LOGE("TTS: %s; treating the model as having no character frontend", readError.c_str());
+        }
+        result.acceptsText = pImpl->acceptsText;
 
-        LOGI("TTS: Initialization successful");
+        LOGI("TTS: Initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
         LOGI("TTS: Sample rate: %d Hz", pImpl->tts.value().SampleRate());
         LOGI("TTS: Number of speakers: %d", pImpl->tts.value().NumSpeakers());
 
@@ -327,7 +352,10 @@ TtsInitializeResult TtsWrapper::initialize(
         result.detectedModels = detect.detectedModels;
         return result;
     } catch (const std::exception& e) {
-        result.error = std::string("TTS init exception: ") + e.what();
+        const TtsGenerateError oom = TtsErrorFromException(e);
+        result.error = oom.code == kTtsErrorOom
+            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            : std::string("TTS init exception: ") + e.what();
         LOGE("TTS: Exception during initialization: %s", e.what());
         return result;
     } catch (...) {
@@ -373,6 +401,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
     }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kInit);
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
@@ -494,7 +523,10 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 return true;
             });
         if (!ladder.ok) {
-            result.error = ladder.error;
+            // Out of memory ends the init fallback and keeps its code.
+            result.error = ladder.out_of_memory
+                ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + ladder.error
+                : ladder.error;
             LOGE("[SherpaOnnx:init] tts custom Create Get()==null branch=reject");
             return result;
         }
@@ -505,13 +537,23 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         pImpl->initialized = true;
         pImpl->modelDir = "custom";
         pImpl->modelKind = selectedKind;
+        {
+            std::string readError;
+            pImpl->acceptsText = TtsAcceptsText(
+                selectedKind, paths.lexicon, paths.ttsModel, &readError);
+            if (!readError.empty()) LOGE("TTS: %s; treating the model as having no character frontend", readError.c_str());
+        }
+        result.acceptsText = pImpl->acceptsText;
 
-        LOGI("TTS: Custom initialization successful");
+        LOGI("TTS: Custom initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
         result.success = true;
         result.detectedModels.push_back({modelType, "custom"});
         return result;
     } catch (const std::exception& e) {
-        result.error = std::string("TTS custom init exception: ") + e.what();
+        const TtsGenerateError oom = TtsErrorFromException(e);
+        result.error = oom.code == kTtsErrorOom
+            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            : std::string("TTS custom init exception: ") + e.what();
         LOGE("TTS: Exception during custom initialization: %s", e.what());
         return result;
     } catch (...) {
@@ -545,7 +587,13 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     }
 
+    if (!pImpl->acceptsText) {
+        SetGenerateError(&result, TtsErrorLexiconMissing());
+        return result;
+    }
+
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Generating speech for text: %s (sid=%d, speed=%.2f)",
              text.c_str(), sid, speed);
 
@@ -594,7 +642,13 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         return result;
     }
 
+    if (!pImpl->acceptsText) {
+        SetGenerateError(&result, TtsErrorLexiconMissing());
+        return result;
+    }
+
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Generating speech for text: %s (sid=%d, speed=%.2f, num_steps=%d)",
              text.c_str(), sid, speed, numSteps);
 
@@ -650,8 +704,13 @@ TtsWrapper::AudioResult TtsWrapper::generate(
             SetGenerateError(&result, TtsErrorEmptyText());
             return result;
         }
+        if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
+            SetGenerateError(&result, TtsErrorLexiconMissing());
+            return result;
+        }
 
         try {
+            SHERPAONNX_INJECT_OOM("tts", kRun);
             sherpa_onnx::cxx::GenerationConfig gc;
             gc.speed = speed;
             gc.sid = sid;
@@ -697,8 +756,13 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         SetGenerateError(&result, TtsErrorEmptyText());
         return result;
     }
+    if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
+        SetGenerateError(&result, TtsErrorLexiconMissing());
+        return result;
+    }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         sherpa_onnx::cxx::GenerationConfig gc;
         gc.silence_scale = cloning->silence_scale;
         gc.speed = speed;
@@ -744,6 +808,18 @@ void KeepFinalAudio(Generated& generated, TtsWrapper::AudioResult* finalAudio,
         SetGenerateError(finalAudio, TtsErrorForEmptyOutput(kind));
     }
 }
+
+// ZipVoice runs all flow-matching steps of a sentence before it calls back. With step
+// progress it also calls back after each step (n = 0 samples), so progress moves inside a
+// sentence and a stop (callback returns 0) takes effect after the current step. A value the
+// caller set in extra wins.
+void EnableStepProgress(sherpa_onnx::cxx::GenerationConfig& gc, bool hasCallback,
+                        TtsModelKind kind) {
+    if (hasCallback && kind == TtsModelKind::kZipvoice &&
+        gc.extra.find("step_progress") == gc.extra.end()) {
+        gc.extra["step_progress"] = "1";
+    }
+}
 }  // namespace
 
 bool TtsWrapper::generateStream(
@@ -765,7 +841,13 @@ bool TtsWrapper::generateStream(
         return false;
     }
 
+    if (!pImpl->acceptsText) {
+        SetGenerateError(finalAudio, TtsErrorLexiconMissing());
+        return false;
+    }
+
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Streaming generation for text: %s (sid=%d, speed=%.2f)",
              text.c_str(), sid, speed);
 
@@ -817,7 +899,13 @@ bool TtsWrapper::generateStream(
         return false;
     }
 
+    if (!pImpl->acceptsText) {
+        SetGenerateError(finalAudio, TtsErrorLexiconMissing());
+        return false;
+    }
+
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Streaming generation for text: %s (sid=%d, speed=%.2f, num_steps=%d)",
              text.c_str(), sid, speed, numSteps);
 
@@ -874,7 +962,12 @@ bool TtsWrapper::generateStream(
             SetGenerateError(finalAudio, TtsErrorEmptyText());
             return false;
         }
+        if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
+            SetGenerateError(finalAudio, TtsErrorLexiconMissing());
+            return false;
+        }
         try {
+            SHERPAONNX_INJECT_OOM("tts", kRun);
             auto callbackCopy = callback;
             auto shim = [](const float *samples, int32_t numSamples, float progress, void *arg) -> int32_t {
                 auto *cb = reinterpret_cast<TtsStreamCallback*>(arg);
@@ -890,6 +983,7 @@ bool TtsWrapper::generateStream(
             if (!cloning->extra.empty()) {
                 gc.extra = cloning->extra;
             }
+            EnableStepProgress(gc, callbackCopy != nullptr, pImpl->modelKind);
             ApplyPhonemesToGc(gc, *cloning);
             auto generated = pImpl->tts.value().Generate(
                 text,
@@ -924,8 +1018,13 @@ bool TtsWrapper::generateStream(
         SetGenerateError(finalAudio, TtsErrorEmptyText());
         return false;
     }
+    if (!pImpl->acceptsText && !HasPhonemeOrTokenInput(cloning)) {
+        SetGenerateError(finalAudio, TtsErrorLexiconMissing());
+        return false;
+    }
 
     try {
+        SHERPAONNX_INJECT_OOM("tts", kRun);
         auto callbackCopy = callback;
         auto shim = [](const float *samples, int32_t numSamples, float progress, void *arg) -> int32_t {
             auto *cb = reinterpret_cast<TtsStreamCallback*>(arg);
@@ -942,6 +1041,7 @@ bool TtsWrapper::generateStream(
         gc.reference_text = cloning->reference_text;
         gc.num_steps = cloning->num_steps;
         gc.extra = cloning->extra;
+        EnableStepProgress(gc, callbackCopy != nullptr, pImpl->modelKind);
         ApplyPhonemesToGc(gc, *cloning);
 
         auto generated = pImpl->tts.value().Generate(
@@ -984,12 +1084,17 @@ bool TtsWrapper::isInitialized() const {
     return pImpl->initialized;
 }
 
+bool TtsWrapper::acceptsText() const {
+    return pImpl->initialized && pImpl->acceptsText;
+}
+
 void TtsWrapper::release() {
     if (pImpl->initialized) {
         pImpl->tts.reset();
         pImpl->initialized = false;
         pImpl->modelDir.clear();
         pImpl->modelKind = TtsModelKind::kUnknown;
+        pImpl->acceptsText = true;
         LOGI("TTS: Resources released");
     }
 }

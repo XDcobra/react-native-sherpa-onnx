@@ -12,6 +12,9 @@ import OfflinePipelineShowcaseScreen from '../screens/offline-pipeline-showcase/
 import LivePipelineShowcaseScreen from '../screens/live-pipeline-showcase/LivePipelineShowcaseScreen';
 import GenerateTimestampScreen from '../screens/generate-timestamp/GenerateTimestampScreen';
 import DownloadShowcaseScreen from '../screens/download-showcase/DownloadShowcaseScreen';
+import LexiconsScreen, {
+  LEXICON_AUTO_RUN,
+} from '../screens/lexicons/LexiconsScreen';
 import VADScreen from '../screens/vad/VADScreen';
 import KeywordSpottingScreen from '../screens/kws/KeywordSpottingScreen';
 import AudioTaggingScreen from '../screens/audio-tagging/AudioTaggingScreen';
@@ -30,6 +33,7 @@ import OCRScreen from '../screens/ocr/OCRScreen';
 import VideoPreviewScreen from '../screens/video-preview/VideoPreviewScreen';
 import CompositionScreen from '../screens/composition/CompositionScreen';
 import AudioMixScreen from '../screens/audio-mix/AudioMixScreen';
+import MicInputRoutingScreen from '../screens/mic-input-routing/MicInputRoutingScreen';
 import VideoOcrPipelineScreen from '../screens/video-ocr-pipeline/VideoOcrPipelineScreen';
 import DocumentsScreen from '../screens/documents/DocumentsScreen';
 import ReaderScreen from '../screens/reader/ReaderScreen';
@@ -38,7 +42,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export default function RootNavigator() {
   return (
     <Stack.Navigator
-      initialRouteName="Home"
+      initialRouteName={LEXICON_AUTO_RUN ? 'Lexicons' : 'Home'}
       screenOptions={{
         headerStyle: {
           backgroundColor: '#FFFFFF',
@@ -125,6 +129,20 @@ export default function RootNavigator() {
         component={DownloadShowcaseScreen}
         options={{
           title: 'Downloadmanager',
+        }}
+      />
+      <Stack.Screen
+        name="Lexicons"
+        component={LexiconsScreen}
+        options={{
+          title: 'Lexicons',
+        }}
+      />
+      <Stack.Screen
+        name="MicInputRouting"
+        component={MicInputRoutingScreen}
+        options={{
+          title: 'Microphone Input Routing',
         }}
       />
       <Stack.Screen

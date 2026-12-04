@@ -6,6 +6,9 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import com.sherpaonnx.text.pipeline.TextSegment
@@ -53,6 +56,8 @@ class SttPipelineWorker(
   private var unitsWritten = 0L
   @Volatile
   private var error: String? = null
+  @Volatile
+  private var errorCode: String? = null
   private var audioCursorId: Int = -1
   private val drainScratch = FloatArray(chunkSize)
 
@@ -72,6 +77,8 @@ class SttPipelineWorker(
     val text: String,
     val tokens: Array<String>,
     val timestampsUs: LongArray,
+    /** Segment start on the stream timeline in µs; null when the model reports none. */
+    val startTimeUs: Long?,
   )
 
   private fun readResult(): StreamResult {
@@ -94,7 +101,13 @@ class SttPipelineWorker(
       }
       else -> LongArray(0)
     }
-    return StreamResult(text = text, tokens = tokens, timestampsUs = timestampsUs)
+    val startTimeUs = (raw?.get("startTimeUs") as? Number)?.toLong()
+    return StreamResult(
+      text = text,
+      tokens = tokens,
+      timestampsUs = timestampsUs,
+      startTimeUs = startTimeUs,
+    )
   }
 
   override fun start() {
@@ -107,6 +120,11 @@ class SttPipelineWorker(
     inputEntry.addAppendListener(appendListener!!)
 
     executor.submit { runLoop() }
+  }
+
+  private fun failOutOfMemory(detail: String?) {
+    errorCode = SttErrorCodes.STT_OUT_OF_MEMORY
+    error = detail?.takeIf { it.isNotBlank() } ?: "Not enough memory for speech-to-text"
   }
 
   private fun previewForLog(s: String, maxChars: Int = 96): String {
@@ -166,6 +184,7 @@ class SttPipelineWorker(
               text = result.text,
               tokens = result.tokens,
               timestampsUs = result.timestampsUs,
+              startTimeUs = result.startTimeUs,
               source = "stt_stream",
               meta = segmentMeta,
             )
@@ -174,6 +193,7 @@ class SttPipelineWorker(
                 text = result.text,
                 tokens = result.tokens,
                 timestampsUs = result.timestampsUs,
+                startTimeUs = result.startTimeUs,
                 source = "stt_stream",
                 segmentIndex = segmentIndex,
                 meta = segmentMeta,
@@ -186,9 +206,24 @@ class SttPipelineWorker(
           SherpaOnnxOnlineSttHelper.nativeResetStream(instanceId, streamId)
         }
       }
+    } catch (e: NativeOutOfMemoryException) {
+      failOutOfMemory(e.message)
+    } catch (e: OutOfMemoryError) {
+      failOutOfMemory(e.message)
     } catch (e: Exception) {
-      // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the native wrapper.
-      error = ProviderErrors.completionError(e, "Unknown error in STT pipeline")
+      if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {
+        // A native wrapper reported the allocation failure as text.
+        failOutOfMemory(e.message)
+      } else {
+        // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the native wrapper.
+        val providerFailure = ProviderErrors.providerFailureOf(e)
+        errorCode = providerFailure?.code ?: SttErrorCodes.TRANSCRIBE_FAILED
+        error = ProviderErrors.completionError(e, "Unknown error in STT pipeline")
+      }
+    } catch (e: Error) {
+      // No Error may end the worker unreported.
+      errorCode = SttErrorCodes.INTERNAL_ERROR
+      error = e.message ?: "Unknown error in STT pipeline"
     } finally {
       inputEntry.releaseCursor(audioCursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -251,6 +286,7 @@ class SttPipelineWorker(
         text = result.text,
         tokens = result.tokens,
         timestampsUs = result.timestampsUs,
+        startTimeUs = result.startTimeUs,
         source = "stt_stream",
         meta = segmentMeta,
       )
@@ -259,6 +295,7 @@ class SttPipelineWorker(
           text = result.text,
           tokens = result.tokens,
           timestampsUs = result.timestampsUs,
+          startTimeUs = result.startTimeUs,
           source = "stt_stream",
           segmentIndex = segmentIndex,
           meta = segmentMeta,
@@ -344,6 +381,7 @@ class SttPipelineWorker(
     unitsRead = unitsRead,
     unitsWritten = unitsWritten,
     error = error,
+    errorCode = errorCode,
   )
 
   override fun release() {

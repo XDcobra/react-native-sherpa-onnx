@@ -27,20 +27,27 @@ import {
   type ForegroundDownloadTask,
 } from './foregroundDownload';
 import { emitDownloadProgress, emitModelsListUpdated } from './downloadEvents';
+import {
+  type FailedDownloadRecord,
+  clearFailedDownload,
+  listFailedDownloads,
+  readFailedDownload,
+} from './failedDownload';
 import { listDownloadedModels } from './localModels';
 import { consumePausedExtractionRequest } from './modelExtraction';
 import {
   getArchivePath,
   getDownloadStatePath,
   getModelDir,
-  getNativeAssetExtractedModelDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
+  ACTIVE_TEMP_DIR_TOKEN,
   getTempModelDir,
 } from './paths';
+import { resolveSourceIdForCategory } from './sourceResolution';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
-import { getArchiveBytes, getSupplementBytes } from './supplementFiles';
-import { getModelById } from './registry';
+import { getArchiveBytes } from './modelBytes';
+import { getModelById, refreshModels } from './registry';
 import {
   assertSupportedLayout,
   assertValidLayoutAssets,
@@ -48,11 +55,17 @@ import {
 import {
   type DownloadOptions,
   type DownloadResult,
+  type IncompleteDownload,
+  type InterruptedDownload,
   type ModelMeta,
   ModelCategory,
   PauseError,
 } from './types';
-import { checkDiskSpace, removeDirectoryRecursive } from './validation';
+import {
+  checkDiskSpace,
+  removeDirectoryRecursive,
+  removeModelTempDirs,
+} from './validation';
 
 const DOWNLOAD_STATE_PREFIX = '.download-state-';
 const DOWNLOAD_STATE_SUFFIX = '.json';
@@ -137,17 +150,13 @@ async function cleanupCanceledDownload(
   }
 
   try {
-    await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
-  } catch {
-    // ignore
-  }
-
-  try {
     const readyMarkerPath = getReadyMarkerPath(category, id, sourceId);
     await removeIfExists(readyMarkerPath);
   } catch {
     // ignore
   }
+
+  await removeModelTempDirs(category, id, sourceId);
 }
 
 /** Configure foreground download manager (parallel multi-asset limit). */
@@ -246,12 +255,7 @@ function trackDownloadTask({
           return;
         }
 
-        // Supplements download after the archive, so the total counts them too.
-        const archiveTotal = bytesTotal ?? getArchiveBytes(model);
-        const total =
-          archiveTotal > 0
-            ? archiveTotal + getSupplementBytes(model)
-            : archiveTotal;
+        const total = bytesTotal ?? getArchiveBytes(model);
         const percent = total > 0 ? (bytesDownloaded / total) * 100 : 0;
         const progress = {
           bytesProcessed: bytesDownloaded,
@@ -348,6 +352,7 @@ function trackDownloadTask({
         }
 
         if (operation.aborted || opts?.signal?.aborted) {
+          // Reject only once the state is clean, so the caller can list right away.
           cleanupCanceledDownload(
             category,
             id,
@@ -356,8 +361,9 @@ function trackDownloadTask({
             downloadPath,
             modelDir,
             statePath
-          ).catch(() => {});
-          safeReject(createAbortError());
+          )
+            .catch(() => {})
+            .then(() => safeReject(createAbortError()));
           return;
         }
 
@@ -372,17 +378,22 @@ function trackDownloadTask({
     if (opts?.signal) {
       abortHandler = () => {
         operation.aborted = true;
-        cancelForegroundDownload(taskId).catch(() => {});
-        cleanupCanceledDownload(
-          category,
-          id,
-          sourceId,
-          isArchive,
-          downloadPath,
-          modelDir,
-          statePath
-        ).catch(() => {});
-        safeReject(createAbortError());
+        // The caller's promise rejects after the cleanup, so it finds a clean state.
+        cancelForegroundDownload(taskId)
+          .catch(() => {})
+          .then(() =>
+            cleanupCanceledDownload(
+              category,
+              id,
+              sourceId,
+              isArchive,
+              downloadPath,
+              modelDir,
+              statePath
+            )
+          )
+          .catch(() => {})
+          .then(() => safeReject(createAbortError()));
       };
       opts.signal.addEventListener('abort', abortHandler);
     }
@@ -442,7 +453,12 @@ async function downloadModelOnce(
   const isArchive = model.layout.kind === 'archive';
   const modelDir = getModelDir(category, id, sourceId);
   const statePath = getDownloadStatePath(category, id, sourceId);
-  const tempDir = getTempModelDir(category, id, 'active', sourceId);
+  const tempDir = getTempModelDir(
+    category,
+    id,
+    ACTIVE_TEMP_DIR_TOKEN,
+    sourceId
+  );
 
   const diskSpaceCheck = await checkDiskSpace(model.bytes);
   if (!diskSpaceCheck.success) {
@@ -496,6 +512,9 @@ async function downloadModelOnce(
       resumeFailedAssetIndices = [];
     }
   }
+
+  // A fresh download replaces the failure record of an earlier attempt.
+  await clearFailedDownload(category, id, sourceId);
 
   const downloadState: DownloadStateFile = {
     modelId: id,
@@ -691,35 +710,6 @@ async function downloadModelOnce(
       }
 
       await moveFile(tempDir, modelDir);
-
-      const firstRelativePath = normalizeRelativePath(
-        primaryAsset.relativePath
-      );
-      const finalPrimaryPath = `${modelDir}/${firstRelativePath}`;
-
-      return runPostDownloadProcessing({
-        category,
-        id,
-        model,
-        downloadPath: finalPrimaryPath,
-        modelDir,
-        isArchive: false,
-        statePath,
-        signal: opts?.signal,
-        verifyChecksum: false,
-        verifySupplementChecksum: opts?.verifyChecksum,
-        onChecksumMismatch: opts?.onChecksumMismatch,
-        deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
-        onProgress: opts?.onProgress,
-        showExtractionNotifications: opts?.showExtractionNotifications,
-        getDownloadedList: () =>
-          listDownloadedModels(category, { source: sourceId }),
-        extractionOperationId: `extract:${makeModelOperationKey(
-          category,
-          id,
-          sourceId
-        )}`,
-      });
     } catch (error) {
       if (error instanceof PauseError) {
         throw error;
@@ -733,6 +723,55 @@ async function downloadModelOnce(
       await removeDirectoryRecursive(tempDir);
       await removeDirectoryRecursive(modelDir);
       await removeIfExists(statePath);
+      throw error;
+    }
+
+    // Outside the try above: its cleanup is for transfer errors only. Post-processing
+    // keeps what a retry or resume needs (failure record, extracted model dir, paused
+    // finish state) and must not have that undone.
+    const finalPrimaryPath = `${modelDir}/${normalizeRelativePath(
+      primaryAsset.relativePath
+    )}`;
+
+    try {
+      return await runPostDownloadProcessing({
+        category,
+        id,
+        model,
+        downloadPath: finalPrimaryPath,
+        modelDir,
+        isArchive: false,
+        statePath,
+        signal: opts?.signal,
+        verifyChecksum: false,
+        onChecksumMismatch: opts?.onChecksumMismatch,
+        deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
+        onProgress: opts?.onProgress,
+        showExtractionNotifications: opts?.showExtractionNotifications,
+        getDownloadedList: () =>
+          listDownloadedModels(category, { source: sourceId }),
+        extractionOperationId: `extract:${makeModelOperationKey(
+          category,
+          id,
+          sourceId
+        )}`,
+      });
+    } catch (error) {
+      // A cancel cleans up like in the archive flow. Failures and pauses keep what
+      // post-processing stored for a retry or resume.
+      if (isAbortError(error)) {
+        await cleanupCanceledDownload(
+          category,
+          id,
+          sourceId,
+          false,
+          finalPrimaryPath,
+          modelDir,
+          statePath
+        );
+        await removeDirectoryRecursive(modelDir);
+        await removeDirectoryRecursive(tempDir);
+      }
       throw error;
     }
   }
@@ -816,36 +855,18 @@ async function listDownloadStateModelIds(
   return ids;
 }
 
+/**
+ * Downloads that can be resumed or retried: transfers that were paused or interrupted
+ * (`phase: 'downloading'`) and downloads whose post-download processing failed
+ * (`phase: 'failed'`). Listing never restarts anything.
+ */
 export async function getIncompleteDownloads(
   category: ModelCategory,
   options?: { source?: string | 'default' }
-): Promise<
-  Array<{
-    modelId: string;
-    category: ModelCategory;
-    phase: 'downloading';
-    startedAt: string;
-    downloadPath: string;
-    model: ModelMeta;
-    bytesDownloaded?: number;
-    totalBytes?: number;
-  }>
-> {
-  const statesByModelId = new Map<
-    string,
-    {
-      modelId: string;
-      category: ModelCategory;
-      phase: 'downloading';
-      startedAt: string;
-      downloadPath: string;
-      model: ModelMeta;
-      bytesDownloaded?: number;
-      totalBytes?: number;
-    }
-  >();
+): Promise<IncompleteDownload[]> {
+  const statesByModelId = new Map<string, InterruptedDownload>();
 
-  const sourceId = resolveSourceId(options?.source);
+  const sourceId = resolveSourceIdForCategory(category, options?.source);
 
   const stateModelIds = await listDownloadStateModelIds(category, sourceId);
 
@@ -904,11 +925,90 @@ export async function getIncompleteDownloads(
     }
   }
 
-  return [...statesByModelId.values()];
+  const failed: IncompleteDownload[] = [];
+  for (const record of await listFailedDownloads(category, sourceId)) {
+    if (statesByModelId.has(record.modelId)) {
+      continue;
+    }
+    if (
+      await exists(
+        getReadyMarkerPath(category, record.modelId, record.sourceId)
+      )
+    ) {
+      await clearFailedDownload(category, record.modelId, record.sourceId);
+      continue;
+    }
+    failed.push({
+      modelId: record.modelId,
+      sourceId: record.sourceId,
+      category: record.category,
+      phase: 'failed',
+      model: record.model,
+      failedStep: record.failedStep,
+      errorCode: record.errorCode,
+      message: record.message,
+      retryFrom: record.retryFrom,
+      failedAt: record.failedAt,
+    });
+  }
+
+  return [...statesByModelId.values(), ...failed];
 }
 
 /**
- * Resume an incomplete download for `id`.
+ * Retry of a failed download from `finish`: the extracted model directory is still
+ * there, so only the ready marker and the manifest are missing.
+ */
+async function finishInstallFromKept(
+  record: Pick<FailedDownloadRecord, 'modelId' | 'sizeOnDisk' | 'model'> & {
+    category: ModelCategory;
+    sourceId: string;
+  },
+  opts?: DownloadOptions
+): Promise<DownloadResult> {
+  const { category, modelId, model } = record;
+  const sourceId = resolveSourceId(record.sourceId);
+  const modelDir = getModelDir(category, modelId, sourceId);
+
+  if (!(await exists(modelDir))) {
+    // The kept files are gone; nothing to finish.
+    await clearFailedDownload(category, modelId, sourceId);
+    return downloadModel(category, modelId, {
+      ...opts,
+      source: sourceId,
+      overwrite: false,
+    });
+  }
+
+  return runPostDownloadProcessing({
+    category,
+    id: modelId,
+    model,
+    downloadPath: getArchivePath(
+      category,
+      modelId,
+      model.layout,
+      model.assets,
+      sourceId
+    ),
+    modelDir,
+    isArchive: model.layout.kind === 'archive',
+    statePath: getDownloadStatePath(category, modelId, sourceId),
+    signal: opts?.signal,
+    verifyChecksum: opts?.verifyChecksum,
+    onChecksumMismatch: opts?.onChecksumMismatch,
+    deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
+    onProgress: opts?.onProgress,
+    getDownloadedList: () =>
+      listDownloadedModels(category, { source: sourceId }),
+    finishOnly: { sizeOnDisk: record.sizeOnDisk },
+  });
+}
+
+/**
+ * Resume an incomplete download for `id`. For a failed download (see
+ * `getIncompleteDownloads`) it continues from its `retryFrom` step; the failure record
+ * goes away on success.
  * @throws {DownloadError} `DOWNLOAD_UNKNOWN_SOURCE` — `source` is not registered.
  * @throws {DownloadError} `DOWNLOAD_NETWORK_FAILED` — transport failed before an HTTP status.
  * @throws {DownloadError} `DOWNLOAD_HTTP_STATUS` — server returned a non-success status.
@@ -924,11 +1024,27 @@ export async function resumeDownload(
   id: string,
   opts?: DownloadOptions
 ): Promise<DownloadResult> {
-  const sourceId = resolveSourceId(opts?.source);
+  const sourceId = resolveSourceIdForCategory(category, opts?.source);
   consumePausedExtractionRequest(category, id, sourceId);
 
   if (opts?.signal?.aborted) {
     throw createAbortError();
+  }
+
+  const failed = await readFailedDownload(category, id, sourceId);
+  if (failed?.retryFrom === 'finish') {
+    return finishInstallFromKept(failed, opts);
+  }
+  if (failed) {
+    // A source can replace a file under the same name; take the current digest.
+    try {
+      await refreshModels(category, {
+        forceRefresh: true,
+        source: failed.sourceId,
+      });
+    } catch {
+      // Offline: the cached entry is used.
+    }
   }
 
   return downloadModel(category, id, {
@@ -943,7 +1059,7 @@ export async function pauseDownload(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const baseTaskId = makeDownloadTaskId(category, id, sourceId);
 
   const matching: ActiveDownloadOperation[] = [];
@@ -979,7 +1095,7 @@ export async function deleteIncompleteDownload(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const taskId = makeDownloadTaskId(category, id, sourceId);
 
   await cancelForegroundDownload(taskId);
@@ -988,10 +1104,6 @@ export async function deleteIncompleteDownload(
     for (let index = 0; index < model.assets.length; index += 1) {
       await cancelForegroundDownload(`${taskId}:${index}`);
     }
-  }
-  for (const supplement of model?.supplements ?? []) {
-    const fileName = supplement.relativePath.split('/').pop();
-    await cancelForegroundDownload(`${taskId}:supplement:${fileName}`);
   }
 
   activeDownloadTasks.delete(taskId);
@@ -1020,18 +1132,9 @@ export async function deleteIncompleteDownload(
   if (await exists(statePath)) {
     await unlink(statePath);
   }
+  await clearFailedDownload(category, id, sourceId);
 
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
-  if (await exists(baseDir)) {
-    const entries = await readDir(baseDir);
-    for (const entry of entries) {
-      if (entry.name.startsWith(`.tmp-${id}-`) && entry.isDirectory()) {
-        await removeDirectoryRecursive(`${baseDir}/${entry.name}`);
-      }
-    }
-  }
-
-  await removeDirectoryRecursive(getNativeAssetExtractedModelDir(id));
+  await removeModelTempDirs(category, id, sourceId);
 
   try {
     const list = await listDownloadedModels(category, { source: sourceId });

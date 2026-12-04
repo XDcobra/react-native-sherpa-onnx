@@ -1,6 +1,8 @@
 #include "pyannote-segmentation-model.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderLadder.h"
+#include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <array>
@@ -173,6 +175,9 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
         if (!last.ok) {
           // A half-built session is not kept for the next step.
           Release();
+          // Out of memory ends the ladder (ProviderLadderResult::out_of_memory);
+          // `last` keeps its code.
+          if (last.code == kErrOutOfMemory) throw sherpaonnx::NativeBadAlloc(last.message);
           *error = last.message;
         }
         return last.ok;
@@ -202,6 +207,7 @@ Status PyannoteSegmentationModel::LoadOnce(const PyannoteLoadOptions& options) {
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kInit);
     auto impl = std::make_unique<Impl>();
     impl->session_options.SetIntraOpNumThreads(
         std::max(1, options.num_threads));
@@ -310,11 +316,12 @@ Status PyannoteSegmentationModel::LoadOnce(const PyannoteLoadOptions& options) {
     return Status::Ok();
   } catch (const Ort::Exception& e) {
     Release();
-    return Status::Fail(kErrModelLoad,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrModelLoad,
                         std::string("ORT exception: ") + e.what());
   } catch (const std::exception& e) {
     Release();
-    return Status::Fail(kErrModelLoad, std::string("exception: ") + e.what());
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrModelLoad,
+                        std::string("exception: ") + e.what());
   }
 }
 
@@ -333,6 +340,7 @@ Status PyannoteSegmentationModel::ForwardWindow(
   }
 
   try {
+    SHERPAONNX_INJECT_OOM("diarization", kRun);
     auto memory_info =
         Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     std::array<int64_t, 3> shape = {1, 1, meta_.window_size};
@@ -375,10 +383,10 @@ Status PyannoteSegmentationModel::ForwardWindow(
     *out_num_frames = num_frames;
     return Status::Ok();
   } catch (const Ort::Exception& e) {
-    return Status::Fail(kErrInference,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrInference,
                         std::string("ORT Run failed: ") + e.what());
   } catch (const std::exception& e) {
-    return Status::Fail(kErrInference,
+    return Status::Fail(IsOutOfMemory(e) ? kErrOutOfMemory : kErrInference,
                         std::string("inference exception: ") + e.what());
   }
 }

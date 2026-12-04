@@ -2,6 +2,8 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "TextRegistry.h"
 
+#include "jni/jni_native_guard.h"
+
 #include <android/log.h>
 #include <jni.h>
 
@@ -180,6 +182,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitial
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   return map;
 }
 
@@ -207,6 +212,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
     sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
   }
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
   return map;
 }
@@ -251,6 +259,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
     sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
   }
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
   sherpaonnx::PutString(env, map, mapPut, "lang", view.lang ? view.lang : "");
   return map;
@@ -331,6 +342,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeI
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   return map;
 }
 
@@ -359,6 +373,9 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeA
     sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
   }
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   sherpaonnx::PutString(env, map, mapPut, "text", result.text);
   return map;
 }

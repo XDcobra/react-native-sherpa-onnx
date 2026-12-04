@@ -10,8 +10,6 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 #include <vector>
 
@@ -27,6 +25,9 @@ namespace sherpaonnx {
  * from every loaded lexicon is skipped without an error. Without \p languageId it
  * therefore loads all candidates, joined with ',' as upstream expects (e.g.
  * "lexicon.txt,lexicon-en-us.txt").
+ *
+ * This is the pack's own content only. An explicit lexicon from the init options
+ * replaces all of it (see the engine wrapper).
  */
 inline std::string ResolveTtsLexiconPaths(
     TtsModelKind kind,
@@ -45,57 +46,29 @@ inline std::string ResolveTtsLexiconPaths(
     return joined;
 }
 
-/** Init error code: the model needs a lexicon file its directory lacks. */
-inline constexpr const char* kTtsErrorLexiconMissing = "TTS_LEXICON_MISSING";
-
-/** Upstream's English lexicon, published next to the packs that need it. */
-inline constexpr const char* kTtsEnglishLexiconFile = "lexicon-en-us.txt";
-
 /**
- * True for a lexicon language id (from lexicon-<id>.txt) that names English:
- * "en", "en-us", "en_gb", "us-en", "gb-en".
+ * True for the model kinds whose engine reads several lexicon files joined with ','
+ * (Matcha, Kokoro, Kitten, ZipVoice). VITS loads exactly one; Pocket and Supertonic have
+ * no lexicon at all.
  */
-inline bool IsEnglishLexiconLanguageId(const std::string& languageId) {
-    std::string id(languageId);
-    std::transform(id.begin(), id.end(), id.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (id == "en") return true;
-    if (id.size() > 3 && id.compare(0, 2, "en") == 0 && (id[2] == '-' || id[2] == '_')) {
-        return true;
-    }
-    const size_t n = id.size();
-    return n > 3 && id.compare(n - 2, 2, "en") == 0 && (id[n - 3] == '-' || id[n - 3] == '_');
+inline bool TtsKindAcceptsSeveralLexicons(TtsModelKind kind) {
+    return kind == TtsModelKind::kMatcha || kind == TtsModelKind::kKokoro ||
+           kind == TtsModelKind::kKitten || kind == TtsModelKind::kZipvoice;
 }
 
 /**
- * Lexicon file auto init must refuse to start without, or "" when nothing is missing.
- *
- * ZipVoice reads Chinese and English text only through its lexicons and skips every
- * word that is in none of them without an error. With lexicons but no English one,
- * every English word is lost, so the voice reads garbage instead of failing. Without
- * any lexicon upstream already fails on text, and callers may pass tokens instead, so
- * that case is left alone. An explicit \p languageId is the caller's own pick.
+ * Checks an explicit lexicon list from the init options (',' joined paths).
+ * \return "" when the list can be used for \p kind, otherwise a message for the caller.
  */
-inline std::string MissingTtsLexiconFile(
-    TtsModelKind kind,
-    const std::vector<model_detect::LexiconCandidate>& candidates,
-    const std::string& languageId = ""
-) {
-    if (kind != TtsModelKind::kZipvoice || !languageId.empty() || candidates.empty()) {
-        return "";
+inline std::string ValidateExplicitTtsLexicon(TtsModelKind kind, const std::string& lexicon) {
+    if (lexicon.empty()) return "";
+    if (kind == TtsModelKind::kPocket || kind == TtsModelKind::kSupertonic) {
+        return "This TTS model type has no lexicon; remove the lexicon option";
     }
-    for (const auto& c : candidates) {
-        if (IsEnglishLexiconLanguageId(c.languageId)) return "";
+    if (lexicon.find(',') != std::string::npos && !TtsKindAcceptsSeveralLexicons(kind)) {
+        return "This TTS model type loads a single lexicon; pass one lexicon file";
     }
-    return kTtsEnglishLexiconFile;
-}
-
-/** Message for kTtsErrorLexiconMissing; starts with the code. */
-inline std::string TtsLexiconMissingMessage(const std::string& fileName) {
-    return std::string(kTtsErrorLexiconMissing) + ": ZipVoice needs an English lexicon (" +
-        fileName + ") in the model directory; without it every English word is skipped. " +
-        "ensureModel() downloads it for catalog models, or add the upstream file next to " +
-        "lexicon.txt. Set lexiconLanguageId to load only the lexicon you pick.";
+    return "";
 }
 
 }  // namespace sherpaonnx

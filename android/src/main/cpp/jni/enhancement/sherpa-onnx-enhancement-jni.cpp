@@ -1,6 +1,7 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "sherpa-onnx-model-path-fill.h"
+#include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -96,6 +97,9 @@ jobject InitResultToJava(
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
   sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);
   if (result.sampleRate > 0) {
     PutInt(env, map, mapPut, "sampleRate", result.sampleRate);
@@ -128,6 +132,9 @@ jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& au
     sherpaonnx::PutString(env, map, mapPut, "error", audio.error);
     if (!audio.errorCode.empty()) {
       sherpaonnx::PutString(env, map, mapPut, "errorCode", audio.errorCode);
+    }
+    if (audio.outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
     }
     return map;
   }
@@ -304,22 +311,25 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoic
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
 
-  auto write = [&](bool success, const std::string& error) {
+  auto write = [&](bool success, const std::string& error, bool outOfMemory = false) {
     sherpaonnx::PutBoolean(env, map, mapPut, "success", success);
     if (!error.empty()) {
       sherpaonnx::PutString(env, map, mapPut, "error", error);
+    }
+    if (outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
     }
   };
 
   const std::vector<float> pcm = CopyFloatArray(env, samples);
   if (auto offline = LookupOffline(id)) {
     const auto result = offline->setVoiceSample(pcm, sampleRate);
-    write(result.success, result.error);
+    write(result.success, result.error, result.outOfMemory);
     return map;
   }
   if (auto online = LookupOnline(id)) {
     const auto result = online->setVoiceSample(pcm, sampleRate);
-    write(result.success, result.error);
+    write(result.success, result.error, result.outOfMemory);
     return map;
   }
   write(false, "Enhancement instance not found: " + id);
@@ -334,10 +344,13 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoic
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
 
-  auto write = [&](bool success, const std::string& error) {
+  auto write = [&](bool success, const std::string& error, bool outOfMemory = false) {
     sherpaonnx::PutBoolean(env, map, mapPut, "success", success);
     if (!error.empty()) {
       sherpaonnx::PutString(env, map, mapPut, "error", error);
+    }
+    if (outOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
     }
   };
 
@@ -352,14 +365,14 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoic
     const auto result = offline->setVoiceSample(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
         view.sampleRate);
-    write(result.success, result.error);
+    write(result.success, result.error, result.outOfMemory);
     return map;
   }
   if (auto online = LookupOnline(id)) {
     const auto result = online->setVoiceSample(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
         view.sampleRate);
-    write(result.success, result.error);
+    write(result.success, result.error, result.outOfMemory);
     return map;
   }
   write(false, "Enhancement instance not found: " + id);

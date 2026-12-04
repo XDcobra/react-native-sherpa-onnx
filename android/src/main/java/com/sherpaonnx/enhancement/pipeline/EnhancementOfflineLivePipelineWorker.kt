@@ -1,6 +1,7 @@
 package com.sherpaonnx.enhancement.pipeline
 
 import com.sherpaonnx.audio.pipeline.LiveEntry
+import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
 import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
@@ -19,6 +20,10 @@ internal class EnhancementOfflineLivePipelineWorker(
   textInput = null,
 ) {
   private val gateKey = "enhancement:$instanceId"
+
+  override val outOfMemoryCode = EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY
+  override val failureCode = EnhancementErrorCodes.ENHANCEMENT_FAILED
+  override val featureName = "speech enhancement"
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech

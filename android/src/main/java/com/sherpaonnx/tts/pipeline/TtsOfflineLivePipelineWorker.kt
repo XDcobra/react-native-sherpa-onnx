@@ -6,8 +6,10 @@ import com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.tts.core.TtsEngineInstance
+import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
 
 /**
@@ -33,8 +35,46 @@ internal class TtsOfflineLivePipelineWorker(
   textInput = textInput,
 ) {
 
+  override val outOfMemoryCode = "TTS_OUT_OF_MEMORY"
+  override val failureCode = "TTS_GENERATE_FAILED"
+  override val featureName = "text-to-speech"
+
+  /**
+   * Audio of a generate result. A failed result is reported with the native error code
+   * (`TTS_OUT_OF_MEMORY`, `TTS_NOT_INITIALIZED`, `TTS_GENERATE_FAILED`, ...) instead of dropping
+   * the segment; a successful result or an empty-output result without audio stays silent.
+   * Blank segments never reach this point: [onSegmentCommitted] skips them first.
+   */
+  private fun readGenerated(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
+    // A run that ended because of a stop reports no audio and no error.
+    if (isStopRequested) return null
+    val audio = TtsNative.readAudioResult(raw)
+    if (audio != null) return audio
+    if (raw != null && raw["success"] as? Boolean == true) return null
+    val (code, message) = TtsNative.generateError(raw)
+    if (code == "TTS_EMPTY_OUTPUT") return null
+    // A generate that failed off cpu: TTS_PROVIDER_FAILED, with the provider in the text.
+    ProviderErrors.throwIfProviderFailure(raw)
+    throw PipelineFailureException(
+      code = code,
+      message = message,
+      fatal = code == outOfMemoryCode,
+    )
+  }
+
+  /**
+   * Generation callback: returning 0 ends the model after the current sentence (after the
+   * current flow-matching step for ZipVoice). It ends only for stop/release; flush and reset
+   * never cancel a segment.
+   */
+  private val continueUnlessStopped = TtsGenerateProgressCallback { _ ->
+    if (isStopRequested) 0 else 1
+  }
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return
+    // A stopped pipeline does not start the committed spans that are still queued.
+    if (isStopRequested) return
     val hasPhonemes =
       defaultPhonemeCodepoints != null ||
         defaultTokens != null ||
@@ -52,8 +92,8 @@ internal class TtsOfflineLivePipelineWorker(
     val audioPair = try {
       when {
         voiceClone != null -> {
-          audioOf(
-            TtsNative.nativeGenerateWithOptions(
+          readGenerated(
+            TtsNative.nativeGenerateWithOptionsWithProgress(
               instanceId = ttsInstance.instanceId,
               text = text.text,
               sid = effectiveSid,
@@ -68,14 +108,16 @@ internal class TtsOfflineLivePipelineWorker(
               extra = null,
               phonemeCodepoints = voiceClone.phonemeCodepoints ?: defaultPhonemeCodepoints,
               tokens = voiceClone.tokens ?: defaultTokens,
+              textBufferId = null,
+              progressCallback = continueUnlessStopped,
             )
           )
         }
         defaultNumSteps != null -> {
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          audioOf(
-            TtsNative.nativeGenerateWithOptions(
+          readGenerated(
+            TtsNative.nativeGenerateWithOptionsWithProgress(
               instanceId = ttsInstance.instanceId,
               text = text.text,
               sid = effectiveSid,
@@ -89,6 +131,9 @@ internal class TtsOfflineLivePipelineWorker(
               extra = extra,
               phonemeCodepoints = defaultPhonemeCodepoints,
               tokens = defaultTokens,
+              referenceBufferId = null,
+              textBufferId = null,
+              progressCallback = continueUnlessStopped,
             )
           )
         }
@@ -97,8 +142,8 @@ internal class TtsOfflineLivePipelineWorker(
           defaultTokens != null -> {
           val extra =
             if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          audioOf(
-            TtsNative.nativeGenerateWithOptions(
+          readGenerated(
+            TtsNative.nativeGenerateWithOptionsWithProgress(
               instanceId = ttsInstance.instanceId,
               text = text.text,
               sid = effectiveSid,
@@ -112,15 +157,20 @@ internal class TtsOfflineLivePipelineWorker(
               extra = extra,
               phonemeCodepoints = defaultPhonemeCodepoints,
               tokens = defaultTokens,
+              referenceBufferId = null,
+              textBufferId = null,
+              progressCallback = continueUnlessStopped,
             )
           )
         }
-        else -> audioOf(
-          TtsNative.nativeGenerate(
+        else -> readGenerated(
+          TtsNative.nativeGenerateWithProgress(
             ttsInstance.instanceId,
             text.text,
             effectiveSid,
             effectiveSpeed,
+            null,
+            continueUnlessStopped,
           )
         )
       }
@@ -128,6 +178,9 @@ internal class TtsOfflineLivePipelineWorker(
       NativeInstanceGate.endUse(gateKey)
     }
 
+    // A run that ended because of a stop returned null above; one that finished just as the
+    // stop arrived is dropped too, like a cancelled batch synthesis.
+    if (isStopRequested) return
     val (samples, sampleRate) = audioPair ?: return
     if (samples.isNotEmpty()) {
       val result = audioOutputEntry.tryAppendSamples(
@@ -143,11 +196,5 @@ internal class TtsOfflineLivePipelineWorker(
         addUnitsWritten(samples.size.toLong())
       }
     }
-  }
-
-  /** A generate that failed off cpu ends the pipeline with TTS_PROVIDER_FAILED; other failures stay skipped. */
-  private fun audioOf(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
-    if (raw != null && raw["success"] as? Boolean != true) ProviderErrors.throwIfProviderFailure(raw)
-    return TtsNative.readAudioResult(raw)
   }
 }

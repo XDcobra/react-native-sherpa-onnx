@@ -133,18 +133,33 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeCanInitQnnHtp(JNIEnv* /* env */, jobj
   return JNI_FALSE;
 #else
   static const char* QNN_LOG_TAG = "SherpaOnnx";
-  void* handle = dlopen("libQnnHtp.so", RTLD_NOW | RTLD_LOCAL);
-  if (!handle) {
-    __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: dlopen(libQnnHtp.so) failed: %s", dlerror());
-    return JNI_FALSE;
-  }
   using CreateFn = int (*)(const char*, const void*, void**);
   using FreeFn = int (*)(void*);
-  auto create = reinterpret_cast<CreateFn>(dlsym(handle, "QnnBackend_create"));
-  auto free_fn = reinterpret_cast<FreeFn>(dlsym(handle, "QnnBackend_free"));
+  // Loaded once per process and never dlclose()d: the library may register
+  // thread-exit destructors (pthread keys) that live inside its image, and
+  // unloading it would make any later thread exit call unmapped code.
+  struct QnnLib {
+    CreateFn create = nullptr;
+    FreeFn free_fn = nullptr;
+  };
+  static const QnnLib qnn = [] {
+    QnnLib lib;
+    void* handle = dlopen("libQnnHtp.so", RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {
+      __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: dlopen(libQnnHtp.so) failed: %s", dlerror());
+      return lib;
+    }
+    lib.create = reinterpret_cast<CreateFn>(dlsym(handle, "QnnBackend_create"));
+    lib.free_fn = reinterpret_cast<FreeFn>(dlsym(handle, "QnnBackend_free"));
+    if (!lib.create || !lib.free_fn) {
+      __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: dlsym failed: %s", dlerror());
+      lib = QnnLib{};
+    }
+    return lib;
+  }();
+  const auto create = qnn.create;
+  const auto free_fn = qnn.free_fn;
   if (!create || !free_fn) {
-    __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: dlsym failed: %s", dlerror());
-    dlclose(handle);
     return JNI_FALSE;
   }
   void* backend = nullptr;
@@ -153,7 +168,6 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeCanInitQnnHtp(JNIEnv* /* env */, jobj
   if (err == 0 && backend) {
     free_fn(backend);
   }
-  dlclose(handle);
   jboolean ok = (err == 0 && backend) ? JNI_TRUE : JNI_FALSE;
   __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: canInit=%s", ok ? "true" : "false");
   return ok;
@@ -187,34 +201,51 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeHasNnapiAccelerator(JNIEnv* /* env */
     __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: SDK %d < 29, returning false", sdkInt);
     return JNI_FALSE;
   }
-  // NNAPI symbols can be in libneuralnetworks.so (runtime) or libandroid.so; try both.
-  const char* libs[] = {"libneuralnetworks.so", "libandroid.so"};
-  void* lib = nullptr;
-  for (const char* libName : libs) {
-    lib = dlopen(libName, RTLD_NOW);
-    if (lib) break;
-    __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: dlopen(%s) failed: %s", libName, dlerror());
-  }
-  if (!lib) {
-    return JNI_FALSE;
-  }
   using GetDeviceCountFn = int (*)(uint32_t*);
   using GetDeviceFn = int (*)(uint32_t, ANeuralNetworksDevice*);  // out param: ANeuralNetworksDevice*
   using GetTypeFn = int (*)(ANeuralNetworksDevice, int32_t*);
-  auto getDeviceCount = reinterpret_cast<GetDeviceCountFn>(dlsym(lib, "ANeuralNetworks_getDeviceCount"));
-  auto getDevice = reinterpret_cast<GetDeviceFn>(dlsym(lib, "ANeuralNetworks_getDevice"));
-  auto getType = reinterpret_cast<GetTypeFn>(dlsym(lib, "ANeuralNetworksDevice_getType"));
+  // Loaded once per process and never dlclose()d. ANeuralNetworks_getDeviceCount makes a HIDL
+  // call that registers a pthread key whose destructor lives inside libneuralnetworks.so;
+  // unloading the library would make the calling thread's exit call unmapped code (SIGSEGV).
+  // ONNX Runtime and TFLite keep the library loaded for the same reason.
+  struct NnapiLib {
+    GetDeviceCountFn getDeviceCount = nullptr;
+    GetDeviceFn getDevice = nullptr;
+    GetTypeFn getType = nullptr;
+  };
+  static const NnapiLib nnapi = [] {
+    NnapiLib lib;
+    // NNAPI symbols can be in libneuralnetworks.so (runtime) or libandroid.so; try both.
+    const char* libs[] = {"libneuralnetworks.so", "libandroid.so"};
+    void* handle = nullptr;
+    for (const char* libName : libs) {
+      handle = dlopen(libName, RTLD_NOW);
+      if (handle) break;
+      __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: dlopen(%s) failed: %s", libName, dlerror());
+    }
+    if (!handle) {
+      return lib;
+    }
+    lib.getDeviceCount = reinterpret_cast<GetDeviceCountFn>(dlsym(handle, "ANeuralNetworks_getDeviceCount"));
+    lib.getDevice = reinterpret_cast<GetDeviceFn>(dlsym(handle, "ANeuralNetworks_getDevice"));
+    lib.getType = reinterpret_cast<GetTypeFn>(dlsym(handle, "ANeuralNetworksDevice_getType"));
+    if (!lib.getDeviceCount || !lib.getDevice || !lib.getType) {
+      __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: dlsym failed (getCount=%p getDevice=%p getType=%p): %s",
+                         (void*)lib.getDeviceCount, (void*)lib.getDevice, (void*)lib.getType, dlerror());
+      lib = NnapiLib{};
+    }
+    return lib;
+  }();
+  const auto getDeviceCount = nnapi.getDeviceCount;
+  const auto getDevice = nnapi.getDevice;
+  const auto getType = nnapi.getType;
   if (!getDeviceCount || !getDevice || !getType) {
-    __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: dlsym failed (getCount=%p getDevice=%p getType=%p): %s",
-                       (void*)getDeviceCount, (void*)getDevice, (void*)getType, dlerror());
-    dlclose(lib);
     return JNI_FALSE;
   }
   uint32_t numDevices = 0;
   int err = getDeviceCount(&numDevices);
   __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI getDeviceCount: err=%d numDevices=%u", err, numDevices);
   if (err != ANEURALNETWORKS_NO_ERROR || numDevices == 0) {
-    dlclose(lib);
     return JNI_FALSE;
   }
   jboolean hasAccelerator = JNI_FALSE;
@@ -236,7 +267,6 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeHasNnapiAccelerator(JNIEnv* /* env */
     }
   }
   __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI hasAccelerator result=%s", hasAccelerator ? "true" : "false");
-  dlclose(lib);
   return hasAccelerator;
 #endif
 }

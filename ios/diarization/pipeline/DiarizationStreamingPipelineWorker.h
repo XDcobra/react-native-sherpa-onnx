@@ -87,4 +87,5 @@ private:
   int64_t unitsWritten_ = 0;
   int64_t segmentCount_ = 0;
   std::string error_;
+  std::string errorCode_;
 };

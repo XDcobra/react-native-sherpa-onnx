@@ -49,6 +49,11 @@ class OcrEngine {
     std::string family;
   };
 
+  OcrEngine() = default;
+  ~OcrEngine() { Release(); }
+  OcrEngine(const OcrEngine&) = delete;
+  OcrEngine& operator=(const OcrEngine&) = delete;
+
   void Load(const std::string& model_type, const std::string& model_dir,
             const OcrLoadOptions& options);
   RecognizeOutcome RecognizeMulti(const std::string& image_buffer_id,
@@ -73,11 +78,16 @@ class OcrEngineRegistry {
 
   OcrEngine& Create(const std::string& instance_id);
   OcrEngine* Get(const std::string& instance_id);
+  /**
+   * Keeps the engine alive for the caller: a Destroy during a long recognize only drops
+   * the registry's reference, the engine is freed when the recognize lets go of its own.
+   */
+  std::shared_ptr<OcrEngine> Acquire(const std::string& instance_id);
   bool Destroy(const std::string& instance_id);
 
  private:
   std::mutex mutex_;
-  std::unordered_map<std::string, std::unique_ptr<OcrEngine>> engines_;
+  std::unordered_map<std::string, std::shared_ptr<OcrEngine>> engines_;
 };
 
 /** Cancel flags for in-flight recognize operations (operationId). */

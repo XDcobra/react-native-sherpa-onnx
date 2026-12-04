@@ -82,7 +82,11 @@ const CLIPS = [
   },
 ] as const;
 type ClipId = (typeof CLIPS)[number]['id'];
-const RENDERERS: VideoPreviewRendererMode[] = ['auto', 'compositor', 'legacy'];
+const RENDERERS: VideoPreviewRendererMode[] = [
+  'auto',
+  'compositor',
+  'platform',
+];
 const THUMBNAILS = 6;
 
 /** The bench auto-runs once per app start. */
@@ -516,9 +520,12 @@ export default function VideoPreviewScreen({ route }: Props) {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Renderer</Text>
           <Text style={styles.sectionHint}>
-            compositor: the GPU compositor, the picture the export makes ·
-            legacy: decoder straight to the view (Android) / sample buffer layer
-            (iOS) · auto: the SDK's rule.
+            platform: decoder straight to the view (Android MediaCodec surface)
+            / sample buffer layer (iOS), the cheapest, no compositor features ·
+            compositor: the GPU compositor, the picture the export makes
+            (canvas, texts, HDR tone mapping, captureFrame) · auto: platform,
+            unless a canvas, texts, keepHdr or an HDR / Log clip needs the
+            compositor.
           </Text>
           <View style={styles.statusRow}>
             {RENDERERS.map((r) => (

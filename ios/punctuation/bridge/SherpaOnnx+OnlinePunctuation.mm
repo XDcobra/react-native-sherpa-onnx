@@ -1,4 +1,7 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -29,6 +32,7 @@ namespace {
 
 static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
+static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 static NSString *kTxtKind = @"TEXT_BUFFER_KIND_MISMATCH";
 static NSString *kTxtState = @"TEXT_INVALID_STATE";
@@ -190,6 +194,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     status.unitsRead = unitsRead_;
     status.unitsWritten = unitsWritten_;
     status.error = error_;
+    status.errorCode = errorCode_;
     return status;
   }
 
@@ -230,8 +235,10 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
     } catch (const std::exception &e) {
       error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "PUNCTUATION_OUT_OF_MEMORY", "PUNCTUATION_PIPELINE_FAILED");
     } catch (...) {
       error_ = "Unknown error in punctuation pipeline";
+      errorCode_ = "PUNCTUATION_PIPELINE_FAILED";
     }
     running.store(false);
     failPendingCommands();
@@ -270,8 +277,9 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     unitsRead_ += (int64_t)normalized.size();
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
-      throw std::runtime_error(sherpa_onnx::RunErrorText(
-          result.errorCode, result.error.empty() ? "Online punctuation failed" : result.error));
+      const std::string error = result.error.empty() ? "Online punctuation failed" : result.error;
+      throw std::runtime_error(result.outOfMemory ? "PUNCTUATION_OUT_OF_MEMORY: " + error
+                                                  : sherpa_onnx::RunErrorText(result.errorCode, error));
     }
     std::string outText = result.text;
     NSMutableDictionary *meta = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -341,6 +349,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
   std::string error_;
+  std::string errorCode_;
   /// After input is FINISHED, runLoop exits only once a Flush has completed
   /// while the input is still finished (single worker thread).
   bool postFinishFlushCompleted_ = false;
@@ -389,17 +398,25 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
+    // The codegen options struct only lives for the duration of this call, so
+    // copy every field into an owned local before the block runs on another queue.
+    NSString *initModeValue = options.initMode();
+    NSString *modelType = options.modelType();
+    id pathsRaw = options.modelPaths();
+    NSString *modelDir = options.modelDir();
+    const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
+
+    SherpaOnnxRunModelLifecycle(@"streamingPunctuation", ^{
   if (instanceId == nil || instanceId.length == 0) {
     reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
 
-  NSString *initMode = options.initMode();
+  NSString *initMode = initModeValue;
   if (initMode == nil || initMode.length == 0) {
     initMode = @"auto";
   }
   const bool isCustomInit = [initMode isEqualToString:@"custom"];
-  const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
 
   @try {
     std::string cnnPath;
@@ -407,7 +424,6 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     NSMutableArray *models = [NSMutableArray array];
 
     if (isCustomInit) {
-      NSString *modelType = options.modelType();
       if (modelType == nil || modelType.length == 0 || [modelType isEqualToString:@"auto"]) {
         reject(kInitErr, @"modelType is required for initMode custom", nil);
         return;
@@ -418,7 +434,6 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
         reject(kInitErr, @"Streaming punctuation requires cnn_bilstm", nil);
         return;
       }
-      id pathsRaw = options.modelPaths();
       NSDictionary *pathsDict =
           [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
       if (pathsDict == nil || pathsDict.count == 0) {
@@ -443,12 +458,10 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       vocabPath = paths.bpe_vocab;
       [models addObject:@{@"type": @"cnn_bilstm", @"modelDir": @"custom"}];
     } else {
-      NSString *modelDir = options.modelDir();
       if (modelDir == nil || modelDir.length == 0) {
         reject(kInitErr, @"modelDir is required for initMode auto", nil);
         return;
       }
-      NSString *modelType = options.modelType();
       NSString *req = modelType == nil ? @"auto" : [[modelType stringByTrimmingCharactersInSet:
           [NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
       if (!([req isEqualToString:@"auto"] || [req isEqualToString:@"cnn_bilstm"])) {
@@ -499,7 +512,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       NSString *msg = init.error.empty()
           ? @"OnlinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
-      reject(kInitErr, msg, nil);
+      reject(init.outOfMemory ? kOomErr : kInitErr, msg, nil);
       return;
     }
     auto state =
@@ -524,6 +537,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   } @catch (...) {
     reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", @"unexpected native error"], nil);
   }
+    });
 }
 
 - (void)processStreamingPunctuationChunk:(NSString *)instanceId
@@ -538,6 +552,9 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     reject(kNotFound, @"Online punctuation instance not found", nil);
     return;
   }
+  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
+  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
   const std::string mode = punct_resolve_text_input_normalization(textInputNormalization);
   const std::string normalized =
       punct_normalize_input_text(text.UTF8String ?: "", mode);
@@ -547,7 +564,8 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     NSString *msg = result.error.empty()
         ? @"Punctuation failed"
         : [NSString stringWithUTF8String:result.error.c_str()];
-    SherpaRejectRun(reject, kPunctErr, result.errorCode, msg, state->wrapper->executionProvider());
+    SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
+                    state->wrapper->executionProvider());
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
@@ -555,15 +573,18 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     @"punctuatedText": [NSString stringWithUTF8String:result.text.c_str()] ?: @"",
     @"processingTimeMs": @((t1 - t0) * 1000.0),
   });
+  });
 }
 
 - (void)destroyStreamingPunctuation:(NSString *)instanceId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+    SherpaOnnxRunModelLifecycle(@"streamingPunctuation", ^{
   sherpaonnx::punctuation::bridge::RemoveOnlinePunctuation(
       instanceId.UTF8String ?: "");
   resolve(nil);
+    });
 }
 
 - (void)startStreamingPunctuationPipeline:(NSString *)instanceId
@@ -573,6 +594,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaOnnxRunPipelineStart(@"streamingPunctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
   auto state = sherpaonnx::punctuation::bridge::LookupOnlinePunctuation(
       instanceId.UTF8String ?: "");
   if (!state || !state->isReady()) {
@@ -604,6 +626,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   worker->start();
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
   resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
+  });
 }
 
 @end

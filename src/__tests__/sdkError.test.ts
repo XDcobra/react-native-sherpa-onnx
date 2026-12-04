@@ -16,6 +16,15 @@ describe('sdkError', () => {
     expect(e.message).toBe('VIDEO_INVALID_ARGUMENT: canvas must be an object');
   });
 
+  it('does not add the code twice when the message already starts with it', () => {
+    const e = sdkError(
+      'ALIGNMENT_OUT_OF_MEMORY',
+      'ALIGNMENT_OUT_OF_MEMORY: no memory'
+    );
+    expect(e.code).toBe('ALIGNMENT_OUT_OF_MEMORY');
+    expect(e.message).toBe('ALIGNMENT_OUT_OF_MEMORY: no memory');
+  });
+
   it('is what the editor validation throws', async () => {
     await expect(
       exportVideo(

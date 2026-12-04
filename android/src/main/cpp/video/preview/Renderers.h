@@ -47,6 +47,24 @@ class IVideoRenderer {
   virtual void Close() = 0;
 
   /**
+   * The pump's pace while this renderer plays a picture without sound, µs
+   * (0: the player's own, half a frame). A renderer whose view queues the
+   * compressed frames and shows them by the clock itself (an iOS sample buffer
+   * display layer) needs the pump only to top the queue up and to notice the
+   * end. Rounds that fed packets keep the busy pace.
+   */
+  virtual int64_t PlayingPumpIntervalUs() const { return 0; }
+
+  /**
+   * A renderer whose decoder announces free input slots (MediaCodec's
+   * callback mode) calls `fn` then, and returns true from
+   * `WakesPumpOnInput()`: the pump does not poll after a round that fed
+   * packets. Set once when the renderer is installed.
+   */
+  virtual void SetPumpWake(std::function<void()> fn) { (void)fn; }
+  virtual bool WakesPumpOnInput() const { return false; }
+
+  /**
    * E5: a renderer that plays a composition decodes and orders its output
    * frames itself (`StartSequence`) instead of being fed packets: the player
    * starts it at an output time and the frames come out in output order,
@@ -130,6 +148,12 @@ class IAudioRenderer {
    * An output without a notion of it reports true.
    */
   virtual bool PlayedOut() { return true; }
+  /**
+   * The output keeps playing across the end of a looping clip: the feeder writes the
+   * clip's sound again right behind its end, with no stop and flush, so the sound
+   * of the next run starts at once instead of after the output's start-up latency.
+   */
+  virtual bool SupportsContinuousLoop() { return false; }
   /**
    * How often the platform output ran out of sound while it played (AudioTrack's
    * underrun count), or -1 when the output keeps no such count: the player then

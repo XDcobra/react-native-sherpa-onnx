@@ -477,12 +477,14 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
 | `DIARIZATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |
+| `DIARIZATION_OUT_OF_MEMORY` | The streaming pipeline ran out of memory and stopped. |
 | `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
-| `PIPELINE_FAILED` | Fatal pipeline worker thread exception. |
+| `DIARIZATION_FAILED` | Fatal pipeline worker exception; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
+| `DIARIZATION_OUT_OF_MEMORY` | A native allocation failed; the pipeline stops and `completed` rejects with this `code`. |
 
 ---
 

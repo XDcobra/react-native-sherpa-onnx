@@ -218,8 +218,8 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
   PreviewPlayerOptions popts = ParsePreviewCreateOptions(opt, info);
   if (opt.find("\"renderer\":\"compositor\"") != std::string::npos) {
     popts.renderer = sherpa_onnx::video::preview::RendererMode::Compositor;
-  } else if (opt.find("\"renderer\":\"legacy\"") != std::string::npos) {
-    popts.renderer = sherpa_onnx::video::preview::RendererMode::Legacy;
+  } else if (opt.find("\"renderer\":\"platform\"") != std::string::npos) {
+    popts.renderer = sherpa_onnx::video::preview::RendererMode::Platform;
   }
   {
     // E23: "framing":[w, h, bg, radius, fit, x, y, zoom, hasCrop] (and "canvasColor" below).
@@ -258,9 +258,9 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
           return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage.c_str());
         }
         if (!texts.value.empty()) {
-          if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Legacy) {
+          if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Platform) {
             return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT",
-                            "texts are drawn by the compositor renderer, not renderer: 'legacy'");
+                            "texts are drawn by the compositor renderer, not renderer: 'platform'");
           }
           popts.textsJson = t->string;
         }
@@ -395,6 +395,14 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetMuted(
     JNIEnv* env, jclass, jstring jId, jboolean muted) {
   auto p = Player(env, jId);
   if (p) p->SetMuted(muted == JNI_TRUE);
+}
+
+/** Frames shown on the surface since it was last attached (0 for an unknown player). */
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeFramesSinceAttach(
+    JNIEnv* env, jclass, jstring jId) {
+  auto p = Player(env, jId);
+  return p ? static_cast<jlong>(p->framesSinceAttach()) : 0;
 }
 
 /** E23: the size of the picture the preview shows, `[width, height]`, or null. */

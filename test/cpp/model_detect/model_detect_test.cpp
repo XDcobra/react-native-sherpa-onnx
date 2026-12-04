@@ -1656,6 +1656,18 @@ TEST(SttIsStreaming, NameOnlyStreamingParaformer) {
         << "Name-only paraformer should be heuristically marked streaming";
 }
 
+TEST(SttIsStreaming, UnifiedNameOnlyCatalogIdsOfStreamingZipformers) {
+    for (const char* id : {
+             "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+             "sherpa-onnx-streaming-zipformer-en-2023-06-26",
+             "sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20"}) {
+        auto r = sherpaonnx::DetectModel(std::nullopt, std::string(id), "");
+        EXPECT_TRUE(r.matched) << id;
+        EXPECT_EQ(r.category, "stt") << id;
+        EXPECT_TRUE(r.isStreaming) << id;
+    }
+}
+
 TEST(SttIsStreaming, NameOnlyNonStreamingWhisper) {
     const std::string syntheticDir = "m/sherpa-onnx-whisper-tiny";
     auto result = sherpaonnx::DetectSttModelFromFileList({}, syntheticDir, "auto", std::nullopt);

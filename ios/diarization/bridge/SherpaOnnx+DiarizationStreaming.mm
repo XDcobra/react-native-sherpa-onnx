@@ -1,4 +1,6 @@
 #import "../../SherpaOnnx.h"
+#import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
+#import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -15,15 +17,6 @@
 #import "../../provider/SherpaProviderErrors.h"
 
 namespace {
-
-dispatch_queue_t StreamingDiarizationSerialQueue() {
-  static dispatch_queue_t queue;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    queue = dispatch_queue_create("com.sherpaonnx.streaming.diarization", DISPATCH_QUEUE_SERIAL);
-  });
-  return queue;
-}
 
 NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult &result) {
   NSMutableArray *segments = [NSMutableArray arrayWithCapacity:result.segments.size()];
@@ -86,7 +79,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   int fifoLen = options[@"fifoLen"] ? [options[@"fifoLen"] intValue] : -1;
   NSString *latencyPreset = options[@"latencyPreset"] ?: @"";
 
-  dispatch_async(StreamingDiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
     std::string instId = [instanceId UTF8String];
     auto wrapper = std::make_shared<sherpaonnx::StreamingDiarizationWrapper>();
 
@@ -138,6 +131,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                                   options:(NSDictionary *)options
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject {
+  SherpaOnnxRunPipelineStartOnInstance(@"streamingDiarization", instanceId, @"DIARIZATION_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -229,6 +223,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   } catch (...) {
     reject(@"DIARIZATION_FAILED", @"Failed to start streaming diarization pipeline", nil);
   }
+  });
 }
 
 - (void)feedStreamingDiarization:(NSString *)instanceId
@@ -262,7 +257,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
     return;
   }
 
-  dispatch_async(StreamingDiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
     auto res = wrapper->feed(pcmKeep->data, pcmKeep->count);
     if (res.errorCode == "DIARIZATION_NOT_INITIALIZED") {
       reject(@"DIARIZATION_NOT_INITIALIZED", @(res.error.c_str()), nil);
@@ -287,7 +282,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
     return;
   }
 
-  dispatch_async(StreamingDiarizationSerialQueue(), ^{
+  dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
     auto res = wrapper->flush();
     if (res.errorCode == "DIARIZATION_NOT_INITIALIZED") {
       reject(@"DIARIZATION_NOT_INITIALIZED", @(res.error.c_str()), nil);

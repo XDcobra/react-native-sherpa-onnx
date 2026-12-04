@@ -8,6 +8,12 @@ jest.mock('../../detect/resolveModelInput', () => ({
 }));
 
 jest.mock('../customConfig', () => ({
+  resolveTtsLexiconSources: jest.fn(async (_type: unknown, lexicon: unknown) =>
+    ([] as Array<{ path: string }>)
+      .concat(lexicon as never)
+      .map((l) => l.path)
+      .join(',')
+  ),
   resolveTtsCustomConfigPaths: jest.fn(async () => ({
     ttsModel: '/model.onnx',
     tokens: '/tokens.txt',
@@ -31,6 +37,26 @@ describe('ttsNativeBridge', () => {
       noiseScale: 0.667,
       quantization: 'fp16',
     });
+  });
+
+  it('buildTtsInitBridgeOptions passes the explicit lexicon of an auto init', async () => {
+    const bridge = await buildTtsInitBridgeOptions({
+      modelSource: { kind: 'fs', path: '/models/vits-piper-en' },
+      modelType: 'kokoro',
+      lexicon: [
+        { kind: 'fs', path: '/lex/a.txt' },
+        { kind: 'fs', path: '/lex/b.txt' },
+      ],
+    });
+    expect(bridge).toMatchObject({
+      initMode: 'auto',
+      modelType: 'kokoro',
+      lexicon: '/lex/a.txt,/lex/b.txt',
+    });
+    const without = await buildTtsInitBridgeOptions({
+      modelSource: { kind: 'fs', path: '/models/vits-piper-en' },
+    });
+    expect(without).not.toHaveProperty('lexicon');
   });
 
   it('buildTtsInitBridgeOptions maps custom TTS options to modelPaths', async () => {

@@ -541,6 +541,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_PIPELINE_NOT_FOUND` | Unknown or already-stopped pipeline id |
 | `VAD_PIPELINE_ALREADY_RUNNING` | Engine already has an active live pipeline |
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |
+| `VAD_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, during an offline run, or while running a live pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `ORCHESTRATION_CANCELLED` | Offline `signal` aborted; `name` is `'AbortError'` |
 
 ## Deterministic lifecycle contract

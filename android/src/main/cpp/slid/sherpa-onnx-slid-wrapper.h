@@ -12,6 +12,8 @@ struct SlidInitializeResult {
   /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
   std::string executionProvider = "cpu";
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to LANGUAGE_ID_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 
@@ -19,6 +21,8 @@ struct SlidComputeResult {
   /** LANGUAGE_ID_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
   std::string errorCode;
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to LANGUAGE_ID_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string lang;
   std::string error;
 };

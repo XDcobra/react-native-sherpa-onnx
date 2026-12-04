@@ -75,6 +75,48 @@ class StreamingPipelineRegistryCompletionTest {
     assertEquals(listOf("stopped"), reason.toList())
   }
 
+  @Test
+  fun errorBeforeStop_isReportedWithCode() {
+    val done = CountDownLatch(1)
+    val got = CopyOnWriteArrayList<StreamingPipelineCompletion>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+
+    val worker = LatchRunningWorker("pipe_err_then_stop")
+    worker.error = "out of memory"
+    worker.errorCode = "STT_OUT_OF_MEMORY"
+    StreamingPipelineRegistry.registerAndStart(worker) { c ->
+      got.add(c)
+      done.countDown()
+    }
+    StreamingPipelineRegistry.stop("pipe_err_then_stop")
+    worker.allowFinish()
+
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals("error", got[0].reason)
+    assertEquals("STT_OUT_OF_MEMORY", got[0].errorCode)
+    assertEquals("out of memory", got[0].error)
+  }
+
+  @Test
+  fun errorAfterStop_stillReportsStopped() {
+    val done = CountDownLatch(1)
+    val got = CopyOnWriteArrayList<StreamingPipelineCompletion>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+
+    val worker = LatchRunningWorker("pipe_stop_then_err")
+    StreamingPipelineRegistry.registerAndStart(worker) { c ->
+      got.add(c)
+      done.countDown()
+    }
+    StreamingPipelineRegistry.stop("pipe_stop_then_err")
+    worker.error = "aborted by stop"
+    worker.errorCode = "STT_FAILED"
+    worker.allowFinish()
+
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals("stopped", got[0].reason)
+  }
+
   /** Finishes as soon as [start] is called (fast-complete path that triggered the crash). */
   private class ImmediateFinishWorker(
     override val pipelineId: String,
@@ -119,6 +161,9 @@ class StreamingPipelineRegistryCompletionTest {
     private val finishGate = CountDownLatch(1)
     private val startCount = AtomicInteger(0)
 
+    @Volatile var error: String? = null
+    @Volatile var errorCode: String? = null
+
     override val isRunning: Boolean
       get() = running.get()
 
@@ -147,6 +192,8 @@ class StreamingPipelineRegistryCompletionTest {
       chunksProcessed = 0,
       unitsRead = 0,
       unitsWritten = 0,
+      error = error,
+      errorCode = errorCode,
     )
 
     override fun release() {}

@@ -122,8 +122,10 @@ export function CompositionPreview(props: { autoSync?: boolean }) {
       const video = await createOfflineVideoBufferFromFile(
         fileSourceFromBundledPath(CLAP_CLIP)
       );
+      // The compositor from the start: this screen switches presets with
+      // `updateComposition`, which a platform-renderer player cannot take.
       const p = await createVideoPreviewPlayer(video, {
-        renderer: 'auto',
+        renderer: 'compositor',
         loop,
         composition:
           presetId === 'clip'

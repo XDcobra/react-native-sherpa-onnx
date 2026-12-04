@@ -373,6 +373,13 @@ jest.mock('../validation', () => ({
   removeDirectoryRecursive: jest.fn(async (path: string) => {
     mockRemovePathRecursive(path);
   }),
+  removeModelTempDirs: jest.fn(
+    async (cat: ModelCategory, id: string, source?: string) => {
+      mockRemovePathRecursive(
+        `${mockFsRoot}/sherpa-onnx/models/${cat}/sources/${source}/.tmp-${id}-active`
+      );
+    }
+  ),
 }));
 
 describe('downloadTask multi-asset folder flow', () => {

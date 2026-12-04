@@ -11,6 +11,8 @@
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
+#include "ort/NativeRunGuard.h"
+#include "ort/OomInjection.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -23,6 +25,7 @@
 #include <fstream>
 #include <locale.h>
 #include <mutex>
+#include <new>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -53,6 +56,10 @@ namespace {
 
 #if defined(SHERPA_ONNX_HAS_ORT_C_API)
 
+// The ONNX Runtime C API turns a std::bad_alloc inside Run / CreateSession into a
+// status that carries what() ("std::bad_alloc") or the arena text ("Failed to
+// allocate memory ..."). It is rethrown as a std::bad_alloc so the module's typed
+// out-of-memory handling applies; the status text is kept.
 static void CheckOrtStatus(const OrtApi* api, OrtStatus* status, const char* prefix) {
   if (status == nullptr) {
     return;
@@ -61,6 +68,9 @@ static void CheckOrtStatus(const OrtApi* api, OrtStatus* status, const char* pre
   message += ": ";
   message += api->GetErrorMessage(status);
   api->ReleaseStatus(status);
+  if (sherpaonnx::IsAllocationFailureText(message.c_str())) {
+    throw sherpaonnx::NativeBadAlloc(std::move(message));
+  }
   throw std::runtime_error(message);
 }
 
@@ -847,6 +857,8 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
     return;
   }
 
+  SHERPAONNX_INJECT_OOM("alignment", kInit);
+
   if (g_ort_cache.session != nullptr) {
     g_ort_cache.api->ReleaseSession(g_ort_cache.session);
     g_ort_cache.session = nullptr;
@@ -882,6 +894,8 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
       });
   if (!ladder.ok) {
     ReleaseOrtSessionLocked();
+    // Out of memory ended the ladder: keep it a bad_alloc for the module's code.
+    if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
     throw std::runtime_error(ladder.error);
   }
   g_ort_cache.execution_provider = ladder.execution_provider;
@@ -901,6 +915,8 @@ static std::vector<std::vector<float>> RunOrtInference(
   if (samples.empty()) {
     return {};
   }
+
+  SHERPAONNX_INJECT_OOM("alignment", kRun);
 
   std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
   EnsureOrtSessionCacheLocked(modelPath, provider, num_threads);

@@ -202,7 +202,18 @@ int64_t PreviewPlayer::NowNs() const {
 
 HandleResult PreviewPlayer::Post(const PreviewInput& input, int64_t nowMediaUs,
                                  int64_t nowNs) {
+  // The pump acts on what this input changes as soon as the player's lock is free.
+  WakePump();
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  if (input.kind == PreviewInputKind::Play && !videoUnavailable_.ok &&
+      state_.state == PreviewState::Error) {
+    VIDEO_LOGW("video.preview.reject id=%s input=play code=%s msg=%s", id_.c_str(),
+               videoUnavailable_.errorCode.c_str(), videoUnavailable_.errorMessage.c_str());
+    HandleResult unavailable;
+    unavailable.state = state_;
+    unavailable.status = videoUnavailable_;
+    return unavailable;
+  }
   if (input.kind == PreviewInputKind::Play && pendingVideo_ && !videoBusy_.ok) {
     // The view waits for a display decoder: one more try (another preview
     // may have let one go), then play() says why there is no picture.
@@ -287,6 +298,7 @@ void PreviewPlayer::SetAudioRenderer(IAudioRenderer* r) {
   if (r != audio_) afeed_.reset();
   audio_ = r;
   WatchOutputReset(audio_, &outputResetPending_);
+  NotifyAudible();
 }
 
 void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
@@ -296,6 +308,7 @@ void PreviewPlayer::TakeAudioRenderer(std::unique_ptr<IAudioRenderer> r) {
   ownedAudio_ = std::move(r);
   audio_ = ownedAudio_.get();
   WatchOutputReset(audio_, &outputResetPending_);
+  NotifyAudible();
 }
 
 bool PreviewPlayer::StepTarget(int direction, int64_t fromUs,
@@ -583,11 +596,39 @@ void PreviewPlayer::HandleOutputReset() {
 void PreviewPlayer::SetVolume(float v) {
   volume_ = v < 0 ? 0 : (v > 1 ? 1 : v);
   if (audio_) audio_->SetVolume(muted_ ? 0.f : volume_);
+  NotifyAudible();
 }
 
 void PreviewPlayer::SetMuted(bool muted) {
   muted_ = muted;
   if (audio_) audio_->SetVolume(muted_ ? 0.f : volume_);
+  NotifyAudible();
+}
+
+bool PreviewPlayer::AudiblePlayback() const {
+  std::lock_guard<std::recursive_mutex> lock(mu_);
+  return audio_ != nullptr && !muted_ && volume_ > 0.f;
+}
+
+void PreviewPlayer::SetAudibleListener(std::function<void(bool)> fn) {
+  {
+    std::lock_guard<std::mutex> l(audibleMu_);
+    audibleListener_ = std::move(fn);
+    audibleSent_ = -1;
+  }
+  NotifyAudible();
+}
+
+void PreviewPlayer::NotifyAudible() {
+  const bool audible = AudiblePlayback();
+  std::function<void(bool)> fn;
+  {
+    std::lock_guard<std::mutex> l(audibleMu_);
+    if (!audibleListener_ || audibleSent_ == (audible ? 1 : 0)) return;
+    audibleSent_ = audible ? 1 : 0;
+    fn = audibleListener_;
+  }
+  fn(audible);
 }
 
 void PreviewPlayer::SetLoop(bool loop) {
@@ -691,6 +732,7 @@ std::string ErrorJson(const char* code, const std::string& message) {
 }  // namespace
 
 void PreviewPlayer::RecordFrameShown() {
+  framesSinceAttach_.fetch_add(1);
   const int64_t now = NowNs();
   std::lock_guard<std::mutex> l(shownMu_);
   shownNs_.push_back(now);
@@ -744,7 +786,7 @@ std::string PreviewPlayer::RendererJson() const {
   }
   const VideoRenderStats st = video_->stats();
   // The decoder the platform named (TakeVideoRenderer), else the display plan's.
-  std::string provider = legacyDecoder_.empty() ? displayDecision_.provider : legacyDecoder_;
+  std::string provider = platformDecoder_.empty() ? displayDecision_.provider : platformDecoder_;
   std::string path = "display-layer";
 #ifdef __ANDROID__
   provider = displayDecision_.provider;
@@ -753,7 +795,7 @@ std::string PreviewPlayer::RendererJson() const {
 #else
   const bool fellBack = false;
 #endif
-  o << ",\"kind\":\"legacy\",\"framesPresented\":" << st.rendered
+  o << ",\"kind\":\"platform\",\"framesPresented\":" << st.rendered
     << ",\"framesDropped\":" << st.dropped
     << ",\"prerollSkipped\":0,\"gpuMsPerFrame\":null,\"renderMsPerFrame\":null,"
        "\"bindMsPerFrame\":null,\"gpu\":null,\"decoders\":[";
@@ -761,7 +803,7 @@ std::string PreviewPlayer::RendererJson() const {
     o << "{\"provider\":\"" << JsonEscape(provider) << "\",\"path\":\"" << path << "\"}";
   }
   o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false")
-    << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"legacy renderer\"}";
+    << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"platform renderer\"}";
   return o.str();
 }
 
@@ -780,52 +822,21 @@ bool PreviewPlayer::HdrOrLogClip() const {
   return compose::IsHdrSource(compose::SourceColorForTrack(t, t.range));
 }
 
+bool PreviewPlayer::CompositorOnlyFeature() const {
+  const bool mirrored = entry_ && entry_->packets() &&
+                        entry_->packets()->track().transform.mirrorHorizontal;
+  return AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip(),
+                             opts_.keepHdr, mirrored && !kPlatformRendererMirrors);
+}
+
 RendererMode PreviewPlayer::ResolvedRenderer() const {
   if (composition_) {
-    // A composition needs the compositor (the legacy renderers cannot composite).
-    return ResolveRendererMode(opts_.renderer, PreviewHost::Other, compose::HasGpuExportPlatform(),
-                               false, state_.isLive, 0, true);
+    // A composition needs the compositor (the platform renderers cannot composite).
+    return ResolveRendererMode(opts_.renderer, compose::HasGpuExportPlatform(), true, true);
   }
-  if (forceLegacy_) return RendererMode::Legacy;
-#if defined(__ANDROID__)
-  const PreviewHost host = PreviewHost::Android;
-#elif defined(__APPLE__)
-  const PreviewHost host = PreviewHost::Apple;
-#else
-  const PreviewHost host = PreviewHost::Other;
-#endif
-  bool hardware = false;
-  double pixelsPerSecond = 0;
-  if (entry_ && entry_->packets()) {
-    const VideoTrackInfo& t = entry_->packets()->track();
-    if (t.nominalFps.num > 0 && t.nominalFps.den > 0) {
-      pixelsPerSecond = static_cast<double>(t.codedWidth) * t.codedHeight * t.nominalFps.num /
-                        t.nominalFps.den;
-    }
-    // Would the GPU path decode this stream in hardware (the Auto rule)?
-    auto req = MakeDisplayRequest(
-        entry_->packets()->track(),
-        sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-            sherpa_onnx::codec::Use::Display, opts_.decodePolicy, entry_->decodePolicy()),
-        id_);
-    req.stream.gpuInput = true;
-    const auto plan =
-        sherpa_onnx::codec::MakePlan(req, sherpa_onnx::codec::CodecCatalog::Instance());
-    for (const auto& step : plan.steps) {
-      if (step.provider == nullptr) continue;
-      hardware = step.provider->tier != sherpa_onnx::codec::Tier::Software;
-      break;
-    }
-  }
-  // Framed pictures (E23), texts (E26) and HDR / Log clips (E25) are the
-  // compositor's: Auto must not hand the view to a legacy renderer.
-  const RendererMode requested =
-      opts_.renderer == RendererMode::Auto &&
-              AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(), HdrOrLogClip())
-          ? RendererMode::Compositor
-          : opts_.renderer;
-  return ResolveRendererMode(requested, host, compose::HasGpuExportPlatform(), hardware,
-                             state_.isLive, pixelsPerSecond);
+  if (forcePlatform_) return RendererMode::Platform;
+  return ResolveRendererMode(opts_.renderer, compose::HasGpuExportPlatform(),
+                             CompositorOnlyFeature());
 }
 
 PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
@@ -833,11 +844,6 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
   b.ownerKey = id_;
   b.timeline = entry_ ? entry_->timeline() : nullptr;
   b.vsync = vsync_;
-  // A composition cannot go to the legacy renderer: never hand over on the upload path.
-  b.zeroCopyOnly = opts_.renderer == RendererMode::Auto &&
-                   !AutoKeepsCompositor(!opts_.framing.empty(), !opts_.textsJson.empty(),
-                                        HdrOrLogClip()) &&
-                   composition_ == nullptr;
   b.framing = opts_.framing;
   b.textsJson = opts_.textsJson;
   {
@@ -850,16 +856,20 @@ PreviewPlayer::CompositorBase PreviewPlayer::compositorBase() const {
     b.composition = [this] { return composition(); };
     b.entry = entry_;
   }
-  b.policy = sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
-      sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
-      entry_ ? entry_->decodePolicy() : std::nullopt);
+  b.policy = DisplayPolicy();
   return b;
 }
 
-Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, LegacyFactory legacy) {
+sherpa_onnx::codec::Policy PreviewPlayer::DisplayPolicy() const {
+  return sherpa_onnx::codec::CodecRuntime::Instance().ResolveVideo(
+      sherpa_onnx::codec::Use::Display, opts_.decodePolicy,
+      entry_ ? entry_->decodePolicy() : std::nullopt);
+}
+
+Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, PlatformFactory platform) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   compositorFactory_ = std::move(compositor);
-  legacyFactory_ = std::move(legacy);
+  platformFactory_ = std::move(platform);
   rendererFailPending_.store(false);
   // The previous renderer gives the view back before the compositor opens on it.
   vfeed_.reset();
@@ -875,10 +885,11 @@ Status PreviewPlayer::AttachCompositor(CompositorFactory compositor, LegacyFacto
   if (!st.ok) {
     if (r) r->Close();
     VIDEO_LOGW("video.preview compositor did not start: %s", st.errorMessage.c_str());
-    if (opts_.renderer == RendererMode::Auto && legacyFactory_) {
-      forceLegacy_ = true;
-      return legacyFactory_();
+    if (opts_.renderer == RendererMode::Auto && platformFactory_) {
+      forcePlatform_ = true;
+      return platformFactory_();
     }
+    ReportVideoUnavailable(st);
     return st;
   }
   ownedVideo_ = std::move(r);
@@ -899,6 +910,17 @@ void PreviewPlayer::HandleCompositorFailure() {
                               fail.errorCode == kErrSwDecoderDisabled;
   VIDEO_LOGW("video.preview compositor failed (%s: %s)", fail.errorCode.c_str(),
              fail.errorMessage.c_str());
+  if (decoderProblem && DisplayPolicy() == sherpa_onnx::codec::Policy::Hardware) {
+    // `hardware` never shows the picture with a software decoder: no switch.
+    vfeed_.reset();
+    video_ = nullptr;
+    CloseHeld(ownedVideo_);
+    usingCompositor_ = false;
+    ReportVideoUnavailable(Status::Fail(
+        kErrDecoderUnavailable,
+        "the hardware decoder cannot show this stream (" + fail.errorMessage + ")"));
+    return;
+  }
   if (decoderProblem && compositorFactory_ && !compositorSwitched_ && entry_ &&
       entry_->packets()) {
     // One switch per preview, to a software decoder from the current position.
@@ -917,19 +939,19 @@ void PreviewPlayer::HandleCompositorFailure() {
       return;
     }
   }
-  if (!decoderProblem && opts_.renderer == RendererMode::Auto && legacyFactory_ && !forceLegacy_ &&
+  if (!decoderProblem && opts_.renderer == RendererMode::Auto && platformFactory_ && !forcePlatform_ &&
       composition_ == nullptr) {
-    // The GPU path cannot run on this device: the legacy renderer, once.
-    forceLegacy_ = true;
+    // The GPU path cannot run on this device: the platform renderer, once.
+    forcePlatform_ = true;
     vfeed_.reset();
     video_ = nullptr;
     CloseHeld(ownedVideo_);
     usingCompositor_ = false;
-    VIDEO_LOGW("video.preview compositor: handing the view to the legacy renderer");
-    const Status legacy = legacyFactory_();
-    if (legacy.ok) return;
-    if (legacy.errorCode == kErrPreviewDecoderBusy) {
-      // The legacy renderer waits for a display decoder (it attaches by itself
+    VIDEO_LOGW("video.preview compositor: handing the view to the platform renderer");
+    const Status platform = platformFactory_();
+    if (platform.ok) return;
+    if (platform.errorCode == kErrPreviewDecoderBusy) {
+      // The platform renderer waits for a display decoder (it attaches by itself
       // when one is released; play() rejects with the code until then). The
       // compositor's attach is gone: the view shows nothing meanwhile.
       PreviewInput gone;
@@ -938,6 +960,8 @@ void PreviewPlayer::HandleCompositorFailure() {
       SettleSeekWithoutView();
       return;
     }
+    // No decoder for the policy: the platform renderer reported it already.
+    if (!videoUnavailable_.ok) return;
   }
   PreviewInput in;
   in.kind = PreviewInputKind::RendererFailed;
@@ -952,7 +976,8 @@ std::string PreviewPlayer::CaptureFrameJson(const std::string& compareTo) {
     if (dynamic_cast<CompositorRenderer*>(video_) == nullptr) {
       return ErrorJson(kErrPreviewInvalidState,
                        video_ == nullptr ? "the preview has no view"
-                                         : "captureFrame needs the compositor renderer");
+                                         : "captureFrame needs the compositor renderer: create the player with "
+                                         "renderer: 'compositor'");
     }
     if (ownedVideo_.get() != video_) {
       return ErrorJson(kErrPreviewInvalidState, "the preview's compositor is not its own");
@@ -1092,9 +1117,34 @@ void PreviewPlayer::StartFeeds(const PreviewEffect& e) {
       Post(in, state_.positionUs, NowNs());
     };
   }
-  if (audio_ && entry_ && state_.audioPlayable &&
+  if (e.loopRestart && wrapActive_ && audio_ && afeed_) {
+    // The sound ran on through the end of the clip: only the picture restarts, and the
+    // clock's next segment starts where the output's next run does.
+    afeed_->SetGeneration(e.gen);
+    afeed_->WrapConsumed();
+    wrapMap_ = true;
+    wrapMapFrame_ = wrapFrame_;
+    wrapActive_ = false;
+  } else if (audio_ && entry_ && state_.audioPlayable &&
       (entry_->audioTrack() != nullptr || audioProvider_ != nullptr)) {
+    wrapActive_ = false;
     afeed_ = std::make_unique<AudioFeeder>(entry_, audio_, audioProvider_);
+    afeed_->wantsLoop = [this] { return desiredLoop_.load() && !live_; };
+    afeed_->acceptsWrap = [this](int64_t frame) {
+      const int rate = std::max(AudioRate(), 1);
+      const int64_t endUs =
+          audioClock_.anchorPtsUs + ((frame - audioClock_.anchorFrame) * 1000000LL) / rate;
+      return std::llabs(endUs - state_.seekableEndUs) <= 150'000;
+    };
+    afeed_->onWrap = [this](uint64_t g, int64_t frame) {
+      wrapFrame_ = frame;
+      wrapActive_ = true;
+      // The sound is fed to its end as far as the controller is concerned.
+      PreviewInput in;
+      in.kind = PreviewInputKind::AudioEos;
+      in.gen = g;
+      Post(in, state_.positionUs, NowNs());
+    };
     // A composition's sound ends with its picture; a provider needs no clip track.
     if (timing_) afeed_->SetDurationUs(timing_->durationUs());
     // A failure from here on (the output's open or a write, both on this
@@ -1170,7 +1220,12 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           if (AudioRate() > 0) {
             audioClock_.sampleRate = AudioRate();
           }
-          audioClock_.ResetSegment(e.tUs, head, NowNs());
+          if (wrapMap_) {
+            audioClock_.ResetSegment(0, wrapMapFrame_, NowNs());
+            wrapMap_ = false;
+          } else {
+            audioClock_.ResetSegment(e.tUs, head, NowNs());
+          }
           audioClock_.framesWritten = audio_->FramesWritten();
           audioClock_.rate = e.rate;
         }
@@ -1186,19 +1241,24 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
       case PreviewEffectKind::AudioPause:
         if (audio_) audio_->Pause();
         break;
-      case PreviewEffectKind::FlushAll:
+      case PreviewEffectKind::FlushAll: {
         gen_.store(e.gen);
+        const bool keepSound = e.loopRestart && wrapActive_ && audio_ && afeed_;
         if (video_) video_->Flush(e.gen);
-        if (audio_) audio_->Flush(e.gen);
-        audioFlushNs_ = NowNs();
+        if (!keepSound) {
+          if (audio_) audio_->Flush(e.gen);
+          audioFlushNs_ = NowNs();
+          wrapActive_ = false;
+        }
         audioDrain_.Reset();
         drainWaitSinceNs_ = 0;
         starved_ = false;
         starvedWritten_ = 0;
         drySinceNs_ = 0;
         if (vfeed_) vfeed_->Flush(e.gen);
-        if (afeed_) afeed_->Flush(e.gen);
+        if (afeed_ && !keepSound) afeed_->Flush(e.gen);
         break;
+      }
       case PreviewEffectKind::StartFeed:
         // The seek command being posted owns this seek; one the player starts
         // itself carries the running command over.
@@ -1317,6 +1377,7 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
           audio_->onFailed = nullptr;
           audio_->Close();
           audio_ = nullptr;
+          NotifyAudible();
         }
         starved_ = false;
         const int64_t at = state_.positionUs;
@@ -1388,7 +1449,7 @@ void PreviewPlayer::PumpOnce() {
   if (state_.state == PreviewState::Playing) {
     EmitProgress(false);
   }
-  if (vfeed_) vfeed_->Pump();
+  const int fed = vfeed_ ? vfeed_->Pump() : 0;
   // A renderer that refuses the packets of a seek will show no frame for it:
   // the seek ends where it was going (as without a view), so the command's
   // promise settles instead of waiting for good.
@@ -1442,7 +1503,7 @@ void PreviewPlayer::PumpOnce() {
   // The sound is over and all of it is in the output: tell the output now (it plays
   // what it holds and stops) rather than leave it started until it runs empty before
   // the picture ends (the platform counts that as an underrun, once per loop).
-  if (audio_ && state_.audioEos && state_.state == PreviewState::Playing &&
+  if (audio_ && state_.audioEos && state_.state == PreviewState::Playing && !wrapActive_ &&
       audioDrain_.ShouldEnd(true, audio_->FramesWritten())) {
     audio_->EndOfStream();
   }
@@ -1456,9 +1517,11 @@ void PreviewPlayer::PumpOnce() {
     const int64_t now = NowNs();
     if (drainWaitSinceNs_ == 0) drainWaitSinceNs_ = now;
     constexpr int64_t kMaxDrainWaitNs = 1'500'000'000LL;
-    if (!audio_ || audio_->PlayedOut() ||
+    // A sound that wraps is played out when the output reaches the start of its next run.
+    const bool reachedWrap = wrapActive_ && audio_ && audio_->HeadPosition() >= wrapFrame_;
+    if (!audio_ || (wrapActive_ ? reachedWrap : audio_->PlayedOut()) ||
         now - drainWaitSinceNs_ > kMaxDrainWaitNs) {
-      const bool timedOut = audio_ && !audio_->PlayedOut();
+      const bool timedOut = audio_ && !wrapActive_ && !audio_->PlayedOut();
       VIDEO_LOGI("video.preview.audio drained id=%s written=%lld waitedMs=%lld%s",
                  id_.c_str(),
                  static_cast<long long>(audio_ ? audio_->FramesWritten() : 0),
@@ -1485,6 +1548,55 @@ void PreviewPlayer::PumpOnce() {
 #endif
     video_->Drain(clockUs, NowNs(), vs);
   }
+  pumpIntervalUs_.store(NextPumpIntervalUs(fed), std::memory_order_relaxed);
+}
+
+int64_t PreviewPlayer::NextPumpIntervalUs(int fed) const {
+  constexpr int64_t kBusyUs = 5'000;
+  // A decoder that announces its free input slots wakes the pump to feed them:
+  // a round that stopped short of the burst (the decoder took what it had
+  // room for) needs no poll after it.
+  const bool wakesOnInput = video_ != nullptr && video_->WakesPumpOnInput() &&
+                            fed < VideoFeeder::kBurst;
+  // Anything in motion keeps the 5 ms pace: a seek, the start, a live
+  // buffer, sound (its output is fed from here), a feed that is filling up.
+  if ((fed > 0 && !wakesOnInput) || fed >= VideoFeeder::kBurst || state_.isLive ||
+      pendingVideo_ || (audio_ && state_.audioPlayable)) {
+    return kBusyUs;
+  }
+  switch (state_.state) {
+    case PreviewState::Playing: {
+      if (video_ != nullptr) {
+        const int64_t own = video_->PlayingPumpIntervalUs();
+        if (own > 0) return own;
+      }
+      // Video alone: the renderer holds what it was fed (a display layer
+      // queue, the compositor's decoded frames) and every frame is released
+      // up to two vsyncs ahead of its time, so half a frame is soon enough.
+      int64_t frameUs = 33'333;
+      if (entry_ && entry_->packets()) {
+        const auto& fps = entry_->packets()->track().nominalFps;
+        if (fps.num > 0 && fps.den > 0) frameUs = 1'000'000LL * fps.den / fps.num;
+      }
+      return std::clamp<int64_t>(frameUs / 2, kBusyUs, 16'000);
+    }
+    case PreviewState::Paused:
+    case PreviewState::Ready:
+    case PreviewState::Ended:
+    case PreviewState::Error:
+      // Nothing moves until a command, which wakes the pump.
+      return 20'000;
+    default:
+      return kBusyUs;
+  }
+}
+
+void PreviewPlayer::WakePump() {
+  {
+    std::lock_guard<std::mutex> lock(pumpWakeMu_);
+    pumpWake_ = true;
+  }
+  pumpWakeCv_.notify_one();
 }
 
 int PreviewPlayer::AudioRate() const {
@@ -1668,9 +1780,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
       return Status::Fail(kErrPreviewInvalidArgument,
                           "a composition needs an offline video buffer");
     }
-    if (opts_.renderer == RendererMode::Legacy) {
+    if (opts_.renderer == RendererMode::Platform) {
       return Status::Fail(kErrPreviewInvalidArgument,
-                          "a composition needs the compositor: renderer 'legacy' cannot composite "
+                          "a composition needs the compositor: renderer 'platform' cannot composite "
                           "segments, blanks or overlays");
     }
     if (!compose::HasGpuExportPlatform()) {
@@ -1679,7 +1791,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
     }
     if (video_ != nullptr && !video_->IsSequenceRenderer()) {
       return Status::Fail(kErrPreviewInvalidState,
-                          "set the composition before a view is attached (the view runs the clip)");
+                          "the view runs the clip without a composition: create the player with a "
+                            "composition (renderer 'compositor' or 'auto'), or update it before a "
+                            "view is attached");
     }
     runningMixer = trackMixer_;
   }
@@ -1758,7 +1872,9 @@ Status PreviewPlayer::SetComposition(std::shared_ptr<const PreviewCompositionSpe
       std::lock_guard<std::recursive_mutex> lock(mu_);
       if (video_ != nullptr && !video_->IsSequenceRenderer()) {
         return Status::Fail(kErrPreviewInvalidState,
-                            "set the composition before a view is attached (the view runs the clip)");
+                            "the view runs the clip without a composition: create the player with a "
+                            "composition (renderer 'compositor' or 'auto'), or update it before a "
+                            "view is attached");
       }
       if (ownedVideo_.get() == video_ && dynamic_cast<CompositorRenderer*>(video_) != nullptr) {
         current = ownedVideo_;
@@ -1923,7 +2039,11 @@ void PreviewPlayer::EnsurePump() {
   pump_ = std::thread([this] {
     while (pumpRun_.load()) {
       PumpOnce();
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      std::unique_lock<std::mutex> lock(pumpWakeMu_);
+      pumpWakeCv_.wait_for(lock,
+                           std::chrono::microseconds(pumpIntervalUs_.load(std::memory_order_relaxed)),
+                           [this] { return pumpWake_ || !pumpRun_.load(); });
+      pumpWake_ = false;
     }
   });
 }
@@ -1934,6 +2054,7 @@ void PreviewPlayer::StopPump() {
     std::lock_guard<std::mutex> lock(pumpMu_);
     pumpClosed_ = true;
     pumpRun_.store(false);
+    WakePump();
     t = std::move(pump_);
   }
   // Joined outside the lock: the pump thread may itself be inside EnsurePump.
@@ -2085,6 +2206,19 @@ void PreviewPlayer::TrackUnderruns() {
   }
 }
 
+bool PreviewPlayer::IsDecoderUnavailable(const Status& st) {
+  return st.errorCode == kErrDecoderUnavailable || st.errorCode == kErrSwDecoderDisabled;
+}
+
+void PreviewPlayer::ReportVideoUnavailable(const Status& st) {
+  if (st.ok || !IsDecoderUnavailable(st) || !videoUnavailable_.ok) return;
+  videoUnavailable_ = st;
+  PreviewInput in;
+  in.kind = PreviewInputKind::RendererUnavailable;
+  in.status = st;
+  Post(in, state_.positionUs, NowNs());
+}
+
 Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
   Status st = Status::Ok();
   std::unique_ptr<IVideoRenderer> r = MakeOnDisplayPlan(TrackNow(), make, &st);
@@ -2104,6 +2238,7 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
     }
     VIDEO_LOGW("video.preview id=%s no renderer for the view: %s %s", id_.c_str(),
                st.errorCode.c_str(), st.errorMessage.c_str());
+    ReportVideoUnavailable(st);
     return st;
   }
   if (!videoBusy_.ok) {
@@ -2111,12 +2246,14 @@ Status PreviewPlayer::MakeVideoRenderer(const VideoRendererFactory& make) {
                id_.c_str());
   }
   videoBusy_ = Status::Ok();
+  videoUnavailable_ = Status::Ok();
   lastBusyTryNs_ = 0;
   vfeed_.reset();
   // The readout names the display plan's decoder (`displayDecision_`).
-  legacyDecoder_.clear();
+  platformDecoder_.clear();
   ownedVideo_ = std::move(r);
   video_ = ownedVideo_.get();
+  video_->SetPumpWake([this] { WakePump(); });
   PreviewInput in;
   in.kind = PreviewInputKind::SurfaceAttached;
   Post(in, state_.positionUs, NowNs());
@@ -2234,8 +2371,8 @@ void PreviewPlayer::DetachVideoRenderer() {
   }
   usingCompositor_ = false;
   compositorFactory_ = nullptr;
-  legacyFactory_ = nullptr;
-  legacyDecoder_.clear();
+  platformFactory_ = nullptr;
+  platformDecoder_.clear();
   // The decoder is closed: its slot in the arbiter goes back to the pool so a
   // second preview can use the hardware decoder while this view is detached.
   displayLease_.Reset();
@@ -2273,6 +2410,7 @@ std::unique_ptr<IVideoRenderer> PreviewPlayer::MakeSurfaceRenderer(
 
 Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
   std::lock_guard<std::recursive_mutex> lock(mu_);
+  framesSinceAttach_.store(0);
   refreshHz_ = refreshHz > 1 ? refreshHz : 60.0;
   vsync_->SetPeriod(static_cast<int64_t>(1e9 / refreshHz_));
   // A renderer still holding the previous window lets go of it first: the
@@ -2294,7 +2432,6 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       o.softwareOnly = softwareOnly;
       o.timeline = base.timeline;
       o.vsync = base.vsync;
-      o.zeroCopyOnly = base.zeroCopyOnly;
       o.framing = base.framing;
       if (base.composition) {
         o.composition = base.composition();
@@ -2309,12 +2446,12 @@ Status PreviewPlayer::AttachSurface(ANativeWindow* window, double refreshHz) {
       };
       return std::make_unique<CompositorRenderer>(std::move(o));
     };
-    return AttachCompositor(factory, [this]() { return AttachSurfaceLegacy(); });
+    return AttachCompositor(factory, [this]() { return AttachSurfacePlatform(); });
   }
-  return AttachSurfaceLegacy();
+  return AttachSurfacePlatform();
 }
 
-Status PreviewPlayer::AttachSurfaceLegacy() {
+Status PreviewPlayer::AttachSurfacePlatform() {
   std::lock_guard<std::recursive_mutex> lock(mu_);
   vfeed_.reset();
   video_ = nullptr;
@@ -2377,6 +2514,7 @@ void PreviewPlayer::HandleRendererFailure() {
           fallbackProvider_ = next->name;
           ownedVideo_ = std::move(made);
           video_ = ownedVideo_.get();
+          video_->SetPumpWake([this] { WakePump(); });
           PreviewInput in;
           in.kind = PreviewInputKind::SurfaceAttached;
           Post(in, state_.positionUs, NowNs());
@@ -2386,6 +2524,17 @@ void PreviewPlayer::HandleRendererFailure() {
                    next->name.c_str(), st.errorMessage.c_str());
       }
     }
+  }
+  if (decoderProblem && next == nullptr &&
+      DisplayPolicy() == sherpa_onnx::codec::Policy::Hardware) {
+    // `hardware` has no other decoder to switch to.
+    vfeed_.reset();
+    video_ = nullptr;
+    CloseHeld(ownedVideo_);
+    ReportVideoUnavailable(Status::Fail(
+        kErrDecoderUnavailable,
+        "the hardware decoder cannot show this stream (" + rendererFail_.errorMessage + ")"));
+    return;
   }
   PreviewInput in;
   in.kind = PreviewInputKind::RendererFailed;

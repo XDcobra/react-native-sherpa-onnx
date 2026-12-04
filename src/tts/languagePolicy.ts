@@ -4,12 +4,14 @@ import type { TtsLexiconLanguage } from '../types/modelDetect';
 /**
  * TTS language mechanisms (compact reference for app/UI code).
  *
- * - **`lexiconLanguageId` (init):** selects which `lexicon.txt` / `lexicon-*.txt` is loaded
- *   (vits, matcha, kokoro, kitten, zipvoice). Re-init to change.
+ * - **`lexiconLanguageId` (init):** selects which of the pack's own `lexicon.txt` / `lexicon-*.txt`
+ *   is loaded (vits, matcha, kokoro, kitten, zipvoice). Re-init to change.
+ * - **`lexicon` (init):** explicit lexicon file(s) from anywhere; replaces the pack's own.
  * - **`synthesize({ lang })` (runtime):** `extra["lang"]`. Effective: kokoro and supertonic only.
  * - **Detect `languages`:** catalog/name hints for UI — not an engine switch.
  *
- * Raw text needs a lexicon file (in the model folder for auto-init, or `customConfig.lexicon`).
+ * Raw text needs a lexicon file (in the model folder, the init option `lexicon`, or
+ * `customConfig.lexicon`).
  * `espeak-ng-data` is ignored. vits/matcha/kitten do not honor runtime `lang`.
  */
 

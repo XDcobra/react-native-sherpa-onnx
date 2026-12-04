@@ -399,10 +399,13 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `KWS_INVALID_ARGUMENT` | Custom config / keywords override malformed or not a `FileSource` |
 | `KWS_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `KWS_DESTROYED` | A method was called after `destroy()`. |
+| `KWS_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, creating the keyword stream or running the pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
+| `KWS_PIPELINE_INSTANCE_NOT_FOUND` | The instance is not known, or it was released before the pipeline started (`getStatus()` carries it as `errorCode` in that case) |
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |
 | `PIPELINE_NOT_FOUND` | Invalid or already-stopped pipeline handle id |
-| `PIPELINE_FAILED` | Fatal pipeline worker exception |
+| `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
 
 Additional `FILEIO_*` / detect errors can occur during model path resolution before native init.
 

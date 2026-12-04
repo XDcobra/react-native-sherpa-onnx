@@ -2,6 +2,7 @@
 #include "ort/ProviderError.h"
 
 #include <stdexcept>
+#include <vector>
 
 TtsOfflineLivePipelineWorker::TtsOfflineLivePipelineWorker(
   std::string pipelineId,
@@ -43,13 +44,18 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     throw std::runtime_error("Invalid offline live TTS worker state");
   }
 
+  // A stopped pipeline does not start the committed spans that are still queued.
+  if (isStopRequested()) return;
+
   const auto &textSeg = std::get<CommittedSegmentText>(segment);
   const bool hasPhonemes =
     !defaultPhonemeCodepoints_.empty() ||
     !defaultTokens_.empty() ||
     (voiceClone_.has_value() &&
      (!voiceClone_->phoneme_codepoints.empty() || !voiceClone_->tokens.empty()));
-  if (textSeg.text.empty() && !hasPhonemes) return;
+  // Blank (empty or whitespace-only) text without phonemes is skipped, not an error.
+  const bool blankText = textSeg.text.find_first_not_of(" \t\n\r\f\v") == std::string::npos;
+  if (blankText && !hasPhonemes) return;
 
   int32_t effectiveSid = defaultSid_;
   float effectiveSpeed = defaultSpeed_;
@@ -97,19 +103,42 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     }
   }
 
-  auto audio = wrapper_->generate(
+  // The callback returns 0 once stop/release was requested: the model ends after the current
+  // sentence (after the current flow-matching step for ZipVoice). Flush and reset never
+  // cancel a segment. The callback runs on this thread inside generateStream, and release()
+  // joins this thread before the worker is destroyed, so `this` outlives every call.
+  std::vector<float> collected;
+  auto streamCb = [this, &collected](const float *chunk, int32_t n, float /*progress*/) -> int32_t {
+    if (chunk != nullptr && n > 0) {
+      collected.insert(collected.end(), chunk, chunk + n);
+    }
+    return isStopRequested() ? 0 : 1;
+  };
+  sherpaonnx::TtsWrapper::AudioResult audio;
+  audio.sampleRate = 0;
+  const bool ok = wrapper_->generateStream(
     textSeg.text,
     effectiveSid,
     effectiveSpeed,
-    genOpt
+    streamCb,
+    genOpt,
+    &audio
   );
-  // A generate that failed off cpu ends the pipeline (TTS_PROVIDER_FAILED); other
-  // failures stay skipped.
-  if (audio.samples.empty() && sherpa_onnx::IsProviderFailureMessage(sherpa_onnx::RunErrorText(
-                                   audio.errorCode, audio.errorMessage))) {
-    throw std::runtime_error(sherpa_onnx::RunErrorText(audio.errorCode, audio.errorMessage));
+  // A run that ended because of a stop reports no audio and no error.
+  if (isStopRequested()) return;
+  if (ok && audio.samples.empty() && !collected.empty()) {
+    audio.samples = std::move(collected);
+    audio.sampleRate = wrapper_->getSampleRate();
   }
-  if (audio.samples.empty() || audio.sampleRate <= 0) return;
+  if (audio.samples.empty() || audio.sampleRate <= 0) {
+    // A failed generate is reported with its code (TTS_OUT_OF_MEMORY stops the pipeline;
+    // off cpu TTS_PROVIDER_FAILED, with the provider in the text); an empty-output result
+    // stays silent.
+    if (!audio.errorCode.empty() && audio.errorCode != "TTS_EMPTY_OUTPUT") {
+      throw std::runtime_error(audio.errorCode + ": " + audio.errorMessage);
+    }
+    return;
+  }
 
   auto appendResult = audioOutput_->tryAppendSamples(
     audio.samples.data(),

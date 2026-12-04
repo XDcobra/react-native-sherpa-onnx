@@ -12,6 +12,8 @@ struct VadEngineInitializeResult {
   /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
   std::string executionProvider = "cpu";
   bool success = false;
+  // The engine failed with a C++ std::bad_alloc (map to VAD_OUT_OF_MEMORY).
+  bool outOfMemory = false;
   std::string error;
 };
 

@@ -31,12 +31,16 @@ namespace video {
  */
 class SurfaceTextureInput {
  public:
-  /** `latch`: the faster latch the probe measured for this decoder (`ExternalProbeReport`). */
+  /**
+   * `latch`: the faster latch the probe measured for this decoder (`ExternalProbeReport`).
+   * `callbacks`: the decoder runs in MediaCodec's asynchronous mode (playback).
+   */
   static Result<std::unique_ptr<SurfaceTextureInput>> Create(compose::GlesGpuDevice* device,
                                                              const std::string& decoderName,
                                                              const compose::ExternalPlan& plan,
                                                              const VideoTrackInfo& track,
-                                                             LatchPath latch = LatchPath::Java);
+                                                             LatchPath latch = LatchPath::Java,
+                                                             bool callbacks = false);
   ~SurfaceTextureInput();
 
   std::shared_ptr<SurfaceTextureDecoder> decoder() const { return decoder_; }

@@ -63,6 +63,20 @@ object ProviderErrors {
   }
 
   /**
+   * The provider failure `e` is or wraps (a [ProviderFailedException] or a
+   * `<MODULE>_PROVIDER_FAILED: ...` text), else null.
+   */
+  fun providerFailureOf(e: Throwable): ProviderFailedException? {
+    var t: Throwable? = e
+    while (t != null) {
+      if (t is ProviderFailedException) return t
+      fromNativeMessage(t.message)?.let { return it }
+      t = t.cause
+    }
+    return null
+  }
+
+  /**
    * The text a pipeline worker completes with for `e`: a provider failure starts
    * with its code (`<MODULE>_PROVIDER_FAILED: ... (execution provider p)`), which
    * the JS completion turns back into the code and `userInfo.provider`; anything

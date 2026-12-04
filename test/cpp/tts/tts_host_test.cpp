@@ -43,7 +43,7 @@ TEST(TtsHost, GenerateBeforeInitReturnsEmpty) {
 TEST(TtsHost, GenerateBeforeInitSaysWhy) {
   sherpaonnx::TtsWrapper tts;
   const auto audio = tts.generate("hello", 0, 1.0f);
-  EXPECT_EQ(audio.errorCode, sherpaonnx::kTtsErrorGenerate);
+  EXPECT_EQ(audio.errorCode, sherpaonnx::kTtsErrorNotInitialized);
   EXPECT_FALSE(audio.errorMessage.empty());
 
   sherpaonnx::VoiceCloneOptions clone;
@@ -51,7 +51,7 @@ TEST(TtsHost, GenerateBeforeInitSaysWhy) {
   clone.reference_sample_rate = 16000;
   clone.reference_text = "hi";
   const auto cloned = tts.generate("hello", 0, 1.0f, clone);
-  EXPECT_EQ(cloned.errorCode, sherpaonnx::kTtsErrorGenerate);
+  EXPECT_EQ(cloned.errorCode, sherpaonnx::kTtsErrorNotInitialized);
 
   sherpaonnx::TtsWrapper::AudioResult finalAudio;
   finalAudio.sampleRate = 0;
@@ -60,7 +60,7 @@ TEST(TtsHost, GenerateBeforeInitSaysWhy) {
       [](const float*, int32_t, float) -> int32_t { return 1; }, clone,
       &finalAudio);
   EXPECT_FALSE(ok);
-  EXPECT_EQ(finalAudio.errorCode, sherpaonnx::kTtsErrorGenerate);
+  EXPECT_EQ(finalAudio.errorCode, sherpaonnx::kTtsErrorNotInitialized);
 }
 
 TEST(TtsGenerateError, MapsAllocationFailuresToOom) {
@@ -70,8 +70,8 @@ TEST(TtsGenerateError, MapsAllocationFailuresToOom) {
   const std::runtime_error ort(
       "Failed to allocate memory for requested buffer of size 123456");
   EXPECT_EQ(sherpaonnx::TtsErrorFromException(ort).code, sherpaonnx::kTtsErrorOom);
-  EXPECT_TRUE(sherpaonnx::IsOutOfMemoryText("std::bad_alloc"));
-  EXPECT_TRUE(sherpaonnx::IsOutOfMemoryText("CUDA out of memory"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("std::bad_alloc"));
+  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("CUDA out of memory"));
 }
 
 TEST(TtsGenerateError, KeepsOtherExceptionText) {
@@ -112,42 +112,32 @@ TEST(TtsLexicon, ZipvoiceLoadsEveryDetectedLexicon) {
             "");
 }
 
-TEST(TtsLexicon, ZipvoiceWithoutEnglishLexiconIsRejected) {
-  using sherpaonnx::MissingTtsLexiconFile;
-  using sherpaonnx::TtsModelKind;
-  const std::vector<sherpaonnx::model_detect::LexiconCandidate> chineseOnly = {
-      {"/m/lexicon.txt", "default"}};
-  // The distilled zh-en pack ships only the Chinese lexicon.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice, chineseOnly),
-            "lexicon-en-us.txt");
-  // No lexicon at all: upstream fails on text by itself, and tokens still work.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice, {}), "");
-  // With the English lexicon next to it nothing is missing.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice,
-                                  {{"/m/lexicon.txt", "default"},
-                                   {"/m/lexicon-en-us.txt", "en-us"}}),
-            "");
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice,
-                                  {{"/m/lexicon-us-en.txt", "us-en"}}),
-            "");
-  // An explicit pick is the caller's choice.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice, chineseOnly, "default"), "");
-  // Other models load one lexicon and are not checked.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kVits, chineseOnly), "");
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kKokoro, {}), "");
-
-  const std::string message = sherpaonnx::TtsLexiconMissingMessage("lexicon-en-us.txt");
-  EXPECT_EQ(message.rfind("TTS_LEXICON_MISSING: ", 0), 0u) << message;
-  EXPECT_NE(message.find("lexicon-en-us.txt"), std::string::npos);
+TEST(TtsGenerateError, MissingLexiconHasItsOwnCode) {
+  const auto error = sherpaonnx::TtsErrorLexiconMissing();
+  EXPECT_EQ(error.code, sherpaonnx::kTtsErrorLexiconMissing);
+  EXPECT_STREQ(error.code.c_str(), "TTS_LEXICON_MISSING");
+  EXPECT_NE(error.message.find("lexicon"), std::string::npos);
+  EXPECT_NE(error.code, sherpaonnx::kTtsErrorEmptyOutput);
 }
 
-TEST(TtsLexicon, EnglishLexiconLanguageIds) {
-  for (const char* id : {"en", "en-us", "EN_gb", "us-en", "gb-en"}) {
-    EXPECT_TRUE(sherpaonnx::IsEnglishLexiconLanguageId(id)) << id;
+TEST(TtsLexicon, ExplicitLexiconMustFitTheModelType) {
+  using sherpaonnx::TtsKindAcceptsSeveralLexicons;
+  using sherpaonnx::TtsModelKind;
+  using sherpaonnx::ValidateExplicitTtsLexicon;
+  // Several lexicons: matcha, kokoro, kitten, zipvoice. VITS loads one.
+  for (auto kind : {TtsModelKind::kMatcha, TtsModelKind::kKokoro,
+                    TtsModelKind::kKitten, TtsModelKind::kZipvoice}) {
+    EXPECT_TRUE(TtsKindAcceptsSeveralLexicons(kind));
+    EXPECT_EQ(ValidateExplicitTtsLexicon(kind, "/a.txt,/b.txt"), "");
   }
-  for (const char* id : {"default", "zh", "ten", "enx", "zh-en-x", ""}) {
-    EXPECT_FALSE(sherpaonnx::IsEnglishLexiconLanguageId(id)) << id;
-  }
+  EXPECT_FALSE(TtsKindAcceptsSeveralLexicons(TtsModelKind::kVits));
+  EXPECT_EQ(ValidateExplicitTtsLexicon(TtsModelKind::kVits, "/a.txt"), "");
+  EXPECT_NE(ValidateExplicitTtsLexicon(TtsModelKind::kVits, "/a.txt,/b.txt"), "");
+  // Pocket and Supertonic have no lexicon.
+  EXPECT_NE(ValidateExplicitTtsLexicon(TtsModelKind::kPocket, "/a.txt"), "");
+  EXPECT_NE(ValidateExplicitTtsLexicon(TtsModelKind::kSupertonic, "/a.txt"), "");
+  // No explicit lexicon is never an error.
+  EXPECT_EQ(ValidateExplicitTtsLexicon(TtsModelKind::kPocket, ""), "");
 }
 
 TEST(TtsHost, InitCustomRejectsUnknownType) {

@@ -105,7 +105,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Identify **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors (`PIPELINE_FAILED`). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
 
 ## API reference
 
@@ -222,7 +222,7 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Non-live audio/text (or bad options). |
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Live start / identify path failed. |
-| `PIPELINE_FAILED` | Fatal error during the run; `completed` rejects with this `code`. |
+| `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | `LANGUAGE_ID_*` / `SEGMENT_*` | Same codes as [offline SLID](language-identification-offline.md#error-codes). |
 
 ## Use case examples

@@ -1,14 +1,15 @@
 package com.sherpaonnx.enhancement.pipeline
 
-import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.audio.pipeline.LiveAppendOrigin
 import com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
+import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
 import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.PipelineFailures
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -43,6 +44,8 @@ class EnhancementPipelineWorker(
   private var unitsWritten = 0L
   @Volatile
   private var error: String? = null
+  @Volatile
+  private var errorCode: String? = null
   private var cursorId: Int = -1
 
   private val lock = ReentrantLock()
@@ -143,8 +146,11 @@ class EnhancementPipelineWorker(
         unitsRead += chunk.size
         chunksProcessed++
       }
-    } catch (e: Exception) {
-      error = ProviderErrors.completionError(e, "Unknown error in enhancement pipeline")
+    } catch (e: Throwable) {
+      // No Error may end the worker thread unreported: the status carries the failure.
+      val failure = PipelineFailures.classify(e, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, EnhancementErrorCodes.ENHANCEMENT_FAILED, "speech enhancement")
+      error = failure.message
+      errorCode = failure.code
     } finally {
       inputEntry.releaseCursor(cursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -197,7 +203,7 @@ class EnhancementPipelineWorker(
             } finally {
               NativeInstanceGate.endUse(gateKey)
             }
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -216,7 +222,7 @@ class EnhancementPipelineWorker(
             } finally {
               NativeInstanceGate.endUse(gateKey)
             }
-          } catch (e: Exception) {
+          } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
         }
@@ -272,6 +278,7 @@ class EnhancementPipelineWorker(
     unitsRead = unitsRead,
     unitsWritten = unitsWritten,
     error = error,
+    errorCode = errorCode,
   )
 
   override fun release() {

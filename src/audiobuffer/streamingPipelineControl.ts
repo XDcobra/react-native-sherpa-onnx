@@ -1,0 +1,104 @@
+import { sdkError } from '../sdkError';
+import type { StreamingPipelineCompletion } from './streamingPipelineTypes';
+
+/** Terminal state of the last pipelines, so a call on a finished handle can report why it ended. */
+const FINISHED_PIPELINES_LIMIT = 256;
+const finishedPipelines = new Map<string, StreamingPipelineCompletion>();
+
+export function rememberFinishedPipeline(
+  completion: StreamingPipelineCompletion
+) {
+  finishedPipelines.delete(completion.pipelineId);
+  finishedPipelines.set(completion.pipelineId, completion);
+  if (finishedPipelines.size > FINISHED_PIPELINES_LIMIT) {
+    const oldest = finishedPipelines.keys().next().value;
+    if (oldest !== undefined) finishedPipelines.delete(oldest);
+  }
+}
+
+/**
+ * A worker that failed under an execution provider other than cpu reports
+ * `<MODULE>_PROVIDER_FAILED: <detail> (execution provider <p>)`.
+ * @internal
+ */
+export function providerFailure(
+  message: string
+): { code: string; provider: string } | undefined {
+  const m = /^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): /.exec(message);
+  if (!m) return undefined;
+  const p = /\(execution provider ([^)]+)\)\s*$/.exec(message);
+  return { code: m[1]!, provider: p ? p[1]! : 'unknown' };
+}
+
+/**
+ * The error a failed pipeline reports: `code` is the module code, `completion`
+ * the terminal state. A run that failed under a provider other than cpu has
+ * `<MODULE>_PROVIDER_FAILED` and `userInfo.provider`; out of memory keeps its
+ * `<MODULE>_OUT_OF_MEMORY` code on every provider.
+ */
+export function pipelineFailureError(completion: StreamingPipelineCompletion) {
+  const message =
+    completion.error ??
+    `Streaming pipeline ${completion.pipelineId} failed with unknown error`;
+  const code = completion.errorCode ?? undefined;
+  const outOfMemory = code?.endsWith('_OUT_OF_MEMORY') === true;
+  const provider = outOfMemory
+    ? undefined
+    : providerFailure(message) ??
+      (code?.endsWith('_PROVIDER_FAILED')
+        ? {
+            code,
+            provider:
+              /\(execution provider ([^)]+)\)\s*$/.exec(message)?.[1] ??
+              'unknown',
+          }
+        : undefined);
+  return Object.assign(new Error(message), {
+    // The module code of the failure; PIPELINE_FAILED only when native sent none.
+    code: provider?.code ?? code ?? 'PIPELINE_FAILED',
+    completion,
+    ...(provider ? { userInfo: { provider: provider.provider } } : {}),
+  });
+}
+
+/**
+ * Marks a pipeline `completed` promise as observed, so a failed pipeline whose
+ * handle nobody awaits does not raise an unhandled promise rejection. Callers
+ * that await it (or chain on it) still get the rejection.
+ * @internal
+ */
+export function markPipelineCompletionHandled<T>(
+  promise: Promise<T>
+): Promise<T> {
+  promise.catch(() => undefined);
+  return promise;
+}
+
+/**
+ * Runs a control call (`flush`, `reset`) of a pipeline handle. When the
+ * pipeline already finished the call is not sent: a failed pipeline rejects
+ * with its own failure (`code` = module code, e.g. `PUNCTUATION_OUT_OF_MEMORY`),
+ * a pipeline that ended without error rejects with `PIPELINE_NOT_RUNNING`.
+ * @internal
+ */
+export async function runStreamingPipelineControl<T>(
+  pipelineId: string,
+  call: () => Promise<T>
+): Promise<T> {
+  const finished = finishedPipelines.get(pipelineId);
+  if (finished) {
+    if (finished.reason === 'error') throw pipelineFailureError(finished);
+    throw sdkError(
+      'PIPELINE_NOT_RUNNING',
+      `Streaming pipeline ${pipelineId} already ${
+        finished.reason === 'stopped' ? 'stopped' : 'completed'
+      }.`
+    );
+  }
+  return call();
+}
+
+/** @internal test helper */
+export function resetFinishedStreamingPipelinesForTests(): void {
+  finishedPipelines.clear();
+}

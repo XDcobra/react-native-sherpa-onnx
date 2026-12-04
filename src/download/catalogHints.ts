@@ -1,4 +1,7 @@
-import type { CatalogDetectCategory } from './catalogDetectCategories';
+import {
+  categoryUsesCatalogDetect,
+  type CatalogDetectCategory,
+} from './catalogDetectCategories';
 export {
   categoryUsesCatalogDetect,
   type CatalogDetectCategory,
@@ -8,7 +11,7 @@ import {
   detectModelResultMatchesCategory,
   type DetectModelMatchedResult,
 } from '../detect';
-import type { Quantization, SizeTier } from './types';
+import type { ModelCategory, ModelMeta, Quantization, SizeTier } from './types';
 
 /** Name-only detect output merged into {@link ModelMeta} at registry refresh. */
 export type CatalogDetectHint = {
@@ -72,4 +75,79 @@ export async function buildCatalogHintsMap(
   }
 
   return map;
+}
+
+/**
+ * Sources whose entries carry values the source declared itself (not derived from
+ * the id), so a name-only detect must not overwrite them.
+ */
+const DECLARED_FIELDS_SOURCE_IDS = new Set(['huggingface']);
+
+/**
+ * Re-derives the detect fields (`modelType`, `languages`, `quantization`, `sizeTier`,
+ * `isStreaming`) of already stored entries (catalog cache, installed manifests) with
+ * the current name-only detect. Stored values are only a snapshot of whichever detect
+ * ran when they were written; a later detect fix would otherwise stay invisible until
+ * the entry is rebuilt. Entries the current detect does not recognise keep their stored
+ * values. Returns the input array when nothing changed; never throws.
+ */
+export async function rederiveCatalogFields<T extends ModelMeta>(
+  category: ModelCategory,
+  models: T[]
+): Promise<T[]> {
+  if (models.length === 0 || !categoryUsesCatalogDetect(category)) {
+    return models;
+  }
+
+  const candidates = models.filter(
+    (m) => !DECLARED_FIELDS_SOURCE_IDS.has(m.sourceId)
+  );
+  if (candidates.length === 0) {
+    return models;
+  }
+
+  let results;
+  try {
+    results = await detectModelsBatch(
+      candidates.map((m) => ({ assetName: m.id }))
+    );
+  } catch {
+    return models;
+  }
+
+  const byId = new Map<string, DetectModelMatchedResult>();
+  candidates.forEach((m, i) => {
+    const result = results[i];
+    if (result?.matched && detectModelResultMatchesCategory(category, result)) {
+      byId.set(m.id, result);
+    }
+  });
+
+  let changed = false;
+  const out = models.map((m) => {
+    const hit = byId.get(m.id);
+    if (!hit) {
+      return m;
+    }
+    const hint = matchedResultToCatalogHint(hit);
+    if (
+      m.modelType === hint.modelType &&
+      m.isStreaming === hint.isStreaming &&
+      m.quantization === hint.quantization &&
+      m.sizeTier === hint.sizeTier &&
+      JSON.stringify(m.languages ?? []) === JSON.stringify(hint.languages)
+    ) {
+      return m;
+    }
+    changed = true;
+    return {
+      ...m,
+      modelType: hint.modelType,
+      languages: hint.languages,
+      quantization: hint.quantization,
+      sizeTier: hint.sizeTier,
+      isStreaming: hint.isStreaming,
+    };
+  });
+  return changed ? out : models;
 }

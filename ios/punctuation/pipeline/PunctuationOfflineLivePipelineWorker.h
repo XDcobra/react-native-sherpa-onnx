@@ -15,6 +15,8 @@ public:
 
 protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
+  std::string outOfMemoryCode() const override { return "PUNCTUATION_OUT_OF_MEMORY"; }
+  std::string failureCode() const override { return "PUNCTUATION_FAILED"; }
 
 private:
   std::shared_ptr<TxtLiveEntry> textOutput_;

@@ -303,7 +303,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       punctuationHelper,
       NAME,
     )
-  private var micToLiveSink: com.sherpaonnx.audio.pipeline.MicToLiveBufferSink? = null
+  private var inputDevicesListenerRemove: (() -> Unit)? = null
+  @Volatile private var micToLiveSink: com.sherpaonnx.audio.pipeline.MicToLiveBufferSink? = null
   private fun maybeEmitLiveTextPartial(
     entry: com.sherpaonnx.text.pipeline.LiveTextEntry,
     source: String,
@@ -351,25 +352,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun normalizeInputDeviceKind(type: Int): String {
-    return when (type) {
-      AudioDeviceInfo.TYPE_BUILTIN_MIC -> "built_in_mic"
-      AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired_headset"
-      AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-      AudioDeviceInfo.TYPE_BLE_HEADSET -> "bluetooth"
-      AudioDeviceInfo.TYPE_USB_DEVICE,
-      AudioDeviceInfo.TYPE_USB_ACCESSORY,
-      AudioDeviceInfo.TYPE_USB_HEADSET -> "usb"
-      AudioDeviceInfo.TYPE_TELEPHONY -> "telephony"
-      AudioDeviceInfo.TYPE_HDMI,
-      AudioDeviceInfo.TYPE_HDMI_ARC,
-      AudioDeviceInfo.TYPE_HDMI_EARC -> "hdmi"
-      AudioDeviceInfo.TYPE_FM_TUNER -> "fm"
-      AudioDeviceInfo.TYPE_LINE_ANALOG,
-      AudioDeviceInfo.TYPE_LINE_DIGITAL -> "line"
-      else -> "unknown"
-    }
-  }
+  private fun normalizeInputDeviceKind(type: Int): String =
+    com.sherpaonnx.audio.session.AudioInputKinds.kindOf(type)
 
   private external fun nativeInstallJSI(jsiRuntimePointer: Long): Boolean
 
@@ -392,6 +376,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     super.initialize()
     tryInstallJsiBindings()
     com.sherpaonnx.audio.session.PaAudioSessionCoordinator.initialize(reactApplicationContext)
+    inputDevicesListenerRemove?.invoke()
+    inputDevicesListenerRemove = com.sherpaonnx.audio.session.PaAudioSessionCoordinator.addInputDevicesListener {
+      emitDeviceEvent("pipelineAudioInputsChanged", Arguments.createMap())
+    }
     PipelineAudioRegistry.initializeWithCacheDir(
       reactApplicationContext,
       reactApplicationContext.cacheDir
@@ -402,6 +390,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry.initializeWithCacheDir(
       reactApplicationContext.cacheDir
     )
+  }
+
+  private fun emitDeviceEvent(name: String, payload: com.facebook.react.bridge.WritableMap) {
+    try {
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(name, payload)
+    } catch (_: Exception) {
+      // The React context may already be gone.
+    }
   }
 
   private fun emitPipelineLiveAudioChunk(event: com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent) {
@@ -429,10 +427,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun invalidate() {
     super.invalidate()
     memoryPressureMonitor.uninstall()
+    inputDevicesListenerRemove?.invoke()
+    inputDevicesListenerRemove = null
     micToLiveSink?.stop()
     micToLiveSink = null
     com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = null
     com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.clearThrottleState()
+    modelLifecycleRunner.shutdown()
+    detectExecutor.shutdown()
     onlineSttHelper.shutdown()
     kwsHelper.shutdown()
     commonTtsHelper.shutdown()
@@ -477,6 +479,22 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(json)
     } catch (e: Exception) {
       promise.reject("DIAGNOSTICS_SNAPSHOT_FAILED", e.message, e)
+    }
+  }
+
+  override fun setDebugOomInjection(spec: String?, promise: Promise) {
+    try {
+      promise.resolve(nativeSetDebugOomInjection(spec))
+    } catch (e: Exception) {
+      promise.reject("DIAGNOSTICS_OOM_INJECTION_FAILED", e.message, e)
+    }
+  }
+
+  override fun getDebugOomInjection(promise: Promise) {
+    try {
+      promise.resolve(nativeGetDebugOomInjection())
+    } catch (e: Exception) {
+      promise.reject("DIAGNOSTICS_OOM_INJECTION_FAILED", e.message, e)
     }
   }
 
@@ -563,27 +581,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * If modelBase64 is not provided, uses embedded test model from assets for canInit (same pattern as NNAPI/XNNPACK).
    */
   override fun getQnnSupport(modelBase64: String?, promise: Promise) {
-    try {
-      val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
-      val providerCompiled = providers.any { it.name.contains("QNN", ignoreCase = true) }
-      val hasAccelerator = try { nativeCanInitQnnHtp() } catch (_: Exception) { false }
-      val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
-      val modelBytes = when {
-        !modelBase64.isNullOrEmpty() -> try {
-          android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-        } catch (_: Exception) { null }
-        else -> loadTestModelFromAssets(qnnTestModelAsset)
+    runDetect(promise, "QNN_SUPPORT_FAILED") {
+      try {
+        val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
+        val providerCompiled = providers.any { it.name.contains("QNN", ignoreCase = true) }
+        val hasAccelerator = try { nativeCanInitQnnHtp() } catch (_: Exception) { false }
+        val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
+        val modelBytes = when {
+          !modelBase64.isNullOrEmpty() -> try {
+            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
+          } catch (_: Exception) { null }
+          else -> loadTestModelFromAssets(qnnTestModelAsset)
+        }
+        val canInit = providerCompiled && modelBytes != null && canReallyUseQnn(modelBytes)
+        val map = Arguments.createMap()
+        map.putBoolean("providerCompiled", providerCompiled)
+        map.putBoolean("hasAccelerator", hasAccelerator)
+        map.putBoolean("canInit", canInit)
+        android.util.Log.i(NAME, "QNN support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
+        promise.resolve(map)
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "getQnnSupport failed", e)
+        promise.reject("PROVIDER_QNN_PROBE_FAILED", "Failed to get QNN support: ${e.message}", e)
       }
-      val canInit = providerCompiled && modelBytes != null && canReallyUseQnn(modelBytes)
-      val map = Arguments.createMap()
-      map.putBoolean("providerCompiled", providerCompiled)
-      map.putBoolean("hasAccelerator", hasAccelerator)
-      map.putBoolean("canInit", canInit)
-      android.util.Log.i(NAME, "QNN support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
-      promise.resolve(map)
-    } catch (e: Exception) {
-      android.util.Log.e(NAME, "getQnnSupport failed", e)
-      promise.reject("PROVIDER_QNN_PROBE_FAILED", "Failed to get QNN support: ${e.message}", e)
     }
   }
 
@@ -692,27 +712,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * If modelBase64 is not provided, uses embedded test model from assets for canInit.
    */
   override fun getNnapiSupport(modelBase64: String?, promise: Promise) {
-    try {
-      val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
-      val providerCompiled = providers.any { it.name.contains("NNAPI", ignoreCase = true) }
-      val hasAccelerator = try { nativeHasNnapiAccelerator(android.os.Build.VERSION.SDK_INT) } catch (_: Exception) { false }
-      val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
-      val modelBytes = when {
-        !modelBase64.isNullOrEmpty() -> try {
-          android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-        } catch (_: Exception) { null }
-        else -> loadTestModelFromAssets(nnapiTestModelAsset)
+    runDetect(promise, "NNAPI_SUPPORT_FAILED") {
+      try {
+        val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
+        val providerCompiled = providers.any { it.name.contains("NNAPI", ignoreCase = true) }
+        val hasAccelerator = try { nativeHasNnapiAccelerator(android.os.Build.VERSION.SDK_INT) } catch (_: Exception) { false }
+        val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
+        val modelBytes = when {
+          !modelBase64.isNullOrEmpty() -> try {
+            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
+          } catch (_: Exception) { null }
+          else -> loadTestModelFromAssets(nnapiTestModelAsset)
+        }
+        val canInit = providerCompiled && modelBytes != null && canReallyUseNnapi(modelBytes)
+        val map = Arguments.createMap()
+        map.putBoolean("providerCompiled", providerCompiled)
+        map.putBoolean("hasAccelerator", hasAccelerator)
+        map.putBoolean("canInit", canInit)
+        android.util.Log.i(NAME, "NNAPI support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
+        promise.resolve(map)
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "getNnapiSupport failed", e)
+        promise.reject("PROVIDER_NNAPI_PROBE_FAILED", "Failed to get NNAPI support: ${e.message}", e)
       }
-      val canInit = providerCompiled && modelBytes != null && canReallyUseNnapi(modelBytes)
-      val map = Arguments.createMap()
-      map.putBoolean("providerCompiled", providerCompiled)
-      map.putBoolean("hasAccelerator", hasAccelerator)
-      map.putBoolean("canInit", canInit)
-      android.util.Log.i(NAME, "NNAPI support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
-      promise.resolve(map)
-    } catch (e: Exception) {
-      android.util.Log.e(NAME, "getNnapiSupport failed", e)
-      promise.reject("PROVIDER_NNAPI_PROBE_FAILED", "Failed to get NNAPI support: ${e.message}", e)
     }
   }
 
@@ -737,27 +759,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * If modelBase64 is not provided, uses embedded test model from assets for canInit.
    */
   override fun getXnnpackSupport(modelBase64: String?, promise: Promise) {
-    try {
-      val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
-      val providerCompiled = providers.any { it.name.contains("XNNPACK", ignoreCase = true) }
-      val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
-      val modelBytes = when {
-        !modelBase64.isNullOrEmpty() -> try {
-          android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-        } catch (_: Exception) { null }
-        else -> loadTestModelFromAssets(xnnpackTestModelAsset)
+    runDetect(promise, "XNNPACK_SUPPORT_FAILED") {
+      try {
+        val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
+        val providerCompiled = providers.any { it.name.contains("XNNPACK", ignoreCase = true) }
+        val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
+        val modelBytes = when {
+          !modelBase64.isNullOrEmpty() -> try {
+            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
+          } catch (_: Exception) { null }
+          else -> loadTestModelFromAssets(xnnpackTestModelAsset)
+        }
+        val canInit = providerCompiled && modelBytes != null && canReallyUseXnnpack(modelBytes)
+        val hasAccelerator = providerCompiled // XNNPACK: CPU-optimized
+        val map = Arguments.createMap()
+        map.putBoolean("providerCompiled", providerCompiled)
+        map.putBoolean("hasAccelerator", hasAccelerator)
+        map.putBoolean("canInit", canInit)
+        android.util.Log.i(NAME, "XNNPACK support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
+        promise.resolve(map)
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "getXnnpackSupport failed", e)
+        promise.reject("PROVIDER_XNNPACK_PROBE_FAILED", "Failed to get XNNPACK support: ${e.message}", e)
       }
-      val canInit = providerCompiled && modelBytes != null && canReallyUseXnnpack(modelBytes)
-      val hasAccelerator = providerCompiled // XNNPACK: CPU-optimized
-      val map = Arguments.createMap()
-      map.putBoolean("providerCompiled", providerCompiled)
-      map.putBoolean("hasAccelerator", hasAccelerator)
-      map.putBoolean("canInit", canInit)
-      android.util.Log.i(NAME, "XNNPACK support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
-      promise.resolve(map)
-    } catch (e: Exception) {
-      android.util.Log.e(NAME, "getXnnpackSupport failed", e)
-      promise.reject("PROVIDER_XNNPACK_PROBE_FAILED", "Failed to get XNNPACK support: ${e.message}", e)
     }
   }
 
@@ -983,76 +1007,78 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     debug: Boolean?,
     promise: Promise
   ) {
-    try {
-      val result = Companion.nativeDetectSttModel(
-        modelDir,
-        assetName,
-        modelType ?: "auto",
-        quantization,
-        debug ?: false
-      )
-      if (result == null) {
-        android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection returned null")
-        promise.reject("STT_DETECT_FAILED", "STT model detection returned null")
-        return
-      }
-      val success = result["success"] as? Boolean ?: false
-      val isStreaming = result["isStreaming"] as? Boolean ?: false
-      val isHardwareSpecificUnsupported = result["isHardwareSpecificUnsupported"] as? Boolean ?: false
-      val detectedModels = result["detectedModels"] as? ArrayList<*>
-        ?: arrayListOf<HashMap<String, String>>()
-      val modelTypeStr = result["modelType"] as? String
-      val detectionSources = result["detectionSources"] as? ArrayList<*>
-      val languages = result["languages"] as? ArrayList<*>
-      val quantization = result["quantization"] as? String
-      val error = result["error"] as? String
+    runDetect(promise, "STT_DETECT_FAILED") {
+      try {
+        val result = Companion.nativeDetectSttModel(
+          modelDir,
+          assetName,
+          modelType ?: "auto",
+          quantization,
+          debug ?: false
+        )
+        if (result == null) {
+          android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection returned null")
+          promise.reject("STT_DETECT_FAILED", "STT model detection returned null")
+          return@runDetect
+        }
+        val success = result["success"] as? Boolean ?: false
+        val isStreaming = result["isStreaming"] as? Boolean ?: false
+        val isHardwareSpecificUnsupported = result["isHardwareSpecificUnsupported"] as? Boolean ?: false
+        val detectedModels = result["detectedModels"] as? ArrayList<*>
+          ?: arrayListOf<HashMap<String, String>>()
+        val modelTypeStr = result["modelType"] as? String
+        val detectionSources = result["detectionSources"] as? ArrayList<*>
+        val languages = result["languages"] as? ArrayList<*>
+        val quantization = result["quantization"] as? String
+        val error = result["error"] as? String
 
-      val resultMap = Arguments.createMap()
-      resultMap.putBoolean("success", success)
-      resultMap.putBoolean("isStreaming", isStreaming)
-      resultMap.putBoolean("isHardwareSpecificUnsupported", isHardwareSpecificUnsupported)
-      val modelsArray = Arguments.createArray()
-      for (model in detectedModels) {
-        val modelMap = model as? HashMap<*, *>
-        if (modelMap != null) {
-          val entry = Arguments.createMap()
-          entry.putString("type", modelMap["type"] as? String ?: "")
-          entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-          modelsArray.pushMap(entry)
-        }
-      }
-      resultMap.putArray("detectedModels", modelsArray)
-      if (modelTypeStr != null) {
-        resultMap.putString("modelType", modelTypeStr)
-      }
-      if (!error.isNullOrBlank()) {
-        resultMap.putString("error", error)
-      }
-      if (detectionSources != null && detectionSources.isNotEmpty()) {
-        val sourceArray = Arguments.createArray()
-        for (source in detectionSources) {
-          if (source is String && source.isNotBlank()) {
-            sourceArray.pushString(source)
+        val resultMap = Arguments.createMap()
+        resultMap.putBoolean("success", success)
+        resultMap.putBoolean("isStreaming", isStreaming)
+        resultMap.putBoolean("isHardwareSpecificUnsupported", isHardwareSpecificUnsupported)
+        val modelsArray = Arguments.createArray()
+        for (model in detectedModels) {
+          val modelMap = model as? HashMap<*, *>
+          if (modelMap != null) {
+            val entry = Arguments.createMap()
+            entry.putString("type", modelMap["type"] as? String ?: "")
+            entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
+            modelsArray.pushMap(entry)
           }
         }
-        resultMap.putArray("detectionSources", sourceArray)
-      }
-      if (languages != null && languages.isNotEmpty()) {
-        val languagesArray = Arguments.createArray()
-        for (lang in languages) {
-          if (lang is String && lang.isNotBlank()) {
-            languagesArray.pushString(lang)
-          }
+        resultMap.putArray("detectedModels", modelsArray)
+        if (modelTypeStr != null) {
+          resultMap.putString("modelType", modelTypeStr)
         }
-        resultMap.putArray("languages", languagesArray)
+        if (!error.isNullOrBlank()) {
+          resultMap.putString("error", error)
+        }
+        if (detectionSources != null && detectionSources.isNotEmpty()) {
+          val sourceArray = Arguments.createArray()
+          for (source in detectionSources) {
+            if (source is String && source.isNotBlank()) {
+              sourceArray.pushString(source)
+            }
+          }
+          resultMap.putArray("detectionSources", sourceArray)
+        }
+        if (languages != null && languages.isNotEmpty()) {
+          val languagesArray = Arguments.createArray()
+          for (lang in languages) {
+            if (lang is String && lang.isNotBlank()) {
+              languagesArray.pushString(lang)
+            }
+          }
+          resultMap.putArray("languages", languagesArray)
+        }
+        if (!quantization.isNullOrBlank()) {
+          resultMap.putString("quantization", quantization)
+        }
+        promise.resolve(resultMap)
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection failed: ${e.message}", e)
+        promise.reject("STT_DETECT_FAILED", "STT model detection failed: ${e.message}", e)
       }
-      if (!quantization.isNullOrBlank()) {
-        resultMap.putString("quantization", quantization)
-      }
-      promise.resolve(resultMap)
-    } catch (e: Exception) {
-      android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection failed: ${e.message}", e)
-      promise.reject("STT_DETECT_FAILED", "STT model detection failed: ${e.message}", e)
     }
   }
 
@@ -1064,24 +1090,32 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    sttHelper.initializeStt(instanceId, options, promise)
+    runOffModuleThread("stt:$instanceId", promise, "STT_INIT_FAILED") {
+      sttHelper.initializeStt(instanceId, options, promise)
+    }
   }
 
   /**
    * Release STT resources.
    */
   override fun destroyStt(instanceId: String, promise: Promise) {
-    sttHelper.destroyStt(instanceId, promise)
+    runOffModuleThread("stt:$instanceId", promise, "STT_DESTROY_FAILED") {
+      sttHelper.destroyStt(instanceId, promise)
+    }
   }
 
   // ==================== Online (streaming) STT Methods ====================
 
   override fun initializeStreamingStt(instanceId: String, options: ReadableMap, promise: Promise) {
-    onlineSttHelper.initializeStreamingStt(instanceId, options, promise)
+    runOffModuleThread("streamingStt:$instanceId", promise, "STT_INIT_FAILED") {
+      onlineSttHelper.initializeStreamingStt(instanceId, options, promise)
+    }
   }
 
   override fun destroyStreamingStt(instanceId: String, promise: Promise) {
-    onlineSttHelper.destroyStreamingStt(instanceId, promise)
+    runOffModuleThread("streamingStt:$instanceId", promise, "STT_DESTROY_FAILED") {
+      onlineSttHelper.destroyStreamingStt(instanceId, promise)
+    }
   }
 
   override fun startSttPipeline(
@@ -1091,13 +1125,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     chunkSize: Double?,
     promise: Promise
   ) {
-    onlineSttHelper.startSttPipeline(
-      instanceId = instanceId,
-      audioInLiveBufferId = audioInLiveBufferId,
-      textOutLiveBufferId = textOutLiveBufferId,
-      chunkSize = chunkSize?.toInt(),
-      promise = promise,
-    )
+    runOffModuleThread("streamingStt:$instanceId", promise, "PIPELINE_FAILED") {
+      onlineSttHelper.startSttPipeline(
+        instanceId = instanceId,
+        audioInLiveBufferId = audioInLiveBufferId,
+        textOutLiveBufferId = textOutLiveBufferId,
+        chunkSize = chunkSize?.toInt(),
+        promise = promise,
+      )
+    }
   }
 
   override fun startSttOfflineLivePipeline(
@@ -1107,13 +1143,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    offlineSttLivePipelineHelper.startSttOfflineLivePipeline(
-      instanceId = instanceId,
-      audioInLiveBufferId = audioInLiveBufferId,
-      textOutLiveBufferId = textOutLiveBufferId,
-      options = options,
-      promise = promise,
-    )
+    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+      offlineSttLivePipelineHelper.startSttOfflineLivePipeline(
+        instanceId = instanceId,
+        audioInLiveBufferId = audioInLiveBufferId,
+        textOutLiveBufferId = textOutLiveBufferId,
+        options = options,
+        promise = promise,
+      )
+    }
   }
 
   // ==================== Pipeline Audio Buffers ====================
@@ -1172,6 +1210,51 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // module queue, one after the other in call order, as they ran there.
   private val liveImageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "sherpa-live-image").apply { isDaemon = true }
+  }
+
+  // Model init and unload: a model load takes seconds (14 s for a streaming model on a
+  // low-end phone) and must not hold the native module thread. Same instance = one at a
+  // time in call order, so an unload never races the load it follows.
+  private val modelLifecycleRunner = com.sherpaonnx.lifecycle.InstanceSerialRunner(
+    "sherpa-model-lifecycle",
+  ) { t -> android.util.Log.e(NAME, "model lifecycle task failed: ${t.message}", t) }
+
+  /**
+   * Runs [block] (which settles [promise] itself) off the module thread. [failCode] is only
+   * used if something escapes the block, e.g. an OutOfMemoryError during a model load, so the
+   * promise still settles.
+   */
+  private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
+    val accepted = modelLifecycleRunner.run(key) {
+      try {
+        block()
+      } catch (t: Throwable) {
+        android.util.Log.e(NAME, "$failCode: ${t.message}", t)
+        promise.reject(failCode, "${t.message}", t)
+      }
+    }
+    if (!accepted) promise.reject(failCode, "module is shutting down")
+  }
+
+  // Model detection and capability probes read and sometimes load model files (seconds on a
+  // weak phone); they run here so they never hold the native module thread.
+  private val detectExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
+    Thread(runnable, "sherpa-model-detect").apply { isDaemon = true }
+  }
+
+  private fun runDetect(promise: Promise, failCode: String, block: () -> Unit) {
+    try {
+      detectExecutor.execute {
+        try {
+          block()
+        } catch (t: Throwable) {
+          android.util.Log.e(NAME, "$failCode: ${t.message}", t)
+          promise.reject(failCode, "${t.message}", t)
+        }
+      }
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+      promise.reject(failCode, "module is shutting down")
+    }
   }
 
   private data class FileIngestStatus(
@@ -2673,37 +2756,40 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    try {
-      val mode =
-        if (options != null && options.hasKey("mode") && !options.isNull("mode")) {
-          options.getString("mode") ?: "fullIfSpooled"
-        } else {
-          "fullIfSpooled"
-        }
-      val targetSampleRateHz =
-        if (
-          options != null &&
-            options.hasKey("targetSampleRateHz") &&
-            !options.isNull("targetSampleRateHz")
-        ) {
-          options.getDouble("targetSampleRateHz").toInt()
-        } else {
-          null
-        }
-      val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromLive(
-        liveBufferId,
-        mode,
-        targetSampleRateHz,
-      )
-      promise.resolve(entry.toWritableMap())
-    } catch (e: IllegalArgumentException) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
-    } catch (e: com.sherpaonnx.audio.pipeline.BufferInvalidatedException) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED, e.message, e)
-    } catch (e: IllegalStateException) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+    // A whole-recording copy or resample: off the module thread.
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_INTERNAL_ERROR") {
+      try {
+        val mode =
+          if (options != null && options.hasKey("mode") && !options.isNull("mode")) {
+            options.getString("mode") ?: "fullIfSpooled"
+          } else {
+            "fullIfSpooled"
+          }
+        val targetSampleRateHz =
+          if (
+            options != null &&
+              options.hasKey("targetSampleRateHz") &&
+              !options.isNull("targetSampleRateHz")
+          ) {
+            options.getDouble("targetSampleRateHz").toInt()
+          } else {
+            null
+          }
+        val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromLive(
+          liveBufferId,
+          mode,
+          targetSampleRateHz,
+        )
+        promise.resolve(entry.toWritableMap())
+      } catch (e: IllegalArgumentException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
+      } catch (e: com.sherpaonnx.audio.pipeline.BufferInvalidatedException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED, e.message, e)
+      } catch (e: IllegalStateException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+      }
     }
   }
 
@@ -2712,47 +2798,50 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    try {
-      val targetSampleRateHz =
-        if (
-          options != null &&
-            options.hasKey("targetSampleRateHz") &&
-            !options.isNull("targetSampleRateHz")
-        ) {
-          options.getDouble("targetSampleRateHz").toInt()
-        } else {
-          null
-        }
-      val fromUs =
-        if (options != null && options.hasKey("fromUs") && !options.isNull("fromUs")) {
-          options.getDouble("fromUs")
-        } else {
-          null
-        }
-      val toUs =
-        if (options != null && options.hasKey("toUs") && !options.isNull("toUs")) {
-          options.getDouble("toUs")
-        } else {
-          null
-        }
-      val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromOffline(
-        offlineBufferId,
-        targetSampleRateHz,
-        fromUs,
-        toUs,
-      )
-      promise.resolve(entry.toWritableMap())
-    } catch (e: IllegalArgumentException) {
-      val msg = e.message ?: ""
-      val code =
-        if (msg.contains("not found", ignoreCase = true)) {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND
-        } else {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT
-        }
-      promise.reject(code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+    // A whole-recording copy or resample: off the module thread.
+    runOffModuleThread("audioBufferCopy:$offlineBufferId", promise, "AUDIO_INTERNAL_ERROR") {
+      try {
+        val targetSampleRateHz =
+          if (
+            options != null &&
+              options.hasKey("targetSampleRateHz") &&
+              !options.isNull("targetSampleRateHz")
+          ) {
+            options.getDouble("targetSampleRateHz").toInt()
+          } else {
+            null
+          }
+        val fromUs =
+          if (options != null && options.hasKey("fromUs") && !options.isNull("fromUs")) {
+            options.getDouble("fromUs")
+          } else {
+            null
+          }
+        val toUs =
+          if (options != null && options.hasKey("toUs") && !options.isNull("toUs")) {
+            options.getDouble("toUs")
+          } else {
+            null
+          }
+        val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromOffline(
+          offlineBufferId,
+          targetSampleRateHz,
+          fromUs,
+          toUs,
+        )
+        promise.resolve(entry.toWritableMap())
+      } catch (e: IllegalArgumentException) {
+        val msg = e.message ?: ""
+        val code =
+          if (msg.contains("not found", ignoreCase = true)) {
+            com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND
+          } else {
+            com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT
+          }
+        promise.reject(code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+      }
     }
   }
 
@@ -2762,37 +2851,44 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    try {
-      val gain =
-        if (options != null && options.hasKey("gain") && !options.isNull("gain")) {
-          options.getDouble("gain").toFloat()
-        } else {
-          1.0f
-        }
-      val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromDifference(
-        mixBufferId,
-        partBufferId,
-        gain,
-      )
-      promise.resolve(entry.toWritableMap())
-    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      promise.reject(e.code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+    // A whole-recording copy or resample: off the module thread.
+    runOffModuleThread("audioBufferCopy:$mixBufferId", promise, "AUDIO_INTERNAL_ERROR") {
+      try {
+        val gain =
+          if (options != null && options.hasKey("gain") && !options.isNull("gain")) {
+            options.getDouble("gain").toFloat()
+          } else {
+            1.0f
+          }
+        val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromDifference(
+          mixBufferId,
+          partBufferId,
+          gain,
+        )
+        promise.resolve(entry.toWritableMap())
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+      }
     }
   }
 
   override fun transferOfflineAudioBufferFromLive(liveBufferId: String, mode: String?, promise: Promise) {
-    try {
-      val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.transferOfflineFromLive(
-        liveBufferId,
-        mode ?: "fullIfSpooled"
-      )
-      promise.resolve(entry.toWritableMap())
-    } catch (e: com.sherpaonnx.audio.pipeline.TransferException) {
-      promise.reject(e.code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+    // Stopping the capture waits for the audio thread (up to 2 s) and a transfer copies the
+    // whole recording, so these run off the module thread, in call order.
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_INTERNAL_ERROR") {
+      try {
+        val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.transferOfflineFromLive(
+          liveBufferId,
+          mode ?: "fullIfSpooled"
+        )
+        promise.resolve(entry.toWritableMap())
+      } catch (e: com.sherpaonnx.audio.pipeline.TransferException) {
+        promise.reject(e.code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
+      }
     }
   }
 
@@ -2963,38 +3059,45 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun appendOfflineToLiveAudioBuffer(liveBufferId: String, offlineBufferId: String, promise: Promise) {
-    try {
-      com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.appendOfflineToLive(liveBufferId, offlineBufferId)
-      promise.resolve(null)
-    } catch (e: IllegalArgumentException) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
-    } catch (e: IllegalStateException) {
-      val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
-        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
-      } else {
-        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.ALREADY_FINALIZED
+    // A whole-recording copy or resample: off the module thread.
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_INTERNAL_ERROR") {
+      try {
+        com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.appendOfflineToLive(liveBufferId, offlineBufferId)
+        promise.resolve(null)
+      } catch (e: IllegalArgumentException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
+      } catch (e: IllegalStateException) {
+        val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
+        } else {
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.ALREADY_FINALIZED
+        }
+        promise.reject(code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
       }
-      promise.reject(code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
     }
   }
 
   override fun finalizeLiveAudioBuffer(liveBufferId: String, promise: Promise) {
-    try {
-      com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.finalizeLive(liveBufferId)
-      promise.resolve(null)
-    } catch (e: IllegalArgumentException) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND, e.message, e)
-    } catch (e: IllegalStateException) {
-      val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
-        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
-      } else {
-        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE
+    // Stopping the capture waits for the audio thread (up to 2 s) and a transfer copies the
+    // whole recording, so these run off the module thread, in call order.
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_INTERNAL_ERROR") {
+      try {
+        com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.finalizeLive(liveBufferId)
+        promise.resolve(null)
+      } catch (e: IllegalArgumentException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND, e.message, e)
+      } catch (e: IllegalStateException) {
+        val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
+        } else {
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE
+        }
+        promise.reject(code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
       }
-      promise.reject(code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
     }
   }
 
@@ -3754,84 +3857,179 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun startMicToLiveAudioBuffer(liveBufferId: String, promise: Promise) {
-    try {
-      // Stop any existing mic sink
-      micToLiveSink?.stop()
-      micToLiveSink = null
+    // Stopping the capture waits for the audio thread (up to 2 s) and a transfer copies the
+    // whole recording, so these run off the module thread, in call order.
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_CAPTURE_FAILED") {
+      try {
+        // Stop any existing mic sink
+        micToLiveSink?.stop()
+        micToLiveSink = null
 
-      val liveEntry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(liveBufferId)
-        ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
-          throw IllegalStateException("Live buffer is invalidated after transfer: $liveBufferId")
-        } else {
-          throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+        val liveEntry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(liveBufferId)
+          ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
+            throw IllegalStateException("Live buffer is invalidated after transfer: $liveBufferId")
+          } else {
+            throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+          }
+
+        if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
+          throw IllegalStateException("Live buffer is finalized, cannot capture into it")
         }
 
-      if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-        throw IllegalStateException("Live buffer is finalized, cannot capture into it")
-      }
+        val sink = com.sherpaonnx.audio.pipeline.MicToLiveBufferSink(
+          context = reactApplicationContext,
+          liveEntry = liveEntry,
+          listener = object : com.sherpaonnx.audio.pipeline.MicCaptureListener {
+            override fun onInputChanged(input: com.sherpaonnx.audio.pipeline.MicInputInfo?, reason: String) {
+              val payload = Arguments.createMap()
+              payload.putString("type", "inputChanged")
+              payload.putString("liveBufferId", liveBufferId)
+              payload.putString("reason", reason)
+              if (input != null) {
+                val inputMap = Arguments.createMap()
+                inputMap.putString("id", input.id)
+                inputMap.putString("name", input.name)
+                inputMap.putString("kind", input.kind)
+                payload.putMap("input", inputMap)
+              }
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
 
-      val sink = com.sherpaonnx.audio.pipeline.MicToLiveBufferSink(
-        context = reactApplicationContext,
-        liveEntry = liveEntry,
-        onError = { msg ->
-          val eventEmitter = reactApplicationContext
-            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-          val payload = Arguments.createMap()
-          payload.putString("message", msg)
-          payload.putString("liveBufferId", liveBufferId)
-          eventEmitter.emit("pipelineLiveAudioError", payload)
-        },
-        logTag = NAME
-      )
-      micToLiveSink = sink
-      sink.start()
-      promise.resolve(null)
-    } catch (e: IllegalArgumentException) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
-    } catch (e: IllegalStateException) {
-      val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
-        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
-      } else {
-        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE
+            override fun onPaused(reason: String) {
+              val payload = Arguments.createMap()
+              payload.putString("type", "paused")
+              payload.putString("liveBufferId", liveBufferId)
+              payload.putString("reason", reason)
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onResumed() {
+              val payload = Arguments.createMap()
+              payload.putString("type", "resumed")
+              payload.putString("liveBufferId", liveBufferId)
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onInterruptionEnded(shouldResume: Boolean) {
+              val payload = Arguments.createMap()
+              payload.putString("type", "interruptionEnded")
+              payload.putString("liveBufferId", liveBufferId)
+              payload.putBoolean("shouldResume", shouldResume)
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onError(code: String, message: String) {
+              val payload = Arguments.createMap()
+              payload.putString("code", code)
+              payload.putString("message", message)
+              payload.putString("liveBufferId", liveBufferId)
+              emitDeviceEvent("pipelineLiveAudioError", payload)
+            }
+          },
+          logTag = NAME
+        )
+        micToLiveSink = sink
+        sink.start()
+        promise.resolve(null)
+      } catch (e: com.sherpaonnx.audio.pipeline.MicCaptureException) {
+        micToLiveSink = null
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+      } catch (e: IllegalArgumentException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
+      } catch (e: IllegalStateException) {
+        val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
+        } else {
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE
+        }
+        promise.reject(code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
       }
-      promise.reject(code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+    }
+  }
+
+  override fun pauseMicToLiveAudioBuffer(promise: Promise) {
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_CAPTURE_FAILED") {
+      val sink = micToLiveSink
+      if (sink == null || !sink.isRunning) {
+        promise.reject(
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE,
+          "No microphone capture to pause"
+        )
+        return@runOffModuleThread
+      }
+      sink.pause()
+      promise.resolve(null)
+    }
+  }
+
+  override fun getMicCaptureState(promise: Promise) {
+    val sink = micToLiveSink
+    val map = Arguments.createMap()
+    if (sink == null || !sink.isRunning) {
+      map.putString("state", "idle")
+      map.putNull("pauseReason")
+      map.putNull("liveBufferId")
+    } else {
+      val reason = sink.currentPauseReason
+      map.putString("state", if (reason == null) "recording" else "paused")
+      if (reason == null) map.putNull("pauseReason") else map.putString("pauseReason", reason)
+      map.putString("liveBufferId", sink.liveBufferId)
+    }
+    promise.resolve(map)
+  }
+
+  override fun resumeMicToLiveAudioBuffer(promise: Promise) {
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_CAPTURE_FAILED") {
+      val sink = micToLiveSink
+      if (sink == null || !sink.isRunning) {
+        promise.reject(
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE,
+          "No microphone capture to resume"
+        )
+        return@runOffModuleThread
+      }
+      try {
+        sink.resume()
+        promise.resolve(null)
+      } catch (e: com.sherpaonnx.audio.pipeline.MicCaptureException) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+      }
     }
   }
 
   override fun stopMicToLiveAudioBuffer(promise: Promise) {
-    try {
-      micToLiveSink?.stop()
-      micToLiveSink = null
-      promise.resolve(null)
-    } catch (e: Exception) {
-      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+    // Stopping the capture waits for the audio thread (up to 2 s) and a transfer copies the
+    // whole recording, so these run off the module thread, in call order.
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_CAPTURE_FAILED") {
+      try {
+        micToLiveSink?.stop()
+        micToLiveSink = null
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+      }
     }
   }
 
   override fun listAvailableInputDevices(promise: Promise) {
     try {
-      val audioManager = reactApplicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-      val devices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).toList()
-      } else {
-        emptyList()
-      }
+      val listed = com.sherpaonnx.audio.session.PaAudioSessionCoordinator.listRecordableInputs(reactApplicationContext)
 
       val routedInputId = micToLiveSink?.currentRoutedDeviceId()
-      val defaultInputId = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id
-        ?: devices.firstOrNull()?.id
+      val defaultInputId = listed.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id
+        ?: listed.firstOrNull()?.id
       val selectedInputId = routedInputId ?: defaultInputId
 
       val out = Arguments.createArray()
-      for (device in devices) {
+      for (device in listed) {
         val map = Arguments.createMap()
         map.putString("id", device.id.toString())
-        map.putString("name", device.productName?.toString() ?: "Input ${device.id}")
+        map.putString("name", device.name)
         map.putString("kind", normalizeInputDeviceKind(device.type))
         map.putBoolean("selected", selectedInputId != null && device.id == selectedInputId)
-        map.putBoolean("default", device.type == AudioDeviceInfo.TYPE_BUILTIN_MIC)
+        map.putBoolean("default", device.id == defaultInputId)
         map.putBoolean("canSelect", Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
         out.pushMap(map)
       }
@@ -4136,11 +4334,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise,
   ) {
-    ocrHelper.detectOcrModel(modelDir, modelType, quantization, promise)
+    runDetect(promise, "OCR_DETECT_FAILED") {
+      ocrHelper.detectOcrModel(modelDir, modelType, quantization, promise)
+    }
   }
 
   override fun initializeOcr(instanceId: String, options: ReadableMap, promise: Promise) {
-    ocrHelper.initializeOcr(instanceId, options, promise)
+    runOffModuleThread("ocr:$instanceId", promise, "OCR_INIT_FAILED") {
+      ocrHelper.initializeOcr(instanceId, options, promise)
+    }
   }
 
   override fun ocrRecognize(
@@ -4150,7 +4352,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    ocrHelper.ocrRecognize(instanceId, imageBufferId, textOutBufferId, options, promise)
+    runOffModuleThread("ocr:$instanceId", promise, "OCR_RECOGNIZE_FAILED") {
+      ocrHelper.ocrRecognize(instanceId, imageBufferId, textOutBufferId, options, promise)
+    }
   }
 
   override fun cancelOcrRecognize(operationId: String, promise: Promise) {
@@ -4158,7 +4362,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyOcr(instanceId: String, promise: Promise) {
-    ocrHelper.destroyOcr(instanceId, promise)
+    runOffModuleThread("ocr:$instanceId", promise, "OCR_DESTROY_FAILED") {
+      ocrHelper.destroyOcr(instanceId, promise)
+    }
   }
 
   override fun isPdfiumEnabled(promise: Promise) {
@@ -4200,7 +4406,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun detectDocumentFormat(source: ReadableMap, promise: Promise) {
-    documentHelper.detectDocumentFormat(source, promise)
+    runDetect(promise, "DOCUMENT_DETECT_FAILED") {
+      documentHelper.detectDocumentFormat(source, promise)
+    }
   }
 
   // ========== Reader ==========
@@ -4759,32 +4967,36 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     targetSampleRateHz: Double,
     promise: Promise,
   ) {
-    try {
-      com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      val raw = com.sherpaonnx.video.VideoBufferService.startLiveAudioTap(
-        videoBufferId, liveAudioBufferId, targetSampleRateHz.toInt()
-      )
-      val err = raw?.get("errorCode") as? String
-      if (!err.isNullOrEmpty()) {
-        promise.reject(err, raw["errorMessage"] as? String ?: err)
-      } else {
-        val map = Arguments.createMap()
-        // Media time of the tap's PCM sample 0 (the oldest audio the buffer held), µs.
-        map.putDouble("mediaStartUs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble())
-        promise.resolve(map)
+    runOffModuleThread("videoAudioTap:$videoBufferId", promise, "VIDEO_INTERNAL_ERROR") {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        val raw = com.sherpaonnx.video.VideoBufferService.startLiveAudioTap(
+          videoBufferId, liveAudioBufferId, targetSampleRateHz.toInt()
+        )
+        val err = raw?.get("errorCode") as? String
+        if (!err.isNullOrEmpty()) {
+          promise.reject(err, raw["errorMessage"] as? String ?: err)
+        } else {
+          val map = Arguments.createMap()
+          // Media time of the tap's PCM sample 0 (the oldest audio the buffer held), µs.
+          map.putDouble("mediaStartUs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble())
+          promise.resolve(map)
+        }
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
       }
-    } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
   }
 
   override fun stopLiveVideoAudioTap(videoBufferId: String, promise: Promise) {
-    try {
-      com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      com.sherpaonnx.video.VideoBufferService.stopLiveAudioTap(videoBufferId)
-      promise.resolve(null)
-    } catch (e: Exception) {
-      promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
+    runOffModuleThread("videoAudioTap:$videoBufferId", promise, "VIDEO_INTERNAL_ERROR") {
+      try {
+        com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
+        com.sherpaonnx.video.VideoBufferService.stopLiveAudioTap(videoBufferId)
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
+      }
     }
   }
 
@@ -6606,6 +6818,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             val tsArr = Arguments.createArray()
             segment.timestampsUs.forEach { tsArr.pushDouble(it.toDouble()) }
             putArray("timestampsUs", tsArr)
+            segment.startTimeUs?.let { putDouble("startTimeUs", it.toDouble()) }
           }
           if (includeMeta && segment.meta != null) {
             com.sherpaonnx.text.pipeline.LiveTextJsonMeta.packMetaMap(segment.meta)?.let { metaMap ->
@@ -7544,11 +7757,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== STT Methods ====================
 
   override fun transcribe(instanceId: String, bufferId: String, textOutBufferId: String, promise: Promise) {
-    sttHelper.transcribe(instanceId, bufferId, textOutBufferId, promise)
+    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+      sttHelper.transcribe(instanceId, bufferId, textOutBufferId, promise)
+    }
   }
 
   override fun setSttConfig(instanceId: String, options: ReadableMap, promise: Promise) {
-    sttHelper.setSttConfig(instanceId, options, promise)
+    runOffModuleThread("stt:$instanceId", promise, "STT_CONFIG_FAILED") {
+      sttHelper.setSttConfig(instanceId, options, promise)
+    }
   }
 
   // ==================== TTS Methods ====================
@@ -7561,7 +7778,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    commonTtsHelper.initializeTts(instanceId, options, promise)
+    // Init, param update (re-init) and destroy of one instance run serially off the module thread.
+    runOffModuleThread("tts:$instanceId", promise, "TTS_INIT_FAILED") {
+      commonTtsHelper.initializeTts(instanceId, options, promise)
+    }
   }
 
   /**
@@ -7574,7 +7794,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise,
   ) {
-    commonTtsHelper.detectTtsModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "TTS_DETECT_FAILED") {
+      commonTtsHelper.detectTtsModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   /**
@@ -7587,7 +7809,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     lengthScale: Double?,
     promise: Promise
   ) {
-    offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
+    runOffModuleThread("tts:$instanceId", promise, "TTS_UPDATE_FAILED") {
+      offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
+    }
   }
 
   /**
@@ -7680,13 +7904,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    offlineTtsHelper.startTtsOfflineLivePipeline(
-      instanceId,
-      textInLiveBufferId,
-      audioOutLiveBufferId,
-      options,
-      promise
-    )
+    runOffModuleThread("tts:$instanceId", promise, "TTS_OFFLINE_LIVE_PIPELINE_FAILED") {
+      offlineTtsHelper.startTtsOfflineLivePipeline(
+        instanceId,
+        textInLiveBufferId,
+        audioOutLiveBufferId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun createPcmPlayer(
@@ -7746,7 +7972,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Release TTS resources.
    */
   override fun destroyTts(instanceId: String, promise: Promise) {
-    commonTtsHelper.destroyTts(instanceId, promise)
+    runOffModuleThread("tts:$instanceId", promise, "TTS_DESTROY_FAILED") {
+      commonTtsHelper.destroyTts(instanceId, promise)
+    }
   }
 
   // ==================== Speech Enhancement Methods ====================
@@ -7758,7 +7986,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    enhancementHelper.detectEnhancementModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "ENHANCEMENT_DETECT_FAILED") {
+      enhancementHelper.detectEnhancementModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   override fun detectSeparationModel(
@@ -7768,7 +7998,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    separationHelper.detectSeparationModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "SEPARATION_DETECT_FAILED") {
+      separationHelper.detectSeparationModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   override fun detectSpeakerEmbeddingModel(
@@ -7778,7 +8010,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.detectSpeakerEmbeddingModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "SPEAKER_EMBEDDING_DETECT_FAILED") {
+      speakerEmbeddingHelper.detectSpeakerEmbeddingModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   override fun detectDiarizationModel(
@@ -7788,7 +8022,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    diarizationHelper.detectDiarizationModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "DIARIZATION_DETECT_FAILED") {
+      diarizationHelper.detectDiarizationModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   override fun detectLanguageIdModel(
@@ -7798,84 +8034,86 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    try {
-      val result = Companion.nativeDetectLanguageIdModel(
-        modelDir.takeIf { it.isNotBlank() },
-        assetName?.takeIf { it.isNotBlank() },
-        modelType ?: "auto",
-        quantization
-      )
-      if (result == null) {
-        android.util.Log.e(NAME, "LANGUAGE_ID_DETECT_FAILED: Language ID model detection returned null")
-        promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection returned null")
-        return
-      }
-      val success = result["success"] as? Boolean ?: false
-      val detectedModels = result["detectedModels"] as? ArrayList<*>
-        ?: arrayListOf<HashMap<String, String>>()
-      val modelTypeStr = result["modelType"] as? String
-      val paths = result["paths"] as? HashMap<*, *>
+    runDetect(promise, "LANGUAGE_ID_DETECT_FAILED") {
+      try {
+        val result = Companion.nativeDetectLanguageIdModel(
+          modelDir.takeIf { it.isNotBlank() },
+          assetName?.takeIf { it.isNotBlank() },
+          modelType ?: "auto",
+          quantization
+        )
+        if (result == null) {
+          android.util.Log.e(NAME, "LANGUAGE_ID_DETECT_FAILED: Language ID model detection returned null")
+          promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection returned null")
+          return@runDetect
+        }
+        val success = result["success"] as? Boolean ?: false
+        val detectedModels = result["detectedModels"] as? ArrayList<*>
+          ?: arrayListOf<HashMap<String, String>>()
+        val modelTypeStr = result["modelType"] as? String
+        val paths = result["paths"] as? HashMap<*, *>
 
-      val resultMap = Arguments.createMap()
-      resultMap.putBoolean("success", success)
-      resultMap.putBoolean("isStreaming", false)
-      val modelsArray = Arguments.createArray()
-      for (model in detectedModels) {
-        val modelMap = model as? HashMap<*, *>
-        if (modelMap != null) {
-          val entry = Arguments.createMap()
-          entry.putString("type", modelMap["type"] as? String ?: "")
-          entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-          modelsArray.pushMap(entry)
-        }
-      }
-      resultMap.putArray("detectedModels", modelsArray)
-      if (modelTypeStr != null) {
-        resultMap.putString("modelType", modelTypeStr)
-      }
-      val detectionSources = result["detectionSources"] as? ArrayList<*>
-      if (detectionSources != null) {
-        val sourcesArray = Arguments.createArray()
-        for (src in detectionSources) {
-          if (src is String) sourcesArray.pushString(src)
-        }
-        resultMap.putArray("detectionSources", sourcesArray)
-      }
-      val languages = result["languages"] as? ArrayList<*>
-      if (languages != null) {
-        val langArray = Arguments.createArray()
-        for (lang in languages) {
-          if (lang is HashMap<*, *>) {
-            val langMap = Arguments.createMap()
-            langMap.putString("id", lang["id"] as? String ?: "")
-            langMap.putString("iso6391Hint", lang["iso6391Hint"] as? String ?: "")
-            langArray.pushMap(langMap)
+        val resultMap = Arguments.createMap()
+        resultMap.putBoolean("success", success)
+        resultMap.putBoolean("isStreaming", false)
+        val modelsArray = Arguments.createArray()
+        for (model in detectedModels) {
+          val modelMap = model as? HashMap<*, *>
+          if (modelMap != null) {
+            val entry = Arguments.createMap()
+            entry.putString("type", modelMap["type"] as? String ?: "")
+            entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
+            modelsArray.pushMap(entry)
           }
         }
-        resultMap.putArray("languages", langArray)
-      }
-      val quant = result["quantization"] as? String
-      if (!quant.isNullOrBlank()) {
-        resultMap.putString("quantization", quant)
-      }
-      if (paths != null) {
-        val pathsMap = Arguments.createMap()
-        val encoder = paths["encoder"] as? String
-        val decoder = paths["decoder"] as? String
-        if (!encoder.isNullOrBlank()) pathsMap.putString("encoder", encoder)
-        if (!decoder.isNullOrBlank()) pathsMap.putString("decoder", decoder)
-        resultMap.putMap("paths", pathsMap)
-      }
-      if (!success) {
-        val error = result["error"] as? String
-        if (!error.isNullOrBlank()) {
-          resultMap.putString("error", error)
+        resultMap.putArray("detectedModels", modelsArray)
+        if (modelTypeStr != null) {
+          resultMap.putString("modelType", modelTypeStr)
         }
+        val detectionSources = result["detectionSources"] as? ArrayList<*>
+        if (detectionSources != null) {
+          val sourcesArray = Arguments.createArray()
+          for (src in detectionSources) {
+            if (src is String) sourcesArray.pushString(src)
+          }
+          resultMap.putArray("detectionSources", sourcesArray)
+        }
+        val languages = result["languages"] as? ArrayList<*>
+        if (languages != null) {
+          val langArray = Arguments.createArray()
+          for (lang in languages) {
+            if (lang is HashMap<*, *>) {
+              val langMap = Arguments.createMap()
+              langMap.putString("id", lang["id"] as? String ?: "")
+              langMap.putString("iso6391Hint", lang["iso6391Hint"] as? String ?: "")
+              langArray.pushMap(langMap)
+            }
+          }
+          resultMap.putArray("languages", langArray)
+        }
+        val quant = result["quantization"] as? String
+        if (!quant.isNullOrBlank()) {
+          resultMap.putString("quantization", quant)
+        }
+        if (paths != null) {
+          val pathsMap = Arguments.createMap()
+          val encoder = paths["encoder"] as? String
+          val decoder = paths["decoder"] as? String
+          if (!encoder.isNullOrBlank()) pathsMap.putString("encoder", encoder)
+          if (!decoder.isNullOrBlank()) pathsMap.putString("decoder", decoder)
+          resultMap.putMap("paths", pathsMap)
+        }
+        if (!success) {
+          val error = result["error"] as? String
+          if (!error.isNullOrBlank()) {
+            resultMap.putString("error", error)
+          }
+        }
+        promise.resolve(resultMap)
+      } catch (e: Exception) {
+        Log.e(NAME, "detectLanguageIdModel failed", e)
+        promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection failed: ${e.message}", e)
       }
-      promise.resolve(resultMap)
-    } catch (e: Exception) {
-      Log.e(NAME, "detectLanguageIdModel failed", e)
-      promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection failed: ${e.message}", e)
     }
   }
 
@@ -7886,60 +8124,62 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    try {
-      val result = Companion.nativeDetectKwsModel(
-        modelDir.takeIf { it.isNotBlank() },
-        assetName?.takeIf { it.isNotBlank() },
-        modelType ?: "auto",
-        quantization
-      ) ?: run {
-        promise.reject("KWS_DETECT_FAILED", "KWS model detection returned null")
-        return
-      }
-      val out = Arguments.createMap()
-      out.putBoolean("success", result["success"] as? Boolean ?: false)
-      out.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-      (result["error"] as? String)?.takeIf { it.isNotBlank() }?.let { out.putString("error", it) }
-      (result["modelType"] as? String)?.let { out.putString("modelType", it) }
-      (result["quantization"] as? String)?.takeIf { it.isNotBlank() }?.let {
-        out.putString("quantization", it)
-      }
-      val models = Arguments.createArray()
-      for (model in result["detectedModels"] as? ArrayList<*> ?: arrayListOf<Any>()) {
-        if (model is HashMap<*, *>) {
-          val entry = Arguments.createMap()
-          entry.putString("type", model["type"] as? String ?: "")
-          entry.putString("modelDir", model["modelDir"] as? String ?: "")
-          models.pushMap(entry)
+    runDetect(promise, "KWS_DETECT_FAILED") {
+      try {
+        val result = Companion.nativeDetectKwsModel(
+          modelDir.takeIf { it.isNotBlank() },
+          assetName?.takeIf { it.isNotBlank() },
+          modelType ?: "auto",
+          quantization
+        ) ?: run {
+          promise.reject("KWS_DETECT_FAILED", "KWS model detection returned null")
+          return@runDetect
         }
-      }
-      out.putArray("detectedModels", models)
-      (result["detectionSources"] as? ArrayList<*>)?.let { values ->
-        val sources = Arguments.createArray()
-        values.filterIsInstance<String>().forEach { sources.pushString(it) }
-        out.putArray("detectionSources", sources)
-      }
-      (result["languages"] as? ArrayList<*>)?.let { values ->
-        val languages = Arguments.createArray()
-        values.filterIsInstance<HashMap<*, *>>().forEach { value ->
-          val language = Arguments.createMap()
-          language.putString("id", value["id"] as? String ?: "")
-          language.putString("iso6391Hint", value["iso6391Hint"] as? String ?: "")
-          languages.pushMap(language)
+        val out = Arguments.createMap()
+        out.putBoolean("success", result["success"] as? Boolean ?: false)
+        out.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
+        (result["error"] as? String)?.takeIf { it.isNotBlank() }?.let { out.putString("error", it) }
+        (result["modelType"] as? String)?.let { out.putString("modelType", it) }
+        (result["quantization"] as? String)?.takeIf { it.isNotBlank() }?.let {
+          out.putString("quantization", it)
         }
-        out.putArray("languages", languages)
-      }
-      (result["paths"] as? HashMap<*, *>)?.let { values ->
-        val paths = Arguments.createMap()
-        listOf("encoder", "decoder", "joiner", "tokens", "keywords").forEach { key ->
-          (values[key] as? String)?.takeIf { it.isNotBlank() }?.let { paths.putString(key, it) }
+        val models = Arguments.createArray()
+        for (model in result["detectedModels"] as? ArrayList<*> ?: arrayListOf<Any>()) {
+          if (model is HashMap<*, *>) {
+            val entry = Arguments.createMap()
+            entry.putString("type", model["type"] as? String ?: "")
+            entry.putString("modelDir", model["modelDir"] as? String ?: "")
+            models.pushMap(entry)
+          }
         }
-        out.putMap("paths", paths)
+        out.putArray("detectedModels", models)
+        (result["detectionSources"] as? ArrayList<*>)?.let { values ->
+          val sources = Arguments.createArray()
+          values.filterIsInstance<String>().forEach { sources.pushString(it) }
+          out.putArray("detectionSources", sources)
+        }
+        (result["languages"] as? ArrayList<*>)?.let { values ->
+          val languages = Arguments.createArray()
+          values.filterIsInstance<HashMap<*, *>>().forEach { value ->
+            val language = Arguments.createMap()
+            language.putString("id", value["id"] as? String ?: "")
+            language.putString("iso6391Hint", value["iso6391Hint"] as? String ?: "")
+            languages.pushMap(language)
+          }
+          out.putArray("languages", languages)
+        }
+        (result["paths"] as? HashMap<*, *>)?.let { values ->
+          val paths = Arguments.createMap()
+          listOf("encoder", "decoder", "joiner", "tokens", "keywords").forEach { key ->
+            (values[key] as? String)?.takeIf { it.isNotBlank() }?.let { paths.putString(key, it) }
+          }
+          out.putMap("paths", paths)
+        }
+        promise.resolve(out)
+      } catch (e: Exception) {
+        Log.e(NAME, "detectKwsModel failed", e)
+        promise.reject("KWS_DETECT_FAILED", "KWS model detection failed: ${e.message}", e)
       }
-      promise.resolve(out)
-    } catch (e: Exception) {
-      Log.e(NAME, "detectKwsModel failed", e)
-      promise.reject("KWS_DETECT_FAILED", "KWS model detection failed: ${e.message}", e)
     }
   }
 
@@ -7950,60 +8190,62 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    try {
-      val result = Companion.nativeDetectAudioTaggingModel(
-        modelDir.takeIf { it.isNotBlank() },
-        assetName?.takeIf { it.isNotBlank() },
-        modelType ?: "auto",
-        quantization
-      ) ?: run {
-        promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection returned null")
-        return
-      }
-      val out = Arguments.createMap()
-      out.putBoolean("success", result["success"] as? Boolean ?: false)
-      out.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-      (result["error"] as? String)?.takeIf { it.isNotBlank() }?.let { out.putString("error", it) }
-      (result["modelType"] as? String)?.let { out.putString("modelType", it) }
-      (result["quantization"] as? String)?.takeIf { it.isNotBlank() }?.let {
-        out.putString("quantization", it)
-      }
-      val models = Arguments.createArray()
-      for (model in result["detectedModels"] as? ArrayList<*> ?: arrayListOf<Any>()) {
-        if (model is HashMap<*, *>) {
-          val entry = Arguments.createMap()
-          entry.putString("type", model["type"] as? String ?: "")
-          entry.putString("modelDir", model["modelDir"] as? String ?: "")
-          models.pushMap(entry)
+    runDetect(promise, "AUDIO_TAGGING_DETECT_FAILED") {
+      try {
+        val result = Companion.nativeDetectAudioTaggingModel(
+          modelDir.takeIf { it.isNotBlank() },
+          assetName?.takeIf { it.isNotBlank() },
+          modelType ?: "auto",
+          quantization
+        ) ?: run {
+          promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection returned null")
+          return@runDetect
         }
-      }
-      out.putArray("detectedModels", models)
-      (result["detectionSources"] as? ArrayList<*>)?.let { values ->
-        val sources = Arguments.createArray()
-        values.filterIsInstance<String>().forEach { sources.pushString(it) }
-        out.putArray("detectionSources", sources)
-      }
-      (result["languages"] as? ArrayList<*>)?.let { values ->
-        val languages = Arguments.createArray()
-        values.filterIsInstance<HashMap<*, *>>().forEach { value ->
-          val language = Arguments.createMap()
-          language.putString("id", value["id"] as? String ?: "")
-          language.putString("iso6391Hint", value["iso6391Hint"] as? String ?: "")
-          languages.pushMap(language)
+        val out = Arguments.createMap()
+        out.putBoolean("success", result["success"] as? Boolean ?: false)
+        out.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
+        (result["error"] as? String)?.takeIf { it.isNotBlank() }?.let { out.putString("error", it) }
+        (result["modelType"] as? String)?.let { out.putString("modelType", it) }
+        (result["quantization"] as? String)?.takeIf { it.isNotBlank() }?.let {
+          out.putString("quantization", it)
         }
-        out.putArray("languages", languages)
-      }
-      (result["paths"] as? HashMap<*, *>)?.let { values ->
-        val paths = Arguments.createMap()
-        listOf("model", "labels").forEach { key ->
-          (values[key] as? String)?.takeIf { it.isNotBlank() }?.let { paths.putString(key, it) }
+        val models = Arguments.createArray()
+        for (model in result["detectedModels"] as? ArrayList<*> ?: arrayListOf<Any>()) {
+          if (model is HashMap<*, *>) {
+            val entry = Arguments.createMap()
+            entry.putString("type", model["type"] as? String ?: "")
+            entry.putString("modelDir", model["modelDir"] as? String ?: "")
+            models.pushMap(entry)
+          }
         }
-        out.putMap("paths", paths)
+        out.putArray("detectedModels", models)
+        (result["detectionSources"] as? ArrayList<*>)?.let { values ->
+          val sources = Arguments.createArray()
+          values.filterIsInstance<String>().forEach { sources.pushString(it) }
+          out.putArray("detectionSources", sources)
+        }
+        (result["languages"] as? ArrayList<*>)?.let { values ->
+          val languages = Arguments.createArray()
+          values.filterIsInstance<HashMap<*, *>>().forEach { value ->
+            val language = Arguments.createMap()
+            language.putString("id", value["id"] as? String ?: "")
+            language.putString("iso6391Hint", value["iso6391Hint"] as? String ?: "")
+            languages.pushMap(language)
+          }
+          out.putArray("languages", languages)
+        }
+        (result["paths"] as? HashMap<*, *>)?.let { values ->
+          val paths = Arguments.createMap()
+          listOf("model", "labels").forEach { key ->
+            (values[key] as? String)?.takeIf { it.isNotBlank() }?.let { paths.putString(key, it) }
+          }
+          out.putMap("paths", paths)
+        }
+        promise.resolve(out)
+      } catch (e: Exception) {
+        Log.e(NAME, "detectAudioTaggingModel failed", e)
+        promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection failed: ${e.message}", e)
       }
-      promise.resolve(out)
-    } catch (e: Exception) {
-      Log.e(NAME, "detectAudioTaggingModel failed", e)
-      promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection failed: ${e.message}", e)
     }
   }
 
@@ -8012,7 +8254,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    kwsHelper.initializeKws(instanceId, options, promise)
+    runOffModuleThread("kws:$instanceId", promise, "KWS_INIT_FAILED") {
+      kwsHelper.initializeKws(instanceId, options, promise)
+    }
   }
 
   override fun startKwsPipeline(
@@ -8023,18 +8267,22 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     keywords: String?,
     promise: Promise
   ) {
-    kwsHelper.startKwsPipeline(
-      instanceId,
-      audioInLiveBufferId,
-      textOutLiveBufferId,
-      chunkSize?.toInt(),
-      keywords,
-      promise,
-    )
+    runOffModuleThread("kws:$instanceId", promise, "KWS_INTERNAL_ERROR") {
+      kwsHelper.startKwsPipeline(
+        instanceId,
+        audioInLiveBufferId,
+        textOutLiveBufferId,
+        chunkSize?.toInt(),
+        keywords,
+        promise,
+      )
+    }
   }
 
   override fun destroyKws(instanceId: String, promise: Promise) {
-    kwsHelper.destroyKws(instanceId, promise)
+    runOffModuleThread("kws:$instanceId", promise, "KWS_DESTROY_FAILED") {
+      kwsHelper.destroyKws(instanceId, promise)
+    }
   }
 
   override fun initializeAudioTagging(
@@ -8042,7 +8290,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    audioTaggingHelper.initializeAudioTagging(instanceId, options, promise)
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_INIT_FAILED") {
+      audioTaggingHelper.initializeAudioTagging(instanceId, options, promise)
+    }
   }
 
   override fun tagAudioOffline(
@@ -8053,18 +8303,24 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    audioTaggingHelper.tagAudioOffline(
-      instanceId,
-      audioBufferId,
-      topK,
-      startSample,
-      endSample,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+      audioTaggingHelper.tagAudioOffline(
+        instanceId,
+        audioBufferId,
+        topK,
+        startSample,
+        endSample,
+        promise,
+      )
+    }
   }
 
   override fun destroyAudioTagging(instanceId: String, promise: Promise) {
-    audioTaggingHelper.destroyAudioTagging(instanceId, promise)
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_DESTROY_FAILED") {
+      audioTaggingHelper.destroyAudioTagging(instanceId, promise)
+    }
   }
 
   override fun startAudioTaggingOfflineLivePipeline(
@@ -8074,13 +8330,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    audioTaggingLivePipelineHelper.startAudioTaggingOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      textOutLiveBufferId,
-      options,
-      promise,
-    )
+    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+      audioTaggingLivePipelineHelper.startAudioTaggingOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        textOutLiveBufferId,
+        options,
+        promise,
+      )
+    }
   }
 
   override fun initializeLanguageId(
@@ -8088,7 +8346,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    languageIdHelper.initializeLanguageId(instanceId, options, promise)
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_INIT_FAILED") {
+      languageIdHelper.initializeLanguageId(instanceId, options, promise)
+    }
   }
 
   override fun identifyLanguageOffline(
@@ -8098,14 +8358,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+      languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
+    }
   }
 
   override fun destroyLanguageId(
     instanceId: String,
     promise: Promise
   ) {
-    languageIdHelper.destroyLanguageId(instanceId, promise)
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_DESTROY_FAILED") {
+      languageIdHelper.destroyLanguageId(instanceId, promise)
+    }
   }
 
   override fun labelLanguageIdOfflineSegments(
@@ -8115,13 +8381,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     segmentsOutId: String,
     promise: Promise
   ) {
-    languageIdHelper.labelLanguageIdOfflineSegments(
-      instanceId,
-      audioInId,
-      segmentsInId,
-      segmentsOutId,
-      promise
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+      languageIdHelper.labelLanguageIdOfflineSegments(
+        instanceId,
+        audioInId,
+        segmentsInId,
+        segmentsOutId,
+        promise
+      )
+    }
   }
 
   override fun startLanguageIdOfflineLivePipeline(
@@ -8131,13 +8401,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    languageIdLivePipelineHelper.startLanguageIdOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      textOutLiveBufferId,
-      options,
-      promise
-    )
+    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+      languageIdLivePipelineHelper.startLanguageIdOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        textOutLiveBufferId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun initializeDiarization(
@@ -8145,7 +8417,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    diarizationHelper.initializeDiarization(instanceId, options, promise)
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") {
+      diarizationHelper.initializeDiarization(instanceId, options, promise)
+    }
   }
 
   override fun diarizeOffline(
@@ -8156,14 +8430,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    diarizationHelper.diarizeOffline(
-      instanceId,
-      audioInBufferId,
-      segmentsOutBufferId,
-      includeOverlap == true,
-      operationId?.trim()?.takeIf { it.isNotEmpty() },
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.diarizeOffline(
+        instanceId,
+        audioInBufferId,
+        segmentsOutBufferId,
+        includeOverlap == true,
+        operationId?.trim()?.takeIf { it.isNotEmpty() },
+        promise,
+      )
+    }
   }
 
   override fun reclusterDiarization(
@@ -8173,17 +8451,25 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     computeConfidence: Boolean,
     promise: Promise
   ) {
-    diarizationHelper.reclusterDiarization(
-      instanceId,
-      numClusters,
-      threshold,
-      computeConfidence,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.reclusterDiarization(
+        instanceId,
+        numClusters,
+        threshold,
+        computeConfidence,
+        promise,
+      )
+    }
   }
 
   override fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
-    diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
+    }
   }
 
   override fun cancelDiarization(instanceId: String, promise: Promise) {
@@ -8191,7 +8477,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.destroyDiarization(instanceId, promise)
+    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
+      diarizationHelper.destroyDiarization(instanceId, promise)
+    }
   }
 
   override fun initializeStreamingDiarization(
@@ -8199,7 +8487,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    diarizationHelper.initializeStreamingDiarization(instanceId, options, promise)
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") {
+      diarizationHelper.initializeStreamingDiarization(instanceId, options, promise)
+    }
   }
 
   override fun startStreamingDiarizationPipeline(
@@ -8209,13 +8499,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    diarizationHelper.startStreamingDiarizationPipeline(
-      instanceId,
-      audioInBufferId,
-      segmentsOutBufferId,
-      options,
-      promise,
-    )
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.startStreamingDiarizationPipeline(
+        instanceId,
+        audioInBufferId,
+        segmentsOutBufferId,
+        options,
+        promise,
+      )
+    }
   }
 
   override fun feedStreamingDiarization(
@@ -8223,19 +8515,33 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioInBufferId: String,
     promise: Promise,
   ) {
-    diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
+    }
   }
 
   override fun flushStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.flushStreamingDiarization(instanceId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.flushStreamingDiarization(instanceId, promise)
+    }
   }
 
   override fun resetStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.resetStreamingDiarization(instanceId, promise)
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+      diarizationHelper.resetStreamingDiarization(instanceId, promise)
+    }
   }
 
   override fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.destroyStreamingDiarization(instanceId, promise)
+    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
+      diarizationHelper.destroyStreamingDiarization(instanceId, promise)
+    }
   }
 
   override fun initializeSpeakerEmbeddingExtractor(
@@ -8243,7 +8549,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, promise)
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_INIT_FAILED") {
+      speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, promise)
+    }
   }
 
   override fun computeSpeakerEmbeddingOffline(
@@ -8254,14 +8562,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
-      instanceId,
-      audioBufferId,
-      startSample,
-      endSample,
-      operationId,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
+        instanceId,
+        audioBufferId,
+        startSample,
+        endSample,
+        operationId,
+        promise,
+      )
+    }
   }
 
   override fun cancelSpeakerEmbedding(operationId: String, promise: Promise) {
@@ -8278,16 +8590,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.identifySpeakerOffline(
-      instanceId,
-      managerId,
-      audioBufferId,
-      threshold,
-      startSample,
-      endSample,
-      operationId,
-      promise,
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.identifySpeakerOffline(
+        instanceId,
+        managerId,
+        audioBufferId,
+        threshold,
+        startSample,
+        endSample,
+        operationId,
+        promise,
+      )
+    }
   }
 
   override fun verifySpeakerOffline(
@@ -8300,16 +8616,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.verifySpeakerOffline(
-      instanceId,
-      managerId,
-      audioBufferId,
-      name,
-      threshold,
-      startSample,
-      endSample,
-      promise,
-    )
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.verifySpeakerOffline(
+        instanceId,
+        managerId,
+        audioBufferId,
+        name,
+        threshold,
+        startSample,
+        endSample,
+        promise,
+      )
+    }
   }
 
   override fun enrollSpeakerOffline(
@@ -8321,15 +8639,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSamples: ReadableArray?,
     promise: Promise,
   ) {
-    speakerEmbeddingHelper.enrollSpeakerOffline(
-      instanceId,
-      managerId,
-      name,
-      audioBufferIds,
-      startSamples,
-      endSamples,
-      promise,
-    )
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.enrollSpeakerOffline(
+        instanceId,
+        managerId,
+        name,
+        audioBufferIds,
+        startSamples,
+        endSamples,
+        promise,
+      )
+    }
   }
 
   override fun labelSpeakerIdentificationOfflineSegments(
@@ -8341,15 +8661,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     threshold: Double,
     promise: Promise
   ) {
-    speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
-      instanceId,
-      managerId,
-      audioInId,
-      segmentsInId,
-      segmentsOutId,
-      threshold,
-      promise
-    )
+    // Queued behind the instance's init (same key), so a call that follows an init is not
+    // reordered ahead of it.
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+      speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
+        instanceId,
+        managerId,
+        audioInId,
+        segmentsInId,
+        segmentsOutId,
+        threshold,
+        promise
+      )
+    }
   }
 
   override fun startSpeakerIdentificationOfflineLivePipeline(
@@ -8360,18 +8684,22 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
-      instanceId = instanceId,
-      managerId = managerId,
-      audioInLiveBufferId = audioInLiveBufferId,
-      segmentsOutLiveBufferId = segmentsOutLiveBufferId,
-      options = options,
-      promise = promise,
-    )
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_IDENTIFICATION_LABEL_FAILED") {
+      speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
+        instanceId = instanceId,
+        managerId = managerId,
+        audioInLiveBufferId = audioInLiveBufferId,
+        segmentsOutLiveBufferId = segmentsOutLiveBufferId,
+        options = options,
+        promise = promise,
+      )
+    }
   }
 
   override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_DESTROY_FAILED") {
+      speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
+    }
   }
 
   override fun createSpeakerEmbeddingManager(
@@ -8469,7 +8797,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    separationHelper.initializeSeparation(instanceId, options, promise)
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_INIT_FAILED") {
+      separationHelper.initializeSeparation(instanceId, options, promise)
+    }
   }
 
   override fun separateOfflineAudioBuffers(
@@ -8478,12 +8808,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioOutBufferIds: ReadableArray,
     promise: Promise
   ) {
-    separationHelper.separateOfflineAudioBuffers(
-      instanceId,
-      audioInBufferId,
-      audioOutBufferIds,
-      promise,
-    )
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+      separationHelper.separateOfflineAudioBuffers(
+        instanceId,
+        audioInBufferId,
+        audioOutBufferIds,
+        promise,
+      )
+    }
   }
 
   override fun getSeparationSampleRate(instanceId: String, promise: Promise) {
@@ -8495,7 +8827,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySeparation(instanceId: String, promise: Promise) {
-    separationHelper.destroySeparation(instanceId, promise)
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_DESTROY_FAILED") {
+      separationHelper.destroySeparation(instanceId, promise)
+    }
   }
 
   override fun startSeparationOfflineLivePipeline(
@@ -8505,13 +8839,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    separationHelper.startSeparationOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      audioOutLiveBufferIds,
-      options,
-      promise,
-    )
+    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+      separationHelper.startSeparationOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        audioOutLiveBufferIds,
+        options,
+        promise,
+      )
+    }
   }
 
   override fun detectAlignmentModel(
@@ -8520,51 +8856,53 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    try {
-      val result = Companion.nativeDetectAlignmentModel(modelDir, modelType ?: "auto", quantization)
-      if (result == null) {
-        android.util.Log.e(NAME, "ALIGNMENT_DETECT_FAILED: Alignment model detection returned null")
-        promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection returned null")
-        return
-      }
-      val success = result["success"] as? Boolean ?: false
-      val detectedModels = result["detectedModels"] as? ArrayList<*>
-        ?: arrayListOf<HashMap<String, String>>()
-      val modelTypeStr = result["modelType"] as? String
-      val paths = result["paths"] as? HashMap<*, *>
+    runDetect(promise, "ALIGNMENT_DETECT_FAILED") {
+      try {
+        val result = Companion.nativeDetectAlignmentModel(modelDir, modelType ?: "auto", quantization)
+        if (result == null) {
+          android.util.Log.e(NAME, "ALIGNMENT_DETECT_FAILED: Alignment model detection returned null")
+          promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection returned null")
+          return@runDetect
+        }
+        val success = result["success"] as? Boolean ?: false
+        val detectedModels = result["detectedModels"] as? ArrayList<*>
+          ?: arrayListOf<HashMap<String, String>>()
+        val modelTypeStr = result["modelType"] as? String
+        val paths = result["paths"] as? HashMap<*, *>
 
-      val resultMap = Arguments.createMap()
-      resultMap.putBoolean("success", success)
-      val modelsArray = Arguments.createArray()
-      for (model in detectedModels) {
-        val modelMap = model as? HashMap<*, *>
-        if (modelMap != null) {
-          val entry = Arguments.createMap()
-          entry.putString("type", modelMap["type"] as? String ?: "")
-          entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-          modelsArray.pushMap(entry)
+        val resultMap = Arguments.createMap()
+        resultMap.putBoolean("success", success)
+        val modelsArray = Arguments.createArray()
+        for (model in detectedModels) {
+          val modelMap = model as? HashMap<*, *>
+          if (modelMap != null) {
+            val entry = Arguments.createMap()
+            entry.putString("type", modelMap["type"] as? String ?: "")
+            entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
+            modelsArray.pushMap(entry)
+          }
         }
-      }
-      resultMap.putArray("detectedModels", modelsArray)
-      if (modelTypeStr != null) {
-        resultMap.putString("modelType", modelTypeStr)
-      }
-      val alignmentModelPath = paths?.get("model") as? String
-      if (!alignmentModelPath.isNullOrBlank()) {
-        val pathsMap = Arguments.createMap()
-        pathsMap.putString("model", alignmentModelPath)
-        resultMap.putMap("paths", pathsMap)
-      }
-      if (!success) {
-        val error = result["error"] as? String
-        if (!error.isNullOrBlank()) {
-          resultMap.putString("error", error)
+        resultMap.putArray("detectedModels", modelsArray)
+        if (modelTypeStr != null) {
+          resultMap.putString("modelType", modelTypeStr)
         }
+        val alignmentModelPath = paths?.get("model") as? String
+        if (!alignmentModelPath.isNullOrBlank()) {
+          val pathsMap = Arguments.createMap()
+          pathsMap.putString("model", alignmentModelPath)
+          resultMap.putMap("paths", pathsMap)
+        }
+        if (!success) {
+          val error = result["error"] as? String
+          if (!error.isNullOrBlank()) {
+            resultMap.putString("error", error)
+          }
+        }
+        promise.resolve(resultMap)
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "ALIGNMENT_DETECT_FAILED: Alignment model detection failed: ${e.message}", e)
+        promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection failed: ${e.message}", e)
       }
-      promise.resolve(resultMap)
-    } catch (e: Exception) {
-      android.util.Log.e(NAME, "ALIGNMENT_DETECT_FAILED: Alignment model detection failed: ${e.message}", e)
-      promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection failed: ${e.message}", e)
     }
   }
 
@@ -8573,11 +8911,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.initializeEnhancement(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") {
+      enhancementHelper.initializeEnhancement(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun enhanceOfflineAudioBuffers(
@@ -8586,7 +8926,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioOutBufferId: String,
     promise: Promise
   ) {
-    enhancementHelper.enhanceOfflineAudioBuffers(instanceId, audioInBufferId, audioOutBufferId, promise)
+    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
+      enhancementHelper.enhanceOfflineAudioBuffers(instanceId, audioInBufferId, audioOutBufferId, promise)
+    }
   }
 
   override fun enhancementSetVoiceSample(
@@ -8594,7 +8936,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     bufferId: String,
     promise: Promise
   ) {
-    enhancementHelper.setVoiceSample(instanceId, bufferId, promise)
+    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
+      enhancementHelper.setVoiceSample(instanceId, bufferId, promise)
+    }
   }
 
   override fun getEnhancementSampleRate(instanceId: String, promise: Promise) {
@@ -8602,7 +8946,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyEnhancement(instanceId: String, promise: Promise) {
-    enhancementHelper.destroyEnhancement(instanceId, promise)
+    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
+      enhancementHelper.destroyEnhancement(instanceId, promise)
+    }
   }
 
   override fun initializeStreamingEnhancement(
@@ -8610,15 +8956,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.initializeStreamingEnhancement(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") {
+      enhancementHelper.initializeStreamingEnhancement(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun destroyStreamingEnhancement(instanceId: String, promise: Promise) {
-    enhancementHelper.unloadOnline(instanceId, promise)
+    runOffModuleThread("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
+      enhancementHelper.unloadOnline(instanceId, promise)
+    }
   }
 
   // ==================== Enhancement Pipeline ====================
@@ -8629,7 +8979,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     outputBufferId: String,
     promise: Promise
   ) {
-    enhancementHelper.startEnhancementPipeline(instanceId, inputBufferId, outputBufferId, promise)
+    runOffModuleThread("streamingEnhancement:$instanceId", promise, "PIPELINE_FAILED") {
+      enhancementHelper.startEnhancementPipeline(instanceId, inputBufferId, outputBufferId, promise)
+    }
   }
 
   override fun startEnhancementOfflineLivePipeline(
@@ -8639,13 +8991,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    enhancementHelper.startEnhancementOfflineLivePipeline(
-      instanceId,
-      audioInLiveBufferId,
-      audioOutLiveBufferId,
-      options,
-      promise
-    )
+    runOffModuleThread("enhancement:$instanceId", promise, "PIPELINE_FAILED") {
+      enhancementHelper.startEnhancementOfflineLivePipeline(
+        instanceId,
+        audioInLiveBufferId,
+        audioOutLiveBufferId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun detectModel(
@@ -8654,46 +9008,50 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    try {
-      val result = Companion.nativeDetectModel(modelDir, assetName, quantization)
-      if (result == null) {
-        promise.reject("DETECT_FAILED", "Unified model detection returned null")
-        return
+    runDetect(promise, "DETECT_FAILED") {
+      try {
+        val result = Companion.nativeDetectModel(modelDir, assetName, quantization)
+        if (result == null) {
+          promise.reject("DETECT_FAILED", "Unified model detection returned null")
+          return@runDetect
+        }
+        promise.resolve(Companion.unifiedDetectHashMapToWritableMap(result))
+      } catch (e: Exception) {
+        promise.reject("DETECT_FAILED", "Unified model detection failed: ${e.message}", e)
       }
-      promise.resolve(Companion.unifiedDetectHashMapToWritableMap(result))
-    } catch (e: Exception) {
-      promise.reject("DETECT_FAILED", "Unified model detection failed: ${e.message}", e)
     }
   }
 
   override fun detectModelsBatch(inputs: ReadableArray, promise: Promise) {
-    try {
-      val nativeInputs = ArrayList<HashMap<String, String?>>()
-      for (i in 0 until inputs.size()) {
-        val entry = inputs.getMap(i) ?: continue
-        val item = HashMap<String, String?>()
-        if (entry.hasKey("modelDir") && !entry.isNull("modelDir")) {
-          item["modelDir"] = entry.getString("modelDir")
+    runDetect(promise, "DETECT_FAILED") {
+      try {
+        val nativeInputs = ArrayList<HashMap<String, String?>>()
+        for (i in 0 until inputs.size()) {
+          val entry = inputs.getMap(i) ?: continue
+          val item = HashMap<String, String?>()
+          if (entry.hasKey("modelDir") && !entry.isNull("modelDir")) {
+            item["modelDir"] = entry.getString("modelDir")
+          }
+          if (entry.hasKey("assetName") && !entry.isNull("assetName")) {
+            item["assetName"] = entry.getString("assetName")
+          }
+          if (entry.hasKey("quantization") && !entry.isNull("quantization")) {
+            item["quantization"] = entry.getString("quantization")
+          }
+          nativeInputs.add(item)
         }
-        if (entry.hasKey("assetName") && !entry.isNull("assetName")) {
-          item["assetName"] = entry.getString("assetName")
+        @Suppress("UNCHECKED_CAST")
+        val results = Companion.nativeDetectModelsBatch(nativeInputs)
+          as? ArrayList<HashMap<String, Any?>>
+          ?: arrayListOf()
+        val out = Arguments.createArray()
+        for (result in results) {
+          out.pushMap(Companion.unifiedDetectHashMapToWritableMap(result))
         }
-        if (entry.hasKey("quantization") && !entry.isNull("quantization")) {
-          item["quantization"] = entry.getString("quantization")
-        }
-        nativeInputs.add(item)
+        promise.resolve(out)
+      } catch (e: Exception) {
+        promise.reject("DETECT_FAILED", "Unified batch model detection failed: ${e.message}", e)
       }
-      @Suppress("UNCHECKED_CAST")
-      val results = Companion.nativeDetectModelsBatch(nativeInputs)
-        as? ArrayList<HashMap<String, Any?>>
-        ?: arrayListOf()
-      val out = Arguments.createArray()
-      for (result in results) {
-        out.pushMap(Companion.unifiedDetectHashMapToWritableMap(result))
-      }
-      promise.resolve(out)
-    } catch (e: Exception) {
-      promise.reject("DETECT_FAILED", "Unified batch model detection failed: ${e.message}", e)
     }
   }
 
@@ -8751,7 +9109,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== VAD Methods ====================
 
   override fun initializeVad(instanceId: String, options: ReadableMap, promise: Promise) {
-    vadHelper.initializeVad(instanceId, options, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_INIT_FAILED") {
+      vadHelper.initializeVad(instanceId, options, promise)
+    }
   }
 
   override fun detectVadModel(
@@ -8761,7 +9121,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    vadHelper.detectVadModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "VAD_DETECT_FAILED") {
+      vadHelper.detectVadModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   override fun detectPunctuationModel(
@@ -8771,7 +9133,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    punctuationHelper.detectPunctuationModel(modelDir, assetName, modelType, quantization, promise)
+    runDetect(promise, "PUNCTUATION_DETECT_FAILED") {
+      punctuationHelper.detectPunctuationModel(modelDir, assetName, modelType, quantization, promise)
+    }
   }
 
   override fun initializePunctuation(
@@ -8779,11 +9143,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    punctuationHelper.initializePunctuation(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") {
+      punctuationHelper.initializePunctuation(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun punctuateOfflineTextBuffers(
@@ -8793,13 +9159,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    punctuationHelper.punctuateOfflineTextBuffers(
-      instanceId,
-      textInBufferId,
-      textOutBufferId,
-      textInputNormalization,
-      promise
-    )
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+      punctuationHelper.punctuateOfflineTextBuffers(
+        instanceId,
+        textInBufferId,
+        textOutBufferId,
+        textInputNormalization,
+        promise
+      )
+    }
   }
 
   override fun punctuateOfflineString(
@@ -8809,20 +9177,24 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    punctuationHelper.punctuateOfflineString(
-      instanceId,
-      plain,
-      textOutBufferId,
-      textInputNormalization,
-      promise
-    )
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+      punctuationHelper.punctuateOfflineString(
+        instanceId,
+        plain,
+        textOutBufferId,
+        textInputNormalization,
+        promise
+      )
+    }
   }
 
   override fun destroyPunctuation(
     instanceId: String,
     promise: Promise
   ) {
-    punctuationHelper.destroyPunctuation(instanceId, promise)
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
+      punctuationHelper.destroyPunctuation(instanceId, promise)
+    }
   }
 
   override fun initializeStreamingPunctuation(
@@ -8830,11 +9202,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    onlinePunctuationHelper.initializeStreamingPunctuation(
-      instanceId,
-      options,
-      promise
-    )
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") {
+      onlinePunctuationHelper.initializeStreamingPunctuation(
+        instanceId,
+        options,
+        promise
+      )
+    }
   }
 
   override fun processStreamingPunctuationChunk(
@@ -8843,19 +9217,23 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    onlinePunctuationHelper.processStreamingPunctuationChunk(
-      instanceId,
-      text,
-      textInputNormalization,
-      promise
-    )
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+      onlinePunctuationHelper.processStreamingPunctuationChunk(
+        instanceId,
+        text,
+        textInputNormalization,
+        promise
+      )
+    }
   }
 
   override fun destroyStreamingPunctuation(
     instanceId: String,
     promise: Promise
   ) {
-    onlinePunctuationHelper.destroyStreamingPunctuation(instanceId, promise)
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
+      onlinePunctuationHelper.destroyStreamingPunctuation(instanceId, promise)
+    }
   }
 
   override fun startStreamingPunctuationPipeline(
@@ -8865,13 +9243,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    onlinePunctuationHelper.startStreamingPunctuationPipeline(
-      instanceId,
-      inputBufferId,
-      outputBufferId,
-      textInputNormalization,
-      promise
-    )
+    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+      onlinePunctuationHelper.startStreamingPunctuationPipeline(
+        instanceId,
+        inputBufferId,
+        outputBufferId,
+        textInputNormalization,
+        promise
+      )
+    }
   }
 
   override fun startPunctuationOfflineLivePipeline(
@@ -8881,13 +9261,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    offlinePunctuationLivePipelineHelper.startPunctuationOfflineLivePipeline(
-      instanceId = instanceId,
-      textInLiveBufferId = textInLiveBufferId,
-      textOutLiveBufferId = textOutLiveBufferId,
-      options = options,
-      promise = promise,
-    )
+    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+      offlinePunctuationLivePipelineHelper.startPunctuationOfflineLivePipeline(
+        instanceId = instanceId,
+        textInLiveBufferId = textInLiveBufferId,
+        textOutLiveBufferId = textOutLiveBufferId,
+        options = options,
+        promise = promise,
+      )
+    }
   }
 
   override fun startVadPipeline(
@@ -8897,7 +9279,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    vadHelper.startVadPipeline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+      vadHelper.startVadPipeline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    }
   }
 
   override fun runVadOffline(
@@ -8907,19 +9291,27 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    vadHelper.runVadOffline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+      vadHelper.runVadOffline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    }
   }
 
   override fun flushVad(pipelineId: String, promise: Promise) {
-    vadHelper.flushVad(pipelineId, promise)
+    runOffModuleThread("pipeline:$pipelineId", promise, "VAD_FAILED") {
+      vadHelper.flushVad(pipelineId, promise)
+    }
   }
 
   override fun resetVad(pipelineId: String, promise: Promise) {
-    vadHelper.resetVad(pipelineId, promise)
+    runOffModuleThread("pipeline:$pipelineId", promise, "VAD_FAILED") {
+      vadHelper.resetVad(pipelineId, promise)
+    }
   }
 
   override fun stopVadPipeline(pipelineId: String, promise: Promise) {
-    vadHelper.stopVadPipeline(pipelineId, promise)
+    runOffModuleThread("pipeline:$pipelineId", promise, "VAD_FAILED") {
+      vadHelper.stopVadPipeline(pipelineId, promise)
+    }
   }
 
   override fun getVadPipelineStatus(pipelineId: String, promise: Promise) {
@@ -8931,46 +9323,54 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyVad(instanceId: String, promise: Promise) {
-    vadHelper.destroyVad(instanceId, promise)
+    runOffModuleThread("vad:$instanceId", promise, "VAD_DESTROY_FAILED") {
+      vadHelper.destroyVad(instanceId, promise)
+    }
   }
 
   // ==================== Streaming Pipeline Control (generic) ====================
 
   override fun stopStreamingPipeline(pipelineId: String, promise: Promise) {
-    try {
-      StreamingPipelineRegistry.stop(pipelineId)
-      StreamingPipelineRegistry.remove(pipelineId)
-      promise.resolve(null)
-    } catch (e: Exception) {
-      promise.reject("PIPELINE_STOP_FAILED", e.message, e)
+    runOffModuleThread("pipeline:$pipelineId", promise, "PIPELINE_STOP_FAILED") {
+      try {
+        StreamingPipelineRegistry.stop(pipelineId)
+        StreamingPipelineRegistry.remove(pipelineId)
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("PIPELINE_STOP_FAILED", e.message, e)
+      }
     }
   }
 
   override fun flushStreamingPipeline(pipelineId: String, promise: Promise) {
-    try {
-      StreamingPipelineRegistry.flush(pipelineId).whenComplete { _, error ->
-        if (error != null) {
-          promise.reject("PIPELINE_FLUSH_FAILED", error.message, error)
-        } else {
-          promise.resolve(null)
+    runOffModuleThread("pipeline:$pipelineId", promise, "PIPELINE_FLUSH_FAILED") {
+      try {
+        StreamingPipelineRegistry.flush(pipelineId).whenComplete { _, error ->
+          if (error != null) {
+            promise.reject("PIPELINE_FLUSH_FAILED", error.message, error)
+          } else {
+            promise.resolve(null)
+          }
         }
+      } catch (e: Exception) {
+        promise.reject("PIPELINE_FLUSH_FAILED", e.message, e)
       }
-    } catch (e: Exception) {
-      promise.reject("PIPELINE_FLUSH_FAILED", e.message, e)
     }
   }
 
   override fun resetStreamingPipeline(pipelineId: String, promise: Promise) {
-    try {
-      StreamingPipelineRegistry.reset(pipelineId).whenComplete { _, error ->
-        if (error != null) {
-          promise.reject("PIPELINE_RESET_FAILED", error.message, error)
-        } else {
-          promise.resolve(null)
+    runOffModuleThread("pipeline:$pipelineId", promise, "PIPELINE_RESET_FAILED") {
+      try {
+        StreamingPipelineRegistry.reset(pipelineId).whenComplete { _, error ->
+          if (error != null) {
+            promise.reject("PIPELINE_RESET_FAILED", error.message, error)
+          } else {
+            promise.resolve(null)
+          }
         }
+      } catch (e: Exception) {
+        promise.reject("PIPELINE_RESET_FAILED", e.message, e)
       }
-    } catch (e: Exception) {
-      promise.reject("PIPELINE_RESET_FAILED", e.message, e)
     }
   }
 
@@ -8992,6 +9392,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else {
           putNull("error")
         }
+        if (status.errorCode != null) putString("errorCode", status.errorCode)
       }
       promise.resolve(map)
     } catch (e: Exception) {
@@ -9010,6 +9411,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise,
   ) {
     fileIOHelper.copyFile(source, destination, overwrite, createParentDirectories, operationId, promise)
+  }
+
+  override fun readText(source: ReadableMap, encoding: String, promise: Promise) {
+    decodeExecutor.execute { fileIOHelper.readText(source, encoding, promise) }
   }
 
   override fun saveText(
@@ -9083,14 +9488,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Scans the platform-specific model directory and returns folder names.
    */
   override fun listAssetModels(promise: Promise) {
-    assetHelper.listAssetModels(promise)
+    runDetect(promise, "LIST_MODELS_FAILED") {
+      assetHelper.listAssetModels(promise)
+    }
   }
 
   /**
    * List model folders under a specific filesystem path.
    */
   override fun listModelsAtPath(path: String, recursive: Boolean, promise: Promise) {
-    assetHelper.listModelsAtPath(path, recursive, promise)
+    runDetect(promise, "LIST_MODELS_FAILED") {
+      assetHelper.listModelsAtPath(path, recursive, promise)
+    }
   }
 
   override fun getAssetPackPath(packName: String, promise: Promise) {
@@ -9196,6 +9605,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
     @JvmStatic
     private external fun nativeGetDiagnosticSnapshot(): String
+
+    /** Debug-only OOM injection override; null clears. Returns false in release builds. */
+    @JvmStatic
+    private external fun nativeSetDebugOomInjection(spec: String?): Boolean
+
+    /** Spec in effect (override, else system property); "" when off or in release builds. */
+    @JvmStatic
+    private external fun nativeGetDebugOomInjection(): String
 
     /** True if QNN HTP backend can be initialized (QnnBackend_create + free). */
     @JvmStatic

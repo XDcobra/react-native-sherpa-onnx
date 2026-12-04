@@ -1,4 +1,5 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "jni/jni_utf8.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -32,6 +33,15 @@ std::string CopyJstring(JNIEnv* env, jstring value) {
   std::string out(chars);
   env->ReleaseStringUTFChars(value, chars);
   return out;
+}
+
+void PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
+                   const sherpaonnx::SttNativeFailure& failure) {
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
+  sherpaonnx::PutString(env, map, mapPut, "error", failure.message);
+  if (!failure.code.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", failure.code);
+  }
 }
 
 std::optional<std::string> OptJstring(JNIEnv* env, jstring value) {
@@ -281,7 +291,8 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
     sherpaonnx::PutString(env, map, mapPut, "error", "STT not initialized");
     return map;
   }
-  try {
+  sherpaonnx::SttNativeFailure failure;
+  const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
     const auto pcm = CopyFloatArray(env, samples);
     const auto result = inst->transcribeSamples(
         pcm.empty() ? nullptr : pcm.data(), static_cast<int32_t>(pcm.size()),
@@ -327,13 +338,8 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(dur);
     }
-  } catch (const std::exception& e) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", e.what());
-  } catch (...) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", "Recognition failed");
-  }
+  });
+  if (!ok) PutSttFailure(env, map, mapPut, failure);
   return map;
 }
 
@@ -359,7 +365,8 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
     sherpaonnx::PutString(env, map, mapPut, "error", errMsg.empty() ? errCode : errMsg);
     return map;
   }
-  try {
+  sherpaonnx::SttNativeFailure failure;
+  const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
     const auto result = inst->transcribeSamples(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
         view.sampleRate);
@@ -404,13 +411,8 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
       env->DeleteLocalRef(key);
       env->DeleteLocalRef(dur);
     }
-  } catch (const std::exception& e) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", e.what());
-  } catch (...) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", "Recognition failed");
-  }
+  });
+  if (!ok) PutSttFailure(env, map, mapPut, failure);
   return map;
 }
 

@@ -128,7 +128,8 @@ void SttPipelineWorker::runLoop() {
                 result.timestampsUs,
                 "stt_stream",
                 txtMetaJsonFromDict(segmentMeta),
-                &err
+                &err,
+                result.startTimeUs
               )) {
             throw std::runtime_error("Failed to commit text segment: " + err);
           }
@@ -147,9 +148,11 @@ void SttPipelineWorker::runLoop() {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the wrapper.
     error_ = e.what();
+    errorCode_ = so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_TRANSCRIBE_FAILED");
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in STT pipeline";
+    errorCode_ = "STT_INTERNAL_ERROR";
   }
 
   if (cursorId_ >= 0) {
@@ -239,7 +242,8 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
           result.timestampsUs,
           "stt_stream",
           txtMetaJsonFromDict(segmentMeta),
-          &err
+          &err,
+          result.startTimeUs
         )) {
       throw std::runtime_error("Failed to commit flushed text segment: " + err);
     }
@@ -359,7 +363,8 @@ StreamingPipelineStatus SttPipelineWorker::getStatus() {
     chunksProcessed_,
     unitsRead_,
     unitsWritten_,
-    error_
+    error_,
+    errorCode_
   };
 }
 

@@ -66,6 +66,22 @@ OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
     const std::string& modelDir
 );
 
+/**
+ * Offline counterpart: rejects a streaming transducer before it reaches the
+ * OfflineRecognizer. Upstream validates the encoder tensor types there and
+ * calls exit(-1) on a streaming encoder. The encoder is streaming when its
+ * metadata carries `decode_chunk_len` (icefall families) or
+ * `cache_last_channel_dim1` (NeMo), or when it takes cache inputs.
+ *
+ * passed=false carries "STT_MODEL_NOT_OFFLINE: ..." in `error`. Unreadable
+ * files pass (the recognizer reports those without exiting). Without ORT at
+ * compile time the guard passes.
+ */
+OnlineGuardResult GuardTransducerOfflineCompatibility(
+    const SttModelPaths& paths,
+    const std::string& modelDir
+);
+
 OnlineGuardResult GuardParaformerOnlineCompatibility(
     const SttModelPaths& paths,
     const std::string& modelDir

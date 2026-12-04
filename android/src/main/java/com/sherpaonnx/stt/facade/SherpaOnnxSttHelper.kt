@@ -13,6 +13,7 @@ import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.stt.config.SttInitOptionsParser
 import com.sherpaonnx.stt.core.SttErrorCodes
+import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.core.SttPathResolver
 import com.sherpaonnx.stt.core.normalizeQwen3HotwordsCsv
 import com.sherpaonnx.stt.core.supportsHotwords
@@ -277,7 +278,7 @@ internal class SherpaOnnxSttHelper(
         if (!ok) {
           val err = raw?.get("error") as? String ?: "Exception creating recognizer"
           Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
-          promise.reject(SttErrorCodes.INIT_FAILED, err)
+          promise.reject(SttErrorCodes.initFailureCode(err), err)
           return@post
         }
         inst.ready = true
@@ -366,6 +367,13 @@ internal class SherpaOnnxSttHelper(
         OfflineOomError.message("speech-to-text"),
         e
       )
+    } catch (e: SttOutOfMemoryException) {
+      Log.e(logTag, "transcribe OOM (native): ${e.message}", e)
+      promise.reject(
+        SttErrorCodes.STT_OUT_OF_MEMORY,
+        OfflineOomError.message("speech-to-text"),
+        e
+      )
     } catch (e: Exception) {
       val message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to transcribe from audio buffer"
       Log.e(logTag, "transcribe error: $message", e)
@@ -398,9 +406,12 @@ internal class SherpaOnnxSttHelper(
   private fun transcribeResultFromMap(raw: HashMap<String, Any>): TranscribeResult {
     val ok = raw["success"] as? Boolean ?: false
     if (!ok) {
-      val error = raw["error"] as? String ?: "Recognition failed"
-      ProviderErrors.fromNativeMessage(error)?.let { throw it }
-      throw IllegalStateException(error)
+      val message = raw["error"] as? String ?: "Recognition failed"
+      if (raw["errorCode"] == SttErrorCodes.STT_OUT_OF_MEMORY) {
+        throw SttOutOfMemoryException(message)
+      }
+      ProviderErrors.fromNativeMessage(message)?.let { throw it }
+      throw IllegalStateException(message)
     }
     @Suppress("UNCHECKED_CAST")
     val tokenList = raw["tokens"] as? ArrayList<*>

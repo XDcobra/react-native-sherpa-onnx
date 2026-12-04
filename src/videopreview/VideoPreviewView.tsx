@@ -1,24 +1,7 @@
-import {
-  requireNativeComponent,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { View, Platform } from 'react-native';
 import type { VideoPreviewViewProps } from './types';
-import { Platform } from 'react-native';
-
-type NativeProps = {
-  playerId: string | null;
-  resizeMode: string;
-  style?: StyleProp<ViewStyle>;
-};
-
-const SurfaceNative = requireNativeComponent<NativeProps>(
-  'SherpaOnnxVideoPreviewView'
-);
-const TextureNative = requireNativeComponent<NativeProps>(
-  'SherpaOnnxVideoPreviewTextureView'
-);
+import SurfaceNative from './SherpaVideoPreviewViewNativeComponent';
+import TextureNative from './SherpaVideoPreviewTextureViewNativeComponent';
 
 export function VideoPreviewView(props: VideoPreviewViewProps) {
   const {

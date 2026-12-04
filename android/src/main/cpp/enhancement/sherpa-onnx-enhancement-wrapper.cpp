@@ -1,4 +1,5 @@
 #include "sherpa-onnx-enhancement-wrapper.h"
+#include "../ort/OomInjection.h"
 
 #include "sherpa-onnx-enhancement-c-api-set-voice-sample.h"
 #include "sherpa-onnx-model-detect.h"
@@ -156,7 +157,8 @@ SetVoiceSampleResult CallSetVoiceSample(
     }
 
     int32_t rc = 0;
-    if (!GuardNativeRun("setVoiceSample", &result.error, [&] {
+    if (!GuardNativeRunResult("setVoiceSample", &result, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kRun);
             rc = nativeCall(samples, n, sampleRate);
         })) {
         log("false", "exception", 0);
@@ -204,13 +206,13 @@ template <class F>
 EnhancedAudioResult GuardedDenoise(const char* operation, const std::string& executionProvider,
                                    F&& run) {
     EnhancedAudioResult out;
-    bool outOfMemory = false;
-    if (!GuardNativeRun(operation, &out.error, &outOfMemory, [&] {
+    if (!GuardNativeRunResult(operation, &out, [&] {
+            SHERPAONNX_INJECT_OOM("enhancement", kRun);
             out = FromDenoisedAudio(run());
         })) {
         out.samples.clear();
         out.sampleRate = 0;
-        if (!outOfMemory) {
+        if (!out.outOfMemory) {
             out.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
         }
         if (!out.errorCode.empty()) {
@@ -292,7 +294,8 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
-            if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
+            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
+                    SHERPAONNX_INJECT_OOM("enhancement", kInit);
                     created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
                 })) {
                 created = nullptr;
@@ -306,6 +309,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         });
     if (!ladder.ok) {
         result.error = ladder.error;
+        result.outOfMemory = ladder.out_of_memory;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
@@ -366,7 +370,8 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
-            if (!GuardNativeRun("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
+            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
+                    SHERPAONNX_INJECT_OOM("enhancement", kInit);
                     created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
                 })) {
                 created = nullptr;
@@ -380,6 +385,7 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         });
     if (!ladder.ok) {
         result.error = ladder.error;
+        result.outOfMemory = ladder.out_of_memory;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
@@ -537,7 +543,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
-            if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
+            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
+                    SHERPAONNX_INJECT_OOM("enhancement", kInit);
                     created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
                 })) {
                 created = nullptr;
@@ -551,6 +558,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         });
     if (!ladder.ok) {
         result.error = ladder.error;
+        result.outOfMemory = ladder.out_of_memory;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
@@ -613,7 +621,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
-            if (!GuardNativeRun("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
+            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
+                    SHERPAONNX_INJECT_OOM("enhancement", kInit);
                     created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
                 })) {
                 created = nullptr;
@@ -627,6 +636,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         });
     if (!ladder.ok) {
         result.error = ladder.error;
+        result.outOfMemory = ladder.out_of_memory;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;

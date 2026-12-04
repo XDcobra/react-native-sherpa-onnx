@@ -7,6 +7,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
@@ -74,6 +76,7 @@ class SherpaOnnxVadHelper(
       val ok = raw?.get("success") as? Boolean ?: false
       if (!ok) {
         val err = raw?.get("error") as? String ?: "Failed to initialize VAD runtime"
+        NativeFailures.throwIfOutOfMemory(raw, err)
         throw IllegalStateException(err)
       }
       return NativeVadRuntime(instanceId, unloadOnClose = true)
@@ -330,6 +333,8 @@ class SherpaOnnxVadHelper(
       } else {
         initializeVadAuto(instanceId, parsed, promise)
       }
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD (${e.message})", e)
     } catch (e: Exception) {
       promise.reject(VadErrorCodes.INIT_FAILED, "Failed to initialize VAD runtime: ${e.message}", e)
     }
@@ -458,6 +463,10 @@ class SherpaOnnxVadHelper(
     val ok = raw?.get("success") as? Boolean ?: false
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize VAD runtime"
+      if (NativeFailures.isOutOfMemory(raw)) {
+        promise.reject(VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
+        return
+      }
       promise.reject(VadErrorCodes.INIT_FAILED, err)
       return
     }
@@ -565,6 +574,14 @@ class SherpaOnnxVadHelper(
         liveOut = liveOut,
         records = records,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e("SherpaOnnxVad", "runVadOffline", e)
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, offlineOomMessage(e.message), e)
+      return
+    } catch (e: OutOfMemoryError) {
+      Log.e("SherpaOnnxVad", "runVadOffline", e)
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, offlineOomMessage(e.message), e)
+      return
     } catch (e: Exception) {
       Log.e("SherpaOnnxVad", "runVadOffline", e)
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD failed: ${e.message}", e)
@@ -583,6 +600,11 @@ class SherpaOnnxVadHelper(
       putDouble("speechDurationUs", stats.speechDurationUs.toDouble())
     }
     promise.resolve(out)
+  }
+
+  private fun offlineOomMessage(detail: String?): String {
+    val base = "Not enough memory for offline voice activity detection. Use a streaming VAD pipeline for large inputs."
+    return if (detail.isNullOrBlank()) base else "$base ($detail)"
   }
 
   private data class OfflineInferenceStats(
@@ -697,6 +719,7 @@ class SherpaOnnxVadHelper(
       putDouble("unitsRead", status.unitsRead.toDouble())
       putDouble("unitsWritten", status.unitsWritten.toDouble())
       if (status.error.isNullOrBlank()) putNull("error") else putString("error", status.error)
+      if (status.errorCode.isNullOrBlank()) putNull("errorCode") else putString("errorCode", status.errorCode)
     }
     promise.resolve(map)
   }

@@ -24,7 +24,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     quantization: String?
   ) -> HashMap<String, Any>?,
 ) {
-  private val executor = Executors.newSingleThreadExecutor()
 
   // Standalone embedding calls run here so the module thread stays free to
   // deliver a cancel while one is computing.
@@ -34,7 +33,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   private fun extractorGateKey(instanceId: String): String = "speaker-emb:$instanceId"
 
   fun shutdown() {
-    executor.shutdownNow()
     computeExecutor.shutdownNow()
     val ids = activeExtractorIds.toList()
     activeExtractorIds.clear()
@@ -256,7 +254,22 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           } else {
             Log.e(TAG, "Speaker embedding compute failed", e)
             if (!ProviderErrors.rejectIfProviderFailure(promise, e)) {
-              promise.reject(COMPUTE_FAILED, "Speaker embedding compute failed: ${e.message}", e)
+              // The native result carries a module code (`SPEAKER_EMBEDDING_OUT_OF_MEMORY`, ...) as `CODE: detail`.
+              val message = e.message.orEmpty()
+              val code =
+                if (message.startsWith("SPEAKER_EMBEDDING_")) {
+                  message.substringBefore(':').trim().ifBlank { COMPUTE_FAILED }
+                } else {
+                  COMPUTE_FAILED
+                }
+              val detail =
+                when {
+                  message.startsWith("SPEAKER_EMBEDDING_") && message.contains(':') ->
+                    message.substringAfter(':').trim()
+                  message.isNotBlank() -> message
+                  else -> "Speaker embedding compute failed"
+                }
+              promise.reject(code, detail, e)
             }
           }
         }
@@ -844,7 +857,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
 
-    executor.execute {
+    computeExecutor.execute {
       try {
         val sampleRate = audioInEntry.sampleRate
         val allSegments = segmentsInEntry.snapshotSegments()

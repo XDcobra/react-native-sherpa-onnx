@@ -67,6 +67,14 @@ class GpuExportPlatform {
                                                const VideoTrackInfo& track) = 0;
 
   /**
+   * Playback (the preview's compositor): decoders opened afterwards are driven
+   * by the codec's callbacks where the platform has them (Android MediaCodec,
+   * API 28+), so the player's pump does not poll the codec. The export keeps
+   * the default (polling).
+   */
+  virtual void SetCallbackDecoders(bool on) { (void)on; }
+
+  /**
    * Surface encoders (Android API 26+): what the codec's own RGB -> Y'CbCr
    * conversion is, measured once per encoder and declared output
    * (`ProbeSurfaceEncoder`), and the output plan from it (`PlanSurfaceOutput`).

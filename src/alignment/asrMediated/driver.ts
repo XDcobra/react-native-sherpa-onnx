@@ -1,3 +1,4 @@
+import { sdkError } from '../../sdkError';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
   executionProviderOfNativeResult,
@@ -64,8 +65,8 @@ function createAsrMediatedError(
   message: string,
   cause?: unknown
 ): AsrMediatedRuntimeError {
-  const error = new Error(`${code}: ${message}`) as AsrMediatedRuntimeError;
-  error.code = code;
+  // `message` is often the native text, which already starts with the code.
+  const error = sdkError(code, message) as AsrMediatedRuntimeError;
   if (cause instanceof Error) {
     (error as Error & { cause?: unknown }).cause = cause;
   }

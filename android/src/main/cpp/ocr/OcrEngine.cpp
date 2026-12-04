@@ -134,8 +134,10 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
         try {
           backend_->Load(model_dir, step_options);
         } catch (const std::exception& e) {
-          *error = e.what() != nullptr ? e.what() : "unknown";
           backend_.reset();
+          // Out of memory ends the init fallback (ProviderLadderResult::out_of_memory).
+          if (sherpaonnx::IsOutOfMemory(e)) throw;
+          *error = e.what() != nullptr ? e.what() : "unknown";
           return false;
         }
         return true;
@@ -143,6 +145,7 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
   if (!ladder.ok) {
     OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),
              ladder.error.c_str());
+    if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
     throw std::runtime_error(ladder.error);
   }
   execution_provider_ = ladder.execution_provider;
@@ -327,7 +330,9 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
     } catch (const std::exception& e) {
       out.errorMessage = e.what() ? e.what() : "recognize failed";
       // Under a provider other than cpu: OCR_PROVIDER_FAILED (re-create on cpu).
-      out.errorCode = ProviderFailedCode("OCR", execution_provider_);
+      // An allocation failure ONNX Runtime rethrew as text keeps its code too.
+      out.errorCode = sherpaonnx::IsOutOfMemory(e) ? std::string()
+                                                   : ProviderFailedCode("OCR", execution_provider_);
       if (out.errorCode.empty()) {
         out.errorCode = "OCR_RECOGNIZE_FAILED";
       } else {
@@ -409,7 +414,7 @@ OcrEngineRegistry& OcrEngineRegistry::Instance() {
 OcrEngine& OcrEngineRegistry::Create(const std::string& instance_id) {
   std::lock_guard<std::mutex> lock(mutex_);
   auto& slot = engines_[instance_id];
-  slot = std::make_unique<OcrEngine>();
+  slot = std::make_shared<OcrEngine>();
   return *slot;
 }
 
@@ -420,14 +425,24 @@ OcrEngine* OcrEngineRegistry::Get(const std::string& instance_id) {
   return it->second.get();
 }
 
-bool OcrEngineRegistry::Destroy(const std::string& instance_id) {
+std::shared_ptr<OcrEngine> OcrEngineRegistry::Acquire(const std::string& instance_id) {
   std::lock_guard<std::mutex> lock(mutex_);
   auto it = engines_.find(instance_id);
-  if (it == engines_.end()) return false;
-  if (it->second) {
-    it->second->Release();
+  if (it == engines_.end()) return nullptr;
+  return it->second;
+}
+
+bool OcrEngineRegistry::Destroy(const std::string& instance_id) {
+  std::shared_ptr<OcrEngine> removed;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = engines_.find(instance_id);
+    if (it == engines_.end()) return false;
+    removed = std::move(it->second);
+    engines_.erase(it);
   }
-  engines_.erase(it);
+  // The engine is released when the last reference goes, outside the registry lock.
+  removed.reset();
   return true;
 }
 

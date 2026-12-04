@@ -54,6 +54,7 @@ export {
   type SourceAssetEntry,
   type SourceAssetLayout,
   type SourceFetchContext,
+  type SourceLexicon,
   type SourceModel,
   type SourceProvider,
   isArchiveLayout,

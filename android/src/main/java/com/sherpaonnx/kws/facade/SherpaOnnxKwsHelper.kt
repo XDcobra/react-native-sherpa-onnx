@@ -13,6 +13,9 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.kws.core.KwsErrorCodes
 import com.sherpaonnx.kws.pipeline.KwsStreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
@@ -89,6 +92,10 @@ internal class SherpaOnnxKwsHelper(
       val ok = raw?.get("success") as? Boolean ?: false
       if (!ok) {
         val err = raw?.get("error") as? String ?: "Keyword spotting init failed"
+        if (NativeFailures.isOutOfMemory(raw)) {
+          promise.reject(KwsErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize keyword spotting ($err)")
+          return
+        }
         promise.reject(ERROR_INIT, err)
         return
       }
@@ -280,6 +287,13 @@ internal class SherpaOnnxKwsHelper(
       promise.resolve(
         Arguments.createMap().apply { putString("pipelineId", pipelineId) },
       )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e(TAG, "$PREFIX startKwsPipeline out of memory: ${e.message}", e)
+      promise.reject(
+        KwsErrorCodes.OUT_OF_MEMORY,
+        "Not enough memory to start keyword spotting pipeline (${e.message})",
+        e,
+      )
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX startKwsPipeline failed: ${e.message}", e)
       promise.reject(
@@ -368,6 +382,11 @@ internal class SherpaOnnxKwsHelper(
             putString("error", completion.error)
           } else {
             putNull("error")
+          }
+          if (completion.errorCode != null) {
+            putString("errorCode", completion.errorCode)
+          } else {
+            putNull("errorCode")
           }
         }
 

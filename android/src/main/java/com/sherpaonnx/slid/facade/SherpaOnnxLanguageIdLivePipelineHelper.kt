@@ -156,6 +156,11 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         } else {
           putNull("error")
         }
+        if (completion.errorCode != null) {
+          putString("errorCode", completion.errorCode)
+        } else {
+          putNull("errorCode")
+        }
       }
 
       context
