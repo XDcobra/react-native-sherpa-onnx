@@ -4015,26 +4015,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun listAvailableInputDevices(promise: Promise) {
     try {
-      val audioManager = reactApplicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-      val devices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).toList()
-      } else {
-        emptyList()
-      }
+      val listed = com.sherpaonnx.audio.session.PaAudioSessionCoordinator.listRecordableInputs(reactApplicationContext)
 
       val routedInputId = micToLiveSink?.currentRoutedDeviceId()
-      val defaultInputId = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id
-        ?: devices.firstOrNull()?.id
+      val defaultInputId = listed.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id
+        ?: listed.firstOrNull()?.id
       val selectedInputId = routedInputId ?: defaultInputId
 
       val out = Arguments.createArray()
-      for (device in devices) {
+      for (device in listed) {
         val map = Arguments.createMap()
         map.putString("id", device.id.toString())
-        map.putString("name", device.productName?.toString() ?: "Input ${device.id}")
+        map.putString("name", device.name)
         map.putString("kind", normalizeInputDeviceKind(device.type))
         map.putBoolean("selected", selectedInputId != null && device.id == selectedInputId)
-        map.putBoolean("default", device.type == AudioDeviceInfo.TYPE_BUILTIN_MIC)
+        map.putBoolean("default", device.id == defaultInputId)
         map.putBoolean("canSelect", Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
         out.pushMap(map)
       }

@@ -397,7 +397,14 @@ static void pa_mic_enter_pause(NSString *reason) {
 // An unrecoverable problem: the capture pauses with reason "input_lost" and an error event says
 // why. The audio recorded so far stays in the live buffer; the app resumes, or stops and
 // finalizes as usual. The mic intent stays so that resume can take the session back.
+//
+// A preferred input that ends here is dropped, so a failed choice does not stick to later
+// recordings: resume and the next start use the system default, and the message names it.
 static void pa_mic_fail(NSString *code, NSString *message) {
+  NSString *dropped = [[PaAudioSessionCoordinator shared] clearPreferredInput];
+  if (dropped != nil) {
+    message = [NSString stringWithFormat:@"%@ (preferred input %@ was cleared)", message, dropped];
+  }
   pa_mic_emit_error(code, message);
   pa_mic_enter_pause(@"input_lost");
 }

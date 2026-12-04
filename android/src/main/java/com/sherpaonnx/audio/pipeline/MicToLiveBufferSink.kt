@@ -168,6 +168,11 @@ class MicToLiveBufferSink(
     }
     lastDataMs = SystemClock.elapsedRealtime()
     policy.onData()
+    // A failure or rebuild requested by the watchdog while the old recorder was dying is stale
+    // now; left set, the new recorder would be failed again at once ("no audio") whatever input
+    // it records from.
+    failRequest = null
+    rebuildRequested = false
     pauseReason = null
     listener?.onResumed()
   }
@@ -259,7 +264,7 @@ class MicToLiveBufferSink(
     val device = record.routedDevice ?: return null
     return MicInputInfo(
       device.id.toString(),
-      device.productName?.toString() ?: "Input ${device.id}",
+      PaAudioSessionCoordinator.inputName(context, device.id) ?: device.productName?.toString() ?: "Input ${device.id}",
       AudioInputKinds.kindOf(device.type)
     )
   }
@@ -393,7 +398,13 @@ class MicToLiveBufferSink(
     if (!running) return
     Log.e(logTag, "capture lost: $message")
     pauseReason = REASON_INPUT_LOST
-    listener?.onError(ERROR_INPUT_LOST, message)
+    failRequest = null
+    rebuildRequested = false
+    // A preferred input that ends in input_lost is dropped, so the failed choice does not stick to
+    // resume or to the next recording (both use the system default); the error names it.
+    val dropped = PaAudioSessionCoordinator.clearPreferredInput()
+    val reported = if (dropped != null) "$message (preferred input $dropped was cleared)" else message
+    listener?.onError(ERROR_INPUT_LOST, reported)
     listener?.onPaused(REASON_INPUT_LOST)
   }
 

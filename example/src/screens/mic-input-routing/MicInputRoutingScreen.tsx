@@ -19,6 +19,7 @@ import {
 import {
   createEmptyLiveAudioBuffer,
   getLiveAudioBufferSamplesSlice,
+  getMicCaptureState,
   refreshLiveAudioBufferInfo,
   releasePipelineAudioBuffer,
   pauseMicToLiveAudioBuffer,
@@ -38,6 +39,11 @@ type PhaseResult = {
   rmsDb: number;
   peak: number;
   samplesGained: number;
+  /** The capture was paused (input_lost) right after this input was picked. */
+  pausedAfterSelect?: boolean;
+  pauseReason?: string | null;
+  /** Preferred input id the session reports after the phase (null = default). */
+  preferredAfter?: string | null;
 };
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -271,7 +277,9 @@ export default function MicInputRoutingScreen() {
       let prevTotal = 0;
       const record = async (
         label: string,
-        d: PipelineAudioDeviceInfo | null
+        d: PipelineAudioDeviceInfo | null,
+        pausedAfterSelect?: boolean,
+        pauseReason?: string | null
       ) => {
         await sleep(4000);
         const ref = refRef.current;
@@ -288,6 +296,15 @@ export default function MicInputRoutingScreen() {
           rmsDb: Math.round((s?.rmsDb ?? -120) * 10) / 10,
           peak: Math.round((s?.peak ?? 0) * 10000) / 10000,
           samplesGained: total - prevTotal,
+          ...(pausedAfterSelect != null
+            ? {
+                pausedAfterSelect,
+                pauseReason: pauseReason ?? null,
+                preferredAfter:
+                  (await getPipelineAudioSessionState().catch(() => null))
+                    ?.preferredInputDeviceId ?? null,
+              }
+            : {}),
         });
         prevTotal = total;
         before = s?.samples ?? before;
@@ -298,7 +315,22 @@ export default function MicInputRoutingScreen() {
       for (let i = 1; i < order.length; i++) {
         const d = order[i]!;
         await select(d.id);
-        await record(`switch ${i}: ${d.name}`, d);
+        await sleep(2000);
+        // A dead input pauses the capture (input_lost); resume to see whether the
+        // recording still gets audio on what is selected afterwards.
+        const cap = await getMicCaptureState().catch(() => null);
+        const wasPaused = cap?.state === 'paused';
+        if (wasPaused) {
+          lastInputRef.current = { id: d.id, name: d.name, kind: d.kind };
+          await resumeMicToLiveAudioBuffer().catch(() => undefined);
+          setPaused(false);
+        }
+        await record(
+          `switch ${i}: ${d.name}`,
+          d,
+          wasPaused,
+          cap?.pauseReason ?? null
+        );
       }
     } catch (e) {
       addLog(`switch test failed: ${(e as Error).message}`);
