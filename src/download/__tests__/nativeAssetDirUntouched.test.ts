@@ -160,6 +160,7 @@ jest.mock('../foregroundDownload', () => ({
 jest.mock('../sources/registry', () => ({
   __esModule: true,
   getSource: jest.fn(() => ({})),
+  getDefaultSourceForCategory: jest.fn(() => 'default'),
   buildSourceFetchContext: jest.fn(() => ({ headers: {} })),
 }));
 

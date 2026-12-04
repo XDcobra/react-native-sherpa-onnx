@@ -913,7 +913,8 @@ SttRecognitionResult SttWrapper::transcribeFile(const std::string& filePath) {
     }
 
     auto fileExists = [](const std::string& path) -> bool {
-        return fs::exists(path);
+        std::error_code ec;
+        return fs::exists(path, ec) && !ec;
     };
 
     LOGI("Transcribe: file=%s", filePath.c_str());

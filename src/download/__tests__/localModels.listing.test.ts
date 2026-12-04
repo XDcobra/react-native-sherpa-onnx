@@ -41,6 +41,10 @@ jest.mock('../../detect', () => ({
 }));
 jest.mock('../downloadEvents', () => ({ emitModelsListUpdated: jest.fn() }));
 jest.mock('../registry', () => ({ clearMemoryCacheForCategory: jest.fn() }));
+// The fixture calls its default source 'default'.
+jest.mock('../sources/registry', () => ({
+  getDefaultSourceForCategory: () => 'default',
+}));
 jest.mock('../validation', () => ({
   removeDirectoryRecursive: jest.fn(),
   resolveActualModelDir: jest.fn(async (d: string) => d),
