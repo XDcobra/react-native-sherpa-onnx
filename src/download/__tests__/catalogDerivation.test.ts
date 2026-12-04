@@ -23,7 +23,9 @@ function files(path: string): string[] {
   if (statSync(path).isFile()) {
     return [path];
   }
+  // Hidden files (.DS_Store and the like) are not sources and differ per machine.
   return readdirSync(path)
+    .filter((name) => !name.startsWith('.'))
     .sort()
     .flatMap((name) => files(join(path, name)));
 }
