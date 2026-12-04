@@ -126,6 +126,25 @@ Copy bytes from source to destination. Returns `{ bytesCopied, output }`.
 - `signal?: AbortSignal` — cancel the operation
 - `onProgress?: (event: FileIOProgressEvent) => void` — progress updates
 
+### `readText(source, options?)`
+
+```ts
+function readText(
+  source: FileSource,
+  options?: ReadTextOptions
+): Promise<string>;
+```
+
+```ts
+const json = await readText({ kind: 'fs', path: `${dir}/index.json` });
+```
+
+Read a whole file as UTF-8 text. Reading and decoding happen natively, so large files reach JS as one string without a base64 and `Buffer` round trip on the JS thread. A leading byte order mark is removed. Rejects with `FILEIO_NOT_FOUND` when the file does not exist and `FILEIO_READ_FAILED` when it cannot be read or is not valid UTF-8. `kind: 'auto'` is not accepted.
+
+**Options:**
+
+- `encoding?: 'utf8'` — text encoding (default: `utf8`)
+
 ### `saveText(text, destination, options?)`
 
 ```ts
@@ -207,7 +226,7 @@ A file is **pinned** while an offline VideoBuffer still has it open. Ingest pins
 ## Types and constants
 
 ```ts
-import { copyFile, saveText, shareFile, configureFileIO, FileIOErrorCode } from 'react-native-sherpa-onnx/fileio'; // runtime APIs + error code constants
+import { copyFile, readText, saveText, shareFile, configureFileIO, FileIOErrorCode } from 'react-native-sherpa-onnx/fileio'; // runtime APIs + error code constants
 
 import type {
   FileSource, // unified input source descriptor
@@ -216,6 +235,7 @@ import type {
   ResolvedFileRef, // resolved output reference returned by write operations
   CopyFileOptions, // copyFile options (progress, cancellation, overwrite, parent dirs)
   CopyFileResult, // bytesCopied + resolved output reference
+  ReadTextOptions, // readText options (encoding)
   SaveTextOptions, // saveText options (encoding, overwrite)
   ShareFileOptions, // share sheet options
   FileIOProgressEvent, // copy progress payload
