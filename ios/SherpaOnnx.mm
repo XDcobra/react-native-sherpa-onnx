@@ -29,6 +29,7 @@
 
 // Defined in SherpaOnnx+PipelineAudioMic.mm
 extern void paMicStopQueue(void);
+extern void paMicInstallSessionHandler(SherpaOnnx *module);
 // ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm
 extern "C" void sherpaonnx_punct_offline_invalidate_all(void);
 extern "C" void sherpaonnx_punct_online_invalidate_all(void);
@@ -51,6 +52,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     self = [super initWithDisabledObservation];
     if (self) {
         txt_set_partial_event_module(self);
+        paMicInstallSessionHandler(self);
         [self autoInstallJSI];
         // Memory pressure is reported whether or not a video buffer exists.
         SherpaVideoInstallMemoryPressureObserver();
@@ -74,6 +76,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 {
     SherpaMemoryPressureSetHandler(nil);
     txt_set_partial_event_module(nil);
+    paMicInstallSessionHandler(nil);
     paMicStopQueue();
     sherpaonnx_punct_offline_invalidate_all();
     sherpaonnx_punct_online_invalidate_all();
@@ -99,7 +102,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 
 - (NSArray<NSString *> *)supportedEvents
 {
-    return @[ @"extractArchiveProgress", @"pipelineLiveAudioChunk", @"pipelineLiveAudioError", @"pipelineLiveTextPartial", @"pipelineLiveTextError", @"pipelineLiveTextSegmentAppended", @"pipelineLiveSegmentAppended", @"pipelineLiveSegmentError", @"fileIOProgress", @"decodeProgress", @"decodeComplete", @"audioSaveProgress", @"visualizationProgress", @"ttsGenerateProgress", @"streamingPipelineCompleted", @"pcmPlayerEnded", @"pcmPlayerPosition", @"vadEvent", @"diarizationProgress", @"SherpaOnnxDiarizationEvent", @"sherpaForegroundDownloadBegin", @"sherpaForegroundDownloadProgress", @"sherpaForegroundDownloadComplete", @"sherpaForegroundDownloadError", @"sherpaAssetPackDeliveryProgress", @"SherpaOnnxImageProgress", @"SherpaOnnxImageLiveEvent", @"SherpaOnnxOcrProgress", @"SherpaOnnxPdfProgress", @"SherpaOnnxDocProgress", @"SherpaOnnxVideoEvent", @"SherpaOnnxVideoPreviewEvent", @"SherpaOnnxCodecEvent", @"sherpaMemoryPressure" ];
+    return @[ @"extractArchiveProgress", @"pipelineLiveAudioChunk", @"pipelineLiveAudioError", @"pipelineLiveMicEvent", @"pipelineAudioInputsChanged", @"pipelineLiveTextPartial", @"pipelineLiveTextError", @"pipelineLiveTextSegmentAppended", @"pipelineLiveSegmentAppended", @"pipelineLiveSegmentError", @"fileIOProgress", @"decodeProgress", @"decodeComplete", @"audioSaveProgress", @"visualizationProgress", @"ttsGenerateProgress", @"streamingPipelineCompleted", @"pcmPlayerEnded", @"pcmPlayerPosition", @"vadEvent", @"diarizationProgress", @"SherpaOnnxDiarizationEvent", @"sherpaForegroundDownloadBegin", @"sherpaForegroundDownloadProgress", @"sherpaForegroundDownloadComplete", @"sherpaForegroundDownloadError", @"sherpaAssetPackDeliveryProgress", @"SherpaOnnxImageProgress", @"SherpaOnnxImageLiveEvent", @"SherpaOnnxOcrProgress", @"SherpaOnnxPdfProgress", @"SherpaOnnxDocProgress", @"SherpaOnnxVideoEvent", @"SherpaOnnxVideoPreviewEvent", @"SherpaOnnxCodecEvent", @"sherpaMemoryPressure" ];
 }
 
 - (void)addListener:(NSString *)eventName

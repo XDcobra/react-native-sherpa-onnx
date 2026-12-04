@@ -39,6 +39,27 @@ typedef NS_ENUM(NSInteger, PaAudioProfile) {
 @property (nonatomic, copy, nullable) NSString *preferredOutputDeviceId;
 @end
 
+// ── Session events ──────────────────────────────────────────────────────────
+
+typedef NS_ENUM(NSInteger, PaSessionEventKind) {
+  // The input route may have changed (device appeared or vanished, preferred input applied).
+  // Posted once the route has settled; observers compare the live route against what they know.
+  PaSessionEventRouteSettled = 0,
+  // The set of available inputs changed (device added or removed).
+  PaSessionEventAvailableInputsChanged,
+  // The system interrupted the session (call, Siri, alarm, another app took the mic).
+  PaSessionEventInterruptionBegan,
+  // The interruption is over; info[@"shouldResume"] carries the system hint (NSNumber BOOL).
+  PaSessionEventInterruptionEnded,
+  // Media services were reset and the session was re-applied; info[@"sessionOk"] says whether
+  // the session could be rebuilt. Audio queues created before the reset are invalid.
+  PaSessionEventMediaServicesReset,
+};
+
+// Called on an arbitrary queue, never while the coordinator holds its serial queue, so the
+// handler may call back into the coordinator.
+typedef void (^PaSessionEventHandler)(PaSessionEventKind kind, NSDictionary *info);
+
 // ── Coordinator ─────────────────────────────────────────────────────────────
 
 @interface PaAudioSessionCoordinator : NSObject
@@ -60,6 +81,12 @@ typedef NS_ENUM(NSInteger, PaAudioProfile) {
 // Deactivates and re-applies the session for the current owners. The documented remedy
 // before retrying a capture start that failed with a transient session status.
 - (BOOL)reactivateWithError:(NSError *_Nullable *_Nullable)error;
+
+// Observer for interruption / route / media-services events (nil removes it).
+- (void)setSessionEventHandler:(nullable PaSessionEventHandler)handler;
+
+// YES between an interruption's begin and end notification. Safe from any thread.
+@property (atomic, readonly) BOOL interrupted;
 
 // Policy
 - (BOOL)configurePolicy:(PaAudioSessionPolicy *)policy error:(NSError *_Nullable *_Nullable)error;

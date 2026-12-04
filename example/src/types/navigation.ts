@@ -33,6 +33,7 @@ export type RootStackParamList = {
   VideoOcrPipeline: undefined;
   Documents: undefined;
   Reader: undefined;
+  MicInputRouting: undefined;
 };
 
 export type FeatureId =
@@ -65,7 +66,8 @@ export type FeatureId =
   | 'audio_mix'
   | 'video_ocr_pipeline'
   | 'documents'
-  | 'reader';
+  | 'reader'
+  | 'mic_input_routing';
 
 export interface Feature {
   id: FeatureId;

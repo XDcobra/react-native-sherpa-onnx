@@ -27,6 +27,7 @@ import {
   clearPipelineAudioRoutePreference,
   listAvailableInputDevices,
   listAvailableOutputDevices,
+  subscribeAudioInputDevicesChanged,
 } from 'react-native-sherpa-onnx/audio';
 
 // Optional startup policy
@@ -81,6 +82,8 @@ function setPipelineAudioRoutePreference(preference: {
 
 Applies globally to all active and future mic/player sessions.
 
+Picking an input works before and during a recording. During a recording the capture continues in the same live buffer and `onMicInputChanged` reports the new input (see [mic pause, resume and input changes](./audiobuffer-streaming.md#mic-pause-resume-input-changes-and-input-loss)). Rejects with `AUDIO_SESSION_ROUTE_FAILED` when the device is not available. On Android a Bluetooth input also switches the communication device (or starts the voice link on older versions) while a mic capture is running.
+
 ### `listAvailableInputDevices()`
 
 ```ts
@@ -114,6 +117,20 @@ function listAvailableOutputDevices(): Promise<
 ```
 
 Lists selectable output devices for `outputDeviceId`.
+
+### `subscribeAudioInputDevicesChanged(callback)`
+
+```ts
+function subscribeAudioInputDevicesChanged(
+  callback: (devices: PipelineAudioDeviceInfo[]) => void
+): () => void;
+```
+
+```ts
+const off = subscribeAudioInputDevicesChanged(setInputs); // refresh a picker; off() to stop
+```
+
+Called with the fresh input list when an input device is added or removed (Bluetooth, wired headset, USB). Returns the unsubscribe function.
 
 ### `clearPipelineAudioRoutePreference()`
 
@@ -154,6 +171,7 @@ import {
   getPipelineAudioSessionState, // read current effective session snapshot
   listAvailableInputDevices, // enumerate microphone/input devices
   listAvailableOutputDevices, // enumerate playback/output devices
+  subscribeAudioInputDevicesChanged, // get the fresh input list when a device appears or vanishes
 } from 'react-native-sherpa-onnx/audio';
 
 import type {
@@ -215,5 +233,7 @@ If native code fails or the app crashes but the tombstone shows only a UI/GPU th
 
 
 ## iOS session reconciliation
+
+The coordinator also reports session events to the mic capture: interruption begin and end, media-services reset and settled route changes (device added or removed, preferred input applied). The capture reacts to them (pause, rebuild, report); the coordinator itself never touches the capture.
 
 On iOS the coordinator applies category, mode, options, activation and route preference only where the live `AVAudioSession` differs from the wanted configuration, and never re-activates a session it already activated. Route-change notifications caused by the SDK itself (category change, override, route configuration change) are ignored while the live category still matches the wanted one; if another component changed the category away, the session is re-applied, at most three times in three seconds so that two components never fight in a loop. The remaining notifications (device appeared or vanished, wake from sleep) are coalesced into one reconcile after a short delay. All `AVAudioSession` calls of the coordinator run on its serial queue. The device log shows `route change #N ... reconcile #M (session calls so far: K)` lines (NSLog) so the rate is visible.
