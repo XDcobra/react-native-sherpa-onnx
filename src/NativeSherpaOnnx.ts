@@ -875,6 +875,13 @@ export interface Spec extends TurboModule {
    */
   startMicToLiveAudioBuffer(liveBufferId: string): Promise<void>;
 
+  /**
+   * Resume a mic capture that was paused by an interruption (`micInterrupted`). Rejects with
+   * `AUDIO_INVALID_STATE` when no capture is paused and with `AUDIO_CAPTURE_FAILED` when the
+   * microphone cannot be taken back yet; the capture then stays paused.
+   */
+  resumeMicToLiveAudioBuffer(): Promise<void>;
+
   /** List available input devices for microphone capture routing. */
   listAvailableInputDevices(): Promise<
     Array<{
