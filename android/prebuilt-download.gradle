@@ -12,6 +12,8 @@
 // When sherpaOnnxDisableLibarchive=true (gradle.properties), libarchive is not required; see docs/disable-libarchive.md.
 // When sherpaOnnxEnableLibwebp=false (default), libwebp is not required (ImageBuffer WebP decode/export disabled).
 // When sherpaOnnxEnableLexbor=false (default), lexbor is not required (document HTML extract disabled).
+// When sherpaOnnxLocalNative=true (or env SHERPA_ONNX_LOCAL_NATIVE=1), the sherpa-onnx and onnxruntime libs and headers
+// already under src/main/jniLibs + src/main/cpp/include are used as they are (locally built sherpa-onnx); see docs/internal/PREBUILT_RESOLUTION.md.
 
 def sherpaOnnxDisableFfmpeg = (project.findProperty("sherpaOnnxDisableFfmpeg") ?: "false").toString().toLowerCase() in ["true", "1"]
 def sherpaOnnxDisableLibarchive = (project.findProperty("sherpaOnnxDisableLibarchive") ?: "false").toString().toLowerCase() in ["true", "1"]
@@ -23,6 +25,10 @@ def sherpaOnnxEnablePdfium = (project.findProperty("sherpaOnnxEnablePdfium") ?: 
 def sherpaOnnxEnableLexbor = (project.findProperty("sherpaOnnxEnableLexbor") ?: "false").toString().toLowerCase() in ["true", "1"]
 // Opt-in (default false). When true, resolve com.xdcobra.sherpa:ffmpeg-vsw and the vsw GitHub zip.
 def sherpaOnnxEnableVideoSwDecoders = (project.findProperty("sherpaOnnxEnableVideoSwDecoders") ?: "false").toString().toLowerCase() in ["true", "1"]
+
+// Opt-out for a deliberate local override (default false). A locally built sherpa-onnx / onnxruntime that was copied into
+// jniLibs and cpp/include is never replaced, with or without a version stamp. A missing file is an error, not a download.
+def sherpaOnnxLocalNative = (project.findProperty("sherpaOnnxLocalNative") ?: System.getenv("SHERPA_ONNX_LOCAL_NATIVE") ?: "false").toString().toLowerCase() in ["true", "1"]
 
 def requiredAbis = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
 def requiredFfmpegSoFiles = [
@@ -334,7 +340,8 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     def storedSherpaVersion = (sherpaVersionFile.exists() ? sherpaVersionFile.text.trim() : null)
     def sherpaLibsOk = hasAllSherpaLibs()
     def sherpaHdrsOk = hasSherpaHeaders()
-    def sherpaNeedsUpdate = !sherpaLibsOk || !sherpaHdrsOk || storedSherpaVersion == null || storedSherpaVersion != currentSherpaVersion
+    def sherpaNeedsUpdate = !sherpaOnnxLocalNative &&
+        (!sherpaLibsOk || !sherpaHdrsOk || storedSherpaVersion == null || storedSherpaVersion != currentSherpaVersion)
 
     def currentFfmpegVersion = project.ext.ffmpegVersion
     // Stamp includes the variant so flipping sherpaOnnxEnableVideoSwDecoders re-resolves.
@@ -446,6 +453,15 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
           println "[sherpa-onnx] MAVEN_AAR failed: ${e.message} --> trying GITHUB_RELEASE"
         }
       }
+    } else if (sherpaOnnxLocalNative) {
+      if (!sherpaLibsOk || !sherpaHdrsOk) {
+        throw new RuntimeException(
+          "sherpaOnnxLocalNative is set but the local sherpa-onnx files are incomplete: " +
+          "need ${requiredSherpaOnnxSoFiles} for ${requiredAbis} under src/main/jniLibs and " +
+          "src/main/cpp/include/sherpa-onnx/c-api/c-api.h. Copy your local build there or unset the property.")
+      }
+      sherpaResolved = true
+      logPrebuilt("sherpa-onnx", "native", "LOCAL_OVERRIDE", "sherpaOnnxLocalNative: files kept as they are")
     } else {
       sherpaResolved = true
       logPrebuilt("sherpa-onnx", "native", "LOCAL_SDK", currentSherpaVersion)
@@ -906,8 +922,9 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     def currentOrtVersion = project.ext.ortVersion
     def ortVersionFile = new File(downloadDir, "onnxruntime-version.txt")
     def storedOrtVersion = (ortVersionFile.exists() ? ortVersionFile.text.trim() : null)
-    def ortNeedsUpdate = !hasAllOnnxruntimeBundleLibs() || !hasOnnxruntimeHeaders() ||
-        storedOrtVersion == null || storedOrtVersion != currentOrtVersion
+    def ortNeedsUpdate = !sherpaOnnxLocalNative &&
+        (!hasAllOnnxruntimeBundleLibs() || !hasOnnxruntimeHeaders() ||
+        storedOrtVersion == null || storedOrtVersion != currentOrtVersion)
 
     def ortOnnxHeadersDest = file("${project.projectDir}/src/main/cpp/include/onnxruntime")
     def copyOrtHeadersFromOnnxruntimeSubdir = { File onnxruntimeDir, String source, String detail ->
@@ -935,7 +952,9 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     }
 
     def ortMatchedPairCopied = false
-    if (!ortNeedsUpdate) {
+    if (sherpaOnnxLocalNative) {
+      logPrebuilt("onnxruntime", "native", "LOCAL_OVERRIDE", "sherpaOnnxLocalNative: files kept as they are")
+    } else if (!ortNeedsUpdate) {
       logPrebuilt("onnxruntime", "native", "LOCAL_SDK", currentOrtVersion)
     } else if (hasAllLibsUnder(thirdPartyOrtDir, requiredOnnxruntimeBundleSoFiles)) {
       requiredAbis.each { abi ->
