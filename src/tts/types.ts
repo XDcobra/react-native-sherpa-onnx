@@ -626,6 +626,14 @@ export type TtsLivePipelineOptions = LiveOfflinePipelineBaseOptions & {
 export interface TtsEngine {
   readonly instanceId: string;
   /**
+   * Whether the engine can turn plain text into tokens. `false` when a lexicon model was
+   * started without a lexicon (see the init option `lexicon`): `synthesize` then rejects
+   * text with `TTS_LEXICON_MISSING`, while `tokens` / `phonemeCodepoints` input still
+   * works. Always `true` for models without a lexicon (Pocket, Supertonic). Init never
+   * fails because of it.
+   */
+  readonly acceptsText: boolean;
+  /**
    * Buffer-to-buffer offline TTS synthesis.
    * Reads text from an OfflineTextBuffer and writes audio into an empty OfflineAudioBuffer.
    *
@@ -636,6 +644,7 @@ export interface TtsEngine {
    * @throws {Error} `TTS_NUM_STEPS_UNSUPPORTED` — `numSteps` set on an unsupported model type.
    * @throws {Error} `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` — zipvoice/pocket `numSteps` without reference audio.
    * @throws {Error} `TTS_GENERATE_FAILED` — native synthesis failed.
+   * @throws {Error} `TTS_LEXICON_MISSING` — plain text was given while `acceptsText` is `false` (no `tokens` / `phonemeCodepoints`).
    * @throws {Error} `TTS_TEXT_BUFFER_NOT_FOUND` — input text buffer is unknown.
    * @throws {Error} `TTS_AUDIO_OUT_NOT_FOUND` — output audio buffer is unknown.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).

@@ -113,6 +113,8 @@ public:
     bool initialized = false;
     std::string modelDir;
     TtsModelKind modelKind = TtsModelKind::kUnknown;
+    /** OfflineTts::HasTextFrontend() of the loaded engine. */
+    bool hasTextFrontend = true;
     std::optional<sherpa_onnx::cxx::OfflineTts> tts;
 };
 
@@ -316,8 +318,10 @@ TtsInitializeResult TtsWrapper::initialize(
         pImpl->initialized = true;
         pImpl->modelDir = modelDir;
         pImpl->modelKind = detect.selectedKind;
+        pImpl->hasTextFrontend = pImpl->tts.value().HasTextFrontend();
+        result.acceptsText = pImpl->hasTextFrontend;
 
-        LOGI("TTS: Initialization successful");
+        LOGI("TTS: Initialization successful (acceptsText=%d)", pImpl->hasTextFrontend ? 1 : 0);
         LOGI("TTS: Sample rate: %d Hz", pImpl->tts.value().SampleRate());
         LOGI("TTS: Number of speakers: %d", pImpl->tts.value().NumSpeakers());
 
@@ -496,8 +500,10 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         pImpl->initialized = true;
         pImpl->modelDir = "custom";
         pImpl->modelKind = selectedKind;
+        pImpl->hasTextFrontend = pImpl->tts.value().HasTextFrontend();
+        result.acceptsText = pImpl->hasTextFrontend;
 
-        LOGI("TTS: Custom initialization successful");
+        LOGI("TTS: Custom initialization successful (acceptsText=%d)", pImpl->hasTextFrontend ? 1 : 0);
         result.success = true;
         result.detectedModels.push_back({modelType, "custom"});
         return result;
@@ -532,6 +538,11 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     if (text.empty()) {
         LOGE("TTS: Input text is empty");
         SetGenerateError(&result, TtsErrorEmptyText());
+        return result;
+    }
+
+    if (!pImpl->hasTextFrontend) {
+        SetGenerateError(&result, TtsErrorLexiconMissing());
         return result;
     }
 
@@ -582,6 +593,11 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     if (text.empty()) {
         LOGE("TTS: Input text is empty");
         SetGenerateError(&result, TtsErrorEmptyText());
+        return result;
+    }
+
+    if (!pImpl->hasTextFrontend) {
+        SetGenerateError(&result, TtsErrorLexiconMissing());
         return result;
     }
 
@@ -642,6 +658,10 @@ TtsWrapper::AudioResult TtsWrapper::generate(
             SetGenerateError(&result, TtsErrorEmptyText());
             return result;
         }
+        if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+            SetGenerateError(&result, TtsErrorLexiconMissing());
+            return result;
+        }
 
         try {
             SHERPAONNX_INJECT_OOM("tts", kRun);
@@ -688,6 +708,10 @@ TtsWrapper::AudioResult TtsWrapper::generate(
 
     if (ShouldRejectEmptyText(text, HasPhonemeOrTokenInput(cloning))) {
         SetGenerateError(&result, TtsErrorEmptyText());
+        return result;
+    }
+    if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+        SetGenerateError(&result, TtsErrorLexiconMissing());
         return result;
     }
 
@@ -771,6 +795,11 @@ bool TtsWrapper::generateStream(
         return false;
     }
 
+    if (!pImpl->hasTextFrontend) {
+        SetGenerateError(finalAudio, TtsErrorLexiconMissing());
+        return false;
+    }
+
     try {
         SHERPAONNX_INJECT_OOM("tts", kRun);
         LOGI("TTS: Streaming generation for text: %s (sid=%d, speed=%.2f)",
@@ -821,6 +850,11 @@ bool TtsWrapper::generateStream(
     if (text.empty()) {
         LOGE("TTS: Input text is empty");
         SetGenerateError(finalAudio, TtsErrorEmptyText());
+        return false;
+    }
+
+    if (!pImpl->hasTextFrontend) {
+        SetGenerateError(finalAudio, TtsErrorLexiconMissing());
         return false;
     }
 
@@ -882,6 +916,10 @@ bool TtsWrapper::generateStream(
             SetGenerateError(finalAudio, TtsErrorEmptyText());
             return false;
         }
+        if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+            SetGenerateError(finalAudio, TtsErrorLexiconMissing());
+            return false;
+        }
         try {
             SHERPAONNX_INJECT_OOM("tts", kRun);
             auto callbackCopy = callback;
@@ -932,6 +970,10 @@ bool TtsWrapper::generateStream(
 
     if (ShouldRejectEmptyText(text, HasPhonemeOrTokenInput(cloning))) {
         SetGenerateError(finalAudio, TtsErrorEmptyText());
+        return false;
+    }
+    if (!pImpl->hasTextFrontend && !HasPhonemeOrTokenInput(cloning)) {
+        SetGenerateError(finalAudio, TtsErrorLexiconMissing());
         return false;
     }
 
@@ -996,12 +1038,17 @@ bool TtsWrapper::isInitialized() const {
     return pImpl->initialized;
 }
 
+bool TtsWrapper::acceptsText() const {
+    return pImpl->initialized && pImpl->hasTextFrontend;
+}
+
 void TtsWrapper::release() {
     if (pImpl->initialized) {
         pImpl->tts.reset();
         pImpl->initialized = false;
         pImpl->modelDir.clear();
         pImpl->modelKind = TtsModelKind::kUnknown;
+        pImpl->hasTextFrontend = true;
         LOGI("TTS: Resources released");
     }
 }

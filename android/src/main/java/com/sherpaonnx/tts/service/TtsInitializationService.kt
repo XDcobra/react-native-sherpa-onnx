@@ -315,6 +315,7 @@ internal class TtsInitializationService(
     resultMap.putArray("detectedModels", modelsArray)
     resultMap.putInt("sampleRate", sampleRate)
     resultMap.putInt("numSpeakers", numSpeakers)
+    resultMap.putBoolean("acceptsText", raw?.get("acceptsText") as? Boolean ?: true)
     resolveOnUiThread(promise, resultMap)
   }
 
@@ -426,6 +427,7 @@ internal class TtsInitializationService(
       resultMap.putArray("detectedModels", modelsArray)
       resultMap.putInt("sampleRate", TtsNative.nativeGetSampleRate(instanceId))
       resultMap.putInt("numSpeakers", TtsNative.nativeGetNumSpeakers(instanceId))
+      resultMap.putBoolean("acceptsText", raw?.get("acceptsText") as? Boolean ?: true)
       promise.resolve(resultMap)
     } catch (e: Exception) {
       Log.e("SherpaOnnxTts", "TTS_UPDATE_FAILED: Failed to update TTS params", e)

@@ -162,12 +162,20 @@ export default function LexiconsScreen() {
         lexicon: { kind: 'fs', path: lexPath },
         numThreads: 2,
       });
-      log(`WITH_LEXICON init ok ${await generateSamples(engine, text)}`);
+      log(
+        `WITH_LEXICON init ok acceptsText=${
+          engine.acceptsText
+        } ${await generateSamples(engine, text)}`
+      );
       await engine.destroy();
       engine = null;
 
       engine = await createTts({ modelSource: source, numThreads: 2 });
-      log(`WITHOUT_LEXICON init ok ${await generateSamples(engine, text)}`);
+      log(
+        `WITHOUT_LEXICON init ok acceptsText=${
+          engine.acceptsText
+        } ${await generateSamples(engine, text)}`
+      );
     } catch (e) {
       log(`tts error ${(e as { code?: string }).code ?? ''} ${String(e)}`);
     } finally {

@@ -267,7 +267,8 @@ static NSString *TtsTrimmedString(NSString *value) {
 
             NSDictionary *resultDict = @{
                 @"success": @YES,
-                @"detectedModels": detectedModelsArray
+                @"detectedModels": detectedModelsArray,
+                @"acceptsText": @(result.acceptsText)
             };
 
             resolve(resultDict);
@@ -557,7 +558,8 @@ static NSString *TtsTrimmedString(NSString *value) {
 
         NSDictionary *resultDict = @{
             @"success": @YES,
-            @"detectedModels": detectedModelsArray
+            @"detectedModels": detectedModelsArray,
+            @"acceptsText": @(result.acceptsText)
         };
 
         resolve(resultDict);

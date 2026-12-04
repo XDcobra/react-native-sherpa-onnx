@@ -461,6 +461,9 @@ export async function createTts(
       ? options.modelType
       : (firstDetected?.type as TtsModelType);
 
+  // Older native builds do not report it; plain text was never refused there.
+  const acceptsText = result.acceptsText !== false;
+
   let destroyed = false;
 
   const guard = () => {
@@ -475,6 +478,9 @@ export async function createTts(
   const engine: TtsEngine = {
     get instanceId() {
       return instanceId;
+    },
+    get acceptsText() {
+      return acceptsText;
     },
 
     synthesize: (async (

@@ -2048,6 +2048,8 @@ export interface Spec extends TurboModule {
     detectedModels: Array<{ type: string; modelDir: string }>;
     sampleRate: number;
     numSpeakers: number;
+    /** False when the engine cannot convert plain text to tokens (no lexicon). */
+    acceptsText: boolean;
   }>;
 
   /**
@@ -2107,6 +2109,8 @@ export interface Spec extends TurboModule {
     detectedModels: Array<{ type: string; modelDir: string }>;
     sampleRate: number;
     numSpeakers: number;
+    /** False when the engine cannot convert plain text to tokens (no lexicon). */
+    acceptsText: boolean;
   }>;
 
   /**

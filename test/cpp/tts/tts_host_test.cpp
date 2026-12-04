@@ -112,6 +112,14 @@ TEST(TtsLexicon, ZipvoiceLoadsEveryDetectedLexicon) {
             "");
 }
 
+TEST(TtsGenerateError, MissingLexiconHasItsOwnCode) {
+  const auto error = sherpaonnx::TtsErrorLexiconMissing();
+  EXPECT_EQ(error.code, sherpaonnx::kTtsErrorLexiconMissing);
+  EXPECT_STREQ(error.code.c_str(), "TTS_LEXICON_MISSING");
+  EXPECT_NE(error.message.find("lexicon"), std::string::npos);
+  EXPECT_NE(error.code, sherpaonnx::kTtsErrorEmptyOutput);
+}
+
 TEST(TtsLexicon, ExplicitLexiconMustFitTheModelType) {
   using sherpaonnx::TtsKindAcceptsSeveralLexicons;
   using sherpaonnx::TtsModelKind;

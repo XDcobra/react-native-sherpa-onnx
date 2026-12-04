@@ -266,6 +266,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitializeCustom(
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", result.acceptsText);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;
 }

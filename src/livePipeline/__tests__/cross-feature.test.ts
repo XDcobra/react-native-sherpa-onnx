@@ -138,6 +138,7 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
       detectedModels: [{ type: 'auto', modelDir: 'm' }],
       sampleRate: 16000,
       numSpeakers: 1,
+      acceptsText: true,
     });
     native.startTtsOfflineLivePipeline.mockResolvedValue({
       pipelineId: 'tts_p1',

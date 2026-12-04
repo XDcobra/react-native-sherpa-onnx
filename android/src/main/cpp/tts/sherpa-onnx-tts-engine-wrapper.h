@@ -46,6 +46,12 @@ struct TtsInitializeResult {
     std::vector<DetectedModel> detectedModels;  // List of detected models with type and path
     /** When success is false, optional error message (e.g. from DetectTtsModel or OfflineTts::Create). */
     std::string error;
+    /**
+     * Whether the engine can convert plain text to tokens (OfflineTts::HasTextFrontend()).
+     * False e.g. for a lexicon model started without a lexicon: synthesis then needs
+     * tokens or phonemes and rejects plain text with TTS_LEXICON_MISSING.
+     */
+    bool acceptsText = true;
 };
 
 /**
@@ -169,6 +175,9 @@ public:
     int32_t getNumSpeakers() const;
 
     bool isInitialized() const;
+
+    /** Same as TtsInitializeResult::acceptsText for the loaded engine. */
+    bool acceptsText() const;
 
     /** Model kind from last successful initialize() (for voice-cloning validation). */
     TtsModelKind getModelKind() const;

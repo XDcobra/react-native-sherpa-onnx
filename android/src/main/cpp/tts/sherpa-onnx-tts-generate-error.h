@@ -26,6 +26,7 @@ inline constexpr const char* kTtsErrorGenerate = "TTS_GENERATE_FAILED";
 inline constexpr const char* kTtsErrorNotInitialized = "TTS_NOT_INITIALIZED";
 /** The model ran without an error but returned no audio for non-empty input. */
 inline constexpr const char* kTtsErrorEmptyOutput = "TTS_EMPTY_OUTPUT";
+inline constexpr const char* kTtsErrorLexiconMissing = "TTS_LEXICON_MISSING";
 
 struct TtsGenerateError {
     std::string code;
@@ -50,6 +51,17 @@ inline TtsGenerateError TtsErrorNotInitialized() {
 
 inline TtsGenerateError TtsErrorEmptyText() {
     return {kTtsErrorGenerate, "TTS input text is empty"};
+}
+
+/**
+ * Plain text was given to an engine that cannot turn it into tokens (no lexicon is
+ * loaded), so upstream would drop every word. Nothing is synthesized.
+ */
+inline TtsGenerateError TtsErrorLexiconMissing() {
+    return {kTtsErrorLexiconMissing,
+            "No lexicon is loaded, so the words of the text cannot be turned into tokens. "
+            "Pass a lexicon at init (option lexicon), or synthesize with tokens or "
+            "phonemeCodepoints."};
 }
 
 /**

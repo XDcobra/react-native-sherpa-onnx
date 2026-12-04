@@ -199,7 +199,9 @@ const run = tts.synthesize(textBuf, audioBuf, {
 
 ### Lexicons
 
-VITS/Piper, Mimic3, Matcha, Kokoro, Kitten and ZipVoice turn words into tokens only through lexicon files (upstream removed espeak-ng). A word that is in none of the loaded lexicons is skipped without an error; without any lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init succeeds and raw text yields no audio (`TTS_EMPTY_OUTPUT`). Pocket and Supertonic have no lexicon. `espeak-ng-data` is ignored.
+VITS/Piper, Mimic3, Matcha, Kokoro, Kitten and ZipVoice turn words into tokens only through lexicon files (upstream removed espeak-ng). A word that is in none of the loaded lexicons is skipped without an error; without any lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init succeeds and raw text is rejected (`TTS_LEXICON_MISSING`, see `acceptsText`). Pocket and Supertonic have no lexicon. `espeak-ng-data` is ignored.
+
+**`acceptsText`.** `createTts` never fails because a lexicon is missing. The engine reports whether it can turn plain text into tokens as `tts.acceptsText`: `false` for a lexicon model started without a lexicon, `true` otherwise. While it is `false`, `synthesize` rejects plain text (batch, streaming and live pipeline) with `TTS_LEXICON_MISSING` instead of returning empty audio; input given as `tokens` / `phonemeCodepoints` still works.
 
 **What the SDK does.** It lists the lexicons a source publishes and downloads one into a folder shared by all models ([Lexicons in the download manager](download-manager.md#lexicons)), and it loads the lexicon you pass at init. It does not decide which model needs which lexicon, and it never downloads one by itself.
 
@@ -363,6 +365,18 @@ getModelInfo(): Promise<TtsModelInfo>  // { sampleRate: number; numSpeakers: num
 
 ```ts
 const { sampleRate, numSpeakers } = await tts.getModelInfo();
+```
+
+### `tts.acceptsText`
+
+```ts
+readonly acceptsText: boolean
+```
+
+`false` when the engine cannot turn plain text into tokens (a lexicon model started without a lexicon); `synthesize` then rejects text with `TTS_LEXICON_MISSING`. See [Lexicons](#lexicons).
+
+```ts
+if (!tts.acceptsText) showLexiconPicker();
 ```
 
 ### `tts.getSampleRate()` / `tts.getNumSpeakers()`
@@ -593,6 +607,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed), or a generate call on an engine that is not ready (also the code of a live pipeline whose engine was released) |
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
 | `TTS_INVALID_ARGUMENT` + `lexicon` | `createTts` | The `lexicon` option does not fit the model type (an array for `vits`, any lexicon for `pocket` / `supertonic`), is empty, or a path contains ','. Native init rejects the same cases and a `lexicon` combined with `lexiconLanguageId` with `TTS_INIT_FAILED` |
+| `TTS_LEXICON_MISSING` | `synthesize` (batch, streaming, live pipeline) | Plain text was given while `tts.acceptsText` is `false`: the engine has no lexicon, so every word would be dropped. Pass `lexicon` at init, or synthesize with `tokens` / `phonemeCodepoints`. Never thrown by `createTts` |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `synthesize` | `numSteps` set on Zipvoice / Pocket without `voiceClone.referenceAudio` |
@@ -617,7 +632,8 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_GENERATE_FAILED` + cloning | Non-Zipvoice/Pocket model with `voiceClone` | Only Zipvoice and Pocket support voice cloning |
 | `TTS_EMPTY_OUTPUT` + Zipvoice | No word of the text is in the loaded lexicons (English text without an English lexicon), or the text is very short for the reference clip | Load `lexicon-en-us.txt` too (see [ZipVoice lexicons](#2-voice-cloning-zipvoice--pocket)); use a longer text, a shorter reference clip or a lower `speed` |
 | ZipVoice output short and unintelligible | English words missing from the lexicons are skipped, in the text and in `referenceText` | Load `lexicon-en-us.txt` next to the zh lexicon (`lexicon: [zh, en]`) |
-| `TTS_EMPTY_OUTPUT` on a VITS / Piper, Matcha, Kokoro or Kitten model | No lexicon is loaded, or no word of the text is in it | Pass `lexicon` at init ([Lexicons](#lexicons)), or give `tokens` / `phonemeCodepoints` |
+| `TTS_LEXICON_MISSING` on `synthesize` | The model was started without a lexicon (`tts.acceptsText` is `false`) | Pass `lexicon` at init ([Lexicons](#lexicons)), or give `tokens` / `phonemeCodepoints` |
+| `TTS_EMPTY_OUTPUT` on a model with a lexicon | No word of the text is in the loaded lexicons | Load the lexicon of the text's language ([Lexicons](#lexicons)) |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `numSteps` on vits/matcha/kokoro/kitten | Use Supertonic, Zipvoice, or Pocket; or omit `numSteps` |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `numSteps` on Zipvoice/Pocket without `voiceClone` | Pass `voiceClone.referenceAudio` |
 | Memory grows over time | Buffers not released | Always call `releasePipelineAudioBuffer` / `releasePipelineTextBuffer` after use |
