@@ -102,6 +102,9 @@ function assertTextSegmentFields(segment: TextSegment): void {
   ) {
     throw sdkError('SEGMENT_INVALID', 'timestampsUs must be number[]');
   }
+  if (segment.startTimeUs != null && !isFiniteNumber(segment.startTimeUs)) {
+    throw sdkError('SEGMENT_INVALID', 'startTimeUs must be a number');
+  }
   if (segment.lang != null && typeof segment.lang !== 'string') {
     throw sdkError('SEGMENT_INVALID', 'lang must be a string');
   }

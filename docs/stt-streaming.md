@@ -108,6 +108,8 @@ await releasePipelineTextBuffer(textOut);
 await releasePipelineAudioBuffer(audioIn);
 ```
 
+With `includeTimestamps: true` each segment has `timestampsUs` (token start times, relative to the segment) and `startTimeUs` (segment start on the stream timeline, µs). Token `i` is at `startTimeUs + timestampsUs[i]`, which places a line on the recording timeline.
+
 All buffer parameters accept refs directly. Raw string ids are optional; malformed ids are rejected early with `AUDIO_INVALID_ARGUMENT` or `TEXT_INVALID_ARGUMENT`.
 
 ## Endpoint tuning

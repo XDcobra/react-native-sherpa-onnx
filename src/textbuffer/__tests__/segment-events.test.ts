@@ -58,6 +58,8 @@ import {
   appendLiveTextSegment,
   createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
+  getLiveTextBufferSegments,
+  liveTextNotifyToTextSegment,
   readLiveTextPartial,
   readLiveTextSegment,
   subscribeLiveTextBufferEvents,
@@ -240,6 +242,66 @@ describe('textbuffer segment event wiring', () => {
       1,
       {} // never undefined: iOS would get a null reference
     );
+  });
+
+  it('getLiveTextBufferSegments passes startTimeUs through and omits it when absent', async () => {
+    mockNative.getLiveTextBufferSegments.mockResolvedValue({
+      segments: [
+        {
+          text: 'second line',
+          source: 'stt_stream',
+          segmentIndex: 1,
+          timestampsUs: [0, 400000],
+          startTimeUs: 12340000,
+        },
+        {
+          text: 'manual',
+          source: 'append',
+          segmentIndex: 2,
+          timestampsUs: [],
+        },
+        {
+          text: 'bad',
+          source: 'stt_stream',
+          segmentIndex: 3,
+          startTimeUs: Number.NaN,
+        },
+      ],
+    });
+
+    const segments = await getLiveTextBufferSegments(liveBufferId, 1, 3, {
+      includeTimestamps: true,
+    });
+
+    expect(segments[0]).toMatchObject({
+      timestampsUs: [0, 400000],
+      startTimeUs: 12340000,
+    });
+    expect(segments[1]).not.toHaveProperty('startTimeUs');
+    expect(segments[2]).not.toHaveProperty('startTimeUs');
+  });
+
+  it('liveTextNotifyToTextSegment carries startTimeUs into the domain segment', () => {
+    const event = {
+      liveBufferId,
+      segmentIndex: 1,
+      totalSegments: 2,
+      utf16Length: 11,
+      source: 'stt_stream' as const,
+    };
+    const withStart = liveTextNotifyToTextSegment(event, {
+      text: 'second line',
+      source: 'stt_stream',
+      segmentIndex: 1,
+      startTimeUs: 5000000,
+    });
+    expect(withStart.startTimeUs).toBe(5000000);
+    const without = liveTextNotifyToTextSegment(event, {
+      text: 'second line',
+      source: 'stt_stream',
+      segmentIndex: 1,
+    });
+    expect(without).not.toHaveProperty('startTimeUs');
   });
 
   it('subscribeLiveTextBufferEvents works after creation without initial callbacks', async () => {

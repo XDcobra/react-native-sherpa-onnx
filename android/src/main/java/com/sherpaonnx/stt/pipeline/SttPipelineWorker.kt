@@ -76,6 +76,8 @@ class SttPipelineWorker(
     val text: String,
     val tokens: Array<String>,
     val timestampsUs: LongArray,
+    /** Segment start on the stream timeline in µs; null when the model reports none. */
+    val startTimeUs: Long?,
   )
 
   private fun readResult(): StreamResult {
@@ -98,7 +100,13 @@ class SttPipelineWorker(
       }
       else -> LongArray(0)
     }
-    return StreamResult(text = text, tokens = tokens, timestampsUs = timestampsUs)
+    val startTimeUs = (raw?.get("startTimeUs") as? Number)?.toLong()
+    return StreamResult(
+      text = text,
+      tokens = tokens,
+      timestampsUs = timestampsUs,
+      startTimeUs = startTimeUs,
+    )
   }
 
   override fun start() {
@@ -175,6 +183,7 @@ class SttPipelineWorker(
               text = result.text,
               tokens = result.tokens,
               timestampsUs = result.timestampsUs,
+              startTimeUs = result.startTimeUs,
               source = "stt_stream",
               meta = segmentMeta,
             )
@@ -183,6 +192,7 @@ class SttPipelineWorker(
                 text = result.text,
                 tokens = result.tokens,
                 timestampsUs = result.timestampsUs,
+                startTimeUs = result.startTimeUs,
                 source = "stt_stream",
                 segmentIndex = segmentIndex,
                 meta = segmentMeta,
@@ -273,6 +283,7 @@ class SttPipelineWorker(
         text = result.text,
         tokens = result.tokens,
         timestampsUs = result.timestampsUs,
+        startTimeUs = result.startTimeUs,
         source = "stt_stream",
         meta = segmentMeta,
       )
@@ -281,6 +292,7 @@ class SttPipelineWorker(
           text = result.text,
           tokens = result.tokens,
           timestampsUs = result.timestampsUs,
+          startTimeUs = result.startTimeUs,
           source = "stt_stream",
           segmentIndex = segmentIndex,
           meta = segmentMeta,

@@ -38,6 +38,12 @@ struct OnlineSttStreamResult {
     std::vector<std::string> tokens;
     /** Token start times in µs (sherpa's float seconds, rounded once here). */
     std::vector<int64_t> timestampsUs;
+    /**
+     * Position of the current segment's first frame on the stream timeline, in
+     * µs (sherpa's OnlineRecognizerResult::start_time). Token times are
+     * relative to it. -1 when the model reports no token times.
+     */
+    int64_t startTimeUs = -1;
     bool isEndpoint = false;
 };
 

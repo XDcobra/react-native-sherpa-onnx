@@ -52,6 +52,7 @@ internal object TextBufferNative {
     timestampsUs: LongArray?,
     source: String,
     metaJson: String?,
+    startTimeUs: Long,
   ): Int
 
   @JvmStatic external fun nativeSnapshotText(liveId: String): String?

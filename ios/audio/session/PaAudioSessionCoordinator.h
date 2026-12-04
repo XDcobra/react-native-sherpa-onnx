@@ -96,6 +96,9 @@ typedef void (^PaSessionEventHandler)(PaSessionEventKind kind, NSDictionary *inf
                          output:(nullable NSString *)outputId
                           error:(NSError *_Nullable *_Nullable)error;
 - (void)clearRoutePreference;
+/// Drops only the preferred input (the output preference stays) and returns the dropped id, or nil
+/// when none was set. Used when a preferred input delivered no audio.
+- (nullable NSString *)clearPreferredInput;
 
 // Snapshot (JSON-serializable for bridge)
 - (NSDictionary *)stateSnapshot;
