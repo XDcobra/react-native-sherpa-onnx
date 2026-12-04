@@ -387,6 +387,18 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
   });
 }
 
+- (NSString *)clearPreferredInput {
+  __block NSString *dropped = nil;
+  dispatch_sync(_serialQueue, ^{
+    dropped = self.policy.preferredInputDeviceId;
+    if (dropped == nil) return;
+    self.policy.preferredInputDeviceId = nil;
+    [self reconcileInternal];
+    [self scheduleRouteSettledNotifyInternal];
+  });
+  return dropped;
+}
+
 #pragma mark - Snapshot
 
 - (NSDictionary *)stateSnapshot {

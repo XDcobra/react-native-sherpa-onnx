@@ -21,7 +21,11 @@ import {
   releasePipelineTextBuffer,
   type LiveTextBufferRef,
 } from 'react-native-sherpa-onnx/textbuffer';
-import { getAudioFilesForModel } from '../../audioConfig';
+import { getAudioFilesForModel, TEST_AUDIO_FILES } from '../../audioConfig';
+import {
+  runLiveSegmentTimelineCheck,
+  type TimelineCheckResult,
+} from '../../utils/liveSegmentTimelineCheck';
 import type { AudioIngressSourceMode } from '../../components/AudioIngressSourceToggle';
 import {
   type OfflineAudioBufferInfo,
@@ -85,6 +89,9 @@ export default function STTStreamingScreen() {
   const [segmentCount, setSegmentCount] = useState(0);
   const [committedTranscript, setCommittedTranscript] = useState('');
   const [partialTranscript, setPartialTranscript] = useState('');
+  const [timelineCheck, setTimelineCheck] =
+    useState<TimelineCheckResult | null>(null);
+  const [timelineCheckBusy, setTimelineCheckBusy] = useState(false);
 
   const pipelineRef = useRef<SttPipelineHandle | null>(null);
   const liveAudioBufferRef = useRef<LiveAudioBufferRef | null>(null);
@@ -339,6 +346,25 @@ export default function STTStreamingScreen() {
     setStatus('Stopped.');
   }, [releasePipelineResources, streamingState]);
 
+  const runTimelineCheck = useCallback(async () => {
+    const engine = getTranscribeEngine();
+    if (!engine || timelineCheckBusy) return;
+    setTimelineCheckBusy(true);
+    setError(null);
+    try {
+      const result = await runLiveSegmentTimelineCheck(
+        engine as unknown as Parameters<typeof runLiveSegmentTimelineCheck>[0],
+        [TEST_AUDIO_FILES.EN_1, TEST_AUDIO_FILES.EN_2, TEST_AUDIO_FILES.EN_1]
+      );
+      setTimelineCheck(result);
+      console.log(`TIMELINE_CHECK ${JSON.stringify(result)}`);
+    } catch (checkErr) {
+      setError(normalizeErrorMessage(checkErr));
+    } finally {
+      setTimelineCheckBusy(false);
+    }
+  }, [getTranscribeEngine, timelineCheckBusy]);
+
   const pipelineBusy = streamingState !== 'idle';
   const engineReady = isEngineInitialized && getTranscribeEngine() != null;
 
@@ -419,6 +445,41 @@ export default function STTStreamingScreen() {
           </View>
           <Text style={styles.mutedText}>{status}</Text>
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Segment timeline check</Text>
+          <Text style={styles.mutedText}>
+            Streams silence + three bundled clips and compares each segment's
+            startTimeUs + first token time with the clip onset in that timeline.
+            Nothing is played.
+          </Text>
+          <Pressable
+            style={[
+              styles.secondaryButton,
+              (!engineReady || pipelineBusy || timelineCheckBusy) &&
+                styles.buttonDisabled,
+            ]}
+            onPress={() => {
+              runTimelineCheck().catch(() => {});
+            }}
+            disabled={!engineReady || pipelineBusy || timelineCheckBusy}
+          >
+            <Text style={styles.secondaryButtonText}>
+              {timelineCheckBusy ? 'Running...' : 'Run timeline check'}
+            </Text>
+          </Pressable>
+          {timelineCheck ? (
+            <Text style={styles.transcriptBox} selectable>
+              {`monotonic=${timelineCheck.monotonic} maxAbsDeltaMs=${timelineCheck.maxAbsDeltaMs}\n` +
+                timelineCheck.rows
+                  .map(
+                    (r) =>
+                      `#${r.index} start=${r.startTimeUs} first=${r.firstTokenUs} expected=${r.expectedOnsetUs} delta=${r.deltaMs}ms`
+                  )
+                  .join('\n')}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.card}>

@@ -41,6 +41,8 @@ export interface TextSegment extends SegmentBase {
   tokens?: string[];
   /** Start time of each token, in µs. */
   timestampsUs?: number[];
+  /** Start of the segment on the stream timeline in µs; token times are relative to it. */
+  startTimeUs?: number;
   lang?: string;
   /** Emotion reported for this segment (offline STT, models that report one). */
   emotion?: string;

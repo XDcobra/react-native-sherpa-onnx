@@ -344,6 +344,20 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     env->DeleteLocalRef(ts);
   }
 
+  if (result.startTimeUs >= 0) {
+    jclass longClass = env->FindClass("java/lang/Long");
+    if (longClass) {
+      jmethodID box = env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
+      jobject boxed = env->CallStaticObjectMethod(longClass, box,
+                                                  static_cast<jlong>(result.startTimeUs));
+      jstring key = env->NewStringUTF("startTimeUs");
+      env->CallObjectMethod(map, mapPut, key, boxed);
+      env->DeleteLocalRef(key);
+      env->DeleteLocalRef(boxed);
+      env->DeleteLocalRef(longClass);
+    }
+  }
+
   return map;
 }
 

@@ -52,7 +52,10 @@ import {
   getMicCaptureState,
   PipelineAudioErrorCode,
 } from '../index';
-import { subscribeAudioInputDevicesChanged } from '../../audio';
+import {
+  listAvailableInputDevices,
+  subscribeAudioInputDevicesChanged,
+} from '../../audio';
 
 describe('mic input routing events', () => {
   const liveBufferId = 'live_22222222-2222-2222-2222-222222222222';
@@ -174,6 +177,45 @@ describe('mic input routing events', () => {
       code: PipelineAudioErrorCode.MIC_INPUT_LOST,
       message: 'No audio input is available any more',
     });
+  });
+
+  it('passes the dropped-preference note of a lost input through onError', async () => {
+    const onError = jest.fn();
+    await create({ onError });
+    const message =
+      'The microphone delivered no audio and a rebuild did not help (preferred input 10 was cleared)';
+    emitEvent('pipelineLiveAudioError', {
+      liveBufferId,
+      code: 'AUDIO_MIC_INPUT_LOST',
+      message,
+    });
+    expect(onError.mock.calls[0][0].message).toBe(message);
+  });
+
+  it('lists the inputs the native side offers with their own names and string ids', async () => {
+    mockNative.listAvailableInputDevices.mockResolvedValue([
+      {
+        id: 8,
+        name: 'Built-in microphone (bottom)',
+        kind: 'built_in_mic',
+        selected: true,
+        default: true,
+        canSelect: true,
+      },
+      {
+        id: '10',
+        name: 'Built-in microphone (back)',
+        kind: 'built_in_mic',
+        selected: false,
+        default: false,
+        canSelect: true,
+      },
+    ]);
+    const list = await listAvailableInputDevices();
+    expect(list.map((d) => [d.id, d.name, d.default])).toEqual([
+      ['8', 'Built-in microphone (bottom)', true],
+      ['10', 'Built-in microphone (back)', false],
+    ]);
   });
 
   it('leaves code absent for errors without one', async () => {

@@ -1673,6 +1673,7 @@ export interface Spec extends TurboModule {
       segmentIndex: number;
       tokens?: string[];
       timestampsUs?: number[];
+      startTimeUs?: number;
       meta?: Object;
     }>;
   }>;

@@ -157,8 +157,16 @@ export interface LiveTextSegment {
   source: LiveTextBufferPartialSource;
   segmentIndex: number;
   tokens?: string[];
-  /** Start time of each token, in µs. */
+  /** Start time of each token, in µs, relative to `startTimeUs`. */
   timestampsUs?: number[];
+  /**
+   * Start of this segment on the stream timeline, in µs since the first
+   * sample fed to the recognizer. Read together with `timestampsUs` (set by
+   * `includeTimestamps`). Absent for manually appended segments and for
+   * models that report no token times (e.g. streaming paraformer).
+   * Token `i` sits at `startTimeUs + timestampsUs[i]`.
+   */
+  startTimeUs?: number;
   /**
    * Opaque metadata dictionary attached to this segment.
    * Pipeline workers interpret feature-specific keys and fall back to pipeline defaults.

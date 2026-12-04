@@ -456,6 +456,23 @@ TEST_F(TextRegistryFixture, LiveGetSegmentsBounds) {
   EXPECT_EQ(mid[0].text, "b");
 }
 
+TEST_F(TextRegistryFixture, LiveCommitKeepsSegmentStartTime) {
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  ASSERT_TRUE(txt_live_commit_segment(live, "a", {"a"}, {0}, "stt_stream", "", &err, 1230000))
+      << err;
+  ASSERT_TRUE(txt_live_commit_segment(live, "b", {}, {}, "append", "", &err)) << err;
+  ASSERT_TRUE(txt_live_commit_segment(live, "c", {"c"}, {0}, "stt_stream", "", &err, 0)) << err;
+  auto segs = live->getSegments(0, 10);
+  ASSERT_EQ(segs.size(), 3u);
+  EXPECT_EQ(segs[0].startTimeUs, 1230000);
+  EXPECT_EQ(segs[1].startTimeUs, -1);  // unknown unless the producer passes one
+  EXPECT_EQ(segs[2].startTimeUs, 0);   // 0 is a real position
+}
+
 TEST_F(TextRegistryFixture, LiveMaxSegmentsEvictionAdjustsCursor) {
   std::string id;
   std::string err;
