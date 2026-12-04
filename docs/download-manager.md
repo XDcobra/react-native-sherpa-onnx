@@ -364,7 +364,7 @@ function listModels(
 
 Reads cached model list for one category and source. It never fetches; call `refreshModels` to update the cache (a cache older than the TTL, 24 h by default, is refetched on the next `refreshModels`; if that fails the cached list is returned as fallback).
 
-The detect fields of each entry (`modelType`, `languages`, `quantization`, `sizeTier`, `isStreaming`) are derived again from the model id with the current detect every time the cache file is loaded, so a cache written by an older SDK version never keeps outdated values. Entries the current detect does not recognise, and entries of the `huggingface` source (which declares them itself), keep their stored values.
+The detect fields of each entry (`modelType`, `languages`, `quantization`, `sizeTier`, `isStreaming`) are derived again from the model id with the current detect when the cache file was written with another derivation revision (`CATALOG_DERIVATION_REVISION`, exported from `react-native-sherpa-onnx/download`), so a cache written by an older SDK version never keeps outdated values. The re-derived cache is written back once; a file with the current revision is read as is. Entries the current detect does not recognise, and entries of the `huggingface` source (which declares them itself), keep their stored values.
 
 ### `getModelById(category, modelId, options?)`
 
@@ -387,7 +387,7 @@ function getModelsCacheStatus(
 ): Promise<CacheStatus>;
 ```
 
-Returns cache timestamp metadata for one category/source.
+Returns cache timestamp metadata for one category/source. A cache that is not loaded yet is answered from the start of the file without parsing it.
 
 ### `clearModelsCache(category, options?)`
 

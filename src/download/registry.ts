@@ -1,4 +1,5 @@
 import { readTextFileOrNull, writeTextFile } from '../fileio/textFile';
+import { CATALOG_DERIVATION_REVISION } from './catalogDerivation';
 import { rederiveCatalogFields } from './catalogHints';
 import { CACHE_TTL_MINUTES } from './constants';
 import { emitModelsListUpdated } from './downloadEvents';
@@ -55,6 +56,8 @@ export type RefreshModelsOptions = {
 
 type CachePayloadWithSource = CachePayload & {
   sourceId?: string;
+  /** {@link CATALOG_DERIVATION_REVISION} the stored models were derived with. */
+  derivationRevision?: number;
 };
 
 const memoryCacheBySourceCategory = new Map<string, CachePayload>();
@@ -139,15 +142,52 @@ async function loadCacheFromDisk(
   }
   const parsed = JSON.parse(raw) as CachePayloadWithSource;
 
-  // The stored detect fields are a snapshot of the detect that wrote the file; derive
-  // them again so a detect fix reaches an old cache without waiting for a refresh.
+  // The stored detect fields are a snapshot of the detect that wrote the file. A file
+  // written with the current derivation revision is already up to date; any other one is
+  // derived again so a detect fix reaches an old cache without waiting for a refresh,
+  // and written back once so the next start skips the work.
+  const upToDate = parsed.derivationRevision === CATALOG_DERIVATION_REVISION;
   const payload: CachePayload = {
     lastUpdated: parsed.lastUpdated,
-    models: await rederiveCatalogFields(category, parsed.models ?? []),
+    models: upToDate
+      ? parsed.models ?? []
+      : await rederiveCatalogFields(category, parsed.models ?? []),
   };
 
   memoryCacheBySourceCategory.set(key, payload);
+  if (!upToDate) {
+    void persistDerivedCache(category, sourceId, payload);
+  }
   return payload;
+}
+
+/** Write a re-derived cache back, unless a refresh replaced it in the meantime. */
+async function persistDerivedCache(
+  category: ModelCategory,
+  sourceId: string,
+  payload: CachePayload
+): Promise<void> {
+  try {
+    if (
+      memoryCacheBySourceCategory.get(cacheKey(category, sourceId)) !== payload
+    ) {
+      return;
+    }
+    await writeTextFile(
+      getCachePath(category, sourceId),
+      serializeCache(sourceId, payload)
+    );
+  } catch {
+    // The next start derives again.
+  }
+}
+
+function serializeCache(sourceId: string, payload: CachePayload): string {
+  return JSON.stringify({
+    ...payload,
+    sourceId,
+    derivationRevision: CATALOG_DERIVATION_REVISION,
+  });
 }
 
 async function saveCache(
@@ -157,10 +197,7 @@ async function saveCache(
 ): Promise<void> {
   await writeTextFile(
     getCachePath(category, sourceId),
-    JSON.stringify({
-      ...payload,
-      sourceId,
-    })
+    serializeCache(sourceId, payload)
   );
 
   memoryCacheBySourceCategory.set(cacheKey(category, sourceId), payload);
@@ -328,6 +365,14 @@ export async function getModelsCacheStatus(
 ): Promise<CacheStatus> {
   const storageCategory = catalogCategoryFor(category);
   const sourceId = resolveSourceId(storageCategory, options?.source);
+
+  // Only the timestamp is wanted, so a cache that is not loaded yet is not parsed or
+  // derived: the file starts with `"lastUpdated"` and a regular expression reads it.
+  const stamp = await readLastUpdatedFromFile(storageCategory, sourceId);
+  if (stamp !== undefined) {
+    return { lastUpdated: stamp, source: 'cache' };
+  }
+
   const cached = await loadCacheFromDisk(storageCategory, sourceId);
 
   if (!cached) {
@@ -341,6 +386,31 @@ export async function getModelsCacheStatus(
     lastUpdated: cached.lastUpdated,
     source: 'cache',
   };
+}
+
+const LAST_UPDATED_PREFIX = /^\s*\{\s*"lastUpdated"\s*:\s*"([^"\\]*)"/;
+
+/**
+ * `lastUpdated` of a cache that is not in memory, read without parsing the file.
+ * `undefined` when the cache is loaded (or missing, or has an unexpected layout) and the
+ * regular path has to answer.
+ */
+async function readLastUpdatedFromFile(
+  category: ModelCategory,
+  sourceId: string
+): Promise<string | undefined> {
+  if (memoryCacheBySourceCategory.has(cacheKey(category, sourceId))) {
+    return undefined;
+  }
+  const raw = await readTextFileOrNull(getCachePath(category, sourceId));
+  if (raw === null) {
+    return undefined;
+  }
+  // A file cut off mid-write has to reach the parser, which rejects it.
+  if (!raw.slice(-16).trimEnd().endsWith('}')) {
+    return undefined;
+  }
+  return LAST_UPDATED_PREFIX.exec(raw.slice(0, 128))?.[1];
 }
 
 export async function getModelById(
