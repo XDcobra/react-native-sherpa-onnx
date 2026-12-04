@@ -436,7 +436,7 @@ internal class SherpaOnnxAudioTaggingHelper(
         )
       } catch (e: Exception) {
         Log.e(AudioTaggingErrorCodes.TAG, "Audio tagging failed", e)
-        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@run
         promise.reject(
           AudioTaggingErrorCodes.TAG_FAILED,
           "Audio tagging failed: ${e.message}",
