@@ -10,12 +10,14 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Accelerate/Accelerate.h>
+#include <time.h>
 
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
 #import "../session/PaAudioSessionCoordinator.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -27,6 +29,8 @@ static NSString *const kPAMicErrBufferNotFound = @"AUDIO_BUFFER_NOT_FOUND";
 static NSString *const kPAMicErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
 static NSString *const kPAMicErrInvalidState = @"AUDIO_INVALID_STATE";
 static NSString *const kPAMicErrCaptureError = @"AUDIO_CAPTURE_FAILED";
+static NSString *const kPAMicErrInputLost = @"AUDIO_MIC_INPUT_LOST";
+static NSString *const kPAMicErrSessionResetFailed = @"AUDIO_MIC_SESSION_RESET_FAILED";
 
 static NSString *pa_input_kind_for_port(AVAudioSessionPort portType) {
   if ([portType isEqualToString:AVAudioSessionPortBuiltInMic]) return @"built_in_mic";
@@ -106,29 +110,109 @@ static const int kPaMicCaptureRates[] = {16000, 44100, 48000};
 static const size_t kPaMicCaptureRatesCount = 3;
 static const UInt32 kPaMicAQNumberBuffers = 3;
 
+// ── Capture state ───────────────────────────────────────────────────────────
+//
+// Everything below except the audio-queue callback runs on the "liveAudioCapture" serial
+// queue (start, stop, resume, session events, watchdog). The callback only reads
+// g_pa_mic_aq_running / g_pa_mic_live_entry and writes the heartbeat.
+
+enum PaMicState { PaMicIdle = 0, PaMicRunning, PaMicPaused };
+static NSString *g_pa_mic_pause_reason = nil;  // "user" | "interruption" | "input_lost" while paused
+
 static std::shared_ptr<PaLiveEntry> g_pa_mic_live_entry = nullptr;
 static AudioQueueRef g_pa_mic_audio_queue = NULL;
 static AudioQueueBufferRef g_pa_mic_aq_buffers[kPaMicAQNumberBuffers];
 static volatile BOOL g_pa_mic_aq_running = NO;
 static NSInteger g_pa_mic_capture_rate = 16000;
 
-// Exposed for module teardown (see SherpaOnnx.mm invalidate).
-void paMicStopQueue(void) {
-  if (g_pa_mic_audio_queue == NULL) return;
+static PaMicState g_pa_mic_state = PaMicIdle;
+static NSString *g_pa_mic_live_id = nil;
+static NSString *g_pa_mic_last_input_id = nil;
+static uint64_t g_pa_mic_queue_generation = 0;
+static __weak SherpaOnnx *g_pa_mic_module = nil;
+static dispatch_source_t g_pa_mic_watchdog = nil;
+static int g_pa_mic_watchdog_strikes = 0;
+static std::atomic<int64_t> g_pa_mic_last_callback_ns{0};
+static std::atomic<bool> g_pa_mic_received_since_rebuild{false};
+
+static const int64_t kPaMicWatchdogStallNs = 1000LL * 1000 * 1000;       // no data for ~1 s
+static const int64_t kPaMicWatchdogTickNs = 250LL * 1000 * 1000;
+static const int64_t kPaMicUnexpectedStopDelayNs = 300LL * 1000 * 1000;
+
+static int64_t pa_mic_now_ns(void) {
+  return (int64_t)clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+}
+
+static dispatch_queue_t pa_mic_queue(void) {
+  static dispatch_queue_t queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    queue = SherpaOnnxInstanceQueue(@"liveAudioCapture", @"");
+  });
+  return queue;
+}
+
+static void pa_mic_emit(NSString *eventName, NSDictionary *body) {
+  SherpaOnnx *module = g_pa_mic_module;
+  if (!module) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [module sendEventWithName:eventName body:body];
+  });
+}
+
+static NSDictionary *pa_mic_input_dict(AVAudioSessionPortDescription *port) {
+  return @{
+    @"id": port.UID ?: @"",
+    @"name": port.portName ?: @"Input",
+    @"kind": pa_input_kind_for_port(port.portType),
+  };
+}
+
+static void pa_mic_emit_error(NSString *code, NSString *message) {
+  NSLog(@"[PipelineAudioMic] error %@: %@", code, message);
+  pa_mic_emit(@"pipelineLiveAudioError", @{
+    @"liveBufferId": g_pa_mic_live_id ?: @"",
+    @"code": code,
+    @"message": message,
+  });
+}
+
+// Disposes the audio queue only; the capture target (live entry, state, intent) stays.
+static void pa_mic_dispose_queue(void) {
   g_pa_mic_aq_running = NO;
-  AudioQueueStop(g_pa_mic_audio_queue, true);
+  AudioQueueRef queue = g_pa_mic_audio_queue;
+  g_pa_mic_queue_generation++;
+  if (queue == NULL) return;
+  AudioQueueStop(queue, true);
   for (UInt32 i = 0; i < kPaMicAQNumberBuffers; i++) {
     if (g_pa_mic_aq_buffers[i] != NULL) {
-      AudioQueueFreeBuffer(g_pa_mic_audio_queue, g_pa_mic_aq_buffers[i]);
+      AudioQueueFreeBuffer(queue, g_pa_mic_aq_buffers[i]);
       g_pa_mic_aq_buffers[i] = NULL;
     }
   }
-  AudioQueueDispose(g_pa_mic_audio_queue, true);
+  AudioQueueDispose(queue, true);
   g_pa_mic_audio_queue = NULL;
   if (g_pa_mic_live_entry) {
     g_pa_mic_live_entry->flushPendingFramesAppended();
   }
+}
+
+static void pa_mic_stop_watchdog(void) {
+  if (g_pa_mic_watchdog != nil) {
+    dispatch_source_cancel(g_pa_mic_watchdog);
+    g_pa_mic_watchdog = nil;
+  }
+}
+
+// Exposed for module teardown (see SherpaOnnx.mm invalidate).
+void paMicStopQueue(void) {
+  pa_mic_stop_watchdog();
+  pa_mic_dispose_queue();
   g_pa_mic_live_entry = nullptr;
+  g_pa_mic_state = PaMicIdle;
+  g_pa_mic_live_id = nil;
+  g_pa_mic_last_input_id = nil;
+  g_pa_mic_pause_reason = nil;
 }
 
 static void paMicAQInputCallback(
@@ -144,6 +228,9 @@ static void paMicAQInputCallback(
   (void)inNumPackets;
   (void)inPacketDesc;
   if (!g_pa_mic_aq_running) return;
+
+  g_pa_mic_last_callback_ns.store(pa_mic_now_ns(), std::memory_order_relaxed);
+  g_pa_mic_received_since_rebuild.store(true, std::memory_order_relaxed);
 
   auto liveEntry = g_pa_mic_live_entry;
   if (!liveEntry || liveEntry->state != PaLiveEntry::RECORDING) return;
@@ -193,6 +280,298 @@ static void paMicAQInputCallback(
   AudioQueueEnqueueBuffer(inAQ, inBuffer, 0, NULL);
 }
 
+static void pa_mic_handle_unexpected_stop(uint64_t generation);
+
+// kAudioQueueProperty_IsRunning listener: the queue stopped without this file asking for it
+// (interruption, route/format change the queue could not follow, media services reset).
+static void paMicIsRunningListener(void *inUserData, AudioQueueRef inAQ, AudioQueuePropertyID inID) {
+  (void)inUserData;
+  UInt32 isRunning = 1;
+  UInt32 size = sizeof(isRunning);
+  if (AudioQueueGetProperty(inAQ, inID, &isRunning, &size) != noErr || isRunning != 0) return;
+  uint64_t generation = (uint64_t)(uintptr_t)inUserData;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kPaMicUnexpectedStopDelayNs), pa_mic_queue(), ^{
+    pa_mic_handle_unexpected_stop(generation);
+  });
+}
+
+// Creates the queue and buffers for the live entry and starts it. At most two attempts: after
+// a transient session status the session is re-activated and the whole queue is built again.
+// The queue always delivers 16-bit mono at the capture rate; the callback resamples to the
+// live buffer's rate with no state kept between callbacks, so a rebuild needs no resampler reset.
+// Returns nil on success, else a failure text (the queue is disposed again).
+static NSString *pa_mic_build_and_start_queue(void) {
+  AudioStreamBasicDescription fmt;
+  memset(&fmt, 0, sizeof(fmt));
+  fmt.mFormatID = kAudioFormatLinearPCM;
+  fmt.mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked;
+  fmt.mChannelsPerFrame = 1;
+  fmt.mBitsPerChannel = 16;
+  fmt.mBytesPerPacket = 2;
+  fmt.mBytesPerFrame = 2;
+  fmt.mFramesPerPacket = 1;
+
+  NSString *failure = nil;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    failure = nil;
+    OSStatus status = noErr;
+    int chosenRate = 16000;
+    NSMutableString *newInputLog = [NSMutableString string];
+    for (size_t r = 0; r < kPaMicCaptureRatesCount; r++) {
+      chosenRate = kPaMicCaptureRates[r];
+      fmt.mSampleRate = (Float64)chosenRate;
+      g_pa_mic_audio_queue = NULL;
+      status = AudioQueueNewInput(&fmt, paMicAQInputCallback, NULL, NULL, NULL, 0, &g_pa_mic_audio_queue);
+      if (status == noErr) break;
+      [newInputLog appendFormat:@" %dHz: %@;", chosenRate, pa_mic_status_text(status)];
+      g_pa_mic_audio_queue = NULL;
+    }
+    if (status != noErr || g_pa_mic_audio_queue == NULL) {
+      return [NSString stringWithFormat:@"AudioQueueNewInput failed (%@)", newInputLog];
+      // format/hardware problem: re-activating the session does not help
+    }
+    g_pa_mic_capture_rate = chosenRate;
+    g_pa_mic_queue_generation++;
+    AudioQueueAddPropertyListener(g_pa_mic_audio_queue, kAudioQueueProperty_IsRunning,
+                                  paMicIsRunningListener, (void *)(uintptr_t)g_pa_mic_queue_generation);
+
+    UInt32 bufferByteSize = 2048;
+    for (UInt32 i = 0; i < kPaMicAQNumberBuffers && failure == nil; i++) {
+      status = AudioQueueAllocateBuffer(g_pa_mic_audio_queue, bufferByteSize, &g_pa_mic_aq_buffers[i]);
+      if (status != noErr) {
+        failure = [NSString stringWithFormat:@"AudioQueueAllocateBuffer failed (%@)",
+                   pa_mic_status_text(status)];
+        break;
+      }
+      status = AudioQueueEnqueueBuffer(g_pa_mic_audio_queue, g_pa_mic_aq_buffers[i], 0, NULL);
+      if (status != noErr) {
+        failure = [NSString stringWithFormat:@"AudioQueueEnqueueBuffer failed (%@)",
+                   pa_mic_status_text(status)];
+      }
+    }
+    if (failure != nil) {
+      pa_mic_dispose_queue();
+      return failure;
+    }
+
+    g_pa_mic_last_callback_ns.store(pa_mic_now_ns());
+    g_pa_mic_received_since_rebuild.store(false);
+    g_pa_mic_aq_running = YES;
+    status = AudioQueueStart(g_pa_mic_audio_queue, NULL);
+    if (status == noErr) {
+      return nil;
+    }
+    failure = [NSString stringWithFormat:@"AudioQueueStart failed (%@, %d Hz, attempt %d)",
+               pa_mic_status_text(status), chosenRate, attempt + 1];
+    RCTLogWarn(@"[PipelineAudioMic] %@", failure);
+    pa_mic_dispose_queue();
+    if (attempt == 0 && pa_mic_start_status_is_retryable(status)) {
+      NSError *reactivateError = nil;
+      if (![[PaAudioSessionCoordinator shared] reactivateWithError:&reactivateError]) {
+        return [NSString stringWithFormat:@"%@; session re-activation failed: %@",
+                failure, pa_mic_error_text(reactivateError)];
+      }
+      continue;
+    }
+    return failure;
+  }
+  return failure;
+}
+
+// Pauses the capture and tells JS why (one `paused` event with the reason).
+static void pa_mic_enter_pause(NSString *reason) {
+  pa_mic_stop_watchdog();
+  pa_mic_dispose_queue();
+  g_pa_mic_state = PaMicPaused;
+  g_pa_mic_pause_reason = reason;
+  pa_mic_emit(@"pipelineLiveMicEvent", @{
+    @"type": @"paused",
+    @"liveBufferId": g_pa_mic_live_id ?: @"",
+    @"reason": reason,
+  });
+}
+
+// An unrecoverable problem: the capture pauses with reason "input_lost" and an error event says
+// why. The audio recorded so far stays in the live buffer; the app resumes, or stops and
+// finalizes as usual. The mic intent stays so that resume can take the session back.
+static void pa_mic_fail(NSString *code, NSString *message) {
+  pa_mic_emit_error(code, message);
+  pa_mic_enter_pause(@"input_lost");
+}
+
+// Rebuilds the queue in place for the same live entry. YES when capture runs again.
+static BOOL pa_mic_rebuild(NSString *reason) {
+  NSLog(@"[PipelineAudioMic] rebuilding capture (%@)", reason);
+  pa_mic_dispose_queue();
+  NSString *failure = pa_mic_build_and_start_queue();
+  if (failure != nil) {
+    NSLog(@"[PipelineAudioMic] rebuild failed: %@", failure);
+    return NO;
+  }
+  return YES;
+}
+
+// Reports the current input when it differs from the last one reported.
+static void pa_mic_report_input_if_changed(NSString *reason) {
+  AVAudioSessionPortDescription *port = [AVAudioSession sharedInstance].currentRoute.inputs.firstObject;
+  NSString *inputId = port.UID ?: @"";
+  if ([inputId isEqualToString:g_pa_mic_last_input_id ?: @""]) return;
+  g_pa_mic_last_input_id = inputId;
+  NSMutableDictionary *body = [@{
+    @"type": @"inputChanged",
+    @"liveBufferId": g_pa_mic_live_id ?: @"",
+    @"reason": reason,
+  } mutableCopy];
+  if (port) body[@"input"] = pa_mic_input_dict(port);
+  pa_mic_emit(@"pipelineLiveMicEvent", body);
+}
+
+// The queue stopped on its own. During an interruption that is expected (the pause is handled
+// by the interruption event); otherwise rebuild once, else the input is lost.
+static void pa_mic_handle_unexpected_stop(uint64_t generation) {
+  if (g_pa_mic_state != PaMicRunning || generation != g_pa_mic_queue_generation) return;
+  if ([PaAudioSessionCoordinator shared].interrupted) return;
+  if (g_pa_mic_audio_queue == NULL) return;
+  UInt32 isRunning = 1;
+  UInt32 size = sizeof(isRunning);
+  if (AudioQueueGetProperty(g_pa_mic_audio_queue, kAudioQueueProperty_IsRunning, &isRunning, &size) == noErr &&
+      isRunning != 0) {
+    return;
+  }
+  if (!pa_mic_rebuild(@"queue stopped")) {
+    pa_mic_fail(kPAMicErrInputLost, @"The microphone input stopped and could not be restarted");
+    return;
+  }
+  pa_mic_report_input_if_changed(@"rebuild");
+}
+
+static void pa_mic_watchdog_tick(void) {
+  if (g_pa_mic_state != PaMicRunning || g_pa_mic_audio_queue == NULL) return;
+  if ([PaAudioSessionCoordinator shared].interrupted) return;
+  int64_t idle = pa_mic_now_ns() - g_pa_mic_last_callback_ns.load(std::memory_order_relaxed);
+  if (idle < kPaMicWatchdogStallNs) {
+    if (g_pa_mic_received_since_rebuild.load(std::memory_order_relaxed)) g_pa_mic_watchdog_strikes = 0;
+    return;
+  }
+  if (g_pa_mic_watchdog_strikes >= 1) {
+    pa_mic_fail(kPAMicErrInputLost, @"The microphone delivered no audio and a rebuild did not help");
+    return;
+  }
+  g_pa_mic_watchdog_strikes++;
+  NSLog(@"[PipelineAudioMic] watchdog: no audio for %lld ms", idle / 1000000);
+  if (!pa_mic_rebuild(@"watchdog")) {
+    pa_mic_fail(kPAMicErrInputLost, @"The microphone delivered no audio and could not be restarted");
+    return;
+  }
+  pa_mic_report_input_if_changed(@"rebuild");
+}
+
+static void pa_mic_start_watchdog(void) {
+  pa_mic_stop_watchdog();
+  g_pa_mic_watchdog_strikes = 0;
+  dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, pa_mic_queue());
+  dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, kPaMicWatchdogTickNs),
+                            (uint64_t)kPaMicWatchdogTickNs, 50 * NSEC_PER_MSEC);
+  dispatch_source_set_event_handler(timer, ^{
+    pa_mic_watchdog_tick();
+  });
+  g_pa_mic_watchdog = timer;
+  dispatch_resume(timer);
+}
+
+// Session events from the coordinator, delivered on the capture queue.
+static void pa_mic_handle_session_event(PaSessionEventKind kind, NSDictionary *info) {
+  switch (kind) {
+    case PaSessionEventAvailableInputsChanged:
+      // Not tied to a capture: the module forwards it to JS (see paMicInstallSessionHandler).
+      break;
+
+    case PaSessionEventRouteSettled: {
+      if (g_pa_mic_state != PaMicRunning) break;
+      AVAudioSession *session = [AVAudioSession sharedInstance];
+      if (session.currentRoute.inputs.count == 0 && !session.isInputAvailable) {
+        pa_mic_fail(kPAMicErrInputLost, @"No audio input is available any more");
+        break;
+      }
+      // The queue converts to the requested format, so most route changes need no rebuild.
+      // Verify it still runs and only rebuild when it does not.
+      BOOL running = NO;
+      if (g_pa_mic_audio_queue != NULL) {
+        UInt32 isRunning = 0;
+        UInt32 size = sizeof(isRunning);
+        running = AudioQueueGetProperty(g_pa_mic_audio_queue, kAudioQueueProperty_IsRunning, &isRunning, &size) == noErr &&
+                  isRunning != 0;
+      }
+      if (!running && ![PaAudioSessionCoordinator shared].interrupted) {
+        if (!pa_mic_rebuild(@"route change")) {
+          pa_mic_fail(kPAMicErrInputLost, @"The microphone input changed and capture could not be restarted");
+          break;
+        }
+      }
+      pa_mic_report_input_if_changed(@"routeChange");
+      break;
+    }
+
+    case PaSessionEventInterruptionBegan: {
+      if (g_pa_mic_state != PaMicRunning) break;
+      // Pause: keep everything recorded so far, free the queue, wait for the app's decision.
+      pa_mic_enter_pause(@"interruption");
+      break;
+    }
+
+    case PaSessionEventInterruptionEnded: {
+      if (g_pa_mic_state == PaMicIdle) break;
+      pa_mic_emit(@"pipelineLiveMicEvent", @{
+        @"type": @"interruptionEnded",
+        @"liveBufferId": g_pa_mic_live_id ?: @"",
+        @"shouldResume": info[@"shouldResume"] ?: @NO,
+      });
+      break;
+    }
+
+    case PaSessionEventMediaServicesReset: {
+      if (g_pa_mic_state == PaMicIdle) break;
+      if (![info[@"sessionOk"] boolValue]) {
+        if (g_pa_mic_state == PaMicPaused) break;
+        pa_mic_fail(kPAMicErrSessionResetFailed,
+                    @"The audio session could not be rebuilt after the media services were reset");
+        break;
+      }
+      if (g_pa_mic_state == PaMicPaused) break;  // resume rebuilds the queue anyway
+      // Every queue created before the reset is invalid.
+      if (!pa_mic_rebuild(@"media services reset")) {
+        pa_mic_fail(kPAMicErrSessionResetFailed,
+                    @"The microphone capture could not be rebuilt after the media services were reset");
+        break;
+      }
+      pa_mic_report_input_if_changed(@"rebuild");
+      break;
+    }
+  }
+}
+
+// Installed once by the module: forwards coordinator events to the capture and to JS.
+void paMicInstallSessionHandler(SherpaOnnx *module) {
+  PaAudioSessionCoordinator *coordinator = [PaAudioSessionCoordinator shared];
+  if (module == nil) {
+    [coordinator setSessionEventHandler:nil];
+    return;
+  }
+  __weak SherpaOnnx *weakModule = module;
+  [coordinator setSessionEventHandler:^(PaSessionEventKind kind, NSDictionary *info) {
+    dispatch_async(pa_mic_queue(), ^{
+      pa_mic_handle_session_event(kind, info);
+      if (kind == PaSessionEventAvailableInputsChanged) {
+        SherpaOnnx *m = weakModule;
+        if (!m) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [m sendEventWithName:@"pipelineAudioInputsChanged" body:@{}];
+        });
+      }
+    });
+  }];
+}
+
 @implementation SherpaOnnx (PipelineAudioMic)
 
 #if __has_include(<SherpaOnnxSpec/SherpaOnnxSpec.h>)
@@ -201,7 +580,7 @@ static void paMicAQInputCallback(
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
-  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
+  dispatch_async(pa_mic_queue(), ^{
   @try {
     paMicStopQueue();
 
@@ -239,11 +618,12 @@ static void paMicAQInputCallback(
     }
 
     g_pa_mic_live_entry = live;
+    g_pa_mic_live_id = liveBufferId;
+    g_pa_mic_module = self;
 
     auto failStart = ^(NSString *message) {
       NSLog(@"[PipelineAudioMic] %@", message);
       paMicStopQueue();
-      g_pa_mic_live_entry = nullptr;
       [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
       reject(kPAMicErrCaptureError, message, nil);
     };
@@ -263,85 +643,91 @@ static void paMicAQInputCallback(
       return;
     }
 
-    AudioStreamBasicDescription fmt;
-    memset(&fmt, 0, sizeof(fmt));
-    fmt.mFormatID = kAudioFormatLinearPCM;
-    fmt.mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked;
-    fmt.mChannelsPerFrame = 1;
-    fmt.mBitsPerChannel = 16;
-    fmt.mBytesPerPacket = 2;
-    fmt.mBytesPerFrame = 2;
-    fmt.mFramesPerPacket = 1;
-
-    // Creates the queue, buffers and starts it. At most two attempts: after a transient
-    // session status the session is re-activated and the whole queue is built again.
-    NSString *failure = nil;
-    for (int attempt = 0; attempt < 2; attempt++) {
-      failure = nil;
-      OSStatus status = noErr;
-      int chosenRate = 16000;
-      NSMutableString *newInputLog = [NSMutableString string];
-      for (size_t r = 0; r < kPaMicCaptureRatesCount; r++) {
-        chosenRate = kPaMicCaptureRates[r];
-        fmt.mSampleRate = (Float64)chosenRate;
-        g_pa_mic_audio_queue = NULL;
-        status = AudioQueueNewInput(&fmt, paMicAQInputCallback, NULL, NULL, NULL, 0, &g_pa_mic_audio_queue);
-        if (status == noErr) break;
-        [newInputLog appendFormat:@" %dHz: %@;", chosenRate, pa_mic_status_text(status)];
-        g_pa_mic_audio_queue = NULL;
-      }
-      if (status != noErr || g_pa_mic_audio_queue == NULL) {
-        failure = [NSString stringWithFormat:@"AudioQueueNewInput failed (%@)", newInputLog];
-        break;  // format/hardware problem: re-activating the session does not help
-      }
-      g_pa_mic_capture_rate = chosenRate;
-
-      UInt32 bufferByteSize = 2048;
-      for (UInt32 i = 0; i < kPaMicAQNumberBuffers && failure == nil; i++) {
-        status = AudioQueueAllocateBuffer(g_pa_mic_audio_queue, bufferByteSize, &g_pa_mic_aq_buffers[i]);
-        if (status != noErr) {
-          failure = [NSString stringWithFormat:@"AudioQueueAllocateBuffer failed (%@)",
-                     pa_mic_status_text(status)];
-          break;
-        }
-        status = AudioQueueEnqueueBuffer(g_pa_mic_audio_queue, g_pa_mic_aq_buffers[i], 0, NULL);
-        if (status != noErr) {
-          failure = [NSString stringWithFormat:@"AudioQueueEnqueueBuffer failed (%@)",
-                     pa_mic_status_text(status)];
-        }
-      }
-      if (failure != nil) {
-        paMicStopQueue();
-        g_pa_mic_live_entry = live;
-        break;
-      }
-
-      g_pa_mic_aq_running = YES;
-      status = AudioQueueStart(g_pa_mic_audio_queue, NULL);
-      if (status == noErr) {
-        break;
-      }
-      failure = [NSString stringWithFormat:@"AudioQueueStart failed (%@, %d Hz, attempt %d)",
-                 pa_mic_status_text(status), chosenRate, attempt + 1];
-      RCTLogWarn(@"[PipelineAudioMic] %@", failure);
-      paMicStopQueue();
-      g_pa_mic_live_entry = live;
-      if (attempt == 0 && pa_mic_start_status_is_retryable(status)) {
-        NSError *reactivateError = nil;
-        if (![[PaAudioSessionCoordinator shared] reactivateWithError:&reactivateError]) {
-          failure = [NSString stringWithFormat:@"%@; session re-activation failed: %@",
-                     failure, pa_mic_error_text(reactivateError)];
-          break;
-        }
-        continue;
-      }
-      break;
-    }
+    NSString *failure = pa_mic_build_and_start_queue();
     if (failure != nil) {
       failStart(failure);
       return;
     }
 
+    g_pa_mic_state = PaMicRunning;
+    g_pa_mic_last_input_id = [AVAudioSession sharedInstance].currentRoute.inputs.firstObject.UID ?: @"";
+    pa_mic_start_watchdog();
+    resolve(nil);
+  } @catch (NSException *e) {
+    reject(kPAMicErrCaptureError, e.reason, nil);
+  }
+  });
+}
+
+- (void)pauseMicToLiveAudioBuffer:(RCTPromiseResolveBlock)resolve
+                           reject:(RCTPromiseRejectBlock)reject
+{
+  dispatch_async(pa_mic_queue(), ^{
+    if (g_pa_mic_state == PaMicPaused) {
+      resolve(nil);
+      return;
+    }
+    if (g_pa_mic_state != PaMicRunning) {
+      reject(kPAMicErrInvalidState, @"No microphone capture to pause", nil);
+      return;
+    }
+    pa_mic_enter_pause(@"user");
+    resolve(nil);
+  });
+}
+
+- (void)getMicCaptureState:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject
+{
+  dispatch_async(pa_mic_queue(), ^{
+    NSString *state = g_pa_mic_state == PaMicRunning ? @"recording" : (g_pa_mic_state == PaMicPaused ? @"paused" : @"idle");
+    resolve(@{
+      @"state": state,
+      @"pauseReason": g_pa_mic_state == PaMicPaused ? (g_pa_mic_pause_reason ?: [NSNull null]) : [NSNull null],
+      @"liveBufferId": g_pa_mic_state == PaMicIdle ? [NSNull null] : (g_pa_mic_live_id ?: [NSNull null]),
+    });
+  });
+}
+
+- (void)resumeMicToLiveAudioBuffer:(RCTPromiseResolveBlock)resolve
+                            reject:(RCTPromiseRejectBlock)reject
+{
+  dispatch_async(pa_mic_queue(), ^{
+  @try {
+    if (g_pa_mic_state == PaMicRunning) {
+      resolve(nil);
+      return;
+    }
+    if (g_pa_mic_state != PaMicPaused || !g_pa_mic_live_entry) {
+      reject(kPAMicErrInvalidState, @"No paused microphone capture to resume", nil);
+      return;
+    }
+    if (g_pa_mic_live_entry->state != PaLiveEntry::RECORDING) {
+      reject(kPAMicErrInvalidState, @"Live buffer is finalized", nil);
+      return;
+    }
+    NSError *sessionError = nil;
+    // The coordinator re-activated the session when the interruption ended; this re-applies the
+    // mic intent only where the live session differs.
+    PaAudioSessionIntent *micIntent = [PaAudioSessionIntent intentWithOwnerId:@"mic"
+                                                                   needsInput:YES
+                                                                  needsOutput:NO];
+    if (![[PaAudioSessionCoordinator shared] acquireIntent:micIntent error:&sessionError]) {
+      reject(kPAMicErrCaptureError,
+             [NSString stringWithFormat:@"Audio session activation failed: %@", pa_mic_error_text(sessionError)], nil);
+      return;
+    }
+    NSString *failure = pa_mic_build_and_start_queue();
+    if (failure != nil) {
+      // The capture stays paused; the app can try again or stop.
+      reject(kPAMicErrCaptureError, failure, nil);
+      return;
+    }
+    g_pa_mic_state = PaMicRunning;
+    g_pa_mic_pause_reason = nil;
+    pa_mic_start_watchdog();
+    pa_mic_emit(@"pipelineLiveMicEvent", @{@"type": @"resumed", @"liveBufferId": g_pa_mic_live_id ?: @""});
+    pa_mic_report_input_if_changed(@"resume");
     resolve(nil);
   } @catch (NSException *e) {
     reject(kPAMicErrCaptureError, e.reason, nil);
@@ -352,7 +738,7 @@ static void paMicAQInputCallback(
 - (void)stopMicToLiveAudioBuffer:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
-  dispatch_async(SherpaOnnxInstanceQueue(@"liveAudioCapture", @""), ^{
+  dispatch_async(pa_mic_queue(), ^{
   paMicStopQueue();
   [[PaAudioSessionCoordinator shared] releaseIntent:@"mic"];
   resolve(nil);

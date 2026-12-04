@@ -72,6 +72,10 @@ static NSString *const kLogTag = @"PaAudioSessionCoordinator";
 @property (nonatomic, assign) BOOL routePrefDirty;
 @property (nonatomic, assign) CFAbsoluteTime driftWindowStart;
 @property (nonatomic, assign) NSInteger driftReapplies;
+@property (nonatomic, copy, nullable) PaSessionEventHandler sessionEventHandler;
+@property (atomic, assign) BOOL interrupted;
+@property (nonatomic, assign) BOOL routeNotifyPending;
+@property (nonatomic, strong, nullable) NSError *lastRoutePrefError;
 @end
 
 static _Atomic uint32_t gRouteChangeCount = 0;      // notifications received
@@ -110,6 +114,35 @@ static _Atomic uint32_t gSessionCalls = 0;          // setCategory/setActive/ove
     [self registerObservers];
   }
   return self;
+}
+
+#pragma mark - Session events
+
+- (void)setSessionEventHandler:(PaSessionEventHandler)handler {
+  dispatch_sync(_serialQueue, ^{
+    self->_sessionEventHandler = [handler copy];
+  });
+}
+
+// Delivers an event off the serial queue so the handler can call back into the coordinator.
+- (void)postEvent:(PaSessionEventKind)kind info:(NSDictionary *)info {
+  PaSessionEventHandler handler = _sessionEventHandler;
+  if (!handler) return;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    handler(kind, info ?: @{});
+  });
+}
+
+// One RouteSettled event after the route stopped moving, whatever caused the change. It only
+// reports; observers never get a reason to touch AVAudioSession from it.
+// Serial queue only.
+- (void)scheduleRouteSettledNotifyInternal {
+  if (_routeNotifyPending || !_sessionEventHandler) return;
+  _routeNotifyPending = YES;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), _serialQueue, ^{
+    self.routeNotifyPending = NO;
+    [self postEvent:PaSessionEventRouteSettled info:nil];
+  });
 }
 
 #pragma mark - Observers
@@ -168,6 +201,12 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
   AVAudioSessionRouteChangeReason reason =
       (AVAudioSessionRouteChangeReason)[reasonValue unsignedIntegerValue];
   uint32_t n = atomic_fetch_add(&gRouteChangeCount, 1) + 1;
+  BOOL inputSetChanged = (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+                          reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable);
+  dispatch_async(_serialQueue, ^{
+    [self scheduleRouteSettledNotifyInternal];
+    if (inputSetChanged) [self postEvent:PaSessionEventAvailableInputsChanged info:nil];
+  });
   if (PaRouteChangeReasonIsSelfCaused(reason)) {
     // Normally our own call. Only when another component changed the category away from
     // what the owners need (the live category differs) is a bounded re-apply worthwhile.
@@ -217,15 +256,21 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
 
   AVAudioSessionInterruptionType type = (AVAudioSessionInterruptionType)[typeValue unsignedIntegerValue];
   if (type == AVAudioSessionInterruptionTypeBegan) {
+    self.interrupted = YES;
     // The system deactivated the session: the next reconcile has to activate it again.
     dispatch_async(_serialQueue, ^{
       self.appliedActive = NO;
+      [self postEvent:PaSessionEventInterruptionBegan info:nil];
     });
   } else if (type == AVAudioSessionInterruptionTypeEnded) {
+    NSNumber *optionsValue = notification.userInfo[AVAudioSessionInterruptionOptionKey];
+    BOOL shouldResume = ([optionsValue unsignedIntegerValue] & AVAudioSessionInterruptionOptionShouldResume) != 0;
+    self.interrupted = NO;
     dispatch_async(_serialQueue, ^{
-      NSLog(@"[%@] interruption ended, reconciling", kLogTag);
+      NSLog(@"[%@] interruption ended (shouldResume=%d), reconciling", kLogTag, shouldResume);
       self.appliedActive = NO;
       [self reconcileInternal];
+      [self postEvent:PaSessionEventInterruptionEnded info:@{@"shouldResume": @(shouldResume)}];
     });
   }
 }
@@ -236,7 +281,10 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
     self.appliedActive = NO;
     self.appliedRoutePrefKey = nil;
     self.lastAppliedProfile = PaAudioProfileInactive;
-    [self reconcileInternal];
+    self.interrupted = NO;
+    NSError *error = nil;
+    BOOL ok = [self reconcileInternalWithError:&error];
+    [self postEvent:PaSessionEventMediaServicesReset info:@{@"sessionOk": @(ok)}];
   });
 }
 
@@ -314,11 +362,19 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
                          output:(NSString *)outputId
                           error:(NSError *__autoreleasing *)error {
   __block BOOL ok = YES;
+  __block NSError *prefError = nil;
   dispatch_sync(_serialQueue, ^{
     self.policy.preferredInputDeviceId = inputId;
     self.policy.preferredOutputDeviceId = outputId;
+    self.lastRoutePrefError = nil;
     ok = [self reconcileInternal];
+    prefError = self.lastRoutePrefError;
+    [self scheduleRouteSettledNotifyInternal];
   });
+  if (prefError) {
+    if (error) *error = prefError;
+    return NO;
+  }
   return ok;
 }
 
@@ -327,6 +383,7 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
     self.policy.preferredInputDeviceId = nil;
     self.policy.preferredOutputDeviceId = nil;
     [self reconcileInternal];
+    [self scheduleRouteSettledNotifyInternal];
   });
 }
 
@@ -565,16 +622,25 @@ static const int64_t kRouteChangeCoalesceNs = 200 * NSEC_PER_MSEC;
   NSString *inputPref = self.policy.preferredInputDeviceId;
   if (inputPref.length > 0) {
     NSArray<AVAudioSessionPortDescription *> *inputs = session.availableInputs ?: @[];
+    BOOL found = NO;
     for (AVAudioSessionPortDescription *input in inputs) {
       if ([input.UID isEqualToString:inputPref]) {
+        found = YES;
         error = nil;
         atomic_fetch_add(&gSessionCalls, 1);
-        [session setPreferredInput:input error:&error];
-        if (error) {
+        if (![session setPreferredInput:input error:&error]) {
           RCTLogWarn(@"%@: setPreferredInput %@ failed: %@", kLogTag, inputPref, error.localizedDescription);
+          self.lastRoutePrefError = error;
         }
         break;
       }
+    }
+    if (!found) {
+      RCTLogWarn(@"%@: preferred input %@ is not available", kLogTag, inputPref);
+      self.lastRoutePrefError = [NSError errorWithDomain:@"PaAudioSessionCoordinator"
+                                                    code:1
+                                                userInfo:@{NSLocalizedDescriptionKey:
+                                                             [NSString stringWithFormat:@"Input device %@ is not available", inputPref]}];
     }
   } else if (!outputUsesPreferredInput) {
     error = nil;
