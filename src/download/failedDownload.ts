@@ -22,12 +22,11 @@ import {
  * | `extract`     | nothing (archive and partial model dir removed) | `download` |
  * | `checksum`    | nothing                                         | `download` |
  * | `validate`    | nothing                                         | `download` |
- * | `supplements` | extracted model dir (archive removed)           | `finish`   |
  * | `finalize`    | extracted model dir (archive removed)           | `finish`   |
  *
  * A failed extraction is not told apart from a corrupt archive (the native error is
  * free text), so it is always retried from a fresh download. The archive is kept
- * after `supplements` / `finalize` only when `deleteArchiveAfterExtract` is `false`.
+ * after `finalize` only when `deleteArchiveAfterExtract` is `false`.
  */
 export const RETRY_FROM_BY_STEP: Readonly<
   Record<DownloadFailedStep, DownloadResumeFrom>
@@ -35,13 +34,12 @@ export const RETRY_FROM_BY_STEP: Readonly<
   extract: 'download',
   checksum: 'download',
   validate: 'download',
-  supplements: 'finish',
   finalize: 'finish',
 };
 
 /** Persisted failure record: the public entry plus what `finish` needs. */
 export type FailedDownloadRecord = FailedDownload & {
-  /** Extracted size before the supplements, for the manifest of a `finish` retry. */
+  /** Extracted size, for the manifest of a `finish` retry. */
   sizeOnDisk?: number;
 };
 

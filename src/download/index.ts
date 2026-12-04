@@ -180,3 +180,5 @@ export {
   tryGetSource,
   unregisterSource,
 } from './sources';
+
+export * from './lexicons';

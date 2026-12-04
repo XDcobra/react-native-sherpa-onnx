@@ -3,7 +3,6 @@ import {
   deleteIncompleteDownload,
   downloadModel,
   getIncompleteDownloads,
-  pauseDownload,
   resumeDownload,
 } from '../downloadTask';
 import { extractTarBz2 } from '../../extraction/extractTarBz2';
@@ -209,7 +208,6 @@ jest.mock('../modelExtraction', () => ({
 const MODEL_ID = 'sherpa-onnx-zipvoice-distill-int8-zh-en-emilia';
 const SOURCE_ID = 'github_k2_fsa';
 const CAT = ModelCategory.Tts;
-const LEXICON_SHA = 'cd'.repeat(32);
 
 function makeModel(overrides: Partial<ModelMeta> = {}): ModelMeta {
   return {
@@ -227,15 +225,7 @@ function makeModel(overrides: Partial<ModelMeta> = {}): ModelMeta {
         bytes: 100,
       },
     ],
-    supplements: [
-      {
-        relativePath: 'lexicon-en-us.txt',
-        url: 'https://example.invalid/lexicon-en-us.txt',
-        bytes: 10,
-        sha256: LEXICON_SHA,
-      },
-    ],
-    bytes: 110,
+    bytes: 100,
     ...overrides,
   };
 }
@@ -282,11 +272,20 @@ function runPost(
 }
 
 /** A failed run that left what `finish` keeps: the extracted pack, no archive. */
-async function failSupplements() {
-  mockTaskBehaviors.push((task) =>
-    task.handlers.error?.({ error: 'HTTP 404', errorCode: 404 })
-  );
-  await expect(runPost(makeModel())).rejects.toThrow('HTTP 404');
+async function failFinalize(extra: Parameters<typeof runPost>[1] = {}) {
+  const fs = jest.requireMock('@dr.pogodin/react-native-fs') as {
+    writeFile: jest.Mock;
+  };
+  const original = fs.writeFile.getMockImplementation()!;
+  fs.writeFile.mockImplementation(async (p: string, d: string, e: string) => {
+    if (p === readyPath) throw new Error('disk full');
+    return original(p, d, e);
+  });
+  try {
+    await expect(runPost(makeModel(), extra)).rejects.toThrow('disk full');
+  } finally {
+    fs.writeFile.mockImplementation(original);
+  }
 }
 
 beforeEach(() => {
@@ -375,11 +374,11 @@ describe('failure record per step', () => {
     expect(has(modelDir)).toBe(false);
   });
 
-  it('supplement failed: supplements / finish, extracted dir stays, archive removed', async () => {
-    await failSupplements();
+  it('writing the ready marker failed: finalize / finish, extracted dir stays, archive removed', async () => {
+    await failFinalize();
     expect(readFailed()).toMatchObject({
-      failedStep: 'supplements',
-      errorCode: 'DOWNLOAD_NETWORK_FAILED',
+      failedStep: 'finalize',
+      errorCode: 'DOWNLOAD_FINALIZE_FAILED',
       retryFrom: 'finish',
     });
     expect(has(archivePath)).toBe(false);
@@ -389,38 +388,9 @@ describe('failure record per step', () => {
     expect(has(extractionStatePath)).toBe(false);
   });
 
-  it('keeps the archive after a supplement failure when asked to keep it', async () => {
-    mockTaskBehaviors.push((task) =>
-      task.handlers.error?.({ error: 'HTTP 404', errorCode: 404 })
-    );
-    await expect(
-      runPost(makeModel(), { deleteArchiveAfterExtract: false })
-    ).rejects.toThrow();
+  it('keeps the archive after a finalize failure when asked to keep it', async () => {
+    await failFinalize({ deleteArchiveAfterExtract: false });
     expect(has(archivePath)).toBe(true);
-  });
-
-  it('writing the ready marker failed: finalize / finish', async () => {
-    mockTaskBehaviors.push(mockCompleteWith(10));
-    const fs = jest.requireMock('@dr.pogodin/react-native-fs') as {
-      writeFile: jest.Mock;
-    };
-    const original = fs.writeFile.getMockImplementation()!;
-    fs.writeFile.mockImplementation(async (p: string, d: string, e: string) => {
-      if (p === readyPath) throw new Error('disk full');
-      return original(p, d, e);
-    });
-    try {
-      await expect(runPost(makeModel())).rejects.toThrow('disk full');
-    } finally {
-      fs.writeFile.mockImplementation(original);
-    }
-    expect(readFailed()).toMatchObject({
-      failedStep: 'finalize',
-      errorCode: 'DOWNLOAD_FINALIZE_FAILED',
-      retryFrom: 'finish',
-    });
-    expect(has(`${packDir}/lexicon-en-us.txt`)).toBe(true);
-    expect(has(archivePath)).toBe(false);
   });
 
   it('an abort keeps the old resume behaviour: no record, files and state stay', async () => {
@@ -442,16 +412,16 @@ describe('failure record per step', () => {
 
 describe('listing', () => {
   it('returns the failed entry with step, code, message, retryFrom and time', async () => {
-    await failSupplements();
+    await failFinalize();
     const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({
       modelId: MODEL_ID,
       category: CAT,
       phase: 'failed',
-      failedStep: 'supplements',
-      errorCode: 'DOWNLOAD_NETWORK_FAILED',
-      message: 'HTTP 404',
+      failedStep: 'finalize',
+      errorCode: 'DOWNLOAD_FINALIZE_FAILED',
+      message: 'disk full',
       retryFrom: 'finish',
     });
     expect(list[0]).toHaveProperty('failedAt');
@@ -459,7 +429,7 @@ describe('listing', () => {
   });
 
   it('is passive: listing starts no download and no extraction', async () => {
-    await failSupplements();
+    await failFinalize();
     mockCreatedTasks = [];
     mockedExtract.mockClear();
     await getIncompleteDownloads(CAT, { source: SOURCE_ID });
@@ -470,7 +440,7 @@ describe('listing', () => {
   });
 
   it('drops a stale record when the model is installed', async () => {
-    await failSupplements();
+    await failFinalize();
     mockWriteFile(readyPath, 5, 'ready');
     expect(await getIncompleteDownloads(CAT, { source: SOURCE_ID })).toEqual(
       []
@@ -480,43 +450,21 @@ describe('listing', () => {
 });
 
 describe('retry', () => {
-  it('finish: fetches only the supplement, writes ready marker, clears the record', async () => {
-    await failSupplements();
+  it('finish: writes only the ready marker and the manifest, clears the record', async () => {
+    await failFinalize();
     mockCreatedTasks = [];
     mockedExtract.mockClear();
-    mockTaskBehaviors.push(mockCompleteWith(10));
 
     const result = await resumeDownload(CAT, MODEL_ID, { source: SOURCE_ID });
 
     expect(result.modelId).toBe(MODEL_ID);
     expect(mockedExtract).not.toHaveBeenCalled();
-    expect(mockCreatedTasks).toHaveLength(1);
-    expect(mockCreatedTasks[0]?.url).toBe(
-      'https://example.invalid/lexicon-en-us.txt'
-    );
-    expect(has(`${packDir}/lexicon-en-us.txt`)).toBe(true);
+    expect(mockCreatedTasks).toHaveLength(0);
     expect(has(readyPath)).toBe(true);
     expect(has(getManifestPath(CAT, MODEL_ID, SOURCE_ID))).toBe(true);
     expect(has(failedPath)).toBe(false);
     expect(has(statePath)).toBe(false);
     expect(has(archivePath)).toBe(false);
-  });
-
-  it('finish: a failing retry writes a fresh record', async () => {
-    await failSupplements();
-    const first = readFailed().failedAt;
-    mockTaskBehaviors.push((task) =>
-      task.handlers.error?.({ error: 'HTTP 503', errorCode: 503 })
-    );
-    await expect(
-      resumeDownload(CAT, MODEL_ID, { source: SOURCE_ID })
-    ).rejects.toThrow('HTTP 503');
-    expect(readFailed()).toMatchObject({
-      message: 'HTTP 503',
-      retryFrom: 'finish',
-    });
-    expect(readFailed().failedAt >= first).toBe(true);
-    expect(has(`${packDir}/model.onnx`)).toBe(true);
   });
 
   it('download: refreshes the catalog digest, downloads again and clears the record', async () => {
@@ -555,7 +503,7 @@ describe('retry', () => {
 
 describe('clearing the record', () => {
   it('deleteIncompleteDownload removes the record and the kept model dir', async () => {
-    await failSupplements();
+    await failFinalize();
     await deleteIncompleteDownload(CAT, MODEL_ID, SOURCE_ID);
     expect(has(failedPath)).toBe(false);
     expect(has(modelDir)).toBe(false);
@@ -565,7 +513,7 @@ describe('clearing the record', () => {
   });
 
   it('a fresh downloadModel removes the record (also with overwrite)', async () => {
-    await failSupplements();
+    await failFinalize();
     mockTaskBehaviors.push((task) =>
       task.handlers.error?.({ error: 'offline', errorCode: 1 })
     );
@@ -573,156 +521,6 @@ describe('clearing the record', () => {
       downloadModel(CAT, MODEL_ID, { source: SOURCE_ID, overwrite: true })
     ).rejects.toThrow('offline');
     expect(has(failedPath)).toBe(false);
-  });
-});
-
-/** Lets pending mocked I/O run until `done()` holds. */
-const until = async (done: () => boolean) => {
-  for (let i = 0; i < 200 && !done(); i += 1) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-};
-
-describe('pause while the supplements are fetched', () => {
-  /** Runs post-processing until the supplement task is pending, then pauses it. */
-  async function pauseSupplements(extra: Parameters<typeof runPost>[1] = {}) {
-    mockTaskBehaviors.push(() => {});
-    const run = runPost(makeModel(), extra);
-    const settled = run.catch((e: unknown) => e);
-    await until(() => mockCreatedTasks.length === 1);
-    expect(mockCreatedTasks).toHaveLength(1);
-    await pauseDownload(CAT, MODEL_ID, SOURCE_ID);
-    const error = await settled;
-    expect(error).toMatchObject({ name: 'PauseError' });
-  }
-
-  it('keeps the extracted dir, drops the archive and lists a paused finish entry', async () => {
-    await pauseSupplements();
-    expect(has(`${packDir}/model.onnx`)).toBe(true);
-    expect(has(archivePath)).toBe(false);
-    expect(has(extractionStatePath)).toBe(false);
-    expect(has(failedPath)).toBe(false);
-    expect(has(readyPath)).toBe(false);
-
-    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({
-      modelId: MODEL_ID,
-      phase: 'downloading',
-      resumeFrom: 'finish',
-    });
-  });
-
-  it('keeps the archive when asked to keep it', async () => {
-    await pauseSupplements({ deleteArchiveAfterExtract: false });
-    expect(has(archivePath)).toBe(true);
-  });
-
-  it('resume runs only the finishing step and clears the state', async () => {
-    await pauseSupplements();
-    mockCreatedTasks = [];
-    mockedExtract.mockClear();
-    mockTaskBehaviors.push(mockCompleteWith(10));
-
-    const result = await resumeDownload(CAT, MODEL_ID, { source: SOURCE_ID });
-
-    expect(result.modelId).toBe(MODEL_ID);
-    expect(mockedExtract).not.toHaveBeenCalled();
-    expect(mockCreatedTasks).toHaveLength(1);
-    expect(mockCreatedTasks[0]?.url).toBe(
-      'https://example.invalid/lexicon-en-us.txt'
-    );
-    expect(has(`${packDir}/lexicon-en-us.txt`)).toBe(true);
-    expect(has(readyPath)).toBe(true);
-    expect(has(getManifestPath(CAT, MODEL_ID, SOURCE_ID))).toBe(true);
-    expect(has(statePath)).toBe(false);
-    expect(has(failedPath)).toBe(false);
-    expect(await getIncompleteDownloads(CAT, { source: SOURCE_ID })).toEqual(
-      []
-    );
-  });
-
-  it('resume with the model dir gone downloads again', async () => {
-    await pauseSupplements();
-    mockRemove(modelDir);
-    mockCreatedTasks = [];
-    mockTaskBehaviors.push(mockCompleteWith(100), mockCompleteWith(10));
-    await resumeDownload(CAT, MODEL_ID, { source: SOURCE_ID });
-    expect(mockCreatedTasks[0]?.url).toBe(
-      'https://example.invalid/zipvoice.tar.bz2'
-    );
-    expect(has(readyPath)).toBe(true);
-  });
-
-  it('a second pause keeps the finish entry', async () => {
-    await pauseSupplements();
-    mockCreatedTasks = [];
-    mockTaskBehaviors.push(() => {});
-    const resumed = resumeDownload(CAT, MODEL_ID, {
-      source: SOURCE_ID,
-    }).catch((e: unknown) => e);
-    await until(() => mockCreatedTasks.length === 1);
-    await pauseDownload(CAT, MODEL_ID, SOURCE_ID);
-    expect(await resumed).toMatchObject({ name: 'PauseError' });
-    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
-    expect(list[0]).toMatchObject({
-      phase: 'downloading',
-      resumeFrom: 'finish',
-    });
-  });
-
-  it('a cancel during the supplements still keeps the old resume behaviour', async () => {
-    const controller = new AbortController();
-    mockTaskBehaviors.push(() => {});
-    const run = runPost(makeModel(), { signal: controller.signal }).catch(
-      (e: unknown) => e
-    );
-    await until(() => mockCreatedTasks.length === 1);
-    controller.abort();
-    expect(await run).toMatchObject({ name: 'AbortError' });
-    expect(has(failedPath)).toBe(false);
-    expect(has(statePath)).toBe(true);
-    expect(has(`${packDir}/model.onnx`)).toBe(true);
-  });
-
-  it('a transfer pause lists resumeFrom download', async () => {
-    mockWriteFile(
-      statePath,
-      2,
-      JSON.stringify({
-        modelId: MODEL_ID,
-        sourceId: SOURCE_ID,
-        category: CAT,
-        phase: 'downloading',
-        downloadPath: archivePath,
-        model: makeModel(),
-      })
-    );
-    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
-    expect(list[0]).toMatchObject({
-      phase: 'downloading',
-      resumeFrom: 'download',
-    });
-  });
-});
-
-describe('pause through downloadModel (archive flow)', () => {
-  it('the paused-finish entry is listed as soon as the call rejects', async () => {
-    mockTaskBehaviors.push(mockCompleteWith(100), () => {});
-    const run = downloadModel(CAT, MODEL_ID, { source: SOURCE_ID }).catch(
-      (e: unknown) => e
-    );
-    await until(() => mockCreatedTasks.length === 2);
-    const paused = pauseDownload(CAT, MODEL_ID, SOURCE_ID);
-    expect(await run).toMatchObject({ name: 'PauseError' });
-    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
-    expect(list[0]).toMatchObject({
-      phase: 'downloading',
-      resumeFrom: 'finish',
-    });
-    expect(has(`${packDir}/model.onnx`)).toBe(true);
-    expect(has(archivePath)).toBe(false);
-    await paused;
   });
 });
 
@@ -752,21 +550,6 @@ describe('multi-asset folder flow', () => {
     mockFsEntries.delete(statePath);
   });
 
-  it('a supplement failure keeps the failure record and the model dir', async () => {
-    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5), (task) =>
-      task.handlers.error?.({ error: 'HTTP 404', errorCode: 404 })
-    );
-    await expect(
-      downloadModel(CAT, MODEL_ID, { source: SOURCE_ID })
-    ).rejects.toThrow('HTTP 404');
-    expect(readFailed()).toMatchObject({
-      failedStep: 'supplements',
-      retryFrom: 'finish',
-    });
-    expect(has(modelDir)).toBe(true);
-    expect(has(statePath)).toBe(false);
-  });
-
   it('a validation failure keeps its record (download) and removes the files', async () => {
     mockValidateFiles.mockResolvedValue({ success: false, message: 'bad' });
     mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5));
@@ -778,40 +561,6 @@ describe('multi-asset folder flow', () => {
       retryFrom: 'download',
     });
     expect(has(modelDir)).toBe(false);
-  });
-
-  it('a pause in the supplements keeps the model dir and a finish entry', async () => {
-    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5), () => {});
-    const run = downloadModel(CAT, MODEL_ID, { source: SOURCE_ID }).catch(
-      (e: unknown) => e
-    );
-    await until(() => mockCreatedTasks.length === 3);
-    await pauseDownload(CAT, MODEL_ID, SOURCE_ID);
-    expect(await run).toMatchObject({ name: 'PauseError' });
-    expect(has(modelDir)).toBe(true);
-    const list = await getIncompleteDownloads(CAT, { source: SOURCE_ID });
-    expect(list[0]).toMatchObject({
-      phase: 'downloading',
-      resumeFrom: 'finish',
-    });
-  });
-
-  it('a cancel during the supplements cleans up like the archive flow', async () => {
-    const controller = new AbortController();
-    mockTaskBehaviors.push(mockCompleteWith(40), mockCompleteWith(5), () => {});
-    const run = downloadModel(CAT, MODEL_ID, {
-      source: SOURCE_ID,
-      signal: controller.signal,
-    }).catch((e: unknown) => e);
-    await until(() => mockCreatedTasks.length === 3);
-    controller.abort();
-    expect(await run).toMatchObject({ name: 'AbortError' });
-    expect(has(modelDir)).toBe(false);
-    expect(has(statePath)).toBe(false);
-    expect(has(failedPath)).toBe(false);
-    expect(await getIncompleteDownloads(CAT, { source: SOURCE_ID })).toEqual(
-      []
-    );
   });
 
   it('a transfer-phase failure still cleans up', async () => {

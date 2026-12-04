@@ -1,14 +1,12 @@
 import { exists, mkdir, readDir, unlink } from '@dr.pogodin/react-native-fs';
-import { ESPEAK_DATA_DIR } from './sources/supplement-rules';
+import { ESPEAK_DATA_DIR } from './sources/espeak-rules';
 
 /**
  * Removes the contents of the top-level `espeak-ng-data` directory of an extracted pack
  * and leaves the empty directory behind.
  *
  * The extraction itself is native and writes every archive entry, so the directory is
- * emptied right after it (one place for both platforms). The empty directory stays on
- * purpose: `isEnglishLexiconNeeded` reads it as "this pack was built for espeak-ng", and
- * the supplement check (also when an installed pack is repaired later) needs that.
+ * emptied right after it (one place for both platforms).
  *
  * @returns Whether anything was removed.
  */

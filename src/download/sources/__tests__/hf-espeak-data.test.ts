@@ -2,7 +2,7 @@ import {
   buildFolderAssetsFromHfSiblings,
   isIncludedHfModelPath,
 } from '../hf-author-common';
-import { isEspeakDataPath } from '../supplement-rules';
+import { isEspeakDataPath } from '../espeak-rules';
 
 describe('espeak-ng-data in HF folder downloads', () => {
   it('recognises paths inside an espeak-ng-data directory', () => {

@@ -106,9 +106,6 @@ function toModelMeta(
     sourceId,
     layout: sourceModel.layout,
     assets: sourceModel.assets,
-    ...(sourceModel.supplements?.length
-      ? { supplements: sourceModel.supplements }
-      : {}),
     bytes: sourceModel.bytes,
     sha256: primaryAsset.sha256,
     category: sourceModel.category,
@@ -326,15 +323,6 @@ export async function refreshModels(
         model.sha256 = model.sha256.toLowerCase();
       } else if (checksum) {
         model.sha256 = checksum;
-      }
-
-      for (const supplement of model.supplements ?? []) {
-        const supplementChecksum = checksums.get(supplement.relativePath);
-        if (supplement.sha256) {
-          supplement.sha256 = supplement.sha256.toLowerCase();
-        } else if (supplementChecksum) {
-          supplement.sha256 = supplementChecksum;
-        }
       }
     }
 

@@ -8,10 +8,7 @@ import {
   unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
-import {
-  isSupplementsFetching,
-  makeModelOperationKey,
-} from './activeModelOperations';
+import { makeModelOperationKey } from './activeModelOperations';
 import {
   type ActiveDownloadOperation,
   activeDownloadOperations,
@@ -48,7 +45,7 @@ import {
   getTempModelDir,
 } from './paths';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
-import { getArchiveBytes, getSupplementBytes } from './supplementFiles';
+import { getArchiveBytes } from './modelBytes';
 import { getModelById, refreshModels } from './registry';
 import {
   assertSupportedLayout,
@@ -57,7 +54,6 @@ import {
 import {
   type DownloadOptions,
   type DownloadResult,
-  type DownloadResumeFrom,
   type IncompleteDownload,
   type InterruptedDownload,
   type ModelMeta,
@@ -85,10 +81,6 @@ type DownloadStateFile = {
   nextAssetIndex?: number;
   totalBytes?: number;
   failedAssetIndices?: number[];
-  /** `finish`: paused while fetching supplements; the model is extracted. */
-  resumeFrom?: DownloadResumeFrom;
-  /** Extracted size, for the manifest of a `finish` resume. */
-  sizeOnDisk?: number;
 };
 
 export type DownloadManagerConfig = {
@@ -246,11 +238,6 @@ function trackDownloadTask({
     };
 
     operation.rejectPause = () => {
-      // While the supplements are fetched, post-processing settles this task once it has
-      // stored the paused-finish state, so a listing right after the rejection finds it.
-      if (isSupplementsFetching(category, id, sourceId)) {
-        return;
-      }
       safeReject(new PauseError(category, id, 'Download paused'));
     };
 
@@ -267,12 +254,7 @@ function trackDownloadTask({
           return;
         }
 
-        // Supplements download after the archive, so the total counts them too.
-        const archiveTotal = bytesTotal ?? getArchiveBytes(model);
-        const total =
-          archiveTotal > 0
-            ? archiveTotal + getSupplementBytes(model)
-            : archiveTotal;
+        const total = bytesTotal ?? getArchiveBytes(model);
         const percent = total > 0 ? (bytesDownloaded / total) * 100 : 0;
         const progress = {
           bytesProcessed: bytesDownloaded,
@@ -761,7 +743,6 @@ async function downloadModelOnce(
         statePath,
         signal: opts?.signal,
         verifyChecksum: false,
-        verifySupplementChecksum: opts?.verifyChecksum,
         onChecksumMismatch: opts?.onChecksumMismatch,
         deleteArchiveAfterExtract: opts?.deleteArchiveAfterExtract,
         onProgress: opts?.onProgress,
@@ -913,7 +894,6 @@ export async function getIncompleteDownloads(
         modelId,
         category,
         phase: 'downloading',
-        resumeFrom: state.resumeFrom === 'finish' ? 'finish' : 'download',
         startedAt: state.startedAt ?? new Date().toISOString(),
         downloadPath:
           state.downloadPath ??
@@ -974,37 +954,9 @@ export async function getIncompleteDownloads(
   return [...statesByModelId.values(), ...failed];
 }
 
-/** The state of a download paused while fetching supplements, if there is one. */
-async function readPausedFinish(
-  category: ModelCategory,
-  modelId: string,
-  sourceId: string
-): Promise<Parameters<typeof finishInstallFromKept>[0] | null> {
-  try {
-    const raw = await readFile(
-      getDownloadStatePath(category, modelId, sourceId),
-      'utf8'
-    );
-    const state = JSON.parse(raw) as Partial<DownloadStateFile>;
-    if (state.resumeFrom !== 'finish' || !state.model) {
-      return null;
-    }
-    return {
-      category,
-      modelId,
-      sourceId,
-      model: state.model,
-      sizeOnDisk: state.sizeOnDisk,
-    };
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Retry of a failed download, or resume of one paused while fetching supplements, from
- * `finish`: the extracted model directory is still there, so only the supplement files
- * and the ready marker are missing.
+ * Retry of a failed download from `finish`: the extracted model directory is still
+ * there, so only the ready marker and the manifest are missing.
  */
 async function finishInstallFromKept(
   record: Pick<FailedDownloadRecord, 'modelId' | 'sizeOnDisk' | 'model'> & {
@@ -1055,8 +1007,7 @@ async function finishInstallFromKept(
 /**
  * Resume an incomplete download for `id`. For a failed download (see
  * `getIncompleteDownloads`) it continues from its `retryFrom` step; the failure record
- * goes away on success. A download paused while fetching supplements
- * (`resumeFrom: 'finish'`) only finishes the install.
+ * goes away on success.
  * @throws {DownloadError} `DOWNLOAD_UNKNOWN_SOURCE` — `source` is not registered.
  * @throws {DownloadError} `DOWNLOAD_NETWORK_FAILED` — transport failed before an HTTP status.
  * @throws {DownloadError} `DOWNLOAD_HTTP_STATUS` — server returned a non-success status.
@@ -1082,12 +1033,6 @@ export async function resumeDownload(
   const failed = await readFailedDownload(category, id, sourceId);
   if (failed?.retryFrom === 'finish') {
     return finishInstallFromKept(failed, opts);
-  }
-  if (!failed) {
-    const paused = await readPausedFinish(category, id, sourceId);
-    if (paused) {
-      return finishInstallFromKept(paused, opts);
-    }
   }
   if (failed) {
     // A source can replace a file under the same name; take the current digest.
@@ -1158,10 +1103,6 @@ export async function deleteIncompleteDownload(
     for (let index = 0; index < model.assets.length; index += 1) {
       await cancelForegroundDownload(`${taskId}:${index}`);
     }
-  }
-  for (const supplement of model?.supplements ?? []) {
-    const fileName = supplement.relativePath.split('/').pop();
-    await cancelForegroundDownload(`${taskId}:supplement:${fileName}`);
   }
 
   activeDownloadTasks.delete(taskId);

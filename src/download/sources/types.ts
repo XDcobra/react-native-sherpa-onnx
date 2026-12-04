@@ -27,11 +27,6 @@ export interface SourceModel {
   category: ModelCategory;
   layout: SourceAssetLayout;
   assets: SourceAssetEntry[];
-  /**
-   * Files the pack does not ship, published as separate assets (for example an English
-   * lexicon). Downloaded into the model directory after the assets; `bytes` includes them.
-   */
-  supplements?: SourceAssetEntry[];
   bytes: number;
   modelType?: string;
   languages?: string[];
@@ -40,6 +35,18 @@ export interface SourceModel {
   isStreaming?: boolean;
   supportsQnn?: boolean;
   isHardwareSpecificUnsupported?: boolean;
+}
+
+/**
+ * A lexicon file a source publishes as a single asset, with no language parsing. The
+ * catalog layer adds the language fields.
+ */
+export interface SourceLexicon {
+  /** File name, `lexicon-<id>.txt`. */
+  fileName: string;
+  url: string;
+  bytes?: number;
+  sha256?: string;
 }
 
 export interface RequestPolicy {
@@ -68,6 +75,11 @@ export interface SourceProvider {
     category: ModelCategory,
     ctx: SourceFetchContext
   ): Promise<SourceModel[]>;
+  /**
+   * Lexicon assets the source publishes (optional; a source without lexicons omits it).
+   * Pure data: which model uses which lexicon is not decided here.
+   */
+  listLexicons?(ctx: SourceFetchContext): Promise<SourceLexicon[]>;
   getChecksums?(
     category: ModelCategory,
     ctx: SourceFetchContext

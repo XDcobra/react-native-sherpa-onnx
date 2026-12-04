@@ -39,33 +39,6 @@ export function unregisterActivePostProcess(
   activePostProcessCounts.set(key, count - 1);
 }
 
-const supplementFetchKeys = new Set<string>();
-
-/** Marks the supplements step of a post-process, where a pause keeps the extracted model. */
-export function setSupplementsFetching(
-  category: ModelCategory,
-  modelId: string,
-  sourceId: string | undefined,
-  active: boolean
-): void {
-  const key = makeModelOperationKey(category, modelId, sourceId);
-  if (active) {
-    supplementFetchKeys.add(key);
-  } else {
-    supplementFetchKeys.delete(key);
-  }
-}
-
-export function isSupplementsFetching(
-  category: ModelCategory,
-  modelId: string,
-  sourceId: string | undefined
-): boolean {
-  return supplementFetchKeys.has(
-    makeModelOperationKey(category, modelId, sourceId)
-  );
-}
-
 export function getActivePostProcessKeys(): ReadonlySet<string> {
   return new Set(activePostProcessCounts.keys());
 }

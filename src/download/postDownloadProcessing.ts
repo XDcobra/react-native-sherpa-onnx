@@ -9,7 +9,6 @@ import {
 import { extractTarBz2 } from '../extraction/extractTarBz2';
 import {
   registerActivePostProcess,
-  setSupplementsFetching,
   unregisterActivePostProcess,
 } from './activeModelOperations';
 import { emitDownloadProgress, emitModelsListUpdated } from './downloadEvents';
@@ -25,11 +24,7 @@ import {
   getManifestPath,
   getReadyMarkerPath,
 } from './paths';
-import {
-  downloadSupplements,
-  getArchiveBytes,
-  getSupplementBytes,
-} from './supplementFiles';
+import { getArchiveBytes } from './modelBytes';
 import { DOWNLOAD_ERROR_CODES, DownloadError } from './sources/errors';
 import type { DownloadErrorCode } from './sources/errors';
 import {
@@ -179,8 +174,6 @@ export type RunPostDownloadProcessingOptions = {
   statePath: string;
   signal?: AbortSignal;
   verifyChecksum?: boolean;
-  /** Checksum check for supplement files; default `verifyChecksum`. */
-  verifySupplementChecksum?: boolean;
   onChecksumMismatch?: (issue: ChecksumMismatchInfo) => Promise<boolean>;
   deleteArchiveAfterExtract?: boolean;
   onProgress?: (progress: Progress) => void;
@@ -193,7 +186,7 @@ export type RunPostDownloadProcessingOptions = {
   enableIntegrityProbe?: boolean;
   /**
    * Retry of a failed download from `finish`: the model directory is already extracted
-   * and validated, so only the supplements, the ready marker and the manifest remain.
+   * and validated, so only the ready marker and the manifest remain.
    * `sizeOnDisk` is the extracted size recorded at the failure.
    */
   finishOnly?: { sizeOnDisk?: number };
@@ -211,7 +204,6 @@ const DEFAULT_ERROR_CODE: Record<DownloadFailedStep, DownloadErrorCode> = {
   extract: DOWNLOAD_ERROR_CODES.EXTRACT_FAILED,
   checksum: DOWNLOAD_ERROR_CODES.INTEGRITY_CHECKSUM_MISMATCH,
   validate: DOWNLOAD_ERROR_CODES.VALIDATION_FAILED,
-  supplements: DOWNLOAD_ERROR_CODES.NETWORK_FAILED,
   finalize: DOWNLOAD_ERROR_CODES.FINALIZE_FAILED,
 };
 
@@ -274,59 +266,6 @@ async function recordFailure(
   }
 }
 
-/**
- * A pause while the supplements are fetched: the model is extracted and validated, so
- * the archive is dropped and the entry stays listed as paused with `resumeFrom: 'finish'`
- * (see `InterruptedDownload`). The resume state is the download state file.
- */
-async function keepPausedFinish(
-  options: RunPostDownloadProcessingOptions,
-  ctx: StepContext
-): Promise<void> {
-  const { category, id, model, downloadPath, isArchive, statePath } = options;
-  const sourceId = model.sourceId;
-
-  let startedAt = new Date().toISOString();
-  try {
-    const prev = JSON.parse(await readFile(statePath, 'utf8')) as {
-      startedAt?: unknown;
-    };
-    if (typeof prev.startedAt === 'string') {
-      startedAt = prev.startedAt;
-    }
-  } catch {
-    // no earlier state; keep the default
-  }
-
-  await discardResumeState(category, id, sourceId, statePath);
-  await clearFailedDownload(category, id, sourceId);
-  if (isArchive && options.deleteArchiveAfterExtract !== false) {
-    await removePath(downloadPath);
-  }
-
-  try {
-    await writeFile(
-      statePath,
-      JSON.stringify({
-        modelId: id,
-        sourceId,
-        category,
-        phase: 'downloading',
-        resumeFrom: 'finish',
-        startedAt,
-        downloadPath,
-        layout: model.layout,
-        model,
-        totalBytes: model.bytes,
-        ...(ctx.extractedBytes > 0 ? { sizeOnDisk: ctx.extractedBytes } : {}),
-      }),
-      'utf8'
-    );
-  } catch {
-    // Without the state the entry is gone; the model dir is cleaned by the next download.
-  }
-}
-
 export async function runPostDownloadProcessing(
   options: RunPostDownloadProcessingOptions
 ): Promise<DownloadResult> {
@@ -336,7 +275,7 @@ export async function runPostDownloadProcessing(
   registerActivePostProcess(category, id, sourceId);
 
   const ctx: StepContext = {
-    step: options.finishOnly ? 'supplements' : 'extract',
+    step: options.finishOnly ? 'finalize' : 'extract',
     extractedBytes: options.finishOnly?.sizeOnDisk ?? 0,
     installed: false,
   };
@@ -347,14 +286,11 @@ export async function runPostDownloadProcessing(
     return result;
   } catch (error) {
     // A pause or cancel keeps its resume state (an abort is how a paused extraction
-    // leaves). A pause while the supplements are fetched keeps the extracted model and
-    // resumes from `finish`. Any other error is a failure: drop the resume state, or the
+    // leaves). Any other error is a failure: drop the resume state, or the
     // entry is listed as an incomplete (paused) download after every app restart, and
     // leave a failure record that says where a retry continues.
     if (!(error instanceof Error && error.name === 'AbortError')) {
-      if (isPauseError(error) && ctx.step === 'supplements' && !ctx.installed) {
-        await keepPausedFinish(options, ctx);
-      } else if (ctx.installed || isPauseError(error)) {
+      if (ctx.installed || isPauseError(error)) {
         await discardResumeState(category, id, sourceId, options.statePath);
       } else {
         await recordFailure(options, ctx, error);
@@ -362,7 +298,6 @@ export async function runPostDownloadProcessing(
     }
     throw error;
   } finally {
-    setSupplementsFetching(category, id, sourceId, false);
     unregisterActivePostProcess(category, id, sourceId);
   }
 }
@@ -605,7 +540,7 @@ async function extractAndVerify(
   }
 
   // The SDK does not read espeak-ng data (GPL, about 20 MB unpacked): drop it from packs built
-  // for espeak-ng, keeping the empty directory as the marker the lexicon check reads.
+  // for espeak-ng.
   if (isArchive) {
     try {
       await pruneEspeakData(await resolveActualModelDir(modelDir));
@@ -616,7 +551,7 @@ async function extractAndVerify(
 }
 
 /**
- * Supplements, ready marker, manifest and cleanup. A failure here keeps the extracted
+ * Ready marker, manifest and cleanup. A failure here keeps the extracted
  * model directory (`retryFrom: 'finish'`); abort surfaces as AbortError, which the
  * callers clean up like any other cancel.
  */
@@ -633,38 +568,13 @@ async function finishInstall(
     isArchive,
     statePath,
     signal,
-    verifyChecksum,
-    verifySupplementChecksum,
-    onChecksumMismatch,
     deleteArchiveAfterExtract,
-    onProgress,
     getDownloadedList,
   } = options;
 
   const isAborted = (): boolean => Boolean(signal?.aborted);
   const sourceId = model.sourceId;
   const extractedTotalBytes = ctx.extractedBytes;
-
-  // Files the pack does not ship (for example an English lexicon) go next to the model
-  // files, before the ready marker.
-  ctx.step = 'supplements';
-  const supplementBytes = getSupplementBytes(model);
-  if (model.supplements?.length) {
-    // Stays set until post-processing has handled the outcome (see `rejectPause`).
-    setSupplementsFetching(category, id, sourceId, true);
-    await downloadSupplements({
-      category,
-      model,
-      sourceId,
-      targetDir: await resolveActualModelDir(modelDir),
-      signal,
-      verifyChecksum: verifySupplementChecksum ?? verifyChecksum,
-      onChecksumMismatch,
-      onProgress,
-      precedingBytes: Math.max(0, model.bytes - supplementBytes),
-      precedingAssetCount: model.assets.length,
-    });
-  }
 
   if (isAborted()) {
     throw createAbortError();
@@ -692,9 +602,6 @@ async function finishInstall(
         // ignore
       }
     }
-  }
-  if (sizeOnDisk != null) {
-    sizeOnDisk += supplementBytes;
   }
 
   await writeFile(

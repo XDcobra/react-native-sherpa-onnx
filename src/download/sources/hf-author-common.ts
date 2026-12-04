@@ -9,7 +9,7 @@ import type { CatalogDetectHint } from '../catalogHints';
 import { ModelCategory, type Quantization, type SizeTier } from '../types';
 import type { SourceAssetEntry, SourceModel } from './types';
 import { deriveDisplayName } from './github-common';
-import { isEspeakDataPath } from './supplement-rules';
+import { isEspeakDataPath } from './espeak-rules';
 
 function matchedResultToCatalogHint(
   result: DetectModelMatchedResult

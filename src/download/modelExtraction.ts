@@ -23,7 +23,7 @@ import {
   getSourceModelsBaseDir,
 } from './paths';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
-import { getArchiveBytes } from './supplementFiles';
+import { getArchiveBytes } from './modelBytes';
 import { getModelById } from './registry';
 import {
   type DownloadResult,

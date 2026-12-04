@@ -130,6 +130,21 @@ export function getCachePath(
   return `${getCacheDir()}/${baseName}--${sanitizeSourceId(sourceId)}.json`;
 }
 
+/** Directory of the downloaded lexicon files of one source, shared by all models. */
+export function getLexiconsDir(sourceId?: string): string {
+  return `${DocumentDirectoryPath}/sherpa-onnx/lexicons/sources/${sanitizeSourceId(
+    resolveSourceId(sourceId)
+  )}`;
+}
+
+/** Catalog cache file of the lexicons of one source. */
+export function getLexiconCachePath(sourceId = DEFAULT_SOURCE_ID): string {
+  if (sourceId === DEFAULT_SOURCE_ID) {
+    return `${getCacheDir()}/lexicons.json`;
+  }
+  return `${getCacheDir()}/lexicons--${sanitizeSourceId(sourceId)}.json`;
+}
+
 export function getModelsBaseDir(category: ModelCategory): string {
   return CATEGORY_CONFIG[category].baseDir;
 }

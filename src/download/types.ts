@@ -48,12 +48,7 @@ export type ModelMeta = {
   sourceId: string;
   layout: SourceAssetLayout;
   assets: SourceAssetEntry[];
-  /**
-   * Files the pack does not ship, published by the source as separate assets (for example
-   * an English lexicon). The download puts them into the model directory after the assets.
-   */
-  supplements?: SourceAssetEntry[];
-  /** Total download size: every asset plus every supplement. */
+  /** Total download size of every asset. */
   bytes: number;
   sha256?: string;
   category: ModelCategory;
@@ -121,13 +116,11 @@ export type DownloadFailedStep =
   | 'extract'
   | 'checksum'
   | 'validate'
-  | 'supplements'
   | 'finalize';
 
 /**
- * Where a resume or retry continues. `download` starts over (for a failure, the failed
- * files are already removed); `finish` keeps the extracted model and only fetches the
- * supplement files and writes the ready marker.
+ * Where a retry continues. `download` starts over (the failed files are already
+ * removed); `finish` keeps the extracted model and only writes the ready marker.
  */
 export type DownloadResumeFrom = 'download' | 'finish';
 
@@ -146,16 +139,11 @@ export type FailedDownload = {
   failedAt: string;
 };
 
-/**
- * A download that was paused or interrupted; resumable. `resumeFrom: 'finish'` means it
- * was paused while the supplement files were fetched: the model is already extracted
- * and a resume only finishes the install.
- */
+/** A download that was paused or interrupted; resumable. */
 export type InterruptedDownload = {
   modelId: string;
   category: ModelCategory;
   phase: 'downloading';
-  resumeFrom: DownloadResumeFrom;
   startedAt: string;
   downloadPath: string;
   model: ModelMeta;

@@ -12,7 +12,6 @@ jest.mock('../../extraction/extractTarBz2', () => ({
 jest.mock('../activeModelOperations', () => ({
   registerActivePostProcess: jest.fn(),
   unregisterActivePostProcess: jest.fn(),
-  setSupplementsFetching: jest.fn(),
 }));
 jest.mock('../downloadEvents', () => ({
   emitDownloadProgress: jest.fn(),

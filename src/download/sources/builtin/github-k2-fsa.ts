@@ -3,6 +3,7 @@ import { ModelCategory } from '../../types';
 import { DownloadError, DOWNLOAD_ERROR_CODES } from '../errors';
 import { sourceFetch } from '../fetch';
 import {
+  buildSourceLexiconsFromGithubReleaseAssets,
   buildSourceModelsFromGithubReleaseAssets,
   parseChecksumTxt,
 } from '../github-common';
@@ -38,6 +39,15 @@ export const githubK2FsaProvider: SourceProvider = {
       ctx
     );
     return buildSourceModelsFromGithubReleaseAssets(category, assets);
+  },
+  async listLexicons(ctx) {
+    const base = ctx.baseUrl ?? DEFAULT_BASE;
+    const assets = await fetchReleaseAssets(
+      getCategoryTags(ModelCategory.Tts),
+      (tag) => makeTagUrl(base, tag),
+      ctx
+    );
+    return buildSourceLexiconsFromGithubReleaseAssets(assets);
   },
   async getChecksums(category, ctx) {
     if (category === ModelCategory.Qnn) {
