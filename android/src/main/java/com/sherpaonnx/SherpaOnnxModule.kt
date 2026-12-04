@@ -303,6 +303,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       punctuationHelper,
       NAME,
     )
+  private var inputDevicesListenerRemove: (() -> Unit)? = null
   @Volatile private var micToLiveSink: com.sherpaonnx.audio.pipeline.MicToLiveBufferSink? = null
   private fun maybeEmitLiveTextPartial(
     entry: com.sherpaonnx.text.pipeline.LiveTextEntry,
@@ -351,25 +352,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun normalizeInputDeviceKind(type: Int): String {
-    return when (type) {
-      AudioDeviceInfo.TYPE_BUILTIN_MIC -> "built_in_mic"
-      AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired_headset"
-      AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-      AudioDeviceInfo.TYPE_BLE_HEADSET -> "bluetooth"
-      AudioDeviceInfo.TYPE_USB_DEVICE,
-      AudioDeviceInfo.TYPE_USB_ACCESSORY,
-      AudioDeviceInfo.TYPE_USB_HEADSET -> "usb"
-      AudioDeviceInfo.TYPE_TELEPHONY -> "telephony"
-      AudioDeviceInfo.TYPE_HDMI,
-      AudioDeviceInfo.TYPE_HDMI_ARC,
-      AudioDeviceInfo.TYPE_HDMI_EARC -> "hdmi"
-      AudioDeviceInfo.TYPE_FM_TUNER -> "fm"
-      AudioDeviceInfo.TYPE_LINE_ANALOG,
-      AudioDeviceInfo.TYPE_LINE_DIGITAL -> "line"
-      else -> "unknown"
-    }
-  }
+  private fun normalizeInputDeviceKind(type: Int): String =
+    com.sherpaonnx.audio.session.AudioInputKinds.kindOf(type)
 
   private external fun nativeInstallJSI(jsiRuntimePointer: Long): Boolean
 
@@ -392,6 +376,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     super.initialize()
     tryInstallJsiBindings()
     com.sherpaonnx.audio.session.PaAudioSessionCoordinator.initialize(reactApplicationContext)
+    inputDevicesListenerRemove?.invoke()
+    inputDevicesListenerRemove = com.sherpaonnx.audio.session.PaAudioSessionCoordinator.addInputDevicesListener {
+      emitDeviceEvent("pipelineAudioInputsChanged", Arguments.createMap())
+    }
     PipelineAudioRegistry.initializeWithCacheDir(
       reactApplicationContext,
       reactApplicationContext.cacheDir
@@ -402,6 +390,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry.initializeWithCacheDir(
       reactApplicationContext.cacheDir
     )
+  }
+
+  private fun emitDeviceEvent(name: String, payload: com.facebook.react.bridge.WritableMap) {
+    try {
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(name, payload)
+    } catch (_: Exception) {
+      // The React context may already be gone.
+    }
   }
 
   private fun emitPipelineLiveAudioChunk(event: com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent) {
@@ -429,6 +427,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun invalidate() {
     super.invalidate()
     memoryPressureMonitor.uninstall()
+    inputDevicesListenerRemove?.invoke()
+    inputDevicesListenerRemove = null
     micToLiveSink?.stop()
     micToLiveSink = null
     com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = null
@@ -3879,19 +3879,61 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val sink = com.sherpaonnx.audio.pipeline.MicToLiveBufferSink(
           context = reactApplicationContext,
           liveEntry = liveEntry,
-          onError = { msg ->
-            val eventEmitter = reactApplicationContext
-              .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-            val payload = Arguments.createMap()
-            payload.putString("message", msg)
-            payload.putString("liveBufferId", liveBufferId)
-            eventEmitter.emit("pipelineLiveAudioError", payload)
+          listener = object : com.sherpaonnx.audio.pipeline.MicCaptureListener {
+            override fun onInputChanged(input: com.sherpaonnx.audio.pipeline.MicInputInfo?, reason: String) {
+              val payload = Arguments.createMap()
+              payload.putString("type", "inputChanged")
+              payload.putString("liveBufferId", liveBufferId)
+              payload.putString("reason", reason)
+              if (input != null) {
+                val inputMap = Arguments.createMap()
+                inputMap.putString("id", input.id)
+                inputMap.putString("name", input.name)
+                inputMap.putString("kind", input.kind)
+                payload.putMap("input", inputMap)
+              }
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onPaused(reason: String) {
+              val payload = Arguments.createMap()
+              payload.putString("type", "paused")
+              payload.putString("liveBufferId", liveBufferId)
+              payload.putString("reason", reason)
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onResumed() {
+              val payload = Arguments.createMap()
+              payload.putString("type", "resumed")
+              payload.putString("liveBufferId", liveBufferId)
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onInterruptionEnded(shouldResume: Boolean) {
+              val payload = Arguments.createMap()
+              payload.putString("type", "interruptionEnded")
+              payload.putString("liveBufferId", liveBufferId)
+              payload.putBoolean("shouldResume", shouldResume)
+              emitDeviceEvent("pipelineLiveMicEvent", payload)
+            }
+
+            override fun onError(code: String, message: String) {
+              val payload = Arguments.createMap()
+              payload.putString("code", code)
+              payload.putString("message", message)
+              payload.putString("liveBufferId", liveBufferId)
+              emitDeviceEvent("pipelineLiveAudioError", payload)
+            }
           },
           logTag = NAME
         )
         micToLiveSink = sink
         sink.start()
         promise.resolve(null)
+      } catch (e: com.sherpaonnx.audio.pipeline.MicCaptureException) {
+        micToLiveSink = null
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
       } catch (e: IllegalArgumentException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
       } catch (e: IllegalStateException) {
@@ -3902,6 +3944,56 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.reject(code, e.message, e)
       } catch (e: Exception) {
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+      }
+    }
+  }
+
+  override fun pauseMicToLiveAudioBuffer(promise: Promise) {
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_CAPTURE_FAILED") {
+      val sink = micToLiveSink
+      if (sink == null || !sink.isRunning) {
+        promise.reject(
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE,
+          "No microphone capture to pause"
+        )
+        return@runOffModuleThread
+      }
+      sink.pause()
+      promise.resolve(null)
+    }
+  }
+
+  override fun getMicCaptureState(promise: Promise) {
+    val sink = micToLiveSink
+    val map = Arguments.createMap()
+    if (sink == null || !sink.isRunning) {
+      map.putString("state", "idle")
+      map.putNull("pauseReason")
+      map.putNull("liveBufferId")
+    } else {
+      val reason = sink.currentPauseReason
+      map.putString("state", if (reason == null) "recording" else "paused")
+      if (reason == null) map.putNull("pauseReason") else map.putString("pauseReason", reason)
+      map.putString("liveBufferId", sink.liveBufferId)
+    }
+    promise.resolve(map)
+  }
+
+  override fun resumeMicToLiveAudioBuffer(promise: Promise) {
+    runOffModuleThread("liveAudioCapture", promise, "AUDIO_CAPTURE_FAILED") {
+      val sink = micToLiveSink
+      if (sink == null || !sink.isRunning) {
+        promise.reject(
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE,
+          "No microphone capture to resume"
+        )
+        return@runOffModuleThread
+      }
+      try {
+        sink.resume()
+        promise.resolve(null)
+      } catch (e: com.sherpaonnx.audio.pipeline.MicCaptureException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
       }
     }

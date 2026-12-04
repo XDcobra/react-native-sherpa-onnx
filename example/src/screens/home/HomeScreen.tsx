@@ -220,6 +220,16 @@ const FEATURES: HomeFeature[] = [
     implemented: true,
   },
   {
+    id: 'mic_input_routing',
+    sectionTitle: 'Voice Activity',
+    title: 'Microphone Input Routing',
+    description:
+      'List and pick the mic input (built-in, Bluetooth, wired), switch while recording, watch input and interruption events',
+    icon: 'mic-outline',
+    screen: 'MicInputRouting',
+    implemented: true,
+  },
+  {
     id: 'vad',
     sectionTitle: 'Voice Activity',
     title: 'Voice Activity Detection',

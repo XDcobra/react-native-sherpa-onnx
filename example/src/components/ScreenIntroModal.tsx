@@ -133,6 +133,10 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
     title: 'Audio mix',
     body: 'Test harness for the native mixer: pick a preset (ducking, crossfade, mute range, mono voice over stereo music) or a 4 / 8 / 16 clip load test. Play changes the plan live with no restart; the readouts show length, channels, levels per region, native memory and underruns.',
   },
+  MicInputRouting: {
+    title: 'Microphone input routing',
+    body: 'Lists the mic inputs (built-in, Bluetooth, wired, USB) and picks one before or during a recording. The recording keeps going in the same buffer when the input changes; the event log shows input changes, interruptions and input loss, and the level readout is computed from the recorded samples. Run switch test records on every input in turn and prints the numbers.',
+  },
   VideoPreview: {
     title: 'Video preview player',
     body: 'Loads a bundled H.264 + AAC clip from test_videos/ into an OfflineVideoBuffer, then attaches VideoPreviewView. Use play, pause, seek, and frame step to smoke-test the preview player. Unsupported audio keeps video playing and surfaces audioUnavailable.',
