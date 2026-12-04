@@ -65,6 +65,8 @@ struct TextSegment {
 	std::vector<std::string> tokens;
 	/** Token start times in µs. */
 	std::vector<int64_t> timestamps;
+	/** Stream-timeline position of the segment start in µs; -1 when unknown. */
+	int64_t startTimeUs = -1;
 	std::string source;
 	int segmentIndex;
 	std::string metaJson;
@@ -725,7 +727,8 @@ struct TxtLiveEntry {
 					  const std::vector<std::string> &tokens = {},
 					  const std::vector<int64_t> &timestamps = {},
 					  const std::string &source = "unknown",
-					  const std::string &metaJsonArg = {}) {
+					  const std::string &metaJsonArg = {},
+					  int64_t startTimeUs = -1) {
 		int committedSegmentIndex = -1;
 		TextSegment committedSegment;
 		bool hasCommittedSegment = false;
@@ -742,6 +745,7 @@ struct TxtLiveEntry {
 				seg.text = text;
 				seg.tokens = tokens;
 				seg.timestamps = timestamps;
+				seg.startTimeUs = startTimeUs;
 				seg.source = source;
 				seg.segmentIndex = (int)(evictedCount + (int64_t)segments.size());
 				seg.metaJson = metaJsonArg;

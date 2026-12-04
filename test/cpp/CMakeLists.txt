@@ -1037,6 +1037,14 @@ set_tests_properties(textbuffer_host_test PROPERTIES
 
 
 
+# Streaming STT result JSON helper (header only, no sherpa libs)
+add_executable(online_stt_result_json_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/online_stt_result_json_test.cpp")
+target_include_directories(online_stt_result_json_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt")
+target_link_libraries(online_stt_result_json_test PRIVATE ${TEXTBUFFER_GTEST_LIBS})
+add_test(NAME online_stt_result_json_test COMMAND $<TARGET_FILE:online_stt_result_json_test>)
+
 # SegmentBuffer shared registry host tests (always-on, including SEG2 spool smoke)
 set(SEGMENTBUFFER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/segmentbuffer")
 set(SEGMENTBUFFER_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/segmentbuffer")

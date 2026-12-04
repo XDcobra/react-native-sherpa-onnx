@@ -115,7 +115,9 @@ std::string segmentsToJson(const std::vector<TextSegment> &segments) {
       if (t > 0) out << ',';
       out << seg.timestamps[t];
     }
-    out << "]}";
+    out << "]";
+    if (seg.startTimeUs >= 0) out << ",\"startTimeUs\":" << seg.startTimeUs;
+    out << "}";
   }
   out << ']';
   return out.str();
@@ -223,14 +225,15 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeAppendText(JNIEnv *env,
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCommitSegment(
     JNIEnv *env, jclass, jstring liveId, jstring text, jobjectArray tokens, jlongArray timestampsUs,
-    jstring source, jstring metaJson) {
+    jstring source, jstring metaJson, jlong startTimeUs) {
   auto live = txt_get_live_entry(jstringToUtf8(env, liveId));
   if (!live) return -1;
   try {
     return live->commitSegment(jstringToContentUtf8(env, text),
                                jstringArrayToContentUtf8(env, tokens),
                                jlongArrayToVector(env, timestampsUs), jstringToUtf8(env, source),
-                               jstringToContentUtf8(env, metaJson));
+                               jstringToContentUtf8(env, metaJson),
+                               static_cast<int64_t>(startTimeUs));
   } catch (...) {
     return -1;
   }

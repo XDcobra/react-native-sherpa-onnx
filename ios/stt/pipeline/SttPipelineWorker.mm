@@ -128,7 +128,8 @@ void SttPipelineWorker::runLoop() {
                 result.timestampsUs,
                 "stt_stream",
                 txtMetaJsonFromDict(segmentMeta),
-                &err
+                &err,
+                result.startTimeUs
               )) {
             throw std::runtime_error("Failed to commit text segment: " + err);
           }
@@ -240,7 +241,8 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
           result.timestampsUs,
           "stt_stream",
           txtMetaJsonFromDict(segmentMeta),
-          &err
+          &err,
+          result.startTimeUs
         )) {
       throw std::runtime_error("Failed to commit flushed text segment: " + err);
     }

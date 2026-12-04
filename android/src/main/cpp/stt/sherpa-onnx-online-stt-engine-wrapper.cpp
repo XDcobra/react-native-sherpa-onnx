@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "sherpa-onnx-online-stt-result-json.h"
 #include "../ort/OomInjection.h"
 
 #include <cmath>
@@ -471,6 +472,15 @@ OnlineSttStreamResult OnlineSttWrapper::getResult(
   r.timestampsUs.reserve(res.timestamps.size());
   for (float s : res.timestamps) {
     r.timestampsUs.push_back(static_cast<int64_t>(std::llround(static_cast<double>(s) * 1e6)));
+  }
+  // start_time exists only in the result JSON (see the parser). Models without
+  // token times (e.g. streaming paraformer) never fill it, so 0 would be a wrong
+  // value, not a position.
+  double startSeconds = 0.0;
+  if (!r.timestampsUs.empty() &&
+      ParseOnlineResultStartTimeSeconds(res.json, &startSeconds) &&
+      startSeconds >= 0.0) {
+    r.startTimeUs = static_cast<int64_t>(std::llround(startSeconds * 1e6));
   }
   return r;
 }

@@ -6823,6 +6823,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             val tsArr = Arguments.createArray()
             segment.timestampsUs.forEach { tsArr.pushDouble(it.toDouble()) }
             putArray("timestampsUs", tsArr)
+            segment.startTimeUs?.let { putDouble("startTimeUs", it.toDouble()) }
           }
           if (includeMeta && segment.meta != null) {
             com.sherpaonnx.text.pipeline.LiveTextJsonMeta.packMetaMap(segment.meta)?.let { metaMap ->

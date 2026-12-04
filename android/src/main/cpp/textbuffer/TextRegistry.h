@@ -59,7 +59,8 @@ bool txt_live_append_text(const std::shared_ptr<TxtLiveEntry> &entry, const std:
 bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                              const std::vector<std::string> &tokens,
                              const std::vector<int64_t> &timestamps, const std::string &source,
-                             const std::string &metaJson = {}, std::string *error = nullptr);
+                             const std::string &metaJson = {}, std::string *error = nullptr,
+                             int64_t startTimeUs = -1);
 bool txt_live_snapshot_text(const std::shared_ptr<TxtLiveEntry> &entry, std::string *textOut,
                             std::string *error = nullptr);
 /** UTF-16 length of the current live partial window (no string materialize). */

@@ -1170,6 +1170,9 @@ static void txt_emit_live_text_segment_event(
                     [tsArr addObject:@((double)ts)];
                 }
                 segmentMap[@"timestampsUs"] = tsArr;
+                if (seg.startTimeUs >= 0) {
+                    segmentMap[@"startTimeUs"] = @((double)seg.startTimeUs);
+                }
             }
 
             if (includeMeta && !seg.metaJson.empty()) {

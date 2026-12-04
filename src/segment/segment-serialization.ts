@@ -23,6 +23,9 @@ function parseTextSegment(raw: Record<string, unknown>): TextSegment {
     ...(Array.isArray(raw.timestampsUs)
       ? { timestampsUs: raw.timestampsUs.map((v) => Number(v)) }
       : {}),
+    ...(typeof raw.startTimeUs === 'number' && Number.isFinite(raw.startTimeUs)
+      ? { startTimeUs: raw.startTimeUs }
+      : {}),
     ...(typeof raw.lang === 'string' ? { lang: raw.lang } : {}),
     ...(isRecord(raw.meta) ? { meta: raw.meta } : {}),
   };
