@@ -416,6 +416,8 @@ static NSString *TtsTrimmedString(NSString *value) {
         NSNumber *maxNumSentences = nil;
         NSNumber *silenceScale = nil;
         NSString *provider = nil;
+        NSString *lexiconLanguageId = nil;
+        NSString *lexicon = nil;
     } snap;
     {
         std::lock_guard<std::mutex> lock(g_tts_mutex);
@@ -438,6 +440,8 @@ static NSString *TtsTrimmedString(NSString *value) {
         snap.maxNumSentences = inst->maxNumSentences;
         snap.silenceScale = inst->silenceScale;
         snap.provider = inst->provider;
+        snap.lexiconLanguageId = inst->lexiconLanguageId;
+        snap.lexicon = inst->lexicon;
     }
 
     NSNumber *nextNoiseScale = nil;
