@@ -1,14 +1,9 @@
-import {
-  exists,
-  mkdir,
-  readFile,
-  writeFile,
-} from '@dr.pogodin/react-native-fs';
+import { readTextFileOrNull, writeTextFile } from '../fileio/textFile';
 import { rederiveCatalogFields } from './catalogHints';
 import { CACHE_TTL_MINUTES } from './constants';
 import { emitModelsListUpdated } from './downloadEvents';
 import { filterLanguageIdWhisperModels } from './languageIdWhisper';
-import { getCacheDir, getCachePath, getPrimaryAssetFilename } from './paths';
+import { getCachePath, getPrimaryAssetFilename } from './paths';
 import {
   DownloadError,
   DOWNLOAD_ERROR_CODES,
@@ -138,12 +133,10 @@ async function loadCacheFromDisk(
     return memoryCache;
   }
 
-  const cachePath = getCachePath(category, sourceId);
-  if (!(await exists(cachePath))) {
+  const raw = await readTextFileOrNull(getCachePath(category, sourceId));
+  if (raw === null) {
     return null;
   }
-
-  const raw = await readFile(cachePath, 'utf8');
   const parsed = JSON.parse(raw) as CachePayloadWithSource;
 
   // The stored detect fields are a snapshot of the detect that wrote the file; derive
@@ -162,14 +155,12 @@ async function saveCache(
   sourceId: string,
   payload: CachePayload
 ): Promise<void> {
-  await mkdir(getCacheDir());
-  await writeFile(
+  await writeTextFile(
     getCachePath(category, sourceId),
     JSON.stringify({
       ...payload,
       sourceId,
-    }),
-    'utf8'
+    })
   );
 
   memoryCacheBySourceCategory.set(cacheKey(category, sourceId), payload);

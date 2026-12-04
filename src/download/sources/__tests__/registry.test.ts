@@ -1,9 +1,11 @@
 jest.mock('@dr.pogodin/react-native-fs', () => ({
   DocumentDirectoryPath: '/mock/docs',
-  exists: jest.fn(),
-  readFile: jest.fn(),
-  writeFile: jest.fn(),
   mkdir: jest.fn(),
+}));
+
+jest.mock('../../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: { readText: jest.fn(), saveText: jest.fn() },
 }));
 
 jest.mock('../../../detect', () => ({
@@ -11,7 +13,7 @@ jest.mock('../../../detect', () => ({
   detectModelResultMatchesCategory: jest.fn(() => true),
 }));
 
-import { exists, readFile } from '@dr.pogodin/react-native-fs';
+import NativeSherpaOnnx from '../../../NativeSherpaOnnx';
 import { ModelCategory } from '../../types';
 import { getModelById, clearMemoryCacheForCategory } from '../../registry';
 import {
@@ -89,17 +91,10 @@ describe('source registry', () => {
   it('falls back to secondary registered sources in getModelById when omitted or default', async () => {
     clearMemoryCacheForCategory(ModelCategory.Diarization);
 
-    const mockExists = exists as unknown as jest.Mock;
-    const mockReadFile = readFile as unknown as jest.Mock;
+    const mockReadText = NativeSherpaOnnx.readText as unknown as jest.Mock;
 
-    mockExists.mockImplementation(async (path: string) => {
-      if (path.includes('diarization-models')) {
-        return true;
-      }
-      return false;
-    });
-
-    mockReadFile.mockImplementation(async (path: string) => {
+    mockReadText.mockImplementation(async (source: { path: string }) => {
+      const path = source.path;
       if (path.includes('diarization-models--github_xdcobra.json')) {
         return JSON.stringify({
           lastUpdated: new Date().toISOString(),
@@ -146,7 +141,9 @@ describe('source registry', () => {
           ],
         });
       }
-      throw new Error(`File not found: ${path}`);
+      throw Object.assign(new Error(`File not found: ${path}`), {
+        code: 'FILEIO_NOT_FOUND',
+      });
     });
 
     // 1. Model present in default source

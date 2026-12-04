@@ -3147,6 +3147,14 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
+   * Read a whole file as text. Reads and decodes natively on a background thread, so the
+   * text reaches JS as one string (no base64 / `Buffer` round trip on the JS thread).
+   * A leading UTF-8 byte order mark is removed. Rejects with `FILEIO_NOT_FOUND` when the
+   * source does not exist and `FILEIO_READ_FAILED` when it cannot be read or is not valid UTF-8.
+   */
+  readText(source: Object, encoding: string): Promise<string>;
+
+  /**
    * Write text to a destination.
    * @returns { outputKind: string, outputPath: string }
    */

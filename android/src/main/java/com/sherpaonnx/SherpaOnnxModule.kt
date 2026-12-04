@@ -9325,6 +9325,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     fileIOHelper.copyFile(source, destination, overwrite, createParentDirectories, operationId, promise)
   }
 
+  override fun readText(source: ReadableMap, encoding: String, promise: Promise) {
+    decodeExecutor.execute { fileIOHelper.readText(source, encoding, promise) }
+  }
+
   override fun saveText(
     text: String,
     destination: ReadableMap,
