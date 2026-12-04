@@ -340,6 +340,15 @@ function getLiveTextBufferSegments(
 const segments = await getLiveTextBufferSegments(live, 0, 32);
 ```
 
+With `includeTimestamps: true` a segment from a streaming STT pipeline carries `timestampsUs` (start of each token) and `startTimeUs` (start of the segment). Token times count from the segment start, because the recognizer restarts at every endpoint; `startTimeUs` is that start on the stream timeline (µs since the first sample fed to the recognizer), so a token sits at `startTimeUs + timestampsUs[i]`:
+
+```ts
+const [seg] = await getLiveTextBufferSegments(live, 0, 1, { includeTimestamps: true });
+const firstTokenUs = (seg.startTimeUs ?? 0) + (seg.timestampsUs?.[0] ?? 0);
+```
+
+`startTimeUs` marks where the recognizer began the segment (after the previous endpoint), not the first word. It is absent for segments added with `appendLiveTextSegment` and for models without token times (e.g. streaming paraformer).
+
 #### `getLiveTextBufferSegmentCount(liveBuffer)`
 
 ```ts

@@ -99,7 +99,16 @@ function listAvailableInputDevices(): Promise<
 >;
 ```
 
-Lists selectable input devices for `inputDeviceId`.
+Lists selectable input devices for `inputDeviceId`:
+
+```ts
+const inputs = await listAvailableInputDevices();
+await setPipelineAudioRoutePreference({ inputDeviceId: inputs[0].id });
+```
+
+Only inputs the SDK's capture can record from are listed, each with a name that tells it apart (`Built-in microphone (bottom)`, `Built-in microphone (back)`, the product name of a USB or Bluetooth input). Android's routing table also holds entries no app can record from, such as the voice-call receive path and the system's remote submix; they are left out, and `setPipelineAudioRoutePreference` rejects their ids with `AUDIO_SESSION_ROUTE_FAILED`. On iOS each port of `AVAudioSession.availableInputs` is one entry (the built-in microphone is one port; the system picks its front, back or bottom data source).
+
+A preferred input that delivers no audio is dropped when the recording pauses with `input_lost`; see [mic pause, resume and input loss](./audiobuffer-streaming.md#mic-pause-resume-input-changes-and-input-loss).
 
 ### `listAvailableOutputDevices()`
 
