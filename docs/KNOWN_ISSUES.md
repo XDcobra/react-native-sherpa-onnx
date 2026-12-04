@@ -23,7 +23,7 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 
 3. **Not the same thing:** `https://github.com/k2-fsa/sherpa-onnx/releases/download/hr-files/lexicon.txt` is for nodejs HR-TTS examples, not documented as the Emilia Zipvoice lexicon.
 
-**SDK:** Zipvoice `lexicon` is optional at detect/validate/init. Put `lexicon.txt` / `lexicon-*.txt` in the model folder (auto) or set `customConfig.lexicon`. For pre-tokenized ZipVoice input, use `synthesize({ tokens })`.
+**SDK:** Zipvoice `lexicon` is optional at detect/validate/init. Put `lexicon.txt` / `lexicon-*.txt` in the model folder, pass the init option `lexicon`, or set `customConfig.lexicon`. For pre-tokenized ZipVoice input, use `synthesize({ tokens })`.
 
 ---
 

@@ -306,33 +306,12 @@ function ensureModel(
 
 One-call flow: ready check → resume extraction → resume download → extract archive → download. Integrity: see [table](#integrity-download--extractmodel).
 
-A model that is already installed but lacks a [supplement file](#supplement-files) its catalog entry lists gets only that file downloaded before `ensureModel` returns (with `onProgress` and `signal` as usual). Call `ensureModel` before each use to pick up such repairs. The repair is best effort: when it fails (for example offline) `ensureModel` returns the installed model as it is and the next call tries again; only a cancel or pause through `signal` is thrown.
-
-### Supplement files
-
-Some packs need a file that the source publishes as a separate asset of the same release. Upstream removed espeak-ng, so TTS text frontends read words only through lexicon files; English packs built for espeak-ng, and ZipVoice zh-en with only its Chinese lexicon, need `lexicon-en-us.txt` from the `tts-models` release. No model ids are listed anywhere; two stages decide:
-
-1. Catalog: when the name-based detection finds a lexicon model type (VITS/Piper, Matcha, Kokoro, Kitten, ZipVoice) with English among its languages, the GitHub catalog lists the file in `ModelMeta.supplements` with its size and digest, and `bytes` includes it. Types that load one lexicon only get it for English-only models, since packs for several languages ship their own lexicons.
-2. After extraction, the pack's files decide: ZipVoice (loads every lexicon) gets it when none of its lexicons is English; the other types only when the pack has no lexicon at all and still carries `espeak-ng-data`. A pack with its own lexicon keeps its choice, because those types load one lexicon only.
-
-```mermaid
-flowchart LR
-  A[archive downloaded] --> B[extract] --> C[supplements into the model directory] --> D[ready marker]
-  E[installed model, supplement missing] -->|ensureModel| C
-```
-
-- The file goes into the model directory the engine reads, after extraction and before the model counts as downloaded. A file the pack already ships is kept; a listed file the pack does not need is skipped and counted as done in the progress.
-- Progress continues in phase `downloading` from the archive bytes; `assetIndex` / `assetCount` include the supplements.
-- SHA-256 is checked like the archive's (`verifyChecksum`, `onChecksumMismatch`). The file is written as `<name>.part` and moved into place only after the check.
-- Cancel: the usual cleanup runs. Failure: the model is not marked ready; the archive stays, so the next `ensureModel` extracts again and retries the file.
-- A cached catalog without `supplements` gets them with `refreshModels`.
-
 ### espeak-ng-data is not kept
 
 The SDK does not read `espeak-ng-data` (it is GPL data, about 20 MB unpacked), so downloads leave it out:
 
 - **Hugging Face folder models:** files under `espeak-ng-data/` are not in the asset list, so sizes, progress and checksums only cover what is downloaded.
-- **Archives:** the extraction is native and writes every entry; right after it the download empties the pack's top-level `espeak-ng-data/` and keeps the empty directory. The archive checksum is unchanged. The empty directory is the marker the lexicon decision above reads, also when an installed pack is repaired later. Archives you extract yourself with `extractArchive` are not touched.
+- **Archives:** the extraction is native and writes every entry; right after it the download empties the pack's top-level `espeak-ng-data/` and keeps the empty directory. The archive checksum is unchanged. Archives you extract yourself with `extractArchive` are not touched.
 
 ## Registry
 
@@ -400,6 +379,107 @@ function clearModelsCache(
 
 Deletes local cache for one category and optionally one source.
 
+## Lexicons
+
+Upstream removed espeak-ng, so VITS/Piper, Mimic3, Matcha, Kokoro, Kitten and ZipVoice turn words into tokens only through lexicon files; a word that is in none of the loaded lexicons is skipped. The SDK does not decide which lexicon a model needs. It lists the lexicons a source publishes, downloads one into a folder shared by all models, and lets you pass it when the model starts ([`lexicon` init option](tts-offline.md#lexicons)). Your app maps models to lexicons, downloads them when needed and deletes them when no model uses them.
+
+```mermaid
+flowchart LR
+  A[refreshLexicons] --> B[listLexicons]
+  B --> C[downloadLexicon]
+  C --> D[getLexiconPath]
+  D --> E["createTts({ lexicon })"]
+```
+
+Lexicons come from the `lexicon-<id>.txt` assets of the source's TTS release (`github_k2_fsa`: `tts-models`; today `lexicon-en-us.txt`, `lexicon-vi.txt`, `lexicon-zh-g2pw.txt`). The catalog uses the same cache, TTL and `source` option as the model catalog. A source that publishes no lexicons fails with `DOWNLOAD_SOURCE_LIST_FAILED`.
+
+Files are stored in `/Documents/sherpa-onnx/lexicons/sources/<sourceId>/<fileName>`, one copy for all models. `deleteModel` and `purgeAll` do not touch them.
+
+### `refreshLexicons(options?)`
+
+```ts
+function refreshLexicons(options?: {
+  source?: string | 'default';
+  forceRefresh?: boolean;
+  cacheTtlMinutes?: number;
+  signal?: AbortSignal;
+}): Promise<LexiconMeta[]>;
+```
+
+Fetches the lexicon assets of the source and caches them (like [`refreshModels`](#refreshmodelscategory-options)).
+
+```ts
+const lexicons = await refreshLexicons({ forceRefresh: true });
+```
+
+### `listLexicons(options?)`
+
+```ts
+function listLexicons(options?: { source?: string | 'default' }): Promise<LexiconMeta[]>;
+```
+
+Cached catalog, no network (empty until `refreshLexicons` ran). `LexiconMeta`: `fileName`, `sourceId`, `languageId` (raw id of `lexicon-<id>.txt`, e.g. `en-us`, `vi`, `zh-g2pw`), `language?` and `region?` (set only when the id is a language or language-region pair: `en-us` gives `en` / `US`), `url`, `bytes?`, `sha256?`.
+
+```ts
+const vi = (await listLexicons()).find((l) => l.language === 'vi');
+```
+
+### `getLexiconsCacheStatus(options?)`
+
+```ts
+function getLexiconsCacheStatus(options?: { source?: string | 'default' }): Promise<CacheStatus>;
+```
+
+When the lexicon catalog was last fetched (`lastUpdated`, `null` before the first refresh).
+
+### `downloadLexicon(fileName, options?)`
+
+```ts
+function downloadLexicon(
+  fileName: string,
+  options?: {
+    source?: string | 'default';
+    onProgress?: (progress: Progress) => void;
+    signal?: AbortSignal;
+    overwrite?: boolean;
+    verifyChecksum?: boolean;
+    onChecksumMismatch?: (info: ChecksumMismatchInfo) => Promise<boolean>;
+  }
+): Promise<{ fileName: string; path: string; downloaded: boolean }>;
+```
+
+Downloads one lexicon into the shared folder. The catalog is refreshed once when it does not list `fileName`. Checks free disk space first, reports `onProgress`, cancels through `signal`, verifies size and SHA-256 and moves the file into place only when both passed, so a lexicon in the folder is always complete. A file that is already there is kept (`downloaded: false`) unless `overwrite` is set.
+
+Errors: `DOWNLOAD_LEXICON_NOT_FOUND` (the source publishes no such file), `DOWNLOAD_DISK_SPACE_INSUFFICIENT`, `DOWNLOAD_INTEGRITY_TRUNCATED`, `DOWNLOAD_INTEGRITY_CHECKSUM_MISMATCH`, the source errors of the catalog fetch, and an `AbortError` after cancel.
+
+```ts
+const { path } = await downloadLexicon('lexicon-vi.txt', { onProgress: (p) => setPct(p.percent) });
+```
+
+### `listDownloadedLexicons(options?)`
+
+```ts
+function listDownloadedLexicons(options?: { source?: string | 'default' }): Promise<DownloadedLexicon[]>;
+```
+
+Lexicons in the shared folder: `fileName`, `sourceId`, `path`, `sizeBytes`, `languageId`, `language?`, `region?`.
+
+### `getLexiconPath(fileName, options?)`
+
+```ts
+function getLexiconPath(fileName: string, options?: { source?: string | 'default' }): Promise<string | null>;
+```
+
+Local path of a downloaded lexicon, `null` when it is not downloaded. Pass it to the TTS init option `lexicon` as `{ kind: 'fs', path }`.
+
+### `deleteLexicon(fileName, options?)`
+
+```ts
+function deleteLexicon(fileName: string, options?: { source?: string | 'default' }): Promise<boolean>;
+```
+
+Deletes a downloaded lexicon; resolves `false` when it was not there. The SDK does not track which model uses a lexicon: keep your own reference count and delete only when no model needs the file.
+
 ## Sources
 
 ### Source registry and defaults
@@ -462,10 +542,10 @@ Automatic checks before/around unpack. A digest the source reports for the asset
 
 | Check | When | Opt-out |
 | --- | --- | --- |
-| Archive size vs its asset `bytes` (`model.bytes` also counts supplements) | size known and on-disk size smaller | none |
+| Archive size vs its asset `bytes` | size known and on-disk size smaller | none |
 | [`probeArchiveIntegrity`](extraction.md#probearchiveintegrityfilepath-options) | path ends with `.tar.bz2` / `.tar.zst` / `.tar.gz` / `.tar.xz` | `enableIntegrityProbe: false` |
 | SHA-256 vs `model.sha256` | digest known | `verifyChecksum: false` |
-| SHA-256 of each supplement vs its `sha256` | digest known | `verifyChecksum: false` |
+| SHA-256 of a [lexicon](#lexicons) vs its catalog `sha256` | digest known | `verifyChecksum: false` |
 
 On a SHA-256 mismatch the model's entry is reloaded from its source once (bypassing the catalog cache). If the source replaced the file and the download matches the new digest, it is accepted; otherwise it is rejected as before.
 
@@ -507,7 +587,7 @@ function resumeDownload(
 ): Promise<DownloadResult>;
 ```
 
-Resumes a paused/interrupted download. For a failed download (`phase: 'failed'`, see below) it continues from the entry's `retryFrom` step. A download paused while its supplement files were fetched (`resumeFrom: 'finish'`) skips the transfer and extraction and only finishes the install. Nothing is retried unless you call it.
+Resumes a paused/interrupted download. For a failed download (`phase: 'failed'`, see below) it continues from the entry's `retryFrom` step. Nothing is retried unless you call it.
 
 ```ts
 const failed = (await getIncompleteDownloads(cat)).find((d) => d.phase === 'failed');
@@ -525,7 +605,7 @@ function getIncompleteDownloads(
 
 Lists paused/interrupted downloads and downloads whose post-download processing failed in one category/source. Discriminate on `phase`:
 
-- `'downloading'` — paused or interrupted download (`InterruptedDownload`: `resumeFrom`, `startedAt`, `downloadPath`, `bytesDownloaded?`, `totalBytes?`). `resumeFrom` is `'download'` (transfer or extraction continues) or `'finish'` (paused while fetching supplements: the extracted model dir is kept, the archive is deleted unless `deleteArchiveAfterExtract: false`, and a resume only fetches the supplements and writes the ready marker).
+- `'downloading'` — paused or interrupted download (`InterruptedDownload`: `startedAt`, `downloadPath`, `bytesDownloaded?`, `totalBytes?`).
 - `'failed'` — `FailedDownload`: `failedStep`, `errorCode` (a `DOWNLOAD_*` code), `message`, `retryFrom`, `failedAt`, plus `modelId`, `sourceId`, `model`.
 
 ```ts
@@ -545,11 +625,10 @@ On a failure the SDK keeps only what the retry step needs and deletes the rest.
 | `extract`     | truncated archive, extraction error                     | nothing                                        | `download`  |
 | `checksum`    | SHA-256 mismatch (extraction stream or file)            | nothing                                        | `download`  |
 | `validate`    | extracted files fail validation                         | nothing                                        | `download`  |
-| `supplements` | a supplement file could not be fetched or verified      | extracted model directory                      | `finish`    |
 | `finalize`    | ready marker or manifest could not be written           | extracted model directory                      | `finish`    |
 
 - `download`: a retry starts a fresh download and first reloads the model's catalog entry from its source (new digest if the file was replaced).
-- `finish`: a retry only fetches the missing supplement files and writes the ready marker; the archive is not needed and is deleted (kept only with `deleteArchiveAfterExtract: false`).
+- `finish`: a retry only writes the ready marker and the manifest; the archive is not needed and is deleted (kept only with `deleteArchiveAfterExtract: false`).
 - A failed extraction is not told apart from a corrupt archive, so it always retries from `download`.
 - A successful retry, `deleteIncompleteDownload`, `deleteModel` or a new `downloadModel` (also with `overwrite`) removes the record. A failed retry writes a fresh one.
 
@@ -834,9 +913,7 @@ type ModelMeta = {
   sourceId: string;
   layout: SourceAssetLayout;
   assets: SourceAssetEntry[];
-  /** Files the pack does not ship, downloaded into the model directory. */
-  supplements?: SourceAssetEntry[];
-  /** Total download size: assets plus supplements. */
+  /** Total download size of every asset. */
   bytes: number;
   sha256?: string;
   category: ModelCategory;
@@ -909,6 +986,7 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT`  | Unsupported archive format (layout or probe)     |
 | `DOWNLOAD_VALIDATION_FAILED`           | Extracted files failed validation                |
 | `DOWNLOAD_FINALIZE_FAILED`             | Ready marker or manifest could not be written    |
+| `DOWNLOAD_LEXICON_NOT_FOUND`           | The source publishes no lexicon with that file name |
 | `DOWNLOAD_DISK_SPACE_INSUFFICIENT`     | Available disk is below required threshold       |
 | `DOWNLOAD_CANCELLED`                   | Explicit cancellation/abort                      |
 | `DOWNLOAD_PAUSED`                      | Explicit pause state                             |

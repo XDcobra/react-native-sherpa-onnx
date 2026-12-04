@@ -92,7 +92,7 @@ await releasePipelineTextBuffer(textBuf);
 // keep audioBuf until you've saved/played it, then release
 ```
 
-**ZipVoice lexicons.** ZipVoice reads text only through its lexicons and skips every word that is in none of them, without an error. The distilled zh-en packs ship a Chinese `lexicon.txt` only, so English text and English reference transcripts need an English lexicon too, or the output is short and unintelligible. The model download puts [`lexicon-en-us.txt`](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt) into the model folder ([supplement files](download-manager.md#supplement-files)); for a pack installed before that, `ensureModel` fetches it. For ZipVoice, auto init loads **every** detected lexicon (unless `lexiconLanguageId` picks one) and fails with `TTS_LEXICON_MISSING` when it finds lexicons but no English one. With `initMode: 'custom'`, pass both: `customConfig.lexicon: [zhLexicon, enLexicon]`.
+**ZipVoice lexicons.** ZipVoice reads text only through its lexicons and skips every word that is in none of them, without an error. The distilled zh-en packs ship a Chinese `lexicon.txt` only, so English text and English reference transcripts need an English lexicon too, or the output is short and unintelligible. Download `lexicon-en-us.txt` and pass both lexicons at init: `lexicon: [zhLexicon, enLexicon]` (see [Lexicons](#lexicons)).
 
 ### 2b) Supertonic `numSteps` without voice cloning
 
@@ -190,19 +190,33 @@ const run = tts.synthesize(textBuf, audioBuf, {
 
 | `modelType` | Required files | Custom-init keys |
 | --- | --- | --- |
-| `vits` | `ttsModel`, `tokens` | `ttsModel`, `tokens` (+ optional `lexicon`) |
-| `matcha` | `acousticModel`, `vocoder`, `tokens` | `acousticModel`, `vocoder`, `tokens` (+ optional `lexicon`) |
-| `kokoro`, `kitten` | `ttsModel`, `tokens`, `voices` | same as required (+ optional `lexicon`) |
+| `vits` | `ttsModel`, `tokens` | `ttsModel`, `tokens` (+ optional `lexicon`, one `FileSource`) |
+| `matcha` | `acousticModel`, `vocoder`, `tokens` | `acousticModel`, `vocoder`, `tokens` (+ optional `lexicon`, one `FileSource` or an array) |
+| `kokoro`, `kitten` | `ttsModel`, `tokens`, `voices` | same as required (+ optional `lexicon`, one `FileSource` or an array) |
 | `pocket` | `lmFlow`, `lmMain`, `encoder`, `decoder`, `textConditioner`, `vocabJson`, `tokenScoresJson` | same as required |
 | `zipvoice` | `encoder`, `decoder`, `vocoder`, `tokens` | same as required (+ optional `lexicon`, one `FileSource` or an array; all are loaded) |
 | `supertonic` | `durationPredictor`, `textEncoder`, `vectorEstimator`, `vocoder`, `ttsJson`, `unicodeIndexer`, `voiceStyle` | same as required |
 
-Raw English Piper / Kitten / Matcha-EN / Kokoro-EN text needs a lexicon at init. Two supported ways:
+### Lexicons
 
-1. **Auto / `modelSource`:** put `lexicon.txt`, `lexicon-en-us.txt`, or another `lexicon-*.txt` **inside** the model folder. Detect fills `lexiconLanguages`; `createTts` loads it via `lexiconLanguageId` (default: first after sort, `lexicon.txt` first; ZipVoice loads all of them). The shared US-English file is [`lexicon-en-us.txt`](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt); the model download adds it to the packs above ([supplement files](download-manager.md#supplement-files)). `en_GB` Piper voices then read US pronunciations.
-2. **Custom:** set `customConfig.lexicon` to any `FileSource` (including a file outside the model folder). Auto-init does **not** mix in a lexicon from outside `modelSource`.
+VITS/Piper, Mimic3, Matcha, Kokoro, Kitten and ZipVoice turn words into tokens only through lexicon files (upstream removed espeak-ng). A word that is in none of the loaded lexicons is skipped without an error; without any lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init succeeds and raw text yields no audio (`TTS_EMPTY_OUTPUT`). Pocket and Supertonic have no lexicon. `espeak-ng-data` is ignored.
 
-`espeak-ng-data` is ignored. Packs may still contain it. Without a lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init still succeeds; raw text yields empty audio → `TTS_EMPTY_OUTPUT`. ZipVoice auto init is the exception: with lexicons but no English one it fails with `TTS_LEXICON_MISSING`.
+**What the SDK does.** It lists the lexicons a source publishes and downloads one into a folder shared by all models ([Lexicons in the download manager](download-manager.md#lexicons)), and it loads the lexicon you pass at init. It does not decide which model needs which lexicon, and it never downloads one by itself.
+
+**What your app does.** Choose the lexicon for a model (for example by language), download it when needed, pass it at init, and delete it only when no model uses it any more.
+
+```ts
+const { path } = await downloadLexicon('lexicon-vi.txt');
+const tts = await createTts({
+  modelSource: { kind: 'fs', path: modelDir },
+  lexicon: { kind: 'fs', path },
+});
+```
+
+- **Init option `lexicon`** (auto init): one `FileSource` or an array, from anywhere. It works for catalog, downloaded, bundled and custom models alike and **replaces** the lexicon files found in the model folder. Arrays are accepted for `matcha`, `kokoro`, `kitten` and `zipvoice` (all are loaded); `vits` takes one; `pocket` and `supertonic` reject it. Violations throw `TTS_INVALID_ARGUMENT`. It cannot be combined with `lexiconLanguageId`. With `initMode: 'custom'` use `customConfig.lexicon`.
+- **Lexicons inside the pack** (`lexicon.txt`, `lexicon-*.txt` in the model folder) are detected without any option: `detectTtsModel` fills `lexiconLanguages`, `createTts` loads the first one (`lexicon.txt` first), ZipVoice loads all of them. `lexiconLanguageId` picks one of them.
+- Changing the lexicon needs a new `createTts()`.
+- Piper packs for other languages than the lexicon's: `lexicon-en-us.txt` gives every voice US pronunciations, so an `en_GB` voice reads them too.
 
 Validate category: **`tts`**. Overview: [README — TTS](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Tts`).
 
@@ -269,7 +283,15 @@ const tts = await createTts({
 
 // With auto-detect (no modelOptions available):
 const tts = await createTts({ kind: 'app', base: 'apkAsset', path: 'models/vits-piper-en' });
+
+// With an explicit lexicon (replaces the lexicon files of the model folder):
+const tts = await createTts({
+  modelSource: { kind: 'fs', path: '/models/vits-piper-vi' },
+  lexicon: { kind: 'fs', path: lexiconPath },
+});
 ```
+
+`lexicon` takes one `FileSource` or an array and applies to every model type that has a lexicon; see [Lexicons](#lexicons). Throws `TTS_INVALID_ARGUMENT` when it does not fit the model type.
 
 ### `tts.synthesize(textIn, audioOut, options?)`
 
@@ -570,7 +592,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_GENERATE_FAILED` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
 | `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed), or a generate call on an engine that is not ready (also the code of a live pipeline whose engine was released) |
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
-| `TTS_LEXICON_MISSING` | `createTts` (auto init) | A `zipvoice` model has lexicons but no English one (`lexicon-en*.txt` / `lexicon-*-en.txt`), so every English word would be skipped. The message names the file (`lexicon-en-us.txt`). Run `ensureModel` for a catalog model, or add the file to the model folder. Setting `lexiconLanguageId` skips the check |
+| `TTS_INVALID_ARGUMENT` + `lexicon` | `createTts` | The `lexicon` option does not fit the model type (an array for `vits`, any lexicon for `pocket` / `supertonic`), is empty, or a path contains ','. Native init rejects the same cases and a `lexicon` combined with `lexiconLanguageId` with `TTS_INIT_FAILED` |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `synthesize` | `numSteps` set on Zipvoice / Pocket without `voiceClone.referenceAudio` |
@@ -593,9 +615,9 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_TEXT_BUFFER_NOT_FOUND` | Buffer released before `synthesize` | Release **after** synthesis in a `finally` block |
 | `TTS_GENERATE_FAILED` + Zipvoice | `referenceText` empty or missing | `voiceClone.referenceText` must be non-empty for Zipvoice |
 | `TTS_GENERATE_FAILED` + cloning | Non-Zipvoice/Pocket model with `voiceClone` | Only Zipvoice and Pocket support voice cloning |
-| `TTS_EMPTY_OUTPUT` + Zipvoice | No word of the text is in the loaded lexicons (English text without an English lexicon), or the text is very short for the reference clip | Add `lexicon-en-us.txt` (see [ZipVoice lexicons](#2-voice-cloning-zipvoice--pocket)); use a longer text, a shorter reference clip or a lower `speed` |
-| ZipVoice output short and unintelligible | English words missing from the lexicons are skipped, in the text and in `referenceText` | Add `lexicon-en-us.txt` next to the zh lexicon |
-| `TTS_LEXICON_MISSING` on `createTts` | ZipVoice pack installed without the English lexicon | `ensureModel(ModelCategory.Tts, id)` downloads it; or add `lexicon-en-us.txt` to the model folder |
+| `TTS_EMPTY_OUTPUT` + Zipvoice | No word of the text is in the loaded lexicons (English text without an English lexicon), or the text is very short for the reference clip | Load `lexicon-en-us.txt` too (see [ZipVoice lexicons](#2-voice-cloning-zipvoice--pocket)); use a longer text, a shorter reference clip or a lower `speed` |
+| ZipVoice output short and unintelligible | English words missing from the lexicons are skipped, in the text and in `referenceText` | Load `lexicon-en-us.txt` next to the zh lexicon (`lexicon: [zh, en]`) |
+| `TTS_EMPTY_OUTPUT` on a VITS / Piper, Matcha, Kokoro or Kitten model | No lexicon is loaded, or no word of the text is in it | Pass `lexicon` at init ([Lexicons](#lexicons)), or give `tokens` / `phonemeCodepoints` |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `numSteps` on vits/matcha/kokoro/kitten | Use Supertonic, Zipvoice, or Pocket; or omit `numSteps` |
 | `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `numSteps` on Zipvoice/Pocket without `voiceClone` | Pass `voiceClone.referenceAudio` |
 | Memory grows over time | Buffers not released | Always call `releasePipelineAudioBuffer` / `releasePipelineTextBuffer` after use |
