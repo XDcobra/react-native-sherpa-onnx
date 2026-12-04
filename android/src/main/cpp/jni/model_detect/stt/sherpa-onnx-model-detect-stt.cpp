@@ -1118,7 +1118,8 @@ SttDetectResult DetectSttModel(
     const std::string& modelDir = *model_dir_opt;
 
     if (!FileExists(modelDir) || !IsDirectory(modelDir)) {
-        result.error = "STT: Model directory does not exist or is not a directory: " + modelDir;
+        result.error = "STT: Model directory does not exist or is not a directory: " + modelDir +
+            model_detect::AccessDeniedHint(modelDir);
         LOGE("%s", result.error.c_str());
         return result;
     }

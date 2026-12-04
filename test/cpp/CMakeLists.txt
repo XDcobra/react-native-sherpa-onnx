@@ -67,6 +67,7 @@ set(PRODUCTION_SOURCES
 add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/model_detect_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/model_detect_test_utils.cpp"
+  "${MODEL_DETECT_TEST_DIR}/detect_fs_access_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/model_language_catalog_hints_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/custom_path_requirements_catalog_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/onnx_model_metadata_test.cpp"

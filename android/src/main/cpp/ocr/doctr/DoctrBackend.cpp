@@ -77,7 +77,9 @@ void DoctrBackend::Load(const std::string& model_dir, const OcrLoadOptions& opti
   const std::string manifest_path =
       OcrResolvePath(options.path_manifest, model_dir, "ocr_manifest.json");
 
-  if (!fs::exists(det_path) || !fs::exists(rec_path) || !fs::exists(manifest_path)) {
+  std::error_code exists_ec;
+  if (!fs::exists(det_path, exists_ec) || !fs::exists(rec_path, exists_ec) ||
+      !fs::exists(manifest_path, exists_ec)) {
     throw std::runtime_error(
         "DoctrBackend: need det, rec, and manifest (or path overrides)");
   }

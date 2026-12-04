@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <fstream>
+#include <system_error>
 
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
 #include <filesystem>
@@ -82,11 +84,17 @@ std::string ChooseBestModelFile(
     return chosen;
 }
 
+// The throwing std::filesystem overloads raise filesystem_error for any stat failure other than
+// "not found" (for example EACCES on a folder outside the app's storage scope). Detection runs
+// on a JNI thread, where an escaping exception aborts the app, so every call here uses the
+// error_code overloads and treats a failure as "not there".
 bool FileExists(const std::string& path) {
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
-    return std::filesystem::exists(path);
+    std::error_code ec;
+    return std::filesystem::exists(path, ec) && !ec;
 #elif __has_include(<experimental/filesystem>)
-    return std::experimental::filesystem::exists(path);
+    std::error_code ec;
+    return std::experimental::filesystem::exists(path, ec) && !ec;
 #else
     struct stat buffer;
     return (stat(path.c_str(), &buffer) == 0);
@@ -95,9 +103,11 @@ bool FileExists(const std::string& path) {
 
 bool IsDirectory(const std::string& path) {
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
-    return std::filesystem::is_directory(path);
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) && !ec;
 #elif __has_include(<experimental/filesystem>)
-    return std::experimental::filesystem::is_directory(path);
+    std::error_code ec;
+    return std::experimental::filesystem::is_directory(path, ec) && !ec;
 #else
     struct stat buffer;
     if (stat(path.c_str(), &buffer) != 0) return false;
@@ -105,25 +115,37 @@ bool IsDirectory(const std::string& path) {
 #endif
 }
 
+std::string AccessDeniedHint(const std::string& path) {
+#if __cplusplus >= 201703L && __has_include(<filesystem>)
+    std::error_code ec;
+    (void)std::filesystem::status(path, ec);
+    if (ec == std::errc::permission_denied) return " (permission denied)";
+#else
+    struct stat buffer;
+    if (stat(path.c_str(), &buffer) != 0 && errno == EACCES) return " (permission denied)";
+#endif
+    return "";
+}
+
 std::vector<std::string> ListDirectories(const std::string& path) {
     std::vector<std::string> results;
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
-    try {
-        for (const auto& entry : fs::directory_iterator(path)) {
-            if (entry.is_directory()) {
-                results.push_back(entry.path().string());
-            }
+    std::error_code ec;
+    fs::directory_iterator it(path, ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code entryEc;
+        if (it->is_directory(entryEc) && !entryEc) {
+            results.push_back(it->path().string());
         }
-    } catch (const std::exception&) {
     }
 #elif __has_include(<experimental/filesystem>)
-    try {
-        for (const auto& entry : fs::directory_iterator(path)) {
-            if (entry.is_directory()) {
-                results.push_back(entry.path().string());
-            }
+    std::error_code ec;
+    fs::directory_iterator it(path, ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code entryEc;
+        if (it->is_directory(entryEc) && !entryEc) {
+            results.push_back(it->path().string());
         }
-    } catch (const std::exception&) {
     }
 #else
     DIR* dir = opendir(path.c_str());
@@ -146,30 +168,34 @@ std::vector<std::string> ListDirectories(const std::string& path) {
 std::vector<FileEntry> ListFiles(const std::string& path) {
     std::vector<FileEntry> results;
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
-    try {
-        for (const auto& entry : fs::directory_iterator(path)) {
-            if (!entry.is_regular_file()) continue;
-            FileEntry file;
-            file.path = entry.path().string();
-            file.name = entry.path().filename().string();
-            file.nameLower = ToLower(file.name);
-            file.size = static_cast<std::uint64_t>(entry.file_size());
-            results.push_back(file);
-        }
-    } catch (const std::exception&) {
+    std::error_code ec;
+    fs::directory_iterator it(path, ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code entryEc;
+        if (!it->is_regular_file(entryEc) || entryEc) continue;
+        const std::uint64_t size = static_cast<std::uint64_t>(it->file_size(entryEc));
+        if (entryEc) continue;
+        FileEntry file;
+        file.path = it->path().string();
+        file.name = it->path().filename().string();
+        file.nameLower = ToLower(file.name);
+        file.size = size;
+        results.push_back(file);
     }
 #elif __has_include(<experimental/filesystem>)
-    try {
-        for (const auto& entry : fs::directory_iterator(path)) {
-            if (!entry.is_regular_file()) continue;
-            FileEntry file;
-            file.path = entry.path().string();
-            file.name = entry.path().filename().string();
-            file.nameLower = ToLower(file.name);
-            file.size = static_cast<std::uint64_t>(entry.file_size());
-            results.push_back(file);
-        }
-    } catch (const std::exception&) {
+    std::error_code ec;
+    fs::directory_iterator it(path, ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code entryEc;
+        if (!it->is_regular_file(entryEc) || entryEc) continue;
+        const std::uint64_t size = static_cast<std::uint64_t>(it->file_size(entryEc));
+        if (entryEc) continue;
+        FileEntry file;
+        file.path = it->path().string();
+        file.name = it->path().filename().string();
+        file.nameLower = ToLower(file.name);
+        file.size = size;
+        results.push_back(file);
     }
 #else
     DIR* dir = opendir(path.c_str());
