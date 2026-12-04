@@ -12,7 +12,9 @@ import OfflinePipelineShowcaseScreen from '../screens/offline-pipeline-showcase/
 import LivePipelineShowcaseScreen from '../screens/live-pipeline-showcase/LivePipelineShowcaseScreen';
 import GenerateTimestampScreen from '../screens/generate-timestamp/GenerateTimestampScreen';
 import DownloadShowcaseScreen from '../screens/download-showcase/DownloadShowcaseScreen';
-import LexiconsScreen from '../screens/lexicons/LexiconsScreen';
+import LexiconsScreen, {
+  LEXICON_AUTO_RUN,
+} from '../screens/lexicons/LexiconsScreen';
 import VADScreen from '../screens/vad/VADScreen';
 import KeywordSpottingScreen from '../screens/kws/KeywordSpottingScreen';
 import AudioTaggingScreen from '../screens/audio-tagging/AudioTaggingScreen';
@@ -40,7 +42,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export default function RootNavigator() {
   return (
     <Stack.Navigator
-      initialRouteName="Home"
+      initialRouteName={LEXICON_AUTO_RUN ? 'Lexicons' : 'Home'}
       screenOptions={{
         headerStyle: {
           backgroundColor: '#FFFFFF',

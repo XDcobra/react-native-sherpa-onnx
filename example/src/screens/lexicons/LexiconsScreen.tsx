@@ -1,7 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
+  Settings,
   StyleSheet,
   Text,
   TextInput,
@@ -9,15 +11,17 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
 import {
   ModelCategory,
+  configureSource,
   deleteLexicon,
   downloadLexicon,
   ensureModel,
   getLexiconPath,
-  getModelPath,
   listDownloadedLexicons,
   refreshLexicons,
+  refreshModels,
 } from 'react-native-sherpa-onnx/download';
 import { createTts, type TtsEngine } from 'react-native-sherpa-onnx/tts';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -32,6 +36,19 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 
 const TAG = '[LexiconTest]';
+
+/**
+ * iOS launch argument `-lexiconAutoRun en` opens this screen with the English preset and
+ * runs every step once, for automated checks without UI input.
+ */
+export const LEXICON_AUTO_RUN: boolean =
+  Platform.OS === 'ios' && Settings.get('lexiconAutoRun') === 'en';
+
+const EN_MODEL = `${DocumentDirectoryPath}/lexicon-test/vits-piper-en_US-lessac-low`;
+const EN_TEXT = 'Hello world, this is a test of the lexicon.';
+
+/** Release API of a machine reached over `adb reverse`, for a device without network. */
+const MIRROR_BASE_URL = 'http://127.0.0.1:8765/repos/k2-fsa/sherpa-onnx';
 
 /** Prints the numbers only; the audio is never played. */
 async function generateSamples(
@@ -56,10 +73,14 @@ async function generateSamples(
 
 export default function LexiconsScreen() {
   const [model, setModel] = useState(
-    'vits-piper-vi_VN-25hours_single-low-int8'
+    LEXICON_AUTO_RUN ? EN_MODEL : 'vits-piper-vi_VN-25hours_single-low-int8'
   );
-  const [lexiconFile, setLexiconFile] = useState('lexicon-vi.txt');
-  const [text, setText] = useState('Xin chào các bạn, hôm nay trời đẹp quá.');
+  const [lexiconFile, setLexiconFile] = useState(
+    LEXICON_AUTO_RUN ? 'lexicon-en-us.txt' : 'lexicon-vi.txt'
+  );
+  const [text, setText] = useState(
+    LEXICON_AUTO_RUN ? EN_TEXT : 'Xin chào các bạn, hôm nay trời đẹp quá.'
+  );
   const [running, setRunning] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
 
@@ -68,8 +89,7 @@ export default function LexiconsScreen() {
     setLines((prev) => [...prev, line]);
   }, []);
 
-  const runCatalog = useCallback(async () => {
-    setRunning(true);
+  const stepCatalog = useCallback(async () => {
     try {
       const list = await refreshLexicons({ forceRefresh: true });
       log(`catalog count=${list.length}`);
@@ -86,13 +106,10 @@ export default function LexiconsScreen() {
       log(`downloaded ${have.map((d) => d.fileName).join(',') || '(none)'}`);
     } catch (e) {
       log(`catalog error ${(e as { code?: string }).code ?? ''} ${String(e)}`);
-    } finally {
-      setRunning(false);
     }
   }, [log]);
 
-  const runDownload = useCallback(async () => {
-    setRunning(true);
+  const stepDownload = useCallback(async () => {
     try {
       let last = -1;
       const r = await downloadLexicon(lexiconFile, {
@@ -112,8 +129,6 @@ export default function LexiconsScreen() {
       }
     } catch (e) {
       log(`download error ${(e as { code?: string }).code ?? ''} ${String(e)}`);
-    } finally {
-      setRunning(false);
     }
   }, [lexiconFile, log]);
 
@@ -126,16 +141,14 @@ export default function LexiconsScreen() {
     }
   }, [lexiconFile, log]);
 
-  const runTts = useCallback(async () => {
-    setRunning(true);
+  const stepTts = useCallback(async () => {
     let engine: TtsEngine | null = null;
     try {
       let modelDir = model;
       if (!model.startsWith('/')) {
-        await ensureModel(ModelCategory.Tts, model);
-        const p = await getModelPath(ModelCategory.Tts, model);
-        if (!p) throw new Error('model path missing');
-        modelDir = p;
+        await refreshModels(ModelCategory.Tts);
+        const ensured = await ensureModel(ModelCategory.Tts, model);
+        modelDir = ensured.localPath;
       }
       log(`model dir ${modelDir}`);
       const source: FileSource = { kind: 'fs', path: modelDir };
@@ -159,9 +172,28 @@ export default function LexiconsScreen() {
       log(`tts error ${(e as { code?: string }).code ?? ''} ${String(e)}`);
     } finally {
       await engine?.destroy().catch(() => {});
-      setRunning(false);
     }
   }, [lexiconFile, log, model, text]);
+
+  const wrap = useCallback(
+    (steps: Array<() => Promise<void>>) => async () => {
+      setRunning(true);
+      try {
+        for (const step of steps) await step();
+      } finally {
+        setRunning(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (LEXICON_AUTO_RUN) {
+      wrap([stepCatalog, stepDownload, stepTts])().catch(() => {});
+    }
+    // Once, with the initial (preset) state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -185,10 +217,57 @@ export default function LexiconsScreen() {
         <Text style={styles.label}>Text</Text>
         <TextInput style={styles.input} value={text} onChangeText={setText} />
         <View style={styles.row}>
-          <Button title="Catalog" onPress={runCatalog} disabled={running} />
-          <Button title="Download" onPress={runDownload} disabled={running} />
+          <Button
+            title="Preset vi"
+            onPress={() => {
+              setModel('vits-piper-vi_VN-25hours_single-low-int8');
+              setLexiconFile('lexicon-vi.txt');
+              setText('Xin chào các bạn, hôm nay trời đẹp quá.');
+            }}
+            disabled={running}
+          />
+          <Button
+            title="Use mirror"
+            onPress={() => {
+              configureSource('github_k2_fsa', {
+                baseUrl: MIRROR_BASE_URL,
+              });
+              log(`source base url ${MIRROR_BASE_URL}`);
+            }}
+            disabled={running}
+          />
+          <Button
+            title="Preset en"
+            onPress={() => {
+              setModel(EN_MODEL);
+              setLexiconFile('lexicon-en-us.txt');
+              setText(EN_TEXT);
+            }}
+            disabled={running}
+          />
+        </View>
+        <View style={styles.row}>
+          <Button
+            title="Catalog"
+            onPress={wrap([stepCatalog])}
+            disabled={running}
+          />
+          <Button
+            title="Download"
+            onPress={wrap([stepDownload])}
+            disabled={running}
+          />
           <Button title="Delete" onPress={runDelete} disabled={running} />
-          <Button title="Run TTS" onPress={runTts} disabled={running} />
+          <Button
+            title="Run TTS"
+            onPress={wrap([stepTts])}
+            disabled={running}
+          />
+          <Button
+            title="Run all"
+            onPress={wrap([stepCatalog, stepDownload, stepTts])}
+            disabled={running}
+          />
         </View>
         {running ? <ActivityIndicator /> : null}
         {lines.map((line, i) => (
