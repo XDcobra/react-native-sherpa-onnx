@@ -63,7 +63,8 @@ inline TtsGenerateError TtsErrorForEmptyOutput(TtsModelKind kind) {
             return {kTtsErrorEmptyOutput,
                     "ZipVoice produced no audio for this text. ZipVoice skips every word that "
                     "is missing from its loaded lexicons without an error, so English text needs "
-                    "an English lexicon (e.g. lexicon-en-us.txt) next to the Chinese one. The "
+                    "an English lexicon (e.g. lexicon-en-us.txt) loaded next to the Chinese one "
+                    "(init option lexicon). The "
                     "text may also be too short for the reference audio and speed."};
         case TtsModelKind::kPocket:
             return {kTtsErrorEmptyOutput,

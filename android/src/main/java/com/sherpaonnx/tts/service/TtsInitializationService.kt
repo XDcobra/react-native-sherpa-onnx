@@ -36,14 +36,38 @@ internal class TtsInitializationService(
     }
   }
 
-  private fun pathsWithLexiconOverride(
+  /** Error for an unusable lexicon option combination, or null. */
+  private fun lexiconOverrideError(modelType: String, lexicon: String?, lexiconLanguageId: String?): String? {
+    if (lexicon.isNullOrBlank()) return null
+    if (!lexiconLanguageId.isNullOrBlank()) return "lexicon and lexiconLanguageId cannot be combined"
+    return TtsInitOptionsParser.explicitLexiconError(modelType, lexicon)
+  }
+
+  /**
+   * Lexicon entry of the engine paths. An explicit [lexicon] replaces everything the pack
+   * ships. Otherwise the pack's own lexicons are used: [lexiconLanguageId] picks one,
+   * ZipVoice loads all of them, other models take the first.
+   *
+   * @return the paths, or null when [lexiconLanguageId] is not among the detected lexicons.
+   */
+  private fun pathsWithLexicon(
     paths: Map<String, String>,
+    modelType: String,
     lexiconLanguages: ArrayList<*>?,
+    lexicon: String?,
     lexiconLanguageId: String?
-  ): Map<String, String> {
-    val resolved = TtsInitOptionsParser.resolveLexiconPathFromDetect(lexiconLanguages, lexiconLanguageId)
-      ?: return paths
-    return paths + ("lexicon" to resolved)
+  ): Map<String, String>? {
+    if (!lexicon.isNullOrBlank()) return paths + ("lexicon" to lexicon)
+    if (!lexiconLanguageId.isNullOrBlank()) {
+      val resolved = TtsInitOptionsParser.resolveLexiconPathFromDetect(lexiconLanguages, lexiconLanguageId)
+      if (resolved.isNullOrBlank()) return null
+      return paths + ("lexicon" to resolved)
+    }
+    if (modelType == "zipvoice") {
+      // Bilingual ZipVoice skips words missing from every loaded lexicon: load them all.
+      return TtsInitOptionsParser.joinAllLexiconPathsFromDetect(lexiconLanguages)?.let { paths + ("lexicon" to it) } ?: paths
+    }
+    return TtsInitOptionsParser.resolveLexiconPathFromDetect(lexiconLanguages, null)?.let { paths + ("lexicon" to it) } ?: paths
   }
 
   /** Android AAR defaults when options are nil — preserve via JNI args. */
@@ -114,29 +138,20 @@ internal class TtsInitializationService(
     val modelTypeStr = result["modelType"] as? String ?: "vits"
     var paths = (result["paths"] as? Map<*, *>)?.mapValues { (_, v) -> (v as? String).orEmpty() }?.mapKeys { it.key.toString() } ?: emptyMap()
     val lexiconLanguages = result["lexiconLanguages"] as? ArrayList<*>
-    TtsInitOptionsParser.missingLexiconFile(modelTypeStr, lexiconLanguages, parsed.lexiconLanguageId)?.let { file ->
-      val msg = TtsInitOptionsParser.lexiconMissingMessage(file)
-      Log.e("SherpaOnnxTts", msg)
-      rejectOnUiThread(promise, TtsInitOptionsParser.LEXICON_MISSING_CODE, msg)
+    val lexiconError = lexiconOverrideError(modelTypeStr, parsed.lexicon, parsed.lexiconLanguageId)
+    if (lexiconError != null) {
+      Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $lexiconError")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", lexiconError)
       return
     }
-    if (!parsed.lexiconLanguageId.isNullOrBlank()) {
-      val resolvedLexicon = TtsInitOptionsParser.resolveLexiconPathFromDetect(lexiconLanguages, parsed.lexiconLanguageId)
-      if (resolvedLexicon.isNullOrBlank()) {
-        val msg = "lexiconLanguageId '${parsed.lexiconLanguageId}' not found in detected lexiconLanguages"
-        Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $msg")
-        rejectOnUiThread(promise, "TTS_INIT_FAILED", msg)
-        return
-      }
-      paths = paths + ("lexicon" to resolvedLexicon)
-    } else if (modelTypeStr == "zipvoice") {
-      // Bilingual ZipVoice skips words missing from every loaded lexicon: load them all.
-      TtsInitOptionsParser.joinAllLexiconPathsFromDetect(lexiconLanguages)?.let {
-        paths = paths + ("lexicon" to it)
-      }
-    } else {
-      paths = pathsWithLexiconOverride(paths, lexiconLanguages, null)
+    val lexiconPaths = pathsWithLexicon(paths, modelTypeStr, lexiconLanguages, parsed.lexicon, parsed.lexiconLanguageId)
+    if (lexiconPaths == null) {
+      val msg = "lexiconLanguageId '${parsed.lexiconLanguageId}' not found in detected lexiconLanguages"
+      Log.e("SherpaOnnxTts", "TTS_INIT_FAILED: $msg")
+      rejectOnUiThread(promise, "TTS_INIT_FAILED", msg)
+      return
     }
+    paths = lexiconPaths
     val detectedModels = result["detectedModels"] as? ArrayList<*>
 
     finishInitializeWithPaths(
@@ -165,6 +180,15 @@ internal class TtsInitializationService(
         promise,
         "TTS_INIT_FAILED",
         "lexiconLanguageId is only supported for initMode auto"
+      )
+      return
+    }
+
+    if (!parsed.lexicon.isNullOrBlank()) {
+      rejectOnUiThread(
+        promise,
+        "TTS_INIT_FAILED",
+        "lexicon is only supported for initMode auto; use modelPaths.lexicon"
       )
       return
     }
@@ -280,6 +304,8 @@ internal class TtsInitializationService(
       parsed.silenceScale?.takeUnless { it.isNaN() },
       parsed.provider?.takeIf { it.isNotBlank() },
       parsed.quantization?.takeIf { it.isNotBlank() },
+      parsed.lexiconLanguageId,
+      parsed.lexicon,
     )
 
     Log.i("SherpaOnnxTts", "initializeTts: instanceId=$instanceId, engine=cxx-api modelType=$modelTypeStr, sampleRate=$sampleRate, numSpeakers=$numSpeakers")
@@ -341,8 +367,16 @@ internal class TtsInitializationService(
         promise.reject("TTS_UPDATE_FAILED", "Failed to re-detect TTS model")
         return
       }
-      val paths = (result["paths"] as? Map<*, *>)?.mapValues { (_, v) -> (v as? String).orEmpty() }?.mapKeys { it.key.toString() } ?: emptyMap()
       val modelTypeStr = result["modelType"] as? String ?: state.modelType
+      val detectedPaths = (result["paths"] as? Map<*, *>)?.mapValues { (_, v) -> (v as? String).orEmpty() }?.mapKeys { it.key.toString() } ?: emptyMap()
+      // Same lexicon choice as at init, or the update would fall back to the pack's own.
+      val paths = pathsWithLexicon(
+        detectedPaths,
+        modelTypeStr,
+        result["lexiconLanguages"] as? ArrayList<*>,
+        state.lexicon,
+        state.lexiconLanguageId
+      ) ?: detectedPaths
       val detectedModels = result["detectedModels"] as? ArrayList<*>
 
       inst.releaseEngines()

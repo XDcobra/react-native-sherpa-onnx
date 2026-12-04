@@ -12,6 +12,7 @@ import OfflinePipelineShowcaseScreen from '../screens/offline-pipeline-showcase/
 import LivePipelineShowcaseScreen from '../screens/live-pipeline-showcase/LivePipelineShowcaseScreen';
 import GenerateTimestampScreen from '../screens/generate-timestamp/GenerateTimestampScreen';
 import DownloadShowcaseScreen from '../screens/download-showcase/DownloadShowcaseScreen';
+import LexiconsScreen from '../screens/lexicons/LexiconsScreen';
 import VADScreen from '../screens/vad/VADScreen';
 import KeywordSpottingScreen from '../screens/kws/KeywordSpottingScreen';
 import AudioTaggingScreen from '../screens/audio-tagging/AudioTaggingScreen';
@@ -126,6 +127,13 @@ export default function RootNavigator() {
         component={DownloadShowcaseScreen}
         options={{
           title: 'Downloadmanager',
+        }}
+      />
+      <Stack.Screen
+        name="Lexicons"
+        component={LexiconsScreen}
+        options={{
+          title: 'Lexicons',
         }}
       />
       <Stack.Screen

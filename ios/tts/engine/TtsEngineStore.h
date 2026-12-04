@@ -62,6 +62,9 @@ struct TtsInstanceState {
     __strong NSNumber *maxNumSentences = nil;
     __strong NSNumber *silenceScale = nil;
     __strong NSString *provider = nil;
+    /** Init lexicon choices, kept so a parameter update re-initializes with the same lexicon. */
+    __strong NSString *lexiconLanguageId = nil;
+    __strong NSString *lexicon = nil;
 
     /** PCM sink for the last batch synthesis (Sub-plan 01). */
     BatchPcmSink sink;

@@ -138,7 +138,8 @@ TtsInitializeResult TtsWrapper::initialize(
     const std::optional<int32_t>& maxNumSentences,
     const std::optional<float>& silenceScale,
     const std::optional<std::string>& provider,
-    const std::optional<std::string>& lexiconLanguageId
+    const std::optional<std::string>& lexiconLanguageId,
+    const std::optional<std::string>& lexicon
 ) {
     TtsInitializeResult result;
     result.success = false;
@@ -169,24 +170,33 @@ TtsInitializeResult TtsWrapper::initialize(
             return result;
         }
 
-        const std::string missingLexicon = MissingTtsLexiconFile(
-            detect.selectedKind, detect.lexiconLanguages, lexiconLanguageId.value_or(""));
-        if (!missingLexicon.empty()) {
-            result.error = TtsLexiconMissingMessage(missingLexicon);
-            LOGE("%s", result.error.c_str());
-            return result;
-        }
-
-        std::string lexiconPath = ResolveTtsLexiconPaths(
-            detect.selectedKind,
-            detect.lexiconLanguages,
-            lexiconLanguageId.value_or(""));
-        if (!lexiconPath.empty()) {
-            detect.paths.lexicon = lexiconPath;
-        } else if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
-            result.error = "lexiconLanguageId '" + *lexiconLanguageId + "' not found in detected lexiconLanguages";
-            LOGE("%s", result.error.c_str());
-            return result;
+        const bool explicitLexicon = lexicon.has_value() && !lexicon->empty();
+        if (explicitLexicon) {
+            // An explicit lexicon replaces what the pack ships: no detection, no language id.
+            if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
+                result.error = "lexicon and lexiconLanguageId cannot be combined";
+                LOGE("%s", result.error.c_str());
+                return result;
+            }
+            const std::string invalid = ValidateExplicitTtsLexicon(detect.selectedKind, *lexicon);
+            if (!invalid.empty()) {
+                result.error = invalid;
+                LOGE("%s", result.error.c_str());
+                return result;
+            }
+            detect.paths.lexicon = *lexicon;
+        } else {
+            std::string lexiconPath = ResolveTtsLexiconPaths(
+                detect.selectedKind,
+                detect.lexiconLanguages,
+                lexiconLanguageId.value_or(""));
+            if (!lexiconPath.empty()) {
+                detect.paths.lexicon = lexiconPath;
+            } else if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
+                result.error = "lexiconLanguageId '" + *lexiconLanguageId + "' not found in detected lexiconLanguages";
+                LOGE("%s", result.error.c_str());
+                return result;
+            }
         }
 
         switch (detect.selectedKind) {

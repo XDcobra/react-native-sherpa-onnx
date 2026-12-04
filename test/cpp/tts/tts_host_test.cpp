@@ -112,42 +112,24 @@ TEST(TtsLexicon, ZipvoiceLoadsEveryDetectedLexicon) {
             "");
 }
 
-TEST(TtsLexicon, ZipvoiceWithoutEnglishLexiconIsRejected) {
-  using sherpaonnx::MissingTtsLexiconFile;
+TEST(TtsLexicon, ExplicitLexiconMustFitTheModelType) {
+  using sherpaonnx::TtsKindAcceptsSeveralLexicons;
   using sherpaonnx::TtsModelKind;
-  const std::vector<sherpaonnx::model_detect::LexiconCandidate> chineseOnly = {
-      {"/m/lexicon.txt", "default"}};
-  // The distilled zh-en pack ships only the Chinese lexicon.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice, chineseOnly),
-            "lexicon-en-us.txt");
-  // No lexicon at all: upstream fails on text by itself, and tokens still work.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice, {}), "");
-  // With the English lexicon next to it nothing is missing.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice,
-                                  {{"/m/lexicon.txt", "default"},
-                                   {"/m/lexicon-en-us.txt", "en-us"}}),
-            "");
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice,
-                                  {{"/m/lexicon-us-en.txt", "us-en"}}),
-            "");
-  // An explicit pick is the caller's choice.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kZipvoice, chineseOnly, "default"), "");
-  // Other models load one lexicon and are not checked.
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kVits, chineseOnly), "");
-  EXPECT_EQ(MissingTtsLexiconFile(TtsModelKind::kKokoro, {}), "");
-
-  const std::string message = sherpaonnx::TtsLexiconMissingMessage("lexicon-en-us.txt");
-  EXPECT_EQ(message.rfind("TTS_LEXICON_MISSING: ", 0), 0u) << message;
-  EXPECT_NE(message.find("lexicon-en-us.txt"), std::string::npos);
-}
-
-TEST(TtsLexicon, EnglishLexiconLanguageIds) {
-  for (const char* id : {"en", "en-us", "EN_gb", "us-en", "gb-en"}) {
-    EXPECT_TRUE(sherpaonnx::IsEnglishLexiconLanguageId(id)) << id;
+  using sherpaonnx::ValidateExplicitTtsLexicon;
+  // Several lexicons: matcha, kokoro, kitten, zipvoice. VITS loads one.
+  for (auto kind : {TtsModelKind::kMatcha, TtsModelKind::kKokoro,
+                    TtsModelKind::kKitten, TtsModelKind::kZipvoice}) {
+    EXPECT_TRUE(TtsKindAcceptsSeveralLexicons(kind));
+    EXPECT_EQ(ValidateExplicitTtsLexicon(kind, "/a.txt,/b.txt"), "");
   }
-  for (const char* id : {"default", "zh", "ten", "enx", "zh-en-x", ""}) {
-    EXPECT_FALSE(sherpaonnx::IsEnglishLexiconLanguageId(id)) << id;
-  }
+  EXPECT_FALSE(TtsKindAcceptsSeveralLexicons(TtsModelKind::kVits));
+  EXPECT_EQ(ValidateExplicitTtsLexicon(TtsModelKind::kVits, "/a.txt"), "");
+  EXPECT_NE(ValidateExplicitTtsLexicon(TtsModelKind::kVits, "/a.txt,/b.txt"), "");
+  // Pocket and Supertonic have no lexicon.
+  EXPECT_NE(ValidateExplicitTtsLexicon(TtsModelKind::kPocket, "/a.txt"), "");
+  EXPECT_NE(ValidateExplicitTtsLexicon(TtsModelKind::kSupertonic, "/a.txt"), "");
+  // No explicit lexicon is never an error.
+  EXPECT_EQ(ValidateExplicitTtsLexicon(TtsModelKind::kPocket, ""), "");
 }
 
 TEST(TtsHost, InitCustomRejectsUnknownType) {

@@ -43,6 +43,16 @@ const FEATURES: HomeFeature[] = [
     implemented: true,
   },
   {
+    id: 'lexicons',
+    sectionTitle: 'Download & Models',
+    title: 'Lexicons',
+    description:
+      'List the lexicon catalog, download a lexicon and use it when a TTS model starts',
+    icon: 'language-outline',
+    screen: 'Lexicons',
+    implemented: true,
+  },
+  {
     id: 'stt',
     sectionTitle: 'Speech Recognition',
     title: 'Speech-to-Text',

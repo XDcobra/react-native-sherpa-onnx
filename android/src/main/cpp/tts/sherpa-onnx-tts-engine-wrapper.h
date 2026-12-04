@@ -69,7 +69,9 @@ public:
         const std::optional<int32_t>& maxNumSentences = std::nullopt,
         const std::optional<float>& silenceScale = std::nullopt,
         const std::optional<std::string>& provider = std::nullopt,
-        const std::optional<std::string>& lexiconLanguageId = std::nullopt
+        const std::optional<std::string>& lexiconLanguageId = std::nullopt,
+        /** Explicit lexicon file(s), ',' joined; replaces the lexicons found in modelDir. */
+        const std::optional<std::string>& lexicon = std::nullopt
     );
 
     TtsInitializeResult initializeCustom(

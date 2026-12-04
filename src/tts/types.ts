@@ -226,20 +226,30 @@ export type TtsAutoInitializeOptionsBase = TtsInitializeOptionsShared & {
   quantization?: QuantizationPreference;
 
   /**
-   * Which detected lexicon file to load at init, from `detectTtsModel().lexiconLanguages`
+   * Explicit lexicon file(s) for this model: a downloaded lexicon (see the download
+   * module's `downloadLexicon` / `getLexiconPath`), a bundled asset or any other
+   * {@link FileSource}. Works for every model, wherever its files come from. Pass a list
+   * for `matcha`, `kokoro`, `kitten` and `zipvoice` (all are loaded); `vits` takes one;
+   * `pocket` and `supertonic` have no lexicon (`TTS_INVALID_ARGUMENT`).
+   *
+   * When set it **replaces** the lexicon files found inside `modelSource` (they are not
+   * loaded) and cannot be combined with `lexiconLanguageId`. A word that is in none of
+   * the loaded lexicons is skipped. With `initMode: 'custom'` use `customConfig.lexicon`.
+   * Changing it requires a new `createTts()`.
+   */
+  lexicon?: FileSource | FileSource[];
+
+  /**
+   * Which of the lexicon files shipped inside the model pack to load, from
+   * `detectTtsModel().lexiconLanguages`. Ignored when {@link lexicon} is set (an error
+   * if both are given).
    *
    * Supported model types: `vits`, `matcha`, `kokoro`, `kitten`, `zipvoice`. No-op for
    * `pocket` and `supertonic`. Changing this requires a new `createTts()` (engine re-init).
    *
-   * Default: the first detected lexicon, except `zipvoice`, which loads all of them
-   * (a word missing from every loaded lexicon is skipped, so English text with the
-   * zh-en pack needs `lexicon-en-us.txt` next to `lexicon.txt`). Without this option,
-   * `zipvoice` init fails with `TTS_LEXICON_MISSING` when lexicons are detected but no
-   * English one (`lexicon-en*.txt`, `lexicon-*-en.txt`); setting it skips that check.
-   *
-   * Auto-detect only sees `lexicon.txt` / `lexicon-*.txt` **inside** `modelSource`
-   * (e.g. drop `lexicon-en-us.txt` into the Piper folder). A lexicon outside that
-   * directory must be passed as `customConfig.lexicon`.
+   * Default: the first detected lexicon, except `zipvoice`, which loads all of them.
+   * Auto-detect only sees `lexicon.txt` / `lexicon-*.txt` **inside** `modelSource`; a
+   * lexicon from anywhere else goes through {@link lexicon}.
    *
    * Not the same as catalog `languages` hints or `synthesize({ lang })`.
    */
@@ -274,6 +284,8 @@ export type TtsInitializeOptionsAuto = TtsAutoInitializeOptionsBase & {
 export type TtsInitializeOptionsVits = TtsAutoInitializeOptionsBase & {
   modelType: 'vits';
   modelOptions?: { vits: TtsVitsModelOptions };
+  /** VITS loads a single lexicon file. */
+  lexicon?: FileSource;
 };
 
 export type TtsInitializeOptionsMatcha = TtsAutoInitializeOptionsBase & {
@@ -294,6 +306,7 @@ export type TtsInitializeOptionsKitten = TtsAutoInitializeOptionsBase & {
 export type TtsInitializeOptionsPocket = TtsAutoInitializeOptionsBase & {
   modelType: 'pocket';
   modelOptions?: never;
+  lexicon?: never;
 };
 
 export type TtsInitializeOptionsZipvoice = TtsAutoInitializeOptionsBase & {
@@ -304,6 +317,7 @@ export type TtsInitializeOptionsZipvoice = TtsAutoInitializeOptionsBase & {
 export type TtsInitializeOptionsSupertonic = TtsAutoInitializeOptionsBase & {
   modelType: 'supertonic';
   modelOptions?: never;
+  lexicon?: never;
 };
 
 export type TtsAutoInitializeOptions =

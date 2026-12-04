@@ -10,6 +10,7 @@ export type RootStackParamList = {
   LivePipelineShowcase: undefined;
   GenerateTimestamp: undefined;
   DownloadShowcase: undefined;
+  Lexicons: undefined;
   VAD: undefined;
   KeywordSpotting: undefined;
   AudioTagging: undefined;
@@ -47,6 +48,7 @@ export type FeatureId =
   | 'live_pipeline_showcase'
   | 'generate_timestamp'
   | 'download_showcase'
+  | 'lexicons'
   | 'vad'
   | 'keyword_spotting'
   | 'audio_tagging'

@@ -81,6 +81,8 @@ export type TtsInitBridgeOptions = {
   silenceScale?: number;
   provider?: string;
   lexiconLanguageId?: string;
+  /** Explicit lexicon file path(s), ',' joined. Replaces the lexicons found in the model directory. */
+  lexicon?: string;
 };
 
 /** `initializeVad(instanceId, options)` — streaming VAD. */

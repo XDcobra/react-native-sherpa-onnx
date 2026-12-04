@@ -57,6 +57,7 @@ static NSString *TtsTrimmedString(NSString *value) {
     const auto modelDirValue = options.modelDir();
     const auto modelTypeValue = options.modelType();
     const auto lexiconLanguageIdValue = options.lexiconLanguageId();
+    const auto lexiconValue = options.lexicon();
     const auto numThreadsValue = options.numThreads();
     const auto debugValue = options.debug();
     const auto noiseScaleValue = options.noiseScale();
@@ -95,6 +96,10 @@ static NSString *TtsTrimmedString(NSString *value) {
         reject(@"TTS_INIT_FAILED", @"lexiconLanguageId is only supported for initMode auto", nil);
         return;
     }
+    if (isCustomInit && TtsTrimmedString(lexiconValue) != nil) {
+        reject(@"TTS_INIT_FAILED", @"lexicon is only supported for initMode auto; use modelPaths.lexicon", nil);
+        return;
+    }
     auto numThreadsOpt = numThreadsValue;
     double numThreads = numThreadsOpt.has_value() ? numThreadsOpt.value() : 2.0;
     auto debugOpt = debugValue;
@@ -113,6 +118,7 @@ static NSString *TtsTrimmedString(NSString *value) {
     if (auto v = silenceScaleValue) silenceScale = @(v.value());
     NSString *provider = TtsTrimmedString(providerValue);
     NSString *lexiconLanguageId = TtsTrimmedString(lexiconLanguageIdValue);
+    NSString *lexicon = TtsTrimmedString(lexiconValue);
 
     std::string instanceIdStr = [instanceId UTF8String];
     RCTLogInfo(@"Initializing TTS instance %@ initMode=%@ modelDir=%@, modelType: %@", instanceId, initMode, modelDir, modelType);
@@ -165,6 +171,11 @@ static NSString *TtsTrimmedString(NSString *value) {
             lexiconLanguageIdOpt = std::string([lexiconLanguageId UTF8String]);
         }
 
+        std::optional<std::string> lexiconOpt = std::nullopt;
+        if (lexicon != nil) {
+            lexiconOpt = std::string([lexicon UTF8String]);
+        }
+
         sherpaonnx::TtsInitializeResult result;
         if (isCustomInit) {
             id pathsRaw = modelPathsValue;
@@ -204,7 +215,8 @@ static NSString *TtsTrimmedString(NSString *value) {
                 maxNumSentencesOpt,
                 silenceScaleOpt,
                 providerOpt,
-                lexiconLanguageIdOpt
+                lexiconLanguageIdOpt,
+                lexiconOpt
             );
         }
 
@@ -234,6 +246,8 @@ static NSString *TtsTrimmedString(NSString *value) {
                     inst->maxNumSentences = (maxNumSentences != nil && [maxNumSentences intValue] >= 1) ? [maxNumSentences copy] : nil;
                     inst->silenceScale = silenceScale ? [silenceScale copy] : nil;
                     inst->provider = provider ? [provider copy] : nil;
+                    inst->lexiconLanguageId = lexiconLanguageId ? [lexiconLanguageId copy] : nil;
+                    inst->lexicon = lexicon ? [lexicon copy] : nil;
                 }
             }
         }
@@ -262,11 +276,8 @@ static NSString *TtsTrimmedString(NSString *value) {
                 ? @"Failed to initialize TTS"
                 : [NSString stringWithUTF8String:result.error.c_str()];
             NSLog(@"TTS init failed: %@", errorMsg);
-            NSString *lexiconMissingCode = @(sherpaonnx::kTtsErrorLexiconMissing);
             NSString *oomCode = @(sherpaonnx::kTtsErrorOom);
-            NSString *errorCode = [errorMsg hasPrefix:lexiconMissingCode]
-                ? lexiconMissingCode
-                : ([errorMsg hasPrefix:oomCode] ? oomCode : @"TTS_INIT_FAILED");
+            NSString *errorCode = [errorMsg hasPrefix:oomCode] ? oomCode : @"TTS_INIT_FAILED";
             reject(errorCode, errorMsg, nil);
         }
     } @catch (NSException *exception) {
@@ -491,6 +502,15 @@ static NSString *TtsTrimmedString(NSString *value) {
             providerOpt = std::string([snap.provider UTF8String]);
         }
 
+        std::optional<std::string> lexiconLanguageIdOpt = std::nullopt;
+        std::optional<std::string> lexiconOpt = std::nullopt;
+        if (snap.lexiconLanguageId != nil && [snap.lexiconLanguageId length] > 0) {
+            lexiconLanguageIdOpt = std::string([snap.lexiconLanguageId UTF8String]);
+        }
+        if (snap.lexicon != nil && [snap.lexicon length] > 0) {
+            lexiconOpt = std::string([snap.lexicon UTF8String]);
+        }
+
         sherpaonnx::TtsInitializeResult result = snap.wrapper->initialize(
             std::string([snap.modelDir UTF8String]),
             std::string([snap.modelType UTF8String]),
@@ -503,7 +523,9 @@ static NSString *TtsTrimmedString(NSString *value) {
             ruleFarsOpt,
             maxNumSentencesOpt,
             silenceScaleOpt,
-            providerOpt
+            providerOpt,
+            lexiconLanguageIdOpt,
+            lexiconOpt
         );
 
         if (!result.success) {

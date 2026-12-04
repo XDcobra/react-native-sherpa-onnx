@@ -77,6 +77,10 @@ const INTRO_COPY: Record<ScreenId, ScreenIntroCopy> = {
     title: 'Model download workflow',
     body: 'This screen is a practical view of model acquisition. It helps you inspect how downloads, extraction, pause and resume states are handled for different model categories.',
   },
+  Lexicons: {
+    title: 'Lexicon downloads',
+    body: 'Lists the lexicons the source publishes, downloads one into the shared lexicon folder and starts a TTS model with it. Words missing from every loaded lexicon are skipped.',
+  },
   VAD: {
     title: 'Voice activity detection showcase',
     body: 'This screen demonstrates standalone VAD with a pipeline-first flow: live or offline audio in, segment buffers out, speech-state callbacks, runtime metrics, and event timelines for debugging.',
