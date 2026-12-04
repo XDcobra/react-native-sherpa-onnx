@@ -152,7 +152,7 @@ async function persistPausedExtractionState(
 async function discardResumeState(
   category: ModelCategory,
   id: string,
-  sourceId: string | undefined,
+  sourceId: string,
   statePath: string
 ): Promise<void> {
   for (const path of [

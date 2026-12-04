@@ -292,6 +292,8 @@ Most read/write operations accept optional source selection:
 - `options.source?: string | 'default'` or
 - explicit `source?: string | 'default'` positional argument for pause/delete helpers.
 
+`'default'` (or no `source`) means the category's default source. Functions that take a model id (`isModelDownloaded`, `getModelPath`, `updateModelLastUsed`, `deleteModel`) look up where the model is installed: the default source first, then any other source, because `ensureModel` can install from another source when the default does not list the model. An explicit source id is exact. The path helpers `getModelDir` and `getSourceModelsBaseDir` need the concrete source id (`ModelMeta.sourceId`).
+
 ## High-Level API
 
 ### `ensureModel(category, modelId, options?)`
@@ -650,7 +652,7 @@ function getModelPath(
 ): Promise<string | null>;
 ```
 
-Returns resolved local path for model initialization.
+Returns resolved local path for model initialization, or `null` when the model is not installed. Without `source` (or with `'default'`) it finds the model in whichever source it was installed from, so `getModelPath(category, id)` right after `ensureModel(category, id)` returns the same path as `ensureModel(...).localPath`.
 
 ### `listDownloadedModels(category, options?)`
 

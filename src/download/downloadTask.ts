@@ -47,6 +47,7 @@ import {
   ACTIVE_TEMP_DIR_TOKEN,
   getTempModelDir,
 } from './paths';
+import { resolveSourceIdForCategory } from './sourceResolution';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
 import { getArchiveBytes, getSupplementBytes } from './supplementFiles';
 import { getModelById, refreshModels } from './registry';
@@ -884,7 +885,7 @@ export async function getIncompleteDownloads(
 ): Promise<IncompleteDownload[]> {
   const statesByModelId = new Map<string, InterruptedDownload>();
 
-  const sourceId = resolveSourceId(options?.source);
+  const sourceId = resolveSourceIdForCategory(category, options?.source);
 
   const stateModelIds = await listDownloadStateModelIds(category, sourceId);
 
@@ -1072,7 +1073,7 @@ export async function resumeDownload(
   id: string,
   opts?: DownloadOptions
 ): Promise<DownloadResult> {
-  const sourceId = resolveSourceId(opts?.source);
+  const sourceId = resolveSourceIdForCategory(category, opts?.source);
   consumePausedExtractionRequest(category, id, sourceId);
 
   if (opts?.signal?.aborted) {
@@ -1113,7 +1114,7 @@ export async function pauseDownload(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const baseTaskId = makeDownloadTaskId(category, id, sourceId);
 
   const matching: ActiveDownloadOperation[] = [];
@@ -1149,7 +1150,7 @@ export async function deleteIncompleteDownload(
   id: string,
   source = 'default'
 ): Promise<void> {
-  const sourceId = resolveSourceId(source);
+  const sourceId = resolveSourceIdForCategory(category, source);
   const taskId = makeDownloadTaskId(category, id, sourceId);
 
   await cancelForegroundDownload(taskId);

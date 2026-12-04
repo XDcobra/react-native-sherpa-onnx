@@ -75,7 +75,7 @@ export async function removeDirectoryRecursive(dirPath: string): Promise<void> {
 export async function removeModelTempDirs(
   category: ModelCategory,
   modelId: string,
-  sourceId?: string
+  sourceId: string
 ): Promise<void> {
   try {
     const baseDir = getSourceModelsBaseDir(category, sourceId);
