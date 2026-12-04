@@ -1,0 +1,50 @@
+package com.sherpaonnx.livePipeline
+
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.errors.ProviderErrors
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** How a failed pipeline run becomes a module error code: provider failure, out of memory, other. */
+class PipelineFailuresTest {
+  private fun classify(e: Throwable) =
+    PipelineFailures.classify(e, "X_OUT_OF_MEMORY", "X_FAILED", "probe")
+
+  @Test
+  fun providerFailureIsNonFatalWithItsCodeAndProvider() {
+    val e = ProviderErrors.ProviderFailedException(
+      "X_PROVIDER_FAILED",
+      "Decode failed (execution provider xnnpack)",
+      "xnnpack",
+    )
+    val failure = classify(e)
+    assertEquals("X_PROVIDER_FAILED", failure.code)
+    assertFalse(failure.fatal)
+    assertTrue(failure.message!!.startsWith("X_PROVIDER_FAILED:"))
+    assertEquals("xnnpack", ProviderErrors.providerOfMessage(failure.message))
+  }
+
+  @Test
+  fun wrappedProviderFailureTextIsStillClassified() {
+    val native = RuntimeException("X_PROVIDER_FAILED: Decode failed (execution provider coreml)")
+    val failure = classify(IllegalStateException("worker failed", native))
+    assertEquals("X_PROVIDER_FAILED", failure.code)
+    assertFalse(failure.fatal)
+    assertEquals(native.message, failure.message)
+    assertEquals("coreml", ProviderErrors.providerOfMessage(failure.message))
+  }
+
+  @Test
+  fun outOfMemoryTakesPriorityOverAProviderFailure() {
+    val oom = NativeOutOfMemoryException("Decode failed: std::bad_alloc")
+    val provider = IllegalStateException(
+      "X_PROVIDER_FAILED: Decode failed (execution provider xnnpack)",
+      oom,
+    )
+    val failure = classify(provider)
+    assertEquals("X_OUT_OF_MEMORY", failure.code)
+    assertTrue(failure.fatal)
+  }
+}
