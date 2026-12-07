@@ -311,7 +311,7 @@ The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply
 | `ALL` | CPU, GPU and Neural Engine; Core ML chooses. The default when the key is not set. |
 | `CPUAndGPU` | CPU and GPU |
 | `CPUOnly` | CPU only |
-| `CPUAndNeuralEngine` | CPU and Neural Engine. iOS 16+ only: on iOS 15.x the attempt is `failed` / `options_rejected`, with no remapping to another value. ONNX Runtime also rejects it on a device without a Neural Engine. |
+| `CPUAndNeuralEngine` | CPU and Neural Engine. Core ML has it from iOS 16: on iOS 15.x the attempt is `failed` / `options_rejected` (the message names the iOS 16 requirement). The SDK never maps it to another value; to fall back, list another entry after it (for example `['coreml:<file with CPUAndNeuralEngine>', 'coreml', 'cpu']`). |
 
 **Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With `ModelCacheDirectory` set in the file, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are the caller's job.
 
