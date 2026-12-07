@@ -15,6 +15,7 @@ import { timelineRequestExists } from './screens/composition/timelineBench';
 import { modelChecksRequestExists, runModelChecks } from './modelChecks';
 import { releaseChecksRequested, runReleaseChecks } from './releaseChecks';
 import { providerChecksRequested, runProviderChecks } from './providerChecks';
+import { providerGateRequested, runProviderGate } from './providerGate';
 import type { RootStackParamList } from './types/navigation';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -70,6 +71,10 @@ export default function App() {
     // A provider checks request runs every provider-taking feature per provider.
     providerChecksRequested()
       .then((requested) => (requested ? runProviderChecks() : undefined))
+      .catch(() => undefined);
+    // A provider gate request runs single device-gate steps (placement, probes, reports).
+    providerGateRequested()
+      .then((requested) => (requested ? runProviderGate() : undefined))
       .catch(() => undefined);
   }, []);
 
