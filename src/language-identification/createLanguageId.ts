@@ -32,7 +32,11 @@ import {
   type SegmentedLanguageIdResult,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let instanceCounter = 0;
 
@@ -59,9 +63,10 @@ export async function createLanguageId(
     bridgeOptions
   );
   if (!initResult.success) {
-    throw sdkError(
+    throw sdkInitError(
       LanguageIdErrorCode.INIT_FAILED,
-      `${initResult.error ?? 'Failed to initialize language identification'}`
+      `${initResult.error ?? 'Failed to initialize language identification'}`,
+      initResult
     );
   }
 

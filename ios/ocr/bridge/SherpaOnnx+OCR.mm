@@ -239,6 +239,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
               options:(NSDictionary *)options
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
+  reject = SherpaInitReject(reject);
     SherpaOnnxRunModelLifecycle(@"ocr", ^{
   // The attempt report of this instance's load, success or failure ("" when none ran).
   const std::string instanceKey = instanceId ? std::string([instanceId UTF8String]) : std::string();
@@ -404,7 +405,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     } catch (const std::exception &e) {
       NSString *message = [NSString stringWithUTF8String:e.what()] ?: @"OCR load failed";
       if (sherpaonnx::IsOutOfMemory(e)) {
-        reject(@"OCR_OUT_OF_MEMORY", message, nil);
+        SherpaRejectOutOfMemory(reject, @"OCR_OUT_OF_MEMORY", message, loadReport());
       } else {
         SherpaRejectInit(reject, @"OCR_INIT_FAILED", message, loadReport());
       }

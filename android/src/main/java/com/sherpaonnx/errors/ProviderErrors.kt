@@ -15,8 +15,11 @@ import org.json.JSONObject
  *   (ProviderLadderResult::ReportJson), which each native init result carries;
  * - the init rejection: `<MODULE>_PROVIDER_FAILED` (every attempt failed and the last
  *   one was not cpu; `userInfo` { provider, phase: 'init', attempts }) or
- *   `<MODULE>_INIT_FAILED` (the last attempt was cpu; `userInfo.attempts`);
- *   `<MODULE>_OUT_OF_MEMORY` is the module's own and ends the list;
+ *   `<MODULE>_INIT_FAILED` (the last attempt was cpu, or none was made; `userInfo.attempts`, an
+ *   empty array when none was made);
+ *   `<MODULE>_OUT_OF_MEMORY` ends the list (`rejectOutOfMemory`, `userInfo.attempts`);
+ *   every init rejection carries `userInfo.attempts` ([InitRejectionPromise] adds an empty one to
+ *   the rejections that were made without a report);
  * - the rejection for a run that failed under a provider other than cpu
  *   (`<MODULE>_PROVIDER_FAILED`, `userInfo` { provider, phase: 'run' }).
  */
@@ -131,6 +134,34 @@ object ProviderErrors {
     val info = Arguments.createMap()
     info.putArray("attempts", attempts)
     promise.reject(initCode, message, throwable, info)
+  }
+
+  /**
+   * Rejects an init that ran out of memory with `code` (`<MODULE>_OUT_OF_MEMORY`): `userInfo`
+   * `{ attempts }` lists what was tried (empty without a report). The list ends there, so there
+   * is no `provider` or `phase`.
+   */
+  fun rejectOutOfMemory(
+    promise: Promise,
+    code: String,
+    message: String?,
+    report: String? = null,
+    throwable: Throwable? = null,
+  ) {
+    val info = Arguments.createMap()
+    info.putArray("attempts", attemptsOf(report))
+    promise.reject(code, message, throwable, info)
+  }
+
+  /** [rejectOutOfMemory] from a native init result map (`providerReport`). */
+  fun rejectOutOfMemory(
+    promise: Promise,
+    raw: Map<*, *>?,
+    code: String,
+    message: String?,
+    throwable: Throwable? = null,
+  ) {
+    rejectOutOfMemory(promise, code, message, reportOf(raw), throwable)
   }
 
   /**

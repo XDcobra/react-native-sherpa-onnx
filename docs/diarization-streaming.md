@@ -474,7 +474,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | Error code | Explanation |
 | --- | --- |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |
-| `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). When the last attempt was `cpu`, `error.userInfo.attempts` lists the attempts. |
+| `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `DIARIZATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |

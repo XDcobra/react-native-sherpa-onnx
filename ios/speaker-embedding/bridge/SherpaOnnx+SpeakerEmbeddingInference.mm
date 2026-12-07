@@ -99,6 +99,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                     resolve:(RCTPromiseResolveBlock)resolve
                                      reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -188,7 +189,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           ? @"Failed to initialize speaker embedding extractor"
           : [NSString stringWithUTF8String:result.error.c_str()];
       if (result.errorCode == sherpaonnx::speaker_embedding::kErrOutOfMemory) {
-        reject(@"SPEAKER_EMBEDDING_OUT_OF_MEMORY", errorMsg, nil);
+        SherpaRejectOutOfMemory(reject, @"SPEAKER_EMBEDDING_OUT_OF_MEMORY", errorMsg, result.providerReport);
       } else {
         SherpaRejectInit(reject, @"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg, result.providerReport);
       }

@@ -18,6 +18,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.errors.InitRejectionPromise
 import com.sherpaonnx.pcm.PcmPlayerService
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
@@ -1020,8 +1021,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("stt:$instanceId", promise, "STT_INIT_FAILED") {
-      sttHelper.initializeStt(instanceId, options, promise)
+    runOffModuleInit("stt:$instanceId", promise, "STT_INIT_FAILED") { initPromise ->
+      sttHelper.initializeStt(instanceId, options, initPromise)
     }
   }
 
@@ -1037,8 +1038,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== Online (streaming) STT Methods ====================
 
   override fun initializeStreamingStt(instanceId: String, options: ReadableMap, promise: Promise) {
-    runOffModuleThread("streamingStt:$instanceId", promise, "STT_INIT_FAILED") {
-      onlineSttHelper.initializeStreamingStt(instanceId, options, promise)
+    runOffModuleInit("streamingStt:$instanceId", promise, "STT_INIT_FAILED") { initPromise ->
+      onlineSttHelper.initializeStreamingStt(instanceId, options, initPromise)
     }
   }
 
@@ -1154,6 +1155,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * used if something escapes the block, e.g. an OutOfMemoryError during a model load, so the
    * promise still settles.
    */
+  /**
+   * [runOffModuleThread] for an engine init: the block gets a promise whose rejections all carry
+   * `userInfo.attempts` (see [InitRejectionPromise]).
+   */
+  private fun runOffModuleInit(key: String, promise: Promise, failCode: String, block: (Promise) -> Unit) {
+    val initPromise = InitRejectionPromise(promise)
+    runOffModuleThread(key, initPromise, failCode) { block(initPromise) }
+  }
+
   private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
     val accepted = modelLifecycleRunner.run(key) {
       try {
@@ -4270,8 +4280,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun initializeOcr(instanceId: String, options: ReadableMap, promise: Promise) {
-    runOffModuleThread("ocr:$instanceId", promise, "OCR_INIT_FAILED") {
-      ocrHelper.initializeOcr(instanceId, options, promise)
+    runOffModuleInit("ocr:$instanceId", promise, "OCR_INIT_FAILED") { initPromise ->
+      ocrHelper.initializeOcr(instanceId, options, initPromise)
     }
   }
 
@@ -7709,8 +7719,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // Init, param update (re-init) and destroy of one instance run serially off the module thread.
-    runOffModuleThread("tts:$instanceId", promise, "TTS_INIT_FAILED") {
-      commonTtsHelper.initializeTts(instanceId, options, promise)
+    runOffModuleInit("tts:$instanceId", promise, "TTS_INIT_FAILED") { initPromise ->
+      commonTtsHelper.initializeTts(instanceId, options, initPromise)
     }
   }
 
@@ -8184,8 +8194,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("kws:$instanceId", promise, "KWS_INIT_FAILED") {
-      kwsHelper.initializeKws(instanceId, options, promise)
+    runOffModuleInit("kws:$instanceId", promise, "KWS_INIT_FAILED") { initPromise ->
+      kwsHelper.initializeKws(instanceId, options, initPromise)
     }
   }
 
@@ -8220,8 +8230,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_INIT_FAILED") {
-      audioTaggingHelper.initializeAudioTagging(instanceId, options, promise)
+    runOffModuleInit("audioTagging:$instanceId", promise, "AUDIO_TAGGING_INIT_FAILED") { initPromise ->
+      audioTaggingHelper.initializeAudioTagging(instanceId, options, initPromise)
     }
   }
 
@@ -8276,8 +8286,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_INIT_FAILED") {
-      languageIdHelper.initializeLanguageId(instanceId, options, promise)
+    runOffModuleInit("languageId:$instanceId", promise, "LANGUAGE_ID_INIT_FAILED") { initPromise ->
+      languageIdHelper.initializeLanguageId(instanceId, options, initPromise)
     }
   }
 
@@ -8347,8 +8357,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") {
-      diarizationHelper.initializeDiarization(instanceId, options, promise)
+    runOffModuleInit("diarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") { initPromise ->
+      diarizationHelper.initializeDiarization(instanceId, options, initPromise)
     }
   }
 
@@ -8417,8 +8427,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") {
-      diarizationHelper.initializeStreamingDiarization(instanceId, options, promise)
+    runOffModuleInit("streamingDiarization:$instanceId", promise, "DIARIZATION_INIT_FAILED") { initPromise ->
+      diarizationHelper.initializeStreamingDiarization(instanceId, options, initPromise)
     }
   }
 
@@ -8479,8 +8489,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_INIT_FAILED") {
-      speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, promise)
+    runOffModuleInit("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_INIT_FAILED") { initPromise ->
+      speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, initPromise)
     }
   }
 
@@ -8727,8 +8737,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_INIT_FAILED") {
-      separationHelper.initializeSeparation(instanceId, options, promise)
+    runOffModuleInit("separation:$instanceId", promise, "SEPARATION_INIT_FAILED") { initPromise ->
+      separationHelper.initializeSeparation(instanceId, options, initPromise)
     }
   }
 
@@ -8841,11 +8851,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") {
+    runOffModuleInit("enhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") { initPromise ->
       enhancementHelper.initializeEnhancement(
         instanceId,
         options,
-        promise
+        initPromise
       )
     }
   }
@@ -8886,11 +8896,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") {
+    runOffModuleInit("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_INIT_FAILED") { initPromise ->
       enhancementHelper.initializeStreamingEnhancement(
         instanceId,
         options,
-        promise
+        initPromise
       )
     }
   }
@@ -9039,8 +9049,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== VAD Methods ====================
 
   override fun initializeVad(instanceId: String, options: ReadableMap, promise: Promise) {
-    runOffModuleThread("vad:$instanceId", promise, "VAD_INIT_FAILED") {
-      vadHelper.initializeVad(instanceId, options, promise)
+    runOffModuleInit("vad:$instanceId", promise, "VAD_INIT_FAILED") { initPromise ->
+      vadHelper.initializeVad(instanceId, options, initPromise)
     }
   }
 
@@ -9073,11 +9083,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") {
+    runOffModuleInit("punctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") { initPromise ->
       punctuationHelper.initializePunctuation(
         instanceId,
         options,
-        promise
+        initPromise
       )
     }
   }
@@ -9132,11 +9142,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") {
+    runOffModuleInit("streamingPunctuation:$instanceId", promise, "PUNCTUATION_INIT_FAILED") { initPromise ->
       onlinePunctuationHelper.initializeStreamingPunctuation(
         instanceId,
         options,
-        promise
+        initPromise
       )
     }
   }

@@ -1,4 +1,5 @@
 #import "SherpaOnnx.h"
+#import "../../provider/SherpaProviderErrors.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 @interface SherpaOnnx (TTSCommonInternal)
@@ -29,6 +30,7 @@
               options:(JS::NativeSherpaOnnx::TtsInitBridgeOptions &)options
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
+  reject = SherpaInitReject(reject);
   [self so_initializeTts:instanceId options:options resolve:resolve reject:reject];
 }
 

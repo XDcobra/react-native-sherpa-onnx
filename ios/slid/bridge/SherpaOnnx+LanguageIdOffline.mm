@@ -26,6 +26,7 @@ namespace {
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -64,7 +65,7 @@ namespace {
             ? @"Failed to create SpokenLanguageIdWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
         if (init.outOfMemory) {
-        reject(@"LANGUAGE_ID_OUT_OF_MEMORY", msg, nil);
+        SherpaRejectOutOfMemory(reject, @"LANGUAGE_ID_OUT_OF_MEMORY", msg, init.providerReport);
       } else {
         SherpaRejectInit(reject, @"LANGUAGE_ID_INIT_FAILED", msg, init.providerReport);
       }

@@ -464,7 +464,7 @@ class SherpaOnnxVadHelper(
     if (!ok) {
       val err = raw?.get("error") as? String ?: "Failed to initialize VAD runtime"
       if (NativeFailures.isOutOfMemory(raw)) {
-        promise.reject(VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
+        ProviderErrors.rejectOutOfMemory(promise, raw, VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
         return
       }
       ProviderErrors.rejectInit(promise, raw, VadErrorCodes.INIT_FAILED, err)

@@ -1,5 +1,5 @@
 import SherpaOnnx from './NativeSherpaOnnx';
-import { sdkError } from './sdkError';
+import { sdkError, type SdkError } from './sdkError';
 
 /**
  * Execution-provider probes and related types. Import from `react-native-sherpa-onnx/provider`.
@@ -209,6 +209,28 @@ export function providerAttemptsOf(
     out.push(attempt);
   }
   return out;
+}
+
+/**
+ * @internal an {@link SdkError} for an init that failed in JavaScript or in a native result
+ * (`success: false`): `userInfo.attempts` is always an array (the attempts of `raw`, empty
+ * when the call failed before the first one), and a `<MODULE>_PROVIDER_FAILED` carries
+ * `provider` (the last attempt) and `phase: 'init'`, like the native rejections.
+ */
+export function sdkInitError(
+  code: string,
+  message: string,
+  raw?: object | null
+): SdkError {
+  const err = sdkError(code, message);
+  const attempts = providerAttemptsOf(raw);
+  err.userInfo = { attempts };
+  if (code.endsWith('_PROVIDER_FAILED')) {
+    err.userInfo.provider =
+      attempts[attempts.length - 1]?.provider ?? 'unknown';
+    err.userInfo.phase = 'init';
+  }
+  return err;
 }
 
 /**

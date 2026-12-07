@@ -387,6 +387,50 @@ describe('createStreamingDiarization', () => {
     ).rejects.toMatchObject({ code: 'DIARIZATION_DESTROYED' });
   });
 
+  it('an init that failed in a native result carries userInfo.attempts, and the provider on a provider failure', async () => {
+    const attempts = [
+      {
+        provider: 'coreml',
+        outcome: 'failed',
+        reason: 'create_failed',
+        durationMs: 5,
+      },
+    ];
+    const config = {
+      initMode: 'custom' as const,
+      modelType: 'sortformer' as const,
+      customConfig: { model: { kind: 'fs' as const, path: '/tmp/model.onnx' } },
+    };
+    (
+      SherpaOnnx.initializeStreamingDiarization as jest.Mock
+    ).mockResolvedValueOnce({
+      success: false,
+      error: 'init failed',
+      errorCode: 'DIARIZATION_PROVIDER_FAILED',
+      providerAttempts: attempts,
+    });
+    const providerFailure = await createStreamingDiarization(config).catch(
+      (e) => e
+    );
+    expect(providerFailure.code).toBe('DIARIZATION_PROVIDER_FAILED');
+    expect(providerFailure.userInfo).toMatchObject({
+      provider: 'coreml',
+      phase: 'init',
+    });
+    expect(providerFailure.userInfo.attempts).toHaveLength(1);
+    (
+      SherpaOnnx.initializeStreamingDiarization as jest.Mock
+    ).mockResolvedValueOnce({
+      success: false,
+      error: 'bad model',
+    });
+    const initFailure = await createStreamingDiarization(config).catch(
+      (e) => e
+    );
+    expect(initFailure.code).toBe('DIARIZATION_INIT_FAILED');
+    expect(initFailure.userInfo).toEqual({ attempts: [] });
+  });
+
   it('feed and flush provider failures carry userInfo.provider; other codes do not', async () => {
     (SherpaOnnx.initializeStreamingDiarization as jest.Mock).mockResolvedValue({
       success: true,

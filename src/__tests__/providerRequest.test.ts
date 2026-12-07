@@ -21,6 +21,7 @@ import {
   encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
+  sdkInitError,
 } from '../provider';
 import { createAudioTagging } from '../audio-tagging';
 import { sdkRunError } from '../sdkError';
@@ -204,6 +205,39 @@ describe('create* passes the request through', () => {
       } as any)
     ).rejects.toMatchObject({ code: PROVIDER_INVALID_REQUEST });
     expect(SherpaOnnx.initializeAudioTagging).not.toHaveBeenCalled();
+  });
+});
+
+describe('sdkInitError', () => {
+  it('always carries attempts, empty without a report', () => {
+    expect(sdkInitError('TTS_INIT_FAILED', 'x').userInfo).toEqual({
+      attempts: [],
+    });
+    expect(sdkInitError('TTS_INIT_FAILED', 'x', {}).userInfo).toEqual({
+      attempts: [],
+    });
+  });
+
+  it('lists the attempts of the result and names provider and phase of a provider failure', () => {
+    const raw = {
+      providerAttempts: [
+        { provider: 'coreml', outcome: 'failed', durationMs: 1 },
+        { provider: 'xnnpack', outcome: 'failed', durationMs: 2 },
+      ],
+    };
+    expect(
+      sdkInitError('TTS_INIT_FAILED', 'x', raw).userInfo?.attempts
+    ).toHaveLength(2);
+    const failed = sdkInitError('TTS_PROVIDER_FAILED', 'x', raw);
+    expect(failed.userInfo).toMatchObject({
+      provider: 'xnnpack',
+      phase: 'init',
+    });
+    expect(sdkInitError('TTS_PROVIDER_FAILED', 'x').userInfo).toMatchObject({
+      provider: 'unknown',
+      phase: 'init',
+      attempts: [],
+    });
   });
 });
 

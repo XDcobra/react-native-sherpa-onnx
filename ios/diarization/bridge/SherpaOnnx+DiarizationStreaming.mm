@@ -50,6 +50,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
                                options:(NSDictionary *)options
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject {
+  reject = SherpaInitReject(reject);
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;

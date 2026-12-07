@@ -47,6 +47,33 @@ describe('createAudioTagging', () => {
     jest.clearAllMocks();
   });
 
+  it('a failed init carries userInfo.attempts, empty before the first attempt', async () => {
+    (SherpaOnnx.initializeAudioTagging as jest.Mock).mockResolvedValueOnce({
+      success: false,
+      error: 'bad model',
+      providerAttempts: [
+        {
+          provider: 'cpu',
+          outcome: 'failed',
+          reason: 'create_failed',
+          durationMs: 3,
+        },
+      ],
+    });
+    const options = {
+      modelSource: { kind: 'fs' as const, path: '/models/ced-mini' },
+      modelType: 'ced' as const,
+    };
+    const failed = await createAudioTagging(options).catch((e) => e);
+    expect(failed.code).toBe(AudioTaggingErrorCode.INIT_FAILED);
+    expect(failed.userInfo.attempts).toHaveLength(1);
+    (SherpaOnnx.initializeAudioTagging as jest.Mock).mockResolvedValueOnce({
+      success: false,
+    });
+    const noAttempts = await createAudioTagging(options).catch((e) => e);
+    expect(noAttempts.userInfo).toEqual({ attempts: [] });
+  });
+
   it('initializes engine successfully using auto modelSource', async () => {
     (SherpaOnnx.initializeAudioTagging as jest.Mock).mockResolvedValue({
       success: true,

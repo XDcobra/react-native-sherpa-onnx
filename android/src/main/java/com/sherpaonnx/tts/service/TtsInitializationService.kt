@@ -42,6 +42,11 @@ internal class TtsInitializationService(
     mainHandler.post { ProviderErrors.rejectInit(promise, raw, "TTS_INIT_FAILED", message) }
   }
 
+  /** A native init that ran out of memory: `TTS_OUT_OF_MEMORY` with the attempts made. */
+  private fun rejectOutOfMemoryOnUiThread(promise: Promise, raw: Map<*, *>?, message: String) {
+    mainHandler.post { ProviderErrors.rejectOutOfMemory(promise, raw, "TTS_OUT_OF_MEMORY", message) }
+  }
+
   /** Error for an unusable lexicon option combination, or null. */
   private fun lexiconOverrideError(modelType: String, lexicon: String?, lexiconLanguageId: String?): String? {
     if (lexicon.isNullOrBlank()) return null
@@ -277,7 +282,7 @@ internal class TtsInitializationService(
     if (err != null) {
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject $err")
       if (err.startsWith("TTS_OUT_OF_MEMORY")) {
-        rejectOnUiThread(promise, "TTS_OUT_OF_MEMORY", "Failed to create TTS engine: $err")
+        rejectOutOfMemoryOnUiThread(promise, raw, "Failed to create TTS engine: $err")
       } else {
         rejectInitOnUiThread(promise, raw, "Failed to create TTS engine: $err")
       }

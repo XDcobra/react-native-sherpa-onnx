@@ -97,6 +97,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     NSString *initModeValue = options.initMode();
@@ -184,7 +185,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
           ? @"Failed to initialize enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
       if (result.outOfMemory) {
-        reject(@"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, nil);
+        SherpaRejectOutOfMemory(reject, @"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, result.providerReport);
       } else {
         SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg, result.providerReport);
       }
@@ -220,6 +221,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     NSString *initModeValue = options.initMode();
@@ -307,7 +309,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
           ? @"Failed to initialize online enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
       if (result.outOfMemory) {
-        reject(@"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, nil);
+        SherpaRejectOutOfMemory(reject, @"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, result.providerReport);
       } else {
         SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg, result.providerReport);
       }

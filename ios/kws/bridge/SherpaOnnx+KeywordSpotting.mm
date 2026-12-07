@@ -92,6 +92,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     NSString *encoderValue = options.encoder();
@@ -165,7 +166,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     if (!result.success) {
       NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
       if (result.outOfMemory) {
-        reject(@"KWS_OUT_OF_MEMORY", message, nil);
+        SherpaRejectOutOfMemory(reject, @"KWS_OUT_OF_MEMORY", message, result.providerReport);
       } else {
         SherpaRejectInit(reject, @"KWS_INIT_FAILED", message, result.providerReport);
       }

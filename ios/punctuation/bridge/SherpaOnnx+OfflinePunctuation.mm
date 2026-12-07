@@ -124,6 +124,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     NSString *initModeValue = options.initMode();
@@ -244,7 +245,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
           ? @"OfflinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
       if (init.outOfMemory) {
-        reject(kOomErr, msg, nil);
+        SherpaRejectOutOfMemory(reject, kOomErr, msg, init.providerReport);
       } else {
         SherpaRejectInit(reject, kInitErr, msg, init.providerReport);
       }

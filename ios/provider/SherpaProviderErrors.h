@@ -6,8 +6,10 @@
  *   init result carries (ProviderLadderResult::ReportJson; "" when no attempt list ran);
  * - the init rejection (SherpaRejectInit): `<MODULE>_PROVIDER_FAILED` (every attempt
  *   failed and the last one was not cpu; `userInfo` { provider, phase: 'init',
- *   attempts }) or `<MODULE>_INIT_FAILED` (`userInfo.attempts`); out of memory is the
- *   module's own code and never comes here;
+ *   attempts }) or `<MODULE>_INIT_FAILED` (`userInfo.attempts`, an empty array when no
+ *   attempt was made); an init that ran out of memory is `<MODULE>_OUT_OF_MEMORY` with
+ *   `userInfo.attempts` (SherpaRejectOutOfMemory); SherpaInitReject gives every other
+ *   init rejection an empty `attempts`;
  * - the rejection for a run that failed under a provider other than cpu
  *   (`<MODULE>_PROVIDER_FAILED`, `userInfo` { provider, phase: 'run' }).
  */
@@ -112,6 +114,43 @@ static inline void SherpaRejectInit(RCTPromiseRejectBlock reject, NSString *init
                                      @"attempts" : attempts,
                                    }];
   reject(initCode, message, error);
+}
+
+/**
+ * Rejects an init that ran out of memory with `code` (`<MODULE>_OUT_OF_MEMORY`): `userInfo`
+ * `{ attempts }` lists what was tried (empty without a report). The list ends there, so
+ * there is no `provider` or `phase`.
+ */
+static inline void SherpaRejectOutOfMemory(RCTPromiseRejectBlock reject, NSString *code,
+                                           NSString *message,
+                                           const std::string &report = std::string()) {
+  NSError *error = [NSError errorWithDomain:@"SherpaOnnx"
+                                       code:0
+                                   userInfo:@{
+                                     NSLocalizedDescriptionKey : message ?: code,
+                                     @"attempts" : SherpaProviderAttempts(report),
+                                   }];
+  reject(code, message, error);
+}
+
+/**
+ * The reject block of an engine init: every `<MODULE>_INIT_FAILED` and `<MODULE>_OUT_OF_MEMORY`
+ * rejected without `userInfo.attempts` (a failure before the first attempt: detection, a
+ * missing path, an invalid configuration) gets an empty list, so `error.userInfo.attempts` of
+ * an init rejection is always an array. Rejections that carry it pass through unchanged.
+ */
+static inline RCTPromiseRejectBlock SherpaInitReject(RCTPromiseRejectBlock reject) {
+  if (reject == nil) return nil;
+  return ^(NSString *code, NSString *message, NSError *error) {
+    if (code != nil && ([code hasSuffix:@"_INIT_FAILED"] || [code hasSuffix:@"_OUT_OF_MEMORY"]) &&
+        error.userInfo[@"attempts"] == nil) {
+      NSMutableDictionary *info = [NSMutableDictionary dictionaryWithDictionary:error.userInfo ?: @{}];
+      if (info[NSLocalizedDescriptionKey] == nil) info[NSLocalizedDescriptionKey] = message ?: code;
+      info[@"attempts"] = @[];
+      error = [NSError errorWithDomain:error.domain ?: @"SherpaOnnx" code:error.code userInfo:info];
+    }
+    reject(code, message, error);
+  };
 }
 
 /**

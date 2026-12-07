@@ -70,6 +70,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     NSString *initMode = options.initMode();
@@ -206,7 +207,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         if (!result.success) {
             NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
             if (result.errorCode == "STT_OUT_OF_MEMORY") {
-                reject(@"STT_OUT_OF_MEMORY", message, nil);
+                SherpaRejectOutOfMemory(reject, @"STT_OUT_OF_MEMORY", message, providerReport);
             } else {
                 SherpaRejectInit(reject, @"STT_INIT_FAILED", message, providerReport);
             }

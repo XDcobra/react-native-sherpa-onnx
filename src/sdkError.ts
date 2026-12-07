@@ -6,12 +6,14 @@
 export type SdkError = Error & {
   code: string;
   /**
-   * Native details of a provider failure:
+   * Native details of an init failure or a provider failure:
+   * - every rejection of a create call (`<MODULE>_INIT_FAILED`, `<MODULE>_PROVIDER_FAILED`
+   *   with `phase: 'init'`, `<MODULE>_OUT_OF_MEMORY` at create) carries `attempts`, an array
+   *   of what was tried (empty when the call failed before the first attempt).
    * - `<MODULE>_PROVIDER_FAILED` (`phase: 'init'`): every attempt of the create call failed
    *   and the last one was not cpu. `provider` is that last attempt, `attempts` lists all.
    * - `<MODULE>_PROVIDER_FAILED` (`phase: 'run'`): a run failed under the execution
    *   provider in `provider`.
-   * - `<MODULE>_INIT_FAILED` carries `attempts` (the last attempt was cpu).
    */
   userInfo?: {
     provider?: string;

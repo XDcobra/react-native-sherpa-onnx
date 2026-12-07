@@ -223,7 +223,9 @@ internal class SherpaOnnxEnhancementHelper(
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize enhancement"
       if (NativeFailures.isOutOfMemory(result)) {
-        promise.reject(
+        ProviderErrors.rejectOutOfMemory(
+          promise,
+          result,
           EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
           OfflineOomError.initMessage("enhancement", error),
         )
@@ -587,7 +589,9 @@ internal class SherpaOnnxEnhancementHelper(
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize online enhancement"
       if (NativeFailures.isOutOfMemory(result)) {
-        promise.reject(
+        ProviderErrors.rejectOutOfMemory(
+          promise,
+          result,
           EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
           OfflineOomError.initMessage("enhancement", error),
         )

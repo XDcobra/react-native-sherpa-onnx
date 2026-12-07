@@ -69,6 +69,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
@@ -187,7 +188,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
             ? @"Failed to create AudioTaggingWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
         if (init.outOfMemory) {
-        reject(@"AUDIO_TAGGING_OUT_OF_MEMORY", msg, nil);
+        SherpaRejectOutOfMemory(reject, @"AUDIO_TAGGING_OUT_OF_MEMORY", msg, init.providerReport);
       } else {
         SherpaRejectInit(reject, @"AUDIO_TAGGING_INIT_FAILED", msg, init.providerReport);
       }

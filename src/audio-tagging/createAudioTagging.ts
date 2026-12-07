@@ -23,7 +23,11 @@ import {
   type SegmentedAudioTaggingResult,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let instanceCounter = 0;
 
@@ -68,9 +72,10 @@ export async function createAudioTagging(
     bridgeOptions
   );
   if (!initResult.success) {
-    throw sdkError(
+    throw sdkInitError(
       AudioTaggingErrorCode.INIT_FAILED,
-      `${initResult.error ?? 'Failed to initialize audio tagging'}`
+      `${initResult.error ?? 'Failed to initialize audio tagging'}`,
+      initResult
     );
   }
 

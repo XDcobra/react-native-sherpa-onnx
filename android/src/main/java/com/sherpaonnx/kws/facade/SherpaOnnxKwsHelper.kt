@@ -93,7 +93,7 @@ internal class SherpaOnnxKwsHelper(
       if (!ok) {
         val err = raw?.get("error") as? String ?: "Keyword spotting init failed"
         if (NativeFailures.isOutOfMemory(raw)) {
-          promise.reject(KwsErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize keyword spotting ($err)")
+          ProviderErrors.rejectOutOfMemory(promise, raw, KwsErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize keyword spotting ($err)")
           return
         }
         ProviderErrors.rejectInit(promise, raw, ERROR_INIT, err)

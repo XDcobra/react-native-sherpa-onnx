@@ -133,6 +133,7 @@ static NSString *const kOfflineSeparationOomMessage =
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     NSString *initModeValue = options.initMode();
@@ -225,7 +226,7 @@ static NSString *const kOfflineSeparationOomMessage =
           : [NSString stringWithUTF8String:result.error.c_str()];
       RCTLogWarn(@"[SherpaOnnxSeparation] initializeSeparation failed: %@", errorMsg);
       if (result.outOfMemory) {
-        reject(kOfflineOomCode, errorMsg, nil);
+        SherpaRejectOutOfMemory(reject, kOfflineOomCode, errorMsg, result.providerReport);
       } else {
         SherpaRejectInit(reject, @"SEPARATION_INIT_FAILED", errorMsg, result.providerReport);
       }

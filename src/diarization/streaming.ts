@@ -29,6 +29,7 @@ import {
   encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
+  sdkInitError,
 } from '../provider';
 
 let streamingDiarizationInstanceCounter = 0;
@@ -113,7 +114,7 @@ export async function createStreamingDiarization(
       );
     }
     if (!detected.paths || !detected.paths.model) {
-      throw sdkError(
+      throw sdkInitError(
         DiarizationErrorCode.INIT_FAILED,
         'Failed to resolve streaming diarization model path'
       );
@@ -145,10 +146,11 @@ export async function createStreamingDiarization(
   );
 
   if (!initResult.success) {
-    throw sdkError(
+    throw sdkInitError(
       diarizationCode(initResult.errorCode, DiarizationErrorCode.INIT_FAILED),
       initResult.error ??
-        'Failed to initialize streaming diarization native engine'
+        'Failed to initialize streaming diarization native engine',
+      initResult
     );
   }
 

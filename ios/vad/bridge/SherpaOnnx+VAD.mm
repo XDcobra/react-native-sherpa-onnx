@@ -200,7 +200,7 @@ bool FinishVadInitialize(
                                                            ? "Failed to create iOS VAD runtime"
                                                            : init.error.c_str())];
     if (init.outOfMemory) {
-      reject(@"VAD_OUT_OF_MEMORY", message, nil);
+      SherpaRejectOutOfMemory(reject, @"VAD_OUT_OF_MEMORY", message, init.providerReport);
     } else {
       SherpaRejectInit(reject, @"VAD_INIT_FAILED", message, init.providerReport);
     }
@@ -319,6 +319,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
+  reject = SherpaInitReject(reject);
     // The codegen options struct only lives for the duration of this call, so
     // copy every field into an owned local before the block runs on another queue.
     const auto initModeValue = options.initMode();

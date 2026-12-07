@@ -515,7 +515,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box). |
 | `OCR_BUSY` | Concurrent recognize on the same instance. |
 | `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result. |
-| `OCR_INIT_FAILED` | `createOcr`: no attempt created the engine and the last attempt was cpu (a model problem, e.g. missing contrib ops such as `GroupQueryAttention`). `error.userInfo.attempts` lists the attempts. |
+| `OCR_INIT_FAILED` | `createOcr`: no attempt created the engine and the last attempt was cpu (a model problem, e.g. missing contrib ops such as `GroupQueryAttention`), or the call failed before the first attempt. `error.userInfo.attempts` lists the attempts made (empty before the first one). |
 | `OCR_PROVIDER_FAILED` | `createOcr`: every attempt failed and the last one was not cpu (`error.userInfo.phase: 'init'`, `provider` is that last attempt, `attempts` lists all; e.g. `paddleocr-vl-1.6-fp16` + `xnnpack`). A run: the engine runs on a provider other than cpu and the run failed (`phase: 'run'`; re-create the engine with `provider: 'cpu'`). See [execution-providers.md](execution-providers.md#errors-module_provider_failed). |
 | `OCR_OUT_OF_MEMORY` | `createOcr`: the process ran out of memory while loading the model. It ends the attempt list. |
 | `PROVIDER_INVALID_REQUEST` | `createOcr`: the `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |

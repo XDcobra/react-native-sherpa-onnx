@@ -279,7 +279,7 @@ internal class SherpaOnnxSttHelper(
           val err = raw?.get("error") as? String ?: "Exception creating recognizer"
           Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
           if (SttErrorCodes.initFailureCode(err) == SttErrorCodes.STT_OUT_OF_MEMORY) {
-            promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, err)
+            ProviderErrors.rejectOutOfMemory(promise, raw, SttErrorCodes.STT_OUT_OF_MEMORY, err)
           } else {
             ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, err)
           }

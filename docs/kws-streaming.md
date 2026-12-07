@@ -397,7 +397,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | Code | Typical reason |
 | --- | --- |
 | `KWS_INVALID_ARGUMENT` | Custom config / keywords override malformed or not a `FileSource` |
-| `KWS_INIT_FAILED` | Native keyword spotter init failed (invalid model files or an engine problem). When the last attempt was `cpu`, `error.userInfo.attempts` lists the attempts. |
+| `KWS_INIT_FAILED` | Native keyword spotter init failed (invalid model files or an engine problem). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `KWS_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `KWS_DESTROYED` | A method was called after `destroy()`. |

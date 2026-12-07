@@ -1,5 +1,5 @@
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest } from '../provider';
+import { encodeProviderRequest, sdkInitError } from '../provider';
 import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
 import { detectLanguageIdModel } from './detectLanguageIdModel';
@@ -50,14 +50,14 @@ export async function buildLanguageIdInitBridgeOptions(
     });
 
     if (!detect.success) {
-      throw sdkError(
+      throw sdkInitError(
         LanguageIdErrorCode.INIT_FAILED,
         `${detect.error ?? 'Failed to detect Language ID model'}`
       );
     }
 
     if (!detect.paths?.encoder || !detect.paths?.decoder) {
-      throw sdkError(
+      throw sdkInitError(
         LanguageIdErrorCode.INIT_FAILED,
         `Detected model is missing encoder or decoder path`
       );
