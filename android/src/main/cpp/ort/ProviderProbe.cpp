@@ -234,11 +234,39 @@ std::unique_ptr<Ort::Session> CpuSession(Ort::Env& env, const void* data, size_t
   return std::make_unique<Ort::Session>(env, data, size, options);
 }
 
-// Builds the provider's session, takes its placement and compares its output with cpu's.
+// The cpu baseline: build, make the inputs, run, keep the inputs and outputs. The session is gone
+// when this returns, so the provider's session is never loaded next to a second copy of the model
+// (peak memory: one load of the model plus its bytes). A model that cannot be built or run on cpu
+// here with synthetic inputs (a context binary, a type the probe does not synthesize) has no
+// baseline and is not output-checked.
+bool CpuBaseline(Ort::Env& env, const char* provider, const void* data, size_t size,
+                 std::vector<std::string>* names, std::vector<Ort::Value>* inputs,
+                 std::vector<Values>* want) {
+  try {
+    std::unique_ptr<Ort::Session> cpu = CpuSession(env, data, size);
+    if (!MakeInputs(*cpu, names, inputs)) return false;
+    *want = RunSession(*cpu, *names, *inputs);
+    return true;
+  } catch (const std::exception& e) {
+    OrtProviderLog("probe %s: no cpu baseline: %s", provider, e.what());
+    names->clear();
+    inputs->clear();
+    return false;
+  }
+}
+
+// Runs the cpu baseline, then builds the provider's session, takes its placement and compares
+// its output with the baseline's.
 void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t size,
                   ProviderProbeResult* r) {
   const OrtApi* api = &Ort::GetApi();
   Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-provider-probe");
+  std::vector<std::string> names;
+  std::vector<Ort::Value> inputs;
+  std::vector<Values> want;
+  const bool have_baseline =
+      CpuBaseline(env, attempt.provider.c_str(), data, size, &names, &inputs, &want);
+
   std::unique_ptr<Ort::Session> session;
   try {
     Ort::SessionOptions options;
@@ -276,21 +304,6 @@ void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t si
     }
   }
 
-  // The output check: cpu is the baseline. A model that cannot be built or run on cpu here with
-  // synthetic inputs (a context binary, a type the probe does not synthesize) is not checked.
-  std::vector<std::string> names;
-  std::vector<Ort::Value> inputs;
-  std::vector<Values> want;
-  bool have_baseline = false;
-  try {
-    std::unique_ptr<Ort::Session> cpu = CpuSession(env, data, size);
-    if (MakeInputs(*cpu, &names, &inputs)) {
-      want = RunSession(*cpu, names, inputs);
-      have_baseline = true;
-    }
-  } catch (const std::exception& e) {
-    OrtProviderLog("probe %s: no cpu baseline: %s", attempt.provider.c_str(), e.what());
-  }
   if (!have_baseline) {
     r->can_init = true;
     return;

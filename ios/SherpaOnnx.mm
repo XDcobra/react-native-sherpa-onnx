@@ -174,16 +174,21 @@ static void SherpaProbeProvider(NSString *name,
                nil);
         return;
     }
-    std::vector<uint8_t> model = SherpaDecodeModelBase64(modelBase64);
-    if (modelBase64.length > 0 && model.empty()) {
-        reject(code, @"modelBase64 is not valid base64", nil);
-        return;
-    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         sherpa_onnx::ProviderProbeRequest request;
         request.provider = std::string([entry UTF8String]);
-        request.model = model;
         request.accelerator_hint = acceleratorHint;
+        if (modelBase64.length > 0) {
+            // Decoded here, off the module thread. The bytes are moved into the request (the
+            // NSData is released before the probe loads anything), so one copy stays alive.
+            @autoreleasepool {
+                request.model = SherpaDecodeModelBase64(modelBase64);
+            }
+            if (request.model.empty()) {
+                reject(code, @"modelBase64 is not valid base64", nil);
+                return;
+            }
+        }
         const sherpa_onnx::ProviderProbeResult r = sherpa_onnx::ProbeProvider(request);
         NSMutableDictionary *out = [NSMutableDictionary dictionaryWithDictionary:@{
             @"providerCompiled": @(r.provider_compiled),

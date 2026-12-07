@@ -598,22 +598,24 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
       return
     }
-    var model: ByteArray? = null
-    if (!modelBase64.isNullOrEmpty()) {
-      model = try {
-        android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-      } catch (e: IllegalArgumentException) {
-        promise.reject(code, "modelBase64 is not valid base64", e)
-        return
-      }
-      if (model.isEmpty()) {
-        promise.reject(code, "modelBase64 is not valid base64")
-        return
-      }
-    }
     runDetect(promise, code) {
       try {
-        val bytes = model ?: modelAsset?.let { loadTestModelFromAssets(it) }
+        // Decoded here, on the detect pool, not on the module thread (a large model is large).
+        val bytes: ByteArray? = if (!modelBase64.isNullOrEmpty()) {
+          val decoded = try {
+            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
+          } catch (e: IllegalArgumentException) {
+            promise.reject(code, "modelBase64 is not valid base64", e)
+            return@runDetect
+          }
+          if (decoded.isEmpty()) {
+            promise.reject(code, "modelBase64 is not valid base64")
+            return@runDetect
+          }
+          decoded
+        } else {
+          modelAsset?.let { loadTestModelFromAssets(it) }
+        }
         val result = com.sherpaonnx.provider.ProviderProbe.parse(
           nativeProbeProvider(entry, bytes, android.os.Build.VERSION.SDK_INT)
         )
