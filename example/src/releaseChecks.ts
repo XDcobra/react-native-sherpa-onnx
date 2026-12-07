@@ -103,7 +103,33 @@ export async function releaseChecksRequested(): Promise<boolean> {
   }
 }
 
-type CaseResult = { name: string; ok: boolean; [key: string]: unknown };
+/**
+ * One check. `skipped` is a check whose case cannot happen on this device or OS version: it
+ * is not a pass (`ok` is true so it is no failure) and the totals count it apart.
+ */
+type CaseResult = {
+  name: string;
+  ok: boolean;
+  skipped?: boolean;
+  [key: string]: unknown;
+};
+
+/** A check that cannot test its case here; never counted as a pass. */
+function skippedCase(name: string, why: string): CaseResult {
+  return { name, ok: true, skipped: true, why: `skipped (${why})` };
+}
+
+/** `passed N, failed N, skipped N of total`: a skipped check is neither a pass nor a failure. */
+function totalsOf(cases: readonly CaseResult[]): string {
+  const skipped = cases.filter((c) => c.skipped === true).length;
+  const failed = cases.filter((c) => !c.ok).length;
+  const passed = cases.length - skipped - failed;
+  return `passed ${passed}, failed ${failed}, skipped ${skipped} of ${cases.length}`;
+}
+
+function verdictOf(c: CaseResult): string {
+  return c.skipped === true ? 'SKIP' : c.ok ? 'PASS' : 'FAIL';
+}
 
 const sleep = (ms: number) =>
   new Promise<void>((r) => setTimeout(() => r(), ms));
@@ -1627,7 +1653,14 @@ async function forcedFailureChecks(): Promise<CaseResult[]> {
       none.failure?.code === 'VAD_PROVIDER_FAILED' &&
       none.failure.phase === 'init' &&
       none.failure.provider === offPlatform &&
-      none.failure.attempts.length === 2,
+      none.failure.attempts.length === 2 &&
+      attemptsAreWellFormed(none.failure.attempts) &&
+      none.failure.attempts[0]?.provider === 'bogus' &&
+      none.failure.attempts[0]?.outcome === 'unavailable' &&
+      none.failure.attempts[0]?.reason === 'unknown_provider' &&
+      none.failure.attempts[1]?.provider === offPlatform &&
+      none.failure.attempts[1]?.outcome === 'unavailable' &&
+      none.failure.attempts[1]?.reason === 'platform',
     failure: none.failure,
   });
   await none.engine?.destroy();
@@ -1701,17 +1734,45 @@ async function forcedFailureChecks(): Promise<CaseResult[]> {
     const neural = `${base}/${DIR}/provider-neural.cfg`;
     await writeFile(neural, 'MLComputeUnits=CPUAndNeuralEngine\n', 'utf8');
     const below16 = Number.parseInt(String(Platform.Version), 10) < 16;
+    const hasNeuralEngine = (await getCoreMlSupport()).hasAccelerator;
     const n = await tryCreate(create, [`coreml:${neural}`, 'cpu']);
     const na = n.engine?.providerAttempts ?? [];
-    cases.push({
-      name: 'provider_coreml_neural_engine_units_below_ios16_are_options_rejected',
-      ok: below16
-        ? na[0]?.outcome === 'failed' && na[0]?.reason === 'options_rejected'
-        : n.engine !== undefined && na[0] !== undefined,
-      below16,
-      attempts: na,
-      failure: n.failure,
-    });
+    // Below iOS 16 the SDK rejects the units itself. From 16 on it does not: with a Neural Engine
+    // the engine is created on Core ML; without one (the simulator) ONNX Runtime refuses the
+    // units, so the attempt fails for a reason of its own, never the iOS 16 pre-check.
+    cases.push(
+      below16
+        ? {
+            name: 'provider_coreml_neural_engine_units_below_ios16_are_options_rejected',
+            ok:
+              na[0]?.outcome === 'failed' &&
+              na[0]?.reason === 'options_rejected',
+            attempts: na,
+            failure: n.failure,
+          }
+        : skippedCase(
+            'provider_coreml_neural_engine_units_below_ios16_are_options_rejected',
+            'not applicable on this OS version'
+          )
+    );
+    cases.push(
+      below16
+        ? skippedCase(
+            'provider_coreml_neural_engine_units_from_ios16_reach_core_ml',
+            'not applicable on this OS version'
+          )
+        : {
+            name: 'provider_coreml_neural_engine_units_from_ios16_reach_core_ml',
+            ok: hasNeuralEngine
+              ? na[0]?.outcome === 'created'
+              : na[0]?.outcome === 'failed' &&
+                !(na[0]?.message ?? '').includes('iOS 16') &&
+                na[1]?.outcome === 'created',
+            hasNeuralEngine,
+            attempts: na,
+            failure: n.failure,
+          }
+    );
     await n.engine?.destroy();
   }
   return cases;
@@ -1796,12 +1857,34 @@ async function probeChecks(): Promise<CaseResult[]> {
       ...s,
     });
     const nn = await getNnapiSupport();
-    cases.push({
-      name: 'probe_nnapi_below_api_27_says_os_version',
-      ok: api >= 27 ? true : !nn.canInit && nn.reason === 'os_version',
-      api,
-      ...nn,
-    });
+    // Both sides of the boundary: API 26 and below say os_version, API 27 and up never do.
+    // Each side is a check of its own and the other is skipped on this device.
+    cases.push(
+      api < 27
+        ? {
+            name: 'probe_nnapi_below_api_27_says_os_version',
+            ok: !nn.canInit && nn.reason === 'os_version',
+            api,
+            ...nn,
+          }
+        : skippedCase(
+            'probe_nnapi_below_api_27_says_os_version',
+            'not applicable on this OS version'
+          )
+    );
+    cases.push(
+      api >= 27
+        ? {
+            name: 'probe_nnapi_from_api_27_is_not_os_version',
+            ok: nn.reason !== 'os_version',
+            api,
+            ...nn,
+          }
+        : skippedCase(
+            'probe_nnapi_from_api_27_is_not_os_version',
+            'not applicable on this OS version'
+          )
+    );
   }
 
   // entries and inputs the probes refuse
@@ -1911,16 +1994,10 @@ export async function runReleaseChecks(): Promise<void> {
       );
       for (const c of cases) {
         console.log(
-          `[RELEASE-CHECKS] ${c.ok ? 'PASS' : 'FAIL'} ${
-            c.name
-          } ${JSON.stringify(c)}`
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
         );
       }
-      console.log(
-        `[RELEASE-CHECKS] finished ${cases.filter((c) => c.ok).length}/${
-          cases.length
-        }`
-      );
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
     if (only === 'pcm') {
@@ -1941,11 +2018,7 @@ export async function runReleaseChecks(): Promise<void> {
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
         () => undefined
       );
-      console.log(
-        `[RELEASE-CHECKS] finished ${cases.filter((c) => c.ok).length}/${
-          cases.length
-        }`
-      );
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
     await step('retention', async () => {
@@ -1998,14 +2071,8 @@ export async function runReleaseChecks(): Promise<void> {
   );
   for (const c of cases) {
     console.log(
-      `[RELEASE-CHECKS] ${c.ok ? 'PASS' : 'FAIL'} ${c.name} ${JSON.stringify(
-        c
-      )}`
+      `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
     );
   }
-  console.log(
-    `[RELEASE-CHECKS] finished ${cases.filter((c) => c.ok).length}/${
-      cases.length
-    }`
-  );
+  console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
 }
