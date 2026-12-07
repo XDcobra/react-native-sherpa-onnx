@@ -96,7 +96,7 @@ android {
         // SHERPA_ONNX_BUILD_FACTS, e.g. "nnapi_runtime_check,coreml_options" or "none").
         cmakeArgList.add("-DSHERPA_ONNX_PREBUILT_VERSION=${project.ext.sherpaOnnxVersion}")
         def sherpaBuildFacts = (project.findProperty("sherpaOnnxBuildFacts") ?: System.getenv("SHERPA_ONNX_BUILD_FACTS") ?: "").toString().trim()
-        def knownSherpaBuildFacts = ["nnapi_runtime_check", "coreml_options", "nnapi_xnnpack_options", "qnn", "none"]
+        def knownSherpaBuildFacts = ["nnapi_runtime_check", "coreml_options", "nnapi_xnnpack_options", "qnn", "qnn_engine_config", "none"]
         def unknownSherpaBuildFacts = sherpaBuildFacts.split(",").collect { it.trim().toLowerCase() }.findAll { it && !knownSherpaBuildFacts.contains(it) }
         if (!unknownSherpaBuildFacts.isEmpty()) {
           throw new GradleException("sherpaOnnxBuildFacts / SHERPA_ONNX_BUILD_FACTS: unknown fact(s) ${unknownSherpaBuildFacts}; known: ${knownSherpaBuildFacts}")

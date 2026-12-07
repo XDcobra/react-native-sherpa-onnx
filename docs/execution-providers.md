@@ -40,7 +40,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
 | `coreml` | iOS 15.1+ | yes | `getCoreMlSupport` |
 | `nnapi` | Android API 27+ | yes | `getNnapiSupport` |
 | `xnnpack` | Android and iOS, wherever the ONNX Runtime build lists it | yes | `getXnnpackSupport` |
-| `qnn` | Android, Qualcomm SM8xxx | accepted as an entry; only some speech-recognition models use it | `getQnnSupport` |
+| `qnn` | Android, Qualcomm SM8xxx | `unavailable` / `not_compiled` in every engine today: sherpa-onnx engines need a sherpa-onnx build whose C API carries the QNN configuration (none does yet), and the SDK's own sessions have none | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
 
 ```mermaid
 flowchart LR
@@ -140,7 +140,7 @@ Before an attempt is built, the SDK checks it, and an attempt that cannot work h
 | No engine knows the name | `unavailable` / `unknown_provider` |
 | The provider is not for this platform (Core ML on Android; NNAPI and QNN on iOS) | `unavailable` / `platform` |
 | The OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1) | `unavailable` / `os_version` |
-| ONNX Runtime does not list the provider, or the linked sherpa-onnx build left it out (NNAPI in sherpa-onnx engines of a build without the run-time API check; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN, or the engine has no QNN implementation (only some speech-recognition models; the SDK's own sessions have none) | `unavailable` / `not_compiled` |
+| ONNX Runtime does not list the provider, or the linked sherpa-onnx build left it out (NNAPI in sherpa-onnx engines of a build without the run-time API check; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN, its C API forwards no QNN backend library or context binary (true of every build today, so `qnn` never reaches a sherpa-onnx engine, which would crash the process), or the engine has no QNN implementation (the SDK's own sessions have none) | `unavailable` / `not_compiled` |
 | The options file cannot be read or its path is empty (`'cpu:'` included), ONNX Runtime rejects its keys, or `MLComputeUnits=CPUAndNeuralEngine` on iOS below 16 | `failed` / `options_rejected` |
 | The build threw or produced nothing | `failed` / `create_failed` |
 | The process ran out of memory | `failed` / `out_of_memory`; ends the list (`<MODULE>_OUT_OF_MEMORY`) |
@@ -331,7 +331,7 @@ function getQnnSupport(modelBase64?: string, provider?: string): Promise<Acceler
 const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
 ```
 
-Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a device with a Qualcomm SM8xxx SoC, the QNN runtime libraries ([setup](#qnn-runtime-library-setup)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx uses it for some speech-recognition models.
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a device with a Qualcomm SM8xxx SoC, the QNN runtime libraries ([setup](#qnn-runtime-library-setup)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx engines cannot use it until a sherpa-onnx build forwards a QNN configuration; this probe tests ONNX Runtime's QNN EP only.
 
 ---
 
@@ -540,7 +540,7 @@ if (isSupported) {
 
 ## Contributor notes
 
-The pre-check also needs to know what the linked sherpa-onnx prebuilt can do (whether its engines can attach NNAPI at run time, whether they forward Core ML options, whether it has QNN). The SDK derives these build facts from the prebuilt release tag; a locally built AAR or xcframework overrides them. How: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
+The pre-check also needs to know what the linked sherpa-onnx prebuilt can do (whether its engines can attach NNAPI at run time, whether they forward Core ML options, whether it has QNN, whether its C API forwards a QNN configuration). The SDK derives these build facts from the prebuilt release tag; a locally built AAR or xcframework overrides them. How: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
 
 ## Example app
 

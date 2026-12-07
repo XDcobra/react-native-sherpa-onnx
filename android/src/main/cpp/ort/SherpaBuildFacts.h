@@ -55,10 +55,17 @@ struct SherpaBuildFacts {
   bool nnapi_xnnpack_options = false;
   /** `qnn`: this sherpa-onnx build has QNN compiled in (`SHERPA_ONNX_ENABLE_QNN`). */
   bool qnn = false;
+  /**
+   * `qnn_engine_config`: the sherpa-onnx C API this SDK links forwards a QNN configuration
+   * (backend library, context binary). Without it, a sherpa engine given `qnn` starts its
+   * QNN path with an empty backend library and crashes the process.
+   */
+  bool qnn_engine_config = false;
 
   bool operator==(const SherpaBuildFacts& o) const {
     return nnapi_runtime_check == o.nnapi_runtime_check && coreml_options == o.coreml_options &&
-           nnapi_xnnpack_options == o.nnapi_xnnpack_options && qnn == o.qnn;
+           nnapi_xnnpack_options == o.nnapi_xnnpack_options && qnn == o.qnn &&
+           qnn_engine_config == o.qnn_engine_config;
   }
 };
 

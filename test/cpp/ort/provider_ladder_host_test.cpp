@@ -78,6 +78,7 @@ SherpaBuildFacts AllSherpaFacts() {
   f.coreml_options = true;
   f.nnapi_xnnpack_options = true;
   f.qnn = true;
+  f.qnn_engine_config = true;
   return f;
 }
 
@@ -381,6 +382,9 @@ TEST_F(ProviderLadderTest, BuildFactsComeFromThePrebuiltVersion) {
   EXPECT_FALSE(f.coreml_options);
   EXPECT_FALSE(f.nnapi_xnnpack_options);
   EXPECT_TRUE(f.qnn);
+  // No sherpa-onnx C API forwards a QNN configuration: never from a version.
+  EXPECT_FALSE(f.qnn_engine_config);
+  EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.9-1", "", android, true).qnn_engine_config);
   EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.1-2", "", android, false).qnn);
   EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.1-1", "", HostPlatform::kIos, true).qnn);
   // 2.0.4: UP-1 and #4353 (Q4), never UP-2 from a version.
@@ -403,6 +407,10 @@ TEST_F(ProviderLadderTest, BuildFactsOverrideReplacesTheVersion) {
   EXPECT_TRUE(f.nnapi_runtime_check);
   EXPECT_TRUE(f.qnn);
   EXPECT_FALSE(f.coreml_options);
+  EXPECT_TRUE(problem.empty());
+  EXPECT_FALSE(f.qnn_engine_config);
+  f = DeriveSherpaBuildFacts("2.0.1-2", "qnn,qnn_engine_config", HostPlatform::kAndroid, true, &problem);
+  EXPECT_TRUE(f.qnn_engine_config);
   EXPECT_TRUE(problem.empty());
   // A #4353 xcframework.
   f = DeriveSherpaBuildFacts("2.0.1-1", "coreml_options", HostPlatform::kIos, true);
@@ -520,6 +528,21 @@ TEST_F(ProviderLadderTest, QnnIsAnOrdinaryPrecheckedAttempt) {
     const auto res = r.Run("qnn");
     EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
     EXPECT_NE(res.attempts[0].message.find("no QNN compiled in"), std::string::npos);
+    SetSherpaBuildFactsForTesting(AllSherpaFacts());
+  }
+  {
+    // A sherpa-onnx C API without a QNN configuration (every prebuilt today): sherpa-onnx would
+    // start QNN with an empty backend library and crash, so the attempt never starts.
+    SherpaBuildFacts facts = AllSherpaFacts();
+    facts.qnn_engine_config = false;
+    SetSherpaBuildFactsForTesting(facts);
+    Recorder r;
+    const auto res = r.Run("qnn");
+    EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
+    EXPECT_NE(res.attempts[0].message.find("passes no QNN backend library"), std::string::npos);
+    EXPECT_TRUE(r.built.empty());
+    Recorder r2;
+    EXPECT_EQ(Outcomes(r2.Run("qnn\ncpu")), (V{"qnn:unavailable/not_compiled", "cpu:created"}));
     SetSherpaBuildFactsForTesting(AllSherpaFacts());
   }
   {

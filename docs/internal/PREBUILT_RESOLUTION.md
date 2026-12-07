@@ -24,6 +24,7 @@ Every externally supplied Android artifact (native `.so`, C headers, `classes.ja
 | `coreml_options` | sherpa-onnx engines apply the keys of `coreml:<file>` | 2.0.4 and later |
 | `nnapi_xnnpack_options` | sherpa-onnx engines apply the keys of `nnapi:<file>` and `xnnpack:<file>` | never (set it explicitly) |
 | `qnn` | sherpa-onnx is built with QNN | Android arm64-v8a release prebuilts |
+| `qnn_engine_config` | the sherpa-onnx C API forwards a QNN configuration (backend library, context binary); without it `qnn` is `not_compiled` in sherpa engines, because they would start QNN with an empty backend library and crash | never (set it explicitly) |
 
 Android: Gradle property `sherpaOnnxBuildFacts` (for example `-PsherpaOnnxBuildFacts=nnapi_runtime_check,qnn`) or the environment variable `SHERPA_ONNX_BUILD_FACTS`. iOS: the environment variable `SHERPA_ONNX_BUILD_FACTS` when running `pod install` (for example `SHERPA_ONNX_BUILD_FACTS=coreml_options pod install`). The list replaces the derived facts completely; `none` turns every fact off. An unknown name fails the build. Use it together with `sherpaOnnxLocalNative` (Android) for a locally built AAR.
 

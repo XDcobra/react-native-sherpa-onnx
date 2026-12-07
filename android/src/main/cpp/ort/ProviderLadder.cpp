@@ -165,6 +165,7 @@ SherpaBuildFacts DeriveSherpaBuildFacts(std::string_view version, std::string_vi
       else if (name == "coreml_options") f.coreml_options = true;
       else if (name == "nnapi_xnnpack_options") f.nnapi_xnnpack_options = true;
       else if (name == "qnn") f.qnn = true;
+      else if (name == "qnn_engine_config") f.qnn_engine_config = true;
       else if (!name.empty() && name != "none" && problem != nullptr) {
         if (!problem->empty()) *problem += ", ";
         *problem += name;
@@ -179,6 +180,8 @@ SherpaBuildFacts DeriveSherpaBuildFacts(std::string_view version, std::string_vi
   f.nnapi_xnnpack_options = false;
   // The Android release prebuilts are built with QNN for arm64-v8a only.
   f.qnn = code > 0 && platform == HostPlatform::kAndroid && arm64;
+  // No sherpa-onnx C API forwards a QNN configuration yet: only the override sets it.
+  f.qnn_engine_config = false;
   return f;
 }
 
@@ -350,6 +353,11 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& en
     }
     if (!CurrentSherpaBuildFacts().qnn) {
       return Unavailable("not_compiled", "This sherpa-onnx build has no QNN compiled in");
+    }
+    if (!CurrentSherpaBuildFacts().qnn_engine_config) {
+      return Unavailable("not_compiled",
+                         "The sherpa-onnx C API of this build passes no QNN backend library or "
+                         "context binary, so its QNN path cannot start");
     }
     if (!engine.qnn) {
       return Unavailable("not_compiled",

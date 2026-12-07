@@ -286,7 +286,7 @@ Pod::Spec.new do |s|
   sherpa_version = sherpa_tag.to_s[/\A[0-9A-Za-z.\-]*/]
   gcc_defs += " SHERPA_ONNX_PREBUILT_VERSION=\\\"#{sherpa_version}\\\""
   sherpa_build_facts = ENV["SHERPA_ONNX_BUILD_FACTS"].to_s.strip
-  known_build_facts = %w[nnapi_runtime_check coreml_options nnapi_xnnpack_options qnn none]
+  known_build_facts = %w[nnapi_runtime_check coreml_options nnapi_xnnpack_options qnn qnn_engine_config none]
   unknown_build_facts = sherpa_build_facts.split(",").map { |f| f.strip.downcase }.reject { |f| f.empty? || known_build_facts.include?(f) }
   raise "SHERPA_ONNX_BUILD_FACTS: unknown fact(s) #{unknown_build_facts.join(', ')}; known: #{known_build_facts.join(', ')}" unless unknown_build_facts.empty?
   unless sherpa_build_facts.empty?
