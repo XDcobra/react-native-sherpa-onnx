@@ -362,6 +362,29 @@ TEST_F(ProviderLadderTest, ACallerFileThatCannotBeReadIsOptionsRejected) {
   EXPECT_NE(res.attempts[0].message.find("/no/such/provider.config"), std::string::npos);
 }
 
+TEST_F(ProviderLadderTest, ACpuFileIsCheckedLikeEveryOtherProvidersFile) {
+  // sherpa-onnx exits the process on these, so they never reach an engine.
+  for (EngineKind kind : {EngineKind::kSherpa, EngineKind::kOwnSession}) {
+    for (const std::string entry : {"cpu:/no/such/provider.config", "cpu:", "cpu:   "}) {
+      Recorder r;
+      const auto res = r.Run(entry, kind);
+      EXPECT_FALSE(res.ok) << entry;
+      EXPECT_TRUE(r.built.empty()) << entry;
+      ASSERT_EQ(res.attempts.size(), 1u);
+      EXPECT_EQ(res.attempts[0].outcome, "failed") << entry;
+      EXPECT_EQ(res.attempts[0].reason, "options_rejected") << entry;
+      // The last attempt was cpu: an init failure, not a provider failure.
+      EXPECT_FALSE(res.provider_failed);
+    }
+  }
+  TempDir dir;
+  const std::string file = dir.Write("cpu.config", "SessionConfig.mlas.disable_kleidiai=1\n");
+  Recorder r;
+  const auto res = r.Run("cpu:" + file);
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+}
+
 TEST_F(ProviderLadderTest, CoreMlNeuralEngineUnitsAreRejectedBeforeIos16) {
   TempDir dir;
   const std::string file = dir.Write("p.config", "MLComputeUnits=CPUAndNeuralEngine\n");

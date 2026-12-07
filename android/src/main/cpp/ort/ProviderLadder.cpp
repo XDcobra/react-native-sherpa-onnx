@@ -194,8 +194,10 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
   if (!IsKnownProvider(name)) {
     return Unavailable("unknown_provider", "No engine knows the execution provider '" + name + "'");
   }
-  if (name == "cpu") return PrecheckResult{};
+  // Every provider's file is checked, cpu's too: sherpa-onnx exits the process on an
+  // unreadable `<name>:<file>` or an empty path (`cpu:`).
   if (!spec.error.empty()) return Rejected(spec.error);
+  if (name == "cpu") return PrecheckResult{};
   // qnn keeps its own artifacts and rules: sherpa-onnx decides.
   if (name == "qnn") return PrecheckResult{};
 
