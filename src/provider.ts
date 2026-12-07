@@ -183,22 +183,121 @@ export function providerAttemptsOf(
   return out;
 }
 
-/** Unified shape for all acceleration backends (QNN, NNAPI, XNNPACK, Core ML). */
+/**
+ * Why `canInit` is false. Absent when it is true.
+ * - `'unknown_provider'`, `'platform'`, `'not_compiled'`, `'os_version'`, `'options_rejected'`:
+ *   the pre-check of the provider, as in `ProviderAttemptReason` (NNAPI below Android API 27 is
+ *   `'os_version'`).
+ * - `'create_failed'`: the session could not be built (or the model could not be read).
+ * - `'out_of_memory'`: the process ran out of memory building the session.
+ * - `'no_nodes'`: the session built, but the provider took no node of the model (ONNX Runtime
+ *   ran everything on cpu).
+ * - `'placement_unknown'`: the session built, but this ONNX Runtime cannot say which provider
+ *   took the nodes.
+ * - `'run_failed'`: the provider's run of the probe input failed where cpu's worked.
+ * - `'output_mismatch'`: the provider's output differs from cpu's beyond a tolerance for
+ *   reduced precision.
+ */
+export type AccelerationProbeReason =
+  | ProviderAttemptReason
+  | 'no_nodes'
+  | 'placement_unknown'
+  | 'run_failed'
+  | 'output_mismatch';
+
+/**
+ * Result of every `get*Support` probe (QNN, NNAPI, XNNPACK, Core ML), from one shared native
+ * probe on both platforms.
+ *
+ * `canInit` is a device- and execution-provider-level answer about ONE model: the probed one
+ * (`modelBase64`, or the probe's tiny built-in model). It is true when all three hold: a
+ * session with the provider builds, the provider took at least one node of the model, and its
+ * output equals cpu's within a tolerance on a synthetic input. It never covers runs of your
+ * engines (other models, shapes or inputs can still fail or fall back), so an engine's
+ * `providerAttempts` and its run errors remain the truth for that engine.
+ */
 export type AccelerationSupport = {
+  /** ONNX Runtime lists the provider in this binary. */
   providerCompiled: boolean;
+  /**
+   * The device has hardware for the provider: NNAPI a GPU or accelerator device (Android 10+;
+   * false below), QNN a Hexagon backend that can be created, Core ML a Neural Engine, XNNPACK
+   * true when compiled (it is a CPU library).
+   */
   hasAccelerator: boolean;
+  /** See the type. */
   canInit: boolean;
+  /** Why `canInit` is false. */
+  reason?: AccelerationProbeReason;
+  /** One line of detail for `reason`, at most 400 characters. */
+  message?: string;
 };
 
 /**
- * Probe QNN (Qualcomm HTP) support on this device.
+ * Probe `provider` through the shared native probe. `modelBase64` is the model whose session
+ * is probed (a base64 ONNX file); without it the built-in tiny model is used. `provider` is
+ * `'<name>'` or `'<name>:<config file>'`, an entry an engine's `provider` option takes (so a
+ * probe can test `'coreml:<file with ModelFormat=MLProgram>'`); it must name the probed
+ * provider.
+ */
+function runProbe(
+  name: string,
+  modelBase64: string | undefined,
+  provider: string | undefined,
+  call: (
+    model: string | undefined,
+    entry: string | undefined
+  ) => Promise<AccelerationSupport>
+): Promise<AccelerationSupport> {
+  try {
+    const [model, entry] = probeArguments(name, modelBase64, provider);
+    return call(model, entry);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
+function probeArguments(
+  name: string,
+  modelBase64: string | undefined,
+  provider: string | undefined
+): [string | undefined, string | undefined] {
+  let entry: string | undefined;
+  if (provider !== undefined) {
+    const text = typeof provider === 'string' ? provider.trim() : '';
+    if (text.length === 0 || /[\r\n]/.test(text)) {
+      throw sdkError(
+        PROVIDER_INVALID_REQUEST,
+        'provider must be a non-empty single-line string.'
+      );
+    }
+    if (text.split(':')[0]!.trim().toLowerCase() !== name) {
+      throw sdkError(
+        PROVIDER_INVALID_REQUEST,
+        `The ${name} probe takes '${name}' or '${name}:<file>', not '${text}'.`
+      );
+    }
+    entry = text;
+  }
+  return [modelBase64, entry];
+}
+
+/**
+ * Probe QNN (Qualcomm HTP) support on this device. QNN is Android only (iOS answers
+ * `reason: 'platform'`). Without `modelBase64` the probe session is the QNN test model.
  *
+ * @param modelBase64 - Model whose session is probed (base64 ONNX file).
+ * @param provider - `'qnn'` or `'qnn:<file>'`.
+ * @throws {Error} `PROVIDER_INVALID_REQUEST` — `provider` names another provider.
  * @throws {Error} `PROVIDER_QNN_PROBE_FAILED` — native QNN probe failed.
  */
 export function getQnnSupport(
-  modelBase64?: string
+  modelBase64?: string,
+  provider?: string
 ): Promise<AccelerationSupport> {
-  return SherpaOnnx.getQnnSupport(modelBase64);
+  return runProbe('qnn', modelBase64, provider, (model, entry) =>
+    SherpaOnnx.getQnnSupport(model, entry)
+  );
 }
 
 export type DeviceQnnSocResult = {
@@ -220,40 +319,62 @@ export function getAvailableProviders(): Promise<string[]> {
 }
 
 /**
- * Probe NNAPI support on this device.
+ * Probe NNAPI support on this device. NNAPI is Android only (iOS answers `reason: 'platform'`);
+ * below Android API 27 `canInit` is false with `reason: 'os_version'`. `hasAccelerator` is true
+ * when the NNAPI device list has a GPU or accelerator (Android 10+).
  *
+ * @param modelBase64 - Model whose session is probed (base64 ONNX file).
+ * @param provider - `'nnapi'` or `'nnapi:<file>'` (`NNAPI_FLAG_*` keys).
+ * @throws {Error} `PROVIDER_INVALID_REQUEST` — `provider` names another provider.
  * @throws {Error} `PROVIDER_NNAPI_PROBE_FAILED` — native NNAPI probe failed.
  */
 export function getNnapiSupport(
-  modelBase64?: string
+  modelBase64?: string,
+  provider?: string
 ): Promise<AccelerationSupport> {
-  return SherpaOnnx.getNnapiSupport(modelBase64);
+  return runProbe('nnapi', modelBase64, provider, (model, entry) =>
+    SherpaOnnx.getNnapiSupport(model, entry)
+  );
 }
 
 /**
- * Probe XNNPACK support on this device.
+ * Probe XNNPACK support on this device. XNNPACK is part of the Android ONNX Runtime only (iOS
+ * answers `providerCompiled: false`, `reason: 'platform'`). `hasAccelerator` is true when it is
+ * compiled: XNNPACK is a CPU library.
  *
+ * @param modelBase64 - Model whose session is probed (base64 ONNX file).
+ * @param provider - `'xnnpack'` or `'xnnpack:<file>'`.
+ * @throws {Error} `PROVIDER_INVALID_REQUEST` — `provider` names another provider.
  * @throws {Error} `PROVIDER_XNNPACK_PROBE_FAILED` — native XNNPACK probe failed.
  */
 export function getXnnpackSupport(
-  modelBase64?: string
+  modelBase64?: string,
+  provider?: string
 ): Promise<AccelerationSupport> {
-  return SherpaOnnx.getXnnpackSupport(modelBase64);
+  return runProbe('xnnpack', modelBase64, provider, (model, entry) =>
+    SherpaOnnx.getXnnpackSupport(model, entry)
+  );
 }
 
 /**
- * Probe Core ML support on this device.
+ * Probe Core ML support on this device. Core ML is Apple only (Android answers
+ * `reason: 'platform'`).
  * - `providerCompiled`: ONNX Runtime lists the Core ML execution provider.
  * - `hasAccelerator`: the device has an Apple Neural Engine (false on the Simulator).
- * - `canInit`: a session with plain `provider: 'coreml'` (ONNX Runtime's defaults)
- *   built and Core ML compiled the model (`modelBase64`, or an embedded test model
- *   whose output is checked against cpu). It is a device-level answer and never
- *   covers runs. See `ProviderRequest`.
+ * - `canInit`: a session with `provider` (plain `'coreml'`: ONNX Runtime's defaults) built,
+ *   Core ML took at least one node, and its output equals cpu's. Pass
+ *   `'coreml:<file>'` to probe options such as `ModelFormat=MLProgram`.
  *
+ * @param modelBase64 - Model whose session is probed (base64 ONNX file).
+ * @param provider - `'coreml'` or `'coreml:<file>'`.
+ * @throws {Error} `PROVIDER_INVALID_REQUEST` — `provider` names another provider.
  * @throws {Error} `PROVIDER_COREML_PROBE_FAILED` — native Core ML probe failed.
  */
 export function getCoreMlSupport(
-  modelBase64?: string
+  modelBase64?: string,
+  provider?: string
 ): Promise<AccelerationSupport> {
-  return SherpaOnnx.getCoreMlSupport(modelBase64);
+  return runProbe('coreml', modelBase64, provider, (model, entry) =>
+    SherpaOnnx.getCoreMlSupport(model, entry)
+  );
 }

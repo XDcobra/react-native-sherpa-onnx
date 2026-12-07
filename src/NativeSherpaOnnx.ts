@@ -3695,15 +3695,30 @@ export interface Spec extends TurboModule {
   // ==================== Acceleration support (unified format) ====================
 
   /**
-   * Unified acceleration support: providerCompiled (ORT EP built in), hasAccelerator (NPU/ANE present), canInit (session with EP works).
-   * All get*Support methods return this shape. Optional modelBase64: if omitted, SDK uses embedded test model for canInit.
+   * Unified acceleration support (the shared native probe): providerCompiled (ORT lists the EP),
+   * hasAccelerator (NPU/ANE/GPU present), canInit (a session builds, the EP took a node, the output
+   * matches cpu), plus reason/message when canInit is false. All get*Support methods return this shape.
+   * Optional modelBase64: the model whose session is probed; if omitted the probe's built-in model is used.
+   * Optional provider: `<name>` or `<name>:<file>` (the entries engines take); it must name the probed provider.
    */
-  getQnnSupport(modelBase64?: string): Promise<AccelerationSupport>;
+  getQnnSupport(
+    modelBase64?: string,
+    provider?: string
+  ): Promise<AccelerationSupport>;
   /** Device SoC model string (e.g. SM8850 on Android 12+). Null if not available. isSupported: true when SoC is SM8xxx (supported for QNN). */
   getDeviceQnnSoc(): Promise<{ soc: string | null; isSupported: boolean }>;
-  getNnapiSupport(modelBase64?: string): Promise<AccelerationSupport>;
-  getXnnpackSupport(modelBase64?: string): Promise<AccelerationSupport>;
-  getCoreMlSupport(modelBase64?: string): Promise<AccelerationSupport>;
+  getNnapiSupport(
+    modelBase64?: string,
+    provider?: string
+  ): Promise<AccelerationSupport>;
+  getXnnpackSupport(
+    modelBase64?: string,
+    provider?: string
+  ): Promise<AccelerationSupport>;
+  getCoreMlSupport(
+    modelBase64?: string,
+    provider?: string
+  ): Promise<AccelerationSupport>;
 
   // ── Pipeline Audio Session Coordinator ───────────────────────────────
 
