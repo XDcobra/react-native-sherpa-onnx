@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -85,6 +86,13 @@ bool CheckOrtProviderOptions(const OrtProviderAttempt& attempt, std::string* err
  */
 void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
                              const OrtProviderAttempt& attempt);
+
+/**
+ * Tests: `observer` sees every attempt ApplyOrtProviderAttempt applies to a session's
+ * options (before the EP is appended), so a host test of an engine's real load path can
+ * check which provider and keys reached its session. Empty clears it.
+ */
+void SetOrtProviderApplyObserverForTesting(std::function<void(const OrtProviderAttempt&)> observer);
 
 /** Appends the EP `provider` names (OrtProviderAttemptFor). `api` / `options` null is a no-op. */
 void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider);

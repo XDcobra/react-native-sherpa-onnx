@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -159,7 +160,22 @@ bool AppendWithKeys(const OrtApi* api, OrtSessionOptions* options, const char* e
   return true;
 }
 
+std::mutex& ObserverMutex() {
+  static std::mutex m;
+  return m;
+}
+
+std::function<void(const OrtProviderAttempt&)>& ApplyObserver() {
+  static std::function<void(const OrtProviderAttempt&)> observer;
+  return observer;
+}
+
 }  // namespace
+
+void SetOrtProviderApplyObserverForTesting(std::function<void(const OrtProviderAttempt&)> observer) {
+  std::lock_guard<std::mutex> lock(ObserverMutex());
+  ApplyObserver() = std::move(observer);
+}
 
 std::string OrtProviderAttempt::Describe() const {
   if (!IsCoreMl()) return provider;
@@ -279,6 +295,10 @@ bool CheckOrtProviderOptions(const OrtProviderAttempt& attempt, std::string* err
 void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
                              const OrtProviderAttempt& attempt) {
   if (api == nullptr || options == nullptr) return;
+  {
+    std::lock_guard<std::mutex> lock(ObserverMutex());
+    if (ApplyObserver()) ApplyObserver()(attempt);
+  }
   ApplySessionKeys(api, options, attempt.session_keys);
   std::string error;
   if (!AppendOrtProvider(api, options, attempt, &error)) {

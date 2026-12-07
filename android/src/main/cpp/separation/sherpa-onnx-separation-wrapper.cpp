@@ -255,7 +255,8 @@ SeparationInitializeResult SeparationWrapper::initialize(
                 return false;
             }
             return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
@@ -341,7 +342,8 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
                 return false;
             }
             return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;

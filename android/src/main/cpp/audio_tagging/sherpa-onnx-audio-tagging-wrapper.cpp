@@ -90,7 +90,8 @@ class AudioTaggingWrapper::Impl {
             return false;
           }
           return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
       handle_ = nullptr;
       out.error = ladder.error;

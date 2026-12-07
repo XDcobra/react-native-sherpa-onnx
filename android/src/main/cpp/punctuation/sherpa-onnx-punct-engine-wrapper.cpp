@@ -75,7 +75,8 @@ class OfflinePunctuationWrapper::Impl {
             return false;
           }
           return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
@@ -216,7 +217,8 @@ class OnlinePunctuationWrapper::Impl {
             return false;
           }
           return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;

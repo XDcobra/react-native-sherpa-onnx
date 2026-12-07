@@ -306,7 +306,8 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
                 return false;
             }
             return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
@@ -382,7 +383,8 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
                 return false;
             }
             return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
@@ -555,7 +557,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
                 return false;
             }
             return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
@@ -633,7 +636,8 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
                 return false;
             }
             return true;
-        });
+        },
+            sherpa_onnx::EngineKind::kSherpa);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;

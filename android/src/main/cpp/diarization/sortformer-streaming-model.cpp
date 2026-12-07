@@ -347,7 +347,8 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
           *error = last.message;
         }
         return last.ok;
-      });
+      },
+          sherpa_onnx::EngineKind::kOwnSession);
   if (!ladder.ok) {
     if (!last.ok) return last;
     return Status::Fail(kErrModelLoad, ladder.error);

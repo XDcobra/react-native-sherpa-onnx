@@ -320,7 +320,8 @@ TtsInitializeResult TtsWrapper::initialize(
                 }
                 pImpl->tts = std::move(created);
                 return true;
-            });
+            },
+                sherpa_onnx::EngineKind::kSherpa);
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory
@@ -521,7 +522,8 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 }
                 pImpl->tts = std::move(created);
                 return true;
-            });
+            },
+                sherpa_onnx::EngineKind::kSherpa);
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory

@@ -539,7 +539,8 @@ SttInitializeResult SttWrapper::initialize(
                     }
                     pImpl->recognizer = std::move(created);
                     return true;
-                });
+                },
+                    sherpa_onnx::EngineKind::kSherpa);
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
@@ -883,7 +884,8 @@ SttInitializeResult SttWrapper::initializeCustom(
                     }
                     pImpl->recognizer = std::move(created);
                     return true;
-                });
+                },
+                    sherpa_onnx::EngineKind::kSherpa);
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory

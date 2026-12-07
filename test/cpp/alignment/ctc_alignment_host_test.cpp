@@ -30,7 +30,9 @@ namespace fs = std::filesystem;
 
 #include "onnxruntime/core/session/onnxruntime_c_api.h"
 #include "sherpa_onnx_ctc_alignment.hpp"
+#include "ort/ApplyOrtProvider.h"
 #include "ort/OomInjection.h"
+#include "ort/ProviderLadder.h"
 
 namespace {
 
@@ -359,6 +361,67 @@ TEST(CtcAlignmentProvider, OutOfMemoryEndsTheListAsATypedBadAlloc) {
   const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   EXPECT_EQ(CountOf(report, "\"outcome\""), 1u) << report;
+}
+
+// The alignment session is one of the SDK's own sessions: nnapi is tried whatever the
+// sherpa-onnx build, and the whole `<name>:<file>` entry reaches its session options.
+TEST(CtcAlignmentProvider, OwnSessionGetsNnapiAndTheKeysOfItsFile) {
+  TinyAlignmentInput in;
+  const std::string file =
+      (std::filesystem::temp_directory_path() / "sherpa-onnx-alignment-nnapi.config").string();
+  std::ofstream(file) << "NNAPI_FLAG_USE_FP16=1\n";
+  std::vector<sherpa_onnx::OrtProviderAttempt> applied;
+  sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
+  sherpa_onnx::HostFacts android;
+  android.platform = sherpa_onnx::HostPlatform::kAndroid;
+  android.android_api = 33;
+  sherpa_onnx::SetHostFactsForTesting(android);
+  sherpa_onnx::SetOrtAvailableProvidersForTesting({"NnapiExecutionProvider", "CPUExecutionProvider"});
+  sherpa_onnx::SetOrtProviderApplyObserverForTesting(
+      [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
+  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  try {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "nnapi:" + file);
+  } catch (const std::exception&) {
+    // The host has no NNAPI: the attempt is built and fails there.
+  }
+  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
+  sherpa_onnx::ClearSherpaBuildFactsForTesting();
+  sherpa_onnx::ClearHostFactsForTesting();
+  sherpa_onnx::ClearOrtAvailableProvidersForTesting();
+  std::remove(file.c_str());
+  EXPECT_EQ(report.find("not_compiled"), std::string::npos) << report;
+  EXPECT_NE(report.find("\"reason\":\"create_failed\""), std::string::npos) << report;
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_EQ(applied[0].provider, "nnapi");
+  EXPECT_EQ(applied[0].ep_options.at("NNAPI_FLAG_USE_FP16"), "1");
+}
+
+TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
+  TinyAlignmentInput in;
+  const std::string file =
+      (std::filesystem::temp_directory_path() / "sherpa-onnx-alignment-coreml.config").string();
+  std::ofstream(file) << "ModelFormat=MLProgram\nMLComputeUnits=CPUOnly\n";
+  std::vector<sherpa_onnx::OrtProviderAttempt> applied;
+  sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
+  sherpa_onnx::SetOrtProviderApplyObserverForTesting(
+      [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
+  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  try {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "coreml:" + file);
+  } catch (const std::exception&) {
+  }
+  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
+  sherpa_onnx::ClearSherpaBuildFactsForTesting();
+  std::remove(file.c_str());
+  ASSERT_EQ(applied.size(), 1u) << report;
+  EXPECT_EQ(applied[0].provider, "coreml");
+  EXPECT_EQ(applied[0].Describe(), "CoreML (ModelFormat=MLProgram)");
+  EXPECT_EQ(applied[0].ep_options.at("MLComputeUnits"), "CPUOnly");
 }
 
 TEST(VocabProfile, MmsPrefersBlankZeroAndNoDelimiter) {

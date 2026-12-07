@@ -230,13 +230,15 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
 }
 
 /**
- * The init attempt list of an engine (see the file comment). The result's
+ * The init attempt list of an engine (see the file comment). `kind` has no default:
+ * every caller says whose session code builds the engine, because the pre-check
+ * (nnapi in sherpa engines) and the provider string handed to the build differ. The result's
  * ReportJson() is also kept as this thread's last report (TakeProviderReport),
  * for the bridge that called the engine's init.
  */
 template <class Build>
 ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what, Build&& build,
-                                       EngineKind kind = EngineKind::kSherpa) {
+                                       EngineKind kind) {
   ProviderLadderResult r = RunProviderLadderImpl(requested, what, std::forward<Build>(build), kind);
   SetProviderReport(r.ReportJson());
   return r;

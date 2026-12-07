@@ -446,7 +446,8 @@ TEST_F(ProviderLadderTest, ProcessAllocationFailureTextEndsTheList) {
   auto res = RunProviderLadder(
       "xnnpack\ncpu", "test", [&](const ProviderStep&, std::string*) -> bool {
         throw std::runtime_error("Failed to allocate memory for requested buffer of size 1024");
-      });
+      },
+      EngineKind::kSherpa);
   EXPECT_TRUE(res.out_of_memory);
   EXPECT_EQ(res.attempts.size(), 1u);
 }
@@ -487,7 +488,7 @@ TEST_F(ProviderLadderTest, MessagesAreOneLineAndAtMost400Chars) {
       return false;
     }
     return true;
-  });
+  }, EngineKind::kSherpa);
   ASSERT_EQ(res.attempts.size(), 2u);
   EXPECT_EQ(res.attempts[0].message.size(), 400u);
   EXPECT_EQ(res.attempts[0].message.find('\n'), std::string::npos);

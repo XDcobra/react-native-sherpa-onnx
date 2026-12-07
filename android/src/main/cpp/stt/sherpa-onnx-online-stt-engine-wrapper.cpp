@@ -284,7 +284,8 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         recognizerOut =
             std::make_unique<sherpa_onnx::cxx::OnlineRecognizer>(std::move(rec));
         return true;
-      });
+      },
+          sherpa_onnx::EngineKind::kSherpa);
   if (!ladder.ok) {
     if (ladder.out_of_memory) {
       // An allocation failure (std::bad_alloc, or one ONNX Runtime caught and

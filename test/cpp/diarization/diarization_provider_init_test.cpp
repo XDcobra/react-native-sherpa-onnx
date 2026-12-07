@@ -5,9 +5,14 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 #include "diarization-types.h"
+#include "ort/ApplyOrtProvider.h"
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
 #include "pyannote-segmentation-model.h"
@@ -69,6 +74,81 @@ TEST(DiarizationProviderInit, AnUnknownProviderIsAProviderFailureWithoutACpuAtte
   EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
   EXPECT_NE(report.find("\"reason\":\"unknown_provider\""), std::string::npos) << report;
   EXPECT_EQ(Count(report, "\"outcome\""), 1u) << report;
+}
+
+// ---- the SDK's own sessions: the pre-check and the entry handed to the session -------------
+
+// Runs the real pyannote load path with the android-21 sherpa-onnx prebuilt facts (sherpa
+// engines cannot use nnapi there) and records what reached the session options.
+class PyannoteOwnSessionProviderTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
+    sherpa_onnx::SetOrtProviderApplyObserverForTesting(
+        [this](const sherpa_onnx::OrtProviderAttempt& a) { applied_.push_back(a); });
+    dir_ = std::filesystem::temp_directory_path() / "sherpa-onnx-pyannote-provider-test";
+    std::filesystem::create_directories(dir_);
+  }
+  void TearDown() override {
+    sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
+    sherpa_onnx::ClearSherpaBuildFactsForTesting();
+    sherpa_onnx::ClearHostFactsForTesting();
+    sherpa_onnx::ClearOrtAvailableProvidersForTesting();
+    std::error_code ec;
+    std::filesystem::remove_all(dir_, ec);
+  }
+  std::string WriteConfig(const std::string& content) {
+    const std::string path = (dir_ / "provider.config").string();
+    std::ofstream(path) << content;
+    return path;
+  }
+  std::vector<sherpa_onnx::OrtProviderAttempt> applied_;
+  std::filesystem::path dir_;
+};
+
+TEST_F(PyannoteOwnSessionProviderTest, NnapiIsTriedWithItsFlagsWhateverTheSherpaBuild) {
+  sherpa_onnx::HostFacts android;
+  android.platform = sherpa_onnx::HostPlatform::kAndroid;
+  android.android_api = 33;
+  sherpa_onnx::SetHostFactsForTesting(android);
+  sherpa_onnx::SetOrtAvailableProvidersForTesting({"NnapiExecutionProvider", "CPUExecutionProvider"});
+  const std::string file = WriteConfig("NNAPI_FLAG_USE_FP16=1\nNNAPI_FLAG_CPU_DISABLED=1\n");
+
+  sherpa_onnx::ClearProviderReport();
+  PyannoteSegmentationModel model;
+  PyannoteLoadOptions options;
+  options.model_path = "test/fixtures/alignment/relu_smoke.onnx";
+  options.provider = "nnapi:" + file;
+  (void)model.Load(options);
+  const std::string report = sherpa_onnx::TakeProviderReport();
+
+  // Built, not refused by the sherpa-onnx build facts (the host has no NNAPI, so it fails there).
+  EXPECT_EQ(report.find("not_compiled"), std::string::npos) << report;
+  EXPECT_NE(report.find("\"reason\":\"create_failed\""), std::string::npos) << report;
+  ASSERT_EQ(applied_.size(), 1u);
+  EXPECT_EQ(applied_[0].provider, "nnapi");
+  EXPECT_EQ(applied_[0].config_file, file);
+  EXPECT_EQ(applied_[0].ep_options.at("NNAPI_FLAG_USE_FP16"), "1");
+  EXPECT_EQ(applied_[0].ep_options.at("NNAPI_FLAG_CPU_DISABLED"), "1");
+}
+
+TEST_F(PyannoteOwnSessionProviderTest, CoreMlKeysOfTheFileReachTheSession) {
+  const std::string file =
+      WriteConfig("ModelFormat=MLProgram\nModelCacheDirectory=" + (dir_ / "cache").string() +
+                  "\nLogSeverityLevel=3\n");
+  sherpa_onnx::ClearProviderReport();
+  PyannoteSegmentationModel model;
+  PyannoteLoadOptions options;
+  options.model_path = "test/fixtures/alignment/relu_smoke.onnx";
+  options.provider = "coreml:" + file;
+  (void)model.Load(options);
+  const std::string report = sherpa_onnx::TakeProviderReport();
+
+  ASSERT_EQ(applied_.size(), 1u) << report;
+  EXPECT_EQ(applied_[0].provider, "coreml");
+  EXPECT_EQ(applied_[0].Describe(), "CoreML (ModelFormat=MLProgram)");
+  EXPECT_EQ(applied_[0].ep_options.at("ModelCacheDirectory"), (dir_ / "cache").string());
+  EXPECT_EQ(applied_[0].session_keys.at("LogSeverityLevel"), "3");
 }
 
 }  // namespace

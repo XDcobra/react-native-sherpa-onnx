@@ -185,7 +185,8 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
           return false;
         }
         return true;
-      });
+      },
+          sherpa_onnx::EngineKind::kSherpa);
   if (!ladder.ok) {
     return Status::Fail(ladder.out_of_memory ? kErrOutOfMemory : kErrInit, ladder.error);
   }

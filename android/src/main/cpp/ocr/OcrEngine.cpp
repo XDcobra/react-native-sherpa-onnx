@@ -143,7 +143,8 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
           return false;
         }
         return true;
-      });
+      },
+          EngineKind::kOwnSession);
   if (!ladder.ok) {
     OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),
              ladder.error.c_str());

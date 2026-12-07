@@ -95,7 +95,8 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
           return false;
         }
         return true;
-      });
+      },
+          sherpa_onnx::EngineKind::kSherpa);
   if (!ladder.ok) {
     spotter_ = nullptr;
     result.error = ladder.error;
