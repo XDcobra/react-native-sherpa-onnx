@@ -1,0 +1,441 @@
+#include "ort/ProviderProbe.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <exception>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ort/AcceleratorProbe.h"
+#include "ort/ApplyOrtProvider.h"
+#include "ort/CoreMlConfig.h"
+#include "ort/NativeRunGuard.h"
+#include "ort/OrtProviderLog.h"
+#include "ort/ProviderLadder.h"
+
+namespace sherpa_onnx {
+namespace {
+
+// probe-gemm.onnx (431 bytes): y = Relu(Gemm(x, W, B)), x and y float32 (1, 8), W (8, 8) and
+// B (8) constant, opset 13 (scripts/make-probe-models.py). Gemm is the operator every
+// execution provider takes (XNNPACK, NNAPI from API 27, Core ML, QNN), and Core ML takes the
+// whole graph as one partition in both model formats.
+const unsigned char kProbeGemmModel[] = {
+    0x08, 0x08, 0x12, 0x10, 0x73, 0x68, 0x65, 0x72, 0x70, 0x61, 0x2d, 0x6f, 0x6e, 0x6e, 0x78, 0x2d,
+    0x74, 0x65, 0x73, 0x74, 0x3a, 0x92, 0x03, 0x0a, 0x12, 0x0a, 0x01, 0x78, 0x0a, 0x01, 0x57, 0x0a,
+    0x01, 0x42, 0x12, 0x01, 0x67, 0x22, 0x04, 0x47, 0x65, 0x6d, 0x6d, 0x0a, 0x0c, 0x0a, 0x01, 0x67,
+    0x12, 0x01, 0x79, 0x22, 0x04, 0x52, 0x65, 0x6c, 0x75, 0x12, 0x0a, 0x70, 0x72, 0x6f, 0x62, 0x65,
+    0x5f, 0x67, 0x65, 0x6d, 0x6d, 0x2a, 0x8c, 0x02, 0x08, 0x08, 0x08, 0x08, 0x10, 0x01, 0x42, 0x01,
+    0x57, 0x4a, 0x80, 0x02, 0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe,
+    0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x40, 0x3f,
+    0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x3f,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe,
+    0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf,
+    0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x3f,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0x3e,
+    0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf,
+    0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x40, 0xbf,
+    0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0x3e,
+    0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe, 0x00, 0x00, 0x40, 0xbf,
+    0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x40, 0x3f,
+    0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x40, 0xbf, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0xbf, 0x00, 0x00, 0x40, 0x3f, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe,
+    0x00, 0x00, 0x40, 0xbf, 0x2a, 0x29, 0x08, 0x08, 0x10, 0x01, 0x42, 0x01, 0x42, 0x4a, 0x20, 0x00,
+    0x00, 0x80, 0xbf, 0x8f, 0xc2, 0x35, 0xbf, 0xf6, 0x28, 0xdc, 0xbe, 0x29, 0x5c, 0x0f, 0xbe, 0x29,
+    0x5c, 0x0f, 0x3e, 0xf6, 0x28, 0xdc, 0x3e, 0x8f, 0xc2, 0x35, 0x3f, 0x00, 0x00, 0x80, 0x3f, 0x5a,
+    0x13, 0x0a, 0x01, 0x78, 0x12, 0x0e, 0x0a, 0x0c, 0x08, 0x01, 0x12, 0x08, 0x0a, 0x02, 0x08, 0x01,
+    0x0a, 0x02, 0x08, 0x08, 0x62, 0x13, 0x0a, 0x01, 0x79, 0x12, 0x0e, 0x0a, 0x0c, 0x08, 0x01, 0x12,
+    0x08, 0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x08, 0x42, 0x04, 0x0a, 0x00, 0x10, 0x0d,
+};
+
+constexpr size_t kMaxProbeElements = size_t{1} << 22;
+constexpr size_t kMaxMessage = 400;
+
+std::mutex& OffsetMutex() {
+  static std::mutex m;
+  return m;
+}
+double& OffsetStorage() {
+  static double offset = 0.0;
+  return offset;
+}
+double TestOffset() {
+  std::lock_guard<std::mutex> lock(OffsetMutex());
+  return OffsetStorage();
+}
+
+std::string JsonString(const std::string& text) {
+  const std::string valid = ValidUtf8(text);
+  std::string out = "\"";
+  for (const unsigned char c : valid) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+          out += buf;
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out + "\"";
+}
+
+bool HasProvider(const std::string& ep) {
+  if (ep.empty()) return false;
+  for (const std::string& name : OrtAvailableProviders()) {
+    if (name == ep) return true;
+  }
+  return false;
+}
+
+void Fail(ProviderProbeResult* r, const char* reason, std::string message) {
+  r->can_init = false;
+  r->reason = reason;
+  r->message = OneLineMessage(message, kMaxMessage);
+}
+
+#if defined(SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX)
+
+// One named float output or integer output of a run, as doubles.
+struct Values {
+  std::vector<double> v;
+  bool exact = false;
+};
+
+template <class T>
+void AppendAs(const void* data, size_t n, std::vector<double>* out) {
+  const T* p = static_cast<const T*>(data);
+  for (size_t i = 0; i < n; ++i) out->push_back(static_cast<double>(p[i]));
+}
+
+// false: a type the probe does not compare.
+bool ReadValues(const Ort::Value& value, Values* out) {
+  if (!value.IsTensor()) return false;
+  const auto info = value.GetTensorTypeAndShapeInfo();
+  const size_t n = info.GetElementCount();
+  if (n > kMaxProbeElements) return false;
+  const void* data = value.GetTensorData<void>();
+  switch (info.GetElementType()) {
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: AppendAs<float>(data, n, &out->v); out->exact = false; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE: AppendAs<double>(data, n, &out->v); out->exact = false; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT8: AppendAs<int8_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8: AppendAs<uint8_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16: AppendAs<int16_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT16: AppendAs<uint16_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32: AppendAs<int32_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT32: AppendAs<uint32_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64: AppendAs<int64_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT64: AppendAs<uint64_t>(data, n, &out->v); out->exact = true; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL: AppendAs<bool>(data, n, &out->v); out->exact = true; return true;
+    default: return false;
+  }
+}
+
+size_t ElementSize(ONNXTensorElementDataType t) {
+  switch (t) {
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: return 4;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE: return 8;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT8:
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8:
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL: return 1;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16:
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT16: return 2;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32:
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT32: return 4;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64:
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT64: return 8;
+    default: return 0;
+  }
+}
+
+// Synthetic inputs from the model's own input metadata: dynamic dimensions are 1, floats a
+// fixed pattern, integers and booleans 0 (valid as an index or a token id in any model). false
+// when an input has a type or size the probe does not synthesize.
+bool MakeInputs(Ort::Session& session, std::vector<std::string>* names, std::vector<Ort::Value>* inputs) {
+  Ort::AllocatorWithDefaultOptions allocator;
+  const size_t count = session.GetInputCount();
+  if (count == 0) return false;
+  for (size_t i = 0; i < count; ++i) {
+    Ort::TypeInfo type = session.GetInputTypeInfo(i);
+    if (type.GetONNXType() != ONNX_TYPE_TENSOR) return false;
+    const auto info = type.GetTensorTypeAndShapeInfo();
+    const ONNXTensorElementDataType elem = info.GetElementType();
+    const size_t elem_size = ElementSize(elem);
+    if (elem_size == 0) return false;
+    std::vector<int64_t> shape = info.GetShape();
+    size_t n = 1;
+    for (int64_t& d : shape) {
+      if (d <= 0) d = 1;
+      n *= static_cast<size_t>(d);
+      if (n > kMaxProbeElements) return false;
+    }
+    Ort::Value value = Ort::Value::CreateTensor(allocator, shape.data(), shape.size(), elem);
+    void* data = value.GetTensorMutableData<void>();
+    std::memset(data, 0, n * elem_size);
+    if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+      float* f = static_cast<float*>(data);
+      for (size_t k = 0; k < n; ++k) f[k] = (static_cast<float>(k % 13) - 6.0f) / 8.0f;
+    } else if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE) {
+      double* f = static_cast<double*>(data);
+      for (size_t k = 0; k < n; ++k) f[k] = (static_cast<double>(k % 13) - 6.0) / 8.0;
+    }
+    Ort::AllocatedStringPtr name = session.GetInputNameAllocated(i, allocator);
+    names->emplace_back(name.get());
+    inputs->push_back(std::move(value));
+  }
+  return true;
+}
+
+// Runs the session on `inputs`; the comparable outputs (a type the probe does not compare is skipped).
+std::vector<Values> RunSession(Ort::Session& session, const std::vector<std::string>& names,
+                               const std::vector<Ort::Value>& inputs) {
+  Ort::AllocatorWithDefaultOptions allocator;
+  std::vector<const char*> in_names;
+  for (const std::string& n : names) in_names.push_back(n.c_str());
+  std::vector<std::string> out_names;
+  for (size_t i = 0; i < session.GetOutputCount(); ++i) {
+    out_names.emplace_back(session.GetOutputNameAllocated(i, allocator).get());
+  }
+  std::vector<const char*> out_ptrs;
+  for (const std::string& n : out_names) out_ptrs.push_back(n.c_str());
+  auto outputs = session.Run(Ort::RunOptions{nullptr}, in_names.data(), inputs.data(), inputs.size(),
+                             out_ptrs.data(), out_ptrs.size());
+  std::vector<Values> result;
+  for (const Ort::Value& o : outputs) {
+    Values v;
+    if (ReadValues(o, &v)) {
+      result.push_back(std::move(v));
+    } else {
+      result.push_back(Values{{}, true});  // not comparable: empty and exact, matches an empty one
+    }
+  }
+  return result;
+}
+
+std::unique_ptr<Ort::Session> CpuSession(Ort::Env& env, const void* data, size_t size) {
+  Ort::SessionOptions options;
+  options.SetIntraOpNumThreads(1);
+  return std::make_unique<Ort::Session>(env, data, size, options);
+}
+
+// Builds the provider's session, takes its placement and compares its output with cpu's.
+void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t size,
+                  ProviderProbeResult* r) {
+  const OrtApi* api = &Ort::GetApi();
+  Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-provider-probe");
+  std::unique_ptr<Ort::Session> session;
+  try {
+    Ort::SessionOptions options;
+    options.SetIntraOpNumThreads(1);
+    if (attempt.provider == "qnn") {
+      std::string error;
+      if (!AppendQnnForProbe(api, static_cast<OrtSessionOptions*>(options), attempt, &error)) {
+        Fail(r, "create_failed", error);
+        return;
+      }
+    } else {
+      ApplyOrtProviderAttempt(api, static_cast<OrtSessionOptions*>(options), attempt);
+    }
+    session = std::make_unique<Ort::Session>(env, data, size, options);
+  } catch (const std::exception& e) {
+    Fail(r, sherpaonnx::IsOutOfMemory(e) ? "out_of_memory" : "create_failed", e.what());
+    return;
+  }
+  r->session_created = true;
+
+  const OrtSessionPlacement placement =
+      GetOrtSessionPlacement(api, static_cast<const OrtSession*>(*session), attempt);
+  r->placement_known = placement.known;
+  r->partitions = placement.partitions;
+  r->ep_nodes = placement.ep_nodes;
+  r->total_nodes = placement.total_nodes;
+  if (attempt.provider != "cpu") {
+    if (!placement.known) {
+      Fail(r, "placement_unknown", "ONNX Runtime does not report which provider took the nodes");
+      return;
+    }
+    if (placement.ep_nodes == 0) {
+      Fail(r, "no_nodes", "The provider took no node of the model (every node runs on cpu)");
+      return;
+    }
+  }
+
+  // The output check: cpu is the baseline. A model that cannot be built or run on cpu here with
+  // synthetic inputs (a context binary, a type the probe does not synthesize) is not checked.
+  std::vector<std::string> names;
+  std::vector<Ort::Value> inputs;
+  std::vector<Values> want;
+  bool have_baseline = false;
+  try {
+    std::unique_ptr<Ort::Session> cpu = CpuSession(env, data, size);
+    if (MakeInputs(*cpu, &names, &inputs)) {
+      want = RunSession(*cpu, names, inputs);
+      have_baseline = true;
+    }
+  } catch (const std::exception& e) {
+    OrtProviderLog("probe %s: no cpu baseline: %s", attempt.provider.c_str(), e.what());
+  }
+  if (!have_baseline) {
+    r->can_init = true;
+    return;
+  }
+  std::vector<Values> got;
+  try {
+    got = RunSession(*session, names, inputs);
+  } catch (const std::exception& e) {
+    Fail(r, "run_failed", std::string("The provider's run failed where cpu's worked: ") + e.what());
+    return;
+  }
+  const double offset = TestOffset();
+  bool compared = false;
+  bool matches = want.size() == got.size();
+  for (size_t i = 0; matches && i < want.size(); ++i) {
+    if (want[i].v.empty() && got[i].v.empty()) continue;
+    if (offset != 0.0 && !got[i].exact) {
+      for (double& x : got[i].v) x += offset;
+    }
+    compared = true;
+    matches = ProbeValuesMatch(want[i].v, got[i].v, want[i].exact);
+  }
+  r->output_checked = compared;
+  r->output_matches = !compared || matches;
+  if (compared && !matches) {
+    Fail(r, "output_mismatch", "The provider's output differs from cpu's");
+    return;
+  }
+  r->can_init = true;
+}
+
+#endif  // SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX
+
+}  // namespace
+
+const std::vector<uint8_t>& ProviderProbeModel() {
+  static const std::vector<uint8_t> model(kProbeGemmModel, kProbeGemmModel + sizeof(kProbeGemmModel));
+  return model;
+}
+
+bool ProbeValuesMatch(const std::vector<double>& want, const std::vector<double>& got, bool exact) {
+  if (want.size() != got.size()) return false;
+  for (size_t i = 0; i < want.size(); ++i) {
+    const double w = want[i];
+    const double g = got[i];
+    if (std::isnan(w) || std::isnan(g)) {
+      if (std::isnan(w) && std::isnan(g)) continue;
+      return false;
+    }
+    if (std::isinf(w) || std::isinf(g)) {
+      if (w == g) continue;
+      return false;
+    }
+    if (exact) {
+      if (w != g) return false;
+    } else if (std::fabs(w - g) > 1e-2 + 1e-2 * std::fabs(w)) {
+      // Reduced precision (fp16 on a GPU or neural engine) differs in the third digit.
+      return false;
+    }
+  }
+  return true;
+}
+
+void SetProbeOutputOffsetForTesting(double offset) {
+  std::lock_guard<std::mutex> lock(OffsetMutex());
+  OffsetStorage() = offset;
+}
+
+std::string ProviderProbeResult::ToJson() const {
+  std::string out = std::string("{\"providerCompiled\":") + (provider_compiled ? "true" : "false") +
+                    ",\"hasAccelerator\":" + (has_accelerator ? "true" : "false") +
+                    ",\"canInit\":" + (can_init ? "true" : "false");
+  if (!reason.empty()) out += ",\"reason\":" + JsonString(reason);
+  if (!message.empty()) out += ",\"message\":" + JsonString(message);
+  return out + "}";
+}
+
+ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request) {
+  const auto started = std::chrono::steady_clock::now();
+  ProviderProbeResult r;
+  try {
+    const ProviderSpec spec = ParseProviderSpec(request.provider);
+    const std::string& name = spec.name;
+    const HostFacts host = CurrentHostFacts();
+    const char* ep = OrtEpNameOf(name);
+    r.provider_compiled = name == "cpu" || HasProvider(ep);
+
+    // What the device has. NNAPI and QNN load their system library here, first, and keep it
+    // loaded (ort/AcceleratorProbe.h): the session below must never be the first to load it.
+    const int api_level = request.android_api > 0 ? request.android_api : host.android_api;
+    if (name == "xnnpack") {
+      r.has_accelerator = r.provider_compiled;
+    } else if (name == "nnapi" && host.platform == HostPlatform::kAndroid) {
+      PinNnapiLibrary();
+      r.has_accelerator = HasNnapiAccelerator(api_level);
+    } else if (name == "qnn" && host.platform == HostPlatform::kAndroid) {
+      PinQnnHtpLibrary();
+      r.has_accelerator = CanInitQnnHtp();
+    } else if (name == "coreml") {
+      r.has_accelerator = request.accelerator_hint > 0;
+    }
+
+    // The pre-check an engine's attempt goes through. QNN is the one exception: the SDK's
+    // engines have no QNN path of their own, the probe keeps its former behaviour (the QNN EP
+    // appended by name with the file's keys).
+    if (name == "qnn") {
+      if (host.platform != HostPlatform::kAndroid) {
+        Fail(&r, "platform", "QNN is for Android only");
+      } else if (!spec.error.empty()) {
+        Fail(&r, "options_rejected", spec.error);
+      } else if (!r.provider_compiled) {
+        Fail(&r, "not_compiled", "QNNExecutionProvider is not in this ONNX Runtime");
+      }
+    } else {
+      const PrecheckResult pre = PrecheckProvider(spec, EngineKind::kOwnSession);
+      if (!pre.ok) Fail(&r, pre.reason.c_str(), pre.message);
+    }
+
+    if (r.reason.empty()) {
+      const bool builtin = request.model.empty();
+      if (builtin && name == "qnn") {
+        // The built-in model is not a QNN context binary; QNN has none of its own (the bridge
+        // passes the QNN test model).
+        Fail(&r, "create_failed", "The QNN probe needs a model");
+      } else {
+#if defined(SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX)
+        const std::vector<uint8_t>& model = builtin ? ProviderProbeModel() : request.model;
+        ProbeSession(OrtProviderAttemptFromSpec(spec), model.data(), model.size(), &r);
+#else
+        Fail(&r, "not_compiled", "ONNX Runtime headers were not found at build time");
+#endif
+      }
+    }
+  } catch (const std::exception& e) {
+    Fail(&r, "create_failed", e.what());
+  } catch (...) {
+    Fail(&r, "create_failed", "unknown C++ exception");
+  }
+  const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started).count();
+  OrtProviderLog("probe %s: compiled=%d accelerator=%d canInit=%d reason=%s nodes=%zu/%zu partitions=%zu "
+                 "checked=%d (%lld ms) %s",
+                 request.provider.c_str(), r.provider_compiled ? 1 : 0, r.has_accelerator ? 1 : 0,
+                 r.can_init ? 1 : 0, r.reason.empty() ? "-" : r.reason.c_str(), r.ep_nodes, r.total_nodes,
+                 r.partitions, r.output_checked ? 1 : 0, ms, r.message.c_str());
+  return r;
+}
+
+}  // namespace sherpa_onnx

@@ -97,6 +97,34 @@ void SetOrtProviderApplyObserverForTesting(std::function<void(const OrtProviderA
 /** Appends the EP `provider` names (OrtProviderAttemptFor). `api` / `options` null is a no-op. */
 void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider);
 
+/** How ONNX Runtime split a session's nodes between the attempt's EP and the others. */
+struct OrtSessionPlacement {
+  /** false: not reported (cpu, an EP without a known name, or an ONNX Runtime without the API). */
+  bool known = false;
+  /** Subgraphs the attempt's EP took. */
+  size_t partitions = 0;
+  /** Nodes in them. */
+  size_t ep_nodes = 0;
+  /** Nodes the session has in all (every EP's subgraphs, cpu's included). */
+  size_t total_nodes = 0;
+};
+
+/**
+ * The placement of the session's nodes (the session needs `session.record_ep_graph_assignment_info`,
+ * which AppendOrtProvider sets). The shared provider probe (ort/ProviderProbe.h) asks whether the
+ * EP took a node. `known` false for cpu.
+ */
+OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
+                                           const OrtProviderAttempt& attempt);
+
+/**
+ * The shared provider probe only: appends the QNN EP by name with the attempt's keys (what the
+ * former Java probe did with an empty option map) and records the placement. The SDK's engine
+ * sessions never append QNN (AppendOrtProvider refuses it). Applies the attempt's session keys.
+ */
+bool AppendQnnForProbe(const OrtApi* api, OrtSessionOptions* options, const OrtProviderAttempt& attempt,
+                       std::string* error);
+
 /**
  * Logs how ONNX Runtime placed the session's nodes ("<EP> <what>: <format>
  * partitions=P nodes=M of N"), the GetCapability summary that ONNX Runtime itself

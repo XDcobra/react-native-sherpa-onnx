@@ -91,31 +91,6 @@ std::vector<std::string> SplitProviderRequest(std::string_view encoded);
 /** True for the keys sherpa-onnx consumes itself (session keys), false for EP keys. */
 bool IsOrtSessionConfigKey(const std::string& key);
 
-/** Result of the Core ML session probe (getCoreMlSupport().canInit). */
-struct CoreMlProbeResult {
-  bool provider_compiled = false;
-  bool session_created = false;
-  /** A compiled Core ML model appeared in the probe's cache directory. */
-  bool compiled = false;
-  /** The embedded model ran (a caller's model is only built). */
-  bool ran = false;
-  /** The probe's output matched cpu (embedded model only). */
-  bool output_matches = false;
-  std::string format;
-  std::string error;
-  bool can_init() const {
-    return provider_compiled && session_created && compiled && (!ran || output_matches);
-  }
-};
-
-/**
- * Builds (and for the embedded model runs) a session with a plain `coreml`
- * request (ONNX Runtime's defaults) and a fresh cache directory under
- * `scratch_dir`, which is removed again. `model` empty: an embedded fp32
- * MatMul + Add + Relu model, checked against cpu. Never throws.
- */
-CoreMlProbeResult ProbeCoreMl(const std::vector<uint8_t>& model, const std::string& scratch_dir);
-
 /** ONNX Runtime's execution providers of this binary (`GetAvailableProviders`); "" list = unknown. */
 std::vector<std::string> OrtAvailableProviders();
 

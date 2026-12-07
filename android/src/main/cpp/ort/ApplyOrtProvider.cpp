@@ -320,23 +320,22 @@ void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string
   }
 }
 
-int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
-                           const OrtProviderAttempt& attempt, const char* what) {
-  if (attempt.provider == "cpu" || api == nullptr || session == nullptr) return -1;
+OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
+                                           const OrtProviderAttempt& attempt) {
+  OrtSessionPlacement out;
+  if (attempt.provider == "cpu" || api == nullptr || session == nullptr) return out;
   const char* ep_name = OrtEpNameOf(attempt.provider);
-  if (ep_name[0] == '\0') return -1;
+  if (ep_name[0] == '\0') return out;
 #if defined(ORT_API_VERSION) && ORT_API_VERSION >= 24
-  if (api->Session_GetEpGraphAssignmentInfo == nullptr) return -1;
+  if (api->Session_GetEpGraphAssignmentInfo == nullptr) return out;
   const OrtEpAssignedSubgraph* const* subgraphs = nullptr;
   size_t count = 0;
   OrtStatus* status = api->Session_GetEpGraphAssignmentInfo(session, &subgraphs, &count);
   if (status != nullptr) {
     LogAndRelease(api, status, "Session_GetEpGraphAssignmentInfo");
-    return -1;
+    return out;
   }
-  size_t partitions = 0;
-  size_t ep_nodes = 0;
-  size_t total_nodes = 0;
+  out.known = true;
   for (size_t i = 0; i < count; ++i) {
     const char* ep = nullptr;
     const OrtEpAssignedNode* const* nodes = nullptr;
@@ -349,25 +348,43 @@ int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
       api->ReleaseStatus(s);
       continue;
     }
-    total_nodes += n;
+    out.total_nodes += n;
     if (ep != nullptr && std::string(ep) == ep_name) {
-      ++partitions;
-      ep_nodes += n;
+      ++out.partitions;
+      out.ep_nodes += n;
     }
   }
+#else
+  (void)ep_name;
+#endif
+  return out;
+}
+
+bool AppendQnnForProbe(const OrtApi* api, OrtSessionOptions* options, const OrtProviderAttempt& attempt,
+                       std::string* error) {
+  if (api == nullptr || options == nullptr) return true;
+  ApplySessionKeys(api, options, attempt.session_keys);
+  if (api->AddSessionConfigEntry != nullptr) {
+    if (OrtStatus* s = api->AddSessionConfigEntry(options, "session.record_ep_graph_assignment_info", "1")) {
+      api->ReleaseStatus(s);
+    }
+  }
+  return AppendWithKeys(api, options, "QNN", attempt.ep_options, error);
+}
+
+int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
+                           const OrtProviderAttempt& attempt, const char* what) {
+  const OrtSessionPlacement p = GetOrtSessionPlacement(api, session, attempt);
+  if (!p.known) return -1;
   auto cache = attempt.ep_options.find(kCoreMlCacheDirectory);
-  ORT_PROVIDER_LOGI("%s %s: %s partitions=%zu nodes=%zu of %zu%s%s", ep_name,
-                    what != nullptr ? what : "session", attempt.Describe().c_str(), partitions,
-                    ep_nodes, total_nodes,
+  ORT_PROVIDER_LOGI("%s %s: %s partitions=%zu nodes=%zu of %zu%s%s", OrtEpNameOf(attempt.provider),
+                    what != nullptr ? what : "session", attempt.Describe().c_str(), p.partitions,
+                    p.ep_nodes, p.total_nodes,
                     attempt.IsCoreMl() ? " cache=" : "",
                     attempt.IsCoreMl()
                         ? (cache != attempt.ep_options.end() ? cache->second.c_str() : "off")
                         : "");
-  return static_cast<int>(partitions);
-#else
-  (void)what;
-  return -1;
-#endif
+  return static_cast<int>(p.partitions);
 }
 
 }  // namespace sherpa_onnx

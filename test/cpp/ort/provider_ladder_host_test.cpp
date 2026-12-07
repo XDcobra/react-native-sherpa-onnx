@@ -1,7 +1,7 @@
 // The init attempt list: strict single attempts, the caller's list in order, the
 // pre-check outcomes (platform, OS version, ONNX Runtime's list, sherpa-onnx build
 // facts, rejected options), out of memory ending the list, an accelerator's
-// device-memory error moving on, the report JSON, and the Core ML session probe.
+// device-memory error moving on, and the report JSON.
 
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -831,30 +831,6 @@ TEST_F(ProviderLadderTest, RealCoreMlScratchAppendRejectsUnknownKeys) {
   ASSERT_GE(res.attempts.size(), 1u);
   EXPECT_EQ(res.attempts[0].reason, "options_rejected");
   EXPECT_NE(res.attempts[0].message.find("NoSuchCoreMLOption"), std::string::npos) << res.attempts[0].message;
-}
-
-TEST_F(ProviderLadderTest, ProbeCompilesTheEmbeddedModel) {
-  ClearHostFactsForTesting();
-  ClearOrtAvailableProvidersForTesting();
-  TempDir scratch;
-  const CoreMlProbeResult r = ProbeCoreMl({}, scratch.path());
-  EXPECT_TRUE(r.provider_compiled);
-  EXPECT_TRUE(r.session_created) << r.error;
-  EXPECT_TRUE(r.compiled) << r.error;
-  EXPECT_TRUE(r.ran);
-  EXPECT_TRUE(r.output_matches) << r.error;
-  EXPECT_TRUE(r.can_init());
-  EXPECT_EQ(r.format, "CoreML (ModelFormat=NeuralNetwork)");
-  EXPECT_TRUE(fs::is_empty(scratch.path()));
-}
-
-TEST_F(ProviderLadderTest, ProbeRejectsGarbage) {
-  ClearHostFactsForTesting();
-  ClearOrtAvailableProvidersForTesting();
-  TempDir scratch;
-  const CoreMlProbeResult r = ProbeCoreMl({1, 2, 3, 4}, scratch.path());
-  EXPECT_FALSE(r.can_init());
-  EXPECT_FALSE(r.error.empty());
 }
 
 TEST_F(ProviderLadderTest, AvailableProvidersComeFromOrt) {
