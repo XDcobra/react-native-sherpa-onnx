@@ -582,7 +582,6 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TtsVoiceClone` | `TtsVoiceCloneZipvoice \| TtsVoiceClonePocket` |
 | `TtsVoiceCloneZipvoice` | `{ kind: 'zipvoice'; referenceAudio: OfflineAudioBufferRef \| OfflineBufferHandle; referenceText: string }` |
 | `TtsVoiceClonePocket` | `{ kind: 'pocket'; referenceAudio: OfflineAudioBufferRef \| OfflineBufferHandle; referenceText?: string }` |
-| `TtsExecutionProvider` | `'cpu' \| 'coreml' \| 'xnnpack' \| 'nnapi' \| 'qnn' \| (string & {})` |
 | `TtsModelOptions` | Aggregate for native flattening — prefer init/update unions in app code |
 | `TtsVitsModelOptions` | `{ noiseScale?, noiseScaleW?, lengthScale? }` |
 | `TtsMatchaModelOptions` | `{ noiseScale?, lengthScale? }` |
