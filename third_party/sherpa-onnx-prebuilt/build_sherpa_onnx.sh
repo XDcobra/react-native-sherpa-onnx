@@ -125,6 +125,10 @@ if [ -n "$SHERPA_ONNXRUNTIME_LIB_DIR" ] || [ -n "$SHERPA_ONNXRUNTIME_INCLUDE_DIR
     fi
     if check_android_layout "$SHERPA_ONNXRUNTIME_LIB_DIR" "$SHERPA_ONNXRUNTIME_INCLUDE_DIR"; then
         echo "Using ONNX Runtime from SHERPA_ONNXRUNTIME_LIB_DIR / SHERPA_ONNXRUNTIME_INCLUDE_DIR"
+        # The values now live in ORT_PREBUILT_ANDROID_BASE / ORT_PREBUILT_ANDROID_HEADERS.
+        # Upstream build-android-*.sh reads the same variable names, but as the lib dir of
+        # one ABI; left exported, they point cmake at the wrong directory.
+        unset SHERPA_ONNXRUNTIME_LIB_DIR SHERPA_ONNXRUNTIME_INCLUDE_DIR
     else
         echo "Error: SHERPA_ONNXRUNTIME_LIB_DIR must contain <abi>/lib/libonnxruntime.so for each ABI ($REQUIRED_ABIS); SHERPA_ONNXRUNTIME_INCLUDE_DIR must be the headers directory."
         exit 1
