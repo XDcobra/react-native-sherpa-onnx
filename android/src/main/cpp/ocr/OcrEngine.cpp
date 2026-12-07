@@ -1,5 +1,5 @@
 #include "OcrEngine.h"
-#include "ort/OomInjection.h"
+#include "OcrBackendLoad.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 
@@ -126,31 +126,15 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
   }
 
   const std::string requested = options_.provider.empty() ? "cpu" : options_.provider;
-  const auto ladder = RunProviderLadder(
-      requested, "ocr",
-      [&](const ProviderStep& step, std::string* error) {
-        OcrLoadOptions step_options = options_;
-        step_options.provider = step.engine_provider;
-        backend_ = CreateOcrBackend(resolved);
-        try {
-          SHERPAONNX_INJECT_OOM("ocr", kInit);
-          backend_->Load(model_dir, step_options);
-        } catch (const std::exception& e) {
-          backend_.reset();
-          // Out of memory ends the attempt list (ProviderLadderResult::out_of_memory).
-          if (sherpaonnx::IsOutOfMemory(e)) throw;
-          *error = e.what() != nullptr ? e.what() : "unknown";
-          return false;
-        }
-        return true;
-      },
-          EngineKind::kOwnSession);
+  OcrBackendLoad loaded = LoadOcrBackend(resolved, model_dir, options_, CreateOcrBackend);
+  const ProviderLadderResult& ladder = loaded.ladder;
   if (!ladder.ok) {
     OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),
              ladder.error.c_str());
     if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
     throw std::runtime_error(ladder.error);
   }
+  backend_ = std::move(loaded.backend);
   execution_provider_ = ladder.execution_provider;
   OCR_LOGI(
       "loaded family=%s provider=%s threads=%d maxSide=%d maxNew=%d maxPixels=%d "

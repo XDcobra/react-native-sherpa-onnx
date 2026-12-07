@@ -697,6 +697,37 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   )
   message(STATUS "OCR ppocr_host_test enabled (ORT lib: ${_ORT_HOST_LIBDIR})")
 
+  # --- OCR init attempt list (LoadOcrBackend with a fake backend) ---
+  add_executable(ocr_backend_load_host_test
+    "${OCR_TEST_DIR}/ocr_backend_load_host_test.cpp"
+    "${OCR_CPP_ROOT}/OcrBackendLoad.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
+  )
+  target_include_directories(ocr_backend_load_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${OCR_CPP_ROOT}"
+    "${_ORT_API_WRAPPER}"
+    "${_ORT_HOST_INCLUDE}"
+  )
+  if(EXISTS "${_ORT_HOST_INCLUDE}/onnxruntime/onnxruntime_cxx_api.h")
+    target_include_directories(ocr_backend_load_host_test PRIVATE "${_ORT_HOST_INCLUDE}/onnxruntime")
+  endif()
+  target_link_directories(ocr_backend_load_host_test PRIVATE "${_ORT_HOST_LIBDIR}")
+  target_link_libraries(ocr_backend_load_host_test PRIVATE onnxruntime)
+  set_target_properties(ocr_backend_load_host_test PROPERTIES
+    BUILD_RPATH "${_ORT_HOST_LIBDIR}"
+    INSTALL_RPATH "${_ORT_HOST_LIBDIR}"
+  )
+  if(TARGET GTest::gtest)
+    target_link_libraries(ocr_backend_load_host_test PRIVATE GTest::gtest_main)
+  else()
+    target_link_libraries(ocr_backend_load_host_test PRIVATE gtest_main)
+  endif()
+  add_test(NAME ocr_backend_load_host_test COMMAND $<TARGET_FILE:ocr_backend_load_host_test>)
+
   # --- OCR DoctrBackend host tests (unit + real doctr-mobile golden) ---
   add_executable(doctr_host_test
     "${OCR_TEST_DIR}/doctr_host_test.cpp"

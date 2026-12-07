@@ -288,6 +288,7 @@ set(SOURCES
     ocr/OcrDetect.cpp
     ocr/OcrTextUtils.cpp
     ocr/OcrEngine.cpp
+    ocr/OcrBackendLoad.cpp
     ocr/OcrReadingOrder.cpp
     ocr/OcrTextData.cpp
     ocr/OcrTextPopulate.cpp
