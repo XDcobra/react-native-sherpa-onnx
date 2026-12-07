@@ -291,6 +291,11 @@ export const SttErrorCode = {
    * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'STT_PROVIDER_FAILED',
+  /**
+   * The process ran out of memory (not an accelerator's own memory). At create it ends the
+   * attempt list; `error.userInfo.attempts` lists what was tried.
+   */
+  OUT_OF_MEMORY: 'STT_OUT_OF_MEMORY',
 } as const;
 
 export type SttErrorCodeValue =

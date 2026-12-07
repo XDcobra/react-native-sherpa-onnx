@@ -19,6 +19,17 @@ export const PunctuationErrorCode = {
    * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'PUNCTUATION_PROVIDER_FAILED',
+  /**
+   * The create call failed and its last attempt was `cpu` (or it failed before any attempt):
+   * the model is the problem, not the provider. `error.userInfo.attempts` lists the attempts
+   * made (empty when the call failed before the first one).
+   */
+  INIT_FAILED: 'PUNCTUATION_INIT_FAILED',
+  /**
+   * The process ran out of memory (not an accelerator's own memory). At create it ends the
+   * attempt list; `error.userInfo.attempts` lists what was tried.
+   */
+  OUT_OF_MEMORY: 'PUNCTUATION_OUT_OF_MEMORY',
 } as const;
 
 export type PunctuationCustomPathKey = 'ct_transformer';

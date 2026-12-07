@@ -16,6 +16,11 @@ export const AlignmentErrorCode = {
    * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'ALIGNMENT_PROVIDER_FAILED',
+  /**
+   * The process ran out of memory (not an accelerator's own memory). At create it ends the
+   * attempt list; `error.userInfo.attempts` lists what was tried.
+   */
+  OUT_OF_MEMORY: 'ALIGNMENT_OUT_OF_MEMORY',
 } as const;
 
 export type AlignmentCustomPathKey = 'model' | 'vocab';

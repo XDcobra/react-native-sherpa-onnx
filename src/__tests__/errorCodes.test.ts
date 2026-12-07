@@ -17,6 +17,13 @@ import { OcrErrorCode } from '../ocr/types';
 import { PipelineTextErrorCode } from '../textbuffer/types';
 import { PipelineSegmentErrorCode } from '../segmentbuffer/types';
 import { SpeakerEmbeddingErrorCode } from '../speaker-embedding/customConfig';
+import { EnhancementErrorCode } from '../enhancement/customConfig';
+import { TtsErrorCode } from '../tts/customConfig';
+import { PunctuationErrorCode } from '../punctuation/customConfig';
+import { AlignmentErrorCode } from '../alignment/customConfig';
+import { SeparationErrorCode } from '../separation/customConfig';
+import { KwsErrorCode } from '../kws/customConfig';
+import { VadErrorCode } from '../vad/customConfig';
 
 /** Error codes are `<MODULE>_<WHAT>`; internal failures `<MODULE>_INTERNAL_ERROR`. */
 describe('error code families', () => {
@@ -343,4 +350,45 @@ describe('destroyed objects reject with <MODULE>_DESTROYED (X-17)', () => {
       []
     );
   });
+});
+
+/**
+ * L5: every engine module has the three create-time codes of the provider rework in its
+ * `ErrorCode` table (`INIT_FAILED`, `OUT_OF_MEMORY`, `PROVIDER_FAILED`), and a table entry
+ * is named after its module. Alignment has no `INIT_FAILED`: its session is built inside the
+ * alignment call, whose failures keep their own codes.
+ */
+describe('provider error codes of every engine module (L5)', () => {
+  const tables: Array<[string, Record<string, string>, string]> = [
+    ['Stt', SttErrorCode, 'STT'],
+    ['Tts', TtsErrorCode, 'TTS'],
+    ['Vad', VadErrorCode, 'VAD'],
+    ['Kws', KwsErrorCode, 'KWS'],
+    ['Enhancement', EnhancementErrorCode, 'ENHANCEMENT'],
+    ['Separation', SeparationErrorCode, 'SEPARATION'],
+    ['Diarization', DiarizationErrorCode, 'DIARIZATION'],
+    ['Alignment', AlignmentErrorCode, 'ALIGNMENT'],
+    ['Ocr', OcrErrorCode, 'OCR'],
+    ['Punctuation', PunctuationErrorCode, 'PUNCTUATION'],
+    ['LanguageId', LanguageIdErrorCode, 'LANGUAGE_ID'],
+    ['AudioTagging', AudioTaggingErrorCode, 'AUDIO_TAGGING'],
+    ['SpeakerEmbedding', SpeakerEmbeddingErrorCode, 'SPEAKER_EMBEDDING'],
+  ];
+
+  it.each(tables)(
+    '%sErrorCode has the create-time codes',
+    (_n, codes, prefix) => {
+      expect((codes as Record<string, string>).PROVIDER_FAILED).toBe(
+        `${prefix}_PROVIDER_FAILED`
+      );
+      expect((codes as Record<string, string>).OUT_OF_MEMORY).toBe(
+        `${prefix}_OUT_OF_MEMORY`
+      );
+      if (prefix !== 'ALIGNMENT') {
+        expect((codes as Record<string, string>).INIT_FAILED).toBe(
+          `${prefix}_INIT_FAILED`
+        );
+      }
+    }
+  );
 });
