@@ -692,10 +692,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun getAvailableProviders(promise: Promise) {
     try {
-      val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
       val list = Arguments.createArray()
-      for (p in providers) {
-        list.pushString(p.name)
+      for (p in nativeAvailableProviders()) {
+        list.pushString(p)
       }
       promise.resolve(list)
     } catch (e: Exception) {
@@ -9544,6 +9543,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     /** Spec in effect (override, else system property); "" when off or in release builds. */
     @JvmStatic
     private external fun nativeGetDebugOomInjection(): String
+
+    /** The execution providers of this ONNX Runtime binary, lower case (`cpu`, `xnnpack`, ...; ort/ProviderProbe.h). */
+    @JvmStatic
+    private external fun nativeAvailableProviders(): Array<String>
 
     /**
      * The shared native provider probe (ort/ProviderProbe.h). `provider` is `<name>` or `<name>:<file>`,

@@ -217,11 +217,11 @@ repositories {
   google()
 }
 
-// Configurations used by prebuilt-download.gradle: downloadNativeLibsIfNeeded (AAR --> jniLibs + headers),
-// extractOnnxruntimeClasses (onnxruntime classes.jar). sherpa-onnx default AAR is native-only (no Kotlin/Java API).
+// Configurations used by prebuilt-download.gradle: downloadNativeLibsIfNeeded (AAR --> jniLibs + headers).
+// sherpa-onnx default AAR is native-only (no Kotlin/Java API). The ONNX Runtime Java API is not used.
 configurations { sherpaOnnxAar; ffmpegAar; libarchiveAar; lexborAar; libyuvAar; libwebpAar; pdfiumAar; onnxruntimeAar }
 
-// Registers downloadNativeLibsIfNeeded, checkJniLibs, extractOnnxruntimeClasses; wires preBuild.dependsOn checkJniLibs.
+// Registers downloadNativeLibsIfNeeded, checkJniLibs; wires preBuild.dependsOn checkJniLibs.
 apply from: file("${project.projectDir}/prebuilt-download.gradle")
 
 def kotlin_version = getExtOrDefault("kotlinVersion")
@@ -255,12 +255,6 @@ dependencies {
   }
   onnxruntimeAar "com.xdcobra.sherpa:onnxruntime:${ortVersion}@aar"
 
-  // ORT Java API (OrtEnvironment, OrtSession, OrtProvider) for getAvailableProviders/getQnnSupport/etc.
-  // Extracted classes.jar from onnxruntime AAR (no compileOnly needed; bundled directly in the SDK).
-  // libonnxruntime4j_jni.so is also extracted to jniLibs so the Java bridge works at runtime.
-  def onnxruntimeClassesDir = file("${buildDir}/onnxruntime-classes")
-  implementation fileTree(dir: onnxruntimeClassesDir, include: '*.jar').builtBy(tasks.named('extractOnnxruntimeClasses'))
-
   // Play Asset Delivery: optional for getAssetPackPath (returns null if not used)
   implementation "com.google.android.play:asset-delivery:2.3.0"
   // asset-delivery pulls androidx.work 2.9.x, whose Room 2.5 database
@@ -276,16 +270,9 @@ dependencies {
   testImplementation "org.json:json:20260814"
 }
 
-// Wire prebuilt tasks: CMake/compile depend on ORT classes + jniLibs (not sherpa Kotlin classes.jar).
+// Wire prebuilt tasks: CMake depends on the jniLibs check.
 afterEvaluate {
-  if (tasks.findByName("downloadNativeLibsIfNeeded") != null) {
-    tasks.named("extractOnnxruntimeClasses").configure { dependsOn tasks.named("downloadNativeLibsIfNeeded") }
-  }
   tasks.matching { it.name.contains("configureCMake") || it.name.contains("externalNativeBuild") }.configureEach {
-    dependsOn tasks.named("extractOnnxruntimeClasses")
     dependsOn tasks.named("checkJniLibs")
-  }
-  tasks.matching { it.name == "compileReleaseKotlin" || it.name == "compileDebugKotlin" }.configureEach {
-    dependsOn tasks.named("extractOnnxruntimeClasses")
   }
 }

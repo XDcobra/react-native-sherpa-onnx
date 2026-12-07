@@ -3687,8 +3687,8 @@ export interface Spec extends TurboModule {
   // ==================== Execution Provider Methods ====================
 
   /**
-   * Return the list of available ONNX Runtime execution providers (e.g. "CPU", "NNAPI", "QNN", "XNNPACK").
-   * Requires the ORT Java bridge (libonnxruntime4j_jni.so + OrtEnvironment class) from the onnxruntime AAR.
+   * Return the execution providers of this ONNX Runtime binary, lower case, as the `provider` option names
+   * them (e.g. "cpu", "nnapi", "qnn", "xnnpack", "coreml"). One native implementation on both platforms.
    */
   getAvailableProviders(): Promise<string[]>;
 

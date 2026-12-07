@@ -1,5 +1,7 @@
 #include "ort/ProviderProbe.h"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -338,6 +340,23 @@ void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t si
 #endif  // SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX
 
 }  // namespace
+
+std::vector<std::string> AvailableProviderNames() {
+  static const std::string kSuffix = "ExecutionProvider";
+  std::vector<std::string> out;
+  for (std::string name : OrtAvailableProviders()) {
+    if (name.size() > kSuffix.size() &&
+        name.compare(name.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0) {
+      name.resize(name.size() - kSuffix.size());
+    }
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (!name.empty() && std::find(out.begin(), out.end(), name) == out.end()) {
+      out.push_back(std::move(name));
+    }
+  }
+  if (std::find(out.begin(), out.end(), "cpu") == out.end()) out.push_back("cpu");
+  return out;
+}
 
 const std::vector<uint8_t>& ProviderProbeModel() {
   static const std::vector<uint8_t> model(kProbeGemmModel, kProbeGemmModel + sizeof(kProbeGemmModel));

@@ -1261,7 +1261,8 @@ async function licenseFieldChecks(): Promise<CaseResult[]> {
 
 /**
  * Execution providers: the probes and the init fallback.
- * - getAvailableProviders asks ONNX Runtime (cpu always; CoreML on iOS).
+ * - getAvailableProviders asks ONNX Runtime: lower-case ids on both platforms (cpu always;
+ *   coreml on iOS).
  * - iOS getCoreMlSupport: the provider is compiled; canInit compiled a Core ML
  *   model; hasAccelerator is false on the simulator.
  * - An engine created with an accelerated provider reports the provider that
@@ -1273,10 +1274,8 @@ async function providerChecks(): Promise<CaseResult[]> {
   cases.push({
     name: 'providers_available_from_ort',
     ok:
-      // Android lists the ONNX Runtime Java names (CPU, XNNPACK, ...).
-      (available.includes('CPUExecutionProvider') ||
-        available.includes('CPU')) &&
-      (Platform.OS !== 'ios' || available.includes('CoreMLExecutionProvider')),
+      available.includes('cpu') &&
+      (Platform.OS !== 'ios' || available.includes('coreml')),
     available,
   });
   if (Platform.OS === 'ios') {

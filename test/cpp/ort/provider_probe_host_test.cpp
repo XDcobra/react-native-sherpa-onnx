@@ -204,6 +204,18 @@ TEST_F(ProviderProbeTest, ACompiledOutProviderIsNotCompiled) {
   EXPECT_EQ(r.reason, "not_compiled");
 }
 
+TEST_F(ProviderProbeTest, AvailableProviderNamesAreLowerCaseAndAlwaysHaveCpu) {
+  SetOrtAvailableProvidersForTesting({"QNNExecutionProvider", "NnapiExecutionProvider",
+                                      "XnnpackExecutionProvider", "CoreMLExecutionProvider",
+                                      "CPUExecutionProvider", "WebGpuExecutionProvider"});
+  EXPECT_EQ(AvailableProviderNames(), (std::vector<std::string>{"qnn", "nnapi", "xnnpack", "coreml",
+                                                                "cpu", "webgpu"}));
+  SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider"});
+  EXPECT_EQ(AvailableProviderNames(), (std::vector<std::string>{"coreml", "cpu"}));
+  SetOrtAvailableProvidersForTesting({});
+  EXPECT_EQ(AvailableProviderNames(), (std::vector<std::string>{"cpu"}));
+}
+
 TEST_F(ProviderProbeTest, XnnpackIsAcceleratedWhenCompiled) {
   ListAll();
   SetHostFactsForTesting(Android(33));

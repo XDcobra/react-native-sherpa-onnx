@@ -460,11 +460,9 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
 {
     @try {
         NSMutableArray<NSString *> *providers = [NSMutableArray array];
-        for (const std::string &p : sherpa_onnx::OrtAvailableProviders()) {
+        // The shared native list: lower-case provider names, the same on Android (ort/ProviderProbe.h).
+        for (const std::string &p : sherpa_onnx::AvailableProviderNames()) {
             [providers addObject:[NSString stringWithUTF8String:p.c_str()]];
-        }
-        if (providers.count == 0) {
-            [providers addObject:@"CPUExecutionProvider"];
         }
         resolve(providers);
     } @catch (NSException *exception) {

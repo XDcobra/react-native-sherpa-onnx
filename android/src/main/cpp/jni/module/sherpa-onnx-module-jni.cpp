@@ -145,6 +145,25 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
   return sherpaonnx::NewJStringUtf8(env, json);
 }
 
+// The execution providers of this ONNX Runtime binary, lower case (ort/ProviderProbe.h).
+JNIEXPORT jobjectArray JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeAvailableProviders(
+    JNIEnv* env,
+    jobject /* this */) {
+  const std::vector<std::string> names = sherpa_onnx::AvailableProviderNames();
+  jclass string_class = env->FindClass("java/lang/String");
+  if (string_class == nullptr) return nullptr;
+  jobjectArray out = env->NewObjectArray(static_cast<jsize>(names.size()), string_class, nullptr);
+  env->DeleteLocalRef(string_class);
+  if (out == nullptr) return nullptr;
+  for (size_t i = 0; i < names.size(); ++i) {
+    jstring s = sherpaonnx::NewJStringUtf8(env, names[i]);
+    env->SetObjectArrayElement(out, static_cast<jsize>(i), s);
+    if (s != nullptr) env->DeleteLocalRef(s);
+  }
+  return out;
+}
+
 // Detect STT model from optional directory and/or asset name. Returns HashMap with unified detect fields.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSttModel(

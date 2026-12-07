@@ -217,7 +217,7 @@ const cml = await getCoreMlSupport();
 function getAvailableProviders(): Promise<string[]>;
 ```
 
-List the execution providers of the bundled ONNX Runtime, as ONNX Runtime names them (e.g. `["CoreMLExecutionProvider", "CPUExecutionProvider"]` on iOS). Requires the ORT Java bridge from the `onnxruntime` AAR on Android; on iOS the SDK asks ONNX Runtime directly.
+List the execution providers of the bundled ONNX Runtime. The same native code answers on both platforms, with the lower-case names the `provider` option takes: `cpu`, `xnnpack`, `nnapi`, `coreml`, `qnn` (e.g. `["coreml", "xnnpack", "cpu"]` on iOS). `cpu` is always in the list. A provider this SDK does not know is listed by its ONNX Runtime name without the `ExecutionProvider` suffix, lower case.
 
 ---
 
@@ -446,7 +446,7 @@ import { getAvailableProviders } from 'react-native-sherpa-onnx/provider';
 
 const providers = await getAvailableProviders();
 console.log('Available EPs:', providers);
-// e.g. ["CPU", "NNAPI", "QNN", "XNNPACK"]
+// e.g. ["cpu", "nnapi", "qnn", "xnnpack"]
 ```
 
 ---
@@ -459,8 +459,8 @@ console.log('Available EPs:', providers);
 | `canInit` false for NNAPI | Read `reason`: `os_version` below Android API 27; `no_nodes` when the model's operators are not supported — test with `modelBase64` of your actual model |
 | `canInit` false with `reason: 'no_nodes'` | The session built but the provider took no node (ONNX Runtime ran everything on cpu); the provider does not help this model |
 | `canInit` false with `reason: 'output_mismatch'` | The provider's output differs from cpu's beyond fp16 tolerance; validate the model's output on that provider before you enable it |
-| Provider not in `getAvailableProviders()` | The EP was not compiled into the ORT build; check your `onnxruntime` AAR variant |
-| `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime4j_jni.so` and `libonnxruntime.so` must be from the **same** ORT release. Both come from `com.xdcobra.sherpa:onnxruntime` (sherpa-onnx AAR does not ship `libonnxruntime.so`). Clean/rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
+| Provider not in `getAvailableProviders()` | The EP was not compiled into the ORT build; check your `onnxruntime` AAR variant (the list names are lower case: `xnnpack`, not `XnnpackExecutionProvider`) |
+| `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime.so` must come from the `com.xdcobra.sherpa:onnxruntime` release the SDK was built against (sherpa-onnx AAR does not ship it). Clean/rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
 | Core ML `hasAccelerator` false on Simulator | The Simulator has no Neural Engine; Core ML runs on the Mac's CPU/GPU there and does not predict device behaviour — test on a physical device |
 | A create call rejects with `<MODULE>_PROVIDER_FAILED` (`phase: 'init'`) | Read `error.userInfo.attempts` (`reason`, `message`) and the `SherpaOnnx:ort` log line; add `'cpu'` to the list to fall back |
 | `engine.executionProvider` is `'cpu'` although `'coreml'` was listed first | The Core ML attempt did not create the engine; see `engine.providerAttempts` |

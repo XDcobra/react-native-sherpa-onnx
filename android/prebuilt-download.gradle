@@ -42,12 +42,10 @@ def requiredLexborSoFiles = ['liblexbor.so']
 def requiredLibyuvSoFiles = ['libyuv.so']
 def requiredLibwebpSoFiles = ['libwebp.so', 'libsharpyuv.so']
 def requiredPdfiumSoFiles = ['libpdfium.so']
-def requiredOnnxruntimeJniSoFiles = ['libonnxruntime4j_jni.so']
-/** Both from the same onnxruntime release (AAR or third_party); required for Java ORT + symbol consistency. */
-def requiredOnnxruntimeBundleSoFiles = ['libonnxruntime4j_jni.so', 'libonnxruntime.so']
+/** From the onnxruntime release (AAR or third_party). The ONNX Runtime Java API (libonnxruntime4j_jni.so) is not used. */
+def requiredOnnxruntimeBundleSoFiles = ['libonnxruntime.so']
 
 def jniLibsDir = file("${project.projectDir}/src/main/jniLibs")
-def onnxruntimeClassesDir = file("${project.buildDir}/onnxruntime-classes")
 
 def thirdPartyDir = file("${project.projectDir.parent}/third_party")
 def thirdPartySherpaDir = new File(thirdPartyDir, "sherpa-onnx-prebuilt/android")
@@ -223,7 +221,7 @@ def hasOnnxruntimeHeaders = {
   return new File(project.projectDir, "src/main/cpp/include/onnxruntime/core/session/onnxruntime_c_api.h").exists()
 }
 
-/** Both ORT .so present per ABI (sherpa-onnx AAR no longer ships libonnxruntime.so). */
+/** libonnxruntime.so present per ABI (sherpa-onnx AAR does not ship it). */
 def hasAllOnnxruntimeBundleLibs = {
   for (abi in requiredAbis) {
     def dir = new File(jniLibsDir, abi)
@@ -905,17 +903,17 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     }
 
     // =====================================================================
-    // onnxruntime: libonnxruntime.so + libonnxruntime4j_jni.so (same ORT build)
+    // onnxruntime: libonnxruntime.so
     //
-    // Java OrtEnvironment loads libonnxruntime4j_jni.so, which dlopen's libonnxruntime.so.
-    // Sherpa-onnx AAR does not ship libonnxruntime.so; both come from the onnxruntime AAR
+    // The SDK uses the ONNX Runtime C/C++ API only (no Java API, no libonnxruntime4j_jni.so).
+    // Sherpa-onnx AAR does not ship libonnxruntime.so; it comes from the onnxruntime AAR
     // or a full third_party/onnxruntime_prebuilt/android bundle.
     //
     // C API headers (onnxruntime_c_api.h) for native CTC alignment: copy from AAR
     // headers/onnxruntime or include/onnxruntime (and per-ABI <abi>/headers/...) into
     // src/main/cpp/include/onnxruntime so CMake can use them without third_party/onnxruntime.
     //
-    // LOCAL_SDK skip requires stamp + matched .so pair + headers. Skipping on files
+    // LOCAL_SDK skip requires stamp + .so + headers. Skipping on files
     // alone would keep a stale ORT (e.g. 1.27 vs 1.28) and break sherpa-onnx-jni
     // (OrtGetApiBase versioned symbols).
     // =====================================================================
@@ -960,7 +958,7 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
       requiredAbis.each { abi ->
         copy {
           from new File(thirdPartyOrtDir, "jni/${abi}")
-          include 'libonnxruntime4j_jni.so', 'libonnxruntime.so'
+          include 'libonnxruntime.so'
           into new File(jniLibsDir, abi)
         }
       }
@@ -985,7 +983,7 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
             if (aarJniDir.exists()) {
               copy {
                 from aarJniDir
-                include 'libonnxruntime4j_jni.so', 'libonnxruntime.so'
+                include 'libonnxruntime.so'
                 into new File(jniLibsDir, abi)
               }
             }
@@ -999,54 +997,10 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
         println "[onnxruntime] MAVEN_AAR matched-pair copy failed: ${e.message}"
       }
     }
-    if (ortNeedsUpdate && !ortMatchedPairCopied && !hasAllOnnxruntimeBundleLibs()) {
-      // Legacy: third_party with JNI only (incomplete bundle)
-      def tpJniOnly = hasAllLibsUnder(thirdPartyOrtDir, requiredOnnxruntimeJniSoFiles)
-      if (tpJniOnly) {
-        requiredAbis.each { abi ->
-          copy {
-            from new File(thirdPartyOrtDir, "jni/${abi}")
-            include 'libonnxruntime4j_jni.so'
-            into new File(jniLibsDir, abi)
-          }
-        }
-        logPrebuilt("onnxruntime", "jni-only", "THIRD_PARTY")
-        println "[onnxruntime] WARN: no libonnxruntime.so in ort third_party — add full bundle or resolve onnxruntime AAR."
-        copyOrtHeadersBestEffort(thirdPartyOrtDir, "THIRD_PARTY")
-      }
-      if (!hasAllOnnxruntimeBundleLibs()) {
-        try {
-          def aarFiles = project.configurations.onnxruntimeAar.files
-          if (!aarFiles.isEmpty()) {
-            downloadDir.mkdirs()
-            def aar = aarFiles.iterator().next()
-            def aarExtractDir = new File(downloadDir, "onnxruntime-aar-extract-jni-only")
-            if (aarExtractDir.exists()) aarExtractDir.deleteDir()
-            aarExtractDir.mkdirs()
-            copy { from zipTree(aar); into aarExtractDir }
-            requiredAbis.each { abi ->
-              def aarJniDir = new File(aarExtractDir, "jni/${abi}")
-              if (aarJniDir.exists()) {
-                copy {
-                  from aarJniDir
-                  include 'libonnxruntime4j_jni.so'
-                  into new File(jniLibsDir, abi)
-                }
-              }
-            }
-            logPrebuilt("onnxruntime", "jni-only", "MAVEN_AAR", aar.name)
-            println "[onnxruntime] WARN: AAR jni/<abi> missing libonnxruntime.so — use a complete onnxruntime AAR."
-            copyOrtHeadersBestEffort(aarExtractDir, "MAVEN_AAR")
-          } else {
-            println "[onnxruntime] MAVEN_AAR: onnxruntimeAar empty — ORT native libs still missing"
-          }
-        } catch (Exception e) {
-          println "[onnxruntime] MAVEN_AAR jni-only failed: ${e.message}"
-        }
-      }
-    }
+    // An earlier SDK version copied the ONNX Runtime Java JNI library here; nothing loads it now.
+    requiredAbis.each { abi -> new File(jniLibsDir, "${abi}/libonnxruntime4j_jni.so").delete() }
     if (!hasAllOnnxruntimeBundleLibs()) {
-      println "[onnxruntime] WARN: libonnxruntime.so and/or libonnxruntime4j_jni.so missing after resolution. checkJniLibs will fail; use com.xdcobra.sherpa:onnxruntime or full third_party bundle."
+      println "[onnxruntime] WARN: libonnxruntime.so missing after resolution. checkJniLibs will fail; use com.xdcobra.sherpa:onnxruntime or full third_party bundle."
     }
     if (hasAllOnnxruntimeBundleLibs() && !hasOnnxruntimeHeaders()) {
       println "[onnxruntime] WARN: ORT native libs present but C API headers missing under src/main/cpp/include/onnxruntime."
@@ -1424,7 +1378,7 @@ project.tasks.register("checkJniLibs") {
       requiredOnnxruntimeBundleSoFiles.each { soName ->
         def soFile = new File(dir, soName)
         if (!soFile.exists()) {
-          throw new RuntimeException("Missing onnxruntime native library '${soName}' for ABI ${abi}. Ensure Maven com.xdcobra.sherpa:onnxruntime (libonnxruntime.so + libonnxruntime4j_jni.so) resolves.")
+          throw new RuntimeException("Missing onnxruntime native library '${soName}' for ABI ${abi}. Ensure Maven com.xdcobra.sherpa:onnxruntime (libonnxruntime.so) resolves.")
         }
       }
     }
@@ -1433,36 +1387,4 @@ project.tasks.register("checkJniLibs") {
 
 project.afterEvaluate {
   project.tasks.findByName('preBuild')?.dependsOn(project.tasks.findByName('checkJniLibs'))
-}
-
-// Extract classes.jar from the onnxruntime AAR so ai.onnxruntime.* Java classes
-// are bundled directly in the SDK. No compileOnly needed; users get it for free.
-// (Sherpa Kotlin/Java API is not on the RN path; default Maven AAR is native-only.)
-project.tasks.register("extractOnnxruntimeClasses") {
-  // Pin change (ANDROID_RELEASE_TAG / ORT_VERSION) must re-extract classes.jar.
-  inputs.property("ortVersion", project.ext.ortVersion)
-  outputs.dir onnxruntimeClassesDir
-  inputs.files(project.configurations.onnxruntimeAar)
-  doLast {
-    onnxruntimeClassesDir.mkdirs()
-    file(onnxruntimeClassesDir).listFiles()?.findAll { it.name.endsWith('.jar') }?.each { it.delete() }
-    def aarFiles = project.configurations.onnxruntimeAar.files
-    if (!aarFiles.isEmpty()) {
-      def aar = aarFiles.iterator().next()
-      copy {
-        from zipTree(aar)
-        include 'classes.jar'
-        into onnxruntimeClassesDir
-      }
-      def extractedJar = new File(onnxruntimeClassesDir, "classes.jar")
-      if (extractedJar.exists()) {
-        def renamed = new File(onnxruntimeClassesDir, "onnxruntime-classes.jar")
-        extractedJar.renameTo(renamed)
-      }
-      logPrebuilt("onnxruntime", "classes", "MAVEN_AAR", aar.name)
-      return
-    }
-    throw new RuntimeException(
-      "Missing onnxruntime classes.jar. Only source is MAVEN_AAR (configuration onnxruntimeAar / com.xdcobra.sherpa:onnxruntime).")
-  }
 }

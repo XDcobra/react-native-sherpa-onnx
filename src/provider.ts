@@ -316,7 +316,10 @@ export function getDeviceQnnSoc(): Promise<DeviceQnnSocResult> {
 }
 
 /**
- * List ONNX Runtime execution providers compiled into this binary.
+ * List the ONNX Runtime execution providers compiled into this binary, lower case, as the
+ * `provider` option names them: `'cpu'` (always listed), `'xnnpack'`, `'nnapi'`, `'coreml'`,
+ * `'qnn'`. The same names on Android and iOS. A provider this SDK has no entry for is listed by
+ * its ONNX Runtime name without the `ExecutionProvider` suffix, lower case.
  *
  * @throws {Error} `PROVIDER_LIST_FAILED` — native provider list failed.
  */

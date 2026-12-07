@@ -43,19 +43,6 @@ export type DeviceProviderSnapshot = {
 
 type Listener = (snapshot: DeviceProviderSnapshot) => void;
 
-const ORT_NAME_TO_API_ID: Readonly<Record<string, string>> = {
-  CPUExecutionProvider: 'cpu',
-  CPU: 'cpu',
-  NnapiExecutionProvider: 'nnapi',
-  NNAPI: 'nnapi',
-  QNNExecutionProvider: 'qnn',
-  QNN: 'qnn',
-  XnnpackExecutionProvider: 'xnnpack',
-  XNNPACK: 'xnnpack',
-  CoreMLExecutionProvider: 'coreml',
-  CoreML: 'coreml',
-};
-
 const ACCEL_IDS: readonly AccelProviderId[] = [
   'coreml',
   'nnapi',
@@ -63,17 +50,10 @@ const ACCEL_IDS: readonly AccelProviderId[] = [
   'xnnpack',
 ];
 
+/** `getAvailableProviders()` returns the lower-case ids the `provider` option takes. */
 function ortNameToApiId(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const direct = ORT_NAME_TO_API_ID[trimmed];
-  if (direct) return direct;
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('cpu')) return 'cpu';
-  if (lower.includes('nnapi')) return 'nnapi';
-  if (lower.includes('qnn')) return 'qnn';
-  if (lower.includes('xnnpack')) return 'xnnpack';
-  if (lower.includes('coreml')) return 'coreml';
+  const id = raw.trim().toLowerCase();
+  if (id === 'cpu' || (ACCEL_IDS as readonly string[]).includes(id)) return id;
   return null;
 }
 

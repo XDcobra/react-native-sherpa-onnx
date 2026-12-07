@@ -84,6 +84,14 @@ struct ProviderProbeResult {
  */
 ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request);
 
+/**
+ * The execution providers of this ONNX Runtime binary, with the lower-case names the `provider`
+ * option takes (`cpu`, `xnnpack`, `nnapi`, `coreml`, `qnn`): ONNX Runtime's name without the
+ * `ExecutionProvider` suffix, lower case. `cpu` is always in the list (also when ONNX Runtime's
+ * own list is unknown). The same answer on both platforms (`getAvailableProviders`).
+ */
+std::vector<std::string> AvailableProviderNames();
+
 /** The built-in probe model: `y = Relu(Gemm(x, W, B))`, float32 (1, 8). */
 const std::vector<uint8_t>& ProviderProbeModel();
 

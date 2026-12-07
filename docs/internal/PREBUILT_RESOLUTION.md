@@ -57,8 +57,7 @@ For each row, resolution tries **1 --> 2 --> 3 --> 4** in order; **5** applies i
 | **libwebp** | C headers | `webp/decode.h` | `third_party/libwebp_prebuilt/android/include/**` | `src/main/cpp/include/webp/` | AAR `include/**` | ZIP `include/**` |
 | **pdfium** (opt-in) | JNI | `libpdfium.so` | `third_party/pdfium_prebuilt/android/jni/<abi>/` | `src/main/jniLibs/<abi>/` | `pdfiumAar` | `pdfium-android.zip` |
 | **pdfium** (opt-in) | C headers | `fpdfview.h` etc. | `third_party/pdfium_prebuilt/android/include/**` | `src/main/cpp/include/pdfium/` | AAR `include/**` | ZIP `include/**` |
-| **ONNX Runtime** | JNI + core `.so` | **`libonnxruntime4j_jni.so` and `libonnxruntime.so` from the same bundle** (AAR or full `third_party`). Single source for Java ORT and native Sherpa runtime dependency. | `third_party/onnxruntime_prebuilt/android/jni/<abi>/` (both files) | `src/main/jniLibs/<abi>/` | `onnxruntimeAar` → copy both per ABI | — |
-| **ONNX Runtime** | Java API | `classes.jar` → `onnxruntime-classes.jar` in build dir | — | — | `onnxruntimeAar` | — |
+| **ONNX Runtime** | core `.so` | **`libonnxruntime.so`** (AAR or full `third_party`). The SDK uses the C/C++ API only; there is no ONNX Runtime Java API. | `third_party/onnxruntime_prebuilt/android/jni/<abi>/` | `src/main/jniLibs/<abi>/` | `onnxruntimeAar` → copy per ABI | — |
 | **ONNX Runtime** | C/C++ headers | `include/**` inside the published AAR (for native consumers) | — | — | `onnxruntimeAar` (optional extract) | — |
 
 **ORT release tag / Maven version:** `third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG` uses `ort-android-qnn-v<version>` where `<version>` is the Maven coordinate suffix, e.g. `1.24.4-qnn2.43.1.260218-1` (trailing `-N` is an **ORT build number** for rebuilds at the same ORT+QNN pin). `android/prebuilt-versions.gradle` strips the prefix and uses the remainder as `ortVersion`.
@@ -69,6 +68,5 @@ For each row, resolution tries **1 --> 2 --> 3 --> 4** in order; **5** applies i
 |------|---------------|
 | `downloadNativeLibsIfNeeded` | JNI `.so`, C headers, and version stamps for all packages (sherpa-onnx, FFmpeg, libarchive, lexbor, libyuv, libwebp, pdfium when enabled, ORT as applicable). Runs stages 1-->2-->3-->4 per package. |
 | `checkJniLibs` | Hard-fails if any required `.so` is missing after `downloadNativeLibsIfNeeded`. Depends on it. |
-| `extractOnnxruntimeClasses` | ORT `classes.jar` into `build/onnxruntime-classes`. Currently Maven only. |
 
 **Versions** are defined in `android/prebuilt-versions.gradle`; AAR configurations in `android/build.gradle`.
