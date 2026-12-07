@@ -1,8 +1,10 @@
 #include "ort/ProviderLadder.h"
 
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <mutex>
+#include <new>
 #include <set>
 #include <string>
 #include <utility>
@@ -228,6 +230,39 @@ std::string TakeProviderReport() {
 }
 
 void ClearProviderReport() { ThreadReport().clear(); }
+
+namespace {
+thread_local bool t_allocation_failed = false;
+std::atomic<std::new_handler> g_previous_new_handler{nullptr};
+
+void RecordingNewHandler() {
+  t_allocation_failed = true;
+  if (std::new_handler previous = g_previous_new_handler.load()) {
+    previous();
+    return;
+  }
+  throw std::bad_alloc();
+}
+
+// At SDK load (the static initialisation of this file).
+const bool kAllocationFailureHandlerInstalled = (InstallAllocationFailureHandler(), true);
+}  // namespace
+
+void InstallAllocationFailureHandler() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    const std::new_handler previous = std::get_new_handler();
+    if (previous != RecordingNewHandler) g_previous_new_handler.store(previous);
+    std::set_new_handler(RecordingNewHandler);
+  });
+}
+
+bool TakeAllocationFailure() {
+  (void)kAllocationFailureHandlerInstalled;
+  const bool failed = t_allocation_failed;
+  t_allocation_failed = false;
+  return failed;
+}
 
 std::string ValidUtf8(std::string_view text) {
   static constexpr char kReplacement[] = "\xEF\xBF\xBD";

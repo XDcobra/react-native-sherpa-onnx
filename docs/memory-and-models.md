@@ -152,6 +152,8 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 
 A failed allocation inside the engine rejects with the module's code, on every offline run and on every model init. The error message keeps the native text. Retry with smaller parts (see the [segmentation engine](segmentation-engine.md)) or a smaller model.
 
+At model init, sherpa-onnx catches allocation failures inside its create functions and only returns no engine. The SDK still sees them when the allocation went through C++ `operator new`: it records such a failure on the creating thread and reports the attempt as out of memory. An allocation that bypasses `operator new` (for example ONNX Runtime's arena, which uses `malloc`) is not seen; that attempt is an ordinary failed create (`create_failed`) and the attempt list moves on.
+
 | Module | Code |
 |--------|------|
 | Speech-to-text | `STT_OUT_OF_MEMORY` |

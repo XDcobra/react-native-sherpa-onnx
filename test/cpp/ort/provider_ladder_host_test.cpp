@@ -13,6 +13,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ort/ApplyOrtProvider.h"
@@ -602,6 +603,68 @@ TEST_F(ProviderLadderTest, ProcessAllocationFailureTextEndsTheList) {
       EngineKind::kSherpa);
   EXPECT_TRUE(res.out_of_memory);
   EXPECT_EQ(res.attempts.size(), 1u);
+}
+
+namespace {
+// A sherpa-onnx C API create: it catches every std::exception and returns null.
+volatile std::size_t g_huge_allocation = static_cast<std::size_t>(1) << 62;
+char* volatile g_sink = nullptr;
+const void* FakeCApiCreate(bool allocation_fails) {
+  try {
+    g_sink = new char[allocation_fails ? g_huge_allocation : 16];
+    delete[] g_sink;
+    static const int kEngine = 0;
+    return allocation_fails ? &kEngine : nullptr;  // a create that failed otherwise
+  } catch (const std::exception&) {
+    return nullptr;
+  }
+}
+}  // namespace
+
+TEST_F(ProviderLadderTest, AnAllocationFailureSwallowedByTheCApiIsOutOfMemory) {
+  Recorder r;
+  const auto res = RunProviderLadder(
+      "xnnpack\ncpu", "test",
+      [&](const ProviderStep& step, std::string* error) {
+        r.built.push_back(step.engine_provider);
+        if (FakeCApiCreate(/*allocation_fails=*/true) == nullptr) {
+          *error = "SherpaOnnxCreateFake returned null";
+          return false;
+        }
+        return true;
+      },
+      EngineKind::kSherpa);
+  EXPECT_FALSE(res.ok);
+  EXPECT_TRUE(res.out_of_memory);
+  EXPECT_EQ(r.built, (V{"xnnpack"}));  // out of memory ends the list
+  EXPECT_EQ(Outcomes(res), (V{"xnnpack:failed/out_of_memory"}));
+  EXPECT_NE(res.attempts[0].message.find("SherpaOnnxCreateFake returned null"), std::string::npos);
+  EXPECT_FALSE(TakeAllocationFailure());  // the ladder consumed the flag
+}
+
+TEST_F(ProviderLadderTest, ANullCreateWithoutAnAllocationFailureIsCreateFailed) {
+  const auto res = RunProviderLadder(
+      "xnnpack\ncpu", "test",
+      [&](const ProviderStep& step, std::string* error) {
+        if (step.engine_provider == "xnnpack" && FakeCApiCreate(false) == nullptr) {
+          *error = "SherpaOnnxCreateFake returned null";
+          return false;
+        }
+        return true;
+      },
+      EngineKind::kSherpa);
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(Outcomes(res), (V{"xnnpack:failed/create_failed", "cpu:created"}));
+}
+
+TEST_F(ProviderLadderTest, TheNewHandlerKeepsOperatorNewSemantics) {
+  // Without a previous handler, operator new still throws std::bad_alloc.
+  EXPECT_THROW({ g_sink = new char[g_huge_allocation]; }, std::bad_alloc);
+  EXPECT_TRUE(TakeAllocationFailure());
+  EXPECT_FALSE(TakeAllocationFailure());
+  // A failure on another thread is that thread's.
+  std::thread([] { (void)FakeCApiCreate(true); }).join();
+  EXPECT_FALSE(TakeAllocationFailure());
 }
 
 TEST_F(ProviderLadderTest, AnAcceleratorsDeviceMemoryErrorGoesToTheNextAttempt) {

@@ -86,6 +86,21 @@ struct ProviderStep {
   std::string engine_provider;
 };
 
+/**
+ * Out of memory inside a call that swallows it. sherpa-onnx's C API catches every
+ * std::exception in its `SherpaOnnxCreate*` functions (std::bad_alloc included) and
+ * returns null, so a real allocation failure there looks like any failed create.
+ * The SDK installs a chained std::new_handler once when it loads: it records the
+ * failure in a thread-local flag and then does what the previous handler did (or
+ * throws std::bad_alloc when there was none), so operator new behaves as before.
+ * The attempt list clears the flag before each build and reads it after a failed
+ * one: set means out of memory. Allocations that bypass operator new (malloc, such
+ * as ONNX Runtime's arena) are not seen and stay `create_failed`.
+ */
+void InstallAllocationFailureHandler();
+/** True if an operator new on this thread failed since the last call; clears the flag. */
+bool TakeAllocationFailure();
+
 /** Base name of a provider string, lower case: `coreml:<file>` -> `coreml`, "" -> `cpu`. */
 std::string ProviderName(std::string_view provider);
 
@@ -219,8 +234,15 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
       r.attempts.push_back(std::move(info));
       continue;
     }
+    (void)TakeAllocationFailure();
     const bool ok = prepared && ladder_detail::Guarded([&] { return build(step, &error); }, &error,
                                                         &out_of_memory);
+    // A failed create whose allocation failure was swallowed (sherpa-onnx's C API).
+    if (TakeAllocationFailure() && !ok && !out_of_memory) {
+      out_of_memory = true;
+      error = "out of memory (an allocation failed while the engine was created)" +
+              (error.empty() ? std::string() : ": " + error);
+    }
     info.duration_ms = ladder_detail::MillisSince(t0);
     if (ok) {
       info.outcome = "created";
