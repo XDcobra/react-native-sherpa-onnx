@@ -78,6 +78,15 @@ struct ProviderSpec {
   std::string error;
 };
 
+/**
+ * The entry with a `file://` URI as its file turned into the plain path
+ * (`coreml:file:///a/b%20c.cfg` becomes `coreml:/a/b c.cfg`), so that React Native
+ * callers may pass the URIs their file APIs return. Anything else is unchanged.
+ * `ParseProviderSpec` and `SplitProviderRequest` apply it, so every consumer, the
+ * sherpa-onnx engines included, gets a path.
+ */
+std::string NormalizeProviderEntry(std::string_view entry);
+
 /** Parses one request entry. The only parser of `<name>:<file>`. */
 ProviderSpec ParseProviderSpec(std::string_view provider);
 

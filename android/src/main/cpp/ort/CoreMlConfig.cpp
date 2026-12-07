@@ -128,9 +128,41 @@ bool IsOrtSessionConfigKey(const std::string& key) {
          key == "EnableCpuMemArena" || key == "DEBUG" || key.rfind("SessionConfig.", 0) == 0;
 }
 
+std::string NormalizeProviderEntry(std::string_view entry) {
+  const std::string text = Trim(std::string(entry));
+  const size_t colon = text.find(':');
+  if (colon == std::string::npos) return text;
+  const std::string file = Trim(text.substr(colon + 1));
+  static const std::string kScheme = "file://";
+  if (file.size() < kScheme.size() ||
+      ToLower(file.substr(0, kScheme.size())) != kScheme) {
+    return text;
+  }
+  // file:///abs/path or file://localhost/abs/path; the authority is never a host path.
+  std::string rest = file.substr(kScheme.size());
+  if (ToLower(rest.substr(0, 9)) == "localhost") rest = rest.substr(9);
+  std::string path;
+  for (size_t i = 0; i < rest.size(); ++i) {
+    const auto hex = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+      return -1;
+    };
+    if (rest[i] == '%' && i + 2 < rest.size() && hex(rest[i + 1]) >= 0 &&
+        hex(rest[i + 2]) >= 0) {
+      path.push_back(static_cast<char>(hex(rest[i + 1]) * 16 + hex(rest[i + 2])));
+      i += 2;
+    } else {
+      path.push_back(rest[i]);
+    }
+  }
+  return text.substr(0, colon + 1) + path;
+}
+
 ProviderSpec ParseProviderSpec(std::string_view provider) {
   ProviderSpec spec;
-  spec.raw = Trim(std::string(provider));
+  spec.raw = NormalizeProviderEntry(provider);
   const size_t colon = spec.raw.find(':');
   spec.name = ToLower(Trim(colon == std::string::npos ? spec.raw : spec.raw.substr(0, colon)));
   if (spec.name.empty()) spec.name = "cpu";
@@ -157,7 +189,7 @@ std::vector<std::string> SplitProviderRequest(std::string_view encoded) {
   while (begin <= encoded.size()) {
     size_t end = encoded.find('\n', begin);
     if (end == std::string_view::npos) end = encoded.size();
-    const std::string entry = Trim(std::string(encoded.substr(begin, end - begin)));
+    const std::string entry = NormalizeProviderEntry(encoded.substr(begin, end - begin));
     if (!entry.empty()) out.push_back(entry);
     begin = end + 1;
   }

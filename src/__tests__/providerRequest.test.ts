@@ -44,6 +44,21 @@ describe('encodeProviderRequest', () => {
     expect(encodeProviderRequest(['nnapi'])).toBe('nnapi');
   });
 
+  it('turns a file URI into the plain path, in a string and in a list', () => {
+    expect(encodeProviderRequest('coreml:file:///data/app/ml%20x.cfg')).toBe(
+      'coreml:/data/app/ml x.cfg'
+    );
+    expect(
+      encodeProviderRequest(['nnapi:FILE://localhost/a/b.cfg', 'coreml', 'cpu'])
+    ).toBe('nnapi:/a/b.cfg\ncoreml\ncpu');
+    // a plain path, a name without a file and a bad escape stay as they are
+    expect(encodeProviderRequest('xnnpack:/a/b.cfg')).toBe('xnnpack:/a/b.cfg');
+    expect(encodeProviderRequest('cpu')).toBe('cpu');
+    expect(encodeProviderRequest('coreml:file:///a/%zz.cfg')).toBe(
+      'coreml:/a/%zz.cfg'
+    );
+  });
+
   it.each([
     ['an empty string', ''],
     ['a blank string', '  '],

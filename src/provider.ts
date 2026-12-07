@@ -103,6 +103,25 @@ export type ExecutionProvider =
 export const PROVIDER_INVALID_REQUEST = 'PROVIDER_INVALID_REQUEST';
 
 /**
+ * @internal `<name>:file:///a/b.cfg` becomes `<name>:/a/b.cfg` (percent-escapes decoded),
+ * so the file APIs' URIs work; any other entry is returned as it is. Native code does
+ * the same (`NormalizeProviderEntry`), because the sherpa-onnx engines read the path.
+ */
+export function normalizeProviderEntry(entry: string): string {
+  const colon = entry.indexOf(':');
+  if (colon < 0) return entry;
+  const file = entry.slice(colon + 1).trim();
+  if (!/^file:\/\//i.test(file)) return entry;
+  let path = file.slice('file://'.length).replace(/^localhost(?=\/)/i, '');
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // keep the text as it is; native code then reports the file as unreadable
+  }
+  return `${entry.slice(0, colon + 1)}${path}`;
+}
+
+/**
  * @internal the native form of a `provider` option: the entries joined by a newline
  * (a string is one entry). `undefined` is the default, `'cpu'`. Rejects an invalid request
  * with `PROVIDER_INVALID_REQUEST`; it never adds an entry.
@@ -137,7 +156,7 @@ export function encodeProviderRequest(
         'every provider entry must be a non-empty single-line string.'
       );
     }
-    out.push(text);
+    out.push(normalizeProviderEntry(text));
   }
   return out.join('\n');
 }
@@ -283,7 +302,7 @@ function probeArguments(
         `The ${name} probe takes '${name}' or '${name}:<file>', not '${text}'.`
       );
     }
-    entry = text;
+    entry = normalizeProviderEntry(text);
   }
   return [modelBase64, entry];
 }

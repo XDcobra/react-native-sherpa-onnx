@@ -145,6 +145,14 @@ TEST_F(ProviderLadderTest, RequestIsSplitAndNothingIsAdded) {
   EXPECT_EQ(SplitProviderRequest("coreml:/a/b.cfg\ncoreml\ncpu"), (V{"coreml:/a/b.cfg", "coreml", "cpu"}));
   EXPECT_EQ(SplitProviderRequest(" xnnpack \n\n"), (V{"xnnpack"}));
   EXPECT_EQ(SplitProviderRequest(""), (V{"cpu"}));
+  // A file:// URI is the plain path for every consumer (L8): the sherpa-onnx engines read it too.
+  EXPECT_EQ(NormalizeProviderEntry("coreml:file:///a/b%20c.cfg"), "coreml:/a/b c.cfg");
+  EXPECT_EQ(NormalizeProviderEntry(" nnapi:FILE://localhost/a/b.cfg "), "nnapi:/a/b.cfg");
+  EXPECT_EQ(NormalizeProviderEntry("xnnpack:/a/b.cfg"), "xnnpack:/a/b.cfg");
+  EXPECT_EQ(NormalizeProviderEntry("cpu"), "cpu");
+  EXPECT_EQ(NormalizeProviderEntry("coreml:file:///a/%zz.cfg"), "coreml:/a/%zz.cfg");
+  EXPECT_EQ(SplitProviderRequest("coreml:file:///a/b.cfg\ncpu"), (V{"coreml:/a/b.cfg", "cpu"}));
+  EXPECT_EQ(ParseProviderSpec("coreml:file:///no/such.cfg").file, "/no/such.cfg");
   EXPECT_EQ(ProviderName("coreml:/x/y.config"), "coreml");
   EXPECT_EQ(ProviderName(" CPU "), "cpu");
   EXPECT_EQ(ProviderName(""), "cpu");
@@ -535,6 +543,11 @@ TEST_F(ProviderLadderTest, OneParserReadsEveryProvidersFile) {
     EXPECT_EQ(s.session_keys.at("SessionConfig.x.y"), "1");
   }
   EXPECT_FALSE(ParseProviderSpec("coreml:/no/such.cfg").error.empty());
+  // The same file as a file:// URI reads the same keys.
+  const ProviderSpec by_uri = ParseProviderSpec("coreml:file://" + file);
+  EXPECT_TRUE(by_uri.error.empty()) << by_uri.error;
+  EXPECT_EQ(by_uri.file, file);
+  EXPECT_EQ(by_uri.ep_options.at("ModelFormat"), "MLProgram");
   // The SDK's own sessions read an entry the way sherpa-onnx does.
   const OrtProviderAttempt a = OrtProviderAttemptFor("coreml:" + file);
   EXPECT_EQ(a.provider, "coreml");
