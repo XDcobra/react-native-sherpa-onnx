@@ -277,14 +277,22 @@ Pod::Spec.new do |s|
   if has_lexbor
     gcc_defs += ' LEXBOR_STATIC=1 SHERPA_ONNX_HAS_LEXBOR=1'
   end
-  # The sherpa-onnx prebuilt this build links, as major * 10000 + minor * 100 + patch
-  # (0 when unknown): ort/SherpaBuildFacts.h reads it.
+  # What the linked sherpa-onnx prebuilt can do (ort/SherpaBuildFacts.h): its version, and an
+  # explicit list for a locally built xcframework (env SHERPA_ONNX_BUILD_FACTS, e.g.
+  # "coreml_options" or "none").
   sherpa_tag = ENV["SHERPA_ONNX_VERSION"]
   tag_file = File.join(pod_root, "third_party", "sherpa-onnx-prebuilt", "IOS_RELEASE_TAG")
   sherpa_tag = File.read(tag_file).strip.sub(/^sherpa-onnx-ios-v/, "") if (sherpa_tag.nil? || sherpa_tag.empty?) && File.exist?(tag_file)
-  sherpa_version = /^(\d+)\.(\d+)\.(\d+)/.match(sherpa_tag.to_s)
-  sherpa_version_code = sherpa_version ? sherpa_version[1].to_i * 10000 + sherpa_version[2].to_i * 100 + sherpa_version[3].to_i : 0
-  gcc_defs += " SHERPA_ONNX_PREBUILT_VERSION_CODE=#{sherpa_version_code}"
+  sherpa_version = sherpa_tag.to_s[/\A[0-9A-Za-z.\-]*/]
+  gcc_defs += " SHERPA_ONNX_PREBUILT_VERSION=\\\"#{sherpa_version}\\\""
+  sherpa_build_facts = ENV["SHERPA_ONNX_BUILD_FACTS"].to_s.strip
+  known_build_facts = %w[nnapi_runtime_check coreml_options nnapi_xnnpack_options qnn none]
+  unknown_build_facts = sherpa_build_facts.split(",").map { |f| f.strip.downcase }.reject { |f| f.empty? || known_build_facts.include?(f) }
+  raise "SHERPA_ONNX_BUILD_FACTS: unknown fact(s) #{unknown_build_facts.join(', ')}; known: #{known_build_facts.join(', ')}" unless unknown_build_facts.empty?
+  unless sherpa_build_facts.empty?
+    gcc_defs += " SHERPA_ONNX_BUILD_FACTS=\\\"#{sherpa_build_facts.delete(' ')}\\\""
+    Pod::UI.puts "[react-native-sherpa-onnx] sherpa-onnx build facts (override): #{sherpa_build_facts}"
+  end
   gcc_defs += ' HAVE_FFMPEG=1' if has_ffmpeg
   gcc_defs += ' HAVE_LIBARCHIVE=1' if has_libarchive
   gcc_defs += ' HAVE_LIBWEBP=1' if has_libwebp

@@ -72,9 +72,10 @@ HostFacts Ios(int major, int minor = 0) {
 
 SherpaBuildFacts AllSherpaFacts() {
   SherpaBuildFacts f;
-  f.nnapi = true;
+  f.nnapi_runtime_check = true;
   f.coreml_options = true;
   f.nnapi_xnnpack_options = true;
+  f.qnn = true;
   return f;
 }
 
@@ -290,11 +291,75 @@ TEST_F(ProviderLadderTest, SherpaBuildWithoutNnapiMakesItNotCompiledForSherpaEng
   EXPECT_EQ(Outcomes(r.Run("nnapi")), (V{"nnapi:unavailable/os_version"}));
 }
 
-TEST_F(ProviderLadderTest, SherpaBuildFactsComeFromThePrebuiltVersion) {
+TEST_F(ProviderLadderTest, PrebuiltVersionCodeIsParsedFromTheTag) {
+  EXPECT_EQ(SherpaPrebuiltVersionCode("2.0.1-2"), 20001);
+  EXPECT_EQ(SherpaPrebuiltVersionCode("2.0.4-1"), 20004);
+  EXPECT_EQ(SherpaPrebuiltVersionCode("2.0.4"), 20004);
+  EXPECT_EQ(SherpaPrebuiltVersionCode("1.12.31"), 11231);
+  EXPECT_EQ(SherpaPrebuiltVersionCode("10.2.3-rc1"), 100203);
+  for (const char* garbage : {"", "unknown", "v2.0.1", "2.0", "2..1", "2.0.x", "2.100.1", "-1.0.0"}) {
+    EXPECT_EQ(SherpaPrebuiltVersionCode(garbage), 0) << garbage;
+  }
+}
+
+TEST_F(ProviderLadderTest, BuildFactsComeFromThePrebuiltVersion) {
+  const HostPlatform android = HostPlatform::kAndroid;
+  // The android-21 prebuilts: nothing but QNN (arm64 only).
+  SherpaBuildFacts f = DeriveSherpaBuildFacts("2.0.1-2", "", android, true);
+  EXPECT_FALSE(f.nnapi_runtime_check);
+  EXPECT_FALSE(f.coreml_options);
+  EXPECT_FALSE(f.nnapi_xnnpack_options);
+  EXPECT_TRUE(f.qnn);
+  EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.1-2", "", android, false).qnn);
+  EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.1-1", "", HostPlatform::kIos, true).qnn);
+  // 2.0.4: UP-1 and #4353 (Q4), never UP-2 from a version.
+  f = DeriveSherpaBuildFacts("2.0.4-1", "", android, true);
+  EXPECT_TRUE(f.nnapi_runtime_check);
+  EXPECT_TRUE(f.coreml_options);
+  EXPECT_FALSE(f.nnapi_xnnpack_options);
+  f = DeriveSherpaBuildFacts("9.0.0-1", "", HostPlatform::kIos, true);
+  EXPECT_FALSE(f.nnapi_xnnpack_options);
+  // An unknown version is the conservative answer.
+  EXPECT_EQ(DeriveSherpaBuildFacts("garbage", "", android, true), SherpaBuildFacts{});
+  EXPECT_EQ(DeriveSherpaBuildFacts("", "", android, true), SherpaBuildFacts{});
+}
+
+TEST_F(ProviderLadderTest, BuildFactsOverrideReplacesTheVersion) {
+  // A locally built UP-1 AAR on top of a 2.0.1 tag.
+  std::string problem;
+  SherpaBuildFacts f =
+      DeriveSherpaBuildFacts("2.0.1-2", "nnapi_runtime_check, QNN", HostPlatform::kAndroid, true, &problem);
+  EXPECT_TRUE(f.nnapi_runtime_check);
+  EXPECT_TRUE(f.qnn);
+  EXPECT_FALSE(f.coreml_options);
+  EXPECT_TRUE(problem.empty());
+  // A #4353 xcframework.
+  f = DeriveSherpaBuildFacts("2.0.1-1", "coreml_options", HostPlatform::kIos, true);
+  EXPECT_TRUE(f.coreml_options);
+  EXPECT_FALSE(f.nnapi_runtime_check);
+  // `none` turns every fact off, also those a version would imply.
+  EXPECT_EQ(DeriveSherpaBuildFacts("2.0.4-1", "none", HostPlatform::kAndroid, true), SherpaBuildFacts{});
+  f = DeriveSherpaBuildFacts("2.0.4-1", "nnapi_xnnpack_options,bogus", HostPlatform::kAndroid, true,
+                             &problem);
+  EXPECT_TRUE(f.nnapi_xnnpack_options);
+  EXPECT_FALSE(f.coreml_options);
+  EXPECT_EQ(problem, "bogus");
+  // Blank is unset: the version decides.
+  EXPECT_TRUE(DeriveSherpaBuildFacts("2.0.4-1", "  ", HostPlatform::kAndroid, true).coreml_options);
+}
+
+TEST_F(ProviderLadderTest, CurrentBuildFactsAreThoseOfThisBuildsDefines) {
   ClearSherpaBuildFactsForTesting();
-  const SherpaBuildFacts f = CurrentSherpaBuildFacts();
-  EXPECT_EQ(f.nnapi, SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithNnapi);
-  EXPECT_EQ(f.coreml_options, SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithCoreMlOptions);
+#if defined(__aarch64__)
+  constexpr bool kArm64 = true;
+#else
+  constexpr bool kArm64 = false;
+#endif
+  // The host build passes no prebuilt version: the conservative answer.
+  EXPECT_EQ(CurrentSherpaBuildFacts(),
+            DeriveSherpaBuildFacts(SHERPA_ONNX_PREBUILT_VERSION, SHERPA_ONNX_BUILD_FACTS,
+                                   HostPlatform::kMacos, kArm64));
+  EXPECT_EQ(CurrentSherpaBuildFacts(), SherpaBuildFacts{});
 }
 
 TEST_F(ProviderLadderTest, CoreMlOnAndroidIsPlatform) {

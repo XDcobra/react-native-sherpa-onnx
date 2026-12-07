@@ -40,7 +40,7 @@ If `QNN_SDK_ROOT` is not set or invalid, the script exits with a clear error bef
 
 ### Using built `.so` in the React Native SDK
 
-Prefer letting **Gradle** resolve prebuilts (`android/prebuilt-download.gradle`: local `jniLibs`, Maven `com.xdcobra.sherpa:sherpa-onnx`, or GitHub `ANDROID_RELEASE_TAG`). If you need a fully local layout after `./build_sherpa_onnx.sh`, copy `android/<abi>/lib/*.so` into `android/src/main/jniLibs/<abi>/` in the RN package (same paths the Gradle task would populate). Then build with `-PsherpaOnnxLocalNative=true` (or `SHERPA_ONNX_LOCAL_NATIVE=1`) so Gradle keeps your files instead of resolving the release again; see `docs/internal/PREBUILT_RESOLUTION.md`.
+Prefer letting **Gradle** resolve prebuilts (`android/prebuilt-download.gradle`: local `jniLibs`, Maven `com.xdcobra.sherpa:sherpa-onnx`, or GitHub `ANDROID_RELEASE_TAG`). If you need a fully local layout after `./build_sherpa_onnx.sh`, copy `android/<abi>/lib/*.so` into `android/src/main/jniLibs/<abi>/` in the RN package (same paths the Gradle task would populate). Then build with `-PsherpaOnnxLocalNative=true` (or `SHERPA_ONNX_LOCAL_NATIVE=1`) so Gradle keeps your files instead of resolving the release again; see `docs/internal/PREBUILT_RESOLUTION.md`. When the local build carries a change the pinned version does not (for example the NNAPI runtime check or provider options as a patch), also pass `-PsherpaOnnxBuildFacts=<facts>` (or `SHERPA_ONNX_BUILD_FACTS`; for iOS set it when running `pod install`); the facts are listed in `docs/internal/PREBUILT_RESOLUTION.md`.
 
 ## API variant: Kotlin vs Java (for Maven classifiers)
 

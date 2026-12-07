@@ -91,12 +91,20 @@ android {
             "-DANDROID_STL=c++_shared",
             "-DANDROID_WEAK_API_DEFS=ON",
         ]
-        // The sherpa-onnx prebuilt this build links, as major * 10000 + minor * 100 + patch
-        // (0 when the version is not of that form). ort/SherpaBuildFacts.h reads it.
-        def sherpaVersionMatch = (project.ext.sherpaOnnxVersion.toString() =~ /^(\d+)\.(\d+)\.(\d+)/)
-        def sherpaVersionCode = sherpaVersionMatch.find() ?
-            sherpaVersionMatch.group(1).toInteger() * 10000 + sherpaVersionMatch.group(2).toInteger() * 100 + sherpaVersionMatch.group(3).toInteger() : 0
-        cmakeArgList.add("-DSHERPA_ONNX_PREBUILT_VERSION_CODE=${sherpaVersionCode}")
+        // What the linked sherpa-onnx prebuilt can do (ort/SherpaBuildFacts.h): its version, and an
+        // explicit list for a locally built AAR (property sherpaOnnxBuildFacts or env
+        // SHERPA_ONNX_BUILD_FACTS, e.g. "nnapi_runtime_check,coreml_options" or "none").
+        cmakeArgList.add("-DSHERPA_ONNX_PREBUILT_VERSION=${project.ext.sherpaOnnxVersion}")
+        def sherpaBuildFacts = (project.findProperty("sherpaOnnxBuildFacts") ?: System.getenv("SHERPA_ONNX_BUILD_FACTS") ?: "").toString().trim()
+        def knownSherpaBuildFacts = ["nnapi_runtime_check", "coreml_options", "nnapi_xnnpack_options", "qnn", "none"]
+        def unknownSherpaBuildFacts = sherpaBuildFacts.split(",").collect { it.trim().toLowerCase() }.findAll { it && !knownSherpaBuildFacts.contains(it) }
+        if (!unknownSherpaBuildFacts.isEmpty()) {
+          throw new GradleException("sherpaOnnxBuildFacts / SHERPA_ONNX_BUILD_FACTS: unknown fact(s) ${unknownSherpaBuildFacts}; known: ${knownSherpaBuildFacts}")
+        }
+        if (sherpaBuildFacts) {
+          cmakeArgList.add("-DSHERPA_ONNX_BUILD_FACTS=${sherpaBuildFacts}")
+          println "[react-native-sherpa-onnx] sherpa-onnx build facts (override): ${sherpaBuildFacts}"
+        }
         if (sherpaOnnxDisableFfmpeg) cmakeArgList.add("-DSHERPA_ONNX_DISABLE_FFMPEG=ON")
         // The FFmpeg version Gradle resolved (env, tag file or property): CMake links
         // third_party/ffmpeg_prebuilt only when that build has this version.

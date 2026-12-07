@@ -120,17 +120,84 @@ void AppendJsonString(std::string* out, const std::string& s) {
 
 }  // namespace
 
+int SherpaPrebuiltVersionCode(std::string_view version) {
+  int parts[3] = {0, 0, 0};
+  std::size_t i = 0;
+  for (int k = 0; k < 3; ++k) {
+    if (i >= version.size() || !std::isdigit(static_cast<unsigned char>(version[i]))) return 0;
+    int v = 0;
+    while (i < version.size() && std::isdigit(static_cast<unsigned char>(version[i]))) {
+      v = v * 10 + (version[i] - '0');
+      if (v > 9999) return 0;
+      ++i;
+    }
+    parts[k] = v;
+    if (k < 2) {
+      if (i >= version.size() || version[i] != '.') return 0;
+      ++i;
+    }
+  }
+  if (parts[1] > 99 || parts[2] > 99) return 0;
+  return parts[0] * 10000 + parts[1] * 100 + parts[2];
+}
+
+SherpaBuildFacts DeriveSherpaBuildFacts(std::string_view version, std::string_view facts_override,
+                                        HostPlatform platform, bool arm64, std::string* problem) {
+  SherpaBuildFacts f;
+  std::string list(facts_override);
+  for (char& c : list) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  bool any = false;
+  for (char c : list) any = any || !std::isspace(static_cast<unsigned char>(c));
+  if (any) {
+    std::size_t begin = 0;
+    while (begin <= list.size()) {
+      std::size_t end = list.find(',', begin);
+      if (end == std::string::npos) end = list.size();
+      std::string name = list.substr(begin, end - begin);
+      const std::size_t b = name.find_first_not_of(" \t");
+      const std::size_t e = name.find_last_not_of(" \t");
+      name = b == std::string::npos ? "" : name.substr(b, e - b + 1);
+      if (name == "nnapi_runtime_check") f.nnapi_runtime_check = true;
+      else if (name == "coreml_options") f.coreml_options = true;
+      else if (name == "nnapi_xnnpack_options") f.nnapi_xnnpack_options = true;
+      else if (name == "qnn") f.qnn = true;
+      else if (!name.empty() && name != "none" && problem != nullptr) {
+        if (!problem->empty()) *problem += ", ";
+        *problem += name;
+      }
+      begin = end + 1;
+    }
+    return f;
+  }
+  const int code = SherpaPrebuiltVersionCode(version);
+  f.nnapi_runtime_check = code >= kFirstPrebuiltWithNnapiRuntimeCheck;
+  f.coreml_options = code >= kFirstPrebuiltWithCoreMlOptions;
+  f.nnapi_xnnpack_options = false;
+  // The Android release prebuilts are built with QNN for arm64-v8a only.
+  f.qnn = code > 0 && platform == HostPlatform::kAndroid && arm64;
+  return f;
+}
+
 SherpaBuildFacts CurrentSherpaBuildFacts() {
   {
     std::lock_guard<std::mutex> lock(FactsMutex());
     if (FactsOverrideStorage().set) return FactsOverrideStorage().facts;
   }
-  SherpaBuildFacts f;
-  f.nnapi = SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithNnapi;
-  f.coreml_options = SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithCoreMlOptions;
-  f.nnapi_xnnpack_options =
-      SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithNnapiXnnpackOptions;
-  return f;
+  static const SherpaBuildFacts facts = [] {
+#if defined(__aarch64__)
+    constexpr bool kArm64 = true;
+#else
+    constexpr bool kArm64 = false;
+#endif
+    std::string problem;
+    const SherpaBuildFacts f = DeriveSherpaBuildFacts(
+        SHERPA_ONNX_PREBUILT_VERSION, SHERPA_ONNX_BUILD_FACTS, CompiledPlatform(), kArm64, &problem);
+    if (!problem.empty()) {
+      OrtProviderLog("SHERPA_ONNX_BUILD_FACTS names unknown facts (ignored): %s", problem.c_str());
+    }
+    return f;
+  }();
+  return facts;
 }
 
 void SetSherpaBuildFactsForTesting(const SherpaBuildFacts& facts) {
@@ -240,7 +307,7 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
     }
   }
 
-  if (kind == EngineKind::kSherpa && name == "nnapi" && !CurrentSherpaBuildFacts().nnapi) {
+  if (kind == EngineKind::kSherpa && name == "nnapi" && !CurrentSherpaBuildFacts().nnapi_runtime_check) {
     return Unavailable("not_compiled",
                        "This sherpa-onnx build compiles NNAPI out (it checks the Android API level "
                        "at build time); the SDK's own sessions can still use nnapi");

@@ -63,7 +63,7 @@ class NativeRunExceptionTest : public ::testing::Test {
     // that has everything; the Core ML tests say iOS.
     SetAndroid(33);
     sherpa_onnx::SherpaBuildFacts facts;
-    facts.nnapi = true;
+    facts.nnapi_runtime_check = true;
     facts.coreml_options = true;
     facts.nnapi_xnnpack_options = true;
     sherpa_onnx::SetSherpaBuildFactsForTesting(facts);

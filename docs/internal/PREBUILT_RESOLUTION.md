@@ -16,6 +16,17 @@ Every externally supplied Android artifact (native `.so`, C headers, `classes.ja
 
 **Local sherpa-onnx override:** the stamp under `android/build/prebuilt-downloads/` is removed by `clean`, and without it stage 2 does not apply, so a locally built sherpa-onnx / onnxruntime copied into `src/main/jniLibs` and `src/main/cpp/include` would be replaced from the release. Set the Gradle property `sherpaOnnxLocalNative=true` (for example `-PsherpaOnnxLocalNative=true` or in `~/.gradle/gradle.properties`) or the environment variable `SHERPA_ONNX_LOCAL_NATIVE=1` to keep those files as they are. The sherpa-onnx and onnxruntime parts then skip stages 1, 3 and 4, log `LOCAL_OVERRIDE` and write no stamp. Missing sherpa-onnx files fail the build with a message instead of being downloaded. Other packages (FFmpeg, libarchive and so on) resolve as usual. Unset the property to return to the pinned release.
 
+**sherpa-onnx build facts:** the provider pre-check needs to know what the linked sherpa-onnx can do (`android/src/main/cpp/ort/SherpaBuildFacts.h`). By default the SDK derives it from the prebuilt version (`ANDROID_RELEASE_TAG` / `IOS_RELEASE_TAG`, or `SHERPA_ONNX_VERSION`). A locally built AAR or xcframework (a patch applied, a branch not yet released) must say what it carries:
+
+| Fact | Meaning | Derived from the version |
+| --- | --- | --- |
+| `nnapi_runtime_check` | sherpa-onnx checks the Android API level at run time, so `nnapi` can attach in its engines | 2.0.4 and later |
+| `coreml_options` | sherpa-onnx engines apply the keys of `coreml:<file>` | 2.0.4 and later |
+| `nnapi_xnnpack_options` | sherpa-onnx engines apply the keys of `nnapi:<file>` and `xnnpack:<file>` | never (set it explicitly) |
+| `qnn` | sherpa-onnx is built with QNN | Android arm64-v8a release prebuilts |
+
+Android: Gradle property `sherpaOnnxBuildFacts` (for example `-PsherpaOnnxBuildFacts=nnapi_runtime_check,qnn`) or the environment variable `SHERPA_ONNX_BUILD_FACTS`. iOS: the environment variable `SHERPA_ONNX_BUILD_FACTS` when running `pod install` (for example `SHERPA_ONNX_BUILD_FACTS=coreml_options pod install`). The list replaces the derived facts completely; `none` turns every fact off. An unknown name fails the build. Use it together with `sherpaOnnxLocalNative` (Android) for a locally built AAR.
+
 **FFmpeg video-SW variant:** Gradle `sherpaOnnxEnableVideoSwDecoders=true` skips stage 1 (`third_party/ffmpeg_prebuilt/android` is the audio-only pin) and selects Maven `com.xdcobra.sherpa:ffmpeg-vsw:<ver>@aar` or GitHub `ffmpeg-vsw-android-v<ver>` / `ffmpeg-vsw-android.zip` (tag file `ANDROID_VSW_RELEASE_TAG`). iOS uses `IOS_VSW_RELEASE_TAG` → `ffmpeg-vsw-ios-framework.zip` when `SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS=1`. Publish via **Prebuilt - FFmpeg video-SW (Android) Release** and **Framework - FFmpeg video-SW (iOS) Release**. Default `ffmpeg` stays audio-only. The download stamp is `<ver>-vsw` so flipping the flag re-resolves. Runtime still uses `avcodec_find_decoder`. See [codecs.md](../codecs.md).
 
 **Opt-in (default off):**
