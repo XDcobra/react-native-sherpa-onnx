@@ -46,8 +46,24 @@ import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   getAvailableProviders,
   getCoreMlSupport,
+  getNnapiSupport,
+  getQnnSupport,
+  getXnnpackSupport,
+  type AccelerationSupport,
+  type ProviderAttempt,
+  type ProviderRequest,
 } from 'react-native-sherpa-onnx/provider';
 import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import { createKws } from 'react-native-sherpa-onnx/kws';
+import { createTts } from 'react-native-sherpa-onnx/tts';
+import { createStt } from 'react-native-sherpa-onnx/stt';
+import { createEnhancement } from 'react-native-sherpa-onnx/enhancement';
+import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
+import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
+import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
+import { createOcr } from 'react-native-sherpa-onnx/ocr';
+import { createSeparation } from 'react-native-sherpa-onnx/separation';
+import { createDiarization } from 'react-native-sherpa-onnx/diarization';
 import { getBundledModelFileSource } from './modelConfig';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 // The text orchestrator has no public entry point of its own (punctuation
@@ -62,8 +78,9 @@ import { TEST_VIDEO_FILES } from './videoConfig';
 /**
  * Automated checks of the live video retention cap, the live audio tap, the
  * audio priming, the audio a live buffer holds, the live video events, the live
- * audio retention cap, the text pipeline progress and the native codes for a
- * missing instance. A
+ * audio retention cap, the text pipeline progress, the native codes for a
+ * missing instance and the execution provider rules (attempts, forced failures,
+ * probes). A
  * request file `release-checks/request.json` in the app's documents directory
  * (Android: `/sdcard/Android/data/<package>/files/`) runs them at start,
  * writes `release-checks/result.json`, renames the request and logs
@@ -1260,74 +1277,591 @@ async function licenseFieldChecks(): Promise<CaseResult[]> {
 }
 
 /**
- * Execution providers: the probes and the init fallback.
- * - getAvailableProviders asks ONNX Runtime: lower-case ids on both platforms (cpu always;
- *   coreml on iOS).
- * - iOS getCoreMlSupport: the provider is compiled; canInit compiled a Core ML
- *   model; hasAccelerator is false on the simulator.
- * - An engine created with an accelerated provider reports the provider that
- *   runs; a CoreML config file that cannot be read falls back to cpu at init.
+ * Execution providers, plumbing level (no accelerator is needed; SDK-5 runs the device
+ * gate): the attempt outcomes per module, the forced failures and their phase, the probes
+ * with their reasons and `getAvailableProviders`.
+ *
+ * - Every module with a bundled model is created with the default request, with
+ *   `[offPlatform, 'cpu']` (falls back: the first attempt is `unavailable` / `platform`, the
+ *   engine runs on cpu) and with `offPlatform` alone (one attempt, no implicit cpu: the create
+ *   call rejects with `<MODULE>_PROVIDER_FAILED`, `userInfo.phase` `init`, one attempt).
+ * - The forced failures of one module (VAD): an unreadable options file is
+ *   `failed` / `options_rejected`, an unknown name `unavailable` / `unknown_provider`, a list
+ *   that ends in cpu falls back, a failing cpu is `<MODULE>_INIT_FAILED`, an invalid request is
+ *   `PROVIDER_INVALID_REQUEST`, a `file://` options entry is read as a path.
+ * - The probes: `canInit` and `reason` agree, off-platform probes say `platform`, NNAPI below
+ *   API 27 says `os_version`, a bad entry is `PROVIDER_INVALID_REQUEST`, bad base64 rejects.
+ * - `getAvailableProviders` has lower-case names and always `cpu`.
  */
+type ProbeFn = (
+  modelBase64?: string,
+  provider?: string
+) => Promise<AccelerationSupport>;
+
+type ProviderEngine = {
+  executionProvider: string;
+  providerAttempts: readonly ProviderAttempt[];
+  destroy: () => Promise<void>;
+};
+
+type ProviderFailure = {
+  code?: string;
+  provider?: string;
+  phase?: string;
+  attempts: readonly ProviderAttempt[];
+};
+
+const RELEASE_ATTEMPT_OUTCOMES = ['created', 'unavailable', 'failed'];
+
+/** Why an attempt list is well formed: the shape every engine and error reports. */
+function attemptsAreWellFormed(
+  attempts: readonly ProviderAttempt[] | undefined
+): boolean {
+  if (!Array.isArray(attempts)) return false;
+  return attempts.every(
+    (a) =>
+      typeof a.provider === 'string' &&
+      RELEASE_ATTEMPT_OUTCOMES.includes(a.outcome) &&
+      typeof a.durationMs === 'number' &&
+      a.durationMs >= 0 &&
+      (a.outcome === 'created') === (a.reason === undefined) &&
+      (a.message === undefined || a.message.length <= 400)
+  );
+}
+
+async function tryCreate(
+  create: (provider?: ProviderRequest) => Promise<ProviderEngine>,
+  provider?: ProviderRequest
+): Promise<{ engine?: ProviderEngine; failure?: ProviderFailure }> {
+  try {
+    const engine = await create(provider);
+    return { engine };
+  } catch (e) {
+    const err = e as {
+      code?: string;
+      userInfo?: {
+        provider?: string;
+        phase?: string;
+        attempts?: ProviderAttempt[];
+      };
+    };
+    return {
+      failure: {
+        code: err.code,
+        provider: err.userInfo?.provider,
+        phase: err.userInfo?.phase,
+        attempts: err.userInfo?.attempts ?? [],
+      },
+    };
+  }
+}
+
+/** The bundled models of the modules; the checks only create engines, they run nothing. */
+function providerModuleFactories(): Array<{
+  module: string;
+  prefix: string;
+  /** Models of the engine: each one tries the request (offline diarization has two). */
+  models?: number;
+  create: (provider?: ProviderRequest) => Promise<ProviderEngine>;
+}> {
+  const src = getBundledModelFileSource;
+  return [
+    {
+      module: 'vad',
+      prefix: 'VAD',
+      create: (provider) =>
+        createStreamingVad({ modelSource: src('silero_vad_v5'), provider }),
+    },
+    {
+      module: 'kws',
+      prefix: 'KWS',
+      create: (provider) =>
+        createKws({
+          modelSource: src('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'),
+          provider,
+        }),
+    },
+    {
+      module: 'tts',
+      prefix: 'TTS',
+      create: (provider) =>
+        createTts({
+          modelSource: src('vits-piper-en_US-lessac-low'),
+          modelType: 'vits',
+          provider,
+        }),
+    },
+    {
+      module: 'enhancement',
+      prefix: 'ENHANCEMENT',
+      create: (provider) =>
+        createEnhancement({ modelSource: src('gtcrn_simple'), provider }),
+    },
+    {
+      module: 'audio_tagging',
+      prefix: 'AUDIO_TAGGING',
+      create: (provider) =>
+        createAudioTagging({
+          modelSource: src('sherpa-onnx-ced-mini-audio-tagging-2024-04-19'),
+          provider,
+        }),
+    },
+    {
+      module: 'speaker_embedding',
+      prefix: 'SPEAKER_EMBEDDING',
+      create: (provider) =>
+        createSpeakerIdentification({
+          modelSource: src('nemo_en_titanet_small'),
+          provider,
+        }),
+    },
+    {
+      module: 'stt',
+      prefix: 'STT',
+      create: (provider) =>
+        createStt({
+          modelSource: src('sherpa-onnx-whisper-tiny'),
+          quantization: 'int8',
+          provider,
+        }),
+    },
+    {
+      module: 'language_id',
+      prefix: 'LANGUAGE_ID',
+      create: (provider) =>
+        createLanguageId({
+          modelSource: src('sherpa-onnx-whisper-tiny'),
+          provider,
+        }),
+    },
+    {
+      module: 'ocr',
+      prefix: 'OCR',
+      create: (provider) =>
+        createOcr({
+          modelSource: src('ppocrv6-tiny'),
+          modelType: 'ppocr',
+          provider,
+        }),
+    },
+    {
+      module: 'separation',
+      prefix: 'SEPARATION',
+      create: (provider) =>
+        createSeparation({
+          modelSource: src('sherpa-onnx-spleeter-2stems-fp16'),
+          provider,
+        }),
+    },
+    {
+      module: 'diarization',
+      prefix: 'DIARIZATION',
+      models: 2,
+      create: (provider) =>
+        createDiarization({
+          segmentation: {
+            modelSource: src('sherpa-onnx-pyannote-segmentation-3-0'),
+          },
+          embedding: { modelSource: src('nemo_en_titanet_small') },
+          provider,
+        }),
+    },
+  ];
+}
+
+/** The attempt outcomes of every module for the default, a falling-back list and a lone off-platform entry. */
+async function moduleAttemptChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const offPlatform = Platform.OS === 'ios' ? 'nnapi' : 'coreml';
+  for (const f of providerModuleFactories()) {
+    const models = f.models ?? 1;
+    // default request: one attempt, cpu
+    const dflt = await tryCreate(f.create);
+    cases.push({
+      name: `provider_${f.module}_default_is_one_cpu_attempt`,
+      ok:
+        dflt.engine !== undefined &&
+        dflt.engine.executionProvider === 'cpu' &&
+        dflt.engine.providerAttempts.length === models &&
+        dflt.engine.providerAttempts.every(
+          (x) => x.provider === 'cpu' && x.outcome === 'created'
+        ) &&
+        attemptsAreWellFormed(dflt.engine.providerAttempts),
+      attempts: dflt.engine?.providerAttempts,
+      failure: dflt.failure,
+    });
+    await dflt.engine?.destroy();
+
+    // a list: the first entry cannot work on this platform, cpu creates the engine
+    const listed = await tryCreate(f.create, [offPlatform, 'cpu']);
+    const a = listed.engine?.providerAttempts ?? [];
+    cases.push({
+      name: `provider_${f.module}_list_falls_back_to_cpu`,
+      ok:
+        listed.engine !== undefined &&
+        listed.engine.executionProvider === 'cpu' &&
+        a.length === 2 * models &&
+        a.every((x, i) =>
+          i % 2 === 0
+            ? x.provider === offPlatform &&
+              x.outcome === 'unavailable' &&
+              x.reason === 'platform'
+            : x.provider === 'cpu' && x.outcome === 'created'
+        ) &&
+        attemptsAreWellFormed(a),
+      attempts: a,
+      failure: listed.failure,
+    });
+    await listed.engine?.destroy();
+
+    // a string is one attempt: no implicit cpu, the create call rejects in the init phase
+    const lone = await tryCreate(f.create, offPlatform);
+    cases.push({
+      name: `provider_${f.module}_string_is_one_attempt_without_cpu`,
+      ok:
+        lone.engine === undefined &&
+        lone.failure?.code === `${f.prefix}_PROVIDER_FAILED` &&
+        lone.failure.phase === 'init' &&
+        lone.failure.provider === offPlatform &&
+        lone.failure.attempts.length === 1 &&
+        lone.failure.attempts[0]?.outcome === 'unavailable' &&
+        lone.failure.attempts[0]?.reason === 'platform' &&
+        attemptsAreWellFormed(lone.failure.attempts),
+      failure: lone.failure,
+    });
+    await lone.engine?.destroy();
+  }
+  return cases;
+}
+
+/** The forced failures, on the VAD (the cheapest engine). */
+async function forcedFailureChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const create = (provider?: ProviderRequest) =>
+    createStreamingVad({
+      modelSource: getBundledModelFileSource('silero_vad_v5'),
+      provider,
+    });
+  const offPlatform = Platform.OS === 'ios' ? 'nnapi' : 'coreml';
+
+  const expectFailure = async (
+    name: string,
+    provider: ProviderRequest,
+    code: string,
+    outcome: string,
+    reason: string
+  ) => {
+    const r = await tryCreate(create, provider);
+    const first = r.failure?.attempts[0];
+    cases.push({
+      name,
+      ok:
+        r.engine === undefined &&
+        r.failure?.code === code &&
+        (code.endsWith('_PROVIDER_FAILED')
+          ? r.failure.phase === 'init'
+          : r.failure?.phase === undefined) &&
+        first?.outcome === outcome &&
+        first?.reason === reason &&
+        attemptsAreWellFormed(r.failure?.attempts),
+      provider,
+      failure: r.failure,
+    });
+    await r.engine?.destroy();
+  };
+
+  await expectFailure(
+    `provider_${offPlatform}_off_its_platform_is_unavailable_platform`,
+    offPlatform,
+    'VAD_PROVIDER_FAILED',
+    'unavailable',
+    'platform'
+  );
+  await expectFailure(
+    'provider_xnnpack_missing_options_file_is_options_rejected',
+    'xnnpack:/missing.cfg',
+    'VAD_PROVIDER_FAILED',
+    'failed',
+    'options_rejected'
+  );
+  await expectFailure(
+    'provider_cpu_missing_options_file_is_init_failed',
+    'cpu:/missing.cfg',
+    'VAD_INIT_FAILED',
+    'failed',
+    'options_rejected'
+  );
+  await expectFailure(
+    'provider_unknown_name_is_unavailable_unknown_provider',
+    'bogus',
+    'VAD_PROVIDER_FAILED',
+    'unavailable',
+    'unknown_provider'
+  );
+
+  // a list that ends in cpu falls back, whatever the first entries did
+  for (const bad of ['bogus', 'xnnpack:/missing.cfg', offPlatform] as const) {
+    const r = await tryCreate(create, [bad, 'cpu']);
+    const a = r.engine?.providerAttempts ?? [];
+    cases.push({
+      name: `provider_list_${bad.replace(/[^a-z]/g, '_')}_then_cpu_falls_back`,
+      ok:
+        r.engine?.executionProvider === 'cpu' &&
+        a.length === 2 &&
+        a[0]?.provider === bad &&
+        a[0]?.outcome !== 'created' &&
+        a[1]?.outcome === 'created' &&
+        attemptsAreWellFormed(a),
+      attempts: a,
+      failure: r.failure,
+    });
+    await r.engine?.destroy();
+  }
+
+  // a list in which nothing can work and cpu is not last: PROVIDER_FAILED names the last entry
+  const none = await tryCreate(create, ['bogus', offPlatform]);
+  cases.push({
+    name: 'provider_list_without_working_entry_names_the_last_attempt',
+    ok:
+      none.engine === undefined &&
+      none.failure?.code === 'VAD_PROVIDER_FAILED' &&
+      none.failure.phase === 'init' &&
+      none.failure.provider === offPlatform &&
+      none.failure.attempts.length === 2,
+    failure: none.failure,
+  });
+  await none.engine?.destroy();
+
+  // an invalid request is rejected before any native call
+  for (const [label, bad] of [
+    ['empty_string', ''],
+    ['empty_list', []],
+    ['list_with_empty_entry', ['cpu', '']],
+    ['entry_with_a_line_break', ['cpu\ncoreml']],
+  ] as Array<[string, ProviderRequest]>) {
+    const r = await tryCreate(create, bad);
+    cases.push({
+      name: `provider_invalid_request_${label}`,
+      ok:
+        r.engine === undefined &&
+        r.failure?.code === 'PROVIDER_INVALID_REQUEST',
+      failure: r.failure,
+    });
+    await r.engine?.destroy();
+  }
+
+  // a file:// URI in an options entry is the plain path, in the report too
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  const config = `${base}/${DIR}/provider-uri.cfg`;
+  await writeFile(config, 'LogSeverityLevel=3\n', 'utf8');
+  const viaUri = await tryCreate(create, `cpu:file://${config}`);
+  cases.push({
+    name: 'provider_options_file_uri_is_read_as_a_path',
+    ok:
+      viaUri.engine?.executionProvider === 'cpu' &&
+      viaUri.engine.providerAttempts[0]?.provider === `cpu:${config}`,
+    attempts: viaUri.engine?.providerAttempts,
+    failure: viaUri.failure,
+  });
+  await viaUri.engine?.destroy();
+  const missingUri = await tryCreate(create, 'xnnpack:file:///no/such/x.cfg');
+  cases.push({
+    name: 'provider_missing_options_file_uri_is_options_rejected',
+    ok:
+      missingUri.failure?.code === 'VAD_PROVIDER_FAILED' &&
+      missingUri.failure.attempts[0]?.reason === 'options_rejected' &&
+      missingUri.failure.attempts[0]?.provider === 'xnnpack:/no/such/x.cfg',
+    failure: missingUri.failure,
+  });
+
+  if (Platform.OS === 'ios') {
+    // ML Program first, the ONNX Runtime default second, cpu last; whichever creates it, the
+    // report says which attempt did and every earlier one is not `created`.
+    const mlProgram = `${base}/${DIR}/provider-mlprogram.cfg`;
+    await writeFile(mlProgram, 'ModelFormat=MLProgram\n', 'utf8');
+    const r = await tryCreate(create, [`coreml:${mlProgram}`, 'coreml', 'cpu']);
+    const a = r.engine?.providerAttempts ?? [];
+    const created = a.findIndex((x) => x.outcome === 'created');
+    cases.push({
+      name: 'provider_coreml_mlprogram_then_default_then_cpu_reports_the_creating_attempt',
+      ok:
+        r.engine !== undefined &&
+        created >= 0 &&
+        created === a.length - 1 &&
+        r.engine.executionProvider === a[created]?.provider.split(':')[0] &&
+        attemptsAreWellFormed(a),
+      attempts: a,
+      failure: r.failure,
+    });
+    await r.engine?.destroy();
+
+    // Core ML's compute units CPUAndNeuralEngine exist from iOS 16: below it the attempt is
+    // options_rejected and nothing is remapped.
+    const neural = `${base}/${DIR}/provider-neural.cfg`;
+    await writeFile(neural, 'MLComputeUnits=CPUAndNeuralEngine\n', 'utf8');
+    const below16 = Number.parseInt(String(Platform.Version), 10) < 16;
+    const n = await tryCreate(create, [`coreml:${neural}`, 'cpu']);
+    const na = n.engine?.providerAttempts ?? [];
+    cases.push({
+      name: 'provider_coreml_neural_engine_units_below_ios16_are_options_rejected',
+      ok: below16
+        ? na[0]?.outcome === 'failed' && na[0]?.reason === 'options_rejected'
+        : n.engine !== undefined && na[0] !== undefined,
+      below16,
+      attempts: na,
+      failure: n.failure,
+    });
+    await n.engine?.destroy();
+  }
+  return cases;
+}
+
+const PROBE_REASONS = [
+  'unknown_provider',
+  'platform',
+  'not_compiled',
+  'os_version',
+  'options_rejected',
+  'create_failed',
+  'out_of_memory',
+  'no_nodes',
+  'placement_unknown',
+  'run_failed',
+  'output_mismatch',
+];
+
+/** The probes: the shape, the reasons, the entries they refuse and bad base64. */
+async function probeChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const probes: Array<[string, ProbeFn]> = [
+    ['coreml', getCoreMlSupport],
+    ['nnapi', getNnapiSupport],
+    ['xnnpack', getXnnpackSupport],
+    ['qnn', getQnnSupport],
+  ];
+  const platformOf = (name: string) =>
+    name === 'coreml'
+      ? 'ios'
+      : name === 'xnnpack'
+      ? 'both'
+      : name === 'nnapi' || name === 'qnn'
+      ? 'android'
+      : 'both';
+  const api = Platform.OS === 'android' ? Number(Platform.Version) : 0;
+  const simulator =
+    (Platform.constants as { isSimulator?: boolean } | undefined)
+      ?.isSimulator === true;
+  for (const [name, probe] of probes) {
+    const s = await probe();
+    const offPlatform =
+      platformOf(name) !== 'both' && platformOf(name) !== Platform.OS;
+    const shapeOk =
+      typeof s.providerCompiled === 'boolean' &&
+      typeof s.hasAccelerator === 'boolean' &&
+      typeof s.canInit === 'boolean' &&
+      s.canInit === (s.reason === undefined) &&
+      (s.reason === undefined || PROBE_REASONS.includes(s.reason)) &&
+      (s.message === undefined || s.message.length <= 400);
+    cases.push({
+      name: `probe_${name}_shape_and_reason_agree`,
+      ok: shapeOk,
+      ...s,
+    });
+    if (offPlatform) {
+      cases.push({
+        name: `probe_${name}_off_platform_says_platform`,
+        ok: !s.canInit && !s.hasAccelerator && s.reason === 'platform',
+        ...s,
+      });
+    }
+  }
+  if (Platform.OS === 'ios') {
+    const s = await getCoreMlSupport();
+    cases.push({
+      name: 'probe_coreml_can_init_without_reason',
+      ok:
+        s.providerCompiled &&
+        s.canInit &&
+        s.reason === undefined &&
+        (!simulator || s.hasAccelerator === false),
+      ...s,
+      simulator,
+    });
+  } else {
+    const s = await getXnnpackSupport();
+    cases.push({
+      name: 'probe_xnnpack_can_init_without_reason',
+      ok: s.providerCompiled && s.canInit && s.reason === undefined,
+      ...s,
+    });
+    const nn = await getNnapiSupport();
+    cases.push({
+      name: 'probe_nnapi_below_api_27_says_os_version',
+      ok: api >= 27 ? true : !nn.canInit && nn.reason === 'os_version',
+      api,
+      ...nn,
+    });
+  }
+
+  // entries and inputs the probes refuse
+  const own = Platform.OS === 'ios' ? getCoreMlSupport : getXnnpackSupport;
+  const ownName = Platform.OS === 'ios' ? 'coreml' : 'xnnpack';
+  const other = ownName === 'coreml' ? 'xnnpack' : 'coreml';
+  const wrongEntry = await own(undefined, other).then(
+    () => undefined,
+    (e: unknown) => codeOf(e)
+  );
+  cases.push({
+    name: 'probe_entry_of_another_provider_is_invalid_request',
+    ok: wrongEntry === 'PROVIDER_INVALID_REQUEST',
+    code: wrongEntry,
+  });
+  const emptyEntry = await own(undefined, '  ').then(
+    () => undefined,
+    (e: unknown) => codeOf(e)
+  );
+  cases.push({
+    name: 'probe_blank_entry_is_invalid_request',
+    ok: emptyEntry === 'PROVIDER_INVALID_REQUEST',
+    code: emptyEntry,
+  });
+  const badBase64 = await own('###not base64###').then(
+    () => undefined,
+    (e: unknown) => codeOf(e)
+  );
+  cases.push({
+    name: 'probe_invalid_base64_rejects_with_the_probe_code',
+    ok: badBase64 === `PROVIDER_${ownName.toUpperCase()}_PROBE_FAILED`,
+    code: badBase64,
+  });
+  const missingFile = await own(undefined, `${ownName}:/missing.cfg`);
+  cases.push({
+    name: 'probe_missing_options_file_is_options_rejected',
+    ok: !missingFile.canInit && missingFile.reason === 'options_rejected',
+    ...missingFile,
+  });
+  return cases;
+}
+
 async function providerChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const available = await getAvailableProviders();
   cases.push({
-    name: 'providers_available_from_ort',
+    name: 'providers_available_are_lower_case_and_have_cpu',
     ok:
       available.includes('cpu') &&
-      (Platform.OS !== 'ios' || available.includes('coreml')),
+      available.every(
+        (p) => p === p.toLowerCase() && !p.includes('provider')
+      ) &&
+      new Set(available).size === available.length &&
+      (Platform.OS !== 'ios' || available.includes('coreml')) &&
+      (Platform.OS !== 'android' || !available.includes('coreml')),
     available,
   });
-  if (Platform.OS === 'ios') {
-    const support = await getCoreMlSupport();
-    const simulator =
-      (Platform.constants as { isSimulator?: boolean } | undefined)
-        ?.isSimulator === true;
-    cases.push({
-      name: 'coreml_support_probe',
-      ok:
-        support.providerCompiled &&
-        support.canInit &&
-        (!simulator || support.hasAccelerator === false),
-      ...support,
-      simulator,
-    });
-  }
-  const accelerated = Platform.OS === 'ios' ? 'coreml' : 'xnnpack';
-  // Android: ONNX Runtime has no Core ML, so the init plans and reports cpu.
-  const unavailable = Platform.OS === 'ios' ? [] : ['coreml'];
-  const model = getBundledModelFileSource('silero_vad_v5');
-  for (const provider of [
-    accelerated,
-    'coreml:/no/such/provider.config',
-    ...unavailable,
-  ]) {
-    if (provider.startsWith('coreml:') && Platform.OS !== 'ios') continue;
-    try {
-      const vad = await createStreamingVad({ modelSource: model, provider });
-      const ep = (vad as { executionProvider?: string }).executionProvider;
-      await vad.destroy();
-      cases.push({
-        name: provider.includes(':')
-          ? 'provider_unreadable_config_falls_back_to_cpu'
-          : unavailable.includes(provider)
-          ? 'provider_missing_in_ort_reports_cpu'
-          : 'provider_engine_reports_execution_provider',
-        ok:
-          provider.includes(':') || unavailable.includes(provider)
-            ? ep === 'cpu'
-            : ep === 'cpu' || ep === provider,
-        provider,
-        executionProvider: ep,
-      });
-    } catch (e) {
-      cases.push({
-        name: `provider_init_${provider}`,
-        ok: false,
-        error: String(e),
-      });
-    }
-  }
+  cases.push(...(await probeChecks()));
+  cases.push(...(await forcedFailureChecks()));
+  cases.push(...(await moduleAttemptChecks()));
   return cases;
 }
 
@@ -1351,7 +1885,8 @@ export async function runReleaseChecks(): Promise<void> {
     await save();
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
-  // Optional request fields: `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
+  // Optional request fields: `only: 'providers'` runs just the execution provider checks,
+  // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
   let only = '';
   let pcmPauseRepeat = 1;
@@ -1365,6 +1900,29 @@ export async function runReleaseChecks(): Promise<void> {
     // an empty or unreadable request runs everything once
   }
   try {
+    if (only === 'providers') {
+      // Just the execution provider rules (no audio is played, no video decoded).
+      await step('providers', async () => {
+        cases.push(...(await providerChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${c.ok ? 'PASS' : 'FAIL'} ${
+            c.name
+          } ${JSON.stringify(c)}`
+        );
+      }
+      console.log(
+        `[RELEASE-CHECKS] finished ${cases.filter((c) => c.ok).length}/${
+          cases.length
+        }`
+      );
+      return;
+    }
     if (only === 'pcm') {
       for (let i = 0; i < pcmPauseRepeat; i++) {
         await step('pcm_pause', async () => {

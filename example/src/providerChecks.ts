@@ -11,8 +11,9 @@
  * the request to `request.done.json` and log `[PROVIDER-CHECKS] finished`.
  *
  * Request (all optional):
- * - `providers`: provider strings, the first one is the parity reference
- *   (default: `cpu` plus the platform's accelerators).
+ * - `providers`: provider requests (strings or lists of strings), the first
+ *   one is the parity reference (default: `cpu` plus the platform's
+ *   accelerators).
  * - `only` / `skip`: case ids.
  * - `runs`: inference calls per init (default 3; the first is reported
  *   separately).
@@ -28,8 +29,14 @@
  * request directory so it can be pulled quickly); a case whose model is missing is
  * reported as not measured.
  *
- * Engagement (iOS): `executionProvider` is what the engine reports after the
- * init fallback. Without a `ModelCacheDirectory` ONNX Runtime converts and
+ * Providers are provider requests (a string is exactly one attempt, a list is
+ * tried in order, nothing is added): `cpu`, `coreml` or `["coreml", "cpu"]`.
+ * A provider that cannot create the engine is recorded as failed, with the
+ * `<MODULE>_PROVIDER_FAILED` / `<MODULE>_INIT_FAILED` code, its `phase` and the
+ * attempts of the error; for an engine that was created the record has
+ * `executionProvider` (the attempt that created it) and `providerAttempts`.
+ *
+ * Engagement (iOS): without a `ModelCacheDirectory` ONNX Runtime converts and
  * compiles the Core ML models of every init into the temp directory; the
  * entries an init adds there show how many partitions Core ML took.
  */
@@ -45,6 +52,10 @@ import {
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
+import type {
+  ProviderAttempt,
+  ProviderRequest,
+} from 'react-native-sherpa-onnx/provider';
 import {
   appendOfflineToLiveAudioBuffer,
   createEmptyLiveAudioBuffer,
@@ -117,7 +128,7 @@ export async function providerChecksRequested(): Promise<boolean> {
 }
 
 type Request = {
-  providers?: string[];
+  providers?: ProviderRequest[];
   only?: string[];
   skip?: string[];
   runs?: number;
@@ -141,12 +152,31 @@ type Output = {
 type Session = {
   run: () => Promise<Output>;
   destroy: () => Promise<void>;
-  /** The provider the engine reports after its init fallback. */
+  /** The provider of the attempt that created the engine. */
   executionProvider?: string;
 };
 
-const epOf = (engine: unknown): string | undefined =>
-  (engine as { executionProvider?: string } | undefined)?.executionProvider;
+/** The attempts of the engine `epOf` saw last: the case record carries them (see `measure`). */
+let lastAttempts: readonly ProviderAttempt[] | undefined;
+
+/**
+ * The provider that created `engine`; it also keeps the engine's `providerAttempts`
+ * for the record of the case (`open` creates the engine right before it).
+ */
+const epOf = (engine: unknown): string | undefined => {
+  const e = engine as
+    | {
+        executionProvider?: string;
+        providerAttempts?: readonly ProviderAttempt[];
+      }
+    | undefined;
+  lastAttempts = e?.providerAttempts;
+  return e?.executionProvider;
+};
+
+/** A request as a short label for the result file and the log. */
+const labelOf = (provider: ProviderRequest): string =>
+  typeof provider === 'string' ? provider : provider.join(' > ');
 
 type Ctx = { dir: string; speechPath: string; transcript: string };
 
@@ -163,7 +193,11 @@ type Case = {
   stochastic?: boolean;
   /** First inference includes the session build (lazy sessions). */
   lazySession?: boolean;
-  open: (provider: string, model: FileSource, ctx: Ctx) => Promise<Session>;
+  open: (
+    provider: ProviderRequest,
+    model: FileSource,
+    ctx: Ctx
+  ) => Promise<Session>;
 };
 
 const fsSource = (path: string): FileSource => ({ kind: 'fs', path });
@@ -180,16 +214,30 @@ const errText = (e: unknown) => {
 };
 
 /**
- * A run that failed on the provider the engine was created with: init does not
- * fall back for it, the run rejects with `<MODULE>_PROVIDER_FAILED`.
+ * What a rejected create or run says about the provider: a create call fails with
+ * `<MODULE>_PROVIDER_FAILED` (phase `init`: every attempt failed, the last was not cpu),
+ * `<MODULE>_INIT_FAILED` (the last attempt was cpu) or `<MODULE>_OUT_OF_MEMORY`; a run
+ * that fails on the provider the engine was created with is `<MODULE>_PROVIDER_FAILED`
+ * with phase `run`. The attempts of the error are kept for the table.
  */
 const providerFailure = (e: unknown) => {
-  const err = e as { code?: string; userInfo?: { provider?: string } };
+  const err = e as {
+    code?: string;
+    userInfo?: {
+      provider?: string;
+      phase?: string;
+      attempts?: readonly ProviderAttempt[];
+    };
+  };
   const code = typeof err?.code === 'string' ? err.code : undefined;
   return {
     code,
     providerFailed: code?.endsWith('_PROVIDER_FAILED') === true,
     failedProvider: err?.userInfo?.provider,
+    phase: err?.userInfo?.phase,
+    attempts: err?.userInfo?.attempts?.map(
+      (a) => `${a.provider}: ${a.outcome}${a.reason ? ` (${a.reason})` : ''}`
+    ),
   };
 };
 
@@ -756,7 +804,7 @@ const CASES: Case[] = [
 ];
 
 async function openWhisper(
-  provider: string,
+  provider: ProviderRequest,
   model: FileSource,
   ctx: Ctx,
   quantization: 'int8' | 'fp32'
@@ -785,7 +833,7 @@ async function openWhisper(
 }
 
 async function openStreamingStt(
-  provider: string,
+  provider: ProviderRequest,
   model: FileSource,
   ctx: Ctx,
   quantization: 'int8' | 'fp32'
@@ -838,7 +886,7 @@ async function openStreamingStt(
 }
 
 async function openEnhancement(
-  provider: string,
+  provider: ProviderRequest,
   model: FileSource,
   ctx: Ctx
 ): Promise<Session> {
@@ -866,7 +914,7 @@ async function openEnhancement(
 }
 
 async function openSeparation(
-  provider: string,
+  provider: ProviderRequest,
   model: FileSource,
   ctx: Ctx
 ): Promise<Session> {
@@ -1065,12 +1113,12 @@ function compactOutput(o: Output | undefined) {
 
 async function measure(
   c: Case,
-  provider: string,
+  provider: ProviderRequest,
   model: FileSource,
   ctx: Ctx,
   runs: number
 ) {
-  const rec: Record<string, unknown> = { provider };
+  const rec: Record<string, unknown> = { provider: labelOf(provider) };
   let out: Output | undefined;
   // First init of this model in this process.
   const before = await ortTempEntries();
@@ -1079,6 +1127,7 @@ async function measure(
   const s1 = await c.open(provider, model, ctx);
   rec.initFirstMs = now() - tInit0;
   rec.executionProvider = s1.executionProvider;
+  rec.providerAttempts = lastAttempts;
   rec.engagement = newEntries(before, await ortTempEntries());
   const times: number[] = [];
   try {
@@ -1203,7 +1252,7 @@ export async function runProviderChecks(): Promise<void> {
     entry.providers = perProvider;
     let ref: Output | undefined;
     for (const provider of providers) {
-      console.log(`${TAG} ${c.id} ${provider} start`);
+      console.log(`${TAG} ${c.id} ${labelOf(provider)} start`);
       await write(false);
       try {
         const { rec, out } = await measure(c, provider, model, ctx, runs);
@@ -1213,7 +1262,7 @@ export async function runProviderChecks(): Promise<void> {
         else rec.parity = parity(ref, out);
         perProvider.push(rec);
         console.log(
-          `${TAG} ${c.id} ${provider} ok init=${Math.round(
+          `${TAG} ${c.id} ${labelOf(provider)} ok init=${Math.round(
             rec.initFirstMs as number
           )} ms run=${Math.round(
             (rec.runMedianMs ?? rec.firstRunMs) as number
@@ -1221,14 +1270,15 @@ export async function runProviderChecks(): Promise<void> {
         );
       } catch (e) {
         perProvider.push({
-          provider,
+          provider: labelOf(provider),
           ok: false,
           error: errText(e),
           ...providerFailure(e),
         });
-        console.log(`${TAG} ${c.id} ${provider} failed ${errText(e)}`);
+        console.log(`${TAG} ${c.id} ${labelOf(provider)} failed ${errText(e)}`);
       }
-      if (logPass && provider !== 'cpu') {
+      // The log pass names one entry: a list or cpu has no `<provider>:<file>` form to log.
+      if (logPass && typeof provider === 'string' && provider !== 'cpu') {
         const logged = `${provider}:${logConfig}`;
         const rec: Record<string, unknown> = {
           provider: logged,
