@@ -106,7 +106,8 @@ bool HasProvider(const std::string& ep) {
 void Fail(ProviderProbeResult* r, const char* reason, std::string message) {
   r->can_init = false;
   r->reason = reason;
-  r->message = OneLineMessage(message, kMaxMessage);
+  // Valid UTF-8 after the cut too: the JSON and the callers' string conversions rely on it.
+  r->message = ValidUtf8(OneLineMessage(message, kMaxMessage));
 }
 
 #if defined(SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX)

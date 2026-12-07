@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ort/CoreMlConfig.h"
+#include "ort/ProviderLadder.h"
 #include "ort/ProviderProbe.h"
 
 namespace fs = std::filesystem;
@@ -248,6 +249,22 @@ TEST_F(ProviderProbeTest, CoreMlOnAndroidAndBelowIos15) {
   }
   SetHostFactsForTesting(Ios(15, 0));
   EXPECT_EQ(ProbeProvider(Request("coreml")).reason, "os_version");
+}
+
+TEST_F(ProviderProbeTest, MessageWithAnEmojiPathIsValidUtf8) {
+  ListAll();
+  SetHostFactsForTesting(Android(33));
+  // A path with a 4-byte character (and a cut-off sequence) comes back in the message.
+  const std::string emoji = "/data/local/tmp/\xF0\x9F\x98\x80missing.cfg";
+  ProviderProbeResult r = ProbeProvider(Request("nnapi:" + emoji));
+  EXPECT_EQ(r.reason, "options_rejected");
+  EXPECT_NE(r.message.find("\xF0\x9F\x98\x80"), std::string::npos) << r.message;
+  EXPECT_EQ(ValidUtf8(r.message), r.message);
+  EXPECT_NE(r.ToJson().find("\xF0\x9F\x98\x80"), std::string::npos);
+  r = ProbeProvider(Request("nnapi:/data/local/tmp/bad\xF0\x9F"));
+  EXPECT_EQ(r.reason, "options_rejected");
+  EXPECT_EQ(ValidUtf8(r.message), r.message);
+  EXPECT_EQ(ValidUtf8(r.ToJson()), r.ToJson());
 }
 
 TEST_F(ProviderProbeTest, NeuralEngineComputeUnitsNeedIos16) {

@@ -10,6 +10,7 @@
 #include <string>
 #include <optional>
 
+#include "jni/jni_utf8.h"
 #include "ort/ProviderProbe.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-wrapper.h"
@@ -140,7 +141,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
     }
   }
   const std::string json = sherpa_onnx::ProbeProvider(request).ToJson();
-  return env->NewStringUTF(json.c_str());
+  // The JSON can carry a caller's path (4-byte characters): NewStringUTF needs Modified UTF-8.
+  return sherpaonnx::NewJStringUtf8(env, json);
 }
 
 // Detect STT model from optional directory and/or asset name. Returns HashMap with unified detect fields.
