@@ -67,10 +67,34 @@ TEST(DiarizationProviderInit, AnUnknownProviderIsAProviderFailureWithoutACpuAtte
   config.provider = "no-such-provider";
   const Status st = model.Initialize(config);
   EXPECT_FALSE(st.ok);
+  // Every attempt unavailable: the provider is the problem, never a model-load error (N9).
+  EXPECT_EQ(st.code, kErrProviderFailed) << st.message;
   const std::string report = model.ProviderReport();
   EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
   EXPECT_NE(report.find("\"reason\":\"unknown_provider\""), std::string::npos) << report;
   EXPECT_EQ(Count(report, "\"outcome\""), 1u) << report;
+}
+
+TEST(DiarizationProviderInit, PyannoteWithOnlyUnavailableAttemptsIsAProviderFailure) {
+  PyannoteSegmentationModel model;
+  PyannoteLoadOptions options;
+  options.model_path = "/nonexistent/segmentation.onnx";
+  options.provider = "no-such-provider";
+  const Status st = model.Load(options);
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.code, kErrProviderFailed) << st.message;
+  EXPECT_NE(model.providerResult().ReportJson().find("\"kind\":\"provider_failed\""),
+            std::string::npos);
+}
+
+TEST(DiarizationProviderInit, AFailingCpuModelStaysAModelError) {
+  PyannoteSegmentationModel model;
+  PyannoteLoadOptions options;
+  options.model_path = "/nonexistent/segmentation.onnx";
+  options.provider = "cpu";
+  const Status st = model.Load(options);
+  EXPECT_FALSE(st.ok);
+  EXPECT_NE(st.code, kErrProviderFailed);
 }
 
 // ---- the SDK's own sessions: the pre-check and the entry handed to the session -------------

@@ -112,6 +112,8 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
                            ? "DIARIZATION_INVALID_ARGUMENT"
                        : st.code == sherpaonnx::diarization::kErrOutOfMemory
                            ? "DIARIZATION_OUT_OF_MEMORY"
+                       : st.code == sherpaonnx::diarization::kErrProviderFailed
+                           ? "DIARIZATION_PROVIDER_FAILED"
                            : "DIARIZATION_INIT_FAILED";
     return result;
   }

@@ -352,8 +352,13 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
           sherpa_onnx::EngineKind::kOwnSession);
   provider_report_ = ladder.ReportJson();
   if (!ladder.ok) {
+    // Every attempt failed or was unavailable and the last was not cpu: the provider
+    // is the problem, so the code is the provider-failed one, never a model-load error.
+    if (ladder.provider_failed) {
+      return Status::Fail(kErrProviderFailed, last.ok ? ladder.error : last.message);
+    }
     if (!last.ok) return last;
-    return Status::Fail(kErrModelLoad, ladder.error);
+    return Status::Fail(ladder.out_of_memory ? kErrOutOfMemory : kErrModelLoad, ladder.error);
   }
   execution_provider_ = ladder.execution_provider;
   return Status::Ok();
