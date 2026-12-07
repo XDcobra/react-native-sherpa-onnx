@@ -81,7 +81,9 @@ struct ProviderSpec {
 /**
  * The entry with a `file://` URI as its file turned into the plain path
  * (`coreml:file:///a/b%20c.cfg` becomes `coreml:/a/b c.cfg`), so that React Native
- * callers may pass the URIs their file APIs return. Anything else is unchanged.
+ * callers may pass the URIs their file APIs return. Anything else is unchanged. A URI whose path
+ * decodes to a control character (`%0A`, `%00`) is left undecoded (`ParseProviderSpec` rejects it
+ * as `options_rejected`), so one entry is never more than one attempt.
  * `ParseProviderSpec` and `SplitProviderRequest` apply it, so every consumer, the
  * sherpa-onnx engines included, gets a path.
  */

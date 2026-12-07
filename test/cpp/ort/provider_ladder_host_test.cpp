@@ -151,11 +151,30 @@ TEST_F(ProviderLadderTest, RequestIsSplitAndNothingIsAdded) {
   EXPECT_EQ(NormalizeProviderEntry("xnnpack:/a/b.cfg"), "xnnpack:/a/b.cfg");
   EXPECT_EQ(NormalizeProviderEntry("cpu"), "cpu");
   EXPECT_EQ(NormalizeProviderEntry("coreml:file:///a/%zz.cfg"), "coreml:/a/%zz.cfg");
+  EXPECT_EQ(NormalizeProviderEntry("coreml:file:///a%2Fb.cfg"), "coreml:/a/b.cfg");
   EXPECT_EQ(SplitProviderRequest("coreml:file:///a/b.cfg\ncpu"), (V{"coreml:/a/b.cfg", "cpu"}));
   EXPECT_EQ(ParseProviderSpec("coreml:file:///no/such.cfg").file, "/no/such.cfg");
   EXPECT_EQ(ProviderName("coreml:/x/y.config"), "coreml");
   EXPECT_EQ(ProviderName(" CPU "), "cpu");
   EXPECT_EQ(ProviderName(""), "cpu");
+}
+
+// A file URI that decodes to a control character stays one undecoded entry (never two attempts,
+// never a path cut at a NUL) and is rejected as options_rejected.
+TEST_F(ProviderLadderTest, AFileUriDecodingToAControlCharacterIsOneRejectedEntry) {
+  for (const char* entry : {"coreml:file:///a%0Acpu", "coreml:file:///a%0acpu", "coreml:file:///a%0Dcpu",
+                            "nnapi:file:///x.cfg%00junk", "xnnpack:file://localhost/x%09.cfg",
+                            "coreml:file:///x%7F.cfg"}) {
+    EXPECT_EQ(NormalizeProviderEntry(entry), entry) << entry;
+    const V parts = SplitProviderRequest(entry);
+    ASSERT_EQ(parts.size(), 1u) << entry;
+    EXPECT_EQ(parts[0], entry);
+    const ProviderSpec spec = ParseProviderSpec(entry);
+    EXPECT_FALSE(spec.error.empty()) << entry;
+    EXPECT_NE(spec.error.find("control character"), std::string::npos) << spec.error;
+  }
+  // %2F is an ordinary path separator.
+  EXPECT_EQ(SplitProviderRequest("coreml:file:///a%2Fb.cfg\ncpu"), (V{"coreml:/a/b.cfg", "cpu"}));
 }
 
 TEST_F(ProviderLadderTest, CpuBuildsOnceAndIsReported) {

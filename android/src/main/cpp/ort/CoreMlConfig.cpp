@@ -168,6 +168,12 @@ std::string NormalizeProviderEntry(std::string_view entry) {
       path.push_back(rest[i]);
     }
   }
+  // One entry stays one path and one attempt: a path with a control character (%0A, %00) is left
+  // as the URI it was, which ParseProviderSpec rejects (options_rejected).
+  for (const char c : path) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (u < 0x20 || u == 0x7F) return text;
+  }
   return text.substr(0, colon + 1) + path;
 }
 
@@ -179,6 +185,10 @@ ProviderSpec ParseProviderSpec(std::string_view provider) {
   if (spec.name.empty()) spec.name = "cpu";
   if (colon == std::string::npos) return spec;
   spec.file = Trim(spec.raw.substr(colon + 1));
+  if (ToLower(spec.file.substr(0, 7)) == "file://") {
+    spec.error = "A file URI must not decode to a control character: " + spec.file;
+    return spec;
+  }
   OrtOptionMap all;
   if (spec.file.empty() || !ReadConfigFile(spec.file, &all)) {
     spec.error = "Failed to open provider config file: " + spec.file;

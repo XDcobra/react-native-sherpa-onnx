@@ -59,6 +59,28 @@ describe('encodeProviderRequest', () => {
     );
   });
 
+  it('decodes %2F as a path separator and stays one entry', () => {
+    expect(encodeProviderRequest('coreml:file:///a%2Fb.cfg')).toBe(
+      'coreml:/a/b.cfg'
+    );
+  });
+
+  it.each([
+    ['%0A', 'coreml:file:///a%0Acpu'],
+    ['%0a', 'coreml:file:///a%0acpu'],
+    ['%0D', 'coreml:file:///a%0Dcpu'],
+    ['%00', 'nnapi:file:///x.cfg%00junk'],
+    ['%09', 'nnapi:file://localhost/x%09.cfg'],
+    ['%7F', 'xnnpack:file:///x%7F.cfg'],
+  ])('rejects a file URI that decodes to a control character (%s)', (_n, v) => {
+    expect(() => encodeProviderRequest(v)).toThrow(
+      expect.objectContaining({ code: 'PROVIDER_INVALID_REQUEST' })
+    );
+    expect(() => encodeProviderRequest(['cpu', v])).toThrow(
+      expect.objectContaining({ code: 'PROVIDER_INVALID_REQUEST' })
+    );
+  });
+
   it.each([
     ['an empty string', ''],
     ['a blank string', '  '],

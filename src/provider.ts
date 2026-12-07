@@ -106,6 +106,8 @@ export const PROVIDER_INVALID_REQUEST = 'PROVIDER_INVALID_REQUEST';
  * @internal `<name>:file:///a/b.cfg` becomes `<name>:/a/b.cfg` (percent-escapes decoded),
  * so the file APIs' URIs work; any other entry is returned as it is. Native code does
  * the same (`NormalizeProviderEntry`), because the sherpa-onnx engines read the path.
+ * A path that decodes to a control character (`%0A`, `%00`) is rejected with
+ * `PROVIDER_INVALID_REQUEST`: one entry must stay one attempt and one path.
  */
 export function normalizeProviderEntry(entry: string): string {
   const colon = entry.indexOf(':');
@@ -117,6 +119,13 @@ export function normalizeProviderEntry(entry: string): string {
     path = decodeURIComponent(path);
   } catch {
     // keep the text as it is; native code then reports the file as unreadable
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(path)) {
+    throw sdkError(
+      PROVIDER_INVALID_REQUEST,
+      'a file URI must not decode to a control character.'
+    );
   }
   return `${entry.slice(0, colon + 1)}${path}`;
 }
