@@ -42,14 +42,23 @@ inline bool IsProviderFailureMessage(const std::string& message) noexcept {
   return IsProviderFailureMessage(message.c_str());
 }
 
-// ONE detector for "this exception text reports a failed allocation", used by
-// every C++ path (and mirrored in Kotlin / Objective-C). ONNX Runtime turns an
-// allocation failure it caught into a status (and the C++ API into an
-// Ort::Exception) whose text names std::bad_alloc (libc++ what() is
-// "std::bad_alloc"; MSVC says "bad allocation"), the arena's "Failed to allocate
-// memory for requested buffer ..." message, or an execution provider's "out of
-// memory". Case-insensitive, allocation-free and noexcept so it can run inside
-// a handler that is itself handling a bad_alloc.
+// ONE detector for "this exception text reports a failed PROCESS allocation",
+// used by every C++ path (and mirrored in Kotlin / Objective-C).
+//
+// The rule (`<MODULE>_OUT_OF_MEMORY` means process memory only):
+// - A typed std::bad_alloc (NativeBadAlloc included) is out of memory on every
+//   execution provider. The SDK and the engines share one libc++, so the type
+//   survives the engine boundary where it is thrown as such.
+// - ONNX Runtime turns an allocation failure it caught into a status (and the C++
+//   API into an Ort::Exception) whose text names std::bad_alloc (libc++ what() is
+//   "std::bad_alloc"; MSVC says "bad allocation") or the CPU arena's "Failed to
+//   allocate memory for requested buffer ...". Only that text counts.
+// - An accelerator's own device-memory error (Core ML / Neural Engine, an NNAPI
+//   driver) says "out of memory" in its own words. That text is NOT matched: such a
+//   failure is a provider failure (the init ladder moves on to the next attempt, a
+//   run reports `<MODULE>_PROVIDER_FAILED`), and cpu would likely work.
+// Case-insensitive, allocation-free and noexcept so it can run inside a handler
+// that is itself handling a bad_alloc.
 inline bool ContainsIgnoreCase(const char* text, const char* needle) noexcept {
   if (text == nullptr || needle == nullptr || *needle == '\0') return false;
   for (; *text != '\0'; ++text) {
@@ -69,8 +78,7 @@ inline bool ContainsIgnoreCase(const char* text, const char* needle) noexcept {
 inline bool IsAllocationFailureText(const char* what) noexcept {
   return ContainsIgnoreCase(what, "bad_alloc") ||
          ContainsIgnoreCase(what, "bad allocation") ||
-         ContainsIgnoreCase(what, "failed to allocate memory") ||
-         ContainsIgnoreCase(what, "out of memory");
+         ContainsIgnoreCase(what, "failed to allocate memory");
 }
 
 inline bool IsAllocationFailureText(const std::string& what) noexcept {
@@ -78,7 +86,8 @@ inline bool IsAllocationFailureText(const std::string& what) noexcept {
 }
 
 // True for a std::bad_alloc (typed catches match: the SDK and the engine share
-// one libc++) or an exception whose text reports an allocation failure.
+// one libc++) or an exception whose text reports a process allocation failure
+// (IsAllocationFailureText).
 inline bool IsOutOfMemory(const std::exception& e) noexcept {
   return dynamic_cast<const std::bad_alloc*>(&e) != nullptr ||
          IsAllocationFailureText(e.what());

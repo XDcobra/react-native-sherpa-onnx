@@ -89,21 +89,15 @@ CoreMlProbeResult ProbeCoreMl(const std::vector<uint8_t>& model, const std::stri
   try {
     Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-coreml-probe");
     std::unique_ptr<Ort::Session> session;
-    OrtProviderAttempt used;
-    for (const OrtProviderAttempt& attempt : PlanOrtProviderAttempts("coreml")) {
-      if (!attempt.IsCoreMl()) break;
-      OrtProviderAttempt a = attempt;
-      a.coreml_options[kCoreMlCacheDirectory] = dir;
-      Ort::SessionOptions options;
-      options.SetIntraOpNumThreads(1);
-      ApplyOrtProviderAttempt(&Ort::GetApi(), static_cast<OrtSessionOptions*>(options), a);
-      try {
-        session = std::make_unique<Ort::Session>(env, data, size, options);
-        used = a;
-        break;
-      } catch (const std::exception& e) {
-        r.error = e.what();
-      }
+    OrtProviderAttempt used = OrtProviderAttemptFor("coreml");
+    used.ep_options[kCoreMlCacheDirectory] = dir;
+    Ort::SessionOptions options;
+    options.SetIntraOpNumThreads(1);
+    try {
+      ApplyOrtProviderAttempt(&Ort::GetApi(), static_cast<OrtSessionOptions*>(options), used);
+      session = std::make_unique<Ort::Session>(env, data, size, options);
+    } catch (const std::exception& e) {
+      r.error = e.what();
     }
     if (session) {
       r.session_created = true;

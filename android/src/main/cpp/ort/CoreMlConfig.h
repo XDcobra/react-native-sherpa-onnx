@@ -1,17 +1,23 @@
 /**
- * Core ML execution-provider configuration shared by both layers: the
- * sherpa-onnx engines (through sherpa-onnx's `coreml:<config file>` provider
- * string) and the SDK's own ONNX Runtime sessions (ApplyOrtProvider).
+ * Execution-provider requests, shared by both layers: the sherpa-onnx engines
+ * (through the provider string they take) and the SDK's own ONNX Runtime
+ * sessions (ApplyOrtProvider).
  *
- * - Plain `coreml` gets ONNX Runtime's defaults (NeuralNetwork, compute units
- *   `ALL`). The init fallback adds an ML Program step before it on iOS 17+
- *   (a config file with `ModelFormat=MLProgram` only).
- * - A caller's `coreml:<file>` (sherpa-onnx's format: `key=value` lines, `#`
- *   comments) is used as it is. Its Core ML keys go to the Core ML EP; its
- *   session keys (`LogSeverityLevel`, `GraphOptimizationLevel`,
- *   `SessionConfig.<key>`, ...) to the session. A `ModelCacheDirectory` in it
- *   is the caller's: ONNX Runtime reuses compiled models from there and never
- *   checks whether the model changed.
+ * One request entry is `<name>` or `<name>:<config file>`. The file is
+ * sherpa-onnx's format (`key=value` lines, `#` comments). ONE parser reads it for
+ * every provider (ParseProviderSpec): provider keys go to the execution provider,
+ * session keys (`LogSeverityLevel`, `GraphOptimizationLevel`,
+ * `SessionConfig.<key>`, ...) to the session.
+ *
+ * - `coreml`: ONNX Runtime's defaults (NeuralNetwork, compute units `ALL`) on
+ *   every iOS version. `ModelFormat`, `MLComputeUnits`, `ModelCacheDirectory`
+ *   ... come from the file. A `ModelCacheDirectory` is the caller's: ONNX Runtime
+ *   reuses compiled models from there and never checks whether the model changed.
+ * - `nnapi`: `NNAPI_FLAG_USE_FP16`, `NNAPI_FLAG_USE_NCHW`,
+ *   `NNAPI_FLAG_CPU_DISABLED`, `NNAPI_FLAG_CPU_ONLY` (`1` / `true` sets a flag).
+ * - `xnnpack`: the XNNPACK provider options (`intra_op_num_threads`).
+ * - `qnn`: the QNN provider options (`backend_path`, ...); only the parsing is
+ *   shared, the SDK adds no QNN behaviour.
  */
 #pragma once
 
@@ -27,45 +33,63 @@ using OrtOptionMap = std::map<std::string, std::string>;
 
 inline constexpr const char* kCoreMlModelFormat = "ModelFormat";
 inline constexpr const char* kCoreMlCacheDirectory = "ModelCacheDirectory";
+inline constexpr const char* kCoreMlComputeUnits = "MLComputeUnits";
 inline constexpr const char* kCoreMlMlProgram = "MLProgram";
 inline constexpr const char* kCoreMlNeuralNetwork = "NeuralNetwork";
 
-/** OS major/minor (Apple builds read it once with sysctl; tests may override it). 0 = unknown. */
-void SetCoreMlOsVersionForTesting(int major, int minor);
-int CoreMlOsMajor();
+/** Where the SDK runs. The execution providers differ per platform. */
+enum class HostPlatform { kAndroid, kIos, kMacos, kOther };
 
-/**
- * First OS major whose plain `coreml` request starts with ML Program. Below it
- * (iOS 15.1 to 16) the init uses NeuralNetwork, then cpu: on iOS 16 Core ML can
- * abort the process while it loads an ML Program, which no fallback catches.
- */
-inline constexpr int kCoreMlMlProgramFirstOsMajor = 17;
+/** Facts about the device the pre-check reads. 0 = unknown. */
+struct HostFacts {
+  HostPlatform platform = HostPlatform::kOther;
+  /** Android: the device's API level (`android_get_device_api_level`). */
+  int android_api = 0;
+  /** iOS / macOS: the OS version. */
+  int os_major = 0;
+  int os_minor = 0;
+};
 
-/** True for `coreml` and `coreml:<file>` (any case). */
-bool IsCoreMlProvider(std::string_view provider);
+/** The running device. Read once; tests may override it. */
+HostFacts CurrentHostFacts();
+void SetHostFactsForTesting(const HostFacts& facts);
+void ClearHostFactsForTesting();
 
-/** Keys of one `coreml:<file>` request, split into CoreML EP keys and session keys. */
-struct CoreMlRequest {
-  /** The config file of `coreml:<file>` ("" for plain `coreml`). */
+/** NNAPI needs Android 8.1 (API 27); ONNX Runtime reports no nodes below it. */
+inline constexpr int kNnapiMinAndroidApi = 27;
+/** The SDK's own floor for Core ML (ONNX Runtime's CoreML needs iOS 15.1). */
+inline constexpr int kCoreMlMinIosMajor = 15;
+inline constexpr int kCoreMlMinIosMinor = 1;
+/** `MLComputeUnits=CPUAndNeuralEngine` is Core ML API of iOS 16. */
+inline constexpr int kCoreMlNeuralEngineUnitsIosMajor = 16;
+
+/** One request entry, split: `coreml:<file>` -> name `coreml`, the file's keys. */
+struct ProviderSpec {
+  /** Lower case, trimmed, without the `:<file>`; "cpu" for an empty entry. */
+  std::string name;
+  /** The entry as the caller passed it (trimmed). */
+  std::string raw;
+  /** The config file of `<name>:<file>` ("" without one). */
   std::string file;
+  /** Provider keys (everything that is not a session key). */
   OrtOptionMap ep_options;
   OrtOptionMap session_keys;
-  /** Set when the config file could not be read; the caller falls back to cpu. */
+  /** Set when the config file could not be read. */
   std::string error;
 };
 
-/** Parses `coreml` / `coreml:<file>`. Not CoreML: empty request. */
-CoreMlRequest ParseCoreMlRequest(std::string_view provider);
+/** Parses one request entry. The only parser of `<name>:<file>`. */
+ProviderSpec ParseProviderSpec(std::string_view provider);
+
+/**
+ * Splits the encoded request the JS layer hands to native code: the list's
+ * entries joined by '\n' (a string request has no newline). Empty entries are
+ * dropped; nothing left: `cpu` (the default). Never adds an entry.
+ */
+std::vector<std::string> SplitProviderRequest(std::string_view encoded);
 
 /** True for the keys sherpa-onnx consumes itself (session keys), false for EP keys. */
 bool IsOrtSessionConfigKey(const std::string& key);
-
-/**
- * Writes `keys` as a sherpa-onnx provider config file (`key=value` lines) into
- * the temp directory, one file per content, and returns its path; "" when it
- * cannot be written.
- */
-std::string WriteCoreMlProviderConfig(const OrtOptionMap& keys);
 
 /** Result of the Core ML session probe (getCoreMlSupport().canInit). */
 struct CoreMlProbeResult {
@@ -85,8 +109,8 @@ struct CoreMlProbeResult {
 };
 
 /**
- * Builds (and for the embedded model runs) a session with the first Core ML
- * step of a plain `coreml` request and a fresh cache directory under
+ * Builds (and for the embedded model runs) a session with a plain `coreml`
+ * request (ONNX Runtime's defaults) and a fresh cache directory under
  * `scratch_dir`, which is removed again. `model` empty: an embedded fp32
  * MatMul + Add + Relu model, checked against cpu. Never throws.
  */

@@ -277,6 +277,14 @@ Pod::Spec.new do |s|
   if has_lexbor
     gcc_defs += ' LEXBOR_STATIC=1 SHERPA_ONNX_HAS_LEXBOR=1'
   end
+  # The sherpa-onnx prebuilt this build links, as major * 10000 + minor * 100 + patch
+  # (0 when unknown): ort/SherpaBuildFacts.h reads it.
+  sherpa_tag = ENV["SHERPA_ONNX_VERSION"]
+  tag_file = File.join(pod_root, "third_party", "sherpa-onnx-prebuilt", "IOS_RELEASE_TAG")
+  sherpa_tag = File.read(tag_file).strip.sub(/^sherpa-onnx-ios-v/, "") if (sherpa_tag.nil? || sherpa_tag.empty?) && File.exist?(tag_file)
+  sherpa_version = /^(\d+)\.(\d+)\.(\d+)/.match(sherpa_tag.to_s)
+  sherpa_version_code = sherpa_version ? sherpa_version[1].to_i * 10000 + sherpa_version[2].to_i * 100 + sherpa_version[3].to_i : 0
+  gcc_defs += " SHERPA_ONNX_PREBUILT_VERSION_CODE=#{sherpa_version_code}"
   gcc_defs += ' HAVE_FFMPEG=1' if has_ffmpeg
   gcc_defs += ' HAVE_LIBARCHIVE=1' if has_libarchive
   gcc_defs += ' HAVE_LIBWEBP=1' if has_libwebp

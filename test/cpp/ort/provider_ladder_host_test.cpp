@@ -1,6 +1,7 @@
-// Execution-provider configuration and the init fallback: the steps per
-// requested provider, the provider string each step hands to the engine, the
-// ladder (with a failure forced at every step) and the Core ML session probe.
+// The init attempt list: strict single attempts, the caller's list in order, the
+// pre-check outcomes (platform, OS version, ONNX Runtime's list, sherpa-onnx build
+// facts, rejected options), out of memory ending the list, an accelerator's
+// device-memory error moving on, the report JSON, and the Core ML session probe.
 
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -8,6 +9,9 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -47,291 +51,468 @@ class TempDir {
   std::string path_;
 };
 
-// Restores the process-wide CoreML settings after each test.
+}  // namespace
+
+namespace {
+
+HostFacts Android(int api) {
+  HostFacts f;
+  f.platform = HostPlatform::kAndroid;
+  f.android_api = api;
+  return f;
+}
+
+HostFacts Ios(int major, int minor = 0) {
+  HostFacts f;
+  f.platform = HostPlatform::kIos;
+  f.os_major = major;
+  f.os_minor = minor;
+  return f;
+}
+
+SherpaBuildFacts AllSherpaFacts() {
+  SherpaBuildFacts f;
+  f.nnapi = true;
+  f.coreml_options = true;
+  f.nnapi_xnnpack_options = true;
+  return f;
+}
+
+// Restores the process-wide test overrides after each test.
 class ProviderLadderTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    SetCoreMlOsVersionForTesting(17, 0);
-    // The plan keeps only providers ONNX Runtime lists (the host build lacks XNNPACK / NNAPI).
+    SetHostFactsForTesting(Android(33));
+    SetSherpaBuildFactsForTesting(AllSherpaFacts());
+    // The host build lacks XNNPACK / NNAPI: say what a device build lists.
     SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "XnnpackExecutionProvider",
-                                        "NnapiExecutionProvider", "CPUExecutionProvider"});
+                                        "NnapiExecutionProvider", "QNNExecutionProvider",
+                                        "CPUExecutionProvider"});
   }
   void TearDown() override {
-    SetCoreMlOsVersionForTesting(0, 0);
+    ClearHostFactsForTesting();
+    ClearSherpaBuildFactsForTesting();
     ClearOrtAvailableProvidersForTesting();
   }
 };
 
-std::vector<std::string> Steps(std::string_view provider) {
+// What the ladder built, and what each provider's build does.
+struct Recorder {
+  std::vector<std::string> built;
+  // provider (as passed) -> how its build ends
+  std::map<std::string, std::string> behaviour;  // "false", "throw", "oom", "device_oom"
+
+  ProviderLadderResult Run(std::string_view request, EngineKind kind = EngineKind::kSherpa) {
+    return RunProviderLadder(
+        request, "test",
+        [&](const ProviderStep& step, std::string* error) {
+          built.push_back(step.engine_provider);
+          const auto it = behaviour.find(step.engine_provider);
+          if (it == behaviour.end()) return true;
+          if (it->second == "false") {
+            *error = "create failed at " + step.engine_provider;
+            return false;
+          }
+          if (it->second == "throw") throw std::runtime_error("create threw at " + step.engine_provider);
+          if (it->second == "oom") throw std::bad_alloc();
+          // An accelerator's own device-memory error: not process memory.
+          if (it->second == "device_oom") throw std::runtime_error("Neural Engine: out of memory");
+          return true;
+        },
+        kind);
+  }
+};
+
+std::vector<std::string> Outcomes(const ProviderLadderResult& r) {
   std::vector<std::string> out;
-  for (const auto& a : PlanOrtProviderAttempts(provider)) out.push_back(a.Describe());
+  for (const auto& a : r.attempts) {
+    out.push_back(a.provider + ":" + a.outcome + (a.reason.empty() ? "" : "/" + a.reason));
+  }
   return out;
 }
 
-std::vector<std::string> EngineProviders(std::string_view provider) {
-  std::vector<std::string> out;
-  for (const auto& s : PlanProviderSteps(provider)) out.push_back(s.engine_provider);
-  return out;
-}
-
-std::string ReadAll(const std::string& path) {
-  std::ifstream is(path);
-  return std::string(std::istreambuf_iterator<char>(is), {});
-}
+using V = std::vector<std::string>;
 
 }  // namespace
 
-// ---- steps per requested provider -------------------------------------------
+// ---- request and one attempt per entry ------------------------------------------
 
-TEST_F(ProviderLadderTest, StepsPerProvider) {
-  EXPECT_EQ(Steps("cpu"), (std::vector<std::string>{"cpu"}));
-  EXPECT_EQ(Steps(""), (std::vector<std::string>{""}));
-  // The Android providers are one step: a create failure fails the init.
-  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack"}));
-  EXPECT_EQ(Steps("nnapi"), (std::vector<std::string>{"nnapi"}));
-  // QNN needs its own artifacts; a cpu step could not load them.
-  EXPECT_EQ(Steps("qnn"), (std::vector<std::string>{"qnn"}));
-#if defined(__APPLE__)
-  EXPECT_EQ(Steps("coreml"),
-            (std::vector<std::string>{"CoreML (ModelFormat=MLProgram)",
-                                      "CoreML (ModelFormat=NeuralNetwork)", "cpu"}));
-  EXPECT_EQ(Steps("CoreML"), Steps("coreml"));
-#endif
+TEST_F(ProviderLadderTest, RequestIsSplitAndNothingIsAdded) {
+  EXPECT_EQ(SplitProviderRequest("cpu"), (V{"cpu"}));
+  EXPECT_EQ(SplitProviderRequest("coreml:/a/b.cfg\ncoreml\ncpu"), (V{"coreml:/a/b.cfg", "coreml", "cpu"}));
+  EXPECT_EQ(SplitProviderRequest(" xnnpack \n\n"), (V{"xnnpack"}));
+  EXPECT_EQ(SplitProviderRequest(""), (V{"cpu"}));
+  EXPECT_EQ(ProviderName("coreml:/x/y.config"), "coreml");
+  EXPECT_EQ(ProviderName(" CPU "), "cpu");
+  EXPECT_EQ(ProviderName(""), "cpu");
 }
 
-#if defined(__APPLE__)
-TEST_F(ProviderLadderTest, Ios17StepsHandOverAnMlProgramFileThenPlainCoreMl) {
-  const auto steps = PlanProviderSteps("coreml");
-  ASSERT_EQ(steps.size(), 3u);
-  // Step 1: a temp config file with ModelFormat=MLProgram and nothing else.
-  ASSERT_EQ(steps[0].engine_provider.rfind("coreml:", 0), 0u);
-  const std::string file = steps[0].engine_provider.substr(7);
-  EXPECT_EQ(fs::path(file).parent_path().filename().string(), "sherpa-onnx-coreml");
-  const std::string text = ReadAll(file);
-  EXPECT_NE(text.find("ModelFormat=MLProgram\n"), std::string::npos) << text;
-  EXPECT_EQ(text.find("MLComputeUnits"), std::string::npos) << text;
-  EXPECT_EQ(text.find("ModelCacheDirectory"), std::string::npos) << text;
-  // One file per content: the same request reuses it.
-  EXPECT_EQ(PlanProviderSteps("coreml").front().engine_provider, steps[0].engine_provider);
-  // Step 2: plain `coreml` (ONNX Runtime's defaults), step 3: cpu.
-  EXPECT_EQ(steps[1].engine_provider, "coreml");
-  EXPECT_TRUE(steps[1].attempt.coreml_options.empty());
-  EXPECT_EQ(steps[2].engine_provider, "cpu");
-  // The SDK's own sessions read each step string the way sherpa-onnx does.
-  EXPECT_EQ(OrtProviderAttemptFor(steps[0].engine_provider).coreml_options.at(kCoreMlModelFormat),
-            "MLProgram");
-  EXPECT_TRUE(OrtProviderAttemptFor("coreml").coreml_options.empty());
-  EXPECT_EQ(OrtProviderAttemptFor("coreml").Describe(), "CoreML (ModelFormat=NeuralNetwork)");
+TEST_F(ProviderLadderTest, CpuBuildsOnceAndIsReported) {
+  Recorder r;
+  const auto res = r.Run("cpu");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(r.built, (V{"cpu"}));
+  ASSERT_EQ(res.attempts.size(), 1u);
+  EXPECT_EQ(res.attempts[0].outcome, "created");
+  EXPECT_EQ(res.attempts[0].reason, "");
+  EXPECT_GE(res.attempts[0].duration_ms, 0);
 }
 
-TEST_F(ProviderLadderTest, BelowIos17IsPlainCoreMlThenCpu) {
-  // On iOS 16 Core ML can abort the process while it loads an ML Program.
-  for (int major : {15, 16}) {
-    SetCoreMlOsVersionForTesting(major, 0);
-    EXPECT_EQ(EngineProviders("coreml"), (std::vector<std::string>{"coreml", "cpu"})) << major;
+TEST_F(ProviderLadderTest, AStringIsStrictlyOneAttempt) {
+  // There is no implicit cpu behind a failed accelerator, for any provider.
+  for (const char* p : {"xnnpack", "nnapi", "qnn"}) {
+    Recorder r;
+    r.behaviour[p] = "false";
+    const auto res = r.Run(p);
+    EXPECT_FALSE(res.ok) << p;
+    EXPECT_EQ(r.built, (V{p})) << p;
+    ASSERT_EQ(res.attempts.size(), 1u) << p;
+    EXPECT_EQ(res.attempts[0].outcome, "failed");
+    EXPECT_EQ(res.attempts[0].reason, "create_failed");
+    EXPECT_EQ(res.attempts[0].message, std::string("create failed at ") + p);
+    EXPECT_TRUE(res.provider_failed) << p;
+    EXPECT_FALSE(res.out_of_memory);
   }
-  SetCoreMlOsVersionForTesting(17, 0);
-  EXPECT_EQ(Steps("coreml").front(), "CoreML (ModelFormat=MLProgram)");
 }
 
-TEST_F(ProviderLadderTest, CallerFileIsPassedThroughThenCpu) {
+TEST_F(ProviderLadderTest, ACpuStringThatFailsIsAnInitFailure) {
+  Recorder r;
+  r.behaviour["cpu"] = "throw";
+  const auto res = r.Run("cpu");
+  EXPECT_FALSE(res.ok);
+  EXPECT_FALSE(res.provider_failed);
+  EXPECT_EQ(res.error, "create threw at cpu");
+  EXPECT_NE(res.ReportJson().find("\"kind\":\"init_failed\""), std::string::npos);
+}
+
+TEST_F(ProviderLadderTest, AListIsTriedInOrderAndStopsAtTheFirstCreated) {
+  Recorder r;
+  r.behaviour["xnnpack"] = "false";
+  r.behaviour["nnapi"] = "throw";
+  auto res = r.Run("xnnpack\nnnapi\ncpu");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(r.built, (V{"xnnpack", "nnapi", "cpu"}));
+  EXPECT_EQ(Outcomes(res), (V{"xnnpack:failed/create_failed", "nnapi:failed/create_failed", "cpu:created"}));
+
+  Recorder first;
+  res = first.Run("xnnpack\ncpu");
+  EXPECT_EQ(res.execution_provider, "xnnpack");
+  EXPECT_EQ(first.built, (V{"xnnpack"}));
+  ASSERT_EQ(res.attempts.size(), 1u);
+}
+
+TEST_F(ProviderLadderTest, AListWhoseLastEntryIsNotCpuIsAProviderFailure) {
+  Recorder r;
+  r.behaviour["xnnpack"] = "false";
+  r.behaviour["nnapi"] = "false";
+  const auto res = r.Run("xnnpack\nnnapi");
+  EXPECT_FALSE(res.ok);
+  EXPECT_TRUE(res.provider_failed);
+  EXPECT_EQ(res.last_provider, "nnapi");
+  EXPECT_NE(res.ReportJson().find("\"kind\":\"provider_failed\",\"provider\":\"nnapi\""),
+            std::string::npos);
+}
+
+TEST_F(ProviderLadderTest, EveryAttemptFailingWithCpuLastIsAnInitFailure) {
+  Recorder r;
+  r.behaviour["xnnpack"] = "false";
+  r.behaviour["cpu"] = "false";
+  const auto res = r.Run("xnnpack\ncpu");
+  EXPECT_FALSE(res.ok);
+  EXPECT_FALSE(res.provider_failed);
+  EXPECT_EQ(res.attempts.size(), 2u);
+  EXPECT_NE(res.ReportJson().find("\"kind\":\"init_failed\""), std::string::npos);
+}
+
+TEST_F(ProviderLadderTest, AnUnknownProviderIsAnUnavailableAttemptNotCpu) {
+  Recorder r;
+  auto res = r.Run("no-such-provider");
+  EXPECT_FALSE(res.ok);
+  EXPECT_TRUE(r.built.empty());
+  EXPECT_EQ(Outcomes(res), (V{"no-such-provider:unavailable/unknown_provider"}));
+  EXPECT_TRUE(res.provider_failed);
+
+  Recorder next;
+  res = next.Run("no-such-provider\ncpu");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(Outcomes(res), (V{"no-such-provider:unavailable/unknown_provider", "cpu:created"}));
+}
+
+// ---- the pre-check ------------------------------------------------------------
+
+TEST_F(ProviderLadderTest, NnapiNeedsAndroidApi27) {
+  for (int api : {24, 26}) {
+    SetHostFactsForTesting(Android(api));
+    Recorder r;
+    const auto res = r.Run("nnapi", EngineKind::kOwnSession);
+    EXPECT_FALSE(res.ok) << api;
+    EXPECT_TRUE(r.built.empty()) << api;
+    EXPECT_EQ(Outcomes(res), (V{"nnapi:unavailable/os_version"})) << api;
+  }
+  for (int api : {27, 33, 35}) {
+    SetHostFactsForTesting(Android(api));
+    Recorder r;
+    const auto res = r.Run("nnapi", EngineKind::kOwnSession);
+    EXPECT_TRUE(res.ok) << api;
+    EXPECT_EQ(res.execution_provider, "nnapi") << api;
+  }
+}
+
+TEST_F(ProviderLadderTest, NnapiBelowApi27WithAListLandsOnTheNextEntry) {
+  SetHostFactsForTesting(Android(26));
+  Recorder r;
+  const auto res = r.Run("nnapi\ncpu");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(r.built, (V{"cpu"}));
+  EXPECT_EQ(Outcomes(res), (V{"nnapi:unavailable/os_version", "cpu:created"}));
+}
+
+TEST_F(ProviderLadderTest, SherpaBuildWithoutNnapiMakesItNotCompiledForSherpaEnginesOnly) {
+  SetSherpaBuildFactsForTesting(SherpaBuildFacts{});  // the android-21 prebuilt
+  for (int api : {27, 33, 35}) {
+    SetHostFactsForTesting(Android(api));
+    Recorder sherpa;
+    auto res = sherpa.Run("nnapi", EngineKind::kSherpa);
+    EXPECT_EQ(Outcomes(res), (V{"nnapi:unavailable/not_compiled"})) << api;
+    EXPECT_TRUE(sherpa.built.empty());
+    Recorder own;
+    res = own.Run("nnapi", EngineKind::kOwnSession);
+    EXPECT_TRUE(res.ok) << api;
+    EXPECT_EQ(res.execution_provider, "nnapi");
+  }
+  // Below API 27 the OS version is named first.
+  SetHostFactsForTesting(Android(24));
+  Recorder r;
+  EXPECT_EQ(Outcomes(r.Run("nnapi")), (V{"nnapi:unavailable/os_version"}));
+}
+
+TEST_F(ProviderLadderTest, SherpaBuildFactsComeFromThePrebuiltVersion) {
+  ClearSherpaBuildFactsForTesting();
+  const SherpaBuildFacts f = CurrentSherpaBuildFacts();
+  EXPECT_EQ(f.nnapi, SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithNnapi);
+  EXPECT_EQ(f.coreml_options, SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithCoreMlOptions);
+}
+
+TEST_F(ProviderLadderTest, CoreMlOnAndroidIsPlatform) {
+  Recorder r;
+  const auto res = r.Run("coreml\nxnnpack");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "xnnpack");
+  EXPECT_EQ(Outcomes(res), (V{"coreml:unavailable/platform", "xnnpack:created"}));
+}
+
+TEST_F(ProviderLadderTest, NnapiAndXnnpackOnIosArePlatform) {
+  SetHostFactsForTesting(Ios(17));
+  // XNNPACK is not in ONNX Runtime on iOS (its list does not name it).
+  SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "CPUExecutionProvider"});
+  Recorder r;
+  const auto res = r.Run("nnapi\nxnnpack\ncpu");
+  EXPECT_EQ(Outcomes(res),
+            (V{"nnapi:unavailable/platform", "xnnpack:unavailable/platform", "cpu:created"}));
+}
+
+TEST_F(ProviderLadderTest, CoreMlNeedsIos15_1) {
+  SetHostFactsForTesting(Ios(15, 0));
+  {
+    Recorder r;
+    EXPECT_EQ(Outcomes(r.Run("coreml")), (V{"coreml:unavailable/os_version"}));
+    EXPECT_TRUE(r.built.empty());
+  }
+  for (auto v : {std::make_pair(15, 1), std::make_pair(16, 0), std::make_pair(17, 0), std::make_pair(26, 0)}) {
+    SetHostFactsForTesting(Ios(v.first, v.second));
+    Recorder r;
+    const auto res = r.Run("coreml");
+    EXPECT_TRUE(res.ok) << v.first << "." << v.second;
+    EXPECT_EQ(res.execution_provider, "coreml");
+    // Plain coreml is ONE attempt on every iOS version: ONNX Runtime's defaults, nothing appended.
+    EXPECT_EQ(r.built, (V{"coreml"})) << v.first;
+  }
+}
+
+TEST_F(ProviderLadderTest, ProviderOrtLacksIsNotCompiledAndNeverCpu) {
+  SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
+  for (const char* p : {"xnnpack", "nnapi", "qnn", "cuda"}) {
+    Recorder r;
+    const auto res = r.Run(p, EngineKind::kOwnSession);
+    if (std::string(p) == "qnn") {
+      // qnn keeps its own artifacts: sherpa-onnx decides.
+      EXPECT_TRUE(res.ok);
+      continue;
+    }
+    EXPECT_FALSE(res.ok) << p;
+    EXPECT_EQ(Outcomes(res), (V{std::string(p) + ":unavailable/not_compiled"})) << p;
+    EXPECT_TRUE(r.built.empty());
+  }
+  // An unknown ONNX Runtime list changes nothing.
+  SetOrtAvailableProvidersForTesting({});
+  Recorder r;
+  EXPECT_TRUE(r.Run("xnnpack").ok);
+}
+
+TEST_F(ProviderLadderTest, ACallerFileThatCannotBeReadIsOptionsRejected) {
+  Recorder r;
+  const auto res = r.Run("xnnpack:/no/such/provider.config\ncpu");
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(Outcomes(res), (V{"xnnpack:/no/such/provider.config:failed/options_rejected", "cpu:created"}));
+  EXPECT_NE(res.attempts[0].message.find("/no/such/provider.config"), std::string::npos);
+}
+
+TEST_F(ProviderLadderTest, CoreMlNeuralEngineUnitsAreRejectedBeforeIos16) {
+  TempDir dir;
+  const std::string file = dir.Write("p.config", "MLComputeUnits=CPUAndNeuralEngine\n");
+  SetHostFactsForTesting(Ios(15, 4));
+  {
+    Recorder r;
+    const auto res = r.Run("coreml:" + file + "\ncoreml");
+    EXPECT_EQ(Outcomes(res), (V{"coreml:" + file + ":failed/options_rejected", "coreml:created"}));
+    EXPECT_NE(res.attempts[0].message.find("iOS 16"), std::string::npos);
+    EXPECT_EQ(r.built, (V{"coreml"}));  // no silent remap: the second entry is the caller's own
+  }
+  for (int major : {16, 17, 26}) {
+    SetHostFactsForTesting(Ios(major));
+    Recorder r;
+    const auto res = r.Run("coreml:" + file);
+    EXPECT_TRUE(res.ok) << major;
+    EXPECT_EQ(r.built, (V{"coreml:" + file}));
+  }
+}
+
+// ---- the keys of coreml:<file>, nnapi:<file>, xnnpack:<file>, qnn:<file> (one parser) -------
+
+TEST_F(ProviderLadderTest, OneParserReadsEveryProvidersFile) {
   TempDir dir;
   const std::string file = dir.Write("p.config",
                                      "# comment\nModelFormat = MLProgram\nMLComputeUnits=CPUOnly\n"
                                      "ModelCacheDirectory=/caller/cache\n"
                                      "LogSeverityLevel=1\nSessionConfig.x.y=1\n");
-  for (int major : {16, 17}) {
-    SetCoreMlOsVersionForTesting(major, 0);
-    EXPECT_EQ(EngineProviders("coreml:" + file),
-              (std::vector<std::string>{"coreml:" + file, "cpu"}))
-        << major;
+  for (const char* name : {"coreml", "nnapi", "xnnpack", "qnn"}) {
+    const ProviderSpec s = ParseProviderSpec(std::string(name) + ":" + file);
+    EXPECT_EQ(s.name, name);
+    EXPECT_EQ(s.file, file);
+    EXPECT_TRUE(s.error.empty()) << name;
+    EXPECT_EQ(s.ep_options.at("ModelFormat"), "MLProgram");
+    EXPECT_EQ(s.ep_options.at("ModelCacheDirectory"), "/caller/cache");
+    EXPECT_EQ(s.ep_options.count("LogSeverityLevel"), 0u);
+    EXPECT_EQ(s.session_keys.at("LogSeverityLevel"), "1");
+    EXPECT_EQ(s.session_keys.at("SessionConfig.x.y"), "1");
   }
-  // The SDK's own sessions apply the file's keys, the caller's cache directory included.
+  EXPECT_FALSE(ParseProviderSpec("coreml:/no/such.cfg").error.empty());
+  // The SDK's own sessions read an entry the way sherpa-onnx does.
   const OrtProviderAttempt a = OrtProviderAttemptFor("coreml:" + file);
-  EXPECT_EQ(a.coreml_options.at(kCoreMlModelFormat), "MLProgram");
-  EXPECT_EQ(a.coreml_options.at("MLComputeUnits"), "CPUOnly");
-  EXPECT_EQ(a.coreml_options.at(kCoreMlCacheDirectory), "/caller/cache");
-  EXPECT_EQ(a.coreml_options.count("LogSeverityLevel"), 0u);
-  EXPECT_EQ(a.session_keys.at("LogSeverityLevel"), "1");
-  EXPECT_EQ(a.session_keys.at("SessionConfig.x.y"), "1");
-  // A file without ModelFormat runs as ONNX Runtime's default.
-  const std::string plain = dir.Write("q.config", "MLComputeUnits=CPUAndGPU\n");
-  EXPECT_EQ(Steps("coreml:" + plain),
-            (std::vector<std::string>{"CoreML (ModelFormat=NeuralNetwork)", "cpu"}));
+  EXPECT_EQ(a.provider, "coreml");
+  EXPECT_EQ(a.Describe(), "CoreML (ModelFormat=MLProgram)");
+  EXPECT_EQ(OrtProviderAttemptFor("coreml").Describe(), "CoreML (ModelFormat=NeuralNetwork)");
 }
 
-TEST_F(ProviderLadderTest, MissingCallerFileFallsBackToCpu) {
-  EXPECT_EQ(Steps("coreml:/no/such/provider.config"), (std::vector<std::string>{"cpu"}));
-  EXPECT_EQ(OrtProviderAttemptFor("coreml:/no/such/provider.config").provider, "cpu");
-}
-#endif
-
-// ---- the ladder, a failure forced at each step ------------------------------
-
-namespace {
-
-struct Recorder {
-  std::vector<std::string> built;
-  std::vector<std::string> failCreate;
-  bool live = false;
-
-  static std::string Name(const ProviderStep& s) { return s.attempt.Describe(); }
-  bool Has(const std::vector<std::string>& v, const std::string& n) const {
-    return std::find(v.begin(), v.end(), n) != v.end();
-  }
-  ProviderLadderResult Run(std::string_view provider) {
-    std::string current;
-    return RunProviderLadder(provider, "test", [&](const ProviderStep& step, std::string* error) {
-      current = Name(step);
-      built.push_back(current);
-      if (Has(failCreate, current)) {
-        if (current == "cpu") throw std::runtime_error("create threw at " + current);
-        *error = "create failed at " + current;
-        return false;
-      }
-      live = true;
-      return true;
-    });
-  }
-};
-
-const char* kMlp = "CoreML (ModelFormat=MLProgram)";
-const char* kNn = "CoreML (ModelFormat=NeuralNetwork)";
-
-}  // namespace
-
-TEST_F(ProviderLadderTest, ProviderOrtLacksPlansCpu) {
-  // sherpa-onnx and the SDK's own sessions run such a request on cpu; the plan
-  // says so, so the engine reports cpu.
-  SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
-  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"cpu"}));
-  EXPECT_EQ(Steps("nnapi"), (std::vector<std::string>{"cpu"}));
-  EXPECT_EQ(Steps("coreml"), (std::vector<std::string>{"cpu"}));
-  EXPECT_EQ(Steps("cuda"), (std::vector<std::string>{"cpu"}));
-  EXPECT_EQ(Steps("no-such-provider"), (std::vector<std::string>{"cpu"}));
-  // qnn stays as requested (sherpa-onnx decides); cpu stays cpu.
-  EXPECT_EQ(Steps("qnn"), (std::vector<std::string>{"qnn"}));
-  EXPECT_EQ(Steps("cpu"), (std::vector<std::string>{"cpu"}));
-  Recorder r;
-  const auto res = r.Run("xnnpack");
-  EXPECT_TRUE(res.ok);
-  EXPECT_EQ(res.execution_provider, "cpu");
-  EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
-  // An unknown provider list changes nothing.
-  SetOrtAvailableProvidersForTesting({});
-  EXPECT_EQ(Steps("xnnpack"), (std::vector<std::string>{"xnnpack"}));
-}
-
-TEST_F(ProviderLadderTest, CpuBuildsOnce) {
-  Recorder r;
-  const auto res = r.Run("cpu");
-  EXPECT_TRUE(res.ok);
-  EXPECT_EQ(res.execution_provider, "cpu");
-  EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
-}
-
-TEST_F(ProviderLadderTest, CpuCreateFailureRejectsWithItsError) {
-  Recorder r;
-  r.failCreate = {"cpu"};
-  const auto res = r.Run("cpu");
-  EXPECT_FALSE(res.ok);
-  EXPECT_EQ(res.error, "create threw at cpu");
-}
-
-TEST_F(ProviderLadderTest, XnnpackCreateFailureRejects) {
-  Recorder r;
-  r.failCreate = {"xnnpack"};
-  const auto res = r.Run("xnnpack");
-  EXPECT_FALSE(res.ok);
-  EXPECT_EQ(res.error, "create failed at xnnpack");
-  EXPECT_EQ(r.built, (std::vector<std::string>{"xnnpack"}));
-  ASSERT_EQ(res.fallbacks.size(), 1u);
-  EXPECT_EQ(res.fallbacks[0], "xnnpack create: create failed at xnnpack");
-}
-
-TEST_F(ProviderLadderTest, XnnpackWorks) {
-  Recorder r;
-  const auto res = r.Run("xnnpack");
-  EXPECT_EQ(res.execution_provider, "xnnpack");
-  EXPECT_EQ(r.built, (std::vector<std::string>{"xnnpack"}));
-}
-
-TEST_F(ProviderLadderTest, QnnHasNoFallback) {
-  Recorder r;
-  r.failCreate = {"qnn"};
-  const auto res = r.Run("qnn");
-  EXPECT_FALSE(res.ok);
-  EXPECT_EQ(r.built, (std::vector<std::string>{"qnn"}));
-}
-
-#if defined(__APPLE__)
-TEST_F(ProviderLadderTest, CoreMlMlProgramWins) {
-  Recorder r;
-  const auto res = r.Run("coreml");
-  EXPECT_TRUE(res.ok);
-  EXPECT_EQ(res.execution_provider, "coreml");
-  EXPECT_EQ(res.step, kMlp);
-  EXPECT_EQ(r.built, (std::vector<std::string>{kMlp}));
-}
-
-TEST_F(ProviderLadderTest, CoreMlCreateFailureAtMlProgramUsesNeuralNetwork) {
-  Recorder r;
-  r.failCreate = {kMlp};
-  const auto res = r.Run("coreml");
-  EXPECT_EQ(res.execution_provider, "coreml");
-  EXPECT_EQ(res.step, kNn);
-  EXPECT_EQ(r.built, (std::vector<std::string>{kMlp, kNn}));
-}
-
-TEST_F(ProviderLadderTest, CoreMlFailsAtBothFormatsLandsOnCpu) {
-  Recorder r;
-  r.failCreate = {kMlp, kNn};
-  const auto res = r.Run("coreml");
-  EXPECT_TRUE(res.ok);
-  EXPECT_EQ(res.execution_provider, "cpu");
-  EXPECT_EQ(r.built, (std::vector<std::string>{kMlp, kNn, "cpu"}));
-  EXPECT_EQ(res.fallbacks.size(), 2u);
-  EXPECT_TRUE(r.live);
-}
-
-TEST_F(ProviderLadderTest, CoreMlEveryStepFailsRejectsWithTheCpuError) {
-  Recorder r;
-  r.failCreate = {kMlp, kNn, "cpu"};
-  const auto res = r.Run("coreml");
-  EXPECT_FALSE(res.ok);
-  EXPECT_EQ(res.error, "create threw at cpu");
-  EXPECT_EQ(res.fallbacks.size(), 3u);
-}
-
-TEST_F(ProviderLadderTest, CoreMlRejectedOptionsSkipTheStepWithoutBuilding) {
+TEST_F(ProviderLadderTest, SherpaEnginesGetTheEntryAsPassed) {
   TempDir dir;
-  const std::string file = dir.Write("p.config", "NoSuchCoreMLOption=1\n");
+  const std::string file = dir.Write("p.config", "ModelFormat=MLProgram\n");
   Recorder r;
-  const auto res = r.Run("coreml:" + file);
+  SetHostFactsForTesting(Ios(17));
+  ASSERT_TRUE(r.Run("coreml:" + file).ok);
+  EXPECT_EQ(r.built, (V{"coreml:" + file}));
+  // A prebuilt that ignores the keys gets the bare name (and the SDK logs it once).
+  SetSherpaBuildFactsForTesting(SherpaBuildFacts{});
+  Recorder old;
+  ASSERT_TRUE(old.Run("coreml:" + file).ok);
+  EXPECT_EQ(old.built, (V{"coreml"}));
+  // The SDK's own sessions apply the keys whatever the sherpa-onnx build.
+  Recorder own;
+  ASSERT_TRUE(own.Run("coreml:" + file, EngineKind::kOwnSession).ok);
+  EXPECT_EQ(own.built, (V{"coreml:" + file}));
+}
+
+// ---- out of memory and device memory ---------------------------------------------
+
+TEST_F(ProviderLadderTest, OutOfMemoryEndsTheList) {
+  Recorder r;
+  r.behaviour["xnnpack"] = "oom";
+  const auto res = r.Run("xnnpack\ncpu");
+  EXPECT_FALSE(res.ok);
+  EXPECT_TRUE(res.out_of_memory);
+  EXPECT_FALSE(res.provider_failed);
+  EXPECT_EQ(r.built, (V{"xnnpack"}));
+  EXPECT_EQ(Outcomes(res), (V{"xnnpack:failed/out_of_memory"}));
+  EXPECT_NE(res.ReportJson().find("\"kind\":\"out_of_memory\""), std::string::npos);
+}
+
+TEST_F(ProviderLadderTest, ProcessAllocationFailureTextEndsTheList) {
+  Recorder r;
+  auto res = RunProviderLadder(
+      "xnnpack\ncpu", "test", [&](const ProviderStep&, std::string*) -> bool {
+        throw std::runtime_error("Failed to allocate memory for requested buffer of size 1024");
+      });
+  EXPECT_TRUE(res.out_of_memory);
+  EXPECT_EQ(res.attempts.size(), 1u);
+}
+
+TEST_F(ProviderLadderTest, AnAcceleratorsDeviceMemoryErrorGoesToTheNextAttempt) {
+  SetHostFactsForTesting(Ios(17));
+  Recorder r;
+  r.behaviour["coreml"] = "device_oom";
+  const auto res = r.Run("coreml\ncpu");
   EXPECT_TRUE(res.ok);
+  EXPECT_FALSE(res.out_of_memory);
   EXPECT_EQ(res.execution_provider, "cpu");
-  EXPECT_EQ(r.built, (std::vector<std::string>{"cpu"}));
-  ASSERT_EQ(res.fallbacks.size(), 1u);
-  EXPECT_NE(res.fallbacks[0].find("NoSuchCoreMLOption"), std::string::npos) << res.fallbacks[0];
+  EXPECT_EQ(Outcomes(res), (V{"coreml:failed/create_failed", "cpu:created"}));
+  EXPECT_NE(res.attempts[0].message.find("out of memory"), std::string::npos);
+  // As the only entry it is a provider failure, never an out-of-memory.
+  Recorder only;
+  only.behaviour["coreml"] = "device_oom";
+  const auto res2 = only.Run("coreml");
+  EXPECT_FALSE(res2.out_of_memory);
+  EXPECT_TRUE(res2.provider_failed);
 }
-#endif
 
-#if defined(__APPLE__)
-TEST_F(ProviderLadderTest, NothingIsKeptAcrossInits) {
-  // A step that failed in one init is tried again in the next.
-  Recorder first;
-  first.failCreate = {kMlp};
-  ASSERT_TRUE(first.Run("coreml").ok);
-  EXPECT_EQ(first.built, (std::vector<std::string>{kMlp, kNn}));
-  Recorder second;
-  const auto res = second.Run("coreml");
-  EXPECT_TRUE(res.ok);
-  EXPECT_EQ(second.built, (std::vector<std::string>{kMlp}));
-  EXPECT_EQ(res.step, kMlp);
+TEST_F(ProviderLadderTest, OutOfMemoryDetectionIsByTypeOrProcessAllocationText) {
+  EXPECT_TRUE(sherpaonnx::IsOutOfMemory(std::bad_alloc()));
+  EXPECT_TRUE(sherpaonnx::IsOutOfMemory(std::runtime_error("std::bad_alloc")));
+  EXPECT_TRUE(sherpaonnx::IsOutOfMemory(std::runtime_error("Failed to allocate memory for requested buffer")));
+  EXPECT_FALSE(sherpaonnx::IsOutOfMemory(std::runtime_error("Neural Engine: out of memory")));
+  EXPECT_FALSE(sherpaonnx::IsOutOfMemory(std::runtime_error("NNAPI driver reported out of memory")));
 }
-#endif
 
-// ---- run failures ----------------------------------------------------------
+// ---- the report --------------------------------------------------------------------
+
+TEST_F(ProviderLadderTest, MessagesAreOneLineAndAtMost400Chars) {
+  Recorder r;
+  auto res = RunProviderLadder("xnnpack\ncpu", "test", [&](const ProviderStep& s, std::string* error) {
+    if (s.engine_provider == "xnnpack") {
+      *error = std::string(1000, 'x') + "\nsecond line";
+      return false;
+    }
+    return true;
+  });
+  ASSERT_EQ(res.attempts.size(), 2u);
+  EXPECT_EQ(res.attempts[0].message.size(), 400u);
+  EXPECT_EQ(res.attempts[0].message.find('\n'), std::string::npos);
+  EXPECT_EQ(OneLineMessage("a\nb\tc"), "a b c");
+  // Never cut inside a UTF-8 sequence.
+  const std::string utf8 = std::string(399, 'a') + "\xC3\xA4";
+  EXPECT_EQ(OneLineMessage(utf8).size(), 399u);
+}
+
+TEST_F(ProviderLadderTest, ReportJsonListsEveryAttempt) {
+  SetHostFactsForTesting(Android(26));
+  Recorder r;
+  r.behaviour["xnnpack"] = "false";
+  const auto res = r.Run("nnapi\nxnnpack\ncpu");
+  const std::string json = res.ReportJson();
+  EXPECT_EQ(json.find("{\"kind\":\"ok\",\"provider\":\"cpu\",\"attempts\":["), 0u) << json;
+  EXPECT_NE(json.find("{\"provider\":\"nnapi\",\"outcome\":\"unavailable\",\"reason\":\"os_version\","), std::string::npos)
+      << json;
+  EXPECT_NE(json.find("\"provider\":\"xnnpack\",\"outcome\":\"failed\",\"reason\":\"create_failed\",\"message\":\"create failed at xnnpack\","),
+            std::string::npos)
+      << json;
+  EXPECT_NE(json.find("{\"provider\":\"cpu\",\"outcome\":\"created\",\"durationMs\":"), std::string::npos) << json;
+}
+
+// ---- run failures ------------------------------------------------------------------
 
 TEST_F(ProviderLadderTest, ProviderFailedCodeOnlyOffCpu) {
   EXPECT_EQ(ProviderFailedCode("TTS", "cpu"), "");
@@ -339,15 +520,29 @@ TEST_F(ProviderLadderTest, ProviderFailedCodeOnlyOffCpu) {
   EXPECT_EQ(ProviderFailedCode("TTS", "coreml"), "TTS_PROVIDER_FAILED");
   EXPECT_EQ(ProviderFailedCode("SPEAKER_EMBEDDING", "nnapi"), "SPEAKER_EMBEDDING_PROVIDER_FAILED");
   EXPECT_EQ(ProviderFailedMessage("Run failed", "coreml"), "Run failed (execution provider coreml)");
-  EXPECT_EQ(ProviderName("coreml:/x/y.config"), "coreml");
-  EXPECT_EQ(ProviderName(" CPU "), "cpu");
-  EXPECT_EQ(ProviderName(""), "cpu");
 }
 
-// ---- real Core ML (host ONNX Runtime) ---------------------------------------
+// ---- real Core ML (host ONNX Runtime) ----------------------------------------------
 
 #if defined(__APPLE__)
+TEST_F(ProviderLadderTest, RealCoreMlScratchAppendRejectsUnknownKeys) {
+  ClearHostFactsForTesting();
+  ClearOrtAvailableProvidersForTesting();
+  TempDir dir;
+  const std::string file = dir.Write("p.config", "NoSuchCoreMLOption=1\n");
+  Recorder r;
+  const auto res = r.Run("coreml:" + file + "\ncpu", EngineKind::kOwnSession);
+  EXPECT_TRUE(res.ok);
+  EXPECT_EQ(res.execution_provider, "cpu");
+  EXPECT_EQ(r.built, (V{"cpu"}));
+  ASSERT_GE(res.attempts.size(), 1u);
+  EXPECT_EQ(res.attempts[0].reason, "options_rejected");
+  EXPECT_NE(res.attempts[0].message.find("NoSuchCoreMLOption"), std::string::npos) << res.attempts[0].message;
+}
+
 TEST_F(ProviderLadderTest, ProbeCompilesTheEmbeddedModel) {
+  ClearHostFactsForTesting();
+  ClearOrtAvailableProvidersForTesting();
   TempDir scratch;
   const CoreMlProbeResult r = ProbeCoreMl({}, scratch.path());
   EXPECT_TRUE(r.provider_compiled);
@@ -356,12 +551,13 @@ TEST_F(ProviderLadderTest, ProbeCompilesTheEmbeddedModel) {
   EXPECT_TRUE(r.ran);
   EXPECT_TRUE(r.output_matches) << r.error;
   EXPECT_TRUE(r.can_init());
-  EXPECT_EQ(r.format, kMlp);
-  // The probe cleans up its cache directory.
+  EXPECT_EQ(r.format, "CoreML (ModelFormat=NeuralNetwork)");
   EXPECT_TRUE(fs::is_empty(scratch.path()));
 }
 
 TEST_F(ProviderLadderTest, ProbeRejectsGarbage) {
+  ClearHostFactsForTesting();
+  ClearOrtAvailableProvidersForTesting();
   TempDir scratch;
   const CoreMlProbeResult r = ProbeCoreMl({1, 2, 3, 4}, scratch.path());
   EXPECT_FALSE(r.can_init());

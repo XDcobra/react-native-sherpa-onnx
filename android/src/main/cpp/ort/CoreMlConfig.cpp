@@ -1,19 +1,11 @@
 #include "ort/CoreMlConfig.h"
 
-#include <atomic>
 #include <cctype>
 #include <cstdio>
-#include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <sstream>
-#include <system_error>
 
 #include "ort/OrtProviderLog.h"
-
-#if defined(__APPLE__) || defined(__ANDROID__) || defined(__linux__)
-#include <unistd.h>
-#endif
 
 #if defined(__has_include)
 #if __has_include(<onnxruntime/core/session/onnxruntime_c_api.h>)
@@ -24,10 +16,13 @@
 #endif
 
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <sys/sysctl.h>
 #endif
 
-namespace fs = std::filesystem;
+#if defined(__ANDROID__)
+#include <android/api-level.h>
+#endif
 
 namespace sherpa_onnx {
 namespace {
@@ -37,26 +32,34 @@ std::mutex& StateMutex() {
   return m;
 }
 
-struct OsVersion {
-  int major = 0;
-  int minor = 0;
-};
-
-OsVersion ReadOsVersion() {
-  OsVersion v;
-#if defined(__APPLE__)
+HostFacts ReadHostFacts() {
+  HostFacts f;
+#if defined(__ANDROID__)
+  f.platform = HostPlatform::kAndroid;
+  f.android_api = android_get_device_api_level();
+#elif defined(__APPLE__)
+#if TARGET_OS_IPHONE
+  f.platform = HostPlatform::kIos;
+#else
+  f.platform = HostPlatform::kMacos;
+#endif
   char buf[64] = {0};
   size_t len = sizeof(buf);
   if (sysctlbyname("kern.osproductversion", buf, &len, nullptr, 0) == 0) {
-    std::sscanf(buf, "%d.%d", &v.major, &v.minor);
+    std::sscanf(buf, "%d.%d", &f.os_major, &f.os_minor);
   }
 #endif
-  return v;
+  return f;
 }
 
-OsVersion& OsVersionStorage() {
-  static OsVersion v = ReadOsVersion();
-  return v;
+struct HostOverride {
+  bool set = false;
+  HostFacts facts;
+};
+
+HostOverride& HostOverrideStorage() {
+  static HostOverride o;
+  return o;
 }
 
 std::string Trim(const std::string& s) {
@@ -90,40 +93,6 @@ bool ReadConfigFile(const std::string& path, OrtOptionMap* out) {
   return true;
 }
 
-uint64_t Fnv1a(std::string_view s) {
-  uint64_t h = 1469598103934665603ULL;
-  for (unsigned char c : s) {
-    h ^= c;
-    h *= 1099511628211ULL;
-  }
-  return h;
-}
-
-// Writes `content` to a temp file next to `path` and renames it over `path`:
-// an engine that reads the file while another init writes it never sees half of it.
-bool WriteFileAtomically(const std::string& path, const std::string& content) {
-  static std::atomic<uint64_t> counter{0};
-#if defined(__APPLE__) || defined(__ANDROID__) || defined(__linux__)
-  const std::string tmp = path + ".tmp" + std::to_string(::getpid()) + "-" +
-                          std::to_string(counter.fetch_add(1));
-#else
-  const std::string tmp = path + ".tmp" + std::to_string(counter.fetch_add(1));
-#endif
-  {
-    std::ofstream os(tmp, std::ios::trunc);
-    if (!os.is_open()) return false;
-    os << content;
-    if (!os.good()) return false;
-  }
-  std::error_code ec;
-  fs::rename(tmp, path, ec);
-  if (ec) {
-    fs::remove(tmp, ec);
-    return false;
-  }
-  return true;
-}
-
 struct ProvidersOverride {
   bool set = false;
   std::vector<std::string> providers;
@@ -136,19 +105,21 @@ ProvidersOverride& ProvidersOverrideStorage() {
 
 }  // namespace
 
-void SetCoreMlOsVersionForTesting(int major, int minor) {
+HostFacts CurrentHostFacts() {
   std::lock_guard<std::mutex> lock(StateMutex());
-  OsVersionStorage() = OsVersion{major, minor};
+  if (HostOverrideStorage().set) return HostOverrideStorage().facts;
+  static const HostFacts facts = ReadHostFacts();
+  return facts;
 }
 
-int CoreMlOsMajor() {
+void SetHostFactsForTesting(const HostFacts& facts) {
   std::lock_guard<std::mutex> lock(StateMutex());
-  return OsVersionStorage().major;
+  HostOverrideStorage() = HostOverride{true, facts};
 }
 
-bool IsCoreMlProvider(std::string_view provider) {
-  const std::string s = ToLower(Trim(std::string(provider)));
-  return s == "coreml" || s.rfind("coreml:", 0) == 0;
+void ClearHostFactsForTesting() {
+  std::lock_guard<std::mutex> lock(StateMutex());
+  HostOverrideStorage() = HostOverride{};
 }
 
 bool IsOrtSessionConfigKey(const std::string& key) {
@@ -157,46 +128,41 @@ bool IsOrtSessionConfigKey(const std::string& key) {
          key == "EnableCpuMemArena" || key == "DEBUG" || key.rfind("SessionConfig.", 0) == 0;
 }
 
-CoreMlRequest ParseCoreMlRequest(std::string_view provider) {
-  CoreMlRequest req;
-  if (!IsCoreMlProvider(provider)) return req;
-  const std::string s = Trim(std::string(provider));
-  const size_t colon = s.find(':');
-  if (colon == std::string::npos) return req;
-  req.file = Trim(s.substr(colon + 1));
+ProviderSpec ParseProviderSpec(std::string_view provider) {
+  ProviderSpec spec;
+  spec.raw = Trim(std::string(provider));
+  const size_t colon = spec.raw.find(':');
+  spec.name = ToLower(Trim(colon == std::string::npos ? spec.raw : spec.raw.substr(0, colon)));
+  if (spec.name.empty()) spec.name = "cpu";
+  if (colon == std::string::npos) return spec;
+  spec.file = Trim(spec.raw.substr(colon + 1));
   OrtOptionMap all;
-  if (req.file.empty() || !ReadConfigFile(req.file, &all)) {
-    req.error = "Failed to open provider config file: " + req.file;
-    return req;
+  if (spec.file.empty() || !ReadConfigFile(spec.file, &all)) {
+    spec.error = "Failed to open provider config file: " + spec.file;
+    return spec;
   }
   for (auto& kv : all) {
     if (IsOrtSessionConfigKey(kv.first)) {
-      req.session_keys.emplace(kv.first, kv.second);
+      spec.session_keys.emplace(kv.first, kv.second);
     } else {
-      req.ep_options.emplace(kv.first, kv.second);
+      spec.ep_options.emplace(kv.first, kv.second);
     }
   }
-  return req;
+  return spec;
 }
 
-std::string WriteCoreMlProviderConfig(const OrtOptionMap& keys) {
-  std::ostringstream content;
-  content << "# Written by react-native-sherpa-onnx for the CoreML execution provider.\n";
-  for (const auto& kv : keys) content << kv.first << "=" << kv.second << "\n";
-  const std::string text = content.str();
-  std::error_code ec;
-  const std::string dir = (fs::temp_directory_path(ec) / "sherpa-onnx-coreml").string();
-  fs::create_directories(dir, ec);
-  // One file per content: engines built at the same time share it only when it is the same.
-  char name[64];
-  std::snprintf(name, sizeof(name), "/provider-%016llx.config",
-                static_cast<unsigned long long>(Fnv1a(text)));
-  const std::string file = dir + name;
-  if (!WriteFileAtomically(file, text)) {
-    OrtProviderLog("Failed to write the CoreML provider config %s", file.c_str());
-    return "";
+std::vector<std::string> SplitProviderRequest(std::string_view encoded) {
+  std::vector<std::string> out;
+  size_t begin = 0;
+  while (begin <= encoded.size()) {
+    size_t end = encoded.find('\n', begin);
+    if (end == std::string_view::npos) end = encoded.size();
+    const std::string entry = Trim(std::string(encoded.substr(begin, end - begin)));
+    if (!entry.empty()) out.push_back(entry);
+    begin = end + 1;
   }
-  return file;
+  if (out.empty()) out.push_back("cpu");
+  return out;
 }
 
 void SetOrtAvailableProvidersForTesting(const std::vector<std::string>& providers) {

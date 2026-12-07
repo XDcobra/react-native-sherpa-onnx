@@ -1,26 +1,152 @@
 #include "ort/ProviderLadder.h"
 
+#include <atomic>
 #include <cctype>
-#include <utility>
+#include <cstdio>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ort/OrtProviderLog.h"
 
-#if defined(__has_include)
-#if __has_include(<onnxruntime/core/session/onnxruntime_c_api.h>)
-#include <onnxruntime/core/session/onnxruntime_c_api.h>
-#elif __has_include(<onnxruntime_c_api.h>)
-#include <onnxruntime_c_api.h>
-#endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
 #endif
 
 namespace sherpa_onnx {
+namespace {
+
+HostPlatform CompiledPlatform() {
+#if defined(__ANDROID__)
+  return HostPlatform::kAndroid;
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+  return HostPlatform::kIos;
+#elif defined(__APPLE__)
+  return HostPlatform::kMacos;
+#else
+  return HostPlatform::kOther;
+#endif
+}
+
+bool IsKnownProvider(const std::string& name) {
+  return name == "cpu" || name == "xnnpack" || name == "nnapi" || name == "coreml" ||
+         name == "qnn" || name == "cuda" || name == "trt" || name == "directml" ||
+         name == "openvino";
+}
+
+PrecheckResult Unavailable(const char* reason, std::string message) {
+  PrecheckResult r;
+  r.ok = false;
+  r.outcome = "unavailable";
+  r.reason = reason;
+  r.message = std::move(message);
+  return r;
+}
+
+PrecheckResult Rejected(std::string message) {
+  PrecheckResult r;
+  r.ok = false;
+  r.outcome = "failed";
+  r.reason = "options_rejected";
+  r.message = std::move(message);
+  return r;
+}
+
+bool IsApple(HostPlatform p) { return p == HostPlatform::kIos || p == HostPlatform::kMacos; }
+
+std::string PlatformName(HostPlatform p) {
+  switch (p) {
+    case HostPlatform::kAndroid: return "Android";
+    case HostPlatform::kIos: return "iOS";
+    case HostPlatform::kMacos: return "macOS";
+    default: return "this platform";
+  }
+}
+
+bool HasOrtProvider(const char* ep, bool* list_known) {
+  const std::vector<std::string> available = OrtAvailableProviders();
+  *list_known = !available.empty();
+  for (const std::string& n : available) {
+    if (n == ep) return true;
+  }
+  return false;
+}
+
+std::atomic<bool>& LoggedFlag(int i) {
+  static std::atomic<bool> flags[3];
+  return flags[i];
+}
+
+void LogOnce(int i, const char* fmt, const char* a, const char* b) {
+  if (LoggedFlag(i).exchange(true)) return;
+  OrtProviderLog(fmt, a, b);
+}
+
+std::mutex& FactsMutex() {
+  static std::mutex m;
+  return m;
+}
+struct FactsOverride {
+  bool set = false;
+  SherpaBuildFacts facts;
+};
+FactsOverride& FactsOverrideStorage() {
+  static FactsOverride o;
+  return o;
+}
+
+void AppendJsonString(std::string* out, const std::string& s) {
+  out->push_back('"');
+  for (unsigned char c : s) {
+    switch (c) {
+      case '"': *out += "\\\""; break;
+      case '\\': *out += "\\\\"; break;
+      case '\n': *out += "\\n"; break;
+      case '\r': *out += "\\r"; break;
+      case '\t': *out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+          *out += buf;
+        } else {
+          out->push_back(static_cast<char>(c));
+        }
+    }
+  }
+  out->push_back('"');
+}
+
+}  // namespace
+
+SherpaBuildFacts CurrentSherpaBuildFacts() {
+  {
+    std::lock_guard<std::mutex> lock(FactsMutex());
+    if (FactsOverrideStorage().set) return FactsOverrideStorage().facts;
+  }
+  SherpaBuildFacts f;
+  f.nnapi = SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithNnapi;
+  f.coreml_options = SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithCoreMlOptions;
+  f.nnapi_xnnpack_options =
+      SHERPA_ONNX_PREBUILT_VERSION_CODE >= kFirstPrebuiltWithNnapiXnnpackOptions;
+  return f;
+}
+
+void SetSherpaBuildFactsForTesting(const SherpaBuildFacts& facts) {
+  std::lock_guard<std::mutex> lock(FactsMutex());
+  FactsOverrideStorage() = FactsOverride{true, facts};
+}
+
+void ClearSherpaBuildFactsForTesting() {
+  std::lock_guard<std::mutex> lock(FactsMutex());
+  FactsOverrideStorage() = FactsOverride{};
+}
 
 std::string ProviderName(std::string_view provider) {
   std::string s(provider.substr(0, provider.find(':')));
-  size_t b = 0;
-  size_t e = s.size();
+  std::size_t b = 0;
+  std::size_t e = s.size();
   while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
   while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
   s = s.substr(b, e - b);
@@ -30,78 +156,173 @@ std::string ProviderName(std::string_view provider) {
 
 bool IsAcceleratedProvider(std::string_view provider) { return ProviderName(provider) != "cpu"; }
 
-std::vector<ProviderStep> PlanProviderSteps(std::string_view requested) {
-  std::vector<ProviderStep> steps;
-  for (OrtProviderAttempt& attempt : PlanOrtProviderAttempts(requested)) {
-    ProviderStep step;
-    step.attempt = std::move(attempt);
-    step.engine_provider = step.attempt.provider;
-    if (step.attempt.IsCoreMl()) {
-      if (!step.attempt.config_file.empty()) {
-        // The caller's file goes to the engine as it is.
-        step.engine_provider = "coreml:" + step.attempt.config_file;
-      } else if (!step.attempt.coreml_options.empty()) {
-        const std::string file = WriteCoreMlProviderConfig(step.attempt.coreml_options);
-        // Without the file the step would be plain `coreml`, the next step: skip it.
-        if (file.empty()) continue;
-        step.engine_provider = "coreml:" + file;
-      }
-    }
-    steps.push_back(std::move(step));
-  }
-  return steps;
+std::string OneLineMessage(const std::string& text, std::size_t max) {
+  std::string s;
+  s.reserve(text.size() < max ? text.size() : max);
+  for (char c : text) s.push_back(c == '\n' || c == '\r' || c == '\t' ? ' ' : c);
+  std::size_t b = 0;
+  std::size_t e = s.size();
+  while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+  while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
+  s = s.substr(b, e - b);
+  if (s.size() <= max) return s;
+  std::size_t cut = max;
+  // Do not end inside a UTF-8 sequence.
+  while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+  return s.substr(0, cut);
 }
 
-bool CheckCoreMlStepOptions(const ProviderStep& step, std::string* error) {
-#if defined(__APPLE__) && defined(ORT_API_VERSION)
-  const OrtApiBase* base = OrtGetApiBase();
-  const OrtApi* api = base != nullptr ? base->GetApi(ORT_API_VERSION) : nullptr;
-  if (api == nullptr) return true;
-  bool available = false;
-  for (const std::string& n : OrtAvailableProviders()) {
-    if (n == "CoreMLExecutionProvider") available = true;
+PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
+  const std::string& name = spec.name;
+  if (!IsKnownProvider(name)) {
+    return Unavailable("unknown_provider", "No engine knows the execution provider '" + name + "'");
   }
-  if (!available) {
-    *error = "CoreMLExecutionProvider is not in this ONNX Runtime";
-    return false;
+  if (name == "cpu") return PrecheckResult{};
+  if (!spec.error.empty()) return Rejected(spec.error);
+  // qnn keeps its own artifacts and rules: sherpa-onnx decides.
+  if (name == "qnn") return PrecheckResult{};
+
+  const HostFacts host = CurrentHostFacts();
+  if (name == "coreml") {
+    if (!IsApple(host.platform)) {
+      return Unavailable("platform", "Core ML is for Apple platforms only, not " +
+                                         PlatformName(host.platform));
+    }
+    if (host.platform == HostPlatform::kIos && host.os_major > 0 &&
+        (host.os_major < kCoreMlMinIosMajor ||
+         (host.os_major == kCoreMlMinIosMajor && host.os_minor < kCoreMlMinIosMinor))) {
+      return Unavailable("os_version", "Core ML needs iOS " + std::to_string(kCoreMlMinIosMajor) +
+                                           "." + std::to_string(kCoreMlMinIosMinor) +
+                                           " or later (this is iOS " +
+                                           std::to_string(host.os_major) + "." +
+                                           std::to_string(host.os_minor) + ")");
+    }
+  } else if (name == "nnapi") {
+    if (host.platform != HostPlatform::kAndroid) {
+      return Unavailable("platform", "NNAPI is for Android only, not " + PlatformName(host.platform));
+    }
+    if (host.android_api > 0 && host.android_api < kNnapiMinAndroidApi) {
+      return Unavailable("os_version", "NNAPI needs Android API level " +
+                                           std::to_string(kNnapiMinAndroidApi) +
+                                           " or later (this is API " +
+                                           std::to_string(host.android_api) + ")");
+    }
   }
-  OrtSessionOptions* options = nullptr;
-  if (OrtStatus* s = api->CreateSessionOptions(&options)) {
-    api->ReleaseStatus(s);
-    return true;
+
+  const char* ep = OrtEpNameOf(name);
+  if (ep[0] != '\0') {
+    bool list_known = false;
+    if (!HasOrtProvider(ep, &list_known) && list_known) {
+      if (name == "xnnpack" && host.platform == HostPlatform::kIos) {
+        return Unavailable("platform", "XNNPACK is not part of ONNX Runtime on iOS");
+      }
+      return Unavailable("not_compiled",
+                         std::string(ep) + " is not in this ONNX Runtime");
+    }
   }
-  std::vector<const char*> keys;
-  std::vector<const char*> values;
-  for (const auto& kv : step.attempt.coreml_options) {
-    keys.push_back(kv.first.c_str());
-    values.push_back(kv.second.c_str());
+
+  if (kind == EngineKind::kSherpa && name == "nnapi" && !CurrentSherpaBuildFacts().nnapi) {
+    return Unavailable("not_compiled",
+                       "This sherpa-onnx build compiles NNAPI out (it checks the Android API level "
+                       "at build time); the SDK's own sessions can still use nnapi");
   }
-  OrtStatus* status = api->SessionOptionsAppendExecutionProvider(options, "CoreML", keys.data(),
-                                                                 values.data(), keys.size());
-  bool ok = status == nullptr;
-  if (!ok) {
-    const char* msg = api->GetErrorMessage(status);
-    *error = std::string("CoreML rejected the options: ") + (msg != nullptr ? msg : "");
-    api->ReleaseStatus(status);
+
+  // Compute units that do not exist on this iOS version: Core ML API of iOS 16.
+  if (name == "coreml") {
+    auto cu = spec.ep_options.find(kCoreMlComputeUnits);
+    if (cu != spec.ep_options.end() && cu->second == "CPUAndNeuralEngine" &&
+        host.platform == HostPlatform::kIos && host.os_major > 0 &&
+        host.os_major < kCoreMlNeuralEngineUnitsIosMajor) {
+      return Rejected("MLComputeUnits=CPUAndNeuralEngine needs iOS " +
+                      std::to_string(kCoreMlNeuralEngineUnitsIosMajor) + " or later (this is iOS " +
+                      std::to_string(host.os_major) + "." + std::to_string(host.os_minor) + ")");
+    }
   }
-  api->ReleaseSessionOptions(options);
-  return ok;
-#else
-  (void)step;
-  (void)error;
-  return true;
-#endif
+
+  // The scratch append is real ONNX Runtime code: only where the host facts are this build's own.
+  if (host.platform == CompiledPlatform() && (name == "coreml" || name == "xnnpack" ||
+                                              name == "nnapi")) {
+    OrtProviderAttempt attempt = OrtProviderAttemptFromSpec(spec);
+    std::string error;
+    if (!CheckOrtProviderOptions(attempt, &error)) return Rejected(error);
+  }
+  return PrecheckResult{};
+}
+
+ProviderStep MakeProviderStep(const ProviderSpec& spec, EngineKind kind) {
+  ProviderStep step;
+  step.attempt = OrtProviderAttemptFromSpec(spec);
+  step.engine_provider = spec.raw.empty() ? "cpu" : spec.raw;
+  if (kind != EngineKind::kSherpa || spec.file.empty()) return step;
+  const SherpaBuildFacts facts = CurrentSherpaBuildFacts();
+  if (spec.name == "coreml" && !facts.coreml_options) {
+    step.engine_provider = "coreml";
+    LogOnce(0,
+            "sherpa-onnx engines of this build ignore the keys of `%s:<file>` (they need a "
+            "sherpa-onnx prebuilt with provider options); %s runs with ONNX Runtime's defaults "
+            "there. The SDK's own sessions apply them.",
+            "coreml", "coreml");
+  } else if ((spec.name == "nnapi" || spec.name == "xnnpack") && !facts.nnapi_xnnpack_options) {
+    step.engine_provider = spec.name;
+    LogOnce(spec.name == "nnapi" ? 1 : 2,
+            "sherpa-onnx engines of this build ignore the keys of `%s:<file>` (they need a "
+            "sherpa-onnx prebuilt that forwards them); %s runs with its defaults there. The "
+            "SDK's own sessions apply them.",
+            spec.name.c_str(), spec.name.c_str());
+  }
+  return step;
 }
 
 void LogProviderStepWon(const ProviderStep& step, const char* what) {
   const char* who = what != nullptr ? what : "engine";
   if (step.attempt.IsCoreMl()) {
-    // The step names the options the SDK requested; where the nodes run is in
+    // The attempt names the options the SDK requested; where the nodes run is in
     // ONNX Runtime's log (and LogOrtSessionPlacement for the SDK's own sessions).
-    OrtProviderLog("%s: execution provider coreml, step %s", who, step.attempt.Describe().c_str());
+    OrtProviderLog("%s: execution provider coreml, %s", who, step.attempt.Describe().c_str());
   } else if (IsAcceleratedProvider(step.attempt.provider)) {
     OrtProviderLog("%s: execution provider %s", who, ProviderName(step.attempt.provider).c_str());
   }
+}
+
+namespace ladder_detail {
+void LogAttempt(const ProviderAttemptInfo& a, const char* what) {
+  if (a.outcome == "created") return;
+  OrtProviderLog("%s: execution provider attempt %s: %s (%s)%s%s", what != nullptr ? what : "engine",
+                 a.provider.c_str(), a.outcome.c_str(), a.reason.c_str(),
+                 a.message.empty() ? "" : ": ", a.message.c_str());
+}
+}  // namespace ladder_detail
+
+std::string ProviderLadderResult::AttemptsJson() const {
+  std::string out = "[";
+  for (std::size_t i = 0; i < attempts.size(); ++i) {
+    const ProviderAttemptInfo& a = attempts[i];
+    if (i > 0) out += ",";
+    out += "{\"provider\":";
+    AppendJsonString(&out, a.provider);
+    out += ",\"outcome\":";
+    AppendJsonString(&out, a.outcome);
+    if (!a.reason.empty()) {
+      out += ",\"reason\":";
+      AppendJsonString(&out, a.reason);
+    }
+    if (!a.message.empty()) {
+      out += ",\"message\":";
+      AppendJsonString(&out, a.message);
+    }
+    out += ",\"durationMs\":" + std::to_string(a.duration_ms) + "}";
+  }
+  out += "]";
+  return out;
+}
+
+std::string ProviderLadderResult::ReportJson() const {
+  const char* kind = ok ? "ok" : out_of_memory ? "out_of_memory" : provider_failed ? "provider_failed"
+                                                                                    : "init_failed";
+  std::string out = std::string("{\"kind\":\"") + kind + "\",\"provider\":";
+  AppendJsonString(&out, ok ? execution_provider : last_provider);
+  out += ",\"attempts\":" + AttemptsJson() + "}";
+  return out;
 }
 
 }  // namespace sherpa_onnx

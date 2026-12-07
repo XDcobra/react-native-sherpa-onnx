@@ -1,10 +1,13 @@
 /**
  * Execution providers for the SDK's own ONNX Runtime sessions (OCR,
- * alignment, pyannote, sortformer), in sherpa-onnx's fallback style: an EP
- * that is missing or cannot be appended logs and stays on cpu. The init steps
- * of a requested provider (PlanOrtProviderAttempts) are the same for both
- * layers; each step's provider string means the same to a sherpa-onnx engine
- * and to an SDK session (OrtProviderAttemptFor).
+ * alignment, pyannote, sortformer). One request entry (`<name>` or
+ * `<name>:<file>`, ort/CoreMlConfig.h) becomes one OrtProviderAttempt
+ * (OrtProviderAttemptFor), and the same entry means the same to a sherpa-onnx
+ * engine. The init attempt list lives in ort/ProviderLadder.h: it checks each
+ * attempt before it is built (CheckOrtProviderOptions) and reports what it
+ * tried. ApplyOrtProviderAttempt throws when the EP cannot be appended, so a
+ * session never runs on cpu while the attempt names another provider; only
+ * ApplyOrtProvider (no attempt list around it) logs and stays on cpu.
  */
 #pragma once
 
@@ -33,66 +36,67 @@ struct OrtSessionOptions;
 
 namespace sherpa_onnx {
 
-/** One provider configuration tried when a session is created. */
+/** One execution-provider configuration for a session. */
 struct OrtProviderAttempt {
-  /** `cpu`, `xnnpack`, `nnapi`, `coreml`, or the caller's unknown string. */
+  /** Lower case: `cpu`, `xnnpack`, `nnapi`, `coreml`, `qnn`, or the caller's other name. */
   std::string provider;
-  /** CoreML only: the EP options; `ModelFormat` names the step. */
-  OrtOptionMap coreml_options;
-  /** Session keys of the caller's `coreml:<file>` (LogSeverityLevel, SessionConfig.<key>, ...). */
+  /** The provider keys of the caller's `<name>:<file>`. */
+  OrtOptionMap ep_options;
+  /** Session keys of the caller's file (LogSeverityLevel, SessionConfig.<key>, ...). */
   OrtOptionMap session_keys;
-  /** CoreML only: the caller's `coreml:<file>` this attempt is ("" = the SDK's step). */
+  /** The caller's `<name>:<file>` ("" without one). */
   std::string config_file;
 
   bool IsCoreMl() const { return provider == "coreml"; }
-  /** For logs: `CoreML (ModelFormat=MLProgram)`, `cpu`, ... */
+  /** For logs: `CoreML (ModelFormat=NeuralNetwork)`, `cpu`, ... */
   std::string Describe() const;
 };
 
-/**
- * The init steps for a requested `provider`:
- * - `coreml`, iOS 17+: ML Program first (`ModelFormat=MLProgram`), then ONNX
- *   Runtime's defaults (NeuralNetwork), then cpu.
- * - `coreml`, below iOS 17 (the SDK supports iOS 15.1+): NeuralNetwork (ONNX
- *   Runtime's defaults), then cpu. Core ML works there, but only with the
- *   NeuralNetwork format: on iOS 16 it can abort the process while it loads an
- *   ML Program, which no fallback catches.
- * - `coreml:<file>`: the caller's file is the one Core ML step on every iOS
- *   version, used as it is (its `ModelFormat` decides the format; without
- *   one, NeuralNetwork), then cpu. A file that cannot be read: cpu.
- *   `MLComputeUnits` values: see `ExecutionProvider` in src/provider.ts.
- * - every other provider (cpu, xnnpack, nnapi, qnn, ...): one step, as
- *   requested; a create failure fails the init.
- * A provider ONNX Runtime does not list, or a name no engine knows: cpu.
- */
-std::vector<OrtProviderAttempt> PlanOrtProviderAttempts(std::string_view provider);
+/** ONNX Runtime's name of the EP a provider name stands for ("" = none known). */
+const char* OrtEpNameOf(const std::string& provider);
+
+OrtProviderAttempt OrtProviderAttemptFromSpec(const ProviderSpec& spec);
 
 /**
- * The one attempt an engine provider string names (a step's provider string,
- * or a provider passed without the init fallback): `coreml` = ONNX Runtime's
- * defaults, `coreml:<file>` = the file's keys. What ONNX Runtime lacks: cpu.
+ * The one attempt an engine provider string names. `cpu` for an empty string.
+ * An unknown name stays as it is (ApplyOrtProviderAttempt logs and stays on cpu).
  */
 OrtProviderAttempt OrtProviderAttemptFor(std::string_view engine_provider);
 
-/** Appends the attempt's EP to `options`. Never throws; a failure logs and leaves cpu. */
+/**
+ * Appends the attempt's EP to `options` (nothing for cpu). false with `*error`
+ * when the EP is not available here or ONNX Runtime rejects the keys. Does not
+ * touch the caller's session keys.
+ */
+bool AppendOrtProvider(const OrtApi* api, OrtSessionOptions* options,
+                       const OrtProviderAttempt& attempt, std::string* error);
+
+/**
+ * Pre-check: a scratch append of the attempt's EP and keys on throw-away session
+ * options, so a rejected option is known before an engine is built. true when it
+ * is accepted (or cannot be checked here), false with `*error` when ONNX Runtime
+ * rejects it.
+ */
+bool CheckOrtProviderOptions(const OrtProviderAttempt& attempt, std::string* error);
+
+/**
+ * Appends the attempt's EP and session keys to `options`. Throws std::runtime_error
+ * when the EP cannot be appended (the init ladder reports it as a failed attempt).
+ */
 void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,
                              const OrtProviderAttempt& attempt);
 
 /** Appends the EP `provider` names (OrtProviderAttemptFor). `api` / `options` null is a no-op. */
 void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider);
 
-/** Logs one fallback step in sherpa-onnx's style. */
-void LogOrtProviderFallback(const OrtProviderAttempt& failed, const OrtProviderAttempt& next,
-                            const char* what, const char* error);
-
 /**
- * CoreML attempts only: logs how ONNX Runtime placed the session's nodes
- * ("CoreML <what>: <format> partitions=P nodes=M of N"), the GetCapability
- * summary that ONNX Runtime itself logs only at INFO / WARNING. Returns P, or
- * -1 when unknown / not CoreML.
+ * Logs how ONNX Runtime placed the session's nodes ("<EP> <what>: <format>
+ * partitions=P nodes=M of N"), the GetCapability summary that ONNX Runtime itself
+ * logs only at INFO / WARNING. Logging only: it is not part of the API. Returns
+ * P, or -1 when unknown / cpu.
  */
 int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
-                            const OrtProviderAttempt& attempt, const char* what);
+                           const OrtProviderAttempt& attempt, const char* what);
 
 #if defined(SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX)
 inline void ApplyOrtProvider(Ort::SessionOptions& options, std::string_view provider) {

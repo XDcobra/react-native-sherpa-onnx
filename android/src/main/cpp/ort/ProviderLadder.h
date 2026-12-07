@@ -1,28 +1,38 @@
 /**
- * Engine-level execution-provider fallback at init, for every engine (the
+ * Engine-level execution-provider attempts at init, for every engine (the
  * sherpa-onnx engines and the SDK's own ONNX Runtime sessions).
  *
- * The requested provider becomes a list of steps (PlanOrtProviderAttempts):
- * - `coreml`, iOS 17+: ML Program first (`coreml:<temp file>` with only
- *   `ModelFormat=MLProgram`), then plain `coreml` (ONNX Runtime's defaults:
- *   NeuralNetwork), then `cpu`;
- * - `coreml`, below iOS 17 (iOS 15.1 to 16): plain `coreml` (NeuralNetwork),
- *   then `cpu`; Core ML works there, but only with the NeuralNetwork format;
- * - `coreml:<file>`: the one Core ML step (its `ModelFormat` decides the
- *   format); the caller's string goes to the engine unchanged, then `cpu`;
- * - anything else (cpu, xnnpack, nnapi, qnn): one step, as requested.
- * Each step gets a provider string the engine passes on as it is; the SDK's own
- * sessions read it the same way (OrtProviderAttemptFor).
+ * The caller's request is a list (`ProviderRequest`; a string is a list of one).
+ * Native code gets it encoded, the entries joined by '\n' (SplitProviderRequest).
+ * Each entry is exactly ONE attempt, tried in order, and nothing is added: no
+ * implicit cpu step, no expansion by OS version, no silent remap. An entry is
+ * `<name>` or `<name>:<config file>` (ort/CoreMlConfig.h, one parser).
  *
- * A step counts when the engine builds with it. A failed step (the options are
- * rejected or engine creation fails) logs ("Failed to enable ... Fallback to
- * ...") and the next one is tried; out of memory ends the ladder
- * (ProviderLadderResult::out_of_memory); a failure of a later run is the caller's
- * (<MODULE>_PROVIDER_FAILED). Nothing is kept across inits. The result names the
- * provider of the step that won.
+ * Before an attempt is built, the pre-check (PrecheckProvider) looks at
+ * - the name (an unknown one is `unavailable` / `unknown_provider`),
+ * - the platform (`platform`: coreml needs Apple, nnapi needs Android),
+ * - the OS version (`os_version`: nnapi below Android API 27, coreml below
+ *   iOS 15.1),
+ * - the execution providers ONNX Runtime lists (`not_compiled`),
+ * - the sherpa-onnx build (`not_compiled`: ort/SherpaBuildFacts.h; the SDK's own
+ *   sessions do not depend on it),
+ * - the config file and a scratch append of the keys on throw-away session
+ *   options (`options_rejected`).
+ * An attempt that passes is built (`build`, guarded): created, or `failed` /
+ * `create_failed`. Out of memory ends the list (`failed` / `out_of_memory`,
+ * ProviderLadderResult::out_of_memory).
+ *
+ * The result names every attempt (provider as passed, outcome, reason, message,
+ * duration) and the provider that runs. When no attempt is created the result says
+ * how the module reports it: `<MODULE>_OUT_OF_MEMORY`, `<MODULE>_PROVIDER_FAILED`
+ * (phase `init`, the last attempt was not cpu) or `<MODULE>_INIT_FAILED` (the last
+ * attempt was cpu). A failure of a later run is the caller's
+ * (<MODULE>_PROVIDER_FAILED, phase `run`). Nothing is kept across inits.
  */
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <exception>
 #include <string>
 #include <string_view>
@@ -31,17 +41,34 @@
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/SherpaBuildFacts.h"
 
 namespace sherpa_onnx {
 
-/** One init step: what to try and the provider string to hand to the engine. */
-struct ProviderStep {
-  OrtProviderAttempt attempt;
-  /** `coreml:<config file>`, `coreml`, `cpu`, `xnnpack`, ... */
-  std::string engine_provider;
+/** Which layer builds the engine: sherpa-onnx's own session code or the SDK's ONNX Runtime sessions. */
+enum class EngineKind { kSherpa, kOwnSession };
+
+inline constexpr std::size_t kMaxProviderMessage = 400;
+
+/** One tried attempt, as the JS `ProviderAttempt`. */
+struct ProviderAttemptInfo {
+  /** The entry as the caller passed it, including `:<file>`. */
+  std::string provider;
+  /** `created`, `unavailable`, `failed`. */
+  std::string outcome;
+  /** `unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`, `create_failed`, `out_of_memory`; "" when created. */
+  std::string reason;
+  /** One line, at most kMaxProviderMessage bytes; "" when none. */
+  std::string message;
+  int64_t duration_ms = 0;
 };
 
-std::vector<ProviderStep> PlanProviderSteps(std::string_view requested);
+/** One init attempt: what to build and the provider string to hand to the engine. */
+struct ProviderStep {
+  OrtProviderAttempt attempt;
+  /** What the engine takes: `coreml`, `coreml:<file>`, `cpu`, `xnnpack`, ... */
+  std::string engine_provider;
+};
 
 /** Base name of a provider string, lower case: `coreml:<file>` -> `coreml`, "" -> `cpu`. */
 std::string ProviderName(std::string_view provider);
@@ -49,8 +76,22 @@ std::string ProviderName(std::string_view provider);
 /** True if `provider` is something other than cpu (the engine may fail where cpu would not). */
 bool IsAcceleratedProvider(std::string_view provider);
 
-/** CoreML steps: does ONNX Runtime accept the option map (append on scratch options)? */
-bool CheckCoreMlStepOptions(const ProviderStep& step, std::string* error);
+/** One line of at most `max` bytes (cut at a character boundary). */
+std::string OneLineMessage(const std::string& text, std::size_t max = kMaxProviderMessage);
+
+struct PrecheckResult {
+  bool ok = true;
+  /** When !ok: `unavailable` or `failed`. */
+  std::string outcome;
+  std::string reason;
+  std::string message;
+};
+
+/** The pre-check of one entry (see the file comment). Reads CurrentHostFacts() and CurrentSherpaBuildFacts(). */
+PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind);
+
+/** The step for an entry that passed the pre-check. Logs once when sherpa engines ignore its keys. */
+ProviderStep MakeProviderStep(const ProviderSpec& spec, EngineKind kind);
 
 void LogProviderStepWon(const ProviderStep& step, const char* what);
 
@@ -58,18 +99,33 @@ struct ProviderLadderResult {
   bool ok = false;
   /** The provider that runs, in the terms of the `provider` option: cpu, coreml, xnnpack, nnapi, qnn. */
   std::string execution_provider;
-  /** CoreML steps: `CoreML (ModelFormat=MLProgram)`; else the provider. */
+  /** CoreML: `CoreML (ModelFormat=NeuralNetwork)`; else the provider. */
   std::string step;
-  /** The last step's error when !ok. */
+  /** When !ok: the last attempt's message, `<provider>: <message>`. */
   std::string error;
-  /** One entry per failed step: `<step> create: <error>`. */
-  std::vector<std::string> fallbacks;
+  /** Every attempt in order (at least one). */
+  std::vector<ProviderAttemptInfo> attempts;
   /**
-   * A step ran out of memory (std::bad_alloc or an allocation-failure text).
-   * Out of memory ends the ladder: no later step is tried, and the caller
-   * reports its module's <MODULE>_OUT_OF_MEMORY code with `error`.
+   * A attempt ran out of memory (a typed std::bad_alloc or a process allocation
+   * failure text, sherpaonnx::IsOutOfMemory). Out of memory ends the list: no later
+   * attempt is tried, and the caller reports its module's <MODULE>_OUT_OF_MEMORY
+   * code with `error`. An accelerator's device-memory error is no out of memory.
    */
   bool out_of_memory = false;
+  /** !ok and not out of memory: every attempt failed and the last one was not cpu. */
+  bool provider_failed = false;
+  /** !ok: the last attempt's provider name (bare). */
+  std::string last_provider;
+
+  /** `[{"provider":...,"outcome":...,"reason":...,"message":...,"durationMs":N}, ...]` */
+  std::string AttemptsJson() const;
+  /**
+   * What a module reports to JS, as one JSON object:
+   * `{"kind":"ok|provider_failed|init_failed|out_of_memory","provider":<last bare name>,"attempts":[...]}`.
+   * `provider_failed` -> `<MODULE>_PROVIDER_FAILED` with phase `init`,
+   * `init_failed` -> `<MODULE>_INIT_FAILED`, `out_of_memory` -> `<MODULE>_OUT_OF_MEMORY`.
+   */
+  std::string ReportJson() const;
 };
 
 namespace ladder_detail {
@@ -88,44 +144,76 @@ bool Guarded(Fn&& fn, std::string* error, bool* out_of_memory) {
   }
   return false;
 }
+
+inline int64_t MillisSince(std::chrono::steady_clock::time_point t0) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+      .count();
+}
+
+void LogAttempt(const ProviderAttemptInfo& a, const char* what);
 }  // namespace ladder_detail
 
 /**
- * `build(step, &error) -> bool` creates the engine with `step.engine_provider`
- * and leaves nothing behind when it fails (a half-built engine is released
- * before it returns false or throws). It may throw.
+ * `requested` is the encoded request (entries joined by '\n'; one entry for a
+ * string). `build(step, &error) -> bool` creates the engine with
+ * `step.engine_provider` and leaves nothing behind when it fails (a half-built
+ * engine is released before it returns false or throws). It may throw; it must
+ * signal out of memory by throwing (std::bad_alloc, sherpaonnx::NativeBadAlloc),
+ * never by returning false. `kind` says whose session code builds the engine.
  */
 template <class Build>
-ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what,
-                                       Build&& build) {
+ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what, Build&& build,
+                                       EngineKind kind = EngineKind::kSherpa) {
   ProviderLadderResult r;
-  const std::vector<ProviderStep> steps = PlanProviderSteps(requested);
-  for (std::size_t i = 0; i < steps.size(); ++i) {
-    const ProviderStep& step = steps[i];
+  const std::vector<std::string> entries = SplitProviderRequest(requested);
+  for (const std::string& entry : entries) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const ProviderSpec spec = ParseProviderSpec(entry);
+    ProviderAttemptInfo info;
+    info.provider = spec.raw;
+    r.last_provider = spec.name;
+    const PrecheckResult pre = PrecheckProvider(spec, kind);
+    if (!pre.ok) {
+      info.outcome = pre.outcome;
+      info.reason = pre.reason;
+      info.message = OneLineMessage(pre.message);
+      info.duration_ms = ladder_detail::MillisSince(t0);
+      r.error = spec.name + ": " + pre.message;
+      ladder_detail::LogAttempt(info, what);
+      r.attempts.push_back(std::move(info));
+      continue;
+    }
+    const ProviderStep step = MakeProviderStep(spec, kind);
     std::string error;
     bool out_of_memory = false;
-    bool ok = !step.attempt.IsCoreMl() || CheckCoreMlStepOptions(step, &error);
+    const bool ok =
+        ladder_detail::Guarded([&] { return build(step, &error); }, &error, &out_of_memory);
+    info.duration_ms = ladder_detail::MillisSince(t0);
     if (ok) {
-      ok = ladder_detail::Guarded([&] { return build(step, &error); }, &error, &out_of_memory);
-      if (!ok && error.empty()) error = out_of_memory ? "out of memory" : "engine creation failed";
-    }
-    if (out_of_memory) {
-      r.error = error;
-      r.out_of_memory = true;
-      return r;
-    }
-    if (ok) {
+      info.outcome = "created";
+      ladder_detail::LogAttempt(info, what);
+      r.attempts.push_back(std::move(info));
       r.ok = true;
       r.step = step.attempt.Describe();
-      r.execution_provider = ProviderName(step.attempt.provider);
+      r.execution_provider = spec.name;
+      r.error.clear();
+      r.provider_failed = false;
       LogProviderStepWon(step, what);
       return r;
     }
+    if (error.empty()) error = out_of_memory ? "out of memory" : "engine creation failed";
+    info.outcome = "failed";
+    info.reason = out_of_memory ? "out_of_memory" : "create_failed";
+    info.message = OneLineMessage(error);
     r.error = error;
-    r.fallbacks.push_back(step.attempt.Describe() + " create: " + error);
-    if (i + 1 == steps.size()) return r;
-    LogOrtProviderFallback(step.attempt, steps[i + 1].attempt, what, error.c_str());
+    ladder_detail::LogAttempt(info, what);
+    r.attempts.push_back(std::move(info));
+    if (out_of_memory) {
+      r.out_of_memory = true;
+      return r;
+    }
   }
+  r.provider_failed = !r.ok && r.last_provider != "cpu";
   return r;
 }
 
