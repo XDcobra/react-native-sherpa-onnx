@@ -79,3 +79,53 @@ TEST(ApplyOrtProvider, WrongPlatformDoesNotThrow) {
 
   api->ReleaseSessionOptions(opts);
 }
+
+namespace {
+
+bool Nnapi(const sherpa_onnx::OrtOptionMap& keys, uint32_t* flags, std::string* error) {
+  return sherpa_onnx::ParseNnapiFlags(keys, flags, error);
+}
+
+}  // namespace
+
+TEST(ParseNnapiFlags, AcceptsOnlyZeroOneTrueFalse) {
+  uint32_t flags = 0xFFFF;
+  std::string error;
+  ASSERT_TRUE(Nnapi({{"NNAPI_FLAG_USE_FP16", "1"}, {"NNAPI_FLAG_USE_NCHW", "true"}}, &flags, &error));
+  EXPECT_EQ(flags, 0x003u);
+  ASSERT_TRUE(Nnapi({{"NNAPI_FLAG_USE_FP16", "0"}, {"NNAPI_FLAG_CPU_ONLY", "false"}}, &flags, &error));
+  EXPECT_EQ(flags, 0u);
+  ASSERT_TRUE(Nnapi({{"NNAPI_FLAG_CPU_DISABLED", "1"}}, &flags, &error));
+  EXPECT_EQ(flags, 0x004u);
+  ASSERT_TRUE(Nnapi({{"NNAPI_FLAG_CPU_ONLY", "true"}}, &flags, &error));
+  EXPECT_EQ(flags, 0x008u);
+  ASSERT_TRUE(Nnapi({}, &flags, &error));
+  EXPECT_EQ(flags, 0u);
+}
+
+TEST(ParseNnapiFlags, RejectsOtherValues) {
+  for (const char* v : {"", "2", "yes", "TRUE", "True", "on", " 1"}) {
+    uint32_t flags = 0x1234;
+    std::string error;
+    EXPECT_FALSE(Nnapi({{"NNAPI_FLAG_USE_FP16", v}}, &flags, &error)) << "'" << v << "'";
+    EXPECT_FALSE(error.empty());
+    EXPECT_EQ(flags, 0x1234u);
+  }
+}
+
+TEST(ParseNnapiFlags, RejectsUnknownKey) {
+  uint32_t flags = 0;
+  std::string error;
+  EXPECT_FALSE(Nnapi({{"NNAPI_FLAG_USE_NONE", "1"}}, &flags, &error));
+  EXPECT_NE(error.find("NNAPI_FLAG_USE_NONE"), std::string::npos);
+}
+
+TEST(ParseNnapiFlags, RejectsCpuDisabledWithCpuOnly) {
+  uint32_t flags = 0;
+  std::string error;
+  EXPECT_FALSE(Nnapi({{"NNAPI_FLAG_CPU_DISABLED", "1"}, {"NNAPI_FLAG_CPU_ONLY", "true"}}, &flags, &error));
+  EXPECT_NE(error.find("cannot both be set"), std::string::npos);
+  // a flag set to 0 does not count
+  EXPECT_TRUE(Nnapi({{"NNAPI_FLAG_CPU_DISABLED", "1"}, {"NNAPI_FLAG_CPU_ONLY", "0"}}, &flags, &error));
+  EXPECT_EQ(flags, 0x004u);
+}

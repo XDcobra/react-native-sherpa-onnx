@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -72,6 +73,14 @@ OrtProviderAttempt OrtProviderAttemptFor(std::string_view engine_provider);
  */
 bool AppendOrtProvider(const OrtApi* api, OrtSessionOptions* options,
                        const OrtProviderAttempt& attempt, std::string* error);
+
+/**
+ * The NNAPI flags bit set of an `nnapi:<file>`'s keys, as sherpa-onnx reads them: the four
+ * NNAPI_FLAG_* keys with the values 0, 1, true or false. false with `*error` (an
+ * `options_rejected`) for another key, another value, or NNAPI_FLAG_CPU_DISABLED together with
+ * NNAPI_FLAG_CPU_ONLY. `*flags` is set only on success.
+ */
+bool ParseNnapiFlags(const OrtOptionMap& keys, uint32_t* flags, std::string* error);
 
 /**
  * Pre-check: a scratch append of the attempt's EP and keys on throw-away session

@@ -119,29 +119,6 @@ void ApplySessionKeys(const OrtApi* api, OrtSessionOptions* options, const OrtOp
   }
 }
 
-#if defined(__ANDROID__) && defined(SHERPA_ONNX_HAS_NNAPI_FACTORY)
-bool IsTrue(const std::string& v) { return v == "1" || v == "true" || v == "TRUE" || v == "True"; }
-
-// NNAPI_FLAG_* keys of an `nnapi:<file>` as the flags bit set; false (with *error) for a key
-// the NNAPI EP does not have.
-bool NnapiFlags(const OrtOptionMap& keys, uint32_t* flags, std::string* error) {
-  *flags = 0;
-  for (const auto& kv : keys) {
-    uint32_t bit = 0;
-    if (kv.first == "NNAPI_FLAG_USE_FP16") bit = NNAPI_FLAG_USE_FP16;
-    else if (kv.first == "NNAPI_FLAG_USE_NCHW") bit = NNAPI_FLAG_USE_NCHW;
-    else if (kv.first == "NNAPI_FLAG_CPU_DISABLED") bit = NNAPI_FLAG_CPU_DISABLED;
-    else if (kv.first == "NNAPI_FLAG_CPU_ONLY") bit = NNAPI_FLAG_CPU_ONLY;
-    else {
-      *error = "NNAPI has no option " + kv.first;
-      return false;
-    }
-    if (IsTrue(kv.second)) *flags |= bit;
-  }
-  return true;
-}
-#endif
-
 bool AppendWithKeys(const OrtApi* api, OrtSessionOptions* options, const char* ep,
                     const OrtOptionMap& keys, std::string* error) {
   if (api->SessionOptionsAppendExecutionProvider == nullptr) {
@@ -243,7 +220,7 @@ bool AppendOrtProvider(const OrtApi* api, OrtSessionOptions* options,
   if (name == "nnapi") {
 #if defined(__ANDROID__) && defined(SHERPA_ONNX_HAS_NNAPI_FACTORY)
     uint32_t flags = 0;
-    if (!NnapiFlags(attempt.ep_options, &flags, error)) return false;
+    if (!ParseNnapiFlags(attempt.ep_options, &flags, error)) return false;
     if (OrtStatus* status = OrtSessionOptionsAppendExecutionProvider_Nnapi(options, flags)) {
       *error = "NNAPI rejected the options: " + TakeMessage(api, status);
       return false;
@@ -292,6 +269,45 @@ bool CheckOrtProviderOptions(const OrtProviderAttempt& attempt, std::string* err
   (void)error;
   return true;
 #endif
+}
+
+bool ParseNnapiFlags(const OrtOptionMap& keys, uint32_t* flags, std::string* error) {
+  // The values of NNAPI_FLAG_* in nnapi_provider_factory.h, defined here so the parsing builds and
+  // is tested where that header is not available; checked against the header when it is.
+  constexpr uint32_t kUseFp16 = 0x001;
+  constexpr uint32_t kUseNchw = 0x002;
+  constexpr uint32_t kCpuDisabled = 0x004;
+  constexpr uint32_t kCpuOnly = 0x008;
+#if defined(SHERPA_ONNX_HAS_NNAPI_FACTORY)
+  static_assert(kUseFp16 == NNAPI_FLAG_USE_FP16, "NNAPI_FLAG_USE_FP16");
+  static_assert(kUseNchw == NNAPI_FLAG_USE_NCHW, "NNAPI_FLAG_USE_NCHW");
+  static_assert(kCpuDisabled == NNAPI_FLAG_CPU_DISABLED, "NNAPI_FLAG_CPU_DISABLED");
+  static_assert(kCpuOnly == NNAPI_FLAG_CPU_ONLY, "NNAPI_FLAG_CPU_ONLY");
+#endif
+  uint32_t result = 0;
+  for (const auto& kv : keys) {
+    uint32_t bit = 0;
+    if (kv.first == "NNAPI_FLAG_USE_FP16") bit = kUseFp16;
+    else if (kv.first == "NNAPI_FLAG_USE_NCHW") bit = kUseNchw;
+    else if (kv.first == "NNAPI_FLAG_CPU_DISABLED") bit = kCpuDisabled;
+    else if (kv.first == "NNAPI_FLAG_CPU_ONLY") bit = kCpuOnly;
+    else {
+      *error = "NNAPI has no option " + kv.first;
+      return false;
+    }
+    if (kv.second == "1" || kv.second == "true") {
+      result |= bit;
+    } else if (kv.second != "0" && kv.second != "false") {
+      *error = "Invalid value '" + kv.second + "' for " + kv.first + "; use 0, 1, true or false";
+      return false;
+    }
+  }
+  if ((result & kCpuDisabled) && (result & kCpuOnly)) {
+    *error = "NNAPI_FLAG_CPU_DISABLED and NNAPI_FLAG_CPU_ONLY cannot both be set";
+    return false;
+  }
+  *flags = result;
+  return true;
 }
 
 void ApplyOrtProviderAttempt(const OrtApi* api, OrtSessionOptions* options,

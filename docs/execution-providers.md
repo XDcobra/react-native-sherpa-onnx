@@ -244,8 +244,8 @@ await createTts({ modelSource, provider: ['coreml:/path/to/mlprogram.config', 'c
 | Provider | Provider keys |
 | --- | --- |
 | `coreml:` | `ModelFormat` (`NeuralNetwork` or `MLProgram`), `MLComputeUnits` (`ALL`, `CPUAndGPU`, `CPUOnly`, `CPUAndNeuralEngine`), `ModelCacheDirectory`, and the others of the [ONNX Runtime CoreML Execution Provider](https://onnxruntime.ai/docs/execution-providers/CoreML-ExecutionProvider.html) |
-| `nnapi:` | `NNAPI_FLAG_USE_FP16`, `NNAPI_FLAG_USE_NCHW`, `NNAPI_FLAG_CPU_DISABLED`, `NNAPI_FLAG_CPU_ONLY` (`1` or `true` sets a flag; another key is `options_rejected`) |
-| `xnnpack:` | `intra_op_num_threads` |
+| `nnapi:` | `NNAPI_FLAG_USE_FP16`, `NNAPI_FLAG_USE_NCHW`, `NNAPI_FLAG_CPU_DISABLED`, `NNAPI_FLAG_CPU_ONLY` (values `0`, `1`, `true` or `false`, where `1` and `true` set the flag; another key, another value, or `NNAPI_FLAG_CPU_DISABLED` together with `NNAPI_FLAG_CPU_ONLY` is `options_rejected`) |
+| `xnnpack:` | `intra_op_num_threads` is the only key read; other keys are ignored. Add `SessionConfig.session.intra_op.allow_spinning=0` to avoid thread contention between the session's thread pool and the XNNPACK pool |
 | `qnn:` | the QNN provider options (`backend_path`, ...); the SDK adds no QNN behaviour |
 | `cpu:` | none; session keys only |
 
