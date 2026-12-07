@@ -227,8 +227,11 @@ interface ProviderAttempt {
          | 'options_rejected' | 'create_failed' | 'out_of_memory';
   message?: string;                 // one line, at most 400 characters
   durationMs: number;               // time spent on this attempt
+  model?: string;                   // engines of several models only (offline diarization)
 }
 ```
+
+An engine built from several models tries the request for each model and lists every model's attempts in the order they ran, each with `model` (offline diarization: `'segmentation'`, then `'embedding'`). Its `executionProvider` is the first model's created provider other than `'cpu'`, else `'cpu'`. An engine that shares an already created model (the speaker embedding model is shared per model, provider and thread count) reports the attempts that created it.
 
 Every engine (and the result of accurate alignment) reports `providerAttempts: ProviderAttempt[]` in the order they were tried and `executionProvider`, the bare name of the attempt that created it (`'coreml'` for `'coreml:<file>'`):
 

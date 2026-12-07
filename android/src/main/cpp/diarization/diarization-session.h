@@ -74,6 +74,11 @@ class DiarizationSession {
   bool isInitialized() const;
   /** The execution provider that runs (the accelerated one when either model runs on it). */
   const std::string& executionProvider() const { return execution_provider_; }
+  /**
+   * The attempts of the last Initialize, of both models in the order they ran, each
+   * with its `model` (`segmentation`, `embedding`); "" when no attempt list ran.
+   */
+  const std::string& providerReport() const { return provider_report_; }
 
   int32_t sampleRate() const;
 
@@ -120,6 +125,7 @@ class DiarizationSession {
   int32_t last_num_samples_ = 0;
   int32_t working_sample_rate_ = 0;
   std::string execution_provider_ = "cpu";
+  std::string provider_report_;
 };
 
 }  // namespace sherpaonnx::diarization

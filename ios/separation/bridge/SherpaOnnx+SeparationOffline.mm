@@ -227,7 +227,7 @@ static NSString *const kOfflineSeparationOomMessage =
       if (result.outOfMemory) {
         reject(kOfflineOomCode, errorMsg, nil);
       } else {
-        SherpaRejectInit(reject, @"SEPARATION_INIT_FAILED", errorMsg);
+        SherpaRejectInit(reject, @"SEPARATION_INIT_FAILED", errorMsg, result.providerReport);
       }
       return;
     }
@@ -247,7 +247,7 @@ static NSString *const kOfflineSeparationOomMessage =
       @"sampleRate": @(result.sampleRate),
       @"numStems": @(result.numStems),
       @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts(),
+      @"providerAttempts": SherpaProviderAttempts(result.providerReport),
     });
   } @catch (NSException *exception) {
     reject(@"SEPARATION_INIT_FAILED",

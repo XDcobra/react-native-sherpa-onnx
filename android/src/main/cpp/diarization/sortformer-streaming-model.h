@@ -39,6 +39,7 @@ class SortformerStreamingModel : public IStreamingDiarizer {
 
   /** The execution provider that runs (the attempt that created the engine). */
   std::string ExecutionProvider() const override { return execution_provider_; }
+  std::string ProviderReport() const override { return provider_report_; }
 
   // Expose state update and cache compression routines for unit testing
   struct StateSnapshot {
@@ -97,6 +98,7 @@ class SortformerStreamingModel : public IStreamingDiarizer {
   // Internal helpers
   Status InitializeOnce(const StreamingDiarizerConfig& config);
   std::string execution_provider_ = "cpu";
+  std::string provider_report_;
   Status LoadMetadata(const std::string& model_path,
                       const std::string& metadata_path);
   void UpdateSilenceProfile(const float* embs, const float* preds,

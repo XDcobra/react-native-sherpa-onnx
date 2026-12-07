@@ -3,6 +3,7 @@
 
 #include "diarization-types.h"
 #include "powerset.h"
+#include "../ort/ProviderLadder.h"
 
 #include <cstdint>
 #include <memory>
@@ -35,6 +36,8 @@ class PyannoteSegmentationModel {
   Status Load(const PyannoteLoadOptions& options);
   /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const { return execution_provider_; }
+  /** The attempts of the last Load (empty when it failed before its attempt list). */
+  const sherpa_onnx::ProviderLadderResult& providerResult() const { return provider_result_; }
 
   bool isLoaded() const;
   const PyannoteMeta& meta() const { return meta_; }
@@ -58,6 +61,7 @@ class PyannoteSegmentationModel {
   PyannoteMeta meta_{};
   PowersetDecoder powerset_{};
   std::string execution_provider_ = "cpu";
+  sherpa_onnx::ProviderLadderResult provider_result_;
 };
 
 }  // namespace sherpaonnx::diarization

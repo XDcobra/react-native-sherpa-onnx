@@ -240,6 +240,12 @@ static OcrGranularity ParseGranularity(NSString *raw) {
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
     SherpaOnnxRunModelLifecycle(@"ocr", ^{
+  // The attempt report of this instance's load, success or failure ("" when none ran).
+  const std::string instanceKey = instanceId ? std::string([instanceId UTF8String]) : std::string();
+  auto loadReport = [&instanceKey]() -> std::string {
+    auto *loaded = OcrEngineRegistry::Instance().Get(instanceKey);
+    return loaded != nullptr ? loaded->ProviderReport() : std::string();
+  };
   @try {
     try {
       NSString *initMode = options[@"initMode"] ?: @"auto";
@@ -393,23 +399,22 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         @"supportsCrop" : @(caps.supports_crop),
         @"producesElements" : @(caps.produces_elements),
         @"executionProvider" : SherpaExecutionProviderString(engine.ExecutionProvider()),
-      @"providerAttempts": SherpaTakeProviderAttempts(),
+      @"providerAttempts": SherpaProviderAttempts(engine.ProviderReport()),
       });
     } catch (const std::exception &e) {
       NSString *message = [NSString stringWithUTF8String:e.what()] ?: @"OCR load failed";
       if (sherpaonnx::IsOutOfMemory(e)) {
-        (void)SherpaTakeProviderAttempts();
         reject(@"OCR_OUT_OF_MEMORY", message, nil);
       } else {
-        SherpaRejectInit(reject, @"OCR_INIT_FAILED", message);
+        SherpaRejectInit(reject, @"OCR_INIT_FAILED", message, loadReport());
       }
     } catch (...) {
-      SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"OCR load failed");
+      SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"OCR load failed", loadReport());
     }
   } @catch (NSException *ex) {
-    SherpaRejectInit(reject, @"OCR_INIT_FAILED", ex.reason ?: @"OCR load failed");
+    SherpaRejectInit(reject, @"OCR_INIT_FAILED", ex.reason ?: @"OCR load failed", loadReport());
   } @catch (...) {
-    SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"unexpected native error");
+    SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"unexpected native error", loadReport());
   }
     });
 }

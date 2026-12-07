@@ -97,6 +97,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
         return true;
       },
           sherpa_onnx::EngineKind::kSherpa);
+  result.providerReport = ladder.ReportJson();
   if (!ladder.ok) {
     spotter_ = nullptr;
     result.error = ladder.error;

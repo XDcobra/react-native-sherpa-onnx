@@ -322,6 +322,7 @@ TtsInitializeResult TtsWrapper::initialize(
                 return true;
             },
                 sherpa_onnx::EngineKind::kSherpa);
+        result.providerReport = ladder.ReportJson();
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory
@@ -524,6 +525,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 return true;
             },
                 sherpa_onnx::EngineKind::kSherpa);
+        result.providerReport = ladder.ReportJson();
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory

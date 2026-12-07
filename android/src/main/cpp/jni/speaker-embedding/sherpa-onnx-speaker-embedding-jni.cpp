@@ -1,4 +1,3 @@
-#include "ort/ProviderReport.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/jni_utf8.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -98,7 +97,7 @@ jobject InitResultToJava(
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
   sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);

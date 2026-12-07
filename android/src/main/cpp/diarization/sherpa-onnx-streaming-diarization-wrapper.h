@@ -28,6 +28,8 @@ struct StreamingDiarizationInitResult {
   float latencySeconds = 10.0f;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
+  /** The attempt report of this init (ProviderLadderResult::ReportJson); "" when none ran. */
+  std::string providerReport;
 };
 
 struct StreamingDiarizationFeedResult {

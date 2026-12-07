@@ -108,6 +108,7 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
                      const OcrLoadOptions& options) {
   std::lock_guard<std::mutex> lock(mutex_);
   Release();
+  provider_report_.clear();
   options_ = options;
 
   std::string resolved = model_type.empty() ? "auto" : model_type;
@@ -128,6 +129,7 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
   const std::string requested = options_.provider.empty() ? "cpu" : options_.provider;
   OcrBackendLoad loaded = LoadOcrBackend(resolved, model_dir, options_, CreateOcrBackend);
   const ProviderLadderResult& ladder = loaded.ladder;
+  provider_report_ = ladder.ReportJson();
   if (!ladder.ok) {
     OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),
              ladder.error.c_str());
@@ -141,6 +143,11 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
       "dir=%s",
       backend_->Family(), execution_provider_.c_str(), options_.num_threads, options_.max_side_len, options_.max_new_tokens,
       options_.max_pixels, model_dir.c_str());
+}
+
+std::string OcrEngine::ProviderReport() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return provider_report_;
 }
 
 std::string OcrEngine::ExecutionProvider() const {

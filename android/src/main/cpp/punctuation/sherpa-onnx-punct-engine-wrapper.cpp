@@ -77,6 +77,7 @@ class OfflinePunctuationWrapper::Impl {
           return true;
         },
             sherpa_onnx::EngineKind::kSherpa);
+    out.providerReport = ladder.ReportJson();
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
@@ -219,6 +220,7 @@ class OnlinePunctuationWrapper::Impl {
           return true;
         },
             sherpa_onnx::EngineKind::kSherpa);
+    out.providerReport = ladder.ReportJson();
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;

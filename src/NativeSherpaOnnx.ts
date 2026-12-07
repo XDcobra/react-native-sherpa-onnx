@@ -2745,8 +2745,10 @@ export interface Spec extends TurboModule {
   ): Promise<{
     /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
+    /** Both models' attempts, in the order they ran; `model` is `segmentation` or `embedding`. */
     providerAttempts?: Array<{
       provider: string;
+      model?: string;
       outcome: string;
       reason?: string;
       message?: string;

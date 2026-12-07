@@ -749,6 +749,62 @@ TEST_F(ProviderLadderTest, ReportJsonIsValidUtf8ForAnyBytes) {
   EXPECT_EQ(ValidUtf8("x\x80y"), "x\xEF\xBF\xBDy");               // stray continuation
 }
 
+// ---- an engine of several models (offline diarization) -------------------------------
+
+TEST_F(ProviderLadderTest, ModelResultsAreCombinedInOrderWithTheirModel) {
+  Recorder seg;
+  seg.behaviour["nnapi"] = "false";
+  const auto segmentation = seg.Run("nnapi\ncpu", EngineKind::kOwnSession);
+  Recorder emb;
+  const auto embedding = emb.Run("nnapi\ncpu");  // nnapi creates the sherpa engine here
+  const auto r = CombineModelResults({{"segmentation", segmentation}, {"embedding", embedding}});
+  EXPECT_TRUE(r.ok);
+  // executionProvider: the first model's provider other than cpu, else cpu.
+  EXPECT_EQ(r.execution_provider, "nnapi");
+  ASSERT_EQ(r.attempts.size(), 3u);
+  EXPECT_EQ(r.attempts[0].model, "segmentation");
+  EXPECT_EQ(r.attempts[1].model, "segmentation");
+  EXPECT_EQ(r.attempts[2].model, "embedding");
+  const std::string json = r.ReportJson();
+  EXPECT_EQ(json.find("{\"kind\":\"ok\",\"provider\":\"nnapi\",\"attempts\":["), 0u) << json;
+  EXPECT_NE(json.find("{\"provider\":\"nnapi\",\"model\":\"segmentation\",\"outcome\":\"failed\""),
+            std::string::npos)
+      << json;
+  EXPECT_NE(json.find("{\"provider\":\"nnapi\",\"model\":\"embedding\",\"outcome\":\"created\""),
+            std::string::npos)
+      << json;
+  // A single-model report has no model field.
+  EXPECT_EQ(segmentation.ReportJson().find("\"model\""), std::string::npos);
+
+  // Both on cpu: cpu.
+  Recorder a;
+  Recorder b;
+  EXPECT_EQ(CombineModelResults({{"segmentation", a.Run("cpu")}, {"embedding", b.Run("cpu")}})
+                .execution_provider,
+            "cpu");
+}
+
+TEST_F(ProviderLadderTest, ACombinedFailureIsTheFailingModels) {
+  Recorder seg;
+  const auto segmentation = seg.Run("cpu", EngineKind::kOwnSession);
+  Recorder emb;
+  emb.behaviour["xnnpack"] = "false";
+  const auto embedding = emb.Run("xnnpack");
+  const auto r = CombineModelResults({{"segmentation", segmentation}, {"embedding", embedding}});
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(r.provider_failed);
+  EXPECT_EQ(r.last_provider, "xnnpack");
+  ASSERT_EQ(r.attempts.size(), 2u);
+  EXPECT_NE(r.ReportJson().find("\"kind\":\"provider_failed\",\"provider\":\"xnnpack\""),
+            std::string::npos);
+  // The first model failed: the second never ran and is not listed.
+  Recorder bad;
+  bad.behaviour["cpu"] = "oom";
+  const auto only = CombineModelResults({{"segmentation", bad.Run("cpu", EngineKind::kOwnSession)}});
+  EXPECT_TRUE(only.out_of_memory);
+  EXPECT_NE(only.ReportJson().find("\"kind\":\"out_of_memory\""), std::string::npos);
+}
+
 // ---- run failures ------------------------------------------------------------------
 
 TEST_F(ProviderLadderTest, ProviderFailedCodeOnlyOffCpu) {

@@ -37,6 +37,8 @@ struct SharedExtractor {
   int32_t dim = 0;
   /** The execution provider that runs (the attempt that created the engine). */
   std::string execution_provider = "cpu";
+  /** The attempts that created it: a cache hit reports these. */
+  sherpa_onnx::ProviderLadderResult provider_result;
   mutable std::timed_mutex compute_mutex;
 
   ~SharedExtractor() {
@@ -111,6 +113,8 @@ bool EmbeddingHasNaN(const std::vector<float>& v) {
 class SpeakerEmbeddingRunner::Impl {
  public:
   std::shared_ptr<SharedExtractor> shared;
+  /** The attempts of the last Acquire: the shared extractor's on a hit, the failed ones on a failure. */
+  sherpa_onnx::ProviderLadderResult provider_result;
 };
 
 SpeakerEmbeddingRunner::SpeakerEmbeddingRunner()
@@ -128,6 +132,15 @@ bool SpeakerEmbeddingRunner::isReady() const {
   return impl_ && impl_->shared && impl_->shared->extractor != nullptr;
 }
 
+const sherpa_onnx::ProviderLadderResult& SpeakerEmbeddingRunner::providerResult() const {
+  return impl_->provider_result;
+}
+
+std::string SpeakerEmbeddingRunner::providerReport() const {
+  return impl_->provider_result.attempts.empty() ? std::string()
+                                                 : impl_->provider_result.ReportJson();
+}
+
 const std::string& SpeakerEmbeddingRunner::executionProvider() const {
   static const std::string kCpu = "cpu";
   return isReady() ? impl_->shared->execution_provider : kCpu;
@@ -139,6 +152,7 @@ int32_t SpeakerEmbeddingRunner::dim() const {
 
 Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   Release();
+  impl_->provider_result = sherpa_onnx::ProviderLadderResult{};
   if (options.model_path.empty()) {
     return Status::Fail(kErrInvalidArgument, "embedding model path is empty");
   }
@@ -153,6 +167,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   if (it != g_registry.end()) {
     if (auto existing = it->second.lock()) {
       impl_->shared = std::move(existing);
+      impl_->provider_result = impl_->shared->provider_result;
       SE_RUNNER_LOGI(
           "Acquire cache-hit model=%s provider=%s threads=%d debug=%d dim=%d",
           key.model_path.c_str(), key.provider.c_str(), key.num_threads,
@@ -187,6 +202,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
         return true;
       },
           sherpa_onnx::EngineKind::kSherpa);
+  impl_->provider_result = ladder;
   if (!ladder.ok) {
     return Status::Fail(ladder.out_of_memory ? kErrOutOfMemory : kErrInit, ladder.error);
   }
@@ -196,6 +212,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   created->extractor = extractor;
   created->dim = SherpaOnnxSpeakerEmbeddingExtractorDim(extractor);
   created->execution_provider = ladder.execution_provider;
+  created->provider_result = ladder;
   if (created->dim <= 0) {
     return Status::Fail(kErrInit, "embedding dim is invalid");
   }

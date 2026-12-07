@@ -70,7 +70,6 @@ class NativeRunExceptionTest : public ::testing::Test {
     sherpa_onnx::SetOrtAvailableProvidersForTesting(
         {"CoreMLExecutionProvider", "XnnpackExecutionProvider", "NnapiExecutionProvider",
          "CPUExecutionProvider"});
-    sherpa_onnx::ClearProviderReport();
   }
   static void SetAndroid(int api) {
     sherpa_onnx::HostFacts f;
@@ -486,12 +485,12 @@ struct InitOut {
   std::string report;
 };
 
-InitOut MakeInit(bool ok, const std::string& provider, bool oom) {
+InitOut MakeInit(bool ok, const std::string& provider, bool oom, const std::string& report) {
   InitOut o;
   o.ok = ok;
   o.provider = provider;
   o.oom = oom;
-  o.report = sherpa_onnx::TakeProviderReport();
+  o.report = report;
   return o;
 }
 
@@ -520,13 +519,13 @@ std::vector<Engine> AllEngines() {
       {"offline punctuation",
        [](const std::string& p) {
          auto r = punct.initialize("/m/ct.onnx", 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return punct.addPunctuation("hello").errorCode; }, [] { punct.release(); }},
       {"online punctuation",
        [](const std::string& p) {
          auto r = onlinePunct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return onlinePunct.addPunctuation("hello", false).errorCode; },
        [] { onlinePunct.release(); }},
@@ -535,7 +534,7 @@ std::vector<Engine> AllEngines() {
          sherpaonnx::EnhancementModelPaths paths;
          paths.model = "/m/gtcrn.onnx";
          auto r = enh.initializeCustom("gtcrn", paths, 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return enh.runSamples(kPcm, 16000).errorCode; }, [] { enh.release(); }},
       {"online enhancement",
@@ -543,14 +542,14 @@ std::vector<Engine> AllEngines() {
          sherpaonnx::EnhancementModelPaths paths;
          paths.model = "/m/gtcrn.onnx";
          auto r = onlineEnh.initializeCustom("gtcrn", paths, 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return onlineEnh.runSamples(kPcm, 16000).errorCode; },
        [] { onlineEnh.release(); }},
       {"audio tagging",
        [](const std::string& p) {
          auto r = tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] {
          return tagger.compute(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000).errorCode;
@@ -559,7 +558,7 @@ std::vector<Engine> AllEngines() {
       {"language id",
        [](const std::string& p) {
          auto r = slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] {
          return slid.compute(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000).errorCode;
@@ -569,7 +568,7 @@ std::vector<Engine> AllEngines() {
        [](const std::string& p) {
          auto r = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1, p,
                                  false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        nullptr, [] { kws.unload(); }},
       {"vad",
@@ -579,7 +578,7 @@ std::vector<Engine> AllEngines() {
          cfg.modelPath = "/m/silero.onnx";
          cfg.provider = p;
          auto r = vad.initialize(cfg);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        nullptr, [] { vad.release(); }},
       {"separation",
@@ -588,7 +587,7 @@ std::vector<Engine> AllEngines() {
          paths.vocals = "/m/vocals.onnx";
          paths.accompaniment = "/m/acc.onnx";
          auto r = sep.initializeCustom("spleeter", paths, 1, p, false);
-         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] {
          return sep.processMonoSamples(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000)
@@ -603,7 +602,8 @@ std::vector<Engine> AllEngines() {
          opts.provider = p;
          const auto st = runner.Acquire(opts);
          return MakeInit(st.ok, runner.executionProvider(),
-                         st.code == sherpaonnx::speaker_embedding::kErrOutOfMemory);
+                         st.code == sherpaonnx::speaker_embedding::kErrOutOfMemory,
+                         runner.providerReport());
        },
        [] {
          std::vector<float> e;
@@ -1546,4 +1546,52 @@ TEST(PipelineFailureKindTest, OtherFailuresStayNonFatal) {
   EXPECT_FALSE(kind.fatal());
   EXPECT_FALSE(sherpa_onnx::ClassifyPipelineFailure(nullptr, "STT_OUT_OF_MEMORY").fatal());
   EXPECT_EQ(so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_FAILED"), "STT_FAILED");
+}
+
+// ---- the attempt report travels with the init result ------------------------------
+// Nothing is kept per thread: an init that fails before its attempt list never reports
+// the attempts of another engine's init that ran earlier on the same thread.
+
+TEST_F(NativeRunExceptionTest, ABrokenKwsModelNeverReportsAnotherEnginesAttempts) {
+  // A VAD (the segmentation engine's internal VAD init) whose only provider fails.
+  sherpaonnx::VadEngineWrapper vad;
+  sherpaonnx::VadEngineConfig cfg;
+  cfg.modelType = "silero_vad";
+  cfg.modelPath = "/m/silero.onnx";
+  cfg.provider = "xnnpack";
+  S().createFailSteps = {"xnnpack"};
+  const auto vadInit = vad.initialize(cfg);
+  ASSERT_FALSE(vadInit.success);
+  EXPECT_TRUE(Contains(vadInit.providerReport, "\"kind\":\"provider_failed\""))
+      << vadInit.providerReport;
+
+  // Then, on the same thread, KWS with a broken model (no paths): it fails before its list.
+  sherpaonnx::KwsEngineWrapper kws;
+  const auto kwsInit = kws.initialize("", "", "", "", "", 1.f, 0.25f, 1, 4, 1, "cpu", false);
+  EXPECT_FALSE(kwsInit.success);
+  EXPECT_EQ(kwsInit.providerReport, "");  // the bridge: KWS_INIT_FAILED, attempts []
+  kws.unload();
+  vad.release();
+}
+
+TEST_F(NativeRunExceptionTest, ASpeakerEmbeddingCacheHitReportsTheSharedExtractorsAttempts) {
+  using namespace sherpaonnx::speaker_embedding;
+  S().createFailSteps = {"xnnpack"};
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/shared-titanet.onnx";
+  opts.provider = "xnnpack\ncpu";
+  SpeakerEmbeddingRunner first;
+  ASSERT_TRUE(first.Acquire(opts).ok);
+  const std::string created = first.providerReport();
+  EXPECT_TRUE(Contains(created, "\"provider\":\"xnnpack\",\"outcome\":\"failed\"")) << created;
+  EXPECT_TRUE(Contains(created, "\"provider\":\"cpu\",\"outcome\":\"created\"")) << created;
+
+  const size_t creates = S().createdSteps.size();
+  SpeakerEmbeddingRunner second;
+  ASSERT_TRUE(second.Acquire(opts).ok);
+  EXPECT_EQ(S().createdSteps.size(), creates);  // a cache hit: nothing is created
+  EXPECT_EQ(second.providerReport(), created);
+  EXPECT_EQ(second.executionProvider(), "cpu");
+  second.Release();
+  first.Release();
 }

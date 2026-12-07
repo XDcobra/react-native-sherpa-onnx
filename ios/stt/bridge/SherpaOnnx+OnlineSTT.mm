@@ -202,7 +202,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             );
         }
 
-        const std::string providerReport = sherpa_onnx::TakeProviderReport();
+        const std::string providerReport = result.providerReport;
         if (!result.success) {
             NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
             if (result.errorCode == "STT_OUT_OF_MEMORY") {

@@ -332,7 +332,7 @@ static void FillSttModelPathsFromDict(
                 cohereTranscribeOptsPtr, modelingUnitOpt, bpeVocabOpt);
         }
 
-        const std::string providerReport = sherpa_onnx::TakeProviderReport();
+        const std::string providerReport = result.providerReport;
         std::shared_ptr<sherpaonnx::SttWrapper> replaced;
         {
             // A failed re-init leaves the instance uninitialized, as before; a failed first

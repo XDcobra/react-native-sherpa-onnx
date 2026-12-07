@@ -162,6 +162,7 @@ void PyannoteSegmentationModel::Release() {
 
 Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
   Release();
+  provider_result_ = sherpa_onnx::ProviderLadderResult{};
   // The init attempt list (ProviderLadder.h): the caller's providers in order.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
@@ -182,6 +183,7 @@ Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
         return last.ok;
       },
           sherpa_onnx::EngineKind::kOwnSession);
+  provider_result_ = ladder;
   if (!ladder.ok) {
     if (!last.ok) return last;
     return Status::Fail(kErrModelLoad, ladder.error);

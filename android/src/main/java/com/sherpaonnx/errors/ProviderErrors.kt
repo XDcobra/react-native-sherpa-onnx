@@ -12,7 +12,7 @@ import org.json.JSONObject
  * (ios/provider/SherpaProviderErrors.h):
  * - the provider that runs (`executionProvider`) and every attempt the init made
  *   (`providerAttempts`) in the init results, from the native `providerReport`
- *   (ort/ProviderReport.h);
+ *   (ProviderLadderResult::ReportJson), which each native init result carries;
  * - the init rejection: `<MODULE>_PROVIDER_FAILED` (every attempt failed and the last
  *   one was not cpu; `userInfo` { provider, phase: 'init', attempts }) or
  *   `<MODULE>_INIT_FAILED` (the last attempt was cpu; `userInfo.attempts`);
@@ -57,6 +57,7 @@ object ProviderErrors {
       val a = attempts.optJSONObject(i) ?: continue
       val map = Arguments.createMap()
       map.putString("provider", a.optString("provider"))
+      if (a.has("model")) map.putString("model", a.optString("model"))
       map.putString("outcome", a.optString("outcome"))
       if (a.has("reason")) map.putString("reason", a.optString("reason"))
       if (a.has("message")) map.putString("message", a.optString("message"))

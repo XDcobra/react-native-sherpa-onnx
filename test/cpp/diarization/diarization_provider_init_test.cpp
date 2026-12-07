@@ -34,7 +34,6 @@ size_t Count(const std::string& text, const std::string& part) {
 
 TEST(DiarizationProviderInit, SortformerOutOfMemoryEndsTheListAndKeepsItsCode) {
   ScopedOomInjection injection("diarization:init");
-  sherpa_onnx::ClearProviderReport();
   SortformerStreamingModel model;
   StreamingDiarizerConfig config;
   config.model_path = "/nonexistent/sortformer.onnx";
@@ -42,14 +41,13 @@ TEST(DiarizationProviderInit, SortformerOutOfMemoryEndsTheListAndKeepsItsCode) {
   const Status st = model.Initialize(config);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.code, kErrOutOfMemory) << st.message;
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = model.ProviderReport();
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   EXPECT_EQ(Count(report, "\"outcome\""), 1u) << report;
 }
 
 TEST(DiarizationProviderInit, PyannoteOutOfMemoryEndsTheListAndKeepsItsCode) {
   ScopedOomInjection injection("diarization:init");
-  sherpa_onnx::ClearProviderReport();
   PyannoteSegmentationModel model;
   PyannoteLoadOptions options;
   options.model_path = "/nonexistent/segmentation.onnx";
@@ -57,20 +55,19 @@ TEST(DiarizationProviderInit, PyannoteOutOfMemoryEndsTheListAndKeepsItsCode) {
   const Status st = model.Load(options);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.code, kErrOutOfMemory) << st.message;
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = model.providerResult().ReportJson();
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   EXPECT_EQ(Count(report, "\"outcome\""), 1u) << report;
 }
 
 TEST(DiarizationProviderInit, AnUnknownProviderIsAProviderFailureWithoutACpuAttempt) {
-  sherpa_onnx::ClearProviderReport();
   SortformerStreamingModel model;
   StreamingDiarizerConfig config;
   config.model_path = "/nonexistent/sortformer.onnx";
   config.provider = "no-such-provider";
   const Status st = model.Initialize(config);
   EXPECT_FALSE(st.ok);
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = model.ProviderReport();
   EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
   EXPECT_NE(report.find("\"reason\":\"unknown_provider\""), std::string::npos) << report;
   EXPECT_EQ(Count(report, "\"outcome\""), 1u) << report;
@@ -114,13 +111,12 @@ TEST_F(PyannoteOwnSessionProviderTest, NnapiIsTriedWithItsFlagsWhateverTheSherpa
   sherpa_onnx::SetOrtAvailableProvidersForTesting({"NnapiExecutionProvider", "CPUExecutionProvider"});
   const std::string file = WriteConfig("NNAPI_FLAG_USE_FP16=1\nNNAPI_FLAG_CPU_DISABLED=1\n");
 
-  sherpa_onnx::ClearProviderReport();
   PyannoteSegmentationModel model;
   PyannoteLoadOptions options;
   options.model_path = "test/fixtures/alignment/relu_smoke.onnx";
   options.provider = "nnapi:" + file;
   (void)model.Load(options);
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = model.providerResult().ReportJson();
 
   // Built, not refused by the sherpa-onnx build facts (the host has no NNAPI, so it fails there).
   EXPECT_EQ(report.find("not_compiled"), std::string::npos) << report;
@@ -136,13 +132,12 @@ TEST_F(PyannoteOwnSessionProviderTest, CoreMlKeysOfTheFileReachTheSession) {
   const std::string file =
       WriteConfig("ModelFormat=MLProgram\nModelCacheDirectory=" + (dir_ / "cache").string() +
                   "\nLogSeverityLevel=3\n");
-  sherpa_onnx::ClearProviderReport();
   PyannoteSegmentationModel model;
   PyannoteLoadOptions options;
   options.model_path = "test/fixtures/alignment/relu_smoke.onnx";
   options.provider = "coreml:" + file;
   (void)model.Load(options);
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = model.providerResult().ReportJson();
 
   ASSERT_EQ(applied_.size(), 1u) << report;
   EXPECT_EQ(applied_[0].provider, "coreml");

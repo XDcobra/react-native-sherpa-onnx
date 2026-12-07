@@ -515,7 +515,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       if (init.outOfMemory) {
         reject(kOomErr, msg, nil);
       } else {
-        SherpaRejectInit(reject, kInitErr, msg);
+        SherpaRejectInit(reject, kInitErr, msg, init.providerReport);
       }
       return;
     }
@@ -535,7 +535,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       @"modelType": @"cnn_bilstm",
       @"detectedModels": models,
       @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts(),
+      @"providerAttempts": SherpaProviderAttempts(init.providerReport),
     });
   } @catch (NSException *exception) {
     reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", exception.reason], nil);

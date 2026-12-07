@@ -191,13 +191,18 @@ export type MapDiarizationToNamesResult = {
 export interface DiarizationEngine {
   readonly instanceId: string;
   /**
-   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
-   * `'coreml:<file>'`). See `ExecutionProvider`.
+   * The engine has two models, the segmentation model and the speaker embedding model,
+   * and the `provider` request is tried for each of them. `executionProvider` is the
+   * provider of the created segmentation attempt when it is not `'cpu'`, else that of the
+   * created embedding attempt, as a bare name (`'coreml'` for `'coreml:<file>'`). Each
+   * model's own provider is in `providerAttempts`. See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
   /**
-   * Every attempt of the create call, in order (at least one); the last one created the
-   * engine. See `ProviderRequest`.
+   * The attempts of both models, in the order they ran (segmentation first), each with
+   * its `model` (`'segmentation'` or `'embedding'`). For each model the last attempt
+   * created it. A shared embedding model that another engine already created reports
+   * the attempts that created it. See `ProviderRequest`.
    */
   readonly providerAttempts: readonly ProviderAttempt[];
   readonly sampleRate: number;

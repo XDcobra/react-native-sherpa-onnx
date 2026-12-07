@@ -190,7 +190,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       if (result.errorCode == sherpaonnx::speaker_embedding::kErrOutOfMemory) {
         reject(@"SPEAKER_EMBEDDING_OUT_OF_MEMORY", errorMsg, nil);
       } else {
-        SherpaRejectInit(reject, @"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg);
+        SherpaRejectInit(reject, @"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg, result.providerReport);
       }
       return;
     }
@@ -200,7 +200,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       @"dim": @(result.dim),
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
       @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts()
+      @"providerAttempts": SherpaProviderAttempts(result.providerReport)
     });
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_INIT_FAILED",

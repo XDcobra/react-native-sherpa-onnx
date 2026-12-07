@@ -330,6 +330,7 @@ Status SortformerStreamingModel::LoadMetadata(const std::string& model_path,
 }
 
 Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& config) {
+  provider_report_.clear();
   // The init attempt list (ProviderLadder.h): the caller's providers in order.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
@@ -349,6 +350,7 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
         return last.ok;
       },
           sherpa_onnx::EngineKind::kOwnSession);
+  provider_report_ = ladder.ReportJson();
   if (!ladder.ok) {
     if (!last.ok) return last;
     return Status::Fail(kErrModelLoad, ladder.error);

@@ -18,6 +18,11 @@ struct DiarizationInitializeResult {
   int32_t embeddingDim = 0;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
+  /**
+   * The attempt report of this init: both models' attempts, each with its `model`
+   * (`segmentation`, `embedding`); "" when none ran.
+   */
+  std::string providerReport;
 };
 
 struct DiarizationSegmentDto {

@@ -92,6 +92,7 @@ class AudioTaggingWrapper::Impl {
           return true;
         },
             sherpa_onnx::EngineKind::kSherpa);
+    out.providerReport = ladder.ReportJson();
     if (!ladder.ok) {
       handle_ = nullptr;
       out.error = ladder.error;

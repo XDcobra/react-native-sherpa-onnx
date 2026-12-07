@@ -110,6 +110,7 @@ SpeakerEmbeddingInitializeResult SpeakerEmbeddingExtractorWrapper::initialize(
   opts.debug = debug;
 
   auto st = pImpl->runner.Acquire(opts);
+  result.providerReport = pImpl->runner.providerReport();
   if (!st.ok) {
     result.error = st.message;
     result.errorCode = st.code.empty() ? speaker_embedding::kErrInit : st.code;

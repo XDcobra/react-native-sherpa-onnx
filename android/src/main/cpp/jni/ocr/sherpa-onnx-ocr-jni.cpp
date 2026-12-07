@@ -1,6 +1,5 @@
 #include "jni/jni_native_guard.h"
 #include "ort/NativeRunGuard.h"
-#include "ort/ProviderReport.h"
 #include "OcrCapabilities.h"
 #include "jni/jni_utf8.h"
 #include "OcrDetect.h"
@@ -207,7 +206,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeLoad(
     const char* msg = e.what() ? e.what() : "OCR load failed";
     LOGI("nativeLoad failed instance=%s: %s", id.c_str(), msg);
     // A typed std::bad_alloc (or a process allocation failure) is out of memory; the attempt
-    // report (nativeTakeProviderReport) says which attempts failed.
+    // report (nativeProviderReport) says which attempts failed.
     if (sherpaonnx::IsOutOfMemory(e)) {
       sherpaonnx::JniThrowOutOfMemory(env, msg);
     } else {
@@ -620,7 +619,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
   if (!map) return nullptr;
   PutString(env, map, put, "family", family);
   PutString(env, map, put, "executionProvider", engine->ExecutionProvider());
-  PutString(env, map, put, "providerReport", sherpa_onnx::TakeProviderReport());
+  PutString(env, map, put, "providerReport", engine->ProviderReport());
   PutBool(env, map, put, "supportsCrop",
           caps.supports_crop ? JNI_TRUE : JNI_FALSE);
   PutBool(env, map, put, "producesElements",
@@ -656,13 +655,15 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
   return map;
 }
 
-// The attempt report (JSON) of the last OCR load on this thread, success or failure ("" when
-// none since the last call); resets it.
+// The attempt report (JSON) of the instance's last load, success or failure ("" when the load
+// failed before its attempt list or there is no such instance).
 JNIEXPORT jstring JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeTakeProviderReport(JNIEnv* env, jclass /*clazz*/) {
+Java_com_sherpaonnx_ocr_OcrNative_nativeProviderReport(JNIEnv* env, jclass /*clazz*/,
+                                                       jstring instanceId) {
+  const std::string id = JstringToStd(env, instanceId);
+  auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
   // Paths and ONNX Runtime messages: not Modified UTF-8 (NewStringUTF would abort under CheckJNI).
-  const std::string report = sherpa_onnx::TakeProviderReport();
-  return sherpaonnx::NewJStringUtf8(env, report);
+  return sherpaonnx::NewJStringUtf8(env, engine != nullptr ? engine->ProviderReport() : std::string());
 }
 
 }  // extern "C"

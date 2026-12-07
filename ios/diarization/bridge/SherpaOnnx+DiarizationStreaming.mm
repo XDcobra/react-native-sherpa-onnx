@@ -104,7 +104,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
     if (!res.success) {
       NSString *err = [NSString stringWithUTF8String:res.error.c_str()];
       NSString *code = [NSString stringWithUTF8String:res.errorCode.c_str()];
-      SherpaRejectInit(reject, code, err, @"DIARIZATION_PROVIDER_FAILED");
+      SherpaRejectInit(reject, code, err, res.providerReport, @"DIARIZATION_PROVIDER_FAILED");
       return;
     }
 
@@ -121,7 +121,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
       @"strideSamples": @(res.strideSamples),
       @"latencySeconds": @(res.latencySeconds),
       @"executionProvider": SherpaExecutionProviderString(res.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts(),
+      @"providerAttempts": SherpaProviderAttempts(res.providerReport),
     });
   });
 }

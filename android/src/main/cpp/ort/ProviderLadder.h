@@ -42,7 +42,6 @@
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
-#include "ort/ProviderReport.h"
 #include "ort/SherpaBuildFacts.h"
 
 namespace sherpa_onnx {
@@ -70,6 +69,11 @@ inline constexpr std::size_t kMaxProviderMessage = 400;
 struct ProviderAttemptInfo {
   /** The entry as the caller passed it, including `:<file>`. */
   std::string provider;
+  /**
+   * The model the attempt built, for an engine made of several models (offline
+   * diarization: `segmentation`, `embedding`); "" for an engine with one model.
+   */
+  std::string model;
   /** `created`, `unavailable`, `failed`. */
   std::string outcome;
   /** `unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`, `create_failed`, `out_of_memory`; "" when created. */
@@ -155,7 +159,7 @@ struct ProviderLadderResult {
   /** !ok: the last attempt's provider name (bare). */
   std::string last_provider;
 
-  /** `[{"provider":...,"outcome":...,"reason":...,"message":...,"durationMs":N}, ...]` */
+  /** `[{"provider":...,"model":...,"outcome":...,"reason":...,"message":...,"durationMs":N}, ...]` */
   std::string AttemptsJson() const;
   /**
    * What a module reports to JS, as one JSON object:
@@ -165,6 +169,17 @@ struct ProviderLadderResult {
    */
   std::string ReportJson() const;
 };
+
+/**
+ * The result of an engine built from several models, each with its own attempt list,
+ * in the order they ran: the attempts of all of them, each tagged with its model's
+ * role. It is created when every model is; `execution_provider` is then the first
+ * model's provider other than cpu, else cpu. When a model failed (the last part), the
+ * failure fields (`error`, `out_of_memory`, `provider_failed`, `last_provider`) are
+ * that model's.
+ */
+ProviderLadderResult CombineModelResults(
+    const std::vector<std::pair<std::string, ProviderLadderResult>>& parts);
 
 namespace ladder_detail {
 template <class Fn>
@@ -275,16 +290,14 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
 /**
  * The init attempt list of an engine (see the file comment). `engine` has no default:
  * every caller says whose session code builds the engine, because the pre-check
- * (nnapi in sherpa engines) and the provider string handed to the build differ. The result's
- * ReportJson() is also kept as this thread's last report (TakeProviderReport),
- * for the bridge that called the engine's init.
+ * (nnapi in sherpa engines) and the provider string handed to the build differ. The
+ * engine keeps the result's ReportJson() with its init result (and with the engine in
+ * a shared cache), and the bridge reads it from there: nothing is kept per thread.
  */
 template <class Build>
 ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what, Build&& build,
                                        const EngineTraits& engine) {
-  ProviderLadderResult r = RunProviderLadderImpl(requested, what, std::forward<Build>(build), engine);
-  SetProviderReport(r.ReportJson());
-  return r;
+  return RunProviderLadderImpl(requested, what, std::forward<Build>(build), engine);
 }
 
 }  // namespace sherpa_onnx

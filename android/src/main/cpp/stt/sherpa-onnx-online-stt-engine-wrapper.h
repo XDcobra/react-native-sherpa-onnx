@@ -33,6 +33,11 @@ struct OnlineSttInitResult {
     std::string executionProvider = "cpu";
     /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
     std::string errorCode;
+    /**
+     * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
+     * attempt list ran (the init failed before it). The bridge reads it from here.
+     */
+    std::string providerReport;
 };
 
 struct OnlineSttStreamResult {

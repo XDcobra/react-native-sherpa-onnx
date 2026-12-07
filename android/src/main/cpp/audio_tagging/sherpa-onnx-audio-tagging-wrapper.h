@@ -22,6 +22,11 @@ struct AudioTaggingInitializeResult {
   // The engine failed with a C++ std::bad_alloc (map to AUDIO_TAGGING_OUT_OF_MEMORY).
   bool outOfMemory = false;
   std::string error;
+  /**
+   * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
+   * attempt list ran (the init failed before it). The bridge reads it from here.
+   */
+  std::string providerReport;
 };
 
 struct AudioTaggingComputeResult {

@@ -215,23 +215,6 @@ void ClearSherpaBuildFactsForTesting() {
 }
 
 namespace {
-std::string& ThreadReport() {
-  thread_local std::string report;
-  return report;
-}
-}  // namespace
-
-void SetProviderReport(std::string json) { ThreadReport() = std::move(json); }
-
-std::string TakeProviderReport() {
-  std::string out;
-  out.swap(ThreadReport());
-  return out;
-}
-
-void ClearProviderReport() { ThreadReport().clear(); }
-
-namespace {
 thread_local bool t_allocation_failed = false;
 std::atomic<std::new_handler> g_previous_new_handler{nullptr};
 
@@ -495,6 +478,34 @@ void LogAttempt(const ProviderAttemptInfo& a, const char* what) {
 }
 }  // namespace ladder_detail
 
+ProviderLadderResult CombineModelResults(
+    const std::vector<std::pair<std::string, ProviderLadderResult>>& parts) {
+  ProviderLadderResult r;
+  r.ok = !parts.empty();
+  r.execution_provider = "cpu";
+  for (const auto& part : parts) {
+    for (ProviderAttemptInfo a : part.second.attempts) {
+      a.model = part.first;
+      r.attempts.push_back(std::move(a));
+    }
+    if (!part.second.ok) {
+      r.ok = false;
+      r.error = part.second.error;
+      r.out_of_memory = part.second.out_of_memory;
+      r.provider_failed = part.second.provider_failed;
+      r.last_provider = part.second.last_provider;
+      break;
+    }
+    if (r.execution_provider == "cpu" && part.second.execution_provider != "cpu" &&
+        !part.second.execution_provider.empty()) {
+      r.execution_provider = part.second.execution_provider;
+      r.step = part.second.step;
+    }
+  }
+  if (!r.ok) r.execution_provider.clear();
+  return r;
+}
+
 std::string ProviderLadderResult::AttemptsJson() const {
   std::string out = "[";
   for (std::size_t i = 0; i < attempts.size(); ++i) {
@@ -502,6 +513,10 @@ std::string ProviderLadderResult::AttemptsJson() const {
     if (i > 0) out += ",";
     out += "{\"provider\":";
     AppendJsonString(&out, a.provider);
+    if (!a.model.empty()) {
+      out += ",\"model\":";
+      AppendJsonString(&out, a.model);
+    }
     out += ",\"outcome\":";
     AppendJsonString(&out, a.outcome);
     if (!a.reason.empty()) {

@@ -285,7 +285,6 @@ TEST(SttOfflineHost, InitTranscribeWithRealModel) {
 // test never reaches a real Create.
 TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride("stt:init");
-  sherpa_onnx::ClearProviderReport();
   sherpaonnx::SttWrapper stt;
   const auto r = stt.initializeCustom(
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
@@ -293,7 +292,7 @@ TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride(nullptr);
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.error.rfind("STT_OUT_OF_MEMORY", 0), 0u) << r.error;
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   // The list ended at the first attempt.
   EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)
@@ -302,13 +301,12 @@ TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
 }
 
 TEST(SttOfflineHost, AStringProviderIsOneAttemptAndAnUnknownOneIsUnavailable) {
-  sherpa_onnx::ClearProviderReport();
   sherpaonnx::SttWrapper stt;
   const auto r = stt.initializeCustom(
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::string("no-such-provider"));
   EXPECT_FALSE(r.success);
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"outcome\":\"unavailable\",\"reason\":\"unknown_provider\""),
             std::string::npos)
       << report;

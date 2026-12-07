@@ -44,8 +44,8 @@ internal object OcrNative {
 
   @JvmStatic external fun nativeUnload(instanceId: String)
 
-  /** The attempt report (JSON) of the last [nativeLoad] on this thread; "" when none. Resets it. */
-  @JvmStatic external fun nativeTakeProviderReport(): String
+  /** The attempt report (JSON) of the instance's last [nativeLoad], success or failure; "" when none ran. */
+  @JvmStatic external fun nativeProviderReport(instanceId: String): String
 
   @JvmStatic
   external fun nativeGetCapabilities(instanceId: String): HashMap<String, Any>?

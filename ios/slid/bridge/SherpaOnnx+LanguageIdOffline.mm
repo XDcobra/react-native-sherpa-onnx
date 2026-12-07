@@ -66,7 +66,7 @@ namespace {
         if (init.outOfMemory) {
         reject(@"LANGUAGE_ID_OUT_OF_MEMORY", msg, nil);
       } else {
-        SherpaRejectInit(reject, @"LANGUAGE_ID_INIT_FAILED", msg);
+        SherpaRejectInit(reject, @"LANGUAGE_ID_INIT_FAILED", msg, init.providerReport);
       }
         return;
       }
@@ -85,7 +85,7 @@ namespace {
       resolve(@{
         @"success": @YES,
         @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts(),
+      @"providerAttempts": SherpaProviderAttempts(init.providerReport),
       });
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_INIT_FAILED",

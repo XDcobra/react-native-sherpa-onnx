@@ -66,6 +66,12 @@ export type ProviderAttemptReason =
 export interface ProviderAttempt {
   /** The entry as passed, including `':<file>'`. */
   provider: string;
+  /**
+   * The model the attempt built, only for an engine made of several models, each with
+   * its own attempts (offline diarization: `'segmentation'`, `'embedding'`). Absent for
+   * an engine with one model.
+   */
+  model?: string;
   outcome: ProviderAttemptOutcome;
   reason?: ProviderAttemptReason;
   /** One line from ONNX Runtime or the SDK, at most 400 characters. */
@@ -163,6 +169,9 @@ export function providerAttemptsOf(
       outcome: a.outcome as ProviderAttemptOutcome,
       durationMs: typeof a.durationMs === 'number' ? a.durationMs : 0,
     };
+    if (typeof a.model === 'string' && a.model.length > 0) {
+      attempt.model = a.model;
+    }
     if (typeof a.reason === 'string' && a.reason.length > 0) {
       attempt.reason = a.reason as ProviderAttemptReason;
     }

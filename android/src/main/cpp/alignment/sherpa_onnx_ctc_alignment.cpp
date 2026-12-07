@@ -897,7 +897,7 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
         return true;
       },
           EngineKind::kOwnSession);
-  const std::string report = TakeProviderReport();
+  const std::string report = ladder.ReportJson();
   t_last_provider_report = report;
   if (!ladder.ok) {
     ReleaseOrtSessionLocked();

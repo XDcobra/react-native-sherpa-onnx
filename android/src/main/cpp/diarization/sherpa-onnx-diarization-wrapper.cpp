@@ -119,6 +119,7 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
   result.success = st.ok;
   result.error = st.message;
   result.errorCode = st.code;
+  result.providerReport = pImpl->session.providerReport();
   if (st.ok) {
     result.sampleRate = pImpl->session.sampleRate();
     result.executionProvider = pImpl->session.executionProvider();

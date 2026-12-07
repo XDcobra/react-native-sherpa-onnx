@@ -63,10 +63,16 @@ class OcrEngine {
   const char* Family() const;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string ExecutionProvider() const;
+  /**
+   * The attempt report of the last Load, success or failure
+   * (ProviderLadderResult::ReportJson); "" when it failed before its attempt list.
+   */
+  std::string ProviderReport() const;
 
  private:
   std::unique_ptr<OcrBackend> backend_;
   std::string execution_provider_ = "cpu";
+  std::string provider_report_;
   OcrLoadOptions options_{};
   mutable std::mutex mutex_;
 };

@@ -564,6 +564,7 @@ SttInitializeResult SttWrapper::initialize(
                 },
                     sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa,
                                               SherpaHasQnnPath(detect.selectedKind)));
+            result.providerReport = ladder.ReportJson();
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
@@ -910,6 +911,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                 },
                     sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa,
                                               SherpaHasQnnPath(detect.selectedKind)));
+            result.providerReport = ladder.ReportJson();
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory

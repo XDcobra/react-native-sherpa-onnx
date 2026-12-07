@@ -257,6 +257,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
             return true;
         },
             sherpa_onnx::EngineKind::kSherpa);
+    result.providerReport = ladder.ReportJson();
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
@@ -344,6 +345,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
             return true;
         },
             sherpa_onnx::EngineKind::kSherpa);
+    result.providerReport = ladder.ReportJson();
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;

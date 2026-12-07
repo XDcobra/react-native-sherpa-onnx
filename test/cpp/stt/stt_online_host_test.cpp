@@ -293,7 +293,6 @@ TEST(SttOnlineHost, InitStreamDecodeWithRealModel) {
 // The attempt list: out of memory ends it and sets the code (see the offline test).
 TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride("stt:init");
-  sherpa_onnx::ClearProviderReport();
   sherpaonnx::OnlineSttWrapper stt;
   const auto r = stt.initializeCustom(
       "paraformer", FakeTransducerPaths(), true, "greedy_search", 4, "", 1.5f, 1,
@@ -302,7 +301,7 @@ TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride(nullptr);
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.errorCode, "STT_OUT_OF_MEMORY") << r.error;
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   // The list ended at the first attempt.
   EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)

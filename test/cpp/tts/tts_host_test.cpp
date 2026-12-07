@@ -242,14 +242,13 @@ sherpaonnx::TtsModelPaths FakeVitsPaths() {
 
 TEST(TtsHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   ScopedOomInjection injection("tts:init");
-  sherpa_onnx::ClearProviderReport();
   sherpaonnx::TtsWrapper tts;
   const auto r = tts.initializeCustom("vits", FakeVitsPaths(), 1, false, std::nullopt,
                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt,
                                       std::nullopt, std::nullopt, std::string("cpu\ncpu"));
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.error.rfind(sherpaonnx::kTtsErrorOom, 0), 0u) << r.error;
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   // The list ended at the first attempt.
   EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)
@@ -257,10 +256,9 @@ TEST(TtsHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
 }
 
 TEST(TtsHost, InitFailureWithoutAProviderListReportsOneCpuAttempt) {
-  sherpa_onnx::ClearProviderReport();
   sherpaonnx::TtsWrapper tts;
   const auto r = tts.initializeCustom("vits", FakeVitsPaths());
   EXPECT_FALSE(r.success);
-  const std::string report = sherpa_onnx::TakeProviderReport();
+  const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"init_failed\""), std::string::npos) << report;
 }

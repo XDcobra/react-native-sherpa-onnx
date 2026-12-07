@@ -260,6 +260,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `DIARIZATION_MODEL_TYPES` | Readonly runtime list of every `DiarizationModelType` (`'auto'` last) |
 | `DiarizationDetectModelResult` | Return of `detectDiarizationModel()` |
 | `DiarizationInitializeOptions` | `{ segmentation, embedding, clustering?, minDurationOnMs?, minDurationOffMs?, numThreads?, provider?, debug? }` |
+| `DiarizationEngine.providerAttempts` / `executionProvider` | The `provider` request is tried for both models. `providerAttempts` lists the attempts of both, segmentation first, each with `model: 'segmentation' \| 'embedding'`; a shared embedding model created earlier reports the attempts that created it. `executionProvider` is the segmentation model's provider when it is not `'cpu'`, else the embedding model's. |
 | `DiarizationSegmentationOptions` | `{ modelSource: FileSource; quantization?; windowShiftRatio? }` |
 | `DiarizationEmbeddingOptions` | `{ modelSource: FileSource; quantization? }` |
 | `DiarizationClusteringOptions` | `{ numClusters?; threshold?; computeConfidence? }` — when `numClusters > 0`, threshold is ignored; `computeConfidence` enables silhouette confidence per segment (default `false`) |

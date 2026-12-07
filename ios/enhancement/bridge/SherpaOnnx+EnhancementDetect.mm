@@ -186,7 +186,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       if (result.outOfMemory) {
         reject(@"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, nil);
       } else {
-        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg);
+        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg, result.providerReport);
       }
       return;
     }
@@ -205,7 +205,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
       @"sampleRate": @(result.sampleRate),
       @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts()
+      @"providerAttempts": SherpaProviderAttempts(result.providerReport)
     });
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_INIT_FAILED",
@@ -309,7 +309,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       if (result.outOfMemory) {
         reject(@"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, nil);
       } else {
-        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg);
+        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg, result.providerReport);
       }
       return;
     }
@@ -320,7 +320,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"sampleRate": @(result.sampleRate),
       @"frameShiftInSamples": @(result.frameShiftInSamples),
       @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts()
+      @"providerAttempts": SherpaProviderAttempts(result.providerReport)
     });
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_INIT_FAILED",

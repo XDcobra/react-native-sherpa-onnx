@@ -167,7 +167,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       if (result.outOfMemory) {
         reject(@"KWS_OUT_OF_MEMORY", message, nil);
       } else {
-        SherpaRejectInit(reject, @"KWS_INIT_FAILED", message);
+        SherpaRejectInit(reject, @"KWS_INIT_FAILED", message, result.providerReport);
       }
       return;
     }
@@ -188,7 +188,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     resolve(@{
       @"success" : @YES,
       @"executionProvider" : SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts(),
+      @"providerAttempts": SherpaProviderAttempts(result.providerReport),
     });
   } catch (const std::exception &e) {
     reject(@"KWS_INIT_FAILED", [NSString stringWithUTF8String:e.what()], nil);

@@ -189,14 +189,13 @@ class SherpaOnnxOcrHelper(
       )
       promise.resolve(out)
     } catch (e: NativeOutOfMemoryException) {
-      OcrNative.nativeTakeProviderReport()
       Log.e(TAG, "initializeOcr out of memory", e)
       promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "initializeOcr failed", e)
       ProviderErrors.rejectInitFromReport(
         promise,
-        OcrNative.nativeTakeProviderReport(),
+        OcrNative.nativeProviderReport(instanceId),
         OcrErrorCodes.INIT_FAILED,
         e.message ?: "OCR init failed",
         e,

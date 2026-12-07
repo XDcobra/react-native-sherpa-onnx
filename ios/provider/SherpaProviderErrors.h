@@ -3,8 +3,7 @@
  * (ProviderErrors.kt):
  * - the provider that runs (`executionProvider`) and every attempt the init made
  *   (`providerAttempts`) in the init results, from the attempt report the engine's
- *   init leaves on its thread (ort/ProviderReport.h; the bridge takes it right
- *   after the init call, success or failure);
+ *   init result carries (ProviderLadderResult::ReportJson; "" when no attempt list ran);
  * - the init rejection (SherpaRejectInit): `<MODULE>_PROVIDER_FAILED` (every attempt
  *   failed and the last one was not cpu; `userInfo` { provider, phase: 'init',
  *   attempts }) or `<MODULE>_INIT_FAILED` (`userInfo.attempts`); out of memory is the
@@ -21,7 +20,6 @@
 
 #include "ort/NativeRunGuard.h"
 #include "ort/ProviderLadder.h"
-#include "ort/ProviderReport.h"
 
 /** `@"cpu"` for an empty value. */
 static inline NSString *SherpaExecutionProviderString(const std::string &provider) {
@@ -65,11 +63,6 @@ static inline NSDictionary *SherpaParseProviderReport(const std::string &report)
 static inline NSArray *SherpaProviderAttempts(const std::string &report) {
   NSArray *attempts = SherpaParseProviderReport(report)[@"attempts"];
   return [attempts isKindOfClass:[NSArray class]] ? attempts : @[];
-}
-
-/** `providerAttempts` of the init that just ran on this thread (takes its report). */
-static inline NSArray *SherpaTakeProviderAttempts() {
-  return SherpaProviderAttempts(sherpa_onnx::TakeProviderReport());
 }
 
 /**
@@ -159,10 +152,4 @@ static inline void SherpaRejectNativeException(RCTPromiseRejectBlock reject, NSS
     return;
   }
   reject(defaultCode, message, nil);
-}
-
-/** SherpaRejectInit for the init that just ran on this thread (takes its report). */
-static inline void SherpaRejectInit(RCTPromiseRejectBlock reject, NSString *initCode,
-                                    NSString *message, NSString *providerCode = nil) {
-  SherpaRejectInit(reject, initCode, message, sherpa_onnx::TakeProviderReport(), providerCode);
 }

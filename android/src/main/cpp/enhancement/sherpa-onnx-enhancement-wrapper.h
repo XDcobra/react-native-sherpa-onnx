@@ -23,6 +23,11 @@ struct EnhancementInitializeResult {
     int32_t frameShiftInSamples = 0;
     /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
+    /**
+     * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
+     * attempt list ran (the init failed before it). The bridge reads it from here.
+     */
+    std::string providerReport;
 };
 
 struct EnhancedAudioResult {

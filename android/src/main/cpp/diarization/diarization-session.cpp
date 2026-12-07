@@ -53,6 +53,7 @@ void DiarizationSession::clearCancel() { cancel_.store(false); }
 Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   Release();
   clearCancel();
+  provider_report_.clear();
 
   PyannoteLoadOptions seg_opts;
   seg_opts.model_path = config.segmentation_model;
@@ -61,8 +62,19 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   seg_opts.provider = config.provider;
   seg_opts.debug = config.debug;
 
+  // Both models' attempts, in the order they ran (the embedding's are the shared
+  // extractor's on a cache hit).
+  std::vector<std::pair<std::string, sherpa_onnx::ProviderLadderResult>> parts;
+  auto record = [&] {
+    const auto combined = sherpa_onnx::CombineModelResults(parts);
+    provider_report_ = combined.attempts.empty() ? std::string() : combined.ReportJson();
+    return combined;
+  };
+
   Status st = segmentation_.Load(seg_opts);
+  parts.emplace_back("segmentation", segmentation_.providerResult());
   if (!st.ok) {
+    record();
     return st;
   }
 
@@ -72,6 +84,8 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   emb_opts.provider = config.provider;
   emb_opts.debug = config.debug;
   st = WithDiarizationOutOfMemoryCode(embedding_.Acquire(emb_opts));
+  parts.emplace_back("embedding", embedding_.providerResult());
+  const auto combined = record();
   if (!st.ok) {
     segmentation_.Release();
     return st;
@@ -83,10 +97,9 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   timeline_config_.min_duration_on = config.min_duration_on;
   timeline_config_.min_duration_off = config.min_duration_off;
   working_sample_rate_ = segmentation_.meta().sample_rate;
-  // One provider for the engine: the accelerated one when either model runs on it.
-  execution_provider_ = segmentation_.executionProvider() != "cpu"
-                            ? segmentation_.executionProvider()
-                            : embedding_.executionProvider();
+  // One provider for the engine: the first model's provider other than cpu, else cpu
+  // (CombineModelResults); the attempts name each model's.
+  execution_provider_ = combined.ok ? combined.execution_provider : std::string("cpu");
   initialized_ = true;
   return Status::Ok();
 }

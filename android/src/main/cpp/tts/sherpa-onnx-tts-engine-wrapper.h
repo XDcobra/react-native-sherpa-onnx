@@ -54,6 +54,11 @@ struct TtsInitializeResult {
      * tokens or phonemes and rejects plain text with TTS_LEXICON_MISSING.
      */
     bool acceptsText = true;
+    /**
+     * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
+     * attempt list ran (the init failed before it). The bridge reads it from here.
+     */
+    std::string providerReport;
 };
 
 /**

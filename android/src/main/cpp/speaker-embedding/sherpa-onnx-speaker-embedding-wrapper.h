@@ -23,6 +23,11 @@ struct SpeakerEmbeddingInitializeResult {
   std::vector<DetectedModel> detectedModels;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
+  /**
+   * The attempt report of this init (ProviderLadderResult::ReportJson): on a cache hit
+   * the attempts that created the shared extractor; "" when no attempt list ran.
+   */
+  std::string providerReport;
 };
 
 /**

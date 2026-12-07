@@ -202,7 +202,7 @@ bool FinishVadInitialize(
     if (init.outOfMemory) {
       reject(@"VAD_OUT_OF_MEMORY", message, nil);
     } else {
-      SherpaRejectInit(reject, @"VAD_INIT_FAILED", message);
+      SherpaRejectInit(reject, @"VAD_INIT_FAILED", message, init.providerReport);
     }
     return false;
   }
@@ -211,7 +211,7 @@ bool FinishVadInitialize(
   std::lock_guard<std::mutex> lock(g_vad_mutex);
   g_vad_instances[instanceIdStr] = state;
   resolve(@{ @"executionProvider": SherpaExecutionProviderString(executionProvider),
-      @"providerAttempts": SherpaTakeProviderAttempts() });
+      @"providerAttempts": SherpaProviderAttempts(init.providerReport) });
   return true;
 }
 

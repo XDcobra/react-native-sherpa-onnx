@@ -1,4 +1,3 @@
-#include "ort/ProviderReport.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "jni/jni_utf8.h"
@@ -271,7 +270,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "modelType",
                         result.modelType.empty() ? type : result.modelType);

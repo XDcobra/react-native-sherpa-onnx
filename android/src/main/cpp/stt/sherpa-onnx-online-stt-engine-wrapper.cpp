@@ -288,6 +288,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
           // sherpa-onnx's online recognizer builds only transducers with qnn; it exits otherwise.
           sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa,
                                     modelType == "transducer" || modelType == "nemo_transducer"));
+  result.providerReport = ladder.ReportJson();
   if (!ladder.ok) {
     if (ladder.out_of_memory) {
       // An allocation failure (std::bad_alloc, or one ONNX Runtime caught and

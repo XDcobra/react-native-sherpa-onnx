@@ -99,6 +99,8 @@ class IStreamingDiarizer {
   virtual void Reset() = 0;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   virtual std::string ExecutionProvider() const { return "cpu"; }
+  /** The attempt report of the last Initialize (ProviderLadderResult::ReportJson); "" when none ran. */
+  virtual std::string ProviderReport() const { return std::string(); }
 
   /**
    * Process one audio window of FeedSamples() samples (16 kHz mono).

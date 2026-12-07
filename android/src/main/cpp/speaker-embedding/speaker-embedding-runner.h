@@ -9,6 +9,10 @@
 #include <string>
 #include <vector>
 
+namespace sherpa_onnx {
+struct ProviderLadderResult;
+}  // namespace sherpa_onnx
+
 namespace sherpaonnx::speaker_embedding {
 
 struct EmbeddingRunnerOptions {
@@ -38,6 +42,13 @@ class SpeakerEmbeddingRunner {
   int32_t dim() const;
   /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
+  /**
+   * The attempts of the last Acquire: on a cache hit those that created the shared
+   * extractor, on a failure the failed ones (empty when no attempt list ran).
+   */
+  const sherpa_onnx::ProviderLadderResult& providerResult() const;
+  /** providerResult() as ProviderLadderResult::ReportJson ("" when no attempt list ran). */
+  std::string providerReport() const;
 
   /**
    * Compute an embedding. Empty `ranges` means the full buffer

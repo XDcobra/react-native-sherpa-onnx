@@ -22,6 +22,11 @@ struct SeparationInitializeResult {
     std::string modelType;
     int32_t sampleRate = 0;
     int32_t numStems = 0;
+    /**
+     * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
+     * attempt list ran (the init failed before it). The bridge reads it from here.
+     */
+    std::string providerReport;
 };
 
 struct SeparationStemAudio {
