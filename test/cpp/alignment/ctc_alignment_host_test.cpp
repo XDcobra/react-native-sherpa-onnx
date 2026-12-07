@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <new>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -29,6 +30,7 @@ namespace fs = std::filesystem;
 
 #include "onnxruntime/core/session/onnxruntime_c_api.h"
 #include "sherpa_onnx_ctc_alignment.hpp"
+#include "ort/OomInjection.h"
 
 namespace {
 
@@ -295,6 +297,68 @@ TEST(CtcAlignmentCore, PipelineWithTinyLinearModel) {
     EXPECT_GE(c.start_s, 0.0);
     EXPECT_GE(c.end_s, c.start_s);
   }
+}
+
+// ---- the attempt list of the alignment session ------------------------------------
+
+namespace {
+struct TinyAlignmentInput {
+  std::string model = RepoRelativeFixture("alignment/tiny_ctc_linear.onnx");
+  std::string vocab = ReadWholeFile(RepoRelativeFixture("alignment/tiny_vocab.json"));
+  std::vector<float> samples = std::vector<float>(100, 0.02f);
+};
+
+size_t CountOf(const std::string& text, const std::string& part) {
+  size_t n = 0;
+  for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) ++n;
+  return n;
+}
+}  // namespace
+
+TEST(CtcAlignmentProvider, AListFallsToTheNextEntryAndReportsEveryAttempt) {
+  TinyAlignmentInput in;
+  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  const auto result = sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+      in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
+      "no-such-provider\ncpu");
+  EXPECT_FALSE(result.words.empty());
+  EXPECT_EQ(sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider(), "cpu");
+  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"ok\""), std::string::npos) << report;
+  EXPECT_NE(report.find("\"reason\":\"unknown_provider\""), std::string::npos) << report;
+  EXPECT_EQ(CountOf(report, "\"outcome\""), 2u) << report;
+}
+
+TEST(CtcAlignmentProvider, AStringThatCannotCreateTheSessionIsAProviderFailureNotCpu) {
+  TinyAlignmentInput in;
+  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  try {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "no-such-provider");
+    FAIL() << "the unknown provider must not become cpu";
+  } catch (const std::exception& e) {
+    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_PROVIDER_FAILED:", 0), 0u) << e.what();
+  }
+  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
+  EXPECT_EQ(CountOf(report, "\"outcome\""), 1u) << report;
+}
+
+TEST(CtcAlignmentProvider, OutOfMemoryEndsTheListAsATypedBadAlloc) {
+  TinyAlignmentInput in;
+  sherpaonnx::SetOomInjectionOverride("alignment:init");
+  bool threw = false;
+  try {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu\ncpu");
+  } catch (const std::bad_alloc&) {
+    threw = true;
+  }
+  sherpaonnx::SetOomInjectionOverride(nullptr);
+  EXPECT_TRUE(threw);
+  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
+  EXPECT_EQ(CountOf(report, "\"outcome\""), 1u) << report;
 }
 
 TEST(VocabProfile, MmsPrefersBlankZeroAndNoDelimiter) {

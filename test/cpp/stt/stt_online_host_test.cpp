@@ -1,5 +1,7 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 
+#include "ort/OomInjection.h"
+#include "ort/ProviderLadder.h"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -286,4 +288,23 @@ TEST(SttOnlineHost, InitStreamDecodeWithRealModel) {
   stt.releaseStream("host");
   stt.unload();
   EXPECT_FALSE(stt.isInitialized());
+}
+
+// The attempt list: out of memory ends it and sets the code (see the offline test).
+TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
+  sherpaonnx::SetOomInjectionOverride("stt:init");
+  sherpa_onnx::ClearProviderReport();
+  sherpaonnx::OnlineSttWrapper stt;
+  const auto r = stt.initializeCustom(
+      "paraformer", FakeTransducerPaths(), true, "greedy_search", 4, "", 1.5f, 1,
+      "cpu\ncpu", "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
+      20.f, "", "");
+  sherpaonnx::SetOomInjectionOverride(nullptr);
+  EXPECT_FALSE(r.success);
+  EXPECT_EQ(r.errorCode, "STT_OUT_OF_MEMORY") << r.error;
+  const std::string report = sherpa_onnx::TakeProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
+  // The list ended at the first attempt.
+  EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)
+      << report;
 }

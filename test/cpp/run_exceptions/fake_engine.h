@@ -32,6 +32,8 @@ struct State {
   // in the config file the ladder hands over). Create or Run throws at the listed steps.
   std::set<std::string> createFailSteps;
   std::set<std::string> runFailSteps;
+  // The text of a Create failure at createFailSteps ("" = "fake create failure at <step>").
+  std::string createFailText;
   // Every Create in order, as steps.
   std::vector<std::string> createdSteps;
   std::string currentStep = "cpu";

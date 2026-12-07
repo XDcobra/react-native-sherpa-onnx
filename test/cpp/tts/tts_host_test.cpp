@@ -1,6 +1,8 @@
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
+#include "ort/OomInjection.h"
+#include "ort/ProviderLadder.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -71,7 +73,10 @@ TEST(TtsGenerateError, MapsAllocationFailuresToOom) {
       "Failed to allocate memory for requested buffer of size 123456");
   EXPECT_EQ(sherpaonnx::TtsErrorFromException(ort).code, sherpaonnx::kTtsErrorOom);
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("std::bad_alloc"));
-  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("CUDA out of memory"));
+  // An accelerator's own device-memory error is not process memory: a generate failure.
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("CUDA out of memory"));
+  EXPECT_EQ(sherpaonnx::TtsErrorFromException(std::runtime_error("CUDA out of memory")).code,
+            sherpaonnx::kTtsErrorGenerate);
 }
 
 TEST(TtsGenerateError, KeepsOtherExceptionText) {
@@ -213,4 +218,49 @@ TEST(TtsHost, InitGenerateWithRealModel) {
 
   tts.release();
   EXPECT_FALSE(tts.isInitialized());
+}
+
+// ---- the attempt list: out of memory ends it and sets the flag/code ------------------
+// The injection point sits inside the ladder's build step, so this runs the same path a real
+// std::bad_alloc from OfflineTts::Create takes. A model-less host test never reaches a real Create.
+
+namespace {
+struct ScopedOomInjection {
+  explicit ScopedOomInjection(const char* spec) {
+    sherpaonnx::SetOomInjectionOverride(spec);
+  }
+  ~ScopedOomInjection() { sherpaonnx::SetOomInjectionOverride(nullptr); }
+};
+
+sherpaonnx::TtsModelPaths FakeVitsPaths() {
+  sherpaonnx::TtsModelPaths paths;
+  paths.ttsModel = "/nonexistent/vits.onnx";
+  paths.tokens = "/nonexistent/tokens.txt";
+  return paths;
+}
+}  // namespace
+
+TEST(TtsHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
+  ScopedOomInjection injection("tts:init");
+  sherpa_onnx::ClearProviderReport();
+  sherpaonnx::TtsWrapper tts;
+  const auto r = tts.initializeCustom("vits", FakeVitsPaths(), 1, false, std::nullopt,
+                                      std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                                      std::nullopt, std::nullopt, std::string("cpu\ncpu"));
+  EXPECT_FALSE(r.success);
+  EXPECT_EQ(r.error.rfind(sherpaonnx::kTtsErrorOom, 0), 0u) << r.error;
+  const std::string report = sherpa_onnx::TakeProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
+  // The list ended at the first attempt.
+  EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)
+      << report;
+}
+
+TEST(TtsHost, InitFailureWithoutAProviderListReportsOneCpuAttempt) {
+  sherpa_onnx::ClearProviderReport();
+  sherpaonnx::TtsWrapper tts;
+  const auto r = tts.initializeCustom("vits", FakeVitsPaths());
+  EXPECT_FALSE(r.success);
+  const std::string report = sherpa_onnx::TakeProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"init_failed\""), std::string::npos) << report;
 }

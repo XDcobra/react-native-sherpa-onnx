@@ -1,6 +1,8 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-online-guard.h"
+#include "ort/OomInjection.h"
+#include "ort/ProviderLadder.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -276,4 +278,40 @@ TEST(SttOfflineHost, InitTranscribeWithRealModel) {
 
   stt.release();
   EXPECT_FALSE(stt.isInitialized());
+}
+
+// The attempt list: out of memory ends it and sets the code. The injection point sits inside
+// the ladder's build step (the path a real std::bad_alloc from Create takes); a model-less host
+// test never reaches a real Create.
+TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
+  sherpaonnx::SetOomInjectionOverride("stt:init");
+  sherpa_onnx::ClearProviderReport();
+  sherpaonnx::SttWrapper stt;
+  const auto r = stt.initializeCustom(
+      "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
+      std::nullopt, std::string("cpu\ncpu"));
+  sherpaonnx::SetOomInjectionOverride(nullptr);
+  EXPECT_FALSE(r.success);
+  EXPECT_EQ(r.error.rfind("STT_OUT_OF_MEMORY", 0), 0u) << r.error;
+  const std::string report = sherpa_onnx::TakeProviderReport();
+  EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
+  // The list ended at the first attempt.
+  EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)
+      << report;
+  EXPECT_NE(report.find("\"reason\":\"out_of_memory\""), std::string::npos) << report;
+}
+
+TEST(SttOfflineHost, AStringProviderIsOneAttemptAndAnUnknownOneIsUnavailable) {
+  sherpa_onnx::ClearProviderReport();
+  sherpaonnx::SttWrapper stt;
+  const auto r = stt.initializeCustom(
+      "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
+      std::nullopt, std::string("no-such-provider"));
+  EXPECT_FALSE(r.success);
+  const std::string report = sherpa_onnx::TakeProviderReport();
+  EXPECT_NE(report.find("\"outcome\":\"unavailable\",\"reason\":\"unknown_provider\""),
+            std::string::npos)
+      << report;
+  EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
+  EXPECT_EQ(report.find("\"provider\":\"cpu\""), std::string::npos) << report;
 }

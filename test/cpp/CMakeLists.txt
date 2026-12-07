@@ -409,6 +409,8 @@ add_executable(diarization_core_test
   "${DIARIZATION_TEST_DIR}/sortformer_post_processing_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_cache_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_pred_upsample_test.cpp"
+  "${DIARIZATION_TEST_DIR}/diarization_provider_init_test.cpp"
+  "${DIARIZATION_CORE_DIR}/pyannote-segmentation-model.cpp"
   "${DIARIZATION_CORE_DIR}/powerset.cpp"
   "${DIARIZATION_CORE_DIR}/agglomerative-clustering.cpp"
   "${DIARIZATION_CORE_DIR}/speaker-timeline.cpp"
@@ -430,6 +432,9 @@ target_include_directories(diarization_core_test PRIVATE
   "${_ORT_HOST_INCLUDE}"
 )
 target_link_libraries(diarization_core_test PRIVATE ${DIARIZATION_GTEST_LIBS})
+# The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
+target_compile_definitions(diarization_core_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+target_compile_options(diarization_core_test PRIVATE -UNDEBUG)
 if(_ORT_HOST_LIBDIR)
   target_link_directories(diarization_core_test PRIVATE "${_ORT_HOST_LIBDIR}")
   target_link_libraries(diarization_core_test PRIVATE onnxruntime)
@@ -551,6 +556,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment"
   )
+  # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init test.
+  target_compile_definitions(ctc_alignment_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  target_compile_options(ctc_alignment_host_test PRIVATE -UNDEBUG)
   target_link_directories(ctc_alignment_host_test PRIVATE "${_ORT_HOST_LIBDIR}")
   target_link_libraries(ctc_alignment_host_test PRIVATE onnxruntime)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -676,6 +684,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   target_compile_definitions(ppocr_host_test PRIVATE
     SHERPA_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
+
   sherpa_host_link_pdfium(ppocr_host_test)
   if(TARGET GTest::gtest)
     target_link_libraries(ppocr_host_test PRIVATE GTest::gtest_main)
@@ -2428,6 +2437,9 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(stt_offline_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(stt_offline_host_test NO_LINK)
+  # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
+  target_compile_definitions(stt_offline_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  target_compile_options(stt_offline_host_test PRIVATE -UNDEBUG)
   add_test(NAME stt_offline_host_test
     COMMAND $<TARGET_FILE:stt_offline_host_test>)
   set_tests_properties(stt_offline_host_test PROPERTIES
@@ -2483,6 +2495,9 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(stt_online_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(stt_online_host_test NO_LINK)
+  # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
+  target_compile_definitions(stt_online_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  target_compile_options(stt_online_host_test PRIVATE -UNDEBUG)
   add_test(NAME stt_online_host_test
     COMMAND $<TARGET_FILE:stt_online_host_test>)
   set_tests_properties(stt_online_host_test PROPERTIES
@@ -2538,6 +2553,9 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(tts_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(tts_host_test NO_LINK)
+  # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
+  target_compile_definitions(tts_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  target_compile_options(tts_host_test PRIVATE -UNDEBUG)
   add_test(NAME tts_host_test COMMAND $<TARGET_FILE:tts_host_test>)
   set_tests_properties(tts_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2620,6 +2638,7 @@ target_include_directories(native_run_exception_test PRIVATE
   "${RUN_EXC_DETECT_DIR}/kws"
   "${RUN_EXC_DETECT_DIR}/audio_tagging"
   "${RUN_EXC_REAL_ROOT}/jni"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/pipeline/core"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx"
 )
 if(TARGET GTest::gtest)
@@ -2633,3 +2652,6 @@ sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
 target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
 target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
+# Static contract of the init attempt list for engines without a host test of their own (OCR).
+add_test(NAME ladder_oom_contract_test
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/ladder_oom_contract_test.sh")

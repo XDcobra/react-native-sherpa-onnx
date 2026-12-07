@@ -68,7 +68,8 @@ void MaybeThrowCreate(const char* provider) {
   S().createdSteps.push_back(step);
   S().currentStep = step;
   if (S().createFailSteps.count(step) != 0) {
-    throw std::runtime_error("fake create failure at " + step);
+    throw std::runtime_error(S().createFailText.empty() ? "fake create failure at " + step
+                                                        : S().createFailText);
   }
   if (S().create != Throw::kNone) ThrowNow(S().create);
 }

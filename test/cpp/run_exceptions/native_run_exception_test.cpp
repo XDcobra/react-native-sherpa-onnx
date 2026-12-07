@@ -25,6 +25,8 @@
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
 #include "ort/ProviderError.h"
+#include "ort/ProviderLadder.h"
+#include "SherpaOnnx+StreamingPipeline.h"
 #include "ort/OomInjection.h"
 #include "stt/sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
@@ -56,14 +58,37 @@ class NativeRunExceptionTest : public ::testing::Test {
  protected:
   void SetUp() override {
     fake_engine::Reset();
-    // The ladder plans only providers ONNX Runtime lists; the host build has no
-    // XNNPACK / NNAPI, the fake engines take any.
+    // The pre-check reads the device facts and ONNX Runtime's list; the host build has no
+    // XNNPACK / NNAPI, the fake engines take any. Android API 33 with a sherpa-onnx build
+    // that has everything; the Core ML tests say iOS.
+    SetAndroid(33);
+    sherpa_onnx::SherpaBuildFacts facts;
+    facts.nnapi = true;
+    facts.coreml_options = true;
+    facts.nnapi_xnnpack_options = true;
+    sherpa_onnx::SetSherpaBuildFactsForTesting(facts);
     sherpa_onnx::SetOrtAvailableProvidersForTesting(
         {"CoreMLExecutionProvider", "XnnpackExecutionProvider", "NnapiExecutionProvider",
          "CPUExecutionProvider"});
+    sherpa_onnx::ClearProviderReport();
+  }
+  static void SetAndroid(int api) {
+    sherpa_onnx::HostFacts f;
+    f.platform = sherpa_onnx::HostPlatform::kAndroid;
+    f.android_api = api;
+    sherpa_onnx::SetHostFactsForTesting(f);
+  }
+  static void SetIos(int major, int minor = 0) {
+    sherpa_onnx::HostFacts f;
+    f.platform = sherpa_onnx::HostPlatform::kIos;
+    f.os_major = major;
+    f.os_minor = minor;
+    sherpa_onnx::SetHostFactsForTesting(f);
   }
   void TearDown() override {
     sherpa_onnx::ClearOrtAvailableProvidersForTesting();
+    sherpa_onnx::ClearHostFactsForTesting();
+    sherpa_onnx::ClearSherpaBuildFactsForTesting();
     // No handle, stream or result may leak, whatever path a call took.
     EXPECT_EQ(S().liveHandles, 0);
     EXPECT_EQ(S().liveStreams, 0);
@@ -183,7 +208,7 @@ TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
 
 TEST_F(NativeRunExceptionTest, OfflinePunctuationRunErrorRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
-  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "coreml", false).success);
+  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "xnnpack", false).success);
   S().run = Throw::kRuntimeError;
   const auto r = punct.addPunctuation("hello world how are you");
   EXPECT_FALSE(r.success);
@@ -214,7 +239,7 @@ TEST_F(NativeRunExceptionTest, OfflinePunctuationNonStdExceptionRejects) {
 TEST_F(NativeRunExceptionTest, OfflinePunctuationCreateErrorRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
   S().create = Throw::kRuntimeError;
-  const auto r = punct.initialize("/m/ct.onnx", 1, "coreml", false);
+  const auto r = punct.initialize("/m/ct.onnx", 1, "xnnpack", false);
   EXPECT_FALSE(r.success);
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
   EXPECT_FALSE(punct.isInitialized());
@@ -243,7 +268,7 @@ TEST_F(NativeRunExceptionTest, OfflineEnhancementRunErrorRejects) {
   sherpaonnx::EnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/dpdfnet8.onnx";
-  ASSERT_TRUE(enh.initializeCustom("dpdfnet", paths, 1, std::string("coreml"), false).success);
+  ASSERT_TRUE(enh.initializeCustom("dpdfnet", paths, 1, std::string("xnnpack"), false).success);
   S().run = Throw::kRuntimeError;
   const auto r = enh.runSamples(kPcm, 16000);
   EXPECT_FALSE(r.error.empty());
@@ -270,7 +295,7 @@ TEST_F(NativeRunExceptionTest, OfflineEnhancementCreateErrorRejects) {
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
   S().create = Throw::kRuntimeError;
-  const auto r = enh.initializeCustom("gtcrn", paths, 1, std::string("coreml"), false);
+  const auto r = enh.initializeCustom("gtcrn", paths, 1, std::string("xnnpack"), false);
   EXPECT_FALSE(r.success);
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
 }
@@ -443,17 +468,37 @@ TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
   EXPECT_TRUE(ok.success) << ok.error;
 }
 
-// ---- init fallback: a failure forced at each provider step ------------------
+// ---- init attempts: a failure forced at each provider ------------------------
 // The fake engine reads the step from the provider string the ladder hands
-// over (`coreml:<config file>` -> `coreml/<ModelFormat>`), fails Create or a
-// Run there, and records every Create. Init creates the engine and runs nothing.
+// over (`coreml` -> `coreml/NeuralNetwork`, `coreml:<config file>` ->
+// `coreml/<ModelFormat>`), fails Create or a Run there, and records every Create.
+// A string is one attempt, a list ('\n') is tried in order; nothing is added.
+// Init creates the engine and runs nothing.
 
 namespace {
 
+// What an init gave back: success, the provider that runs, the module's out-of-memory
+// flag/code, and the attempt report (ProviderLadderResult::ReportJson) of the init.
+struct InitOut {
+  bool ok = false;
+  std::string provider;
+  bool oom = false;
+  std::string report;
+};
+
+InitOut MakeInit(bool ok, const std::string& provider, bool oom) {
+  InitOut o;
+  o.ok = ok;
+  o.provider = provider;
+  o.oom = oom;
+  o.report = sherpa_onnx::TakeProviderReport();
+  return o;
+}
+
 struct Engine {
   const char* name;
-  // Initializes with `provider`; returns {success, executionProvider}.
-  std::function<std::pair<bool, std::string>(const std::string&)> init;
+  // Initializes with `provider` (a request: entries joined by '\n').
+  std::function<InitOut(const std::string&)> init;
   // One run after init; returns the error code the wrapper gives ("" = none).
   std::function<std::string()> runErrorCode;
   std::function<void()> release;
@@ -475,13 +520,13 @@ std::vector<Engine> AllEngines() {
       {"offline punctuation",
        [](const std::string& p) {
          auto r = punct.initialize("/m/ct.onnx", 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] { return punct.addPunctuation("hello").errorCode; }, [] { punct.release(); }},
       {"online punctuation",
        [](const std::string& p) {
          auto r = onlinePunct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] { return onlinePunct.addPunctuation("hello", false).errorCode; },
        [] { onlinePunct.release(); }},
@@ -490,7 +535,7 @@ std::vector<Engine> AllEngines() {
          sherpaonnx::EnhancementModelPaths paths;
          paths.model = "/m/gtcrn.onnx";
          auto r = enh.initializeCustom("gtcrn", paths, 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] { return enh.runSamples(kPcm, 16000).errorCode; }, [] { enh.release(); }},
       {"online enhancement",
@@ -498,14 +543,14 @@ std::vector<Engine> AllEngines() {
          sherpaonnx::EnhancementModelPaths paths;
          paths.model = "/m/gtcrn.onnx";
          auto r = onlineEnh.initializeCustom("gtcrn", paths, 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] { return onlineEnh.runSamples(kPcm, 16000).errorCode; },
        [] { onlineEnh.release(); }},
       {"audio tagging",
        [](const std::string& p) {
          auto r = tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] {
          return tagger.compute(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000).errorCode;
@@ -514,7 +559,7 @@ std::vector<Engine> AllEngines() {
       {"language id",
        [](const std::string& p) {
          auto r = slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] {
          return slid.compute(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000).errorCode;
@@ -524,7 +569,7 @@ std::vector<Engine> AllEngines() {
        [](const std::string& p) {
          auto r = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", 1.f, 0.25f, 1, 4, 1, p,
                                  false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        nullptr, [] { kws.unload(); }},
       {"vad",
@@ -534,7 +579,7 @@ std::vector<Engine> AllEngines() {
          cfg.modelPath = "/m/silero.onnx";
          cfg.provider = p;
          auto r = vad.initialize(cfg);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        nullptr, [] { vad.release(); }},
       {"separation",
@@ -543,7 +588,7 @@ std::vector<Engine> AllEngines() {
          paths.vocals = "/m/vocals.onnx";
          paths.accompaniment = "/m/acc.onnx";
          auto r = sep.initializeCustom("spleeter", paths, 1, p, false);
-         return std::make_pair(r.success, r.executionProvider);
+         return MakeInit(r.success, r.executionProvider, r.outOfMemory);
        },
        [] {
          return sep.processMonoSamples(kPcm.data(), static_cast<int32_t>(kPcm.size()), 16000)
@@ -557,7 +602,8 @@ std::vector<Engine> AllEngines() {
          opts.model_path = "/m/titanet-" + std::to_string(++runnerModel) + ".onnx";
          opts.provider = p;
          const auto st = runner.Acquire(opts);
-         return std::make_pair(st.ok, runner.executionProvider());
+         return MakeInit(st.ok, runner.executionProvider(),
+                         st.code == sherpaonnx::speaker_embedding::kErrOutOfMemory);
        },
        [] {
          std::vector<float> e;
@@ -578,9 +624,10 @@ TEST_F(NativeRunExceptionTest, EveryEngineCpuInitHasOneCreateAndNoRun) {
     fake_engine::Reset();
     S().runFailSteps = {"cpu"};  // a run during init would fail it
     const auto r = e.init("cpu");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "cpu") << e.name;
+    EXPECT_TRUE(r.ok) << e.name;
+    EXPECT_EQ(r.provider, "cpu") << e.name;
     EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"cpu"})) << e.name;
+    EXPECT_NE(r.report.find("\"kind\":\"ok\""), std::string::npos) << e.name << r.report;
     e.release();
   }
 }
@@ -592,8 +639,8 @@ TEST_F(NativeRunExceptionTest, EveryEngineRunFailureIsNoInitFallback) {
     fake_engine::Reset();
     S().runFailSteps = {"xnnpack"};
     const auto r = e.init("xnnpack");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "xnnpack") << e.name;
+    EXPECT_TRUE(r.ok) << e.name;
+    EXPECT_EQ(r.provider, "xnnpack") << e.name;
     EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"xnnpack"})) << e.name;
     if (e.runErrorCode) {
       const std::string code = e.runErrorCode();
@@ -603,53 +650,119 @@ TEST_F(NativeRunExceptionTest, EveryEngineRunFailureIsNoInitFallback) {
   }
 }
 
-TEST_F(NativeRunExceptionTest, EveryEngineXnnpackCreateFailureRejects) {
-  // xnnpack / nnapi are one step: no cpu retry at init.
+TEST_F(NativeRunExceptionTest, EveryEngineAStringIsOneAttemptWithNoImplicitCpu) {
+  // xnnpack / nnapi / coreml as a string: a create failure fails the init as a
+  // provider failure, and no cpu is tried behind it.
   for (const Engine& e : AllEngines()) {
-    for (const std::string provider : {"xnnpack", "nnapi"}) {
+    for (const std::string provider : {"xnnpack", "nnapi", "coreml"}) {
       fake_engine::Reset();
-      S().createFailSteps = {provider};
+      if (provider == "coreml") SetIos(17);
+      S().createFailSteps = {provider == "coreml" ? kNn : provider};
       const auto r = e.init(provider);
-      EXPECT_FALSE(r.first) << e.name << " " << provider;
-      EXPECT_EQ(S().createdSteps, (std::vector<std::string>{provider})) << e.name;
+      EXPECT_FALSE(r.ok) << e.name << " " << provider;
+      EXPECT_FALSE(r.oom) << e.name << " " << provider;
+      EXPECT_EQ(S().createdSteps,
+                (std::vector<std::string>{provider == "coreml" ? kNn : provider}))
+          << e.name;
+      EXPECT_NE(r.report.find("\"kind\":\"provider_failed\",\"provider\":\"" + provider + "\""),
+                std::string::npos)
+          << e.name << " " << r.report;
+      SetAndroid(33);
       e.release();
     }
   }
 }
 
-#if defined(__APPLE__)
-TEST_F(NativeRunExceptionTest, EveryEngineCoreMlCreateFailureAtMlProgramUsesNeuralNetwork) {
+TEST_F(NativeRunExceptionTest, EveryEngineAListFallsToTheNextEntry) {
   for (const Engine& e : AllEngines()) {
     fake_engine::Reset();
+    SetIos(17);
+    S().createFailSteps = {kNn};
+    const auto r = e.init("coreml\ncpu");
+    EXPECT_TRUE(r.ok) << e.name;
+    EXPECT_EQ(r.provider, "cpu") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kNn, "cpu"})) << e.name;
+    EXPECT_NE(r.report.find("\"provider\":\"coreml\",\"outcome\":\"failed\",\"reason\":\"create_failed\""),
+              std::string::npos)
+        << e.name << " " << r.report;
+    SetAndroid(33);
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineEveryAttemptFailingWithCpuLastIsAnInitFailure) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    SetIos(17);
+    S().createFailSteps = {kNn, "cpu"};
+    const auto r = e.init("coreml\ncpu");
+    EXPECT_FALSE(r.ok) << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kNn, "cpu"})) << e.name;
+    EXPECT_NE(r.report.find("\"kind\":\"init_failed\""), std::string::npos) << e.name << r.report;
+    SetAndroid(33);
+    e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineCoreMlFileIsOneAttemptAsItIs) {
+  // `coreml:<file>`: the file's ModelFormat decides; nothing is added behind it.
+  const std::string file = ::testing::TempDir() + "/sdk2-coreml-mlprogram.cfg";
+  {
+    FILE* f = std::fopen(file.c_str(), "w");
+    ASSERT_NE(f, nullptr);
+    std::fputs("ModelFormat=MLProgram\n", f);
+    std::fclose(f);
+  }
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    SetIos(17);
     S().createFailSteps = {kMlp};
-    const auto r = e.init("coreml");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "coreml") << e.name;
-    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn})) << e.name;
-    e.release();
-  }
-}
-
-TEST_F(NativeRunExceptionTest, EveryEngineCoreMlRunFailureKeepsTheFirstStep) {
-  for (const Engine& e : AllEngines()) {
-    fake_engine::Reset();
-    S().runFailSteps = {kMlp};
-    const auto r = e.init("coreml");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "coreml") << e.name;
+    const auto r = e.init("coreml:" + file);
+    EXPECT_FALSE(r.ok) << e.name;
     EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp})) << e.name;
+    S().createFailSteps.clear();
+    S().createdSteps.clear();
+    const auto ok = e.init("coreml:" + file);
+    EXPECT_TRUE(ok.ok) << e.name;
+    EXPECT_EQ(ok.provider, "coreml") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp})) << e.name;
+    SetAndroid(33);
     e.release();
+  }
+  std::remove(file.c_str());
+}
+
+TEST_F(NativeRunExceptionTest, EveryEnginePlainCoreMlIsOnnxRuntimesDefaultOnEveryIosVersion) {
+  for (const auto version : {std::make_pair(15, 1), std::make_pair(16, 0), std::make_pair(17, 0),
+                             std::make_pair(26, 0)}) {
+    for (const Engine& e : AllEngines()) {
+      fake_engine::Reset();
+      SetIos(version.first, version.second);
+      const auto r = e.init("coreml");
+      EXPECT_TRUE(r.ok) << e.name << " iOS " << version.first;
+      EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kNn})) << e.name << version.first;
+      e.release();
+    }
   }
 }
 
-TEST_F(NativeRunExceptionTest, EveryEngineCoreMlEveryCreateFailsRejects) {
-  for (const Engine& e : AllEngines()) {
-    fake_engine::Reset();
-    S().createFailSteps = {kMlp, kNn, "cpu"};
-    const auto r = e.init("coreml");
-    EXPECT_FALSE(r.first) << e.name;
-    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kNn, "cpu"})) << e.name;
-    e.release();
+TEST_F(NativeRunExceptionTest, EveryEngineNnapiBelowApi27IsUnavailableWithoutACreate) {
+  for (const int api : {24, 26}) {
+    for (const Engine& e : AllEngines()) {
+      fake_engine::Reset();
+      SetAndroid(api);
+      const auto r = e.init("nnapi");
+      EXPECT_FALSE(r.ok) << e.name << api;
+      EXPECT_FALSE(r.oom) << e.name;
+      EXPECT_TRUE(S().createdSteps.empty()) << e.name << api;
+      EXPECT_NE(r.report.find("\"outcome\":\"unavailable\",\"reason\":\"os_version\""),
+                std::string::npos)
+          << e.name << r.report;
+      const auto list = e.init("nnapi\ncpu");
+      EXPECT_TRUE(list.ok) << e.name;
+      EXPECT_EQ(list.provider, "cpu") << e.name;
+      e.release();
+    }
   }
 }
 
@@ -657,21 +770,22 @@ TEST_F(NativeRunExceptionTest, EveryEngineRunFailureUnderCoreMlIsProviderFailed)
   for (const Engine& e : AllEngines()) {
     if (!e.runErrorCode) continue;
     fake_engine::Reset();
-    ASSERT_TRUE(e.init("coreml").first) << e.name;
+    SetIos(17);
+    ASSERT_TRUE(e.init("coreml").ok) << e.name;
     S().run = Throw::kRuntimeError;
     const std::string code = e.runErrorCode();
     EXPECT_NE(code.find("_PROVIDER_FAILED"), std::string::npos) << e.name << ": " << code;
     S().run = Throw::kNone;
+    SetAndroid(33);
     e.release();
   }
 }
-#endif
 
 TEST_F(NativeRunExceptionTest, EveryEngineRunFailureOnCpuKeepsItsCode) {
   for (const Engine& e : AllEngines()) {
     if (!e.runErrorCode) continue;
     fake_engine::Reset();
-    ASSERT_TRUE(e.init("cpu").first) << e.name;
+    ASSERT_TRUE(e.init("cpu").ok) << e.name;
     S().run = Throw::kRuntimeError;
     EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
     S().run = Throw::kNone;
@@ -684,7 +798,7 @@ TEST_F(NativeRunExceptionTest, EveryEngineOutOfMemoryOffCpuIsNoProviderFailure) 
   for (const Engine& e : AllEngines()) {
     if (!e.runErrorCode) continue;
     fake_engine::Reset();
-    ASSERT_TRUE(e.init("xnnpack").first) << e.name;
+    ASSERT_TRUE(e.init("xnnpack").ok) << e.name;
     S().run = Throw::kBadAlloc;
     const std::string code = e.runErrorCode();
     EXPECT_EQ(code.find("_PROVIDER_FAILED"), std::string::npos) << e.name << ": " << code;
@@ -702,7 +816,7 @@ TEST_F(NativeRunExceptionTest, EveryEngineCallAfterReleaseOffCpuIsNoProviderFail
   for (const Engine& e : AllEngines()) {
     if (!e.runErrorCode) continue;
     fake_engine::Reset();
-    ASSERT_TRUE(e.init("xnnpack").first) << e.name;
+    ASSERT_TRUE(e.init("xnnpack").ok) << e.name;
     e.release();
     S().run = Throw::kRuntimeError;  // an engine call would throw now
     EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
@@ -845,23 +959,45 @@ TEST_F(NativeRunExceptionTest, RunEngineMapsOnlyEngineFailuresOffCpu) {
   EXPECT_EQ(sherpa_onnx::RunErrorText("DIARIZATION_INFERENCE_FAILED", "boom"), "boom");
 }
 
-TEST_F(NativeRunExceptionTest, ProviderOrtDoesNotListRunsAndReportsCpu) {
-  // An accelerated provider this ONNX Runtime lacks: the engine is created on cpu
-  // and reports cpu, so a cpu run failure keeps its code.
+TEST_F(NativeRunExceptionTest, ProviderOrtDoesNotListIsUnavailableNeverCpu) {
+  // An accelerated provider this ONNX Runtime lacks is an unavailable attempt: no engine
+  // is created on cpu behind it; a list moves on.
   sherpa_onnx::SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
   for (const Engine& e : AllEngines()) {
     fake_engine::Reset();
     const auto r = e.init("xnnpack");
-    EXPECT_TRUE(r.first) << e.name;
-    EXPECT_EQ(r.second, "cpu") << e.name;
+    EXPECT_FALSE(r.ok) << e.name;
+    EXPECT_TRUE(S().createdSteps.empty()) << e.name;
+    EXPECT_NE(r.report.find("\"reason\":\"not_compiled\""), std::string::npos) << e.name << r.report;
+    const auto list = e.init("xnnpack\ncpu");
+    EXPECT_TRUE(list.ok) << e.name;
+    EXPECT_EQ(list.provider, "cpu") << e.name;
     EXPECT_EQ(S().createdSteps, (std::vector<std::string>{"cpu"})) << e.name;
-    if (e.runErrorCode) {
-      S().runFailSteps.clear();
-      S().run = Throw::kRuntimeError;
-      EXPECT_EQ(e.runErrorCode().find("_PROVIDER_FAILED"), std::string::npos) << e.name;
-      S().run = Throw::kNone;
-    }
     e.release();
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineUnknownProviderIsAnUnavailableAttempt) {
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    const auto r = e.init("no-such-provider");
+    EXPECT_FALSE(r.ok) << e.name;
+    EXPECT_TRUE(S().createdSteps.empty()) << e.name;
+    EXPECT_NE(r.report.find("\"reason\":\"unknown_provider\""), std::string::npos) << e.name << r.report;
+  }
+}
+
+TEST_F(NativeRunExceptionTest, EveryEngineSherpaBuildWithoutNnapiMakesItNotCompiledForSherpaEnginesOnly) {
+  sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    const auto r = e.init("nnapi");
+    const bool ownSession = std::string(e.name) == "speaker embedding";
+    (void)ownSession;
+    // Every engine of this matrix builds through sherpa-onnx's C API.
+    EXPECT_FALSE(r.ok) << e.name;
+    EXPECT_TRUE(S().createdSteps.empty()) << e.name;
+    EXPECT_NE(r.report.find("\"reason\":\"not_compiled\""), std::string::npos) << e.name << r.report;
   }
 }
 
@@ -871,22 +1007,58 @@ TEST_F(NativeRunExceptionTest, ProviderOrtDoesNotListRunsAndReportsCpu) {
 // when ONNX Runtime caught the allocation failure and rethrew it as text. A
 // provider failure keeps its `<MODULE>_PROVIDER_FAILED: ...` text through the guards.
 
-TEST_F(NativeRunExceptionTest, EveryEngineOutOfMemoryAtInitEndsTheLadder) {
+TEST_F(NativeRunExceptionTest, EveryEngineOutOfMemoryAtInitEndsTheListAndSetsTheFlag) {
+  // Typed std::bad_alloc, or an ONNX Runtime allocation failure that reached the guard as
+  // text: the module's out-of-memory flag/code is set, the next entry is never tried, and the
+  // report says `out_of_memory` (a wrapper that returned false would show here as a retry).
   for (const Throw kind : {Throw::kBadAlloc, Throw::kOrtBadAllocText}) {
     for (const Engine& e : AllEngines()) {
       fake_engine::Reset();
+      SetIos(17);
       S().create = kind;
-      const auto r = e.init("coreml");
-      EXPECT_FALSE(r.first) << e.name;
-      EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp})) << e.name;
+      const auto r = e.init("coreml\ncpu");
+      EXPECT_FALSE(r.ok) << e.name;
+      EXPECT_TRUE(r.oom) << e.name << ": the out-of-memory flag is not set";
+      EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kNn})) << e.name;
+      EXPECT_NE(r.report.find("\"kind\":\"out_of_memory\""), std::string::npos) << e.name << r.report;
+      EXPECT_NE(r.report.find("\"reason\":\"out_of_memory\""), std::string::npos) << e.name;
       S().create = Throw::kNone;
+      SetAndroid(33);
       e.release();
     }
   }
 }
 
+TEST_F(NativeRunExceptionTest, EveryEngineAnAcceleratorsDeviceMemoryErrorGoesToTheNextAttempt) {
+  // "out of memory" in an accelerator's own words is a provider failure, not process memory.
+  for (const Engine& e : AllEngines()) {
+    fake_engine::Reset();
+    SetIos(17);
+    S().createFailSteps = {kNn};
+    S().createFailText = "Neural Engine: out of memory";
+    const auto r = e.init("coreml\ncpu");
+    EXPECT_TRUE(r.ok) << e.name;
+    EXPECT_FALSE(r.oom) << e.name;
+    EXPECT_EQ(r.provider, "cpu") << e.name;
+    EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kNn, "cpu"})) << e.name;
+    // As the only entry it is a provider failure (not <MODULE>_OUT_OF_MEMORY).
+    e.release();
+    fake_engine::Reset();
+    SetIos(17);
+    S().createFailSteps = {kNn};
+    S().createFailText = "Neural Engine: out of memory";
+    const auto only = e.init("coreml");
+    EXPECT_FALSE(only.ok) << e.name;
+    EXPECT_FALSE(only.oom) << e.name;
+    EXPECT_NE(only.report.find("\"kind\":\"provider_failed\""), std::string::npos) << e.name << only.report;
+    SetAndroid(33);
+    e.release();
+  }
+}
+
 TEST_F(NativeRunExceptionTest, InitOutOfMemoryOnAProviderStepKeepsTheFlag) {
   fake_engine::Reset();
+  SetIos(17);
   S().create = Throw::kBadAlloc;
   sherpaonnx::OfflinePunctuationWrapper punct;
   const auto p = punct.initialize("/m/ct.onnx", 1, "coreml", false);
@@ -905,7 +1077,7 @@ TEST_F(NativeRunExceptionTest, InitOutOfMemoryOnAProviderStepKeepsTheFlag) {
   const auto st = runner.Acquire(opts);
   EXPECT_FALSE(st.ok);
   EXPECT_EQ(st.code, sherpaonnx::speaker_embedding::kErrOutOfMemory) << st.message;
-  EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kMlp, kMlp, kMlp}));
+  EXPECT_EQ(S().createdSteps, (std::vector<std::string>{kNn, kNn, kNn}));
   S().create = Throw::kNone;
 }
 
@@ -913,7 +1085,7 @@ TEST_F(NativeRunExceptionTest, EveryEngineOutOfMemoryTextOffCpuIsNoProviderFailu
   for (const Engine& e : AllEngines()) {
     if (!e.runErrorCode) continue;
     fake_engine::Reset();
-    ASSERT_TRUE(e.init("coreml").first) << e.name;
+    ASSERT_TRUE(e.init("xnnpack").ok) << e.name;
     S().run = Throw::kOrtBadAllocText;
     const std::string code = e.runErrorCode();
     EXPECT_EQ(code.find("_PROVIDER_FAILED"), std::string::npos) << e.name << ": " << code;
@@ -982,12 +1154,19 @@ TEST_F(NativeRunExceptionTest, AllocationFailureTextIsRecognized) {
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("bad allocation"));
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText(
       "Failed to allocate memory for requested buffer of size 123"));
-  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("CUDA out of memory"));
   // Case-insensitive.
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("STD::BAD_ALLOC"));
-  EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("Out Of Memory"));
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText("FAILED TO ALLOCATE MEMORY"));
   EXPECT_TRUE(sherpaonnx::IsAllocationFailureText(std::string("x: std::bad_alloc")));
+}
+
+TEST_F(NativeRunExceptionTest, AllocationFailureTextIgnoresAnAcceleratorsDeviceMemory) {
+  // Process memory only: an accelerator says "out of memory" in its own words, and that is
+  // a provider failure (the next attempt may work), never <MODULE>_OUT_OF_MEMORY.
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("CUDA out of memory"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("Out Of Memory"));
+  EXPECT_FALSE(sherpaonnx::IsAllocationFailureText("Neural Engine: out of memory"));
+  EXPECT_FALSE(sherpaonnx::IsOutOfMemory(std::runtime_error("NNAPI driver: out of memory")));
 }
 
 TEST_F(NativeRunExceptionTest, AllocationFailureTextIgnoresOtherOrtMessages) {
@@ -1317,4 +1496,54 @@ TEST_F(NativeRunExceptionTest, NativeBadAllocFallsBackToStdText) {
   const sherpaonnx::NativeBadAlloc fallback(text);
   g_failNewAfterThrow = false;
   EXPECT_STREQ(fallback.what(), "std::bad_alloc");
+}
+
+// ---- segment-based live pipelines stop on a provider failure -------------------------
+// Out of memory and a run that failed off cpu are fatal for the pipeline (it stops at once and
+// completes with the code); any other failure is recorded and the next segment still runs.
+// The iOS worker (OfflineLivePipelineWorker::recordFailure) and the Kotlin
+// PipelineFailures.classify (PipelineFailuresTest) apply the same rule.
+
+TEST(PipelineFailureKindTest, ProviderFailureIsFatal) {
+  const std::runtime_error e("STT_PROVIDER_FAILED: boom (execution provider coreml)");
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "STT_OUT_OF_MEMORY");
+  EXPECT_TRUE(kind.provider_failed);
+  EXPECT_FALSE(kind.out_of_memory);
+  EXPECT_TRUE(kind.fatal());
+}
+
+TEST(PipelineFailureKindTest, OutOfMemoryIsFatalByTypeTextOrModuleCode) {
+  const std::bad_alloc typed;
+  EXPECT_TRUE(sherpa_onnx::ClassifyPipelineFailure(&typed, "STT_OUT_OF_MEMORY").out_of_memory);
+  const std::runtime_error text("Failed to allocate memory for requested buffer of size 1");
+  EXPECT_TRUE(sherpa_onnx::ClassifyPipelineFailure(&text, "STT_OUT_OF_MEMORY").fatal());
+  const std::runtime_error code("STT_OUT_OF_MEMORY: no memory");
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&code, "STT_OUT_OF_MEMORY");
+  EXPECT_TRUE(kind.out_of_memory);
+  EXPECT_FALSE(kind.provider_failed);
+}
+
+TEST(PipelineFailureKindTest, OutOfMemoryWinsOverAProviderFailureText) {
+  const std::bad_alloc typed;
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&typed, "STT_OUT_OF_MEMORY");
+  EXPECT_FALSE(kind.provider_failed);
+}
+
+TEST(PipelineFailureKindTest, AnAcceleratorsDeviceMemoryErrorIsAProviderFailureNotOutOfMemory) {
+  const std::runtime_error e("TTS_PROVIDER_FAILED: Neural Engine: out of memory (execution provider coreml)");
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY");
+  EXPECT_FALSE(kind.out_of_memory);
+  EXPECT_TRUE(kind.provider_failed);
+  EXPECT_TRUE(kind.fatal());
+  // The pipeline's error code is the provider code, never the out-of-memory one.
+  EXPECT_EQ(so_streaming_pipeline_error_code(e, "TTS_OUT_OF_MEMORY", "TTS_FAILED"),
+            "TTS_PROVIDER_FAILED");
+}
+
+TEST(PipelineFailureKindTest, OtherFailuresStayNonFatal) {
+  const std::runtime_error e("Decode failed: bad input");
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "STT_OUT_OF_MEMORY");
+  EXPECT_FALSE(kind.fatal());
+  EXPECT_FALSE(sherpa_onnx::ClassifyPipelineFailure(nullptr, "STT_OUT_OF_MEMORY").fatal());
+  EXPECT_EQ(so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_FAILED"), "STT_FAILED");
 }
