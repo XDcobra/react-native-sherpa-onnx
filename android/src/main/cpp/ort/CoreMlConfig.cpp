@@ -49,6 +49,17 @@ HostFacts ReadHostFacts() {
     std::sscanf(buf, "%d.%d", &f.os_major, &f.os_minor);
   }
 #endif
+  // Unknown host facts fail open (decision N6): the OS version checks of the pre-check are
+  // skipped, so a provider is never reported unavailable from facts the SDK could not read;
+  // the attempt is built and fails there if the OS really cannot do it. Logged once.
+  const bool unknown =
+      (f.platform == HostPlatform::kAndroid && f.android_api <= 0) ||
+      ((f.platform == HostPlatform::kIos || f.platform == HostPlatform::kMacos) &&
+       f.os_major <= 0);
+  if (unknown) {
+    OrtProviderLog(
+        "Host OS version unknown: the OS version checks of the provider pre-check are skipped");
+  }
   return f;
 }
 
@@ -212,16 +223,28 @@ std::vector<std::string> OrtAvailableProviders() {
     std::lock_guard<std::mutex> lock(StateMutex());
     if (ProvidersOverrideStorage().set) return ProvidersOverrideStorage().providers;
   }
+  static std::once_flag unknown_logged;
+  const auto log_unknown = [] {
+    std::call_once(unknown_logged, [] {
+      OrtProviderLog(
+          "ONNX Runtime did not list its execution providers: the provider list checks of the "
+          "pre-check are skipped (decision N6, fail open)");
+    });
+  };
   std::vector<std::string> out;
 #if defined(ORT_API_VERSION)
   const OrtApiBase* base = OrtGetApiBase();
   const OrtApi* api = base != nullptr ? base->GetApi(ORT_API_VERSION) : nullptr;
-  if (api == nullptr || api->GetAvailableProviders == nullptr) return out;
+  if (api == nullptr || api->GetAvailableProviders == nullptr) {
+    log_unknown();
+    return out;
+  }
   char** names = nullptr;
   int len = 0;
   OrtStatus* status = api->GetAvailableProviders(&names, &len);
   if (status != nullptr) {
     api->ReleaseStatus(status);
+    log_unknown();
     return out;
   }
   for (int i = 0; i < len; ++i) {
@@ -229,6 +252,7 @@ std::vector<std::string> OrtAvailableProviders() {
   }
   (void)api->ReleaseAvailableProviders(names, len);
 #endif
+  if (out.empty()) log_unknown();
   return out;
 }
 
