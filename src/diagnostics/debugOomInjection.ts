@@ -15,6 +15,7 @@ export const DEBUG_OOM_INJECTION_MODULES = [
   'diarization',
   'vad',
   'kws',
+  'ocr',
   'all',
 ] as const;
 

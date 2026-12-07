@@ -60,6 +60,13 @@ describe('setDebugOomInjection', () => {
     expect(native.setDebugOomInjection).toHaveBeenCalledWith('kws:init');
   });
 
+  it('accepts the ocr module that the native injection names', async () => {
+    expect(await setDebugOomInjection({ module: 'ocr', phase: 'init' })).toBe(
+      true
+    );
+    expect(native.setDebugOomInjection).toHaveBeenCalledWith('ocr:init');
+  });
+
   it('sends null to clear the override', async () => {
     await setDebugOomInjection(null);
     expect(native.setDebugOomInjection).toHaveBeenCalledWith(null);

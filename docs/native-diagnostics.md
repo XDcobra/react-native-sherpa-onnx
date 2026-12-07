@@ -66,7 +66,7 @@ await setDebugOomInjection({ module: 'stt', phase: 'init' }); // next STT init t
 await setDebugOomInjection(null); // clear
 ```
 
-Switches the debug OOM fault injection (see [memory-and-models.md](./memory-and-models.md#testing-out-of-memory-handling)) at runtime, on Android and iOS alike. `module` is one of `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, `all`; `phase` defaults to `run`. An unknown module or phase rejects with `DIAGNOSTICS_OOM_INJECTION_INVALID_ARGUMENT`. `null` clears the override, `[]` switches injection off even when the Android system property / iOS environment variable is set. While an override is set it wins over the property / variable.
+Switches the debug OOM fault injection (see [memory-and-models.md](./memory-and-models.md#testing-out-of-memory-handling)) at runtime, on Android and iOS alike. `module` is one of `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, `ocr`, `all`; `phase` defaults to `run`. An unknown module or phase rejects with `DIAGNOSTICS_OOM_INJECTION_INVALID_ARGUMENT`. `null` clears the override, `[]` switches injection off even when the Android system property / iOS environment variable is set. While an override is set it wins over the property / variable.
 
 **Debug builds only.** The injection is not compiled into release builds: there the call does nothing and resolves `false`. It resolves `true` when the injection is available in this build.
 

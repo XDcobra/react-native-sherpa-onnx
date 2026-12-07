@@ -181,7 +181,7 @@ To prove the whole chain (native guard, bridge, Kotlin or Objective-C, JS error 
 - Android: system property `debug.sherpaonnx.inject_oom`, for example `adb shell setprop debug.sherpaonnx.inject_oom enhancement:run` (clear with `adb shell setprop debug.sherpaonnx.inject_oom ""`).
 - iOS: environment variable `SHERPA_ONNX_INJECT_OOM` (Xcode scheme, or `SIMCTL_CHILD_SHERPA_ONNX_INJECT_OOM=... xcrun simctl launch ...`).
 
-The value is a comma-separated list of `<module>[:run|:init]` entries; without a suffix the phase is `run`. Modules: `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, or `all`. A fired injection logs one line (`debug OOM injection fired: module=... phase=...`).
+The value is a comma-separated list of `<module>[:run|:init]` entries; without a suffix the phase is `run`. Modules: `stt`, `tts`, `enhancement`, `separation`, `audio_tagging`, `language_id`, `punctuation`, `speaker_embedding`, `alignment`, `diarization`, `vad`, `kws`, `ocr`, or `all`. A fired injection logs one line (`debug OOM injection fired: module=... phase=...`).
 
 At runtime on both platforms (the iOS variable cannot change after launch), use `setDebugOomInjection` from `react-native-sherpa-onnx/diagnostics` ([native-diagnostics.md](./native-diagnostics.md)). Its override is checked first; the property / variable apply while no override is set. In a release build it does nothing and resolves `false`.
 
