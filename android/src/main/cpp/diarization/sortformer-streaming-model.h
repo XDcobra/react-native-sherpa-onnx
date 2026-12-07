@@ -37,7 +37,7 @@ class SortformerStreamingModel : public IStreamingDiarizer {
 
   const StreamingDiarizerInfo& GetInfo() const override { return info_; }
 
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   std::string ExecutionProvider() const override { return execution_provider_; }
 
   // Expose state update and cache compression routines for unit testing

@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-detect-jni-common.h"
@@ -267,6 +268,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitializeCustom(
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", result.acceptsText);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   return map;

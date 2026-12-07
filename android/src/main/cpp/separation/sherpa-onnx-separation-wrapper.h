@@ -12,7 +12,7 @@
 namespace sherpaonnx {
 
 struct SeparationInitializeResult {
-    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
     bool success = false;
     // The engine failed with a C++ std::bad_alloc (map to SEPARATION_OUT_OF_MEMORY).
@@ -74,7 +74,7 @@ public:
     int32_t getSampleRate() const;
     int32_t getNumStems() const;
     bool isInitialized() const;
-    /** The execution provider that runs (cpu after an init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     const std::string& executionProvider() const;
     void release();
 

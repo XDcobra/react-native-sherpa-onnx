@@ -196,7 +196,7 @@ public:
     std::optional<sherpa_onnx::cxx::OfflineRecognizer> recognizer;
     std::optional<sherpa_onnx::cxx::OfflineRecognizerConfig> lastConfig;
     std::string qwen3_hotwords_csv;
-    /** The execution provider that runs (after the init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     std::string executionProvider = "cpu";
 };
 
@@ -541,7 +541,7 @@ SttInitializeResult SttWrapper::initialize(
                     return true;
                 });
             if (!ladder.ok) {
-                // Out of memory ends the init fallback and keeps its code.
+                // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
                     ? std::string(kSttErrorOutOfMemory) +
                           ": Not enough memory to load the speech-to-text model: " + ladder.error
@@ -885,7 +885,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                     return true;
                 });
             if (!ladder.ok) {
-                // Out of memory ends the init fallback and keeps its code.
+                // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
                     ? std::string(kSttErrorOutOfMemory) +
                           ": Not enough memory to load the speech-to-text model: " + ladder.error

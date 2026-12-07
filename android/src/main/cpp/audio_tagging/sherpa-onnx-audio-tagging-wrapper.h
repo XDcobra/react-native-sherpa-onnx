@@ -16,7 +16,7 @@ struct AudioTaggingEvent {
 };
 
 struct AudioTaggingInitializeResult {
-  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to AUDIO_TAGGING_OUT_OF_MEMORY).
@@ -64,7 +64,7 @@ class AudioTaggingWrapper {
 
   int32_t defaultTopK() const;
 
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
   bool isInitialized() const;
 

@@ -33,7 +33,7 @@ class PyannoteSegmentationModel {
       delete;
 
   Status Load(const PyannoteLoadOptions& options);
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const { return execution_provider_; }
 
   bool isLoaded() const;

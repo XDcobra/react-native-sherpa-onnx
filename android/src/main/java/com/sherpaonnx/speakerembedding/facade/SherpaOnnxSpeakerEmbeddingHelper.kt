@@ -174,7 +174,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       val code = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: INIT_FAILED
       val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
         ?: "Failed to initialize speaker embedding extractor"
-      promise.reject(code, error)
+      if (code == INIT_FAILED) {
+        ProviderErrors.rejectInit(promise, result, INIT_FAILED, error)
+      } else {
+        promise.reject(code, error)
+      }
       return
     }
     activeExtractorIds.add(instanceId)

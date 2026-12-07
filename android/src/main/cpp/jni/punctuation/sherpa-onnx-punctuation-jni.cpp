@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "TextRegistry.h"
@@ -181,6 +182,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitial
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
@@ -341,6 +343,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeI
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);

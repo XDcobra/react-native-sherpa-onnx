@@ -143,6 +143,23 @@ void ClearSherpaBuildFactsForTesting() {
   FactsOverrideStorage() = FactsOverride{};
 }
 
+namespace {
+std::string& ThreadReport() {
+  thread_local std::string report;
+  return report;
+}
+}  // namespace
+
+void SetProviderReport(std::string json) { ThreadReport() = std::move(json); }
+
+std::string TakeProviderReport() {
+  std::string out;
+  out.swap(ThreadReport());
+  return out;
+}
+
+void ClearProviderReport() { ThreadReport().clear(); }
+
 std::string ProviderName(std::string_view provider) {
   std::string s(provider.substr(0, provider.find(':')));
   std::size_t b = 0;

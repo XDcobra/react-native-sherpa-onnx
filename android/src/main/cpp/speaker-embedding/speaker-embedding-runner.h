@@ -36,7 +36,7 @@ class SpeakerEmbeddingRunner {
 
   bool isReady() const;
   int32_t dim() const;
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
 
   /**

@@ -9,7 +9,7 @@
 namespace sherpaonnx {
 
 struct VadEngineInitializeResult {
-  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to VAD_OUT_OF_MEMORY).
@@ -63,7 +63,7 @@ class VadEngineWrapper {
   int32_t windowSize() const;
 
   bool isInitialized() const;
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
   void release();
 

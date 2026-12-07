@@ -97,7 +97,7 @@ class IStreamingDiarizer {
   virtual bool IsInitialized() const = 0;
   virtual void Release() = 0;
   virtual void Reset() = 0;
-  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** The execution provider that runs: the bare name of the attempt that created the engine. */
   virtual std::string ExecutionProvider() const { return "cpu"; }
 
   /**

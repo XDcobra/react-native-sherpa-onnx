@@ -36,11 +36,13 @@
 #include <exception>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
+#include "ort/ProviderReport.h"
 #include "ort/SherpaBuildFacts.h"
 
 namespace sherpa_onnx {
@@ -162,18 +164,31 @@ void LogAttempt(const ProviderAttemptInfo& a, const char* what);
  * never by returning false. `kind` says whose session code builds the engine.
  */
 template <class Build>
-ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what, Build&& build,
-                                       EngineKind kind = EngineKind::kSherpa) {
+ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const char* what,
+                                           Build&& build, EngineKind kind) {
   ProviderLadderResult r;
   const std::vector<std::string> entries = SplitProviderRequest(requested);
   for (const std::string& entry : entries) {
     const auto t0 = std::chrono::steady_clock::now();
-    const ProviderSpec spec = ParseProviderSpec(entry);
     ProviderAttemptInfo info;
-    info.provider = spec.raw;
-    r.last_provider = spec.name;
-    const PrecheckResult pre = PrecheckProvider(spec, kind);
-    if (!pre.ok) {
+    info.provider = entry;
+    ProviderSpec spec;
+    PrecheckResult pre;
+    ProviderStep step;
+    std::string error;
+    bool out_of_memory = false;
+    // The parse, the pre-check and the step allocate: they run guarded like the build.
+    const bool prepared = ladder_detail::Guarded(
+        [&] {
+          spec = ParseProviderSpec(entry);
+          info.provider = spec.raw;
+          r.last_provider = spec.name;
+          pre = PrecheckProvider(spec, kind);
+          if (pre.ok) step = MakeProviderStep(spec, kind);
+          return true;
+        },
+        &error, &out_of_memory);
+    if (prepared && !pre.ok) {
       info.outcome = pre.outcome;
       info.reason = pre.reason;
       info.message = OneLineMessage(pre.message);
@@ -183,11 +198,8 @@ ProviderLadderResult RunProviderLadder(std::string_view requested, const char* w
       r.attempts.push_back(std::move(info));
       continue;
     }
-    const ProviderStep step = MakeProviderStep(spec, kind);
-    std::string error;
-    bool out_of_memory = false;
-    const bool ok =
-        ladder_detail::Guarded([&] { return build(step, &error); }, &error, &out_of_memory);
+    const bool ok = prepared && ladder_detail::Guarded([&] { return build(step, &error); }, &error,
+                                                        &out_of_memory);
     info.duration_ms = ladder_detail::MillisSince(t0);
     if (ok) {
       info.outcome = "created";
@@ -214,6 +226,19 @@ ProviderLadderResult RunProviderLadder(std::string_view requested, const char* w
     }
   }
   r.provider_failed = !r.ok && r.last_provider != "cpu";
+  return r;
+}
+
+/**
+ * The init attempt list of an engine (see the file comment). The result's
+ * ReportJson() is also kept as this thread's last report (TakeProviderReport),
+ * for the bridge that called the engine's init.
+ */
+template <class Build>
+ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what, Build&& build,
+                                       EngineKind kind = EngineKind::kSherpa) {
+  ProviderLadderResult r = RunProviderLadderImpl(requested, what, std::forward<Build>(build), kind);
+  SetProviderReport(r.ReportJson());
   return r;
 }
 

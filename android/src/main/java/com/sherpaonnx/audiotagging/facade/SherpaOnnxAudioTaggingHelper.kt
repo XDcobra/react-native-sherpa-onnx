@@ -197,7 +197,7 @@ internal class SherpaOnnxAudioTaggingHelper(
             if (!success) {
               val err = raw?.get("error") as? String ?: "Failed to initialize audio tagging"
               NativeFailures.throwIfOutOfMemory(raw, err)
-              promise.reject(AudioTaggingErrorCodes.INIT_FAILED, err)
+              ProviderErrors.rejectInit(promise, raw, AudioTaggingErrorCodes.INIT_FAILED, err)
               return@run
             }
 

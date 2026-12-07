@@ -118,7 +118,7 @@ public:
     /** TtsAcceptsText() of the loaded engine (see sherpa-onnx-tts-accepts-text.h). */
     bool acceptsText = true;
     std::optional<sherpa_onnx::cxx::OfflineTts> tts;
-    /** The execution provider that runs (after the init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     std::string executionProvider = "cpu";
 };
 
@@ -160,7 +160,6 @@ TtsInitializeResult TtsWrapper::initialize(
     }
 
     try {
-        SHERPAONNX_INJECT_OOM("tts", kInit);
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
@@ -313,6 +312,7 @@ TtsInitializeResult TtsWrapper::initialize(
             requestedProvider, "tts",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model.provider = step.engine_provider;
+                SHERPAONNX_INJECT_OOM("tts", kInit);
                 auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
                 if (created.Get() == nullptr) {
                     *error = "TTS: OfflineTts::Create returned null";
@@ -322,7 +322,7 @@ TtsInitializeResult TtsWrapper::initialize(
                 return true;
             });
         if (!ladder.ok) {
-            // Out of memory ends the init fallback and keeps its code.
+            // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory
                 ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + ladder.error
                 : ladder.error;
@@ -401,7 +401,6 @@ TtsInitializeResult TtsWrapper::initializeCustom(
     }
 
     try {
-        SHERPAONNX_INJECT_OOM("tts", kInit);
         sherpa_onnx::cxx::OfflineTtsConfig config;
         config.model.num_threads = numThreads;
         config.model.debug = debug;
@@ -514,6 +513,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
             requestedProvider, "tts",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model.provider = step.engine_provider;
+                SHERPAONNX_INJECT_OOM("tts", kInit);
                 auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
                 if (created.Get() == nullptr) {
                     *error = "TTS: OfflineTts::Create returned null";
@@ -523,7 +523,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 return true;
             });
         if (!ladder.ok) {
-            // Out of memory ends the init fallback and keeps its code.
+            // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory
                 ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + ladder.error
                 : ladder.error;

@@ -162,8 +162,7 @@ void PyannoteSegmentationModel::Release() {
 
 Status PyannoteSegmentationModel::Load(const PyannoteLoadOptions& options) {
   Release();
-  // The init fallback (ProviderLadder.h): the next step when this one cannot
-  // build the session.
+  // The init attempt list (ProviderLadder.h): the caller's providers in order.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
       options.provider.empty() ? "cpu" : options.provider,

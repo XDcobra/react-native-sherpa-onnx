@@ -31,6 +31,9 @@ internal class SherpaOnnxAlignmentHelper {
   /** Execution provider of the last accurate run on this thread, then reset to cpu. */
   private external fun nativeTakeExecutionProvider(): String
 
+  /** The attempt report (JSON) of the last alignment session this thread asked for; "" when none. Resets it. */
+  private external fun nativeTakeProviderReport(): String
+
   private external fun nativeAlignProportional(
     text: String,
     totalSamples: Int,
@@ -185,6 +188,7 @@ internal class SherpaOnnxAlignmentHelper {
         putString("outputSegmentBufferId", segmentOutId)
         putInt("segmentsWritten", records.size)
         putString("executionProvider", nativeTakeExecutionProvider())
+        ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
         warningCode?.let { putString("warningCode", it) }
         vadAnchorCount?.let { putInt("vadAnchorCount", it) }
         minAnchorsApplied?.let { putInt("minAnchorsApplied", it) }
@@ -204,6 +208,7 @@ internal class SherpaOnnxAlignmentHelper {
     executor.execute {
       // The provider of this call only (the native value is per thread).
       nativeTakeExecutionProvider()
+      nativeTakeProviderReport()
       try {
         val textId = textInBufferId.trim()
         if (textId.isEmpty()) {
@@ -582,6 +587,7 @@ internal class SherpaOnnxAlignmentHelper {
             putString("outputSegmentBufferId", segmentOutId)
             putInt("segmentsWritten", records.size)
             putString("executionProvider", nativeTakeExecutionProvider())
+            ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
           }
         )
       } catch (e: SegmentPipelineException) {
@@ -600,6 +606,7 @@ internal class SherpaOnnxAlignmentHelper {
           AlignmentErrorCodes.ERR_ALIGNMENT,
           e.message ?: "Alignment failed",
           e,
+          nativeTakeProviderReport(),
         )
       }
     }
@@ -670,6 +677,7 @@ internal class SherpaOnnxAlignmentHelper {
     executor.execute {
       // The provider of this call only (the native value is per thread).
       nativeTakeExecutionProvider()
+      nativeTakeProviderReport()
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -720,6 +728,7 @@ internal class SherpaOnnxAlignmentHelper {
         promise.resolve(
           AlignmentResultMapper.alignmentResultToWritable(raw).apply {
             putString("executionProvider", nativeTakeExecutionProvider())
+            ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
           },
         )
       } catch (e: OutOfMemoryError) {
@@ -731,7 +740,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
-        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e, nativeTakeProviderReport())) return@execute
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: Native accurate alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
@@ -755,6 +764,7 @@ internal class SherpaOnnxAlignmentHelper {
     executor.execute {
       // The provider of this call only (the native value is per thread).
       nativeTakeExecutionProvider()
+      nativeTakeProviderReport()
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -809,6 +819,7 @@ internal class SherpaOnnxAlignmentHelper {
         promise.resolve(
           AlignmentResultMapper.forcedCtcResultToWritable(raw).apply {
             putString("executionProvider", nativeTakeExecutionProvider())
+            ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
           },
         )
       } catch (e: OutOfMemoryError) {
@@ -820,7 +831,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
-        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e, nativeTakeProviderReport())) return@execute
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: forced CTC alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)

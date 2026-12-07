@@ -128,9 +128,12 @@ internal class SherpaOnnxDiarizationHelper(
             DiarizationErrorCodes.TAG,
             "initializeDiarization failed: instanceId=$instanceId error=$error",
           )
-          promise.reject(
+          ProviderErrors.rejectInit(
+            promise,
+            result,
             errorCode,
             error?.takeIf { it.isNotBlank() } ?: "Failed to initialize diarization",
+            providerCode = "DIARIZATION_PROVIDER_FAILED",
           )
           return@run
         }
@@ -676,7 +679,13 @@ internal class SherpaOnnxDiarizationHelper(
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
             ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED
-          promise.reject(errorCode, error?.takeIf { it.isNotBlank() } ?: "Failed to initialize streaming diarization")
+          ProviderErrors.rejectInit(
+            promise,
+            result,
+            errorCode,
+            error?.takeIf { it.isNotBlank() } ?: "Failed to initialize streaming diarization",
+            providerCode = "DIARIZATION_PROVIDER_FAILED",
+          )
           return@run
         }
         val map = Arguments.createMap()

@@ -19,7 +19,7 @@
 // set; clearing the override (nullptr) falls back to the property / variable.
 // Value: comma-separated entries "<module>[:run|:init]" (default phase run), where
 // <module> is one of stt, tts, enhancement, separation, audio_tagging,
-// language_id, punctuation, speaker_embedding, alignment, diarization, vad, kws,
+// language_id, punctuation, speaker_embedding, alignment, diarization, vad, kws, ocr,
 // or "all". Example: "enhancement:run" or "stt:init,vad". The property / variable is
 // read into a 512-byte buffer, so entries past 511 characters are ignored (an
 // Android system property value is 91 characters at most anyway).

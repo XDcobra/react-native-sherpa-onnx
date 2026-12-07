@@ -35,7 +35,7 @@ struct SharedExtractor {
   RegistryKey key;
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
   int32_t dim = 0;
-  /** The execution provider that runs (after the init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   std::string execution_provider = "cpu";
   mutable std::timed_mutex compute_mutex;
 

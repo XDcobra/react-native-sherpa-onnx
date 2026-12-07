@@ -29,7 +29,7 @@ std::string OnlineSttUpstreamModelType(const std::string& modelType);
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
-    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
     /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
     std::string errorCode;
@@ -137,7 +137,7 @@ public:
     int32_t getSampleRate() const;
 
     bool isInitialized() const;
-    /** The execution provider that runs (cpu after an init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     const std::string& executionProvider() const;
 
 private:

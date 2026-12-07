@@ -131,7 +131,7 @@ internal class SherpaOnnxLanguageIdHelper {
         if (!success) {
           val err = raw?.get("error") as? String ?: "Failed to initialize SLID"
           NativeFailures.throwIfOutOfMemory(raw, err)
-          promise.reject(LanguageIdErrorCodes.INIT_FAILED, err)
+          ProviderErrors.rejectInit(promise, raw, LanguageIdErrorCodes.INIT_FAILED, err)
           return@run
         }
 

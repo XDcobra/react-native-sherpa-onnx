@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/jni_native_guard.h"
@@ -168,6 +169,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeIniti
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);

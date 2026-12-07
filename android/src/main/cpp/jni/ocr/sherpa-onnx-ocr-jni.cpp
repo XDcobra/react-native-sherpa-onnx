@@ -1,3 +1,6 @@
+#include "jni/jni_native_guard.h"
+#include "ort/NativeRunGuard.h"
+#include "ort/ProviderReport.h"
 #include "OcrCapabilities.h"
 #include "jni/jni_utf8.h"
 #include "OcrDetect.h"
@@ -203,9 +206,12 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeLoad(
   } catch (const std::exception& e) {
     const char* msg = e.what() ? e.what() : "OCR load failed";
     LOGI("nativeLoad failed instance=%s: %s", id.c_str(), msg);
-    jclass ex = env->FindClass("java/lang/RuntimeException");
-    if (ex != nullptr) {
-      env->ThrowNew(ex, msg);
+    // A typed std::bad_alloc (or a process allocation failure) is out of memory; the attempt
+    // report (nativeTakeProviderReport) says which attempts failed.
+    if (sherpaonnx::IsOutOfMemory(e)) {
+      sherpaonnx::JniThrowOutOfMemory(env, msg);
+    } else {
+      sherpaonnx::JniThrowRuntimeException(env, msg);
     }
   } catch (...) {
     LOGI("nativeLoad failed instance=%s: unknown exception", id.c_str());
@@ -614,6 +620,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
   if (!map) return nullptr;
   PutString(env, map, put, "family", family);
   PutString(env, map, put, "executionProvider", engine->ExecutionProvider());
+  PutString(env, map, put, "providerReport", sherpa_onnx::TakeProviderReport());
   PutBool(env, map, put, "supportsCrop",
           caps.supports_crop ? JNI_TRUE : JNI_FALSE);
   PutBool(env, map, put, "producesElements",
@@ -647,6 +654,14 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
   env->DeleteLocalRef(granularities);
   env->DeleteLocalRef(listClass);
   return map;
+}
+
+// The attempt report (JSON) of the last OCR load on this thread, success or failure ("" when
+// none since the last call); resets it.
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_ocr_OcrNative_nativeTakeProviderReport(JNIEnv* env, jclass /*clazz*/) {
+  const std::string report = sherpa_onnx::TakeProviderReport();
+  return env->NewStringUTF(report.c_str());
 }
 
 }  // extern "C"

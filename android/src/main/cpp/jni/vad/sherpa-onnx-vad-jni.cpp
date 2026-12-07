@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/offline_pcm_view.h"
@@ -175,6 +176,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);

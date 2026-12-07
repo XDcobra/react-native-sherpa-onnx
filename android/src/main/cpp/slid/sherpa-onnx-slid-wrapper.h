@@ -9,7 +9,7 @@
 namespace sherpaonnx {
 
 struct SlidInitializeResult {
-  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to LANGUAGE_ID_OUT_OF_MEMORY).
@@ -51,7 +51,7 @@ class SpokenLanguageIdWrapper {
   SlidComputeResult compute(const std::vector<float>& samples,
                             int32_t sampleRate);
 
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
   bool isInitialized() const;
 

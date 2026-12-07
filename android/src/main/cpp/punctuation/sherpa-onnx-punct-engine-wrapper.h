@@ -12,7 +12,7 @@ struct PunctuationInitializeResult {
   // The engine failed with a C++ std::bad_alloc (map to PUNCTUATION_OUT_OF_MEMORY).
   bool outOfMemory = false;
   std::string error;
-  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
 };
 
@@ -46,7 +46,7 @@ class OfflinePunctuationWrapper {
 
   PunctuationAddResult addPunctuation(const std::string& text);
 
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
   bool isInitialized() const;
 
@@ -84,7 +84,7 @@ class OnlinePunctuationWrapper {
   PunctuationAddResult addPunctuation(const std::string& text,
                                       bool closeFinalSentence = false);
 
-  /** The execution provider that runs (cpu after an init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;
   bool isInitialized() const;
 

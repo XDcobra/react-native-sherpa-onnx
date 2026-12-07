@@ -200,12 +200,11 @@ internal class SherpaOnnxOnlineSttHelper(
       if (!ok) {
         val err = raw?.get("error") as? String ?: "Online STT init failed"
         Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject $err")
-        val code = if (raw?.get("errorCode") == SttErrorCodes.STT_OUT_OF_MEMORY) {
-          SttErrorCodes.STT_OUT_OF_MEMORY
+        if (raw?.get("errorCode") == SttErrorCodes.STT_OUT_OF_MEMORY) {
+          promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, "Online STT init failed: $err")
         } else {
-          SttErrorCodes.INIT_FAILED
+          ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, "Online STT init failed: $err")
         }
-        promise.reject(code, "Online STT init failed: $err")
         return
       }
 

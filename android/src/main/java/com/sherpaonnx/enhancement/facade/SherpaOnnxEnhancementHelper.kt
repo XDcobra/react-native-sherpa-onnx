@@ -229,7 +229,7 @@ internal class SherpaOnnxEnhancementHelper(
         )
         return
       }
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
+      ProviderErrors.rejectInit(promise, result, EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
       return
     }
     instances[instanceId] = EnhancementInstance(instanceId)
@@ -593,7 +593,7 @@ internal class SherpaOnnxEnhancementHelper(
         )
         return
       }
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
+      ProviderErrors.rejectInit(promise, result, EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
       return
     }
     onlineInstances[instanceId] = OnlineEnhancementInstance(instanceId)

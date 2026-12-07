@@ -330,8 +330,7 @@ Status SortformerStreamingModel::LoadMetadata(const std::string& model_path,
 }
 
 Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& config) {
-  // The init fallback (ProviderLadder.h): the next step when this one cannot
-  // build the session.
+  // The init attempt list (ProviderLadder.h): the caller's providers in order.
   Status last = Status::Ok();
   const auto ladder = sherpa_onnx::RunProviderLadder(
       config.provider.empty() ? "cpu" : config.provider, "sortformer",

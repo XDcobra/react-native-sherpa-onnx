@@ -175,7 +175,7 @@ SeparationProcessResult ToSeparationProcessResult(
 class SeparationWrapper::Impl {
 public:
     bool initialized = false;
-    /** The execution provider that runs (after the init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     std::string executionProvider = "cpu";
     const SherpaOnnxOfflineSourceSeparation* separation = nullptr;
 };

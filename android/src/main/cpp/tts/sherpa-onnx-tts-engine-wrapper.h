@@ -46,7 +46,7 @@ struct TtsInitializeResult {
     std::vector<DetectedModel> detectedModels;  // List of detected models with type and path
     /** When success is false, optional error message (e.g. from DetectTtsModel or OfflineTts::Create). */
     std::string error;
-    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
     /**
      * Whether the engine can convert plain text to tokens (see sherpa-onnx-tts-accepts-text.h).

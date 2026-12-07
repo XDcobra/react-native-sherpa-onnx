@@ -1,4 +1,5 @@
 #include "OcrEngine.h"
+#include "ort/OomInjection.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 
@@ -132,10 +133,11 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
         step_options.provider = step.engine_provider;
         backend_ = CreateOcrBackend(resolved);
         try {
+          SHERPAONNX_INJECT_OOM("ocr", kInit);
           backend_->Load(model_dir, step_options);
         } catch (const std::exception& e) {
           backend_.reset();
-          // Out of memory ends the init fallback (ProviderLadderResult::out_of_memory).
+          // Out of memory ends the attempt list (ProviderLadderResult::out_of_memory).
           if (sherpaonnx::IsOutOfMemory(e)) throw;
           *error = e.what() != nullptr ? e.what() : "unknown";
           return false;

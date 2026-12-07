@@ -37,6 +37,11 @@ internal class TtsInitializationService(
     }
   }
 
+  /** A native init failure: `TTS_PROVIDER_FAILED` or `TTS_INIT_FAILED` with the attempts (ProviderErrors.rejectInit). */
+  private fun rejectInitOnUiThread(promise: Promise, raw: Map<*, *>?, message: String) {
+    mainHandler.post { ProviderErrors.rejectInit(promise, raw, "TTS_INIT_FAILED", message) }
+  }
+
   /** Error for an unusable lexicon option combination, or null. */
   private fun lexiconOverrideError(modelType: String, lexicon: String?, lexiconLanguageId: String?): String? {
     if (lexicon.isNullOrBlank()) return null
@@ -271,8 +276,11 @@ internal class TtsInitializationService(
     val err = TtsNative.initError(raw)
     if (err != null) {
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject $err")
-      val code = if (err.startsWith("TTS_OUT_OF_MEMORY")) "TTS_OUT_OF_MEMORY" else "TTS_INIT_FAILED"
-      rejectOnUiThread(promise, code, "Failed to create TTS engine: $err")
+      if (err.startsWith("TTS_OUT_OF_MEMORY")) {
+        rejectOnUiThread(promise, "TTS_OUT_OF_MEMORY", "Failed to create TTS engine: $err")
+      } else {
+        rejectInitOnUiThread(promise, raw, "Failed to create TTS engine: $err")
+      }
       return
     }
 

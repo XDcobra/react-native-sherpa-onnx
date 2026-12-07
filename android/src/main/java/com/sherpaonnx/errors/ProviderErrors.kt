@@ -2,14 +2,23 @@ package com.sherpaonnx.errors
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Execution-provider fields of the bridges, mirroring iOS
- * (ios/provider/SherpaProviderErrors.h): the provider that runs after the init
- * fallback (`executionProvider` in init results) and the rejection for a run that
- * failed under a provider other than cpu (`<MODULE>_PROVIDER_FAILED`, with
- * `userInfo.provider`).
+ * (ios/provider/SherpaProviderErrors.h):
+ * - the provider that runs (`executionProvider`) and every attempt the init made
+ *   (`providerAttempts`) in the init results, from the native `providerReport`
+ *   (ort/ProviderReport.h);
+ * - the init rejection: `<MODULE>_PROVIDER_FAILED` (every attempt failed and the last
+ *   one was not cpu; `userInfo` { provider, phase: 'init', attempts }) or
+ *   `<MODULE>_INIT_FAILED` (the last attempt was cpu; `userInfo.attempts`);
+ *   `<MODULE>_OUT_OF_MEMORY` is the module's own and ends the list;
+ * - the rejection for a run that failed under a provider other than cpu
+ *   (`<MODULE>_PROVIDER_FAILED`, `userInfo` { provider, phase: 'run' }).
  */
 object ProviderErrors {
   private val PROVIDER_SUFFIX = Regex("\\(execution provider ([^)]+)\\)")
@@ -26,19 +35,101 @@ object ProviderErrors {
   fun executionProviderOf(raw: Map<*, *>?): String =
     (raw?.get("executionProvider") as? String)?.takeIf { it.isNotBlank() } ?: "cpu"
 
-  /** Copies `executionProvider` of a native init result into the JS result. */
+  /** `providerReport` (JSON) of a native init result map, or null. */
+  fun reportOf(raw: Map<*, *>?): String? =
+    (raw?.get("providerReport") as? String)?.takeIf { it.isNotBlank() }
+
+  private fun parseReport(report: String?): JSONObject? =
+    try {
+      if (report.isNullOrBlank()) null else JSONObject(report)
+    } catch (e: Exception) {
+      null
+    }
+
+  /** `kind` of a report: `ok`, `provider_failed`, `init_failed` or `out_of_memory`; null without one. */
+  fun kindOf(report: String?): String? = parseReport(report)?.optString("kind")?.takeIf { it.isNotEmpty() }
+
+  /** The attempts of a report as a JS array (empty without one). */
+  fun attemptsOf(report: String?): WritableArray {
+    val out = Arguments.createArray()
+    val attempts: JSONArray = parseReport(report)?.optJSONArray("attempts") ?: return out
+    for (i in 0 until attempts.length()) {
+      val a = attempts.optJSONObject(i) ?: continue
+      val map = Arguments.createMap()
+      map.putString("provider", a.optString("provider"))
+      map.putString("outcome", a.optString("outcome"))
+      if (a.has("reason")) map.putString("reason", a.optString("reason"))
+      if (a.has("message")) map.putString("message", a.optString("message"))
+      map.putDouble("durationMs", a.optDouble("durationMs", 0.0))
+      out.pushMap(map)
+    }
+    return out
+  }
+
+  /** Copies `providerAttempts` of a native report into the JS result. */
+  fun putProviderAttempts(target: WritableMap, report: String?) {
+    target.putArray("providerAttempts", attemptsOf(report))
+  }
+
+  /** Copies `executionProvider` and `providerAttempts` of a native init result into the JS result. */
   fun putExecutionProvider(target: WritableMap, raw: Map<*, *>?) {
     target.putString("executionProvider", executionProviderOf(raw))
+    putProviderAttempts(target, reportOf(raw))
   }
 
   /** The provider named in a wrapper message (`... (execution provider coreml)`), else `fallback`. */
   fun providerOfMessage(message: String?, fallback: String = "cpu"): String =
     message?.let { PROVIDER_SUFFIX.find(it)?.groupValues?.get(1) } ?: fallback
 
-  fun userInfo(provider: String): WritableMap {
+  /** `userInfo` of a provider failure: the provider, the phase (`init` or `run`) and, at init, the attempts. */
+  fun userInfo(provider: String, phase: String = "run", attempts: WritableArray? = null): WritableMap {
     val map = Arguments.createMap()
     map.putString("provider", provider)
+    map.putString("phase", phase)
+    if (attempts != null) map.putArray("attempts", attempts)
     return map
+  }
+
+  /**
+   * Rejects a failed engine init from its native result `raw` (`providerReport`):
+   * `<MODULE>_PROVIDER_FAILED` when every attempt failed and the last one was not cpu,
+   * else `initCode` (`<MODULE>_INIT_FAILED`), the attempts in `userInfo`. Out of memory is
+   * the caller's own code and never comes here.
+   */
+  fun rejectInit(
+    promise: Promise,
+    raw: Map<*, *>?,
+    initCode: String,
+    message: String,
+    throwable: Throwable? = null,
+    providerCode: String? = null,
+  ) {
+    rejectInitFromReport(promise, reportOf(raw), initCode, message, throwable, providerCode)
+  }
+
+  /**
+   * [rejectInit] from a report string. `providerCode` names the provider-failed code when it is
+   * not `initCode` with `_INIT_FAILED` replaced (a module whose init failure code differs).
+   */
+  fun rejectInitFromReport(
+    promise: Promise,
+    report: String?,
+    initCode: String,
+    message: String,
+    throwable: Throwable? = null,
+    providerCode: String? = null,
+  ) {
+    val parsed = parseReport(report)
+    val attempts = attemptsOf(report)
+    if (parsed?.optString("kind") == "provider_failed") {
+      val provider = parsed.optString("provider").ifEmpty { "unknown" }
+      val code = providerCode ?: (initCode.removeSuffix("_INIT_FAILED") + "_PROVIDER_FAILED")
+      promise.reject(code, message, throwable, userInfo(provider, "init", attempts))
+      return
+    }
+    val info = Arguments.createMap()
+    info.putArray("attempts", attempts)
+    promise.reject(initCode, message, throwable, info)
   }
 
   /**
@@ -96,17 +187,28 @@ object ProviderErrors {
     return e.message ?: fallback
   }
 
-  /** Rejects `promise` when `e` is (or wraps) a provider failure; returns true then. */
-  fun rejectIfProviderFailure(promise: Promise, e: Throwable): Boolean {
+  /** `userInfo` of a provider failure: phase `init` with the attempts when `report` says every attempt failed, else `run`. */
+  private fun failureUserInfo(provider: String, report: String?): WritableMap =
+    if (kindOf(report) == "provider_failed") {
+      userInfo(provider, "init", attemptsOf(report))
+    } else {
+      userInfo(provider)
+    }
+
+  /**
+   * Rejects `promise` when `e` is (or wraps) a provider failure; returns true then. `report` is
+   * the native attempt report of the call's session init, when it has one (alignment).
+   */
+  fun rejectIfProviderFailure(promise: Promise, e: Throwable, report: String? = null): Boolean {
     var t: Throwable? = e
     while (t != null) {
       if (t is ProviderFailedException) {
-        promise.reject(t.code, t.message, t, userInfo(t.provider))
+        promise.reject(t.code, t.message, t, failureUserInfo(t.provider, report))
         return true
       }
       val parsed = fromNativeMessage(t.message)
       if (parsed != null) {
-        promise.reject(parsed.code, parsed.message, t, userInfo(parsed.provider))
+        promise.reject(parsed.code, parsed.message, t, failureUserInfo(parsed.provider, report))
         return true
       }
       t = t.cause
@@ -114,10 +216,20 @@ object ProviderErrors {
     return false
   }
 
-  /** Rejects with `code`; provider failures carry `userInfo.provider`. */
-  fun reject(promise: Promise, code: String, message: String, throwable: Throwable? = null) {
+  /**
+   * Rejects with `code`; provider failures carry `userInfo` { provider, phase }. A failure of
+   * the session's own init (the native `report` says `provider_failed`) is phase `init`, with
+   * the attempts; any other provider failure is phase `run`.
+   */
+  fun reject(
+    promise: Promise,
+    code: String,
+    message: String,
+    throwable: Throwable? = null,
+    report: String? = null,
+  ) {
     if (code.endsWith("_PROVIDER_FAILED")) {
-      promise.reject(code, message, throwable, userInfo(providerOfMessage(message)))
+      promise.reject(code, message, throwable, failureUserInfo(providerOfMessage(message), report))
     } else if (throwable != null) {
       promise.reject(code, message, throwable)
     } else {

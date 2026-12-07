@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -96,6 +97,7 @@ jobject InitResultToJava(
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);

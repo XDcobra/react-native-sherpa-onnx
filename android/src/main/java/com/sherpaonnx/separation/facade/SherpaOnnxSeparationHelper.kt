@@ -212,7 +212,7 @@ internal class SherpaOnnxSeparationHelper(
           )
           return
         }
-        promise.reject(SeparationErrorCodes.SEPARATION_INIT_FAILED, message)
+        ProviderErrors.rejectInit(promise, result, SeparationErrorCodes.SEPARATION_INIT_FAILED, message)
         return
       }
       val sampleRate = result["sampleRate"] as? Int ?: 0

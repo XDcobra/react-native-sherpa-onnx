@@ -61,7 +61,7 @@ class OcrEngine {
   void Release();
   bool IsLoaded() const { return backend_ != nullptr; }
   const char* Family() const;
-  /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string ExecutionProvider() const;
 
  private:

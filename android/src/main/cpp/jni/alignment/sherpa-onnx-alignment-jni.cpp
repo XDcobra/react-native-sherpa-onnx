@@ -674,3 +674,12 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeExecuti
   const std::string p = sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
   return env->NewStringUTF(p.c_str());
 }
+
+// The attempt report (JSON) of the last alignment session this thread asked for, success or
+// failure ("" when none since the last call); resets it.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeProviderReport(
+    JNIEnv* env, jobject /* thiz */) {
+  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  return env->NewStringUTF(report.c_str());
+}

@@ -96,7 +96,7 @@ internal class SherpaOnnxKwsHelper(
           promise.reject(KwsErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize keyword spotting ($err)")
           return
         }
-        promise.reject(ERROR_INIT, err)
+        ProviderErrors.rejectInit(promise, raw, ERROR_INIT, err)
         return
       }
 

@@ -288,7 +288,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   if (!ladder.ok) {
     if (ladder.out_of_memory) {
       // An allocation failure (std::bad_alloc, or one ONNX Runtime caught and
-      // rethrew as text) ends the init fallback.
+      // rethrew as text) ends the attempt list.
       result.errorCode = kSttErrorOutOfMemory;
       result.error = "Not enough memory to load the speech-to-text model: " + ladder.error;
     } else {
@@ -324,7 +324,7 @@ struct OnlineSttWrapper::Impl {
   std::unordered_map<std::string, sherpa_onnx::cxx::OnlineStream> streams;
   int32_t sampleRate = 16000;
   bool initialized = false;
-  /** The execution provider that runs (after the init fallback). */
+  /** The execution provider that runs (the attempt that created the engine). */
   std::string executionProvider = "cpu";
 };
 

@@ -228,7 +228,7 @@ EnhancedAudioResult GuardedDenoise(const char* operation, const std::string& exe
 class EnhancementWrapper::Impl {
 public:
     bool initialized = false;
-    /** The execution provider that runs (after the init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     std::string executionProvider = "cpu";
     const SherpaOnnxOfflineSpeechDenoiser* denoiser = nullptr;
     DenoiserOwnedStrings owned;
@@ -476,7 +476,7 @@ void EnhancementWrapper::release() { pImpl->destroy(); }
 class OnlineEnhancementWrapper::Impl {
 public:
     bool initialized = false;
-    /** The execution provider that runs (after the init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     std::string executionProvider = "cpu";
     const SherpaOnnxOnlineSpeechDenoiser* denoiser = nullptr;
     DenoiserOwnedStrings owned;

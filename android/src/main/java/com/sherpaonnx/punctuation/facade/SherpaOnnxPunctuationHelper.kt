@@ -375,7 +375,7 @@ class SherpaOnnxPunctuationHelper(
         )
         return
       }
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, err, null)
+      ProviderErrors.rejectInit(promise, raw, PunctuationErrorCodes.INIT_FAILED, err)
       return
     }
     offlineInstanceIds.add(instanceId)

@@ -467,7 +467,7 @@ class SherpaOnnxVadHelper(
         promise.reject(VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
         return
       }
-      promise.reject(VadErrorCodes.INIT_FAILED, err)
+      ProviderErrors.rejectInit(promise, raw, VadErrorCodes.INIT_FAILED, err)
       return
     }
 

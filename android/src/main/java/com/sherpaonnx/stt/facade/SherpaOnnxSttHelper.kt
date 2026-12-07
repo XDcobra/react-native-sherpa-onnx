@@ -35,7 +35,7 @@ internal class SherpaOnnxSttHelper(
 
   private data class SttEngineInstance(
     @Volatile var ready: Boolean = false,
-    /** The execution provider that runs after the init fallback. */
+    /** The execution provider that runs (the attempt that created the engine). */
     @Volatile var executionProvider: String = "cpu",
     @Volatile var currentSttModelType: String? = null,
   )
@@ -278,7 +278,11 @@ internal class SherpaOnnxSttHelper(
         if (!ok) {
           val err = raw?.get("error") as? String ?: "Exception creating recognizer"
           Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
-          promise.reject(SttErrorCodes.initFailureCode(err), err)
+          if (SttErrorCodes.initFailureCode(err) == SttErrorCodes.STT_OUT_OF_MEMORY) {
+            promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, err)
+          } else {
+            ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, err)
+          }
           return@post
         }
         inst.ready = true
@@ -287,6 +291,7 @@ internal class SherpaOnnxSttHelper(
         val resultMap = Arguments.createMap()
         resultMap.putBoolean("success", true)
         resultMap.putString("executionProvider", inst.executionProvider)
+        ProviderErrors.putProviderAttempts(resultMap, ProviderErrors.reportOf(raw))
         resultMap.putString("modelType", raw?.get("modelType") as? String ?: modelTypeStr)
         resultMap.putString("decodingMethod", raw?.get("decodingMethod") as? String ?: "")
         val detectedModelsArray = Arguments.createArray()

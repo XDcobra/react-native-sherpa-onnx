@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-diarization-wrapper.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
@@ -138,6 +139,7 @@ jobject DiarizationInitializeResultToJava(
 
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
   if (result.sampleRate > 0) {
@@ -662,6 +664,7 @@ jobject StreamingInitResultToHashMap(
 
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   if (!result.error.empty()) {
     sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   }

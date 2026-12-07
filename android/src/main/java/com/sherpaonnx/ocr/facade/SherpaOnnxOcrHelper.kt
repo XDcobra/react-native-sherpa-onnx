@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -187,9 +188,19 @@ class SherpaOnnxOcrHelper(
         (caps?.get("producesElements") as? Boolean) ?: false,
       )
       promise.resolve(out)
+    } catch (e: NativeOutOfMemoryException) {
+      OcrNative.nativeTakeProviderReport()
+      Log.e(TAG, "initializeOcr out of memory", e)
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "initializeOcr failed", e)
-      promise.reject(OcrErrorCodes.INTERNAL_ERROR, e.message, e)
+      ProviderErrors.rejectInitFromReport(
+        promise,
+        OcrNative.nativeTakeProviderReport(),
+        OcrErrorCodes.INIT_FAILED,
+        e.message ?: "OCR init failed",
+        e,
+      )
     }
   }
 

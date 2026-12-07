@@ -23,7 +23,7 @@ struct SttInitializeResult {
     std::string modelType;
     /** Decoding method actually applied (e.g. "greedy_search", "modified_beam_search"). Set when success is true. */
     std::string decodingMethod;
-    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
 };
 
@@ -115,7 +115,7 @@ public:
     SttWrapper();
     ~SttWrapper();
 
-    /** The execution provider that runs (cpu after an init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     const std::string& executionProvider() const;
 
     SttInitializeResult initialize(

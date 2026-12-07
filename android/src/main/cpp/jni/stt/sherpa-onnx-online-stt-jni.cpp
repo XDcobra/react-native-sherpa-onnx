@@ -1,3 +1,4 @@
+#include "ort/ProviderReport.h"
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
@@ -125,6 +126,7 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result
   if (!map) return nullptr;
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", sherpa_onnx::TakeProviderReport());
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.errorCode.empty()) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);

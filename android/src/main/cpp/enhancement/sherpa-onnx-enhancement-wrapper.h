@@ -21,7 +21,7 @@ struct EnhancementInitializeResult {
     std::string modelType;
     int32_t sampleRate = 0;
     int32_t frameShiftInSamples = 0;
-    /** The execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
 };
 
@@ -76,7 +76,7 @@ public:
     int32_t getSampleRate() const;
 
     bool isInitialized() const;
-    /** The execution provider that runs (cpu after an init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     const std::string& executionProvider() const;
 
     void release();
@@ -121,7 +121,7 @@ public:
     int32_t getFrameShiftInSamples() const;
 
     bool isInitialized() const;
-    /** The execution provider that runs (cpu after an init fallback). */
+    /** The execution provider that runs (the attempt that created the engine). */
     const std::string& executionProvider() const;
 
     void release();

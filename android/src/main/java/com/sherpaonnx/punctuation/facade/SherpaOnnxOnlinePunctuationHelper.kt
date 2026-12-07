@@ -298,7 +298,7 @@ class SherpaOnnxOnlinePunctuationHelper(
         )
         return
       }
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, err, null)
+      ProviderErrors.rejectInit(promise, raw, PunctuationErrorCodes.INIT_FAILED, err)
       return
     }
     onlineInstanceIds.add(instanceId)

@@ -71,9 +71,15 @@ BuiltTokens BuildTokens(const std::string& text_utf8, const AlignmentVocabProfil
 /**
  * The execution provider of the last alignment run on this thread (cpu when
  * none ran since the last call), then resets it to cpu. The provider is the
- * one that runs after the init fallback (cpu, coreml, ...).
+ * the one that runs (the attempt that created the session).
  */
 std::string TakeAlignmentExecutionProvider();
+
+/**
+ * The attempt report (ProviderLadderResult::ReportJson) of the last alignment session this
+ * thread asked for, success or failure; "" when none since the last call. Resets it.
+ */
+std::string TakeAlignmentProviderReport();
 
 CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     const std::string& model_path,

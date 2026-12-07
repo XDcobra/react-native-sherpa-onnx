@@ -737,12 +737,16 @@ struct OrtSessionCache {
   int32_t num_threads = 0;
   std::string input_name;
   std::string output_name;
-  /** The execution provider that runs (after the init fallback). */
+  /** The execution provider that runs (the created attempt). */
   std::string execution_provider = "cpu";
+  /** The attempt report of the session's init (ProviderLadderResult::ReportJson). */
+  std::string report;
 };
 
 static std::mutex g_ort_cache_mutex;
 static OrtSessionCache g_ort_cache;
+// The attempt report of the last alignment session this thread asked for (TakeAlignmentProviderReport).
+static thread_local std::string t_last_provider_report;
 
 // Creates the session for one provider step (`engine_provider` as the ladder
 // hands it over) and reads its input / output names. Throws on failure.
@@ -854,10 +858,9 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
   if (g_ort_cache.session != nullptr && g_ort_cache.model_path == model_path &&
       g_ort_cache.provider == provider &&
       g_ort_cache.num_threads == num_threads) {
+    t_last_provider_report = g_ort_cache.report;
     return;
   }
-
-  SHERPAONNX_INJECT_OOM("alignment", kInit);
 
   if (g_ort_cache.session != nullptr) {
     g_ort_cache.api->ReleaseSession(g_ort_cache.session);
@@ -877,13 +880,14 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
     throw std::runtime_error(
         "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
   }
-  // The init fallback (ProviderLadder.h): the next step when this one cannot
-  // build the session; the cache key stays the requested provider.
+  // The init attempt list (ProviderLadder.h): the caller's providers in order;
+  // the cache key stays the requested provider.
   const auto ladder = RunProviderLadder(
       provider, "alignment",
       [&](const ProviderStep& step, std::string* error) {
         (void)error;
         try {
+          SHERPAONNX_INJECT_OOM("alignment", kInit);
           BuildOrtSessionLocked(model_path, step.engine_provider, num_threads);
         } catch (...) {
           // A session created before a later check threw: the next step must not overwrite it.
@@ -892,12 +896,20 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
         }
         return true;
       });
+  const std::string report = TakeProviderReport();
+  t_last_provider_report = report;
   if (!ladder.ok) {
     ReleaseOrtSessionLocked();
     // Out of memory ended the ladder: keep it a bad_alloc for the module's code.
     if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
+    // Every attempt failed: the caller's provider list is the cause, not the model.
+    if (ladder.provider_failed) {
+      throw std::runtime_error(ProviderFailedCode("ALIGNMENT", ladder.last_provider) + ": " +
+                               ladder.error + " (execution provider " + ladder.last_provider + ")");
+    }
     throw std::runtime_error(ladder.error);
   }
+  g_ort_cache.report = report;
   g_ort_cache.execution_provider = ladder.execution_provider;
   g_ort_cache.model_path = model_path;
   g_ort_cache.provider = provider;
@@ -1232,6 +1244,16 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
   out.words = std::move(wordItems);
   out.chars = std::move(charItems);
   return out;
+#endif
+}
+
+std::string TakeAlignmentProviderReport() {
+#if defined(SHERPA_ONNX_HAS_ORT_C_API)
+  std::string out;
+  out.swap(t_last_provider_report);
+  return out;
+#else
+  return std::string();
 #endif
 }
 
