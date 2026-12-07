@@ -216,6 +216,9 @@ if [ -z "$ONNXRUNTIME_VERSION" ]; then
     exit 1
 fi
 export SHERPA_ONNX_ONNXRUNTIME_VERSION="$ONNXRUNTIME_VERSION"
+# The upstream build-android-*.sh also honour SHERPA_ONNX_ONNXRUNTIME_ROOT and then bypass the
+# ORT staged below (and the header staging for NNAPI): never inherit it from the environment.
+unset SHERPA_ONNX_ONNXRUNTIME_ROOT
 echo "Linking sherpa-onnx against ONNX Runtime $ONNXRUNTIME_VERSION (SHERPA_ONNX_ONNXRUNTIME_VERSION)"
 echo ""
 
@@ -279,6 +282,11 @@ build_abi() {
         export SHERPA_ONNX_ENABLE_QNN=OFF
     fi
 
+    # The upstream wrapper can exit 0 after a failed cmake step; stale libraries from an earlier
+    # run must not be copied as new.
+    rm -rf "$SHERPA_SRC/$BUILD_DIR/install"
+    for so in $REQUIRED_SHERPA_SO; do rm -f "$SHERPA_SRC/$BUILD_DIR/lib/$so"; done
+
     (cd "$SHERPA_SRC" && ./"$SCRIPT") || { echo "Build failed for $ABI"; return 1; }
 
     local INSTALL_LIB="$SHERPA_SRC/$BUILD_DIR/install/lib"
@@ -301,6 +309,10 @@ build_abi() {
             exit 1
         fi
     done
+    # Without the shared libc++ (the cmake shim of .github/scripts/android-cmake-shared-stl.sh on PATH)
+    # each library has its own std::type_info and the SDK cannot catch engine exceptions.
+    "$REPO_ROOT/.github/scripts/verify-android-cxx-shared.sh" "$DST_LIB/libsherpa-onnx-jni.so" "$DST_LIB/libsherpa-onnx-c-api.so" "$DST_LIB/libsherpa-onnx-cxx-api.so" \
+        || { echo "Error: $ABI sherpa-onnx libraries do not use the shared libc++."; echo "  Put the shim first on PATH: export PATH=\"\$(.github/scripts/android-cmake-shared-stl.sh /tmp/cmake-shared-stl):\$PATH\""; exit 1; }
     if [ "$EXPECT_NNAPI" = 1 ]; then
         # The strings prove the NNAPI path is in the binary (see the script for what it looks for).
         "$REPO_ROOT/.github/scripts/verify-android-nnapi.sh" "$DST_LIB/libsherpa-onnx-jni.so" "$DST_LIB/libsherpa-onnx-c-api.so" \
@@ -308,6 +320,12 @@ build_abi() {
     fi
     echo "Copied stripped .so files to $DST_LIB"
     echo "Copied unstripped .so files to $DST_SYMBOLS"
+
+    # The SDK's JNI must compile against the C headers of the same sherpa-onnx source as these
+    # libraries: a different config struct layout gives a null recognizer or memory corruption.
+    local DST_INCLUDE="$OUTPUT_BASE/include/sherpa-onnx/c-api"
+    mkdir -p "$DST_INCLUDE"
+    cp -v "$SHERPA_SRC/sherpa-onnx/c-api/c-api.h" "$SHERPA_SRC/sherpa-onnx/c-api/cxx-api.h" "$DST_INCLUDE/"
 
     # Fail the build if sherpa was still linked against a different ORT symbol version.
     local _jni="$DST_LIB/libsherpa-onnx-jni.so"
