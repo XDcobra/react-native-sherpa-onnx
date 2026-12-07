@@ -5,7 +5,7 @@ import type {
 } from './types';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
-import type { ExecutionProvider } from '../provider';
+import type { ExecutionProvider, ProviderAttempt } from '../provider';
 
 export interface StreamingEnhancementEnhanceOptions {
   segmentation?: EnhanceSegmentationConfig;
@@ -14,11 +14,15 @@ export interface StreamingEnhancementEnhanceOptions {
 type StreamingEnhancementEngineCore<F extends EnhancementConcreteModelType> = {
   readonly instanceId: string;
   /**
-   * The execution provider the engine was created with: the step of the init
-   * fallback that won (the requested `provider`, or `'cpu'`). See
-   * `ExecutionProvider`.
+   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
+   * `'coreml:<file>'`). See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
+  /**
+   * Every attempt of the create call, in order (at least one); the last one created the
+   * engine. See `ProviderRequest`.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
   readonly modelType: F;
   getSampleRate(): Promise<number>;
   getFrameShiftInSamples(): Promise<number>;

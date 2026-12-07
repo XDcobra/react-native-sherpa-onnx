@@ -76,7 +76,7 @@ import {
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let ttsInstanceCounter = 0;
 
@@ -481,6 +481,7 @@ export async function createTts(
       return instanceId;
     },
     executionProvider: executionProviderOf(result),
+    providerAttempts: providerAttemptsOf(result),
     get acceptsText() {
       return acceptsText;
     },
@@ -757,7 +758,6 @@ export type {
   TtsSynthesisResult,
   TtsTimeline,
   TtsTimelineSegment,
-  TtsExecutionProvider,
   TtsVoiceClone,
   TtsVoiceCloneZipvoice,
   TtsVoiceClonePocket,

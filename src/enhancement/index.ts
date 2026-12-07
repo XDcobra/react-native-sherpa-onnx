@@ -51,7 +51,7 @@ import {
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
 import { buildEnhancementInitBridgeOptions } from './enhancementNativeBridge';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let enhancementInstanceCounter = 0;
 
@@ -327,6 +327,7 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
       return instanceId;
     },
     executionProvider: executionProviderOf(init),
+    providerAttempts: providerAttemptsOf(init),
     get modelType() {
       return modelType;
     },

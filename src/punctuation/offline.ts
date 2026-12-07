@@ -38,7 +38,7 @@ import { resolveTextInputNormalization } from './textInputNormalization';
 import type { PunctuationPipelineHandle } from './streamingTypes';
 import { buildPunctuationInitBridgeOptions } from './punctuationNativeBridge';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let offlinePunctInstanceCounter = 0;
 
@@ -294,6 +294,7 @@ export async function createPunctuation(
       return instanceId;
     },
     executionProvider: executionProviderOf(init),
+    providerAttempts: providerAttemptsOf(init),
     punctuate: (async (
       textIn: OfflineTextBufferIdSource | LiveTextBufferIdSource,
       textOut: OfflineTextBufferIdSource | LiveTextBufferIdSource,

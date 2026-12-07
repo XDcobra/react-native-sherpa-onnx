@@ -37,7 +37,7 @@ describe('pipelineFailureError', () => {
       errorCode: 'STT_TRANSCRIBE_FAILED',
     }) as Error & { code: string; userInfo?: { provider: string } };
     expect(fromText.code).toBe('STT_PROVIDER_FAILED');
-    expect(fromText.userInfo).toEqual({ provider: 'coreml' });
+    expect(fromText.userInfo).toEqual({ provider: 'coreml', phase: 'run' });
 
     const fromCode = pipelineFailureError({
       ...base,
@@ -45,7 +45,7 @@ describe('pipelineFailureError', () => {
       errorCode: 'DIARIZATION_PROVIDER_FAILED',
     }) as Error & { code: string; userInfo?: { provider: string } };
     expect(fromCode.code).toBe('DIARIZATION_PROVIDER_FAILED');
-    expect(fromCode.userInfo).toEqual({ provider: 'nnapi' });
+    expect(fromCode.userInfo).toEqual({ provider: 'nnapi', phase: 'run' });
   });
 
   it('keeps out of memory and other module codes', () => {

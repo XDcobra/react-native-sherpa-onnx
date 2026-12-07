@@ -37,9 +37,11 @@ export const DiarizationErrorCode = {
   /** Streaming runtime failure (feed / flush inference, pipeline start). */
   FAILED: 'DIARIZATION_FAILED',
   /**
-   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
-   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
-   * with `provider: 'cpu'` to continue.
+   * The create call or a run failed under an execution provider other than cpu (Core ML,
+   * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every
+   * attempt failed and the last one was not cpu (`provider` is that last attempt, `attempts`
+   * lists all of them; call create again with a list that ends in `'cpu'`). `phase: 'run'`: a
+   * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'DIARIZATION_PROVIDER_FAILED',
   /** Native ran out of memory (offline run, or the streaming pipeline stops with it). */
@@ -47,7 +49,11 @@ export const DiarizationErrorCode = {
 } as const;
 
 import type { QuantizationPreference } from '../download/types';
-import type { ExecutionProvider } from '../provider';
+import type {
+  ExecutionProvider,
+  ProviderAttempt,
+  ProviderRequest,
+} from '../provider';
 
 export interface DiarizationSegmentationOptions {
   modelSource: FileSource;
@@ -83,11 +89,11 @@ export interface DiarizationInitializeOptions {
   minDurationOffMs?: number;
   numThreads?: number;
   /**
-   * Execution provider (default `'cpu'`). Init steps per provider and iOS
-   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   debug?: boolean;
 }
 
@@ -185,11 +191,15 @@ export type MapDiarizationToNamesResult = {
 export interface DiarizationEngine {
   readonly instanceId: string;
   /**
-   * The execution provider the engine was created with: the step of the init
-   * fallback that won (the requested `provider`, or `'cpu'`). See
-   * `ExecutionProvider`.
+   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
+   * `'coreml:<file>'`). See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
+  /**
+   * Every attempt of the create call, in order (at least one); the last one created the
+   * engine. See `ProviderRequest`.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
   readonly sampleRate: number;
   /**
    * Cluster speakers in offline audio and write spans into `segmentOut`.

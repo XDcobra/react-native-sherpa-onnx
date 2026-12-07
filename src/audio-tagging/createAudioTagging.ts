@@ -23,7 +23,7 @@ import {
   type SegmentedAudioTaggingResult,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let instanceCounter = 0;
 
@@ -189,6 +189,7 @@ export async function createAudioTagging(
       return instanceId;
     },
     executionProvider: executionProviderOf(initResult),
+    providerAttempts: providerAttemptsOf(initResult),
 
     tag: tagImpl as AudioTaggingEngine['tag'],
 

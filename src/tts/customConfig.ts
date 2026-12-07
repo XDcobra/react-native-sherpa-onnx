@@ -14,9 +14,11 @@ export const TtsErrorCode = {
   DESTROYED: 'TTS_DESTROYED',
   INVALID_ARGUMENT: 'TTS_INVALID_ARGUMENT',
   /**
-   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
-   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
-   * with `provider: 'cpu'` to continue.
+   * The create call or a run failed under an execution provider other than cpu (Core ML,
+   * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every
+   * attempt failed and the last one was not cpu (`provider` is that last attempt, `attempts`
+   * lists all of them; call create again with a list that ends in `'cpu'`). `phase: 'run'`: a
+   * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'TTS_PROVIDER_FAILED',
 } as const;

@@ -1,4 +1,5 @@
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { encodeProviderRequest, type ProviderRequest } from '../provider';
 import type { OcrInitBridgeOptions } from '../NativeSherpaOnnx';
 import { resolveOcrCustomConfigPaths } from './customConfig';
 import { OcrErrorCode } from './types';
@@ -35,7 +36,7 @@ function invalidOcrArg(message: string): never {
 function appendOcrScalarBridgeFields(
   modelType: string,
   options: {
-    provider?: string;
+    provider?: ProviderRequest;
     numThreads?: number;
     maxNewTokens?: number;
     ppocr?: OcrPpocrOptions;
@@ -75,7 +76,9 @@ function appendOcrScalarBridgeFields(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.ppocr?.maxSideLen !== undefined
       ? { maxSideLen: options.ppocr.maxSideLen }
       : {}),

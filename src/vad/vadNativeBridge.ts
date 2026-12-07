@@ -7,6 +7,7 @@ import type {
   VadRuntimeOptions,
   VadRuntimeTuningOptions,
 } from './types';
+import { encodeProviderRequest } from '../provider';
 import type { VadInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { resolveVadCustomConfigPaths } from './customConfig';
@@ -111,7 +112,9 @@ function appendSharedInitBridgeFields(
       ? { sampleRate: options.sampleRate }
       : {}),
     ...flat,
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),

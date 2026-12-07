@@ -57,7 +57,9 @@ export function pipelineFailureError(completion: StreamingPipelineCompletion) {
     // The module code of the failure; PIPELINE_FAILED only when native sent none.
     code: provider?.code ?? code ?? 'PIPELINE_FAILED',
     completion,
-    ...(provider ? { userInfo: { provider: provider.provider } } : {}),
+    ...(provider
+      ? { userInfo: { provider: provider.provider, phase: 'run' as const } }
+      : {}),
   });
 }
 

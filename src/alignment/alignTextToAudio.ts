@@ -25,6 +25,7 @@ import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import { sdkError } from '../sdkError';
+import { encodeProviderRequest, providerAttemptsOf } from '../provider';
 
 type NativeAlignmentMode = 'proportional' | 'estimated' | 'accurate' | 'vad';
 type NativeGranularity = 'sentence' | 'word' | 'character';
@@ -82,7 +83,7 @@ async function buildNativeOptions(
     const model = accurateOptionsToModelConfig(options);
     const resolved = await resolveAlignmentOnnxPath(model);
     const provider =
-      typeof model.provider === 'string' ? model.provider.trim() : '';
+      model.provider !== undefined ? encodeProviderRequest(model.provider) : '';
     const base: Record<string, unknown> = {
       modelPath: resolved.modelPath,
       ...(resolved.vocabPath.length > 0
@@ -233,7 +234,7 @@ export async function runAlignTextToAudio(
   throwIfOrchestrationAborted(signal);
   emitSingleStepNativeAlignmentStart(progressSession);
 
-  return SherpaOnnx.alignOfflineTextToAudio(
+  const written = await SherpaOnnx.alignOfflineTextToAudio(
     textInBufferId,
     audioInBufferId,
     segmentOutBufferId,
@@ -241,4 +242,9 @@ export async function runAlignTextToAudio(
     granularity,
     nativeOptions
   );
+  const { providerAttempts: nativeAttempts, ...rest } = written;
+  const providerAttempts = providerAttemptsOf({
+    providerAttempts: nativeAttempts,
+  });
+  return providerAttempts.length > 0 ? { ...rest, providerAttempts } : rest;
 }

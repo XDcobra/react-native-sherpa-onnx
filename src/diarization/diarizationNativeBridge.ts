@@ -2,6 +2,7 @@
  * Resolve FileSource paths for diarization init bridge options.
  */
 
+import { encodeProviderRequest } from '../provider';
 import type { DiarizationInitializeOptions } from './types';
 import type { DiarizationInitBridgeOptions } from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
@@ -74,7 +75,9 @@ export async function buildDiarizationInitBridgeOptions(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
 }

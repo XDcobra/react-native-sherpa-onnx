@@ -4,6 +4,7 @@ import type {
   SttInitializeOptions,
   SttInitializeOptionsBase,
 } from './types';
+import { encodeProviderRequest } from '../provider';
 import type {
   StreamingSttInitBridgeOptions,
   SttInitBridgeOptions,
@@ -42,7 +43,9 @@ function appendSharedInitBridgeFields(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(resolved.ruleFsts !== undefined ? { ruleFsts: resolved.ruleFsts } : {}),
     ...(resolved.ruleFars !== undefined ? { ruleFars: resolved.ruleFars } : {}),
     ...(options.dither !== undefined ? { dither: options.dither } : {}),
@@ -176,7 +179,9 @@ function appendStreamingInitBridgeFields(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.ruleFsts !== undefined ? { ruleFsts: options.ruleFsts } : {}),
     ...(options.ruleFars !== undefined ? { ruleFars: options.ruleFars } : {}),
     ...(options.dither !== undefined ? { dither: options.dither } : {}),

@@ -10,6 +10,7 @@ import type {
   TtsUpdateOptions,
   TtsVitsModelOptions,
 } from './types';
+import { encodeProviderRequest } from '../provider';
 import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
@@ -150,7 +151,9 @@ function appendTtsScalarBridgeFields(
     ...(options.silenceScale !== undefined
       ? { silenceScale: options.silenceScale }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
   };
 }
 

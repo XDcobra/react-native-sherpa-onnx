@@ -25,7 +25,7 @@ import type {
   KwsPipelineOptions,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 /**
  * Read optional init keywordsPath for createStream override.
@@ -198,6 +198,7 @@ export async function createKws(
       return instanceId;
     },
     executionProvider: executionProviderOf(result),
+    providerAttempts: providerAttemptsOf(result),
 
     async spot(
       audioIn,

@@ -1,4 +1,5 @@
 import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
+import { encodeProviderRequest } from '../provider';
 import type { KwsInitializeOptions } from './types';
 
 export type KwsDetectedPaths = {
@@ -55,7 +56,9 @@ export function buildKwsInitBridgeOptions(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
 }

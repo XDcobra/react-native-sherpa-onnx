@@ -22,7 +22,11 @@ import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { SpeechSegment } from '../segment/segment';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 import type { QuantizationPreference } from '../download/types';
-import type { ExecutionProvider } from '../provider';
+import type {
+  ExecutionProvider,
+  ProviderAttempt,
+  ProviderRequest,
+} from '../provider';
 
 /** TTS-specific pipeline handle returned by live pipeline synthesis. */
 export interface TtsPipelineHandle extends StreamingPipelineHandle {
@@ -80,18 +84,6 @@ export const TTS_MODEL_TYPES: readonly TtsModelType[] = [
 export function isTtsModelType(s: string): s is TtsModelType {
   return (TTS_MODEL_TYPES as readonly string[]).includes(s);
 }
-
-/**
- * ONNX Runtime execution provider string passed to native TTS init.
- * Extend with `(string & {})` so callers can pass future/custom provider ids.
- */
-export type TtsExecutionProvider =
-  | 'cpu'
-  | 'coreml'
-  | 'xnnpack'
-  | 'nnapi'
-  | 'qnn'
-  | (string & {});
 
 // ========== TTS language (init vs synthesize) ==========
 //
@@ -165,15 +157,11 @@ export interface TtsModelOptions {
 /** Shared TTS init fields for auto and custom modes. */
 export type TtsInitializeOptionsShared = {
   /**
-   * Execution provider (e.g. `'cpu'`, `'coreml'`, `'xnnpack'`, `'nnapi'`, `'qnn'`).
-   * Use getCoreMlSupport(), getXnnpackSupport(), etc. to check availability. Init
-   * steps per provider and iOS version (Core ML: ML Program on iOS 17+,
-   * NeuralNetwork below): see `ExecutionProvider` in
-   * `react-native-sherpa-onnx/provider` and execution-providers.md.
-   *
-   * @default 'cpu'
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: TtsExecutionProvider;
+  provider?: ProviderRequest;
 
   /**
    * Number of threads to use for inference.
@@ -630,11 +618,15 @@ export type TtsLivePipelineOptions = LiveOfflinePipelineBaseOptions & {
 export interface TtsEngine {
   readonly instanceId: string;
   /**
-   * The execution provider the engine was created with: the step of the init
-   * fallback that won (the requested `provider`, or `'cpu'`). See
-   * `ExecutionProvider`.
+   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
+   * `'coreml:<file>'`). See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
+  /**
+   * Every attempt of the create call, in order (at least one); the last one created the
+   * engine. See `ProviderRequest`.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
   /**
    * Whether the engine can turn plain text into tokens: a lexicon is loaded (option
    * `lexicon` or one found in the model folder), or the engine is Pocket / Supertonic, or

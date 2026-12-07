@@ -7,7 +7,11 @@ import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import type { SegmentationPolicy } from '../segment/engine-types';
 import type { TextInputNormalization } from './textInputNormalization';
 import type { QuantizationPreference } from '../download/types';
-import type { ExecutionProvider } from '../provider';
+import type {
+  ExecutionProvider,
+  ProviderAttempt,
+  ProviderRequest,
+} from '../provider';
 
 export type StreamingPunctuationConcreteModelType = 'cnn_bilstm';
 
@@ -21,11 +25,11 @@ export const STREAMING_PUNCTUATION_MODEL_TYPES: readonly StreamingPunctuationMod
 export type StreamingPunctuationInitializeOptionsShared = {
   numThreads?: number;
   /**
-   * Execution provider (default `'cpu'`). Init steps per provider and iOS
-   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   debug?: boolean;
 };
 
@@ -82,11 +86,15 @@ export type PunctuationPipelineHandle = {
 export type StreamingPunctuationEngine = {
   readonly instanceId: string;
   /**
-   * The execution provider the engine was created with: the step of the init
-   * fallback that won (the requested `provider`, or `'cpu'`). See
-   * `ExecutionProvider`.
+   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
+   * `'coreml:<file>'`). See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
+  /**
+   * Every attempt of the create call, in order (at least one); the last one created the
+   * engine. See `ProviderRequest`.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
   /**
    * Start an online punctuation pipeline from a live text buffer into a live output buffer.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — `textIn` is not a `txt_live_*` buffer.

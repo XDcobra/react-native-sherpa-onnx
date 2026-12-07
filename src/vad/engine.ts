@@ -48,7 +48,7 @@ import type {
 import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let vadInstanceCounter = 0;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -287,6 +287,7 @@ export async function createStreamingVad(
       return instanceId;
     },
     executionProvider: executionProviderOf(vadInit),
+    providerAttempts: providerAttemptsOf(vadInit),
     async process(
       input: VadLiveProcessInput | VadOfflineProcessInput
     ): Promise<VadPipelineHandle | VadOfflineResult> {

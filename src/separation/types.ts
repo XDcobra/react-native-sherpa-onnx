@@ -17,7 +17,11 @@ import type { SegmentationPolicy } from '../segment/engine-types';
 import type { SeparationPipelineHandle } from './streamingTypes';
 import type { LiveOfflinePipelineBaseOptions } from '../livePipeline';
 import type { SpeechSegment } from '../segment/segment';
-import type { ExecutionProvider } from '../provider';
+import type {
+  ExecutionProvider,
+  ProviderAttempt,
+  ProviderRequest,
+} from '../provider';
 
 export type SeparationConcreteModelType = 'spleeter' | 'uvr';
 
@@ -32,11 +36,11 @@ export const SEPARATION_MODEL_TYPES: readonly SeparationModelType[] = [
 export type SeparationInitializeOptionsShared = {
   numThreads?: number;
   /**
-   * Execution provider (default `'cpu'`). Init steps per provider and iOS
-   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   debug?: boolean;
 };
 
@@ -119,11 +123,15 @@ export type SeparationEngineInfo = {
 export interface SeparationEngine {
   readonly instanceId: string;
   /**
-   * The execution provider the engine was created with: the step of the init
-   * fallback that won (the requested `provider`, or `'cpu'`). See
-   * `ExecutionProvider`.
+   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
+   * `'coreml:<file>'`). See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
+  /**
+   * Every attempt of the create call, in order (at least one); the last one created the
+   * engine. See `ProviderRequest`.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
 
   /**
    * Offline batch separation (Enhancement-shaped API).

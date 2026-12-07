@@ -3,21 +3,39 @@
  * (`alignAccurateFromPcm`, `alignAccurateForcedCtcFromPcm`).
  * @internal
  */
+import { providerAttemptsOf, type ProviderAttempt } from '../provider';
 
-/** `userInfo` of a native `ALIGNMENT_PROVIDER_FAILED` rejection. */
+/**
+ * `userInfo` of a native `ALIGNMENT_PROVIDER_FAILED` rejection: the provider, the phase
+ * (`init`: the session's own attempts failed, with `attempts`; `run`) as the native side sent them.
+ */
 export function providerUserInfoOf(
   error: unknown,
   message: string
-): { provider: string } {
+): {
+  provider: string;
+  phase: 'init' | 'run';
+  attempts?: readonly ProviderAttempt[];
+} {
   const info =
     typeof error === 'object' && error != null
-      ? (error as { userInfo?: { provider?: unknown } }).userInfo
+      ? (error as { userInfo?: Record<string, unknown> }).userInfo
       : undefined;
-  if (typeof info?.provider === 'string' && info.provider.length > 0) {
-    return { provider: info.provider };
-  }
   const m = /\(execution provider ([^)]+)\)\s*$/.exec(message);
-  return { provider: m ? m[1]! : 'unknown' };
+  const provider =
+    typeof info?.provider === 'string' && info.provider.length > 0
+      ? info.provider
+      : m
+      ? m[1]!
+      : 'unknown';
+  if (info?.phase === 'init') {
+    return {
+      provider,
+      phase: 'init',
+      attempts: providerAttemptsOf({ providerAttempts: info.attempts }),
+    };
+  }
+  return { provider, phase: 'run' };
 }
 
 /** `executionProvider` of one native result, when it names one. */
@@ -29,6 +47,18 @@ export function executionProviderOfNativeResult(
       ? (raw as { executionProvider?: unknown }).executionProvider
       : undefined;
   return typeof p === 'string' && p.length > 0 ? p : undefined;
+}
+
+/** `providerAttempts` of one native result, when it has some. */
+export function providerAttemptsOfNativeResult(
+  raw: unknown
+): readonly ProviderAttempt[] | undefined {
+  const attempts = providerAttemptsOf(
+    typeof raw === 'object' && raw != null
+      ? (raw as { providerAttempts?: unknown })
+      : undefined
+  );
+  return attempts.length > 0 ? attempts : undefined;
 }
 
 /** The message without a leading `<code>: `. */

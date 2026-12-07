@@ -346,6 +346,9 @@ export async function createSpeakerIdentification(
     get executionProvider() {
       return engine.executionProvider;
     },
+    get providerAttempts() {
+      return engine.providerAttempts;
+    },
     async enroll(
       name: string,
       audio: OfflineAudioBufferIdSource | OfflineAudioBufferIdSource[]

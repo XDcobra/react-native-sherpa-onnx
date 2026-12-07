@@ -32,7 +32,7 @@ import {
   type SegmentedLanguageIdResult,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let instanceCounter = 0;
 
@@ -170,6 +170,7 @@ export async function createLanguageId(
       return instanceId;
     },
     executionProvider: executionProviderOf(initResult),
+    providerAttempts: providerAttemptsOf(initResult),
 
     identify: identifyImpl as LanguageIdEngine['identify'],
 

@@ -3,6 +3,7 @@ import type {
   AudioTaggingCustomInitializeOptions,
   AudioTaggingInitializeOptions,
 } from './types';
+import { encodeProviderRequest } from '../provider';
 import type { AudioTaggingInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { resolveAudioTaggingCustomConfigPaths } from './customConfig';
@@ -20,7 +21,9 @@ function appendSharedInitBridgeFields(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
 }

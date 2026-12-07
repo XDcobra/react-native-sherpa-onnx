@@ -6,10 +6,18 @@
 export type SdkError = Error & {
   code: string;
   /**
-   * Native details. `<MODULE>_PROVIDER_FAILED` rejections carry the execution
-   * provider the run failed under in `userInfo.provider`.
+   * Native details of a provider failure:
+   * - `<MODULE>_PROVIDER_FAILED` (`phase: 'init'`): every attempt of the create call failed
+   *   and the last one was not cpu. `provider` is that last attempt, `attempts` lists all.
+   * - `<MODULE>_PROVIDER_FAILED` (`phase: 'run'`): a run failed under the execution
+   *   provider in `provider`.
+   * - `<MODULE>_INIT_FAILED` carries `attempts` (the last attempt was cpu).
    */
-  userInfo?: { provider?: string } & Record<string, unknown>;
+  userInfo?: {
+    provider?: string;
+    phase?: 'init' | 'run';
+    attempts?: readonly import('./provider').ProviderAttempt[];
+  } & Record<string, unknown>;
 };
 
 /** @internal builds an {@link SdkError}. */
@@ -33,7 +41,7 @@ export function sdkRunError(
 ): SdkError {
   const err = sdkError(code, message);
   if (code.endsWith('_PROVIDER_FAILED')) {
-    err.userInfo = { provider: executionProvider };
+    err.userInfo = { provider: executionProvider, phase: 'run' };
   }
   return err;
 }

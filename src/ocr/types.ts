@@ -6,7 +6,11 @@ import type {
   TextSpatialSpanLevel,
 } from '../textbuffer/types';
 import type { OcrCustomConfig } from './customConfig';
-import type { ExecutionProvider } from '../provider';
+import type {
+  ExecutionProvider,
+  ProviderAttempt,
+  ProviderRequest,
+} from '../provider';
 
 /** Public OCR model types. `auto` resolves via layout detect. */
 export type OcrModelType =
@@ -224,12 +228,11 @@ export type OcrPaddleocrVlOptions = {
 
 type OcrInitShared = {
   /**
-   * Execution provider (default `'cpu'`). Init steps per provider and iOS
-   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`. Shared by all
-   * OCR families.
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   numThreads?: number;
 };
 
@@ -480,11 +483,15 @@ export type OcrRecognizeResultOf<F extends OcrConcreteModelType> =
 export interface OcrEngineOf<F extends OcrConcreteModelType> {
   readonly instanceId: string;
   /**
-   * The execution provider the engine was created with: the step of the init
-   * fallback that won (the requested `provider`, or `'cpu'`). See
-   * `ExecutionProvider`.
+   * The provider of the attempt that created the engine, as a bare name (`'coreml'` for
+   * `'coreml:<file>'`). See `ExecutionProvider`.
    */
   readonly executionProvider: ExecutionProvider;
+  /**
+   * Every attempt of the create call, in order (at least one); the last one created the
+   * engine. See `ProviderRequest`.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
   readonly modelType: F;
   readonly capabilities: OcrCapabilitiesOf<F>;
   /**
@@ -532,6 +539,10 @@ export const OcrErrorCode = {
   CANCELLED: 'OCR_CANCELLED',
   ALREADY_POPULATED: 'OCR_ALREADY_POPULATED',
   INTERNAL_ERROR: 'OCR_INTERNAL_ERROR',
+  /** The create call failed (the last attempt was cpu); `error.userInfo.attempts` lists the attempts. */
+  INIT_FAILED: 'OCR_INIT_FAILED',
+  /** The process ran out of memory while loading the model; it ends the attempt list. */
+  OUT_OF_MEMORY: 'OCR_OUT_OF_MEMORY',
   BUSY: 'OCR_BUSY',
   INSTRUCTION_MODEL_TYPE_MISMATCH: 'OCR_INSTRUCTION_MODEL_TYPE_MISMATCH',
   INSTRUCTION_UNSUPPORTED: 'OCR_INSTRUCTION_UNSUPPORTED',
@@ -541,9 +552,11 @@ export const OcrErrorCode = {
   PARSE_UNKNOWN_KIND: 'OCR_PARSE_UNKNOWN_KIND',
   CAPABILITIES_MISMATCH: 'OCR_CAPABILITIES_MISMATCH',
   /**
-   * A run failed under an execution provider other than cpu (Core ML, NNAPI,
-   * XNNPACK, ...). `error.userInfo.provider` names it; re-create the engine
-   * with `provider: 'cpu'` to continue.
+   * The create call or a run failed under an execution provider other than cpu (Core ML,
+   * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every
+   * attempt failed and the last one was not cpu (`provider` is that last attempt, `attempts`
+   * lists all of them; call create again with a list that ends in `'cpu'`). `phase: 'run'`: a
+   * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'OCR_PROVIDER_FAILED',
 } as const;

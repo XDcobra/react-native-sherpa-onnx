@@ -3,6 +3,7 @@ import type {
   PunctuationCustomInitializeOptions,
   PunctuationInitializeOptions,
 } from './types';
+import { encodeProviderRequest } from '../provider';
 import type {
   StreamingPunctuationAutoInitializeOptions,
   StreamingPunctuationCustomInitializeOptions,
@@ -29,7 +30,9 @@ function appendSharedInitBridgeFields(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
 }

@@ -5,7 +5,11 @@ import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
-import type { ExecutionProvider } from '../provider';
+import type {
+  ExecutionProvider,
+  ProviderAttempt,
+  ProviderRequest,
+} from '../provider';
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
 export type AlignmentConcreteModelType = 'wav2vec2';
@@ -23,11 +27,11 @@ export type AlignmentAccurateModelAuto = {
   modelSource: FileSource;
   quantization?: QuantizationPreference;
   /**
-   * Execution provider (default `'cpu'`). Init steps per provider and iOS
-   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   numThreads?: number;
 };
 
@@ -36,11 +40,11 @@ export type AlignmentAccurateModelCustom = {
   modelType: AlignmentConcreteModelType;
   customConfig: import('./customConfig').AlignmentCustomConfig;
   /**
-   * Execution provider (default `'cpu'`). Init steps per provider and iOS
-   * version (Core ML: ML Program on iOS 17+, NeuralNetwork below): see
-   * `ExecutionProvider` in `react-native-sherpa-onnx/provider`.
+   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   numThreads?: number;
 };
 
@@ -127,11 +131,15 @@ export interface AlignTextToAudioWriteResult {
   outputSegmentBufferId: string;
   segmentsWritten: number;
   /**
-   * Execution provider the alignment model was created with (the requested
-   * `provider`, or `'cpu'` after the init fallback; see `ExecutionProvider`).
-   * Set when an accurate run used the alignment model.
+   * Provider of the attempt that created the alignment model, as a bare name; see
+   * `ExecutionProvider`. Set when an accurate run used the alignment model.
    */
   executionProvider?: ExecutionProvider;
+  /**
+   * Every attempt that created the alignment model, in order; see `ProviderRequest`.
+   * Set together with `executionProvider`.
+   */
+  providerAttempts?: readonly ProviderAttempt[];
   linkMap?: SegmentLinkMapRef;
   warningCode?: string;
   warnings?: AlignmentWarning[];

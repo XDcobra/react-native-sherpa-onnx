@@ -29,6 +29,7 @@ describe('mapDiarizationToNames', () => {
     const diar: DiarizationEngine = {
       instanceId: 'diar_1',
       executionProvider: 'cpu',
+      providerAttempts: [],
       sampleRate: 16000,
       diarize: jest.fn(),
       recluster: jest.fn(),
@@ -126,6 +127,7 @@ describe('mapDiarizationToNames', () => {
     const diar: DiarizationEngine = {
       instanceId: 'diar_1',
       executionProvider: 'cpu',
+      providerAttempts: [],
       sampleRate: 16000,
       diarize: jest.fn(),
       recluster: jest.fn(),

@@ -63,7 +63,7 @@ import {
   OcrErrorCode,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 type NativeSubscription = { remove: () => void };
 
@@ -576,6 +576,7 @@ export async function createOcr<O extends OcrInitializeOptions>(
   const engine = {
     instanceId,
     executionProvider: executionProviderOf(initResult),
+    providerAttempts: providerAttemptsOf(initResult),
     modelType: resolvedFamily,
     capabilities: OCR_CAPABILITIES[resolvedFamily],
     async recognize(

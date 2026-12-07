@@ -25,7 +25,11 @@ import type {
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
 import type { LiveSegmentBufferIdSource } from '../segmentbuffer/types';
-import { executionProviderOf } from '../provider';
+import {
+  encodeProviderRequest,
+  executionProviderOf,
+  providerAttemptsOf,
+} from '../provider';
 
 let streamingDiarizationInstanceCounter = 0;
 
@@ -124,7 +128,7 @@ export async function createStreamingDiarization(
       model: modelPath,
       metadata: metadataPath,
       numThreads: options.numThreads ?? 1,
-      provider: options.provider ?? 'cpu',
+      provider: encodeProviderRequest(options.provider),
       debug: options.debug ?? false,
       onset: options.onset ?? 0.5,
       offset: options.offset ?? 0.5,
@@ -164,6 +168,7 @@ export async function createStreamingDiarization(
   return {
     instanceId,
     executionProvider,
+    providerAttempts: providerAttemptsOf(initResult),
     sampleRate: initResult.sampleRate ?? 16000,
     maxSpeakers: initResult.maxSpeakers ?? 4,
     feedSamples: initResult.feedSamples ?? 160000,

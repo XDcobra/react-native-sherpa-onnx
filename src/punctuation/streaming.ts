@@ -22,7 +22,7 @@ import type {
   StreamingPunctuationOptions,
 } from './streamingTypes';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let streamingPunctuationInstanceCounter = 0;
 
@@ -127,6 +127,7 @@ export async function createStreamingPunctuation(
       return instanceId;
     },
     executionProvider: executionProviderOf(result),
+    providerAttempts: providerAttemptsOf(result),
     async punctuate(
       textIn,
       textOut,

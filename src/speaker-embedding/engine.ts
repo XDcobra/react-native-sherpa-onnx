@@ -13,7 +13,7 @@ import {
   speakerEmbeddingAbortError,
 } from './cancel';
 import { sdkError } from '../sdkError';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let speakerEmbeddingInstanceCounter = 0;
 
@@ -74,6 +74,7 @@ export async function createSpeakerEmbeddingEngine(
       return instanceId;
     },
     executionProvider: executionProviderOf(init),
+    providerAttempts: providerAttemptsOf(init),
     get dim() {
       return dim;
     },

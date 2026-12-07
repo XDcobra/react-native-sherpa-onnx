@@ -1,4 +1,5 @@
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
+import { encodeProviderRequest } from '../provider';
 import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
 import { detectLanguageIdModel } from './detectLanguageIdModel';
@@ -80,7 +81,9 @@ export async function buildLanguageIdInitBridgeOptions(
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),
-    ...(options.provider !== undefined ? { provider: options.provider } : {}),
+    ...(options.provider !== undefined
+      ? { provider: encodeProviderRequest(options.provider) }
+      : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
 }

@@ -2,9 +2,11 @@ import { sdkError } from '../../sdkError';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
   executionProviderOfNativeResult,
+  providerAttemptsOfNativeResult,
   providerUserInfoOf,
   withoutCodePrefix,
 } from '../providerFailure';
+import { encodeProviderRequest, type ProviderAttempt } from '../../provider';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
@@ -479,9 +481,8 @@ export async function runAccurateChunkedForcedCtc(
   const languageOpt =
     typeof input.language === 'string' ? input.language : undefined;
   const providerOpt =
-    typeof input.model.provider === 'string' &&
-    input.model.provider.trim().length > 0
-      ? input.model.provider.trim()
+    input.model.provider !== undefined
+      ? encodeProviderRequest(input.model.provider)
       : undefined;
   const numThreadsOpt =
     typeof input.model.numThreads === 'number'
@@ -539,6 +540,7 @@ export async function runAccurateChunkedForcedCtc(
   let segmentsWritten = 0;
   // The provider the native runs reported (the last one wins).
   let executionProvider: string | undefined;
+  let providerAttempts: readonly ProviderAttempt[] | undefined;
   let consecutiveNoProgress = 0;
 
   try {
@@ -655,6 +657,8 @@ export async function runAccurateChunkedForcedCtc(
               );
               executionProvider =
                 executionProviderOfNativeResult(raw) ?? executionProvider;
+              providerAttempts =
+                providerAttemptsOfNativeResult(raw) ?? providerAttempts;
               return raw;
             })()
           );
@@ -878,6 +882,7 @@ export async function runAccurateChunkedForcedCtc(
       segmentsWritten,
       linkMap,
       ...(executionProvider ? { executionProvider } : {}),
+      ...(providerAttempts ? { providerAttempts } : {}),
       ...(warningCode ? { warningCode } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     };
