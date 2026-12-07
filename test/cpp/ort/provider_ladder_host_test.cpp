@@ -543,20 +543,40 @@ TEST_F(ProviderLadderTest, OneParserReadsEveryProvidersFile) {
 
 TEST_F(ProviderLadderTest, SherpaEnginesGetTheEntryAsPassed) {
   TempDir dir;
-  const std::string file = dir.Write("p.config", "ModelFormat=MLProgram\n");
+  const std::string file = dir.Write("p.config", "ModelFormat=MLProgram\nLogSeverityLevel=1\n");
   Recorder r;
   SetHostFactsForTesting(Ios(17));
   ASSERT_TRUE(r.Run("coreml:" + file).ok);
   EXPECT_EQ(r.built, (V{"coreml:" + file}));
-  // A prebuilt that ignores the keys gets the bare name (and the SDK logs it once).
+  // A prebuilt that ignores the provider keys still gets the whole entry: sherpa-onnx
+  // applies the session keys of the file (the SDK logs once which keys it ignores).
   SetSherpaBuildFactsForTesting(SherpaBuildFacts{});
   Recorder old;
   ASSERT_TRUE(old.Run("coreml:" + file).ok);
-  EXPECT_EQ(old.built, (V{"coreml"}));
-  // The SDK's own sessions apply the keys whatever the sherpa-onnx build.
+  EXPECT_EQ(old.built, (V{"coreml:" + file}));
+  // The SDK's own sessions get the entry too.
   Recorder own;
   ASSERT_TRUE(own.Run("coreml:" + file, EngineKind::kOwnSession).ok);
   EXPECT_EQ(own.built, (V{"coreml:" + file}));
+  // So do cpu, xnnpack and nnapi.
+  SetHostFactsForTesting(Android(33));
+  SetSherpaBuildFactsForTesting(AllSherpaFacts());
+  for (const char* name : {"cpu", "xnnpack", "nnapi"}) {
+    const std::string other = dir.Write(std::string(name) + ".config", "SessionConfig.a.b=1\n");
+    Recorder each;
+    ASSERT_TRUE(each.Run(std::string(name) + ":" + other).ok) << name;
+    EXPECT_EQ(each.built, (V{std::string(name) + ":" + other})) << name;
+  }
+}
+
+TEST_F(ProviderLadderTest, SherpaEnginesGetQnnWithoutItsFile) {
+  // sherpa-onnx takes its QNN path only for exactly `qnn`.
+  TempDir dir;
+  const std::string file = dir.Write("qnn.config", "backend_path=libQnnHtp.so\n");
+  Recorder r;
+  ASSERT_TRUE(r.Run("qnn:" + file).ok);
+  EXPECT_EQ(r.built, (V{"qnn"}));
+  EXPECT_EQ(r.Run("qnn:" + file).attempts[0].provider, "qnn:" + file);
 }
 
 // ---- out of memory and device memory ---------------------------------------------

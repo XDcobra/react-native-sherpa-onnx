@@ -1,9 +1,9 @@
 #include "ort/ProviderLadder.h"
 
-#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,14 +73,15 @@ bool HasOrtProvider(const char* ep, bool* list_known) {
   return false;
 }
 
-std::atomic<bool>& LoggedFlag(int i) {
-  static std::atomic<bool> flags[3];
-  return flags[i];
-}
-
-void LogOnce(int i, const char* fmt, const char* a, const char* b) {
-  if (LoggedFlag(i).exchange(true)) return;
-  OrtProviderLog(fmt, a, b);
+// Logs `message` once per process (each distinct message, up to a few dozen).
+void LogOnce(const std::string& message) {
+  static std::mutex m;
+  static std::set<std::string> logged;
+  {
+    std::lock_guard<std::mutex> lock(m);
+    if (logged.size() >= 64 || !logged.insert(message).second) return;
+  }
+  OrtProviderLog("%s", message.c_str());
 }
 
 std::mutex& FactsMutex() {
@@ -356,21 +357,32 @@ ProviderStep MakeProviderStep(const ProviderSpec& spec, const EngineTraits& engi
   step.attempt = OrtProviderAttemptFromSpec(spec);
   step.engine_provider = spec.raw.empty() ? "cpu" : spec.raw;
   if (engine.kind != EngineKind::kSherpa || spec.file.empty()) return step;
+  // sherpa-onnx splits `<name>:<file>` itself and applies the file's session keys
+  // (LogSeverityLevel, GraphOptimizationLevel, SessionConfig.<key>, ...) for every
+  // provider; the pre-check has read the file, so its exit on an unreadable file
+  // cannot trigger. Which provider keys it applies depends on the prebuilt.
+  if (spec.name == "qnn") {
+    // sherpa-onnx's speech recognizers take the QNN path only for exactly `qnn`.
+    step.engine_provider = "qnn";
+    LogOnce("sherpa-onnx engines ignore the file of `qnn:<file>` (their QNN path reads no "
+            "provider file); qnn runs with its defaults there.");
+    return step;
+  }
   const SherpaBuildFacts facts = CurrentSherpaBuildFacts();
-  if (spec.name == "coreml" && !facts.coreml_options) {
-    step.engine_provider = "coreml";
-    LogOnce(0,
-            "sherpa-onnx engines of this build ignore the keys of `%s:<file>` (they need a "
-            "sherpa-onnx prebuilt with provider options); %s runs with ONNX Runtime's defaults "
-            "there. The SDK's own sessions apply them.",
-            "coreml", "coreml");
-  } else if ((spec.name == "nnapi" || spec.name == "xnnpack") && !facts.nnapi_xnnpack_options) {
-    step.engine_provider = spec.name;
-    LogOnce(spec.name == "nnapi" ? 1 : 2,
-            "sherpa-onnx engines of this build ignore the keys of `%s:<file>` (they need a "
-            "sherpa-onnx prebuilt that forwards them); %s runs with its defaults there. The "
-            "SDK's own sessions apply them.",
-            spec.name.c_str(), spec.name.c_str());
+  const bool applies_ep_keys = spec.name == "coreml" ? facts.coreml_options
+                               : (spec.name == "nnapi" || spec.name == "xnnpack")
+                                   ? facts.nnapi_xnnpack_options
+                                   : false;
+  if (!applies_ep_keys && !spec.ep_options.empty()) {
+    std::string keys;
+    for (const auto& kv : spec.ep_options) {
+      if (!keys.empty()) keys += ", ";
+      keys += kv.first;
+    }
+    LogOnce("sherpa-onnx engines of this build ignore the provider keys of `" + spec.name +
+            ":<file>` (" + keys + "); " + spec.name +
+            " runs with its defaults there. The session keys of the file apply. The SDK's own "
+            "sessions apply every key.");
   }
   return step;
 }

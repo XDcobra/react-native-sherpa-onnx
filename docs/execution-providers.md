@@ -238,7 +238,7 @@ tts.executionProvider; // 'coreml', or 'cpu' when the Core ML attempt did not cr
 tts.providerAttempts; // [{ provider: 'coreml', outcome: 'failed', reason: 'create_failed', ... }, { provider: 'cpu', outcome: 'created', ... }]
 ```
 
-`executionProvider` does not say how much of the model runs there: ONNX Runtime runs the nodes a provider does not take on cpu without an error. The SDK's own sessions (OCR, alignment, pyannote, sortformer) log where their nodes run (`CoreML <session>: ... partitions=P nodes=M of N`, tag `SherpaOnnx:ort`); for the other engines, `LogSeverityLevel=1` in a `coreml:<file>` makes ONNX Runtime log it. Placement is a log only, not part of the API.
+`executionProvider` does not say how much of the model runs there: ONNX Runtime runs the nodes a provider does not take on cpu without an error. The SDK's own sessions (OCR, alignment, pyannote, sortformer) log where their nodes run (`CoreML <session>: ... partitions=P nodes=M of N`, tag `SherpaOnnx:ort`); for the other engines, `LogSeverityLevel=1` (INFO) in the entry's file (`coreml:<file>`, `xnnpack:<file>`, ...) makes ONNX Runtime log its own summary of the session (`... number of nodes supported by ...`; at WARNING when the model is split into several partitions). Placement is a log only, not part of the API.
 
 Nothing is kept across creates. Init runs no inference, and the create call does not cover a model that builds and then fails or hangs on real input, a model that runs but gives a different result than on cpu (for example an empty transcript), or a failure that aborts the process while a model loads. Check the output of the features you use on the target devices.
 
@@ -292,7 +292,7 @@ ModelCacheDirectory=/path/to/a/directory/for/this/model
 LogSeverityLevel=1
 ```
 
-The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply the keys of every provider's file. The other engines run in sherpa-onnx: their Core ML keys need a sherpa-onnx prebuilt that forwards Core ML provider options, and their NNAPI and XNNPACK keys need one that forwards those. The bundled sherpa-onnx (v2.0.1) does not, so those engines run the provider with its defaults and the SDK logs that once.
+The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply every key of every provider's file. The other engines run in sherpa-onnx and get the whole entry: the session keys of the file apply there too. Their Core ML provider keys need a sherpa-onnx prebuilt that forwards Core ML provider options, and their NNAPI and XNNPACK provider keys need one that forwards those. The bundled sherpa-onnx (v2.0.1) does neither, so those engines run the provider with its defaults, and the SDK logs once which keys they ignore. For `qnn:<file>` the sherpa-onnx engines get plain `qnn`: their QNN path reads no provider file.
 
 | Provider | Keys |
 | --- | --- |
