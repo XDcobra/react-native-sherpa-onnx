@@ -24,6 +24,7 @@
 #include "SegmentRegistry.h"
 #include "SegmentLinkMapRegistry.h"
 #include "ort/CoreMlConfig.h"
+#include "ort/ProviderProbe.h"
 #if __has_include("SherpaOnnx-Swift.h")
 #import "SherpaOnnx-Swift.h"
 #endif
@@ -147,12 +148,64 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     }
 }
 
-// QNN (Qualcomm NPU) is Android-only; on iOS the build never has QNN support.
+// The shared native provider probe (ort/ProviderProbe.h), one call for every provider. It
+// resolves { providerCompiled, hasAccelerator, canInit, reason?, message? }; the Android
+// bridge resolves the same fields. `provider` is `<name>` or `<name>:<file>` (the entries
+// engines take); an entry that names another provider is PROVIDER_INVALID_REQUEST. Without
+// `modelBase64` the probe's built-in model is used. `acceleratorHint` is the bridge's answer
+// for an accelerator native code cannot see (the Neural Engine), -1 when there is none.
+static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64);
+
+static void SherpaProbeProvider(NSString *name,
+                                NSString *label,
+                                NSString *modelBase64,
+                                NSString *provider,
+                                int acceleratorHint,
+                                RCTPromiseResolveBlock resolve,
+                                RCTPromiseRejectBlock reject)
+{
+    NSString *code = [NSString stringWithFormat:@"PROVIDER_%@_PROBE_FAILED", label];
+    NSString *trimmed = [provider stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *entry = trimmed.length > 0 ? trimmed : name;
+    const sherpa_onnx::ProviderSpec spec = sherpa_onnx::ParseProviderSpec(std::string([entry UTF8String]));
+    if (spec.name != std::string([name UTF8String])) {
+        reject(@"PROVIDER_INVALID_REQUEST",
+               [NSString stringWithFormat:@"The %@ probe takes '%@' or '%@:<file>', not '%@'", name, name, name, entry],
+               nil);
+        return;
+    }
+    std::vector<uint8_t> model = SherpaDecodeModelBase64(modelBase64);
+    if (modelBase64.length > 0 && model.empty()) {
+        reject(code, @"modelBase64 is not valid base64", nil);
+        return;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        sherpa_onnx::ProviderProbeRequest request;
+        request.provider = std::string([entry UTF8String]);
+        request.model = model;
+        request.accelerator_hint = acceleratorHint;
+        const sherpa_onnx::ProviderProbeResult r = sherpa_onnx::ProbeProvider(request);
+        NSMutableDictionary *out = [NSMutableDictionary dictionaryWithDictionary:@{
+            @"providerCompiled": @(r.provider_compiled),
+            @"hasAccelerator": @(r.has_accelerator),
+            @"canInit": @(r.can_init),
+        }];
+        if (!r.reason.empty()) out[@"reason"] = [NSString stringWithUTF8String:r.reason.c_str()];
+        if (!r.message.empty()) {
+            NSString *message = [NSString stringWithUTF8String:r.message.c_str()];
+            if (message != nil) out[@"message"] = message;
+        }
+        resolve(out);
+    });
+}
+
+// QNN is Android-only: the probe answers `platform` here.
 - (void)getQnnSupport:(NSString *)modelBase64
+             provider:(NSString *)provider
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
-    resolve(@{ @"providerCompiled": @NO, @"hasAccelerator": @NO, @"canInit": @NO });
+    SherpaProbeProvider(@"qnn", @"QNN", modelBase64, provider, -1, resolve, reject);
 }
 
 - (void)getDeviceQnnSoc:(RCTPromiseResolveBlock)resolve
@@ -161,19 +214,13 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     resolve(@{ @"soc": [NSNull null], @"isSupported": @NO });
 }
 
-// NNAPI is Android-only; on iOS we always return no support.
+// NNAPI is Android-only: the probe answers `platform` here.
 - (void)getNnapiSupport:(NSString *)modelBase64
+               provider:(NSString *)provider
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
-    resolve(@{ @"providerCompiled": @NO, @"hasAccelerator": @NO, @"canInit": @NO });
-}
-
-static BOOL SherpaOrtHasProvider(const char *name) {
-    for (const std::string &p : sherpa_onnx::OrtAvailableProviders()) {
-        if (p == name) return YES;
-    }
-    return NO;
+    SherpaProbeProvider(@"nnapi", @"NNAPI", modelBase64, provider, -1, resolve, reject);
 }
 
 static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
@@ -185,23 +232,23 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
     return std::vector<uint8_t>(bytes, bytes + data.length);
 }
 
-// XNNPACK on iOS: providerCompiled is whether the bundled ONNX Runtime lists XNNPACK (no probe).
+// XNNPACK is not part of ONNX Runtime on iOS: the probe answers `platform` (providerCompiled false).
 - (void)getXnnpackSupport:(NSString *)modelBase64
+                 provider:(NSString *)provider
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-    const BOOL compiled = SherpaOrtHasProvider("XnnpackExecutionProvider");
-    resolve(@{ @"providerCompiled": @(compiled), @"hasAccelerator": @NO, @"canInit": @NO });
+    SherpaProbeProvider(@"xnnpack", @"XNNPACK", modelBase64, provider, -1, resolve, reject);
 }
 
-// Core ML (iOS 15+ with ONNX Runtime 1.28):
+// Core ML (iOS 15.1+ with ONNX Runtime 1.28):
 // - providerCompiled: CoreMLExecutionProvider is in ONNX Runtime's provider list.
 // - hasAccelerator: the Apple Neural Engine (availableComputeDevices on iOS 17+,
 //   the A12+ hardware rule before; false on the simulator).
-// - canInit: a session with the first Core ML step of the init fallback that really
-//   compiles a Core ML model (embedded fp32 MatMul + Add + Relu, run and checked against cpu; or
-//   the given model, built only). Without modelBase64 the answer is cached.
+// - canInit: a session builds, Core ML took at least one node and its output matches cpu
+//   (the given model, or the probe's built-in one). `provider` may be `coreml:<file>`.
 - (void)getCoreMlSupport:(NSString *)modelBase64
+                provider:(NSString *)provider
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
@@ -211,37 +258,7 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
         hasANE = [SherpaOnnxCoreMLHelper hasAppleNeuralEngine];
     }
 #endif
-    static dispatch_once_t once;
-    static BOOL cachedCanInit = NO;
-    static BOOL cachedCompiled = NO;
-    std::vector<uint8_t> model = SherpaDecodeModelBase64(modelBase64);
-    if (modelBase64.length > 0 && model.empty()) {
-        reject(@"PROVIDER_COREML_PROBE_FAILED", @"modelBase64 is not valid base64", nil);
-        return;
-    }
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        BOOL compiled = NO;
-        BOOL canInit = NO;
-        const std::string scratch = std::string([NSTemporaryDirectory() UTF8String]);
-        if (model.empty()) {
-            dispatch_once(&once, ^{
-                const sherpa_onnx::CoreMlProbeResult r = sherpa_onnx::ProbeCoreMl({}, scratch);
-                cachedCompiled = r.provider_compiled ? YES : NO;
-                cachedCanInit = r.can_init() ? YES : NO;
-            });
-            compiled = cachedCompiled;
-            canInit = cachedCanInit;
-        } else {
-            const sherpa_onnx::CoreMlProbeResult r = sherpa_onnx::ProbeCoreMl(model, scratch);
-            compiled = r.provider_compiled ? YES : NO;
-            canInit = r.can_init() ? YES : NO;
-        }
-        resolve(@{
-            @"providerCompiled": @(compiled),
-            @"hasAccelerator": @(hasANE),
-            @"canInit": @(canInit),
-        });
-    });
+    SherpaProbeProvider(@"coreml", @"COREML", modelBase64, provider, hasANE ? 1 : 0, resolve, reject);
 }
 
 - (void)probeArchive:(NSString *)sourcePath
