@@ -478,8 +478,12 @@ SegEngineInfoSnapshot seg_engine_snapshot(const SegEngine &engine) {
   return out;
 }
 
+// `codeOut` (optional) gets the segmentation error code of a failed init: VAD_OUT_OF_MEMORY when the
+// process ran out of memory, VAD_PROVIDER_FAILED when every attempt of the policy's provider
+// request failed and the last was not cpu (the message lists the attempts), else "".
 bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRate,
-                          std::string *errorOut) {
+                          std::string *errorOut, std::string *codeOut) {
+  if (codeOut) codeOut->clear();
   if (!engine) {
     if (errorOut) *errorOut = "Segmentation engine is null";
     return false;
@@ -517,9 +521,16 @@ bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRa
   auto runtime = std::make_shared<sherpaonnx::VadEngineWrapper>();
   const auto init = runtime->initialize(cfg);
   if (!init.success) {
+    const bool providerFailed =
+        init.providerReport.find("\"kind\":\"provider_failed\"") != std::string::npos;
+    if (codeOut) {
+      if (init.outOfMemory) *codeOut = "VAD_OUT_OF_MEMORY";
+      else if (providerFailed) *codeOut = "VAD_PROVIDER_FAILED";
+    }
     if (errorOut) {
       *errorOut = "speech_vad_model failed to initialize runtime: " +
                   (init.error.empty() ? std::string("unknown error") : init.error);
+      if (providerFailed) *errorOut += " (attempts: " + init.providerReport + ")";
     }
     return false;
   }
@@ -988,8 +999,10 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
     tempEngine->attachedBufferId = bufferId;
     tempEngine->policy = p;
     std::string vadError;
-    if (!seg_init_vad_runtime(tempEngine, sampleRate, &vadError)) {
-      return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
+    std::string vadCode;
+    if (!seg_init_vad_runtime(tempEngine, sampleRate, &vadError, &vadCode)) {
+      return seg_fail(errorCode, error,
+                      vadCode.empty() ? "SEGMENTATION_POLICY_MODEL_UNAVAILABLE" : vadCode.c_str(),
                       vadError.empty() ? "speech_vad_model runtime init failed" : vadError);
     }
     const int frameSize = std::max(1, tempEngine->vadFrameSize);
@@ -1424,10 +1437,12 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
                           "Live audio buffer not found: " + bufferId);
         }
         std::string vadError;
-        if (!seg_init_vad_runtime(engine, live->sampleRate, &vadError)) {
+        std::string vadCode;
+        if (!seg_init_vad_runtime(engine, live->sampleRate, &vadError, &vadCode)) {
           seg_release_buffer(engine->segmentBufferId);
           engine->segmentBufferId.clear();
-          return seg_fail(errorCode, error, "SEGMENTATION_POLICY_MODEL_UNAVAILABLE",
+          return seg_fail(errorCode, error,
+                          vadCode.empty() ? "SEGMENTATION_POLICY_MODEL_UNAVAILABLE" : vadCode.c_str(),
                           vadError.empty() ? "speech_vad_model runtime init failed" : vadError);
         }
       }

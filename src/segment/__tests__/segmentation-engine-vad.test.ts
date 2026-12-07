@@ -186,6 +186,25 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
     );
   });
 
+  it('sends the provider request of the policy as one newline-joined string', async () => {
+    await attachSegmentationEngine(LIVE_AUDIO_ID, {
+      policy: { ...vadPolicy, provider: ['coreml:file:///c/m.cfg', 'cpu'] },
+    });
+    expect(native.attachSegmentationEngine).toHaveBeenCalledWith(
+      LIVE_AUDIO_ID,
+      'speech',
+      expect.objectContaining({ provider: 'coreml:/c/m.cfg\ncpu' })
+    );
+  });
+
+  it('rejects an invalid provider request of the policy', async () => {
+    await expect(
+      attachSegmentationEngine(LIVE_AUDIO_ID, {
+        policy: { ...vadPolicy, provider: [] },
+      })
+    ).rejects.toMatchObject({ code: 'PROVIDER_INVALID_REQUEST' });
+  });
+
   it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when detectVadModel fails', async () => {
     mockDetectVadModel.mockResolvedValueOnce({
       success: false,

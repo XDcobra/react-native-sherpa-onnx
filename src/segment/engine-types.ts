@@ -1,4 +1,5 @@
 import type { FileSource } from '../fileio/types';
+import type { ProviderRequest } from '../provider';
 
 export type SegmentationEvaluator =
   | 'text_synthetic_auto'
@@ -44,15 +45,17 @@ type SegmentationPolicyCommon = {
 export type SpeechVadSegmentationPolicy = SegmentationPolicyCommon & {
   evaluator: 'speech_vad_model';
   /**
-   * Execution provider of the VAD model: one provider (`'cpu'` default, `'coreml'`,
-   * `'nnapi'`, `'xnnpack'` or `'<name>:<config file>'`, see
-   * `react-native-sherpa-onnx/provider`). It is exactly one attempt: there is no
-   * provider list here and no fallback to cpu. When it cannot create the VAD, the
-   * segmentation engine fails to start with an error message (no `providerAttempts`).
-   * A VAD run that fails off cpu: offline segmentation rejects with
-   * `VAD_PROVIDER_FAILED`; a live engine stops its VAD evaluation and logs the error.
+   * Execution provider of the VAD model, a `ProviderRequest` like the `provider` option of
+   * `createVad` (`'cpu'` default): a string is exactly one attempt, a list is tried in order,
+   * and nothing is added (no implicit cpu). See `react-native-sherpa-onnx/provider`.
+   * When no attempt creates the VAD, the segmentation engine does not start and rejects with
+   * `VAD_PROVIDER_FAILED` (the last attempt was not cpu; the message lists the attempts) or
+   * `VAD_OUT_OF_MEMORY`; any other init failure keeps
+   * `SEGMENTATION_POLICY_MODEL_UNAVAILABLE`. A VAD run that fails off cpu: offline
+   * segmentation rejects with `VAD_PROVIDER_FAILED`; a live engine stops its VAD evaluation
+   * and logs the error.
    */
-  provider?: string;
+  provider?: ProviderRequest;
   vadThreshold?: number;
   vadMinSpeechMs?: number;
   vadMinSilenceMs?: number;

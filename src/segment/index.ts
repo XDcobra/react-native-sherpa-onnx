@@ -70,6 +70,7 @@ import {
 } from './resolveSpeechPyannoteModelForPolicy';
 import { toSegmentReason, toSegmentSource } from './utils';
 import { sdkError } from '../sdkError';
+import { encodeProviderRequest } from '../provider';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -165,6 +166,10 @@ async function segmentationPolicyForNative(
     out.modelType = resolved.modelType;
     delete out.initMode;
     delete out.customConfig;
+    if (policy.provider !== undefined) {
+      // A string or a list; native code gets the entries joined by a newline.
+      out.provider = encodeProviderRequest(policy.provider);
+    }
   } else if (isSpeechPyannoteSegmentationPolicy(policy)) {
     const resolved = await resolveSpeechPyannoteModelForPolicy(
       policy.modelPath

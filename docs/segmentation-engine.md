@@ -47,7 +47,7 @@ Offline speech segmentation (and the offline audio pipelines and offline VAD tha
 | `text_synthetic_auto` | ✅ Text | ✅ Text | **Offline:** forward scan — delimiter first ([delimiters below](#text-sentenceboundary-delimiters)), else `maxLengthChars`. **Live:** commit at **last** delimiter or length cap in partial. |
 | `text_punctuation_assisted` | ✅ Text; needs `policy.punctuationInstanceId` | ✅ Text; needs `policy.punctuationInstanceId` | Punctuation pass (`punctuationInstanceId`), then same split as `text_synthetic_auto`. Missing instance → `SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND`. |
 | `speech_energy_silence` | ✅ Speech | ✅ Speech | Spans from energy + silence (`silenceThresholdMs`, `energyThresholdDb`, `minSegmentMs`, `maxSegmentMs`, `hangoverMs`). No VAD ONNX. |
-| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVad`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, … |
+| `speech_vad_model` | ✅ Speech; needs VAD model config | ✅ Speech; needs VAD model config | Spans from VAD ONNX. **Auto:** `modelPath` (**`FileSource`**) — JS runs **`detectVadModel`**, then native uses resolved `.onnx` + `modelType`. **Custom:** `initMode: 'custom'`, concrete `modelType` (`silero_vad` / `ten_vad`), `customConfig.model` — no detect (same VAD keys as [`createStreamingVad`](vad-streaming.md)). Runtime fields: `vadThreshold`, `vadMinSpeechMs`, `vadMinSilenceMs`, `provider`, … |
 | `speech_pyannote_segmentation` | ✅ Speech; needs pyannote/reverb model | ❌ Live attach → `SEGMENTATION_POLICY_INVALID` / JS guard | Disjoint **union** speech spans from pyannote/reverb ONNX (shared diarization layers 1–3; no embedding/clustering). `modelPath` (**`FileSource`**) — JS runs **`detectDiarizationModel`**. Optional: `windowShiftRatio`, `minDurationOnMs`, `minDurationOffMs` (ms). Payload `{ source: 'pyannote' }`. Overlap / who-spoke-when stays on [`createDiarization`](diarization-offline.md). |
 | `continuous_frames` | ❌ Offline → `SEGMENTATION_POLICY_INVALID_FOR_OFFLINE` | ✅ Speech | Frame checkpoints (`checkpointIntervalMs`). |
 
@@ -199,6 +199,8 @@ const ref = await segmentOfflineBuffer(offlineAudioBuffer, {
 ```
 
 Materializes segments for offline text/audio. For `speech_vad_model`, pass either auto `modelPath` (**`FileSource`**) or custom `initMode: 'custom'` with `customConfig.model` — see [Custom model path](#custom-model-path-initmode-custom) below. For `speech_pyannote_segmentation`, pass `modelPath` (**`FileSource`**) to a pyannote/reverb pack; JS resolves via **`detectDiarizationModel`**. Live attach of pyannote is rejected (offline-only).
+
+The VAD's `provider` is a [`ProviderRequest`](execution-providers.md#providerrequest) like the one of `createStreamingVad` (`'cpu'` by default): a string is one attempt, a list is tried in order, nothing is added. When no attempt creates the VAD the call rejects with `VAD_PROVIDER_FAILED` (the last attempt was not cpu; the message lists the attempts) or `VAD_OUT_OF_MEMORY`; any other init failure stays `SEGMENTATION_POLICY_MODEL_UNAVAILABLE`. An invalid request is `PROVIDER_INVALID_REQUEST`.
 
 ## Custom model path (`initMode: 'custom'`)
 
