@@ -338,8 +338,9 @@ export function getNnapiSupport(
 }
 
 /**
- * Probe XNNPACK support on this device. XNNPACK is part of the Android ONNX Runtime only (iOS
- * answers `providerCompiled: false`, `reason: 'platform'`). `hasAccelerator` is true when it is
+ * Probe XNNPACK support on this device. XNNPACK is available wherever the ONNX Runtime build
+ * lists it (the shipped Android and iOS builds do); without it the answer is
+ * `providerCompiled: false`, `reason: 'not_compiled'`. `hasAccelerator` is true when it is
  * compiled: XNNPACK is a CPU library.
  *
  * @param modelBase64 - Model whose session is probed (base64 ONNX file).

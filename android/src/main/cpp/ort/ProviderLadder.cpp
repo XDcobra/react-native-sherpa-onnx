@@ -387,9 +387,6 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& en
   if (ep[0] != '\0') {
     bool list_known = false;
     if (!HasOrtProvider(ep, &list_known) && list_known) {
-      if (name == "xnnpack" && host.platform == HostPlatform::kIos) {
-        return Unavailable("platform", "XNNPACK is not part of ONNX Runtime on iOS");
-      }
       return Unavailable("not_compiled",
                          std::string(ep) + " is not in this ONNX Runtime");
     }

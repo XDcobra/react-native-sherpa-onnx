@@ -216,13 +216,22 @@ TEST_F(ProviderProbeTest, XnnpackIsAcceleratedWhenCompiled) {
   EXPECT_FALSE(r.can_init);
 }
 
-TEST_F(ProviderProbeTest, XnnpackOnIosIsNotPartOfOnnxRuntime) {
+TEST_F(ProviderProbeTest, XnnpackOnAnIosOnnxRuntimeBuiltWithoutIt) {
   SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "CPUExecutionProvider"});
   SetHostFactsForTesting(Ios(17));
   const ProviderProbeResult r = ProbeProvider(Request("xnnpack"));
   EXPECT_FALSE(r.provider_compiled);
   EXPECT_FALSE(r.can_init);
-  EXPECT_EQ(r.reason, "platform");
+  EXPECT_EQ(r.reason, "not_compiled");
+}
+
+TEST_F(ProviderProbeTest, XnnpackOnIosIsAnOrdinaryProviderWhenListed) {
+  SetOrtAvailableProvidersForTesting(
+      {"CoreMLExecutionProvider", "XnnpackExecutionProvider", "CPUExecutionProvider"});
+  SetHostFactsForTesting(Ios(17));
+  const ProviderProbeResult r = ProbeProvider(Request("xnnpack"));
+  EXPECT_TRUE(r.provider_compiled);
+  EXPECT_NE(r.reason, "platform");
 }
 
 TEST_F(ProviderProbeTest, CoreMlOnAndroidAndBelowIos15) {

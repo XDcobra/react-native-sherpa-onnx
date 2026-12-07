@@ -1,6 +1,6 @@
 # Execution Providers
 
-Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPACK (Android), and Core ML (iOS).
+Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI (Android), XNNPACK (Android and iOS), and Core ML (iOS).
 
 **Import path:** `react-native-sherpa-onnx/provider` (native checks below). For a one-shot native init smoke test, use `testSherpaInit` from `react-native-sherpa-onnx`.
 
@@ -35,7 +35,7 @@ Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPA
 | --- | --- | --- |
 | QNN (Qualcomm NPU) | ✅ | Android only — SM8xxx SoCs (SM8850, SM8750, SM8550, …) |
 | NNAPI | ✅ | Android only — `hasAccelerator` ≠ `canInit` (see table) |
-| XNNPACK | ✅ | Android only (ONNX Runtime has none on iOS) — CPU-optimized |
+| XNNPACK | ✅ | Android and iOS, wherever the ONNX Runtime build lists it — CPU-optimized |
 | Core ML | ✅ | iOS only — iOS 15+ (ONNX Runtime 1.28); the SDK requires iOS 15.1 |
 | Provider list | ✅ | `getAvailableProviders()` — compiled ONNX Runtime EPs |
 | SoC detection | ✅ | `getDeviceQnnSoc()` — Android 12+ |
@@ -177,7 +177,9 @@ const nn = await getNnapiSupport(undefined, 'nnapi:/path/nnapi.config'); // NNAP
 function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
 ```
 
-XNNPACK CPU-optimized provider, part of the Android ONNX Runtime. On iOS ONNX Runtime has no XNNPACK: `providerCompiled` is `false`, `reason` is `'platform'`.
+XNNPACK CPU-optimized provider. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`: the shipped Android and iOS builds do. On a build without it, `providerCompiled` is `false` and `reason` is `'not_compiled'`.
+
+On iOS the sherpa-onnx engines append XNNPACK with ONNX Runtime's defaults when the list has it (`session.cc`: `AppendExecutionProvider("XNNPACK")`), and fall back to cpu with a log line when it does not. The keys of an `xnnpack:<file>` provider file are not forwarded by the bundled sherpa-onnx; the SDK's own sessions apply them.
 
 `hasAccelerator` equals `providerCompiled` (no separate hardware: it runs on cpu with optimized kernels).
 
@@ -220,20 +222,9 @@ List the execution providers of the bundled ONNX Runtime, as ONNX Runtime names 
 | **QNN** | iOS | `false` | `false` | `false` (`platform`) |
 | **NNAPI** | Android | NNAPI EP compiled | GPU or accelerator in the NNAPI device list (API 29+) | API 27+; session builds, NNAPI took a node, output matches |
 | **NNAPI** | iOS | `false` | `false` | `false` (`platform`) |
-| **XNNPACK** | Android | XNNPACK EP compiled | = `providerCompiled` | Session builds, XNNPACK took a node, output matches |
-| **XNNPACK** | iOS | `false` | `false` | `false` (`platform`) |
+| **XNNPACK** | Android, iOS | XNNPACK EP in ONNX Runtime's list | = `providerCompiled` | Session builds, XNNPACK took a node, output matches |
 | **Core ML** | iOS | Core ML in ONNX Runtime's list | Neural Engine present (A12+) | Session builds, Core ML took a node, output matches |
 | **Core ML** | Android | `false` | `false` | `false` (`platform`) |
-
---- | --- | --- | --- | --- |
-| **QNN** | Android | QNN EP compiled in ORT | SM8xxx SoC detected | Test session passes |
-| **QNN** | iOS | `false` | `false` | `false` |
-| **NNAPI** | Android | NNAPI EP compiled | NNAPI hardware present | Test session passes (op-dependent) |
-| **NNAPI** | iOS | `false` | `false` | `false` |
-| **XNNPACK** | Android | XNNPACK EP compiled | = `providerCompiled` | Test session passes |
-| **XNNPACK** | iOS | XNNPACK in ONNX Runtime's list | `false` | `false` |
-| **Core ML** | iOS | Core ML in ONNX Runtime's list | Neural Engine present (A12+) | Test session compiles a Core ML model |
-| **Core ML** | Android | `false` | `false` | `false` |
 
 ---
 
@@ -258,7 +249,7 @@ Before an attempt is built, the SDK checks it, and an attempt that cannot work h
 | Check | Outcome |
 | --- | --- |
 | No engine knows the name | `unavailable` / `unknown_provider` |
-| The provider is not for this platform (Core ML on Android; NNAPI, XNNPACK and QNN on iOS) | `unavailable` / `platform` |
+| The provider is not for this platform (Core ML on Android; NNAPI and QNN on iOS) | `unavailable` / `platform` |
 | The OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1) | `unavailable` / `os_version` |
 | ONNX Runtime does not list the provider, or the linked sherpa-onnx build compiled it out (NNAPI in sherpa-onnx engines of the android-21 prebuilt; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN compiled in, or the engine has no QNN implementation (sherpa-onnx has one only for speech recognition with some model kinds; the SDK's own sessions have none) | `unavailable` / `not_compiled` |
 | The config file of any provider, `cpu:<file>` included, cannot be read or its path is empty (`'cpu:'`), ONNX Runtime rejects its keys (a scratch append on throw-away session options), or `MLComputeUnits=CPUAndNeuralEngine` on iOS below 16 | `failed` / `options_rejected` |

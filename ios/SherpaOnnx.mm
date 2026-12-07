@@ -232,7 +232,8 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
     return std::vector<uint8_t>(bytes, bytes + data.length);
 }
 
-// XNNPACK is not part of ONNX Runtime on iOS: the probe answers `platform` (providerCompiled false).
+// XNNPACK is part of the ONNX Runtime build on iOS and Android: the shared probe asks ONNX Runtime's
+// provider list like for every other provider.
 - (void)getXnnpackSupport:(NSString *)modelBase64
                  provider:(NSString *)provider
                   resolve:(RCTPromiseResolveBlock)resolve

@@ -372,14 +372,14 @@ TEST_F(ProviderLadderTest, CoreMlOnAndroidIsPlatform) {
   EXPECT_EQ(Outcomes(res), (V{"coreml:unavailable/platform", "xnnpack:created"}));
 }
 
-TEST_F(ProviderLadderTest, NnapiAndXnnpackOnIosArePlatform) {
+TEST_F(ProviderLadderTest, NnapiOnIosIsPlatformAndXnnpackFollowsTheOrtList) {
   SetHostFactsForTesting(Ios(17));
-  // XNNPACK is not in ONNX Runtime on iOS (its list does not name it).
+  // An iOS ONNX Runtime built without XNNPACK (the shipped one has it): the list decides.
   SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "CPUExecutionProvider"});
   Recorder r;
   const auto res = r.Run("nnapi\nxnnpack\ncpu");
   EXPECT_EQ(Outcomes(res),
-            (V{"nnapi:unavailable/platform", "xnnpack:unavailable/platform", "cpu:created"}));
+            (V{"nnapi:unavailable/platform", "xnnpack:unavailable/not_compiled", "cpu:created"}));
 }
 
 TEST_F(ProviderLadderTest, CoreMlNeedsIos15_1) {
