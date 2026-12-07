@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "onnx_test_models.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderLadder.h"
 #include "ort/ProviderProbe.h"
@@ -82,6 +83,7 @@ class ProviderProbeTest : public ::testing::Test {
     ClearHostFactsForTesting();
     ClearOrtAvailableProvidersForTesting();
     SetProbeOutputOffsetForTesting(0.0);
+    SetProbePlacementUnknownForTesting(false);
   }
   // What a device build lists (the host ONNX Runtime has Core ML and cpu only).
   static void ListAll() {
@@ -156,6 +158,149 @@ TEST_F(ProviderProbeTest, ACallersModelIsTheOneProbed) {
   EXPECT_FALSE(bad.can_init);
   EXPECT_EQ(bad.reason, "create_failed");
   EXPECT_FALSE(bad.message.empty());
+}
+
+
+// ---- the synthetic inputs and the baseline rules (L3-1, L3-2) ---------------------------------
+//
+// Models are built in the test (onnx_test_models.h). Each one stands for a class of real models:
+// integer and boolean inputs, string inputs, dynamic dimensions, a model that cannot run with
+// the probe's inputs, a size over the cap and half precision.
+
+namespace {
+
+using onnx_test::Attribute;
+using onnx_test::BuildModel;
+using onnx_test::Int64Constant;
+using onnx_test::Node;
+using onnx_test::ValueInfo;
+using namespace onnx_test;  // DataType values
+
+ProviderProbeRequest RequestWith(const std::string& provider, const onnx_test::Bytes& model) {
+  ProviderProbeRequest r;
+  r.provider = provider;
+  r.model.assign(model.begin(), model.end());
+  return r;
+}
+
+// y = Cast(ids, float) + x: an int64 input next to a float one.
+onnx_test::Bytes Int64PlusFloatModel() {
+  return BuildModel("int64_float",
+                    {Node{"Cast", {"ids"}, {"c"}, {Attribute{"to", 1}}}, Node{"Add", {"c", "x"}, {"y"}, {}}}, {},
+                    {ValueInfo{"ids", kInt64, {1, 4}}, ValueInfo{"x", kFloat, {1, 4}}},
+                    {ValueInfo{"y", kFloat, {1, 4}}});
+}
+
+}  // namespace
+
+TEST_F(ProviderProbeTest, Int64AndFloatInputsAreSynthesizedAndChecked) {
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", Int64PlusFloatModel()));
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);
+  EXPECT_TRUE(r.output_matches);
+  // The floats of the checked output are compared: a shifted provider output is caught.
+  SetProbeOutputOffsetForTesting(0.5);
+  const ProviderProbeResult bad = ProbeProvider(RequestWith("cpu", Int64PlusFloatModel()));
+  EXPECT_EQ(bad.reason, "output_mismatch");
+}
+
+TEST_F(ProviderProbeTest, BooleanInputIsSynthesizedAsFalse) {
+  const auto model = BuildModel(
+      "bool_where", {Node{"Neg", {"x"}, {"nx"}, {}}, Node{"Where", {"m", "x", "nx"}, {"y"}, {}}}, {},
+      {ValueInfo{"m", kBool, {1, 4}}, ValueInfo{"x", kFloat, {1, 4}}}, {ValueInfo{"y", kFloat, {1, 4}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);
+}
+
+TEST_F(ProviderProbeTest, IntegerOutputsAreComparedExactlyAndIgnoreTheFloatTolerance) {
+  const auto model =
+      BuildModel("int_add", {Node{"Add", {"ids", "ids"}, {"y"}, {}}}, {}, {ValueInfo{"ids", kInt64, {1, 4}}},
+                 {ValueInfo{"y", kInt64, {1, 4}}});
+  SetProbeOutputOffsetForTesting(0.5);  // only floats are shifted
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);
+  EXPECT_TRUE(r.output_matches);
+}
+
+TEST_F(ProviderProbeTest, DynamicDimensionsAreOne) {
+  const auto model = BuildModel("dynamic", {Node{"Relu", {"x"}, {"y"}, {}}}, {},
+                                {ValueInfo{"x", kFloat, {-1, 8}}}, {ValueInfo{"y", kFloat, {-1, 8}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);
+}
+
+TEST_F(ProviderProbeTest, AStringInputHasNoBaselineSoPlacementAloneDecides) {
+  const auto model = BuildModel("string_identity", {Node{"Identity", {"s"}, {"y"}, {}}}, {},
+                                {ValueInfo{"s", kString, {1}}}, {ValueInfo{"y", kString, {1}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.session_created);
+  EXPECT_FALSE(r.output_checked);  // no cpu baseline: the output is not compared
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+}
+
+TEST_F(ProviderProbeTest, AModelThatCannotRunOnCpuWithTheProbesInputsHasNoBaseline) {
+  // Reshape of a dynamic-length input to 2x3 fails at run time for the probe's length of 1.
+  const auto model = BuildModel("reshape_fails", {Node{"Reshape", {"x", "shape"}, {"y"}, {}}},
+                                {Int64Constant("shape", {2, 3})}, {ValueInfo{"x", kFloat, {-1}}},
+                                {ValueInfo{"y", kFloat, {2, 3}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.session_created);
+  EXPECT_FALSE(r.output_checked);
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+}
+
+TEST_F(ProviderProbeTest, AnInputOverTheElementCapHasNoBaseline) {
+  const auto model = BuildModel("big_input", {Node{"Relu", {"x"}, {"y"}, {}}}, {},
+                                {ValueInfo{"x", kFloat, {1, 5000000}}}, {ValueInfo{"y", kFloat, {1, 5000000}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.session_created);
+  EXPECT_FALSE(r.output_checked);
+  EXPECT_TRUE(r.can_init);
+}
+
+TEST_F(ProviderProbeTest, HalfPrecisionInputsAndOutputsAreChecked) {
+  const auto model = BuildModel(
+      "half_relu",
+      {Node{"Cast", {"x"}, {"c"}, {Attribute{"to", 1}}}, Node{"Relu", {"c"}, {"r"}, {}},
+       Node{"Cast", {"r"}, {"y"}, {Attribute{"to", kFloat16}}}},
+      {}, {ValueInfo{"x", kFloat16, {1, 8}}}, {ValueInfo{"y", kFloat16, {1, 8}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);
+  EXPECT_TRUE(r.output_matches);
+  SetProbeOutputOffsetForTesting(0.5);  // a half output is a float output for the comparison
+  EXPECT_EQ(ProbeProvider(RequestWith("cpu", model)).reason, "output_mismatch");
+}
+
+TEST_F(ProviderProbeTest, BFloat16InputsAndOutputsAreChecked) {
+  const auto model = BuildModel(
+      "bfloat_relu",
+      {Node{"Cast", {"x"}, {"c"}, {Attribute{"to", 1}}}, Node{"Relu", {"c"}, {"r"}, {}},
+       Node{"Cast", {"r"}, {"y"}, {Attribute{"to", kBFloat16}}}},
+      {}, {ValueInfo{"x", kBFloat16, {1, 8}}}, {ValueInfo{"y", kBFloat16, {1, 8}}});
+  const ProviderProbeResult r = ProbeProvider(RequestWith("cpu", model));
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);
+}
+
+TEST_F(ProviderProbeTest, AViewOfTheModelIsProbedWithoutACopy) {
+  const onnx_test::Bytes bytes = Int64PlusFloatModel();
+  ProviderProbeRequest req = Request("cpu");
+  req.model_view = bytes.data();
+  req.model_view_size = bytes.size();
+  EXPECT_TRUE(req.model.empty());
+  const ProviderProbeResult r = ProbeProvider(req);
+  EXPECT_TRUE(r.can_init) << r.reason << ": " << r.message;
+  EXPECT_TRUE(r.output_checked);  // the caller's model, not the built-in one
+  // The view wins over the vector, and an empty view is the built-in model.
+  ProviderProbeRequest empty = Request("cpu");
+  const unsigned char byte = 0;
+  empty.model_view = &byte;
+  empty.model_view_size = 0;
+  EXPECT_FALSE(empty.HasModel());
 }
 
 TEST_F(ProviderProbeTest, TheBuiltInModelIsNotEmpty) {
@@ -398,6 +543,33 @@ TEST_F(ProviderProbeTest, CoreMlOutputMismatchIsCaught) {
   EXPECT_FALSE(r.can_init);
   EXPECT_EQ(r.reason, "output_mismatch");
   EXPECT_GE(r.ep_nodes, 1u);
+}
+
+TEST_F(ProviderProbeTest, CoreMlWithoutACpuBaselineIsJudgedByPlacementAlone) {
+  // A string input cannot be synthesized: no baseline, no output check. Core ML takes no node of
+  // an Identity over strings, so the placement check is what answers.
+  const auto model = onnx_test::BuildModel(
+      "string_identity", {onnx_test::Node{"Identity", {"s"}, {"y"}, {}}}, {},
+      {onnx_test::ValueInfo{"s", onnx_test::kString, {1}}}, {onnx_test::ValueInfo{"y", onnx_test::kString, {1}}});
+  ProviderProbeRequest req = Request("coreml");
+  req.model.assign(model.begin(), model.end());
+  const ProviderProbeResult r = ProbeProvider(req);
+  EXPECT_FALSE(r.output_checked);
+  EXPECT_FALSE(r.can_init);
+  EXPECT_TRUE(r.reason == "no_nodes" || r.reason == "create_failed") << r.reason;
+}
+
+TEST_F(ProviderProbeTest, PlacementThatOnnxRuntimeCannotReportIsNeverASilentPass) {
+  SetProbePlacementUnknownForTesting(true);
+  const ProviderProbeResult r = ProbeProvider(Request("coreml"));
+  SetProbePlacementUnknownForTesting(false);
+  EXPECT_FALSE(r.can_init);
+  EXPECT_EQ(r.reason, "placement_unknown");
+  // cpu has no placement to check and is exempt.
+  SetProbePlacementUnknownForTesting(true);
+  const ProviderProbeResult cpu = ProbeProvider(Request("cpu"));
+  SetProbePlacementUnknownForTesting(false);
+  EXPECT_TRUE(cpu.can_init);
 }
 
 TEST_F(ProviderProbeTest, CoreMlWithGarbageModel) {

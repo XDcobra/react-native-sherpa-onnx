@@ -27,6 +27,7 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -38,6 +39,16 @@ struct ProviderProbeRequest {
   std::string provider;
   /** The model whose session is probed. Empty: the built-in model (ProviderProbeModel()). */
   std::vector<uint8_t> model;
+  /**
+   * The same, as a view the caller keeps alive for the whole call (the Android bridge hands
+   * the Java array's bytes over this way, without a native copy). Wins over `model` when set.
+   */
+  const uint8_t* model_view = nullptr;
+  size_t model_view_size = 0;
+
+  bool HasModel() const { return model_view != nullptr ? model_view_size > 0 : !model.empty(); }
+  const uint8_t* ModelData() const { return model_view != nullptr ? model_view : model.data(); }
+  size_t ModelSize() const { return model_view != nullptr ? model_view_size : model.size(); }
   /** The device's Android API level, for the NNAPI device list. 0: CurrentHostFacts(). */
   int android_api = 0;
   /**
@@ -100,6 +111,9 @@ const std::vector<uint8_t>& ProviderProbeModel();
  * (fp16) accelerator needs. Integers (`exact`) must be equal. NaN matches NaN; infinities must be equal.
  */
 bool ProbeValuesMatch(const std::vector<double>& want, const std::vector<double>& got, bool exact);
+
+/** Tests: makes the probe treat the placement of a provider session as unknown (`placement_unknown`). */
+void SetProbePlacementUnknownForTesting(bool unknown);
 
 /** Tests: adds `offset` to every float the provider produces before it is compared (0 clears it). */
 void SetProbeOutputOffsetForTesting(double offset);

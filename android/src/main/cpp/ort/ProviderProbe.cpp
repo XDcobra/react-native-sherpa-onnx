@@ -69,6 +69,16 @@ double& OffsetStorage() {
   static double offset = 0.0;
   return offset;
 }
+bool& PlacementUnknownStorage() {
+  static bool v = false;
+  return v;
+}
+
+bool PlacementUnknownForTesting() {
+  std::lock_guard<std::mutex> lock(OffsetMutex());
+  return PlacementUnknownStorage();
+}
+
 double TestOffset() {
   std::lock_guard<std::mutex> lock(OffsetMutex());
   return OffsetStorage();
@@ -114,6 +124,67 @@ void Fail(ProviderProbeResult* r, const char* reason, std::string message) {
 
 #if defined(SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX)
 
+// IEEE half and bfloat16 as floats, for the probe's own inputs and the comparison (no ONNX
+// Runtime type needed). A half model is checked within the same tolerance as the others.
+float HalfToFloat(uint16_t h) {
+  const uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
+  uint32_t exp = (h >> 10) & 0x1Fu;
+  uint32_t man = h & 0x3FFu;
+  uint32_t bits;
+  if (exp == 0) {
+    if (man == 0) {
+      bits = sign;
+    } else {  // subnormal: normalise
+      exp = 127 - 15 + 1;
+      while ((man & 0x400u) == 0) {
+        man <<= 1;
+        --exp;
+      }
+      man &= 0x3FFu;
+      bits = sign | (exp << 23) | (man << 13);
+    }
+  } else if (exp == 31) {
+    bits = sign | 0x7F800000u | (man << 13);
+  } else {
+    bits = sign | ((exp + 127 - 15) << 23) | (man << 13);
+  }
+  float f;
+  std::memcpy(&f, &bits, sizeof(f));
+  return f;
+}
+
+uint16_t FloatToHalf(float value) {
+  uint32_t x;
+  std::memcpy(&x, &value, sizeof(x));
+  const uint16_t sign = static_cast<uint16_t>((x >> 16) & 0x8000u);
+  int32_t exp = static_cast<int32_t>((x >> 23) & 0xFFu) - 127 + 15;
+  uint32_t man = x & 0x7FFFFFu;
+  if (exp <= 0) {
+    if (exp < -10) return sign;
+    man |= 0x800000u;
+    const uint32_t shift = static_cast<uint32_t>(14 - exp);
+    return static_cast<uint16_t>(sign | ((man + (1u << (shift - 1))) >> shift));
+  }
+  if (exp >= 31) {
+    const bool is_nan = ((x >> 23) & 0xFFu) == 0xFFu && man != 0;
+    return static_cast<uint16_t>(sign | (is_nan ? 0x7E00u : 0x7C00u));  // nan, inf or overflow
+  }
+  return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | ((man + 0x1000u) >> 13));
+}
+
+float Bfloat16ToFloat(uint16_t b) {
+  const uint32_t bits = static_cast<uint32_t>(b) << 16;
+  float f;
+  std::memcpy(&f, &bits, sizeof(f));
+  return f;
+}
+
+uint16_t FloatToBfloat16(float value) {
+  uint32_t x;
+  std::memcpy(&x, &value, sizeof(x));
+  return static_cast<uint16_t>((x + 0x8000u) >> 16);
+}
+
 // One named float output or integer output of a run, as doubles.
 struct Values {
   std::vector<double> v;
@@ -136,6 +207,14 @@ bool ReadValues(const Ort::Value& value, Values* out) {
   switch (info.GetElementType()) {
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: AppendAs<float>(data, n, &out->v); out->exact = false; return true;
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE: AppendAs<double>(data, n, &out->v); out->exact = false; return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16:
+      for (size_t i = 0; i < n; ++i) out->v.push_back(HalfToFloat(static_cast<const uint16_t*>(data)[i]));
+      out->exact = false;
+      return true;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_BFLOAT16:
+      for (size_t i = 0; i < n; ++i) out->v.push_back(Bfloat16ToFloat(static_cast<const uint16_t*>(data)[i]));
+      out->exact = false;
+      return true;
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT8: AppendAs<int8_t>(data, n, &out->v); out->exact = true; return true;
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8: AppendAs<uint8_t>(data, n, &out->v); out->exact = true; return true;
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16: AppendAs<int16_t>(data, n, &out->v); out->exact = true; return true;
@@ -156,6 +235,8 @@ size_t ElementSize(ONNXTensorElementDataType t) {
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT8:
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8:
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL: return 1;
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16:
+    case ONNX_TENSOR_ELEMENT_DATA_TYPE_BFLOAT16:
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16:
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT16: return 2;
     case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32:
@@ -196,6 +277,12 @@ bool MakeInputs(Ort::Session& session, std::vector<std::string>* names, std::vec
     } else if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE) {
       double* f = static_cast<double*>(data);
       for (size_t k = 0; k < n; ++k) f[k] = (static_cast<double>(k % 13) - 6.0) / 8.0;
+    } else if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
+      uint16_t* f = static_cast<uint16_t*>(data);
+      for (size_t k = 0; k < n; ++k) f[k] = FloatToHalf((static_cast<float>(k % 13) - 6.0f) / 8.0f);
+    } else if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_BFLOAT16) {
+      uint16_t* f = static_cast<uint16_t*>(data);
+      for (size_t k = 0; k < n; ++k) f[k] = FloatToBfloat16((static_cast<float>(k % 13) - 6.0f) / 8.0f);
     }
     Ort::AllocatedStringPtr name = session.GetInputNameAllocated(i, allocator);
     names->emplace_back(name.get());
@@ -291,12 +378,13 @@ void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t si
 
   const OrtSessionPlacement placement =
       GetOrtSessionPlacement(api, static_cast<const OrtSession*>(*session), attempt);
-  r->placement_known = placement.known;
+  const bool placement_known = placement.known && !PlacementUnknownForTesting();
+  r->placement_known = placement_known;
   r->partitions = placement.partitions;
   r->ep_nodes = placement.ep_nodes;
   r->total_nodes = placement.total_nodes;
   if (attempt.provider != "cpu") {
-    if (!placement.known) {
+    if (!placement_known) {
       Fail(r, "placement_unknown", "ONNX Runtime does not report which provider took the nodes");
       return;
     }
@@ -386,6 +474,11 @@ bool ProbeValuesMatch(const std::vector<double>& want, const std::vector<double>
   return true;
 }
 
+void SetProbePlacementUnknownForTesting(bool unknown) {
+  std::lock_guard<std::mutex> lock(OffsetMutex());
+  PlacementUnknownStorage() = unknown;
+}
+
 void SetProbeOutputOffsetForTesting(double offset) {
   std::lock_guard<std::mutex> lock(OffsetMutex());
   OffsetStorage() = offset;
@@ -442,15 +535,20 @@ ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request) {
     }
 
     if (r.reason.empty()) {
-      const bool builtin = request.model.empty();
+      const bool builtin = !request.HasModel();
       if (builtin && name == "qnn") {
         // The built-in model is not a QNN context binary; QNN has none of its own (the bridge
         // passes the QNN test model).
         Fail(&r, "create_failed", "The QNN probe needs a model");
       } else {
 #if defined(SHERPA_ONNX_APPLY_ORT_PROVIDER_CXX)
-        const std::vector<uint8_t>& model = builtin ? ProviderProbeModel() : request.model;
-        ProbeSession(OrtProviderAttemptFromSpec(spec), model.data(), model.size(), &r);
+        if (builtin) {
+          const std::vector<uint8_t>& model = ProviderProbeModel();
+          ProbeSession(OrtProviderAttemptFromSpec(spec), model.data(), model.size(), &r);
+        } else {
+          ProbeSession(OrtProviderAttemptFromSpec(spec), request.ModelData(), request.ModelSize(),
+                       &r);
+        }
 #else
         Fail(&r, "not_compiled", "ONNX Runtime headers were not found at build time");
 #endif

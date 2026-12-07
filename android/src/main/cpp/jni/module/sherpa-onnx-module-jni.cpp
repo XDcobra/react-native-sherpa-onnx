@@ -133,14 +133,22 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
   sherpa_onnx::ProviderProbeRequest request;
   if (auto provider = OptionalJstring(env, j_provider)) request.provider = *provider;
   request.android_api = static_cast<int>(sdk_int);
+  // The model is read in place: ART hands out the elements of a large array (a model is one)
+  // without a copy, so the native side holds no second copy of the bytes. JNI_ABORT releases
+  // without writing back. The array stays referenced by Kotlin for the whole call.
+  jbyte* model_bytes = nullptr;
   if (j_model != nullptr) {
     const jsize len = env->GetArrayLength(j_model);
     if (len > 0) {
-      request.model.resize(static_cast<size_t>(len));
-      env->GetByteArrayRegion(j_model, 0, len, reinterpret_cast<jbyte*>(request.model.data()));
+      model_bytes = env->GetByteArrayElements(j_model, nullptr);
+      if (model_bytes != nullptr) {
+        request.model_view = reinterpret_cast<const uint8_t*>(model_bytes);
+        request.model_view_size = static_cast<size_t>(len);
+      }
     }
   }
   const std::string json = sherpa_onnx::ProbeProvider(request).ToJson();
+  if (model_bytes != nullptr) env->ReleaseByteArrayElements(j_model, model_bytes, JNI_ABORT);
   // The JSON can carry a caller's path (4-byte characters): NewStringUTF needs Modified UTF-8.
   return sherpaonnx::NewJStringUtf8(env, json);
 }
