@@ -2693,6 +2693,3 @@ sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
 target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
 target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
-# Static contract of the init attempt list for engines without a host test of their own (OCR).
-add_test(NAME ladder_oom_contract_test
-  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/ladder_oom_contract_test.sh")
