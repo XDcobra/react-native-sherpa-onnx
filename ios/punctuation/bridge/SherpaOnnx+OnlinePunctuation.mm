@@ -512,7 +512,11 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       NSString *msg = init.error.empty()
           ? @"OnlinePunctuationWrapper::initialize failed"
           : [NSString stringWithUTF8String:init.error.c_str()];
-      reject(init.outOfMemory ? kOomErr : kInitErr, msg, nil);
+      if (init.outOfMemory) {
+        reject(kOomErr, msg, nil);
+      } else {
+        SherpaRejectInit(reject, kInitErr, msg);
+      }
       return;
     }
     auto state =
@@ -531,6 +535,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
       @"modelType": @"cnn_bilstm",
       @"detectedModels": models,
       @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
     });
   } @catch (NSException *exception) {
     reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", exception.reason], nil);

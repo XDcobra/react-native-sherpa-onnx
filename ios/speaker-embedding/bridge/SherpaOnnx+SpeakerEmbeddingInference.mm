@@ -187,10 +187,11 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize speaker embedding extractor"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(result.errorCode == sherpaonnx::speaker_embedding::kErrOutOfMemory
-                 ? @"SPEAKER_EMBEDDING_OUT_OF_MEMORY"
-                 : @"SPEAKER_EMBEDDING_INIT_FAILED",
-             errorMsg, nil);
+      if (result.errorCode == sherpaonnx::speaker_embedding::kErrOutOfMemory) {
+        reject(@"SPEAKER_EMBEDDING_OUT_OF_MEMORY", errorMsg, nil);
+      } else {
+        SherpaRejectInit(reject, @"SPEAKER_EMBEDDING_INIT_FAILED", errorMsg);
+      }
       return;
     }
 
@@ -198,7 +199,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       @"success": @YES,
       @"dim": @(result.dim),
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
-      @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts()
     });
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_INIT_FAILED",

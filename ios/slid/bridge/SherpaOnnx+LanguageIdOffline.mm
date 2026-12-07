@@ -63,7 +63,11 @@ namespace {
         NSString *msg = init.error.empty()
             ? @"Failed to create SpokenLanguageIdWrapper"
             : [NSString stringWithUTF8String:init.error.c_str()];
-        reject(init.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_INIT_FAILED", msg, nil);
+        if (init.outOfMemory) {
+        reject(@"LANGUAGE_ID_OUT_OF_MEMORY", msg, nil);
+      } else {
+        SherpaRejectInit(reject, @"LANGUAGE_ID_INIT_FAILED", msg);
+      }
         return;
       }
 
@@ -81,6 +85,7 @@ namespace {
       resolve(@{
         @"success": @YES,
         @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
       });
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_INIT_FAILED",

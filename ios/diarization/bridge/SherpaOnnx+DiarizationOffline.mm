@@ -186,7 +186,7 @@ NSDictionary *ProcessResultToDictWritten(
             ? @"DIARIZATION_INIT_FAILED"
             : [NSString stringWithUTF8String:result.errorCode.c_str()];
         RCTLogWarn(@"[SherpaOnnxDiarization] initializeDiarization failed: %@", errorMsg);
-        reject(errorCode, errorMsg, nil);
+        SherpaRejectInit(reject, errorCode, errorMsg, @"DIARIZATION_PROVIDER_FAILED");
         return;
       }
 
@@ -194,6 +194,7 @@ NSDictionary *ProcessResultToDictWritten(
         @"success": @YES,
         @"sampleRate": @(result.sampleRate),
         @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
       } mutableCopy];
       if (!result.error.empty()) {
         out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];

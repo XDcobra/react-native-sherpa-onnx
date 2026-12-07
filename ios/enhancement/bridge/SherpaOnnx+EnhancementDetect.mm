@@ -183,7 +183,11 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(result.outOfMemory ? @"ENHANCEMENT_OUT_OF_MEMORY" : @"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
+      if (result.outOfMemory) {
+        reject(@"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, nil);
+      } else {
+        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg);
+      }
       return;
     }
 
@@ -200,7 +204,8 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"detectedModels": detectedModelsArray,
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
       @"sampleRate": @(result.sampleRate),
-      @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts()
     });
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_INIT_FAILED",
@@ -301,7 +306,11 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       NSString *errorMsg = result.error.empty()
           ? @"Failed to initialize online enhancement"
           : [NSString stringWithUTF8String:result.error.c_str()];
-      reject(result.outOfMemory ? @"ENHANCEMENT_OUT_OF_MEMORY" : @"ENHANCEMENT_INIT_FAILED", errorMsg, nil);
+      if (result.outOfMemory) {
+        reject(@"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, nil);
+      } else {
+        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg);
+      }
       return;
     }
 
@@ -310,7 +319,8 @@ EnhancementInitScalars ParseEnhancementInitScalars(
       @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
       @"sampleRate": @(result.sampleRate),
       @"frameShiftInSamples": @(result.frameShiftInSamples),
-      @"executionProvider": SherpaExecutionProviderString(result.executionProvider)
+      @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts()
     });
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_INIT_FAILED",

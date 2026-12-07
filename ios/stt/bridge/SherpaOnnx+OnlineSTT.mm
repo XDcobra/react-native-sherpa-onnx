@@ -202,9 +202,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             );
         }
 
+        const std::string providerReport = sherpa_onnx::TakeProviderReport();
         if (!result.success) {
-            reject(result.errorCode == "STT_OUT_OF_MEMORY" ? @"STT_OUT_OF_MEMORY" : @"STT_INIT_FAILED",
-                   [NSString stringWithUTF8String:result.error.c_str()], nil);
+            NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
+            if (result.errorCode == "STT_OUT_OF_MEMORY") {
+                reject(@"STT_OUT_OF_MEMORY", message, nil);
+            } else {
+                SherpaRejectInit(reject, @"STT_INIT_FAILED", message, providerReport);
+            }
             return;
         }
 
@@ -220,6 +225,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         resolve(@{
             @"success": @YES,
             @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+            @"providerAttempts": SherpaProviderAttempts(providerReport),
         });
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", exception.reason];

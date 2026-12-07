@@ -163,8 +163,12 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
         provider,
         debug.has_value() && debug.value());
     if (!result.success) {
-      reject(result.outOfMemory ? @"KWS_OUT_OF_MEMORY" : @"KWS_INIT_FAILED",
-             [NSString stringWithUTF8String:result.error.c_str()], nil);
+      NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
+      if (result.outOfMemory) {
+        reject(@"KWS_OUT_OF_MEMORY", message, nil);
+      } else {
+        SherpaRejectInit(reject, @"KWS_INIT_FAILED", message);
+      }
       return;
     }
 
@@ -184,6 +188,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     resolve(@{
       @"success" : @YES,
       @"executionProvider" : SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
     });
   } catch (const std::exception &e) {
     reject(@"KWS_INIT_FAILED", [NSString stringWithUTF8String:e.what()], nil);

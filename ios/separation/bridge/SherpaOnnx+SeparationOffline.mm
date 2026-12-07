@@ -224,7 +224,11 @@ static NSString *const kOfflineSeparationOomMessage =
           ? @"Failed to initialize separation"
           : [NSString stringWithUTF8String:result.error.c_str()];
       RCTLogWarn(@"[SherpaOnnxSeparation] initializeSeparation failed: %@", errorMsg);
-      reject(result.outOfMemory ? kOfflineOomCode : @"SEPARATION_INIT_FAILED", errorMsg, nil);
+      if (result.outOfMemory) {
+        reject(kOfflineOomCode, errorMsg, nil);
+      } else {
+        SherpaRejectInit(reject, @"SEPARATION_INIT_FAILED", errorMsg);
+      }
       return;
     }
 
@@ -243,6 +247,7 @@ static NSString *const kOfflineSeparationOomMessage =
       @"sampleRate": @(result.sampleRate),
       @"numStems": @(result.numStems),
       @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
     });
   } @catch (NSException *exception) {
     reject(@"SEPARATION_INIT_FAILED",

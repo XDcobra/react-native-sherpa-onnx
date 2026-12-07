@@ -332,6 +332,7 @@ static void FillSttModelPathsFromDict(
                 cohereTranscribeOptsPtr, modelingUnitOpt, bpeVocabOpt);
         }
 
+        const std::string providerReport = sherpa_onnx::TakeProviderReport();
         std::shared_ptr<sherpaonnx::SttWrapper> replaced;
         {
             // A failed re-init leaves the instance uninitialized, as before; a failed first
@@ -369,6 +370,7 @@ static void FillSttModelPathsFromDict(
                 resultDict[@"decodingMethod"] = [NSString stringWithUTF8String:result.decodingMethod.c_str()];
             }
             resultDict[@"executionProvider"] = SherpaExecutionProviderString(result.executionProvider);
+            resultDict[@"providerAttempts"] = SherpaProviderAttempts(providerReport);
 
             resolve(resultDict);
         } else {
@@ -376,7 +378,11 @@ static void FillSttModelPathsFromDict(
                 ? [NSString stringWithFormat:@"Failed to initialize sherpa-onnx with model directory: %@", modelDir]
                 : [NSString stringWithUTF8String:result.error.c_str()];
             NSLog(@"%@", errorMsg);
-            reject(result.error.rfind("STT_OUT_OF_MEMORY", 0) == 0 ? kSttErrOfflineOom : kSttErrInitFailed, errorMsg, nil);
+            if (result.error.rfind("STT_OUT_OF_MEMORY", 0) == 0) {
+                reject(kSttErrOfflineOom, errorMsg, nil);
+            } else {
+                SherpaRejectInit(reject, kSttErrInitFailed, errorMsg, providerReport);
+            }
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", exception.reason];

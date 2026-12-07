@@ -270,6 +270,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                 @"success": @YES,
                 @"detectedModels": detectedModelsArray,
                 @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
                 @"acceptsText": @(result.acceptsText)
             };
 
@@ -280,8 +281,11 @@ static NSString *TtsTrimmedString(NSString *value) {
                 : [NSString stringWithUTF8String:result.error.c_str()];
             NSLog(@"TTS init failed: %@", errorMsg);
             NSString *oomCode = @(sherpaonnx::kTtsErrorOom);
-            NSString *errorCode = [errorMsg hasPrefix:oomCode] ? oomCode : @"TTS_INIT_FAILED";
-            reject(errorCode, errorMsg, nil);
+            if ([errorMsg hasPrefix:oomCode]) {
+                reject(oomCode, errorMsg, nil);
+            } else {
+                SherpaRejectInit(reject, @"TTS_INIT_FAILED", errorMsg);
+            }
         }
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS init: %@", exception.reason];
@@ -537,6 +541,7 @@ static NSString *TtsTrimmedString(NSString *value) {
 
         if (!result.success) {
             NSString *errorMsg = @"Failed to update TTS params";
+            (void)SherpaTakeProviderAttempts();  // the failed init's report is not reported here
             NSLog(@"%@", errorMsg);
             reject(@"TTS_UPDATE_FAILED", errorMsg, nil);
             return;
@@ -562,6 +567,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             @"success": @YES,
             @"detectedModels": detectedModelsArray,
             @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
             @"acceptsText": @(result.acceptsText)
         };
 

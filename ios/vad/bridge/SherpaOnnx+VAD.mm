@@ -196,20 +196,22 @@ bool FinishVadInitialize(
   auto engine = std::make_shared<sherpaonnx::VadEngineWrapper>();
   const auto init = engine->initialize(runtimeCfg);
   if (!init.success) {
-    reject(
-      init.outOfMemory ? @"VAD_OUT_OF_MEMORY" : @"VAD_INIT_FAILED",
-      [NSString stringWithUTF8String:(init.error.empty()
-                                         ? "Failed to create iOS VAD runtime"
-                                         : init.error.c_str())],
-      nil
-    );
+    NSString *message = [NSString stringWithUTF8String:(init.error.empty()
+                                                           ? "Failed to create iOS VAD runtime"
+                                                           : init.error.c_str())];
+    if (init.outOfMemory) {
+      reject(@"VAD_OUT_OF_MEMORY", message, nil);
+    } else {
+      SherpaRejectInit(reject, @"VAD_INIT_FAILED", message);
+    }
     return false;
   }
   const std::string executionProvider = init.executionProvider;
   state.runtime = std::move(engine);
   std::lock_guard<std::mutex> lock(g_vad_mutex);
   g_vad_instances[instanceIdStr] = state;
-  resolve(@{ @"executionProvider": SherpaExecutionProviderString(executionProvider) });
+  resolve(@{ @"executionProvider": SherpaExecutionProviderString(executionProvider),
+      @"providerAttempts": SherpaTakeProviderAttempts() });
   return true;
 }
 

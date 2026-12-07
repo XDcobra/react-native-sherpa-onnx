@@ -393,16 +393,23 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         @"supportsCrop" : @(caps.supports_crop),
         @"producesElements" : @(caps.produces_elements),
         @"executionProvider" : SherpaExecutionProviderString(engine.ExecutionProvider()),
+      @"providerAttempts": SherpaTakeProviderAttempts(),
       });
     } catch (const std::exception &e) {
-      reject(kOcrInternal, [NSString stringWithUTF8String:e.what()], nil);
+      NSString *message = [NSString stringWithUTF8String:e.what()] ?: @"OCR load failed";
+      if (sherpaonnx::IsOutOfMemory(e)) {
+        (void)SherpaTakeProviderAttempts();
+        reject(@"OCR_OUT_OF_MEMORY", message, nil);
+      } else {
+        SherpaRejectInit(reject, @"OCR_INIT_FAILED", message);
+      }
     } catch (...) {
-      reject(kOcrInternal, @"OCR load failed", nil);
+      SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"OCR load failed");
     }
   } @catch (NSException *ex) {
-    reject(kOcrInternal, ex.reason, nil);
+    SherpaRejectInit(reject, @"OCR_INIT_FAILED", ex.reason ?: @"OCR load failed");
   } @catch (...) {
-    reject(kOcrInternal, @"unexpected native error", nil);
+    SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"unexpected native error");
   }
     });
 }
