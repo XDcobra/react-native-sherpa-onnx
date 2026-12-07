@@ -30,18 +30,23 @@ REQUIRED_ABIS="arm64-v8a armeabi-v7a x86 x86_64"
 
 # Default: no QNN (build works without QNN SDK). API: Kotlin (data-class API for Kotlin apps).
 ENABLE_QNN=OFF
+# NNAPI is expected in every build: the SDK's ONNX Runtime has it, and a sherpa-onnx without it
+# runs cpu silently. --no-nnapi skips the header and binary checks (a build for another ORT).
+EXPECT_NNAPI=1
 BUILD_KOTLIN_API=1
 BUILD_JAVA_API=0
 for arg in "$@"; do
     case "$arg" in
         --qnn|--enable-qnn) ENABLE_QNN=ON ;;
+        --no-nnapi) EXPECT_NNAPI=0 ;;
         --kotlin) BUILD_KOTLIN_API=1; BUILD_JAVA_API=0 ;;
         --java) BUILD_KOTLIN_API=0; BUILD_JAVA_API=1 ;;
         --both) BUILD_KOTLIN_API=1; BUILD_JAVA_API=1 ;;
         -h|--help)
-            echo "Usage: $0 [--qnn] [--kotlin|--java|--both]"
+            echo "Usage: $0 [--qnn] [--no-nnapi] [--kotlin|--java|--both]"
             echo "  Build sherpa-onnx Android prebuilts (all ABIs)."
             echo "  --qnn    Enable Qualcomm NPU (QNN) for arm64-v8a. Requires QNN_SDK_ROOT to be set."
+            echo "  --no-nnapi Do not require NNAPI: skip the nnapi_provider_factory.h and built-library checks."
             echo "  --kotlin Build Kotlin API (default): data classes, WaveReader.readWave(), etc. For Kotlin/RN apps."
             echo "  --java   Build Java API only: Builder pattern. Use for Java consumers or Maven classifier 'java'."
             echo "  --both   Build both; output: classes.jar (Kotlin) + classes-java.jar (Java, for Maven classifier)."
@@ -249,6 +254,11 @@ build_abi() {
         if [ -f "$ORT_STAGED_HEADERS/onnxruntime/core/providers/nnapi/nnapi_provider_factory.h" ]; then
             cp -n "$ORT_STAGED_HEADERS/onnxruntime/core/providers/nnapi/nnapi_provider_factory.h" "$ORT_STAGED_HEADERS/"
         fi
+        if [ "$EXPECT_NNAPI" = 1 ] && [ ! -f "$ORT_STAGED_HEADERS/nnapi_provider_factory.h" ]; then
+            echo "Error: nnapi_provider_factory.h is neither at the top of $ORT_STAGED_HEADERS nor in onnxruntime/core/providers/nnapi/."
+            echo "  sherpa-onnx would build without its NNAPI path and run cpu silently. Use an ONNX Runtime build with NNAPI headers, or pass --no-nnapi."
+            exit 1
+        fi
         if [ ! -f "$SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/jni/$ABI/libonnxruntime.so" ]; then
             echo "Error: staged libonnxruntime.so missing at $SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/jni/$ABI/"
             echo "Upstream would wget csukuangfj $ONNXRUNTIME_VERSION; refuse to link a mismatched ORT."
@@ -291,6 +301,11 @@ build_abi() {
             exit 1
         fi
     done
+    if [ "$EXPECT_NNAPI" = 1 ]; then
+        # The strings prove the NNAPI path is in the binary (see the script for what it looks for).
+        "$REPO_ROOT/.github/scripts/verify-android-nnapi.sh" "$DST_LIB/libsherpa-onnx-jni.so" "$DST_LIB/libsherpa-onnx-c-api.so" \
+            || { echo "Error: $ABI sherpa-onnx libraries were built without NNAPI."; exit 1; }
+    fi
     echo "Copied stripped .so files to $DST_LIB"
     echo "Copied unstripped .so files to $DST_SYMBOLS"
 

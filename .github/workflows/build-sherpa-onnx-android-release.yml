@@ -191,6 +191,18 @@ jobs:
         env:
           ANDROID_NDK: ${{ steps.setup-ndk.outputs.ndk-path }}
 
+      - name: Verify the native libs have the NNAPI path
+        run: |
+          set -euo pipefail
+          PREBUILT=third_party/sherpa-onnx-prebuilt/android
+          libs=()
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            for so in libsherpa-onnx-jni.so libsherpa-onnx-c-api.so; do
+              libs+=("$PREBUILT/$abi/lib/$so")
+            done
+          done
+          .github/scripts/verify-android-nnapi.sh "${libs[@]}"
+
       - name: Package jniLibs layout (sherpa-onnx + onnxruntime + C API headers + Java/Kotlin classes)
         run: |
           LAYOUT=sherpa-onnx-android-layout
