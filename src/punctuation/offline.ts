@@ -38,7 +38,11 @@ import { resolveTextInputNormalization } from './textInputNormalization';
 import type { PunctuationPipelineHandle } from './streamingTypes';
 import { buildPunctuationInitBridgeOptions } from './punctuationNativeBridge';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let offlinePunctInstanceCounter = 0;
 
@@ -212,10 +216,12 @@ export async function createPunctuation(
 
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'PUNCTUATION_INIT_FAILED',
       nativeError.length > 0
         ? `Offline punctuation initialization failed: ${nativeError}`
-        : `Offline punctuation initialization failed for ${instanceId}`
+        : `Offline punctuation initialization failed for ${instanceId}`,
+      init
     );
   }
 

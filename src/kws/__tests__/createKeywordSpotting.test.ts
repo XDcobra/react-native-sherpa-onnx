@@ -91,6 +91,46 @@ describe('createKws', () => {
     readFileMock.mockResolvedValue('Y EH1 S T ER0 D EY2 @YESTERDAY\n');
   });
 
+  it('rejects a detection failure with KWS_INIT_FAILED and empty attempts', async () => {
+    detect.mockResolvedValue({ success: false, error: 'no encoder' });
+    await expect(
+      createKws({ modelSource: { kind: 'fs', path: '/archives/kws' } })
+    ).rejects.toMatchObject({
+      code: 'KWS_INIT_FAILED',
+      userInfo: { attempts: [] },
+    });
+    expect(native.initializeKws).not.toHaveBeenCalled();
+  });
+
+  it('rejects an offline pack and a missing paths result with KWS_INIT_FAILED', async () => {
+    detect.mockResolvedValueOnce({ success: true, isStreaming: false });
+    await expect(
+      createKws({ modelSource: { kind: 'fs', path: '/archives/kws' } })
+    ).rejects.toMatchObject({
+      code: 'KWS_INIT_FAILED',
+      userInfo: { attempts: [] },
+    });
+    detect.mockResolvedValueOnce({ success: true, isStreaming: true });
+    await expect(
+      createKws({ modelSource: { kind: 'fs', path: '/archives/kws' } })
+    ).rejects.toMatchObject({
+      code: 'KWS_INIT_FAILED',
+      userInfo: { attempts: [] },
+    });
+  });
+
+  it('rejects a native success:false result with KWS_INIT_FAILED and its attempts', async () => {
+    const attempts = [{ provider: 'cpu', outcome: 'failed' }];
+    native.initializeKws.mockResolvedValue({
+      success: false,
+      error: 'boom',
+      attempts,
+    });
+    await expect(
+      createKws({ modelSource: { kind: 'fs', path: '/archives/kws' } })
+    ).rejects.toMatchObject({ code: 'KWS_INIT_FAILED' });
+  });
+
   it('detects paths, initializes defaults, and destroys idempotently', async () => {
     const engine = await createKws({
       modelSource: { kind: 'fs', path: '/archives/kws' },

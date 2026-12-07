@@ -51,7 +51,11 @@ import {
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
 import { buildEnhancementInitBridgeOptions } from './enhancementNativeBridge';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let enhancementInstanceCounter = 0;
 
@@ -297,10 +301,12 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
 
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'ENHANCEMENT_INIT_FAILED',
       nativeError.length > 0
         ? `Enhancement initialization failed: ${nativeError}`
-        : `Enhancement initialization failed for ${instanceId}`
+        : `Enhancement initialization failed for ${instanceId}`,
+      init
     );
   }
 

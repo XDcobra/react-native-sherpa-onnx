@@ -31,7 +31,11 @@ import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 export type {
   DetectedModelEntry,
@@ -295,10 +299,12 @@ export async function createDiarization(
 
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'DIARIZATION_INIT_FAILED',
       nativeError.length > 0
         ? `Diarization initialization failed: ${nativeError}`
-        : `Diarization initialization failed for ${instanceId}`
+        : `Diarization initialization failed for ${instanceId}`,
+      init
     );
   }
 

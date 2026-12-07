@@ -22,7 +22,11 @@ import type {
   StreamingPunctuationOptions,
 } from './streamingTypes';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let streamingPunctuationInstanceCounter = 0;
 
@@ -105,10 +109,12 @@ export async function createStreamingPunctuation(
   if (!result.success) {
     const nativeError =
       typeof result.error === 'string' ? result.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'PUNCTUATION_INIT_FAILED',
       nativeError.length > 0
         ? `Streaming punctuation initialization failed: ${nativeError}`
-        : `Streaming punctuation initialization failed for ${instanceId}`
+        : `Streaming punctuation initialization failed for ${instanceId}`,
+      result
     );
   }
 

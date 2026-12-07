@@ -1,5 +1,5 @@
 import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest } from '../provider';
+import { encodeProviderRequest, sdkInitError } from '../provider';
 import type { KwsInitializeOptions } from './types';
 
 export type KwsDetectedPaths = {
@@ -36,10 +36,12 @@ export function buildKwsInitBridgeOptions(
     .filter(([, value]) => !value)
     .map(([key]) => key);
   if (missing.length > 0) {
-    throw new Error(
+    throw sdkInitError(
+      'KWS_INIT_FAILED',
       `Keyword spotting detected model is missing required paths: ${missing.join(
         ', '
-      )}`
+      )}`,
+      { attempts: [] }
     );
   }
 

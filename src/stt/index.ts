@@ -73,7 +73,11 @@ import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import type { TextSegment } from '../segment/segment';
 import { setOfflineTextSegments } from '../segment/runtime-state';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let sttInstanceCounter = 0;
 
@@ -400,10 +404,12 @@ export async function createStt(
     const nativeError =
       typeof result.error === 'string' ? result.error.trim() : '';
     const detected = JSON.stringify(result.detectedModels ?? []);
-    throw new Error(
+    throw sdkInitError(
+      'STT_INIT_FAILED',
       nativeError.length > 0
         ? `STT initialization failed: ${nativeError}`
-        : `STT initialization failed: ${detected}`
+        : `STT initialization failed: ${detected}`,
+      result
     );
   }
 

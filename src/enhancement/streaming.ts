@@ -23,7 +23,11 @@ import type {
 } from './streamingTypes';
 import type { EnhancementInitializeOptions } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let streamingEnhancementInstanceCounter = 0;
 
@@ -99,10 +103,12 @@ export async function createStreamingEnhancement<
   if (!result.success) {
     const nativeError =
       typeof result.error === 'string' ? result.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'ENHANCEMENT_INIT_FAILED',
       nativeError.length > 0
         ? `Streaming enhancement initialization failed: ${nativeError}`
-        : `Streaming enhancement initialization failed for ${instanceId}`
+        : `Streaming enhancement initialization failed for ${instanceId}`,
+      result
     );
   }
 

@@ -25,7 +25,11 @@ import type {
   KwsPipelineOptions,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 /**
  * Read optional init keywordsPath for createStream override.
@@ -59,7 +63,11 @@ async function loadKeywordsPathOverride(
     return body;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new Error(`Failed to read keywordsPath (${path}): ${msg}`);
+    throw sdkInitError(
+      'KWS_INIT_FAILED',
+      `Failed to read keywordsPath (${path}): ${msg}`,
+      { attempts: [] }
+    );
   }
 }
 
@@ -131,20 +139,26 @@ async function resolveInitPaths(
     { quantization: options.quantization }
   );
   if (!detected.success) {
-    throw new Error(
+    throw sdkInitError(
+      'KWS_INIT_FAILED',
       `Keyword spotting model detection failed for ${modelDir}: ${
         detected.error ?? 'Unknown error'
-      }`
+      }`,
+      { attempts: [] }
     );
   }
   if (!detected.isStreaming) {
-    throw new Error(
-      `Keyword spotting requires a streaming (online) KWS pack for ${modelDir}`
+    throw sdkInitError(
+      'KWS_INIT_FAILED',
+      `Keyword spotting requires a streaming (online) KWS pack for ${modelDir}`,
+      { attempts: [] }
     );
   }
   if (!detected.paths) {
-    throw new Error(
-      `Keyword spotting model detection returned no paths for ${modelDir}`
+    throw sdkInitError(
+      'KWS_INIT_FAILED',
+      `Keyword spotting model detection returned no paths for ${modelDir}`,
+      { attempts: [] }
     );
   }
   return detected.paths;
@@ -174,10 +188,12 @@ export async function createKws(
   const result = await SherpaOnnx.initializeKws(instanceId, bridgeOptions);
   if (!result.success) {
     const error = result.error?.trim();
-    throw new Error(
+    throw sdkInitError(
+      'KWS_INIT_FAILED',
       error
         ? `Keyword spotting initialization failed: ${error}`
-        : `Keyword spotting initialization failed for ${instanceId}`
+        : `Keyword spotting initialization failed for ${instanceId}`,
+      result
     );
   }
 

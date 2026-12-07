@@ -12,7 +12,11 @@ import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streami
 import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import { resolvePipelineTextBufferId } from '../textbuffer';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let streamingSttInstanceCounter = 0;
 
@@ -58,8 +62,10 @@ function normalizeToOnlineType(
     case 'tone_ctc':
       return 'tone_ctc';
     default:
-      throw new Error(
-        `Model type "${t}" is not supported for streaming STT. Use createStt() for offline recognition, or pass a supported modelType: transducer, nemo_transducer, paraformer, zipformer2_ctc, nemo_ctc, tone_ctc.`
+      throw sdkInitError(
+        'STT_INIT_FAILED',
+        `Model type "${t}" is not supported for streaming STT. Use createStt() for offline recognition, or pass a supported modelType: transducer, nemo_transducer, paraformer, zipformer2_ctc, nemo_ctc, tone_ctc.`,
+        { attempts: [] }
       );
   }
 }
@@ -94,8 +100,10 @@ export async function createStreamingStt(
         typeof (detectResult as { error?: string }).error === 'string'
           ? (detectResult as { error: string }).error
           : 'Unknown error';
-      throw new Error(
-        `Streaming STT auto-detection failed for ${resolvedPath}. ${errMsg}`
+      throw sdkInitError(
+        'STT_INIT_FAILED',
+        `Streaming STT auto-detection failed for ${resolvedPath}. ${errMsg}`,
+        { attempts: [] }
       );
     }
     effectiveModelType = normalizeToOnlineType(detectResult.modelType);
@@ -116,10 +124,12 @@ export async function createStreamingStt(
   if (!result.success) {
     const nativeError =
       typeof result.error === 'string' ? result.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'STT_INIT_FAILED',
       nativeError.length > 0
         ? `Streaming STT initialization failed: ${nativeError}`
-        : `Streaming STT initialization failed for ${instanceId}`
+        : `Streaming STT initialization failed for ${instanceId}`,
+      result
     );
   }
 

@@ -76,7 +76,11 @@ import {
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let ttsInstanceCounter = 0;
 
@@ -447,10 +451,12 @@ export async function createTts(
     const nativeError =
       typeof result.error === 'string' ? result.error.trim() : '';
     const detected = JSON.stringify(result.detectedModels ?? []);
-    throw new Error(
+    throw sdkInitError(
+      'TTS_INIT_FAILED',
       nativeError.length > 0
         ? `TTS initialization failed: ${nativeError}`
-        : `TTS initialization failed: ${detected}`
+        : `TTS initialization failed: ${detected}`,
+      result
     );
   }
 

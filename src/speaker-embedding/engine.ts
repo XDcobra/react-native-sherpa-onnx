@@ -13,7 +13,11 @@ import {
   speakerEmbeddingAbortError,
 } from './cancel';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let speakerEmbeddingInstanceCounter = 0;
 
@@ -44,18 +48,22 @@ export async function createSpeakerEmbeddingEngine(
 
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      'SPEAKER_EMBEDDING_INIT_FAILED',
       nativeError.length > 0
         ? `Speaker embedding initialization failed: ${nativeError}`
-        : `Speaker embedding initialization failed for ${instanceId}`
+        : `Speaker embedding initialization failed for ${instanceId}`,
+      init
     );
   }
 
   const dim = typeof init.dim === 'number' && init.dim > 0 ? init.dim : 0;
   if (dim <= 0) {
     await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
-    throw new Error(
-      `Speaker embedding initialization failed for ${instanceId}: invalid dim`
+    throw sdkInitError(
+      'SPEAKER_EMBEDDING_INIT_FAILED',
+      `Speaker embedding initialization failed for ${instanceId}: invalid dim`,
+      init
     );
   }
 
