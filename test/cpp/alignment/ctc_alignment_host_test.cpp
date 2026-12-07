@@ -319,13 +319,13 @@ size_t CountOf(const std::string& text, const std::string& part) {
 
 TEST(CtcAlignmentProvider, AListFallsToTheNextEntryAndReportsEveryAttempt) {
   TinyAlignmentInput in;
-  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
   const auto result = sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
       in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
-      "no-such-provider\ncpu");
+      "no-such-provider\ncpu", 0, &info);
   EXPECT_FALSE(result.words.empty());
-  EXPECT_EQ(sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider(), "cpu");
-  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  EXPECT_EQ(info.execution_provider, "cpu");
+  const std::string report = info.report;
   EXPECT_NE(report.find("\"kind\":\"ok\""), std::string::npos) << report;
   EXPECT_NE(report.find("\"reason\":\"unknown_provider\""), std::string::npos) << report;
   EXPECT_EQ(CountOf(report, "\"outcome\""), 2u) << report;
@@ -333,15 +333,16 @@ TEST(CtcAlignmentProvider, AListFallsToTheNextEntryAndReportsEveryAttempt) {
 
 TEST(CtcAlignmentProvider, AStringThatCannotCreateTheSessionIsAProviderFailureNotCpu) {
   TinyAlignmentInput in;
-  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
     sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "no-such-provider");
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "no-such-provider",
+        0, &info);
     FAIL() << "the unknown provider must not become cpu";
   } catch (const std::exception& e) {
     EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_PROVIDER_FAILED:", 0), 0u) << e.what();
   }
-  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  const std::string report = info.report;
   EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
   EXPECT_EQ(CountOf(report, "\"outcome\""), 1u) << report;
 }
@@ -350,15 +351,17 @@ TEST(CtcAlignmentProvider, OutOfMemoryEndsTheListAsATypedBadAlloc) {
   TinyAlignmentInput in;
   sherpaonnx::SetOomInjectionOverride("alignment:init");
   bool threw = false;
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
     sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu\ncpu");
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu\ncpu", 0,
+        &info);
   } catch (const std::bad_alloc&) {
     threw = true;
   }
   sherpaonnx::SetOomInjectionOverride(nullptr);
   EXPECT_TRUE(threw);
-  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  const std::string report = info.report;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   EXPECT_EQ(CountOf(report, "\"outcome\""), 1u) << report;
 }
@@ -379,14 +382,15 @@ TEST(CtcAlignmentProvider, OwnSessionGetsNnapiAndTheKeysOfItsFile) {
   sherpa_onnx::SetOrtAvailableProvidersForTesting({"NnapiExecutionProvider", "CPUExecutionProvider"});
   sherpa_onnx::SetOrtProviderApplyObserverForTesting(
       [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
-  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
     sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "nnapi:" + file);
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "nnapi:" + file, 0,
+        &info);
   } catch (const std::exception&) {
     // The host has no NNAPI: the attempt is built and fails there.
   }
-  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  const std::string report = info.report;
   sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
   sherpa_onnx::ClearSherpaBuildFactsForTesting();
   sherpa_onnx::ClearHostFactsForTesting();
@@ -408,13 +412,14 @@ TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
   sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
   sherpa_onnx::SetOrtProviderApplyObserverForTesting(
       [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
-  sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
     sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "coreml:" + file);
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "coreml:" + file, 0,
+        &info);
   } catch (const std::exception&) {
   }
-  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+  const std::string report = info.report;
   sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
   sherpa_onnx::ClearSherpaBuildFactsForTesting();
   std::remove(file.c_str());
@@ -422,6 +427,50 @@ TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
   EXPECT_EQ(applied[0].provider, "coreml");
   EXPECT_EQ(applied[0].Describe(), "CoreML (ModelFormat=MLProgram)");
   EXPECT_EQ(applied[0].ep_options.at("MLComputeUnits"), "CPUOnly");
+}
+
+// The provider belongs to the call, not to the thread (L-alignment): one info object per call,
+// a failed call fills it as far as it got, and nothing leaks into the next call.
+TEST(CtcAlignmentProvider, TheInfoBelongsToTheCallAndNothingLeaksIntoTheNext) {
+  TinyAlignmentInput in;
+  sherpa_onnx::ctc_alignment::ProviderInfo failed;
+  EXPECT_THROW(sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+                   in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
+                   "no-such-provider", 0, &failed),
+               std::exception);
+  EXPECT_NE(failed.report.find("provider_failed"), std::string::npos) << failed.report;
+
+  // The next call on the same thread starts from a clean info, whatever came before.
+  sherpa_onnx::ctc_alignment::ProviderInfo next;
+  sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+      in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", 0, &next);
+  EXPECT_EQ(next.execution_provider, "cpu");
+  EXPECT_NE(next.report.find("\"kind\":\"ok\""), std::string::npos) << next.report;
+  EXPECT_EQ(next.report.find("no-such-provider"), std::string::npos) << next.report;
+
+  // A call that fails before it reaches the session reports no attempts, and the object
+  // passed in is reset (no stale report from an earlier call).
+  sherpa_onnx::ctc_alignment::ProviderInfo reused = next;
+  EXPECT_THROW(sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+                   in.model, "", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu",
+                   0, &reused),
+               std::exception);
+  EXPECT_TRUE(reused.report.empty()) << reused.report;
+  EXPECT_EQ(reused.execution_provider, "cpu");
+}
+
+// Several runs of one logical call (chunks, windows, anchors) share one info; a cached session
+// reports the attempts that created it.
+TEST(CtcAlignmentProvider, ASessionServedFromTheCacheReportsItsOriginalAttempts) {
+  TinyAlignmentInput in;
+  sherpa_onnx::ctc_alignment::ProviderInfo shared;
+  for (int i = 0; i < 2; ++i) {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
+        "no-such-provider\ncpu", 0, &shared);
+    EXPECT_EQ(shared.execution_provider, "cpu");
+    EXPECT_EQ(CountOf(shared.report, "\"outcome\""), 2u) << shared.report;
+  }
 }
 
 TEST(VocabProfile, MmsPrefersBlankZeroAndNoDelimiter) {

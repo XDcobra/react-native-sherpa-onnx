@@ -19,6 +19,26 @@
 
 namespace {
 
+// What one native alignment call reports about its provider, into the caller's String[2]:
+// [0] the execution provider, [1] the attempt report JSON ("" when the call never reached a
+// session). Called on success and in every catch, before the Java exception is thrown (a
+// JNI call with an exception pending is not allowed). Paths and ONNX Runtime messages are
+// not Modified UTF-8, hence NewJStringUtf8.
+void StoreProviderOut(JNIEnv* env, jobjectArray out,
+                      const sherpa_onnx::ctc_alignment::ProviderInfo& info) {
+  if (out == nullptr || env->GetArrayLength(out) < 2) return;
+  jstring provider = sherpaonnx::NewJStringUtf8(env, info.execution_provider);
+  jstring report = sherpaonnx::NewJStringUtf8(env, info.report);
+  if (provider != nullptr) {
+    env->SetObjectArrayElement(out, 0, provider);
+    env->DeleteLocalRef(provider);
+  }
+  if (report != nullptr) {
+    env->SetObjectArrayElement(out, 1, report);
+    env->DeleteLocalRef(report);
+  }
+}
+
 bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key, double value) {
   // Thread-safe one-time initialization of the cached Double class ref and valueOf ID.
   static std::once_flag initFlag;
@@ -374,7 +394,9 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
     jstring jGranularity,
     jstring jVocabPath,
     jstring jProvider,
-    jint jNumThreads) {
+    jint jNumThreads,
+    jobjectArray jProviderOut) {
+  sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
   try {
     if (!jModelPath || !jText || !jSamples) {
       throw std::runtime_error("ALIGNMENT_NATIVE_ACCURATE_FAILED: null argument");
@@ -406,18 +428,24 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         granularity,
         vocabPath,
         provider,
-        static_cast<int32_t>(jNumThreads));
+        static_cast<int32_t>(jNumThreads),
+        &providerInfo);
+
+    StoreProviderOut(env, jProviderOut, providerInfo);
 
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
         env,
         WithAlignmentCodePrefix(e.what(), "ALIGNMENT_NATIVE_ACCURATE_FAILED").c_str());
     return nullptr;
   } catch (...) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: Accurate alignment (PCM) failed");
     return nullptr;
   }
@@ -432,7 +460,9 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
     jstring jGranularity,
     jstring jVocabPath,
     jstring jProvider,
-    jint jNumThreads) {
+    jint jNumThreads,
+    jobjectArray jProviderOut) {
+  sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
   try {
     if (!jModelPath || !jText || !jAudioPath) {
       throw std::runtime_error("nativeAlignAccurateFromFile: null argument");
@@ -452,13 +482,18 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         granularity,
         vocabPath,
         provider,
-        static_cast<int32_t>(jNumThreads));
+        static_cast<int32_t>(jNumThreads),
+        &providerInfo);
+
+    StoreProviderOut(env, jProviderOut, providerInfo);
 
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::exception& e) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, e.what());
     return nullptr;
   } catch (...) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "Accurate alignment (file) failed");
     return nullptr;
   }
@@ -475,7 +510,9 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
     jstring jLanguage,
     jstring jVocabPath,
     jstring jProvider,
-    jint jNumThreads) {
+    jint jNumThreads,
+    jobjectArray jProviderOut) {
+  sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
   try {
     if (!jModelPath || !jWindowText || !jSamples) {
       throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: null argument");
@@ -509,18 +546,24 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         language,
         vocabPath,
         provider,
-        static_cast<int32_t>(jNumThreads));
+        static_cast<int32_t>(jNumThreads),
+        &providerInfo);
+
+    StoreProviderOut(env, jProviderOut, providerInfo);
 
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
         env,
         WithAlignmentCodePrefix(e.what(), "ALIGNMENT_FORCED_CTC_FAILED").c_str());
     return nullptr;
   } catch (...) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed");
     return nullptr;
   }
@@ -540,7 +583,9 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     jstring jVocabPath,
     jstring jProvider,
     jint jNumThreads,
-    jstring jTextBufferId) {
+    jstring jTextBufferId,
+    jobjectArray jProviderOut) {
+  sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
   try {
     if (!jModelPath || !jBufferId) {
       throw std::runtime_error("ALIGNMENT_NATIVE_ACCURATE_FAILED: null argument");
@@ -580,17 +625,22 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
         granularity,
         vocabPath,
         provider,
-        static_cast<int32_t>(jNumThreads));
+        static_cast<int32_t>(jNumThreads),
+        &providerInfo);
+    StoreProviderOut(env, jProviderOut, providerInfo);
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
         env,
         WithAlignmentCodePrefix(e.what(), "ALIGNMENT_NATIVE_ACCURATE_FAILED").c_str());
     return nullptr;
   } catch (...) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: Accurate alignment (PCM) failed");
     return nullptr;
   }
@@ -610,7 +660,9 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     jstring jLanguage,
     jstring jVocabPath,
     jstring jProvider,
-    jint jNumThreads) {
+    jint jNumThreads,
+    jobjectArray jProviderOut) {
+  sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
   try {
     if (!jModelPath || !jWindowText || !jBufferId) {
       throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: null argument");
@@ -651,37 +703,23 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
         language,
         vocabPath,
         provider,
-        static_cast<int32_t>(jNumThreads));
+        static_cast<int32_t>(jNumThreads),
+        &providerInfo);
+    StoreProviderOut(env, jProviderOut, providerInfo);
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
     return nullptr;
   } catch (const std::exception& e) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
         env,
         WithAlignmentCodePrefix(e.what(), "ALIGNMENT_FORCED_CTC_FAILED").c_str());
     return nullptr;
   } catch (...) {
+    StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed");
     return nullptr;
   }
-}
-
-// The execution provider of the last accurate alignment run on this thread
-// (cpu when none ran since the last call); resets it.
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeExecutionProvider(
-    JNIEnv* env, jobject /* thiz */) {
-  const std::string p = sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
-  return sherpaonnx::NewJStringUtf8(env, p);
-}
-
-// The attempt report (JSON) of the last alignment session this thread asked for, success or
-// failure ("" when none since the last call); resets it.
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeProviderReport(
-    JNIEnv* env, jobject /* thiz */) {
-  // Paths and ONNX Runtime messages: not Modified UTF-8 (NewStringUTF would abort under CheckJNI).
-  const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
-  return sherpaonnx::NewJStringUtf8(env, report);
 }

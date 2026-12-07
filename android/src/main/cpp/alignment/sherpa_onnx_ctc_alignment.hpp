@@ -65,22 +65,27 @@ AlignmentVocabProfile ResolveVocabProfile(
 BuiltTokens BuildTokens(const std::string& text_utf8, const AlignmentVocabProfile& profile);
 
 /**
+ * What one alignment call reports about its provider. The caller owns it and passes it per
+ * call, so nothing is kept per thread: a call that spans several runs (chunks, windows,
+ * anchors) passes the same object and reads it after the last one, and a failed call fills it
+ * as far as it got.
+ */
+struct ProviderInfo {
+  /** The provider that runs (the attempt that created the session); cpu until a session exists. */
+  std::string execution_provider = "cpu";
+  /**
+   * The attempt report (ProviderLadderResult::ReportJson) of the session the call asked for,
+   * success or failure; "" when the call failed before it reached the session. A cached
+   * session reports the attempts that created it.
+   */
+  std::string report;
+};
+
+/**
  * Mono float PCM at source_sample_rate Hz → 16 kHz → normalize → ORT → CTC → timings.
+ * `info` (optional) is reset at the start of the call and filled with the call's provider.
  * @throws std::runtime_error (or other std::exception) on failure.
  */
-/**
- * The execution provider of the last alignment run on this thread (cpu when
- * none ran since the last call), then resets it to cpu. The provider is the
- * the one that runs (the attempt that created the session).
- */
-std::string TakeAlignmentExecutionProvider();
-
-/**
- * The attempt report (ProviderLadderResult::ReportJson) of the last alignment session this
- * thread asked for, success or failure; "" when none since the last call. Resets it.
- */
-std::string TakeAlignmentProviderReport();
-
 CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     const std::string& model_path,
     const std::string& text_utf8,
@@ -89,7 +94,8 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     size_t sample_count,
     int32_t source_sample_rate,
     const std::string& provider = "",
-    int32_t num_threads = 0);
+    int32_t num_threads = 0,
+    ProviderInfo* info = nullptr);
 
 }  // namespace ctc_alignment
 }  // namespace sherpa_onnx

@@ -1051,7 +1051,8 @@ AlignmentResult AlignAccurateFromPcm(
     const std::string& granularity,
     const std::string& vocab_path,
     const std::string& provider,
-    int32_t num_threads) {
+    int32_t num_threads,
+    ctc_alignment::ProviderInfo* provider_info) {
   AssertGranularity("aligned", granularity);
 
   if (model_path.empty()) {
@@ -1076,7 +1077,8 @@ AlignmentResult AlignAccurateFromPcm(
       sample_count,
       sample_rate,
       provider,
-      num_threads);
+      num_threads,
+      provider_info);
 
   const std::vector<SubtitleItem> word_items = NormalizeIntervals(ctc.words);
   const std::vector<SubtitleItem> char_items = NormalizeIntervals(ctc.chars);
@@ -1102,7 +1104,8 @@ AlignmentResult AlignAccurateFromFile(
     const std::string& granularity,
     const std::string& vocab_path,
     const std::string& provider,
-    int32_t num_threads) {
+    int32_t num_threads,
+    ctc_alignment::ProviderInfo* provider_info) {
   if (audio_path.empty()) {
     throw std::runtime_error("audioPath is required");
   }
@@ -1122,7 +1125,8 @@ AlignmentResult AlignAccurateFromFile(
       granularity,
       vocab_path,
       provider,
-      num_threads);
+      num_threads,
+      provider_info);
 }
 
 ForcedCtcResult AlignAccurateForcedCtcFromPcm(
@@ -1135,7 +1139,8 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
     const std::string& /*language*/,
     const std::string& vocab_path,
     const std::string& provider,
-    int32_t num_threads) {
+    int32_t num_threads,
+    ctc_alignment::ProviderInfo* provider_info) {
   if (window_text.empty()) {
     throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: windowText is required");
   }
@@ -1149,7 +1154,8 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
       granularity,
       vocab_path,
       provider,
-      num_threads);
+      num_threads,
+      provider_info);
 
   ForcedCtcResult out;
   out.diagnostics.frames_processed =

@@ -271,9 +271,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
   }
 
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
-    (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
-    (void)sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+    // The provider of this call only: the calls below fill it, also when they throw.
+    sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
     try {
       std::string textId = [textInBufferId UTF8String];
       std::string audioId = [audioInBufferId UTF8String];
@@ -497,7 +496,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   granularityStr,
                   vocabPathStr,
                   providerStr,
-                  numThreads);
+                  numThreads,
+            &providerInfo);
             } catch (const std::bad_alloc &) {
               throw;  // keep the out-of-memory mapping of the outer catch
             } catch (const std::exception &e) {
@@ -558,9 +558,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             @"outputSegmentBufferId": segmentOutBufferId,
             @"segmentsWritten": @((int)records.size()),
             @"executionProvider": SherpaExecutionProviderString(
-                sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
+                providerInfo.execution_provider),
             @"providerAttempts": SherpaProviderAttempts(
-                sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport()),
+                providerInfo.report),
           });
           return;
         }
@@ -583,7 +583,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             granularityStr,
             vocabPathStr,
             providerStr,
-            numThreads);
+            numThreads,
+            &providerInfo);
       } else if (modeStr == "vad") {
         const std::string segSourceId = sherpaonnx::alignment::bridge::ParseSegmentationBufferId(options);
         if (segSourceId.find("seg_off_") != 0) {
@@ -682,9 +683,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           @"outputSegmentBufferId": segmentOutBufferId,
           @"segmentsWritten": @((int)records.size()),
           @"executionProvider": SherpaExecutionProviderString(
-              sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
+              providerInfo.execution_provider),
             @"providerAttempts": SherpaProviderAttempts(
-                sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport()),
+                providerInfo.report),
         });
         return;
       } else {
@@ -730,9 +731,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         @"outputSegmentBufferId": segmentOutBufferId,
         @"segmentsWritten": @((int)records.size()),
         @"executionProvider": SherpaExecutionProviderString(
-            sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
+            providerInfo.execution_provider),
             @"providerAttempts": SherpaProviderAttempts(
-                sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport()),
+                providerInfo.report),
       });
     } catch (const std::bad_alloc &) {
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
@@ -740,8 +741,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       NSString *errorMsg = [NSString stringWithUTF8String:e.what()] ?: @"Alignment failed";
       SherpaRejectRun(reject, kAlignmentErrCode,
                       std::string([extractAlignmentCodeFromMessage(errorMsg) UTF8String]), errorMsg,
-                      sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider(),
-                      sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport());
+                      providerInfo.execution_provider,
+                      providerInfo.report);
     } catch (...) {
       reject(kAlignmentErrCode, @"Alignment failed", nil);
     }
@@ -767,9 +768,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       pcm.startSample(),
       pcm.sampleCount());
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
-    (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
-    (void)sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+    // The provider of this call only: the calls below fill it, also when they throw.
+    sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
     try {
       const std::string modelPathStr =
           (modelPath != nil) ? std::string([modelPath UTF8String]) : std::string();
@@ -878,7 +878,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             granularityStr,
             vocabPathStr,
             providerStr,
-            numThreadsValue);
+            numThreadsValue,
+            &providerInfo);
       } catch (const std::bad_alloc &) {
         throw;  // keep the out-of-memory mapping of the outer catch
       } catch (const std::exception &e) {
@@ -904,9 +905,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         @"subtitles": subtitles,
         @"timingMode": [NSString stringWithUTF8String:normalizedTimingMode.c_str()] ?: @"accurate",
         @"executionProvider": SherpaExecutionProviderString(
-            sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
+            providerInfo.execution_provider),
             @"providerAttempts": SherpaProviderAttempts(
-                sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport()),
+                providerInfo.report),
       });
     } catch (const std::bad_alloc &) {
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
@@ -918,8 +919,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         code = kAlignmentErrNativeUnknown;
       }
       SherpaRejectRun(reject, code, std::string([code UTF8String]), errorMsg,
-                      sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider(),
-                      sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport());
+                      providerInfo.execution_provider,
+                      providerInfo.report);
     } catch (...) {
       reject(kAlignmentErrNativeUnknown,
              @"ALIGNMENT_NATIVE_UNKNOWN: native accurate alignment failed",
@@ -947,9 +948,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       pcm.startSample(),
       pcm.sampleCount());
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    // The provider of this call only (TakeAlignmentExecutionProvider is per thread).
-    (void)sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
-    (void)sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
+    // The provider of this call only: the calls below fill it, also when they throw.
+    sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
     try {
       const std::string modelPathStr =
           (modelPath != nil) ? std::string([modelPath UTF8String]) : std::string();
@@ -1061,7 +1061,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             languageStr,
             vocabPathStr,
             providerStr,
-            numThreadsValue);
+            numThreadsValue,
+            &providerInfo);
       } catch (const std::bad_alloc &) {
         throw;  // keep the out-of-memory mapping of the outer catch
       } catch (const std::exception &e) {
@@ -1084,9 +1085,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         @"tokens": tokens,
         @"consumedTokenCount": @(result.consumed_token_count),
         @"executionProvider": SherpaExecutionProviderString(
-            sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider()),
+            providerInfo.execution_provider),
             @"providerAttempts": SherpaProviderAttempts(
-                sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport()),
+                providerInfo.report),
         @"diagnostics": @{
           @"ctcBlankRatio": @(result.diagnostics.ctc_blank_ratio),
           @"framesProcessed": @(result.diagnostics.frames_processed),
@@ -1102,8 +1103,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         code = kAlignmentErrNativeUnknown;
       }
       SherpaRejectRun(reject, code, std::string([code UTF8String]), errorMsg,
-                      sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider(),
-                      sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport());
+                      providerInfo.execution_provider,
+                      providerInfo.report);
     } catch (...) {
       reject(kAlignmentErrNativeUnknown,
              @"ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed",

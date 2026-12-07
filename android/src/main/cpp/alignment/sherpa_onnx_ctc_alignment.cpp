@@ -745,8 +745,6 @@ struct OrtSessionCache {
 
 static std::mutex g_ort_cache_mutex;
 static OrtSessionCache g_ort_cache;
-// The attempt report of the last alignment session this thread asked for (TakeAlignmentProviderReport).
-static thread_local std::string t_last_provider_report;
 
 // Creates the session for one provider step (`engine_provider` as the ladder
 // hands it over) and reads its input / output names. Throws on failure.
@@ -839,7 +837,8 @@ static std::vector<std::vector<float>> RunOrtInferenceLocked(const std::vector<f
 
 static void EnsureOrtSessionCacheLocked(const std::string& model_path,
                                         const std::string& provider,
-                                        int32_t num_threads) {
+                                        int32_t num_threads,
+                                        ProviderInfo* info) {
   if (g_ort_cache.api == nullptr) {
     g_ort_cache.api = ResolveOrtApiForAlignment();
     CheckOrtStatus(
@@ -858,7 +857,7 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
   if (g_ort_cache.session != nullptr && g_ort_cache.model_path == model_path &&
       g_ort_cache.provider == provider &&
       g_ort_cache.num_threads == num_threads) {
-    t_last_provider_report = g_ort_cache.report;
+    if (info != nullptr) info->report = g_ort_cache.report;
     return;
   }
 
@@ -898,7 +897,7 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
       },
           EngineKind::kOwnSession);
   const std::string report = ladder.ReportJson();
-  t_last_provider_report = report;
+  if (info != nullptr) info->report = report;
   if (!ladder.ok) {
     ReleaseOrtSessionLocked();
     // Out of memory ended the ladder: keep it a bad_alloc for the module's code.
@@ -917,14 +916,12 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
   g_ort_cache.num_threads = num_threads;
 }
 
-// The provider the last alignment run on this thread used (TakeAlignmentExecutionProvider).
-static thread_local std::string t_last_execution_provider = "cpu";
-
 static std::vector<std::vector<float>> RunOrtInference(
     const std::string& modelPath,
     const std::vector<float>& samples,
     const std::string& provider,
-    int32_t num_threads) {
+    int32_t num_threads,
+    ProviderInfo* info) {
   if (samples.empty()) {
     return {};
   }
@@ -932,8 +929,8 @@ static std::vector<std::vector<float>> RunOrtInference(
   SHERPAONNX_INJECT_OOM("alignment", kRun);
 
   std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
-  EnsureOrtSessionCacheLocked(modelPath, provider, num_threads);
-  t_last_execution_provider = g_ort_cache.execution_provider;
+  EnsureOrtSessionCacheLocked(modelPath, provider, num_threads, info);
+  if (info != nullptr) info->execution_provider = g_ort_cache.execution_provider;
   // Off cpu a failed run is ALIGNMENT_PROVIDER_FAILED; out of memory keeps its code.
   return RunEngine("ALIGNMENT", g_ort_cache.execution_provider,
                    [&] { return RunOrtInferenceLocked(samples); });
@@ -1129,7 +1126,9 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     size_t sample_count,
     int32_t source_sample_rate,
     const std::string& provider,
-    int32_t num_threads) {
+    int32_t num_threads,
+    ProviderInfo* info) {
+  if (info != nullptr) *info = ProviderInfo{};
 #if !defined(SHERPA_ONNX_HAS_ORT_C_API)
   (void)model_path;
   (void)text_utf8;
@@ -1139,6 +1138,7 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
   (void)source_sample_rate;
   (void)provider;
   (void)num_threads;
+  (void)info;
   throw std::runtime_error(
       "Accurate alignment requires ONNX Runtime C API headers at build time (onnxruntime_c_api.h).");
 #else
@@ -1170,7 +1170,7 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
   }
 
   std::vector<std::vector<float>> logProbs =
-      RunOrtInference(model_path, normalized, provider, num_threads);
+      RunOrtInference(model_path, normalized, provider, num_threads, info);
   if (logProbs.empty()) {
     throw std::runtime_error("Alignment model produced empty probabilities");
   }
@@ -1245,26 +1245,6 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
   out.words = std::move(wordItems);
   out.chars = std::move(charItems);
   return out;
-#endif
-}
-
-std::string TakeAlignmentProviderReport() {
-#if defined(SHERPA_ONNX_HAS_ORT_C_API)
-  std::string out;
-  out.swap(t_last_provider_report);
-  return out;
-#else
-  return std::string();
-#endif
-}
-
-std::string TakeAlignmentExecutionProvider() {
-#if defined(SHERPA_ONNX_HAS_ORT_C_API)
-  std::string out = t_last_execution_provider;
-  t_last_execution_provider = "cpu";
-  return out;
-#else
-  return "cpu";
 #endif
 }
 

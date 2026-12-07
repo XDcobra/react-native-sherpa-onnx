@@ -28,11 +28,13 @@ internal class SherpaOnnxAlignmentHelper {
     executor.shutdownNow()
   }
 
-  /** Execution provider of the last accurate run on this thread, then reset to cpu. */
-  private external fun nativeTakeExecutionProvider(): String
+  // Every accurate native call takes a `providerOut` array of two strings and fills it, on
+  // success and on failure: [0] the execution provider, [1] the attempt report (JSON; absent
+  // when the call failed before it reached a session). The caller owns the array, so nothing
+  // is kept per thread, and a call spanning several native runs passes the same array.
+  private fun providerOf(providerOut: Array<String?>): String = providerOut[0] ?: "cpu"
 
-  /** The attempt report (JSON) of the last alignment session this thread asked for; "" when none. Resets it. */
-  private external fun nativeTakeProviderReport(): String
+  private fun reportOf(providerOut: Array<String?>): String = providerOut[1].orEmpty()
 
   private external fun nativeAlignProportional(
     text: String,
@@ -62,6 +64,7 @@ internal class SherpaOnnxAlignmentHelper {
     provider: String,
     numThreads: Int,
     textBufferId: String?,
+    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
   private external fun nativeAlignAccurateFromFloatPcm(
@@ -73,6 +76,7 @@ internal class SherpaOnnxAlignmentHelper {
     vocabPath: String,
     provider: String,
     numThreads: Int,
+    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
   private external fun nativeAlignAccurateFromFile(
@@ -83,6 +87,7 @@ internal class SherpaOnnxAlignmentHelper {
     vocabPath: String,
     provider: String,
     numThreads: Int,
+    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
   private external fun nativeAlignAccurateForcedCtcFromBuffer(
@@ -97,6 +102,7 @@ internal class SherpaOnnxAlignmentHelper {
     vocabPath: String,
     provider: String,
     numThreads: Int,
+    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
   private external fun nativeAlignAccurateForcedCtcFromFloatPcm(
@@ -109,6 +115,7 @@ internal class SherpaOnnxAlignmentHelper {
     vocabPath: String,
     provider: String,
     numThreads: Int,
+    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
   private data class VadaAnchor(
@@ -178,6 +185,7 @@ internal class SherpaOnnxAlignmentHelper {
     segmentOutId: String,
     outputEntry: com.sherpaonnx.segment.pipeline.OfflineSegmentEntry,
     records: List<SegmentRecord>,
+    providerOut: Array<String?>,
     warningCode: String? = null,
     vadAnchorCount: Int? = null,
     minAnchorsApplied: Int? = null,
@@ -187,8 +195,8 @@ internal class SherpaOnnxAlignmentHelper {
       com.facebook.react.bridge.Arguments.createMap().apply {
         putString("outputSegmentBufferId", segmentOutId)
         putInt("segmentsWritten", records.size)
-        putString("executionProvider", nativeTakeExecutionProvider())
-        ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
+        putString("executionProvider", providerOf(providerOut))
+        ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
         warningCode?.let { putString("warningCode", it) }
         vadAnchorCount?.let { putInt("vadAnchorCount", it) }
         minAnchorsApplied?.let { putInt("minAnchorsApplied", it) }
@@ -206,9 +214,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
-      // The provider of this call only (the native value is per thread).
-      nativeTakeExecutionProvider()
-      nativeTakeProviderReport()
+      val providerOut = arrayOfNulls<String>(2)
       try {
         val textId = textInBufferId.trim()
         if (textId.isEmpty()) {
@@ -373,6 +379,7 @@ internal class SherpaOnnxAlignmentHelper {
                   segmentOutId,
                   outputEntry,
                   emptyList(),
+                  providerOut,
                   warningCode = warningCode,
                   vadAnchorCount = anchors.size,
                   minAnchorsApplied = minAnchors,
@@ -415,6 +422,7 @@ internal class SherpaOnnxAlignmentHelper {
                     provider,
                     numThreads,
                     null,
+                    providerOut,
                   )
                 } catch (e: Exception) {
                   throw IllegalStateException(
@@ -464,7 +472,7 @@ internal class SherpaOnnxAlignmentHelper {
                   )
                 }
               }
-              writeAlignmentResult(promise, segmentOutId, outputEntry, records)
+              writeAlignmentResult(promise, segmentOutId, outputEntry, records, providerOut)
               return@execute
             }
             if (audioEntry.numSamples <= 0) {
@@ -486,6 +494,7 @@ internal class SherpaOnnxAlignmentHelper {
               provider,
               numThreads,
               textId,
+              providerOut,
             )
           }
 
@@ -500,7 +509,7 @@ internal class SherpaOnnxAlignmentHelper {
             }
             val anchors = resolveVadAnchorsFromOfflineBuffer(segmentationBufferId)
             if (anchors.isEmpty()) {
-              writeAlignmentResult(promise, segmentOutId, outputEntry, emptyList())
+              writeAlignmentResult(promise, segmentOutId, outputEntry, emptyList(), providerOut)
               return@execute
             }
             val textForUnits =
@@ -545,7 +554,7 @@ internal class SherpaOnnxAlignmentHelper {
                 )
               )
             }
-            writeAlignmentResult(promise, segmentOutId, outputEntry, records)
+            writeAlignmentResult(promise, segmentOutId, outputEntry, records, providerOut)
             return@execute
           }
 
@@ -586,8 +595,8 @@ internal class SherpaOnnxAlignmentHelper {
           com.facebook.react.bridge.Arguments.createMap().apply {
             putString("outputSegmentBufferId", segmentOutId)
             putInt("segmentsWritten", records.size)
-            putString("executionProvider", nativeTakeExecutionProvider())
-            ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
+            putString("executionProvider", providerOf(providerOut))
+            ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           }
         )
       } catch (e: SegmentPipelineException) {
@@ -606,7 +615,7 @@ internal class SherpaOnnxAlignmentHelper {
           AlignmentErrorCodes.ERR_ALIGNMENT,
           e.message ?: "Alignment failed",
           e,
-          nativeTakeProviderReport(),
+          reportOf(providerOut),
         )
       }
     }
@@ -675,9 +684,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
-      // The provider of this call only (the native value is per thread).
-      nativeTakeExecutionProvider()
-      nativeTakeProviderReport()
+      val providerOut = arrayOfNulls<String>(2)
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -723,12 +730,13 @@ internal class SherpaOnnxAlignmentHelper {
           normalizedProvider,
           normalizedNumThreads,
           null,
+          providerOut,
         )
 
         promise.resolve(
           AlignmentResultMapper.alignmentResultToWritable(raw).apply {
-            putString("executionProvider", nativeTakeExecutionProvider())
-            ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
+            putString("executionProvider", providerOf(providerOut))
+            ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           },
         )
       } catch (e: OutOfMemoryError) {
@@ -740,7 +748,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
-        if (ProviderErrors.rejectIfProviderFailure(promise, e, nativeTakeProviderReport())) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e, reportOf(providerOut))) return@execute
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: Native accurate alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
@@ -762,9 +770,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
-      // The provider of this call only (the native value is per thread).
-      nativeTakeExecutionProvider()
-      nativeTakeProviderReport()
+      val providerOut = arrayOfNulls<String>(2)
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -814,12 +820,13 @@ internal class SherpaOnnxAlignmentHelper {
           normalizedVocabPath,
           normalizedProvider,
           normalizedNumThreads,
+          providerOut,
         )
 
         promise.resolve(
           AlignmentResultMapper.forcedCtcResultToWritable(raw).apply {
-            putString("executionProvider", nativeTakeExecutionProvider())
-            ProviderErrors.putProviderAttempts(this, nativeTakeProviderReport())
+            putString("executionProvider", providerOf(providerOut))
+            ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           },
         )
       } catch (e: OutOfMemoryError) {
@@ -831,7 +838,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
-        if (ProviderErrors.rejectIfProviderFailure(promise, e, nativeTakeProviderReport())) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e, reportOf(providerOut))) return@execute
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: forced CTC alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
@@ -851,6 +858,8 @@ internal class SherpaOnnxAlignmentHelper {
     onError: (message: String, error: Throwable?) -> Unit,
   ) {
     executor.execute {
+      // This path reports no provider; the array only satisfies the native call.
+      val providerOut = arrayOfNulls<String>(2)
       try {
         if (text.isBlank()) {
           onError("text is required", null)
@@ -891,6 +900,7 @@ internal class SherpaOnnxAlignmentHelper {
               "",
               "",
               0,
+              providerOut,
             )
           }
 

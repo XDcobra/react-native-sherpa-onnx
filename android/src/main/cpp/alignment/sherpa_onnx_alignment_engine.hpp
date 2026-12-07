@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "sherpa_onnx_ctc_alignment.hpp"
+
 namespace sherpa_onnx {
 namespace alignment {
 
@@ -62,7 +64,8 @@ AlignmentResult AlignAccurateFromPcm(
     const std::string& granularity,  // sentence | word | character
     const std::string& vocab_path = "",
     const std::string& provider = "",
-    int32_t num_threads = 0
+    int32_t num_threads = 0,
+    ctc_alignment::ProviderInfo* provider_info = nullptr  // the call's provider, also on failure
 );
 
 AlignmentResult AlignAccurateFromFile(
@@ -72,7 +75,8 @@ AlignmentResult AlignAccurateFromFile(
     const std::string& granularity,  // sentence | word | character
     const std::string& vocab_path = "",
     const std::string& provider = "",
-    int32_t num_threads = 0
+    int32_t num_threads = 0,
+    ctc_alignment::ProviderInfo* provider_info = nullptr  // the call's provider, also on failure
 );
 
 ForcedCtcResult AlignAccurateForcedCtcFromPcm(
@@ -85,7 +89,8 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
   const std::string& language = "",
   const std::string& vocab_path = "",
   const std::string& provider = "",
-  int32_t num_threads = 0
+  int32_t num_threads = 0,
+  ctc_alignment::ProviderInfo* provider_info = nullptr  // the call's provider, also on failure
 );
 
 }  // namespace alignment
