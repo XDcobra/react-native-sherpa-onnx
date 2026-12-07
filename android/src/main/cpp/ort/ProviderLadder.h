@@ -92,6 +92,13 @@ std::string ProviderName(std::string_view provider);
 /** True if `provider` is something other than cpu (the engine may fail where cpu would not). */
 bool IsAcceleratedProvider(std::string_view provider);
 
+/**
+ * `text` as valid UTF-8: every invalid or truncated sequence becomes U+FFFD. Paths and
+ * ONNX Runtime messages in a report are bytes; the bridges' JSON parsers (iOS
+ * NSJSONSerialization, JNI strings) need valid UTF-8.
+ */
+std::string ValidUtf8(std::string_view text);
+
 /** One line of at most `max` bytes (cut at a character boundary). */
 std::string OneLineMessage(const std::string& text, std::size_t max = kMaxProviderMessage);
 

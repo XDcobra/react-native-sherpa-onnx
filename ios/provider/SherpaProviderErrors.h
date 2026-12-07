@@ -20,6 +20,7 @@
 #include <string>
 
 #include "ort/NativeRunGuard.h"
+#include "ort/ProviderLadder.h"
 #include "ort/ProviderReport.h"
 
 /** `@"cpu"` for an empty value. */
@@ -28,12 +29,36 @@ static inline NSString *SherpaExecutionProviderString(const std::string &provide
   return [NSString stringWithUTF8String:provider.c_str()] ?: @"cpu";
 }
 
-/** The parsed attempt report (JSON of ProviderLadderResult::ReportJson), or nil without one. */
+/**
+ * The parsed attempt report (JSON of ProviderLadderResult::ReportJson), or nil without one.
+ * The report is valid UTF-8 (ValidUtf8); bytes that are not are replaced before parsing,
+ * so a path or message can never make a provider failure look like a plain init failure.
+ */
 static inline NSDictionary *SherpaParseProviderReport(const std::string &report) {
   if (report.empty()) return nil;
-  NSData *data = [NSData dataWithBytes:report.data() length:report.size()];
+  const std::string text = sherpa_onnx::ValidUtf8(report);
+  NSData *data = [NSData dataWithBytes:text.data() length:text.size()];
   id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-  return [parsed isKindOfClass:[NSDictionary class]] ? parsed : nil;
+  if ([parsed isKindOfClass:[NSDictionary class]]) return parsed;
+  // Not parseable at all: keep the kind and the provider, without the attempts.
+  NSMutableDictionary *fallback = [NSMutableDictionary dictionary];
+  for (NSString *kind in @[ @"provider_failed", @"init_failed", @"out_of_memory", @"ok" ]) {
+    const std::string needle = std::string("\"kind\":\"") + kind.UTF8String + "\"";
+    if (text.find(needle) != std::string::npos) {
+      fallback[@"kind"] = kind;
+      break;
+    }
+  }
+  const std::string key = "\"provider\":\"";
+  const size_t at = text.find(key);
+  if (at != std::string::npos) {
+    const size_t begin = at + key.size();
+    const size_t end = text.find('"', begin);
+    if (end != std::string::npos) {
+      fallback[@"provider"] = [NSString stringWithUTF8String:text.substr(begin, end - begin).c_str()] ?: @"unknown";
+    }
+  }
+  return fallback.count > 0 ? fallback : nil;
 }
 
 /** `providerAttempts` of an init result: the attempts of the report (an empty array without one). */

@@ -13,6 +13,7 @@
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "sherpa-onnx-detect-jni-common.h"
+#include "jni/jni_utf8.h"
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
 
@@ -672,7 +673,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeExecutionProvider(
     JNIEnv* env, jobject /* thiz */) {
   const std::string p = sherpa_onnx::ctc_alignment::TakeAlignmentExecutionProvider();
-  return env->NewStringUTF(p.c_str());
+  return sherpaonnx::NewJStringUtf8(env, p);
 }
 
 // The attempt report (JSON) of the last alignment session this thread asked for, success or
@@ -680,6 +681,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeExecuti
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeTakeProviderReport(
     JNIEnv* env, jobject /* thiz */) {
+  // Paths and ONNX Runtime messages: not Modified UTF-8 (NewStringUTF would abort under CheckJNI).
   const std::string report = sherpa_onnx::ctc_alignment::TakeAlignmentProviderReport();
-  return env->NewStringUTF(report.c_str());
+  return sherpaonnx::NewJStringUtf8(env, report);
 }

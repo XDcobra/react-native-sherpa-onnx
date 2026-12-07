@@ -660,8 +660,9 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
 // none since the last call); resets it.
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeTakeProviderReport(JNIEnv* env, jclass /*clazz*/) {
+  // Paths and ONNX Runtime messages: not Modified UTF-8 (NewStringUTF would abort under CheckJNI).
   const std::string report = sherpa_onnx::TakeProviderReport();
-  return env->NewStringUTF(report.c_str());
+  return sherpaonnx::NewJStringUtf8(env, report);
 }
 
 }  // extern "C"

@@ -665,6 +665,27 @@ TEST_F(ProviderLadderTest, ReportJsonListsEveryAttempt) {
   EXPECT_NE(json.find("{\"provider\":\"cpu\",\"outcome\":\"created\",\"durationMs\":"), std::string::npos) << json;
 }
 
+TEST_F(ProviderLadderTest, ReportJsonIsValidUtf8ForAnyBytes) {
+  // An emoji (4-byte UTF-8, not Modified UTF-8) and an invalid byte in a config path.
+  const std::string emoji = "\xF0\x9F\x98\x80";
+  const std::string entry = "xnnpack:/no/such/" + emoji + "/dir\xFF/p.config";
+  Recorder r;
+  const auto res = r.Run(entry + "\ncpu");
+  ASSERT_TRUE(res.ok);
+  EXPECT_EQ(res.attempts[0].reason, "options_rejected");
+  const std::string json = res.ReportJson();
+  EXPECT_EQ(ValidUtf8(json), json) << json;
+  EXPECT_NE(json.find(emoji), std::string::npos) << json;
+  EXPECT_NE(json.find("dir\xEF\xBF\xBD/p.config"), std::string::npos) << json;
+  EXPECT_EQ(json.find('\xFF'), std::string::npos);
+
+  EXPECT_EQ(ValidUtf8("a\xC3\xA4" + emoji), "a\xC3\xA4" + emoji);
+  EXPECT_EQ(ValidUtf8("\xE6\xB5"), "\xEF\xBF\xBD");             // truncated
+  EXPECT_EQ(ValidUtf8("\xC0\xAF"), "\xEF\xBF\xBD");             // overlong
+  EXPECT_EQ(ValidUtf8("\xED\xA0\x80"), "\xEF\xBF\xBD");         // surrogate
+  EXPECT_EQ(ValidUtf8("x\x80y"), "x\xEF\xBF\xBDy");               // stray continuation
+}
+
 // ---- run failures ------------------------------------------------------------------
 
 TEST_F(ProviderLadderTest, ProviderFailedCodeOnlyOffCpu) {
