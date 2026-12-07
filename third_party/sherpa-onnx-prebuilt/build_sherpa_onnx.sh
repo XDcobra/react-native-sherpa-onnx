@@ -242,6 +242,13 @@ build_abi() {
                 cp -n "$SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/headers/onnxruntime/core/session/"*.h "$SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/headers/" 2>/dev/null || true
             fi
         fi
+        # sherpa-onnx compiles its NNAPI path only when "nnapi_provider_factory.h" is at the top of the header
+        # directory (session.cc: __has_include); the ONNX Runtime layout keeps it in onnxruntime/core/providers/nnapi/.
+        # Without this copy the build silently leaves NNAPI out ("This onnxruntime has no NNAPI support").
+        ORT_STAGED_HEADERS="$SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/headers"
+        if [ -f "$ORT_STAGED_HEADERS/onnxruntime/core/providers/nnapi/nnapi_provider_factory.h" ]; then
+            cp -n "$ORT_STAGED_HEADERS/onnxruntime/core/providers/nnapi/nnapi_provider_factory.h" "$ORT_STAGED_HEADERS/"
+        fi
         if [ ! -f "$SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/jni/$ABI/libonnxruntime.so" ]; then
             echo "Error: staged libonnxruntime.so missing at $SHERPA_SRC/$BUILD_DIR/$ONNXRUNTIME_VERSION/jni/$ABI/"
             echo "Upstream would wget csukuangfj $ONNXRUNTIME_VERSION; refuse to link a mismatched ORT."
