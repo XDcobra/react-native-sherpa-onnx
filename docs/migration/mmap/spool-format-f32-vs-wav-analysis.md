@@ -150,7 +150,7 @@ Das ist sauber, erfordert aber ein `dataOffset` Feld in `PaMmapRegion` / `Offlin
 
 Bei typischen Aufnahmen (≤ 10 Min @ 16 kHz) ist der Unterschied verkraftbar. Bei langen Aufnahmen (1 Stunde) wird er spürbar — aber die Spool-Datei ist temporär und wird nach `release()` gelöscht.
 
-**Für VoiceLab typische Nutzung** (Offline-Toolbox, kurze bis mittlere Aufnahmen): Der 2× Overhead ist **akzeptabel**, weil:
+**Für typische App-Nutzung** (Offline-Toolbox, kurze bis mittlere Aufnahmen): Der 2× Overhead ist **akzeptabel**, weil:
 1. Spool-Dateien sind temporär (gelöscht nach release/cleanup)
 2. iOS gibt großzügig temporären Speicher
 3. Android cacheDir wird vom OS bei Speicherdruck bereinigt

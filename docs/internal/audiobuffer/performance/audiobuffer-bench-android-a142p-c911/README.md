@@ -1,7 +1,7 @@
 # Android A142P — C #9 / #11 cold A/B
 
 **Device:** Nothing A142P, SDK 36.  
-**Pulled:** 2026-11-05 ~10:33 +07 from `com.xdcobra.voicelab` files/.
+**Pulled:** 2026-11-05 ~10:33 +07 from `com.example.app` files/.
 
 | Suite | loggedAt (+07) | Wall ms | RSS Δ | vs prior cold |
 |-------|----------------|--------:|------:|---------------|

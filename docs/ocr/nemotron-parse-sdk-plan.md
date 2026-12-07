@@ -240,7 +240,7 @@ Jest: create/recognize round-trip, alias, missing-`raw` reject, granite tests un
 
 [`docs/ocr-offline.md`](../ocr-offline.md): new family subsection — pack layout, `createOCR({ modelType: 'nemotron_parse' })`, result arm, prompt/stop, “not DocTags”.
 
-Do not change VoiceLab in this plan.
+Do not change consumer apps in this plan.
 
 ---
 
@@ -280,7 +280,7 @@ Do not add the ~1.4 GB pack to the default `test-ocr-host.yml` job. Optional `wo
 - NVIDIA `TableInsertion` / `RepetitionStop`
 - Recognize-time `maxSide`
 - `OcrSpan` class metadata
-- VoiceLab wiring
+- Consumer app wiring
 - Changing granite `doc_vlm` extras
 
 ---

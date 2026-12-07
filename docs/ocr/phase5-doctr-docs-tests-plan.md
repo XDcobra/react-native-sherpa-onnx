@@ -3,7 +3,7 @@
 > **Status**: Plan (do not implement from this file)
 > **Branch**: `feat/add-ocr-doctr`
 > **Depends on**: Phases 1–4 (packs published, DoctrBackend, TS API, detect, download, `ocr.doctr` catalog, host tests, Jest tests)
-> **Explicitly out of scope**: Example App, VoiceLab consumer changes
+> **Explicitly out of scope**: Example App, consumer app changes
 
 ---
 
@@ -280,7 +280,7 @@ Search result: **No `CanDoctrLayout` stubs found.** ✓ (Already cleaned up or n
 ## 6 · What NOT to do
 
 1. **No Example App changes** — example app screens, navigation, or showcase code are explicitly out of scope.
-2. **No VoiceLab consumer changes** — no edits to `voicelab-app` or its feature orchestration.
+2. **No consumer app changes** — no edits to a consumer app or its feature orchestration.
 3. **No new native code** — Phase 5 is docs + tests only; DoctrBackend, factory, bridge are complete from Phase 4.
 4. **No API surface changes** (beyond optional `getDoctrLanguages()` convenience getter) — the TS types, bridge, and native API are frozen.
 5. **No model re-publishing** — packs are already on the `ocr-models` release tag; do not re-run `build_and_upload.js`.

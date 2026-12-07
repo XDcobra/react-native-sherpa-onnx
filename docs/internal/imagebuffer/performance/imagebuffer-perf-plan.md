@@ -348,8 +348,8 @@ Harness JSON pull (harness branch):
 
 ```
 adb logcat -d -s ImageBufferBench:I
-adb exec-out run-as com.xdcobra.voicelab cat files/imagebuffer-bench-all.json
-adb exec-out run-as com.xdcobra.voicelab cat files/imagebuffer-bench.ndjson
+adb exec-out run-as com.example.app cat files/imagebuffer-bench-all.json
+adb exec-out run-as com.example.app cat files/imagebuffer-bench.ndjson
 
 xcrun simctl get_app_container <UDID> com.xdcobra.voiceexample data
 # Documents/imagebuffer-bench-all.json

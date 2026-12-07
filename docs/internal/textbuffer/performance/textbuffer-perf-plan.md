@@ -89,7 +89,7 @@ Host_textbuffer_bench
 | Layer | What | Metrics | May decide ship? |
 |-------|------|---------|------------------|
 | **Host** | `textbuffer_bench` + `textbuffer_host_test` | wall, ops/s, RSS Δ, disk | Prepares portable B/C; **not** final for Bucket D |
-| **Android device** | Example / VoiceLab smokes (A142P-class) | wall, RSS/approx, disk, logcat | Yes for portable + **D-A\*** |
+| **Android device** | Example and consumer app smokes (A142P-class) | wall, RSS/approx, disk, logcat | Yes for portable + **D-A\*** |
 | **iOS device** | Same on **physical iPhone** | wall, RSS / Jetsam, Instruments | Yes for portable + **D-I\***; **sim ≠ Ship?** |
 
 **Shared smoke scenarios** (Android and iOS devices):

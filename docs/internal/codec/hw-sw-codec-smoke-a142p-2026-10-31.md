@@ -1,6 +1,6 @@
 # Codec smoke S0–S5 — 2026-10-31
 
-Example `ffmpeg-vsw` **on** (`sherpaOnnxEnableVideoSwDecoders` / `SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS`). Consumer / VoiceLab default stays **off**.
+Example `ffmpeg-vsw` **on** (`sherpaOnnxEnableVideoSwDecoders` / `SHERPA_ONNX_ENABLE_VIDEO_SW_DECODERS`). The consumer default stays **off**.
 
 | Platform | Device | JSON | Score |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Catalog dump (pre-smoke): [evidence/a142p-video-codecs-2026-10-31.txt](./evidenc
 
 1. **S0–S5 closed** on A142P and iOS Simulator. No further smoke fixes for these cases.
 2. **Default policy** stays `preferHardware`. Mid-stream SW fallback stays PreferHardware-only.
-3. **`ffmpeg-vsw`:** example on; VoiceLab / consumers off (H.264/HEVC patents). S4.2 skip while the example flag is on is correct.
+3. **`ffmpeg-vsw`:** example on; consumers off (H.264/HEVC patents). S4.2 skip while the example flag is on is correct.
 4. **Cascade (D4) is platform-correct:** iOS 4K uses `vt.sw`; Android 4K uses ffmpeg because platform SW HEVC is 1080p-capped.
 5. **`vt.hw` decode catalog** stays gated by `VTIsHardwareDecodeSupported`. Encode stays advertised.
 6. **Lookahead** (up to 8 packets + EOS) stays. No ByteBuffer fallback.

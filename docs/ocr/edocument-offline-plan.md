@@ -334,7 +334,7 @@ Keine offenen Produktpunkte mehr. Implementierung startet erst mit explizitem Au
 - `interleaveDocumentText`; Auto-OCR; natives TextBuffer-Merge.
 - KFX, AZW4, Topaz, DRM-Lesen, DjVu, Office. `archive_read_support_format_all` (ISO/CAB/…).
 - Neues Enable-Flag; `isLibarchiveEnabled()`.
-- Example-App (Phase E), VoiceLab — außer separater Auftrag.
+- Example-App (Phase E), Consumer-Apps — außer separater Auftrag.
 - MOBI Audio / Dictionary / Index; `fromBytes` als Source.
 - `resolveSourceToFilePath` / ganze Archiv-Temp-Kopie / Stream-Trostpfad für Document (D20).
 - PDF-I/O-Umbau **in diesem Ship** — kommt **danach** (siehe §10 Später).

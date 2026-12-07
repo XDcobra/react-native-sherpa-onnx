@@ -271,12 +271,6 @@ Wenn du maximale NVIDIA-Performance willst, beginnt die Reihenfolge meist bei CU
 
 Der wichtigste technische Punkt ist aber ueberall derselbe: Der EP entscheidet nicht nur, wo gerechnet wird, sondern auch, wie der Graph zerlegt, kompiliert, gecacht und gespeichert wird. Genau deshalb unterscheiden sich EPs in Startzeit, Laufzeit, Speicherbedarf und Portabilitaet so deutlich.
 
-## VoiceLab-App
-
-Die hier beschriebenen Execution Providers lassen sich in der Praxis in unserer VoiceLab-App nutzen. Je nach Device und Plattform kann die App den passenden Provider waehlen und so je nach Hardware unterschiedliche Beschleuniger nutzen.
-
-[Google Play](https://play.google.com/store/apps/details?id=com.xdcobra.voicelab) · [App Store](https://apps.apple.com/app/id6761100598) · [Landing page](https://xdcobra.github.io/voice-lab-offline-tools/)
-
 ## Quellen
 
 - [ONNX Runtime Execution Providers](https://onnxruntime.ai/docs/execution-providers/)

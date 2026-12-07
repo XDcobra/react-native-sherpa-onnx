@@ -6,7 +6,7 @@ Isolated suites, 2026-10-30 21:42–21:58 +07. Fixture: bundled **5712×4284** J
 
 | Platform | App | Raw JSON |
 |----------|-----|----------|
-| **Nothing A142P** (`PacmanPro` / `MT6886`), SDK 36 | `com.xdcobra.voicelab` | [imagebuffer-bench-android-24mp/](./imagebuffer-bench-android-24mp/) |
+| **Nothing A142P** (`PacmanPro` / `MT6886`), SDK 36 | `com.example.app` | [imagebuffer-bench-android-24mp/](./imagebuffer-bench-android-24mp/) |
 | iPhone 17 **simulator**, iOS 27 (not a device ranking) | `com.xdcobra.voiceexample` | [imagebuffer-bench-ios-sim-24mp/](./imagebuffer-bench-ios-sim-24mp/) |
 
 All **12/12** suites wrote JSON on both, no `error`. Lazy used **8** files (not 30); parallel used **4** (not 8) to avoid 24MP OOM. PNG is a re-encode of the same photo (**23 107 552 bytes**). ImageIO row copies RGB8 (`rgbBytes=73410624` = 5712×4284×3).
@@ -74,7 +74,7 @@ PSS ~396–421 MB (`pssKb` 395813–421143).
 
 # Appendix: 1080p gradient (Nothing A142P, SDK 36)
 
-Isolated ranking suites from the throwaway example screen, 2026-10-30 19:20–19:30 +07. Force-stop between suites. Device: **Nothing A142P** (`PacmanPro` / Dimensity `MT6886`), Android SDK 36, app `com.xdcobra.voicelab`.
+Isolated ranking suites from the throwaway example screen, 2026-10-30 19:20–19:30 +07. Force-stop between suites. Device: **Nothing A142P** (`PacmanPro` / Dimensity `MT6886`), Android SDK 36, app `com.example.app`.
 
 Fixture: generated **1920×1080 gradient** JPEG/PNG/WebP (ranking preset), 5 repeats, p50 vs named baseline. JPEG on disk is **65 491 bytes** — not a camera photo. Process `rssBytes` / `pssKb` stay ~400–500 MB for every row (app + RN); do **not** rank allocator/RSS from those fields.
 

@@ -1,10 +1,10 @@
 # Cancel clean cut — Internal Reference
 
 > **Status:** Completed (2026-08).
-> **Audience:** SDK maintainers and VoiceLab pipeline authors.
+> **Audience:** SDK maintainers and consumer app pipeline authors.
 > **Follow-up:** Native offline inference cancel — [native-offline-inference-cancel-future-work.md](../future-work/native-offline-inference-cancel-future-work.md) (blocked on sherpa-onnx upstream).
 
-Remove all non-native (“fake”) offline cancellation from the SDK as a **clean cut** (no deprecations, no history), keep every genuine I/O cancel and all live/streaming pipeline stops, then update the SDK example app and VoiceLab (hide the Cancel button during offline batch inference; keep it for live/streaming, the decode phase, and TTS).
+Remove all non-native (“fake”) offline cancellation from the SDK as a **clean cut** (no deprecations, no history), keep every genuine I/O cancel and all live/streaming pipeline stops, then update the SDK example app and consumer apps (hide the Cancel button during offline batch inference; keep it for live/streaming, the decode phase, and TTS).
 
 ---
 
@@ -41,10 +41,10 @@ flowchart TD
 | SDK docs | Remove `abortSignal`/`cancelled` from current user-facing docs; leave migration archives | Done |
 | Example separation | Remove batch `abortSignal`/stop/cancelled UI; spinner while running; keep live overload stop | Done |
 | Example showcase | Remove `abortRef`, offline transcribe/synthesize cancel, Cancel button | Done |
-| VoiceLab executors | Remove SDK-bound `abortSignal` passes; keep app-level `AbortController`/scope teardown | Done |
-| VoiceLab validation | Remove dead `status === 'cancelled'` check in `ttsAudioOutputValidation.ts` | Done |
-| VoiceLab UI | Gate `ProgressPhase` Cancel via `showCancel` (decode, TTS, live plans) | Done |
-| Verify | Typecheck + relevant SDK/VoiceLab test suites; manual smoke | Done |
+| Consumer executors | Remove SDK-bound `abortSignal` passes; keep app-level `AbortController`/scope teardown | Done |
+| Consumer validation | Remove dead `status === 'cancelled'` check in `ttsAudioOutputValidation.ts` | Done |
+| Consumer UI | Gate `ProgressPhase` Cancel via `showCancel` (decode, TTS, live plans) | Done |
+| Verify | Typecheck + relevant SDK/consumer test suites; manual smoke | Done |
 
 ---
 
@@ -110,7 +110,7 @@ Strip `abortSignal` / `'cancelled'` mentions from `docs/tts-offline.md`, `docs/v
 
 ---
 
-## 3. VoiceLab (external consumer)
+## 3. Consumer app (external)
 
 Strip SDK-bound `abortSignal` (TS errors once SDK option types drop the field); keep app-level `AbortController` / `BufferScope` teardown:
 
@@ -144,9 +144,9 @@ App-level cancellation infra (`useRunProgress`, `runCancellation.ts`, `BufferSco
 
 ## 5. Verification
 
-- `tsc` / typecheck SDK + example + VoiceLab to catch removed-field references.
-- Run SDK jest suites for orchestrator, separation, enhancement, VAD; VoiceLab pipeline runner/cancellation tests.
-- Manual smoke: example batch separation (no Stop), offline pipeline showcase (no cancel), streaming screens still stop; VoiceLab offline STT/enhancement/VAD/punctuation (no Cancel during inference), live STT (Cancel shown), any TTS (Cancel shown), decode phase (Cancel shown).
+- `tsc` / typecheck SDK + example + consumer app to catch removed-field references.
+- Run SDK jest suites for orchestrator, separation, enhancement, VAD; consumer pipeline runner/cancellation tests.
+- Manual smoke: example batch separation (no Stop), offline pipeline showcase (no cancel), streaming screens still stop; consumer offline STT/enhancement/VAD/punctuation (no Cancel during inference), live STT (Cancel shown), any TTS (Cancel shown), decode phase (Cancel shown).
 
 ---
 

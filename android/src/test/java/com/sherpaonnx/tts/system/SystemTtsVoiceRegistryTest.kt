@@ -24,9 +24,9 @@ class SystemTtsVoiceRegistryTest {
         localeTagByHint = localeTagByHint,
         voiceDescriptors =
           listOf(
-            SystemTtsVoiceDescriptor("voicelab_supertonic_f1", 0, "VoiceLab F1"),
+            SystemTtsVoiceDescriptor("app_supertonic_f1", 0, "App F1"),
           ),
-        defaultVoiceName = "voicelab_supertonic_f1",
+        defaultVoiceName = "app_supertonic_f1",
         sampleTextByHint =
           mapOf(
             "de" to "Dies ist ein Beispiel für Sprachsynthese.",
@@ -107,7 +107,7 @@ class SystemTtsVoiceRegistryTest {
     assertEquals(0, registry.resolveSid("de-DE", null))
     assertEquals(
       0,
-      registry.resolveSid("de-DE", "voicelab_supertonic_f1"),
+      registry.resolveSid("de-DE", "app_supertonic_f1"),
     )
   }
 }

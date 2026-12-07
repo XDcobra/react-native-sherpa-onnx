@@ -24,7 +24,7 @@ Do not copy `ParseDocTags`, `DocVlmImageOps`, `NemotronParseImageOps`, `Nemotron
 
 This SDK has **not been published**. There is no installed-base contract. If a change makes the public API cleaner (shared VLM extras, one `maxNewTokens`, drop `@deprecated` aliases, rename confusing keys), **do it**. Do not keep a worse shape for “backward compatibility,” and do not add a third copy of an already-awkward union.
 
-Native C++ **backends stay one class per family** (Q1). Shared C++ is helpers, not a mega-backend. The unpublished-API freedom is the **JS / Kotlin / Swift surface** and shared types (`OcrRecognizeResult`, init options, custom-config keys, detect aliases). Example app follows the new API; VoiceLab is still out of this plan.
+Native C++ **backends stay one class per family** (Q1). Shared C++ is helpers, not a mega-backend. The unpublished-API freedom is the **JS / Kotlin / Swift surface** and shared types (`OcrRecognizeResult`, init options, custom-config keys, detect aliases). Example app follows the new API; consumer apps are still out of this plan.
 
 ### Locked
 

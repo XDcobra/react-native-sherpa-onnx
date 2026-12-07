@@ -680,6 +680,6 @@ Phase 5 may turn the strict file into a required CI artifact. Phase 2 only has t
 - Skipping the 2048 upscale, letterboxing instead of the HF tile grid, or treating `<image>` as one embedding.
 - Parsing `vocab.json` / `merges.txt` in addition to `tokenizer.json`.
 - Sharing a new JSON library or moving the `OCR_LOGI` macro out of each backend.
-- Example app / VoiceLab.
+- Example app and consumer apps.
 - Checking in `build/ocr-models/` or `dist/ocr-models/`.
 ]]

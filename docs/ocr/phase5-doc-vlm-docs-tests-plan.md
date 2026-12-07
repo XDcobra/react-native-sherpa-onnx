@@ -3,7 +3,7 @@
 > **Status**: Plan (do not implement from this file)
 > **Branch**: `feat/add-ocr-doc-vlm`
 > **Depends on**: Phases 1–4 (pack `docvlm-granite-258m` on tag `ocr-models`, `DocVlmBackend`, factory + TS API, detect, download, `ocr.doc_vlm` hints, host tests, Jest tests)
-> **Explicitly out of scope**: Example App, VoiceLab consumer changes
+> **Explicitly out of scope**: Example App, consumer app changes
 > High-level contract: [`.cursor/plans/ocr_doc_vlm_family_547b4fa4.plan.md`](../../.cursor/plans/ocr_doc_vlm_family_547b4fa4.plan.md)
 
 Phases 1–4 are in the tree. This phase updates the user-facing docs to the three-family API, including the `recognize` return value and the Microsoft contrib-op requirement, and closes the Jest / host gaps that are still open. It does not change recognize, DocTags, detect, or the pack.
@@ -343,7 +343,7 @@ Searched and clean:
 | `test/cpp/CMakeLists.txt` | Timeout stays 300. Sources already listed. |
 | `test/fixtures/ocr/expected/docvlm_en_hello.json` | Do not invent an oracle. |
 | `android/src/main/cpp/ocr/**` | Behavior frozen. |
-| Example app, `voicelab-app` | Out of scope. |
+| Example app, consumer apps | Out of scope. |
 
 ---
 
@@ -390,7 +390,7 @@ Searched and clean:
 ## 6 · What NOT to do
 
 1. **No Example App changes** — screens, navigation, and showcase code stay out of the epic.
-2. **No VoiceLab changes.**
+2. **No consumer app changes.**
 3. **No native behavior changes** — factory, backend, detect, JNI, and Kotlin are frozen. Comment-only edits are the `types.ts` lines in §3 and the host-test header.
 4. **No API surface changes** — do not add `getDocVlmLanguages()`, catalog `entries`, a `supportsDocVlm` probe, a new `OcrErrorCode`, or per-recognize `maxNewTokens`.
 5. **No model re-publish** — do not run `build_and_upload.js` for this pack.

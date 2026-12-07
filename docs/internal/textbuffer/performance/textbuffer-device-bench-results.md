@@ -15,8 +15,8 @@ Raw pulls:
 
 ```bash
 adb logcat -d -s TextBufferBench:I
-adb exec-out run-as com.xdcobra.voicelab cat files/textbuffer-bench-all.json
-adb exec-out run-as com.xdcobra.voicelab cat files/textbuffer-bench.ndjson
+adb exec-out run-as com.example.app cat files/textbuffer-bench-all.json
+adb exec-out run-as com.example.app cat files/textbuffer-bench.ndjson
 ```
 
 ## How to pull (iOS Simulator)
@@ -27,7 +27,7 @@ DATA=$(xcrun simctl get_app_container "$UDID" com.xdcobra.voiceexample data)
 cp "$DATA/Documents/textbuffer-bench-all.json" .
 cp "$DATA/Documents/textbuffer-bench.ndjson" .
 xcrun simctl spawn "$UDID" log show --last 3h --style compact \
-  --predicate 'processImagePath CONTAINS "VoiceLab" AND eventMessage CONTAINS "[TextBufferBench]"'
+  --predicate 'processImagePath CONTAINS "ExampleApp" AND eventMessage CONTAINS "[TextBufferBench]"'
 ```
 
 ## Android Bucket B — Nothing A142P (sdk 36)

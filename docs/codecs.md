@@ -86,7 +86,7 @@ JPEG/PNG on Android 24–29 and `software` use stb. `hardware` on API 24–29 �
 
 Default FFmpeg already has audio, native VP9 decode, and `libvpx-vp9` encode (when the pin includes libvpx). H.264/HEVC SW **decode** stays in the opt-in `ffmpeg-vsw` variant so default install size and patent surface stay unchanged. H.264/HEVC **patents** are separate from LGPL-2.1.
 
-The example app opts in. VoiceLab and other consumers keep it **off**. Availability is `avcodec_find_decoder` at runtime; missing → `VIDEO_SW_DECODER_DISABLED`.
+The example app opts in. Consumer apps keep it **off**. Availability is `avcodec_find_decoder` at runtime; missing → `VIDEO_SW_DECODER_DISABLED`.
 
 | Flag | Artifact |
 | --- | --- |

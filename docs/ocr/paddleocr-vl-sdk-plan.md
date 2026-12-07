@@ -12,7 +12,7 @@ Implement a **new** family with its **own backend class**. Do not reuse `DocVlmB
 
 Q1–Q7 in the findings are locked. This plan only sequences the work.
 
-The SDK is **unpublished**. Public API may break when a change is cleaner (shared VLM result extras, drop deprecated aliases, rename keys). Do not preserve a worse surface for compatibility. Native **backends** stay one class per family; shared C++ is helpers only. Example follows the new API; VoiceLab is out of this plan.
+The SDK is **unpublished**. Public API may break when a change is cleaner (shared VLM result extras, drop deprecated aliases, rename keys). Do not preserve a worse surface for compatibility. Native **backends** stay one class per family; shared C++ is helpers only. Example follows the new API; consumer apps are out of this plan.
 
 Android first. Log tag `[SherpaOnnx:ocr]`, prefix `paddleocr_vl`. Gate with existing `OCR_LOGI` / `__DEV__` on TS. Do not publish GitHub / HF packs unless asked.
 
@@ -264,7 +264,7 @@ Jest: create/recognize round-trip, alias, missing-`raw` reject, `paddleocr` is s
 
 Root README OCR models table: one row, same style as Granite / Nemotron (no extra bold).
 
-Do not change VoiceLab in this plan.
+Do not change consumer apps in this plan.
 
 ---
 
@@ -305,7 +305,7 @@ Do not add a multi-GB pack to the default `test-ocr-host.yml` job. Optional `wor
 - PP-DocLayoutV3 two-stage pipeline
 - `Spotting:` / chart / seal prompts and `<LOC_*>` spans
 - Recognize-time `maxPixels` / `maxSide`
-- VoiceLab wiring
+- Consumer app wiring
 - Community `iaa2005` int8 graphs
 - Keeping deprecated public aliases solely for compatibility
 

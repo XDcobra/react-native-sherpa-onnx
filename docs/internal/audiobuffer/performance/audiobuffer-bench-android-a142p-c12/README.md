@@ -1,6 +1,6 @@
 # A142P — post C #1/#2 cold pulls
 
-- **Device:** Nothing A142P, `com.xdcobra.voicelab`
+- **Device:** Nothing A142P, `com.example.app`
 - **Code:** block-memcpy ring (`writeRingContiguous` / `readRingContiguous` in `PaLiveEntry.h`)
 - **Protocol:** force-stop between suites (user-driven)
 

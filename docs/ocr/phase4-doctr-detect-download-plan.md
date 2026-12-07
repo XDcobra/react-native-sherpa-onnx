@@ -706,7 +706,7 @@ TEST(CuratedLanguageCatalog, OcrDoctrPackRowsForKnownIds) {
 |----------|-----|-------------|
 | End-to-end Android/iOS integration test with real doctr pack download | E2E test scope; requires device | Phase 5 |
 | Offline OCR API documentation updates for doctr | Phase 5 documentation | Phase 5 |
-| Consumer app (VoiceLab) integration of doctr packs | App-layer concern | Phase 5 |
+| Consumer app integration of doctr packs | App-layer concern | Phase 5 |
 | Per-language model selection for doctr (vocab switching) | Doctr packs are single-vocab; no per-language model needed | Future |
 | Word-level granularity in DoctrBackend | Backend limitation, not catalog/detect | Future |
 | Additional doctr pack variants (e.g. quantized, int8) | Separate pack-publish workflow | Future |

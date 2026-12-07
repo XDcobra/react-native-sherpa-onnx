@@ -6,8 +6,8 @@
   },
   "updatedAt": "2026-10-31T07:31:44.058Z",
   "paths": [
-    "/data/user/0/com.xdcobra.voicelab/files/codec-smoke-results.json",
-    "/storage/emulated/0/Android/data/com.xdcobra.voicelab/files/codec-smoke-results.json"
+    "/data/user/0/com.example.app/files/codec-smoke-results.json",
+    "/storage/emulated/0/Android/data/com.example.app/files/codec-smoke-results.json"
   ],
   "cases": {
     "S0.1": {
@@ -526,7 +526,7 @@
           "ok": true,
           "value": {
             "kind": "fs",
-            "path": "/data/data/com.xdcobra.voicelab/cache/codec-smoke/1793431885102-0df4ej.mp4"
+            "path": "/data/data/com.example.app/cache/codec-smoke/1793431885102-0df4ej.mp4"
           }
         },
         {
@@ -565,7 +565,7 @@
       "actual": {
         "export": {
           "kind": "fs",
-          "path": "/data/data/com.xdcobra.voicelab/cache/codec-smoke/1793431887339-z64uv8.mp4"
+          "path": "/data/data/com.example.app/cache/codec-smoke/1793431887339-z64uv8.mp4"
         },
         "catalog": {
           "ramClass": "high",
@@ -1295,7 +1295,7 @@
       "actual": {
         "export": {
           "kind": "fs",
-          "path": "/data/data/com.xdcobra.voicelab/cache/codec-smoke/1793431892736-zk5o7q.mp4"
+          "path": "/data/data/com.example.app/cache/codec-smoke/1793431892736-zk5o7q.mp4"
         },
         "video": {
           "bufferId": "vid_off_cca77773-cd48-4a25-9ddd-c90722a6f02a",
@@ -1369,7 +1369,7 @@
         },
         "secondExport": {
           "kind": "fs",
-          "path": "/data/data/com.xdcobra.voicelab/cache/codec-smoke/1793431896495-hx2jtl.mp4"
+          "path": "/data/data/com.example.app/cache/codec-smoke/1793431896495-hx2jtl.mp4"
         },
         "video": {
           "bufferId": "vid_off_7be30698-a3b3-4e22-b3db-d3c36e536e51",

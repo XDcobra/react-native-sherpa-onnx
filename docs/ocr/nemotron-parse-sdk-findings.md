@@ -331,7 +331,7 @@ Today `OcrRecognizeResult` is a discriminant on `family`:
 | `ppocr` / `doctr` | `spanCount` only (text/spans on `textOut`) |
 | `doc_vlm` | `doctags`, `markdown` (lossy from DocTags), `complete` (`</doctag>`), `stopReason`: `doctag_end` \| `eos` \| `max_new_tokens` \| `invalid_sequence` |
 
-Nemotron’s stream is **not DocTags**. Stuffing it into `doctags` would lie to every consumer (example “DocTags” tab, VoiceLab parsers, `ParseDocTags`). Unpublished SDK is not an excuse to alias.
+Nemotron’s stream is **not DocTags**. Stuffing it into `doctags` would lie to every consumer (example “DocTags” tab, consumer parsers, `ParseDocTags`). Unpublished SDK is not an excuse to alias.
 
 **Locked:** a **new arm**, new C++ `raw_utf8` (do not reuse `doctags_utf8`):
 

@@ -27,7 +27,7 @@
                     "speedupVsBaseline": 0.561866
                 }
             ],
-            "jpegPath": "/data/user/0/com.xdcobra.voicelab/cache/imagebuffer-bench/phone-24mp.jpg",
+            "jpegPath": "/data/user/0/com.example.app/cache/imagebuffer-bench/phone-24mp.jpg",
             "jpegBytes": 3280007,
             "loggedAt": "2026-10-30T21:44:13.485+07:00",
             "device": {
@@ -426,7 +426,7 @@
                     "error": ""
                 }
             ],
-            "jpegPath": "/data/user/0/com.xdcobra.voicelab/cache/imagebuffer-bench/phone-24mp.jpg",
+            "jpegPath": "/data/user/0/com.example.app/cache/imagebuffer-bench/phone-24mp.jpg",
             "jpegBytes": 3280007,
             "needsPlatformHw": true,
             "loggedAt": "2026-10-30T21:58:20.789+07:00",

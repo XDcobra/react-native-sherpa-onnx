@@ -88,7 +88,7 @@ Host_audiobuffer_bench
 | Layer | What | Metrics | May decide ship? |
 |-------|------|---------|------------------|
 | **Host** | `audiobuffer_bench` + `audiobuffer_host_test` | wall, samples/s, RSS Δ, disk | Prepares portable B/C; **not** final for Bucket D; alone insufficient for “keep on both” |
-| **Android device** | Example / VoiceLab smokes on phone (A142P-class) | wall, RSS/approx, disk, logcat tags | Yes for portable + **D-A\*** rows |
+| **Android device** | Example and consumer app smokes on phone (A142P-class) | wall, RSS/approx, disk, logcat tags | Yes for portable + **D-A\*** rows |
 | **iOS device** | Same scenarios on **physical iPhone** | wall, RSS / Jetsam risk, Instruments | Yes for portable + **D-I\*** rows; **sim is not enough** |
 
 **Shared smoke scenarios** (Android and iOS devices):
@@ -346,8 +346,8 @@ Logcat tag: `AudioBufferBench`.
 
 ```bash
 adb logcat -d -s AudioBufferBench:I
-adb exec-out run-as com.xdcobra.voicelab cat files/audiobuffer-bench-all.json
-adb exec-out run-as com.xdcobra.voicelab cat files/audiobuffer-bench.ndjson
+adb exec-out run-as com.example.app cat files/audiobuffer-bench-all.json
+adb exec-out run-as com.example.app cat files/audiobuffer-bench.ndjson
 ```
 
 **Ranking protocol:** one suite per cold start (force-stop between). **Run all B** is smoke only. Optional `durationSec` (10/30/60) for ring/spool suites (default 30).

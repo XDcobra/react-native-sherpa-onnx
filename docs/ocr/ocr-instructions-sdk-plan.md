@@ -650,4 +650,4 @@ Phase 7 verified; verbose spec / prompt / preprocess / crop-translate lines remo
 - Custom/free-form prompts.
 - Multi-model pipelines (layout → per-element VLM). The `crop` + `element` primitives make them composable in app code later without SDK changes.
 - Per-recognize `maxNewTokens` override; the init-time cap stays.
-- VoiceLab migration (separate change after Phase 7).
+- Consumer app migration (separate change after Phase 7).

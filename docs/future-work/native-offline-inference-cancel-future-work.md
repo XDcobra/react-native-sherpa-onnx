@@ -2,7 +2,7 @@
 
 **Status:** Clean cut completed (2026-08) — orchestrator-level “fake” cancel removed. **Blocked on sherpa-onnx upstream** for mid-inference native cancel before a central SDK layer can ship.  
 **Upstream decision (2026-09):** Target is **hard mid-ORT cancel** via ONNX Runtime `RunOptions::SetTerminate` — **not** callback / between-batch cooperative cancel as the product solution. Work starts **core-first** (C++ + C-API); language bindings follow after the C contract is stable.  
-**Related (done):** [Cancel clean cut (internal)](../internal/cancel-clean-cut.md) — SDK, example app, and VoiceLab.  
+**Related (done):** [Cancel clean cut (internal)](../internal/cancel-clean-cut.md) — SDK, example app, and consumer apps.  
 **Archival context:** Pre-removal API design lives in `docs/migration/**` (orchestrator ADRs, segmentation transfer plans). Those records are **historical**; current user-facing docs no longer mention offline `abortSignal` or `'cancelled'` result status.
 
 ---
@@ -60,7 +60,7 @@ Stopped forwarding `abortSignal` into the orchestrator from:
 ### 2.5 Consumers (outside this repo)
 
 - **Example app:** batch separation Stop / `abortSignal`; offline pipeline showcase Cancel button
-- **VoiceLab:** SDK-bound `abortSignal` on offline executors; Cancel button gated so it is **hidden during offline batch inference** (except decode/ingest, TTS, and live/streaming plans)
+- **Consumer apps:** SDK-bound `abortSignal` on offline executors; Cancel button gated so it is **hidden during offline batch inference** (except decode/ingest, TTS, and live/streaming plans)
 
 ---
 
@@ -74,7 +74,7 @@ These paths **interrupt actual work** (I/O, threads, pipeline lifecycle) and rem
 | File I/O | encode/save/download abort | `cancelFileIO`, download pause/stop, archive extraction abort |
 | Mic / live capture | stop ingest | `stopMicToLiveAudioBuffer` |
 | Streaming pipelines | pipeline lifecycle | `StreamingPipelineHandle.stop()`, `pipeline.stop()`, `stopStreamingPipeline` (STT, TTS, VAD, separation live overload, …) |
-| App teardown | scope / controller abort | VoiceLab `BufferScope.dispose`, run `AbortController` (live runs, decode phase, navigation cleanup) |
+| App teardown | scope / controller abort | consumer `BufferScope.dispose`, run `AbortController` (live runs, decode phase, navigation cleanup) |
 
 **Rule:** If cancel does not reach native code or a dedicated worker with a stop hook, do not expose it as “Cancel inference” in product UI.
 
@@ -190,7 +190,7 @@ Existing TTS callbacks may remain as optional streaming/progress APIs; they are 
 
 ```mermaid
 flowchart TD
-  app["App / VoiceLab"] --> sdkCancel["SDK cancel handle or signal"]
+  app["App"] --> sdkCancel["SDK cancel handle or signal"]
   sdkCancel --> orch["offlineOrchestrator stop new segments"]
   sdkCancel --> native["Feature native session Cancel"]
   native --> sherpa["sherpa-onnx RunOptions.SetTerminate"]
@@ -226,7 +226,7 @@ Avoid duplicating the pre-2026 JS-only `'cancelled'` without native backing. Do 
 
 When native offline cancel ships:
 
-- VoiceLab can show Cancel during offline `engineRunning` for features that support it.
+- A consumer app can show Cancel during offline `engineRunning` for features that support it.
 - Example app batch screens can restore Stop **only** if bound to the new SDK cancel handle.
 - Re-enable SDK tests that prove **native** abort (logcat / native trace of terminate), not only JS early return between mocked segments.
 
@@ -252,7 +252,7 @@ When native offline cancel ships:
 
 - [ ] Vendor bump Android/iOS native deps.
 - [ ] Bridge cancel into engine handles; restore orchestrator (stop new segments + native `Cancel()`).
-- [ ] Unified TS types + docs; Example app + VoiceLab Cancel wiring; remove temporary gating.
+- [ ] Unified TS types + docs; Example app + consumer Cancel wiring; remove temporary gating.
 - [ ] Platform tests: long batch cancel on mid-range Android (native abort, not JS-only).
 
 ---

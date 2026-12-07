@@ -504,7 +504,7 @@ Leave all of the following for Phase 2+:
 - C++/TS detect: `OcrModelKind::kDocVlm`, `CanDocVlmLayout`, parsing `family` inside `ocr_manifest.json`, aliases, path fill, success guards.
 - `catalog.json` domain `ocr.doc_vlm`, download `catalogHints` for this id, `docs/ocr-offline.md`.
 - A second archive (q4, q4f16, fp16, int8, uint8, bnb4, or PaddleOCR-VL).
-- Example app / VoiceLab wiring.
+- Example app and consumer app wiring.
 - Rewriting ppocr or doctr archive layouts, or renaming `ocr_manifest.json`.
 - Hand-editing generated catalog output instead of running `yarn generate:model-language-catalog`.
 - Re-uploading an archive that is already on the tag. The script skips existing names; a bad first upload has to be deleted on the release by a person before a corrected archive can be published under the same id.

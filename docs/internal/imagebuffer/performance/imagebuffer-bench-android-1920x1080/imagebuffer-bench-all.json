@@ -26,7 +26,7 @@
                     "speedupVsBaseline": 0.442926
                 }
             ],
-            "jpegPath": "/data/user/0/com.xdcobra.voicelab/cache/imagebuffer-bench/bench_photo.jpg",
+            "jpegPath": "/data/user/0/com.example.app/cache/imagebuffer-bench/bench_photo.jpg",
             "jpegBytes": 65491,
             "loggedAt": "2026-10-30T19:20:05.433+07:00",
             "device": {
@@ -412,7 +412,7 @@
                     "error": ""
                 }
             ],
-            "jpegPath": "/data/user/0/com.xdcobra.voicelab/cache/imagebuffer-bench/bench_photo.jpg",
+            "jpegPath": "/data/user/0/com.example.app/cache/imagebuffer-bench/bench_photo.jpg",
             "jpegBytes": 65491,
             "needsPlatformHw": true,
             "loggedAt": "2026-10-30T19:30:11.040+07:00",

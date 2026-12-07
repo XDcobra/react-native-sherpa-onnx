@@ -778,7 +778,7 @@ Link fix in §8 is part of this gate: `ppocr_host_test` and `doctr_host_test` mu
 | `docs/ocr-offline.md`, `docs/model-languages.md`, `docs/feature-pipelines.md`, README, including the GroupQueryAttention sentence | Phase 5 |
 | CI job that downloads `docvlm-granite-258m` (`test-ocr-host.yml`) | Phase 5 |
 | Strict golden `DOCVLM_STRICT_GOLDEN` promotion | Phase 5 |
-| Example app / VoiceLab | Out of scope for the whole epic |
+| Example app and consumer apps | Out of scope for the whole epic |
 | Rebuilding ONNX Runtime to add contrib ops, or a public “device supports doc_vlm” API | Not this epic unless a later decision says otherwise |
 | Temperature, top-p, beams, logprobs, `confidence` other than `1` | Phase 2 decision, still closed |
 | Per-recognize `maxNewTokens` | Would be a new load or a backend setter; v1 is init-only |

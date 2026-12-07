@@ -48,7 +48,7 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 - The **float buffer** used after resample/trim is **not bit-identical** across platforms (e.g. different `voice_ref_hash` in diagnostics) --> **voice embedding** can differ.
 - **LM trajectory / EOS timing** can differ --> **large differences in audio duration** for the same text (observed: one platform hitting `max_frames` on a chunk while the other exits much earlier). This persisted with **`provider=cpu`** on iOS, so it is **not** explained by “iOS always uses CoreML.”
 
-**SDK / product angle:** Pocket **voice cloning on iOS** is **higher risk** for consistent QA than on Android in our testing. Apps that need dependable cloning UX on iOS may prefer **Zipvoice** for cloning there; Pocket remains an option especially on Android. See the full write-up for VoiceLab’s documented policy and next steps.
+**SDK / product angle:** Pocket **voice cloning on iOS** is **higher risk** for consistent QA than on Android in our testing. Apps that need dependable cloning UX on iOS may prefer **Zipvoice** for cloning there; Pocket remains an option especially on Android. See the full write-up for the documented policy and next steps.
 
 **Scope:** Behavior is driven by **sherpa-onnx** (model + C++ inference), not by the React Native bridge. There is no single-line SDK fix for the underlying **numerics / parity** problem.
 

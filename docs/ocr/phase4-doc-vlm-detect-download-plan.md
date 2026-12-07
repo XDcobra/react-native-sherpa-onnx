@@ -478,7 +478,7 @@ ctest -R 'model_detect_test|curated_language_catalog_test' --output-on-failure
 | `test/fixtures/ocr-models-structure.txt`, `ocr-models-expected.csv` | Granite block and expected type are already there. |
 | `src/download/paths.ts`, `github-xdcobra.ts`, `github-asset-rules.ts`, `catalogDetectCategories.ts` | OCR `tar.bz2` on tag `ocr-models` already lists this asset once the filter test names it. |
 | `docs/ocr-offline.md`, `docs/model-languages.md`, `docs/feature-pipelines.md`, README | Phase 5. |
-| Example app / VoiceLab | Out of the epic. |
+| Example app and consumer apps | Out of the epic. |
 | `DetectionSource` | No new enumerator. Manifest selection is still `kFileListing`. |
 
 Every `switch` on `OcrModelKind` listed in §11.1 needs a `kDocVlm` arm. A missing arm that falls through `default` returns `"unknown"` or an empty requirement list and drops the family out of unified detect or validate.
@@ -528,7 +528,7 @@ One commit is enough when the user asks for it: detect + catalog regeneration + 
 | CI job that downloads `docvlm-granite-258m` (`test-ocr-host.yml`) | Phase 5 |
 | Host golden `DOCVLM_STRICT_GOLDEN` | Phase 5 |
 | Jest E2E that calls native `createOCR` + `recognize` on a device | Phase 5 |
-| Example app / VoiceLab | Out of the epic |
+| Example app and consumer apps | Out of the epic |
 | Second weight variant, int8 filenames, PDF pages | Later |
 | Editing `DocVlmBackend`, recognize extras, or `maxNewTokens` | Phase 2–3, done |
 | Rebuilding ONNX Runtime | Not this epic |

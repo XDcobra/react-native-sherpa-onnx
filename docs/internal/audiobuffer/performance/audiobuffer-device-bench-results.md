@@ -7,7 +7,7 @@
 
 ```bash
 # Android
-adb exec-out run-as com.xdcobra.voicelab cat files/audiobuffer-bench-all.json
+adb exec-out run-as com.example.app cat files/audiobuffer-bench-all.json
 
 # iOS Simulator
 xcrun simctl get_app_container <UDID> com.xdcobra.voiceexample data

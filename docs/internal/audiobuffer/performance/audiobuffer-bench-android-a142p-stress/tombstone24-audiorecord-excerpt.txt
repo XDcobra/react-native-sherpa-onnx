@@ -3,8 +3,8 @@
       #13 pc 0000000000083c4c  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+236) (BuildId: 9eace478b8cf6dcaddbfd39bbaa7f956)
       #14 pc 0000000000076150  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: 9eace478b8cf6dcaddbfd39bbaa7f956)
 --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- ---
-Cmdline: com.xdcobra.voicelab
-pid: 10902, tid: 10979, name: sherpa-audiobuf  >>> com.xdcobra.voicelab <<<
+Cmdline: com.example.app
+pid: 10902, tid: 10979, name: sherpa-audiobuf  >>> com.example.app <<<
 uid: 10862
 tagged_addr_ctrl: 0000000000000001 (PR_TAGGED_ADDR_ENABLE)
 pac_enabled_keys: 000000000000000f (PR_PAC_APIAKEY, PR_PAC_APIBKEY, PR_PAC_APDAKEY, PR_PAC_APDBKEY)
@@ -31,27 +31,27 @@ backtrace:
       #08 pc 000000000087a970  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JValue*)+1884) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #09 pc 00000000006fce54  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)+284) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #10 pc 00000000002fde48  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+8) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
-      #11 pc 000000000000743c  [anon:dalvik-classes6.dex extract...dcobra.voicelab-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.audiobuffer.AudioBenchLog.captureOnce+0)
+      #11 pc 000000000000743c  [anon:dalvik-classes6.dex extract...example.app-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.audiobuffer.AudioBenchLog.captureOnce+0)
       #12 pc 000000000087ab14  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JValue*)+2304) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #13 pc 00000000006fce54  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)+284) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #14 pc 00000000002fde48  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+8) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
-      #15 pc 0000000000006a24  [anon:dalvik-classes6.dex extract...dcobra.voicelab-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.audiobuffer.AudioBenchLog.runDa4AudioRecord+0)
+      #15 pc 0000000000006a24  [anon:dalvik-classes6.dex extract...example.app-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.audiobuffer.AudioBenchLog.runDa4AudioRecord+0)
       #16 pc 000000000087ab14  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JValue*)+2304) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #17 pc 00000000006fcf7c  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)+580) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #18 pc 00000000002fde48  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+8) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
-      #19 pc 0000000000014ec4  [anon:dalvik-classes7.dex extract...dcobra.voicelab-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule.runAudioBufferBenchOnWorker+0)
+      #19 pc 0000000000014ec4  [anon:dalvik-classes7.dex extract...example.app-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule.runAudioBufferBenchOnWorker+0)
       #20 pc 000000000087ab14  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JValue*)+2304) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #21 pc 00000000006fce54  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)+284) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #22 pc 00000000002fde48  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+8) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
-      #23 pc 0000000000027524  [anon:dalvik-classes7.dex extract...dcobra.voicelab-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule.runAudioBufferBench$lambda$20+0)
+      #23 pc 0000000000027524  [anon:dalvik-classes7.dex extract...example.app-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule.runAudioBufferBench$lambda$20+0)
       #24 pc 000000000087ab14  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JValue*)+2304) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #25 pc 00000000006fce54  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)+284) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #26 pc 00000000002fde48  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+8) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
-      #27 pc 0000000000016868  [anon:dalvik-classes7.dex extract...dcobra.voicelab-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule.$r8$lambda$3uQMZtnXnI-uODzBm0afzklHr-U+0)
+      #27 pc 0000000000016868  [anon:dalvik-classes7.dex extract...example.app-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule.$r8$lambda$3uQMZtnXnI-uODzBm0afzklHr-U+0)
       #28 pc 000000000087ab14  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JValue*)+2304) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #29 pc 00000000006fce54  /apex/com.android.art/lib64/libart.so (void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)+284) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #30 pc 00000000002fde48  /apex/com.android.art/lib64/libart.so (ExecuteSwitchImplAsm+8) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
-      #31 pc 000000000000ed50  [anon:dalvik-classes7.dex extract...dcobra.voicelab-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule$$ExternalSyntheticLambda15.run+0)
+      #31 pc 000000000000ed50  [anon:dalvik-classes7.dex extract...example.app-IkVvdlIPyHShfeREoifM3g==/base.apk] (com.sherpaonnx.SherpaOnnxModule$$ExternalSyntheticLambda15.run+0)
       #32 pc 00000000002fda80  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute(art::Thread*, art::CodeItemDataAccessor const&, art::ShadowFrame&, art::JValue, bool, bool) (.__uniq.112435418011751916792819755956732575238.llvm.8613519112829971472)+360) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #33 pc 00000000002fd404  /apex/com.android.art/lib64/libart.so (artQuickToInterpreterBridge+916) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
       #34 pc 00000000002c24d8  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+88) (BuildId: cecb684d19b4f44ee3cbd66142c315f4)
@@ -65,8 +65,8 @@ backtrace:
       #42 pc 0000000000083c4c  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+236) (BuildId: 9eace478b8cf6dcaddbfd39bbaa7f956)
       #43 pc 0000000000076150  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: 9eace478b8cf6dcaddbfd39bbaa7f956)
 --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- ---
-Cmdline: com.xdcobra.voicelab
-pid: 10902, tid: 10983, name: ScrollPolicy  >>> com.xdcobra.voicelab <<<
+Cmdline: com.example.app
+pid: 10902, tid: 10983, name: ScrollPolicy  >>> com.example.app <<<
 uid: 10862
 tagged_addr_ctrl: 0000000000000001 (PR_TAGGED_ADDR_ENABLE)
 pac_enabled_keys: 000000000000000f (PR_PAC_APIAKEY, PR_PAC_APIBKEY, PR_PAC_APDAKEY, PR_PAC_APDBKEY)
@@ -98,8 +98,8 @@ backtrace:
       #13 pc 0000000000083c4c  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+236) (BuildId: 9eace478b8cf6dcaddbfd39bbaa7f956)
       #14 pc 0000000000076150  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: 9eace478b8cf6dcaddbfd39bbaa7f956)
 --- --- --- --- --- --- --- --- --- --- --- --- --- --- --- ---
-Cmdline: com.xdcobra.voicelab
-pid: 10902, tid: 10984, name: AudioRecord  >>> com.xdcobra.voicelab <<<
+Cmdline: com.example.app
+pid: 10902, tid: 10984, name: AudioRecord  >>> com.example.app <<<
 uid: 10862
 tagged_addr_ctrl: 0000000000000001 (PR_TAGGED_ADDR_ENABLE)
 pac_enabled_keys: 000000000000000f (PR_PAC_APIAKEY, PR_PAC_APIBKEY, PR_PAC_APDAKEY, PR_PAC_APDBKEY)
