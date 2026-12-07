@@ -584,20 +584,6 @@ SttInitializeResult SttWrapper::initialize(
             result.error = std::string(kSttErrorOutOfMemory) +
                            ": Not enough memory to load the speech-to-text model: " + e.what();
             return result;
-        } catch (const std::exception& e) {
-            LOGE("Failed to create recognizer: %s", e.what());
-            result.success = false;
-            // An allocation failure ONNX Runtime caught and rethrew as text is out of memory too.
-            result.error = IsOutOfMemory(e)
-                ? std::string(kSttErrorOutOfMemory) +
-                      ": Not enough memory to load the speech-to-text model: " + e.what()
-                : std::string("STT_INIT_FAILED: ") + e.what();
-            return result;
-        } catch (...) {
-            LOGE("Unknown exception during recognizer creation");
-            result.success = false;
-            result.error = "STT_INIT_FAILED: Unknown exception during recognizer creation";
-            return result;
         }
 
         pImpl->lastConfig = config;
@@ -927,12 +913,6 @@ SttInitializeResult SttWrapper::initializeCustom(
         } catch (const std::bad_alloc& e) {
             result.error = std::string(kSttErrorOutOfMemory) +
                            ": Not enough memory to load the speech-to-text model: " + e.what();
-            return result;
-        } catch (const std::exception& e) {
-            result.error = IsOutOfMemory(e)
-                ? std::string(kSttErrorOutOfMemory) +
-                      ": Not enough memory to load the speech-to-text model: " + e.what()
-                : std::string("STT_INIT_FAILED: ") + e.what();
             return result;
         }
 

@@ -90,8 +90,6 @@ int ToIntOr(const std::string& s, int def) {
   }
 }
 
-bool IsTrue(const std::string& v) { return v == "1" || v == "true" || v == "TRUE" || v == "True"; }
-
 // Session keys of a caller's `<name>:<file>`, applied like sherpa-onnx's GetSessionOptionsImpl does.
 void ApplySessionKeys(const OrtApi* api, OrtSessionOptions* options, const OrtOptionMap& keys) {
   for (const auto& kv : keys) {
@@ -120,6 +118,8 @@ void ApplySessionKeys(const OrtApi* api, OrtSessionOptions* options, const OrtOp
 }
 
 #if defined(__ANDROID__) && defined(SHERPA_ONNX_HAS_NNAPI_FACTORY)
+bool IsTrue(const std::string& v) { return v == "1" || v == "true" || v == "TRUE" || v == "True"; }
+
 // NNAPI_FLAG_* keys of an `nnapi:<file>` as the flags bit set; false (with *error) for a key
 // the NNAPI EP does not have.
 bool NnapiFlags(const OrtOptionMap& keys, uint32_t* flags, std::string* error) {
