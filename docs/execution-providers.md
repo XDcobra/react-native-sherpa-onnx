@@ -12,11 +12,11 @@ Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPA
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
   - [AccelerationSupport](#accelerationsupport)
-  - [getQnnSupport()](#getqnnsupportmodelbase64)
+  - [getQnnSupport()](#getqnnsupportmodelbase64-provider)
   - [getDeviceQnnSoc()](#getdeviceqnnsoc)
-  - [getNnapiSupport()](#getnnapisupportmodelbase64)
-  - [getXnnpackSupport()](#getxnnpacksupportmodelbase64)
-  - [getCoreMlSupport()](#getcoremlsupportmodelbase64)
+  - [getNnapiSupport()](#getnnapisupportmodelbase64-provider)
+  - [getXnnpackSupport()](#getxnnpacksupportmodelbase64-provider)
+  - [getCoreMlSupport()](#getcoremlsupportmodelbase64-provider)
   - [getAvailableProviders()](#getavailableproviders)
 - [Per-Backend Behavior](#per-backend-behavior)
 - [Provider requests, attempts and `executionProvider`](#provider-requests-attempts-and-executionprovider)
@@ -35,7 +35,7 @@ Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI, XNNPA
 | --- | --- | --- |
 | QNN (Qualcomm NPU) | ✅ | Android only — SM8xxx SoCs (SM8850, SM8750, SM8550, …) |
 | NNAPI | ✅ | Android only — `hasAccelerator` ≠ `canInit` (see table) |
-| XNNPACK | ✅ | Android (iOS: see `getXnnpackSupport()`) — CPU-optimized |
+| XNNPACK | ✅ | Android only (ONNX Runtime has none on iOS) — CPU-optimized |
 | Core ML | ✅ | iOS only — iOS 15+ (ONNX Runtime 1.28); the SDK requires iOS 15.1 |
 | Provider list | ✅ | `getAvailableProviders()` — compiled ONNX Runtime EPs |
 | SoC detection | ✅ | `getDeviceQnnSoc()` — Android 12+ |
@@ -75,34 +75,68 @@ An accelerator can change both the speed and the output of a model, and both dep
 
 ```ts
 export type AccelerationSupport = {
-  providerCompiled: boolean;  // ORT execution provider was compiled in
-  hasAccelerator: boolean;    // Hardware is present (NPU, ANE, etc.)
-  canInit: boolean;           // A test session with this EP succeeded
+  providerCompiled: boolean; // ONNX Runtime lists the provider
+  hasAccelerator: boolean;   // the device has the hardware (NPU, GPU, Neural Engine)
+  canInit: boolean;          // a session builds, the provider took a node, the output matches cpu
+  reason?: AccelerationProbeReason; // why canInit is false
+  message?: string;                 // one line of detail for reason
 };
 ```
 
-All `get*Support()` methods return this shape.
+All `get*Support()` methods return this shape. One native probe answers them on both platforms.
 
-- **`providerCompiled`** — The EP is available in the ONNX Runtime build
-- **`hasAccelerator`** — The device has the required hardware
-- **`canInit`** — A test session initialized successfully with this EP. It is a device- and provider-level answer for one test model and never covers runs
+- **`providerCompiled`**: the provider's execution provider is in the ONNX Runtime build.
+- **`hasAccelerator`**: the device has the hardware the provider is for. NNAPI: a GPU or accelerator in the NNAPI device list (Android 10+, `false` below). QNN: the Hexagon backend can be created. Core ML: a Neural Engine. XNNPACK: equal to `providerCompiled` (it is a CPU library).
+- **`canInit`**: all three of the checks below hold. It is a device- and provider-level answer about one model: the probed one. It never covers runs of your engines.
+- **`reason`**: the first check that failed. The pre-check reasons are the ones of `ProviderAttemptReason` (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`), then `create_failed`, `out_of_memory`, `no_nodes`, `placement_unknown`, `run_failed` and `output_mismatch`.
 
-The optional `modelBase64` parameter lets you supply a custom test model (base64-encoded ONNX). When omitted, the SDK uses an embedded minimal test model.
+```mermaid
+flowchart TD
+  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file}
+  B -- fails --> X[canInit false, reason from the pre-check]
+  B -- passes --> C{session builds}
+  C -- no --> X2[create_failed / out_of_memory]
+  C -- yes --> D{provider took at least one node}
+  D -- no --> X3[no_nodes]
+  D -- yes --> E{output equals cpu within tolerance}
+  E -- no --> X4[output_mismatch / run_failed]
+  E -- yes --> OK[canInit true]
+```
+
+How the checks work:
+
+- **Placement.** ONNX Runtime runs every node the provider cannot take on cpu without an error, so a session that builds proves nothing. The probe asks ONNX Runtime which provider took which node and requires at least one for the provider.
+- **Output.** The probe runs the model once on cpu and once on the provider with the same synthetic input (floats from a fixed pattern, dynamic dimensions of 1, integers and booleans 0) and compares the outputs. Floats may differ by 1e-2 absolute plus 1e-2 relative (accelerators run in fp16), integers must be equal. A model that cannot run on cpu with synthetic inputs (a context binary, an input type the probe cannot make) skips this check; the placement check still applies.
+- **Cost.** The probe builds the session twice (provider and cpu) and runs each once. With the built-in model (a few hundred bytes) that is a few milliseconds plus the provider's own compile time; with `modelBase64` it is the load time of that model, twice.
+
+`canInit` says what a session of **this model** does on **this device** with this provider. It does not say that another model, another input shape or a long run works: engines can still fail or place their nodes differently. For an engine, `providerAttempts` and `PROVIDER_FAILED` stay the truth.
+
+Every probe takes the same two optional parameters:
+
+- `modelBase64`: the model whose session is probed (base64 ONNX file). Without it the SDK uses its built-in model (`y = Relu(Gemm(x, W, B))`, float32).
+- `provider`: `'<name>'` or `'<name>:<file>'`, the entries the `provider` option of an engine takes, read by the same parser. The name must be the probed provider, otherwise the call rejects with `PROVIDER_INVALID_REQUEST`.
+
+```ts
+// Does Core ML take the model with ML Program?
+const support = await getCoreMlSupport(modelBase64, 'coreml:/path/mlprogram.config');
+```
 
 ---
 
-### `getQnnSupport(modelBase64?)`
+### `getQnnSupport(modelBase64?, provider?)`
 
 ```ts
-function getQnnSupport(modelBase64?: string): Promise<AccelerationSupport>;
+function getQnnSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
 ```
 
-QNN (Qualcomm AI Engine Direct). Android only; iOS returns all `false`.
+QNN (Qualcomm AI Engine Direct). Android only; iOS answers `reason: 'platform'`.
 
 Requires:
 - Device with Qualcomm SM8xxx SoC
 - QNN runtime libraries in the correct directory (see [QNN Runtime Library Setup](#qnn-runtime-library-setup))
 - QNN-compatible model files (`.onnx` compiled for QNN, or QNN context binary)
+
+Without `modelBase64` the probe uses a QNN context-binary test model. QNN is probed as before; the SDK's own sessions and engines do not select it yet.
 
 ---
 
@@ -121,41 +155,45 @@ Use `soc` for display and `isSupported` to auto-select QNN models in the downloa
 
 ---
 
-### `getNnapiSupport(modelBase64?)`
+### `getNnapiSupport(modelBase64?, provider?)`
 
 ```ts
-function getNnapiSupport(modelBase64?: string): Promise<AccelerationSupport>;
+function getNnapiSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
 ```
 
-Android Neural Networks API. iOS returns all `false`.
+Android Neural Networks API. iOS answers `reason: 'platform'`. Below Android API 27, `canInit` is `false` with `reason: 'os_version'`.
 
-> **Note:** `hasAccelerator` checks for NNAPI hardware support, but `canInit` may still fail if the model uses unsupported NNAPI ops. Always check `canInit` with your actual model if possible.
+```ts
+const nn = await getNnapiSupport(undefined, 'nnapi:/path/nnapi.config'); // NNAPI_FLAG_* keys
+```
+
+`hasAccelerator` comes from the NNAPI device list and is independent of `canInit`: a device with only the reference cpu implementation has no accelerator, and a device with one can still fail `canInit` for a model whose operators NNAPI does not take. Check `canInit` with your own model.
 
 ---
 
-### `getXnnpackSupport(modelBase64?)`
+### `getXnnpackSupport(modelBase64?, provider?)`
 
 ```ts
-function getXnnpackSupport(modelBase64?: string): Promise<AccelerationSupport>;
+function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
 ```
 
-XNNPACK CPU-optimized provider. On iOS `providerCompiled` says whether the bundled ONNX Runtime has XNNPACK; `hasAccelerator` and `canInit` are `false` there.
+XNNPACK CPU-optimized provider, part of the Android ONNX Runtime. On iOS ONNX Runtime has no XNNPACK: `providerCompiled` is `false`, `reason` is `'platform'`.
 
-`hasAccelerator` equals `providerCompiled` (no separate hardware — runs on CPU with optimized kernels).
+`hasAccelerator` equals `providerCompiled` (no separate hardware: it runs on cpu with optimized kernels).
 
 ---
 
-### `getCoreMlSupport(modelBase64?)`
+### `getCoreMlSupport(modelBase64?, provider?)`
 
 ```ts
-function getCoreMlSupport(modelBase64?: string): Promise<AccelerationSupport>;
+function getCoreMlSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
 ```
 
-Apple Core ML. iOS only; Android returns all `false`.
+Apple Core ML. iOS only (iOS 15.1+); Android answers `reason: 'platform'`.
 
 - `providerCompiled`: `CoreMLExecutionProvider` is in ONNX Runtime's provider list.
 - `hasAccelerator`: the device has an Apple Neural Engine that third-party Core ML models can use. iOS 17+: Core ML's `availableComputeDevices`; before iOS 17: the hardware model (A12 and later: `iPhone11,x`+, `iPad8,x`+). Always `false` on the Simulator.
-- `canInit`: a session with plain `provider: 'coreml'` (ONNX Runtime's defaults) builds and **Core ML compiled a model**; the probe gives that session a scratch `ModelCacheDirectory` to look into and removes it afterwards. Without `modelBase64` the probe builds and runs an embedded fp32 MatMul + Add + Relu graph (448 bytes) and checks its output against cpu; with `modelBase64` it builds that model. ONNX Runtime moves nodes Core ML does not take to cpu without an error, so a session that builds alone is not counted.
+- `canInit`: a session with `provider` (plain `'coreml'`: ONNX Runtime's defaults) builds, Core ML took at least one node and its output equals cpu's.
 
 ```ts
 const cml = await getCoreMlSupport();
@@ -178,6 +216,16 @@ List the execution providers of the bundled ONNX Runtime, as ONNX Runtime names 
 
 | Backend | Platform | `providerCompiled` | `hasAccelerator` | `canInit` |
 | --- | --- | --- | --- | --- |
+| **QNN** | Android | QNN EP compiled in ORT | Hexagon (HTP) backend can be created | Session builds, QNN took a node, output matches |
+| **QNN** | iOS | `false` | `false` | `false` (`platform`) |
+| **NNAPI** | Android | NNAPI EP compiled | GPU or accelerator in the NNAPI device list (API 29+) | API 27+; session builds, NNAPI took a node, output matches |
+| **NNAPI** | iOS | `false` | `false` | `false` (`platform`) |
+| **XNNPACK** | Android | XNNPACK EP compiled | = `providerCompiled` | Session builds, XNNPACK took a node, output matches |
+| **XNNPACK** | iOS | `false` | `false` | `false` (`platform`) |
+| **Core ML** | iOS | Core ML in ONNX Runtime's list | Neural Engine present (A12+) | Session builds, Core ML took a node, output matches |
+| **Core ML** | Android | `false` | `false` | `false` (`platform`) |
+
+--- | --- | --- | --- | --- |
 | **QNN** | Android | QNN EP compiled in ORT | SM8xxx SoC detected | Test session passes |
 | **QNN** | iOS | `false` | `false` | `false` |
 | **NNAPI** | Android | NNAPI EP compiled | NNAPI hardware present | Test session passes (op-dependent) |
@@ -362,7 +410,8 @@ import {
   getCoreMlSupport,
 } from 'react-native-sherpa-onnx/provider';
 
-// canInit says a session can be created; it says nothing about speed or output.
+// canInit: a session of the probed model builds, the provider took a node and its output
+// matches cpu. It says nothing about speed or about other models.
 async function providersThatCanInit(): Promise<string[]> {
   const checks =
     Platform.OS === 'ios'
@@ -409,7 +458,9 @@ console.log('Available EPs:', providers);
 | Issue | Solution |
 | --- | --- |
 | `canInit` false for QNN | Check that QNN runtime `.so` files are in jniLibs and the SoC is SM8xxx |
-| `canInit` false for NNAPI | Model may use unsupported ops — test with `modelBase64` of your actual model |
+| `canInit` false for NNAPI | Read `reason`: `os_version` below Android API 27; `no_nodes` when the model's operators are not supported — test with `modelBase64` of your actual model |
+| `canInit` false with `reason: 'no_nodes'` | The session built but the provider took no node (ONNX Runtime ran everything on cpu); the provider does not help this model |
+| `canInit` false with `reason: 'output_mismatch'` | The provider's output differs from cpu's beyond fp16 tolerance; validate the model's output on that provider before you enable it |
 | Provider not in `getAvailableProviders()` | The EP was not compiled into the ORT build; check your `onnxruntime` AAR variant |
 | `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime4j_jni.so` and `libonnxruntime.so` must be from the **same** ORT release. Both come from `com.xdcobra.sherpa:onnxruntime` (sherpa-onnx AAR does not ship `libonnxruntime.so`). Clean/rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
 | Core ML `hasAccelerator` false on Simulator | The Simulator has no Neural Engine; Core ML runs on the Mac's CPU/GPU there and does not predict device behaviour — test on a physical device |
