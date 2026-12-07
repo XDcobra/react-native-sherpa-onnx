@@ -13,6 +13,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <thread>
 #include <vector>
 
@@ -288,6 +289,47 @@ TEST_F(ProviderLadderTest, NnapiNeedsAndroidApi27) {
     const auto res = r.Run("nnapi", EngineKind::kOwnSession);
     EXPECT_TRUE(res.ok) << api;
     EXPECT_EQ(res.execution_provider, "nnapi") << api;
+  }
+}
+
+// The OS boundaries, for an own session and for a sherpa engine alike: NNAPI from API 27,
+// Core ML from iOS 15.1, the Neural Engine compute units from iOS 16.
+TEST_F(ProviderLadderTest, OsBoundariesOfNnapiAndCoreMlForEveryEngineKind) {
+  for (EngineKind kind : {EngineKind::kOwnSession, EngineKind::kSherpa}) {
+    for (const auto& c : {std::make_pair(26, false), std::make_pair(27, true), std::make_pair(34, true),
+                          std::make_pair(35, true)}) {
+      SetHostFactsForTesting(Android(c.first));
+      Recorder r;
+      const auto res = r.Run("nnapi", kind);
+      EXPECT_EQ(res.ok, c.second) << "api " << c.first;
+      if (!c.second) {
+        EXPECT_EQ(Outcomes(res), (V{"nnapi:unavailable/os_version"})) << "api " << c.first;
+      } else {
+        EXPECT_EQ(res.execution_provider, "nnapi") << "api " << c.first;
+      }
+    }
+    const std::vector<std::pair<int, int>> ios = {{15, 0}, {15, 1}, {16, 0}, {17, 0}, {26, 0}};
+    for (const auto& v : ios) {
+      SetHostFactsForTesting(Ios(v.first, v.second));
+      Recorder r;
+      const auto res = r.Run("coreml", kind);
+      const bool supported = v.first > 15 || v.second >= 1;
+      EXPECT_EQ(res.ok, supported) << "ios " << v.first << "." << v.second;
+      if (!supported) EXPECT_EQ(Outcomes(res), (V{"coreml:unavailable/os_version"}));
+    }
+  }
+  TempDir dir;
+  const std::string file = dir.Write("neural.config", "MLComputeUnits=CPUAndNeuralEngine\n");
+  for (const auto& c : {std::make_tuple(15, 1, false), std::make_tuple(15, 4, false),
+                        std::make_tuple(16, 0, true), std::make_tuple(17, 0, true),
+                        std::make_tuple(26, 0, true)}) {
+    SetHostFactsForTesting(Ios(std::get<0>(c), std::get<1>(c)));
+    Recorder r;
+    const auto res = r.Run("coreml:" + file);
+    EXPECT_EQ(res.ok, std::get<2>(c)) << "ios " << std::get<0>(c) << "." << std::get<1>(c);
+    if (!std::get<2>(c)) {
+      EXPECT_EQ(Outcomes(res), (V{"coreml:" + file + ":failed/options_rejected"}));
+    }
   }
 }
 

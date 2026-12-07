@@ -576,6 +576,31 @@ TEST_F(ProviderProbeTest, MessageWithAnEmojiPathIsValidUtf8) {
   EXPECT_EQ(ValidUtf8(r.ToJson()), r.ToJson());
 }
 
+// The probe applies the same OS boundaries as the ladder: NNAPI from API 27, Core ML from iOS 15.1.
+TEST_F(ProviderProbeTest, OsBoundariesOfNnapiAndCoreMl) {
+  ListAll();
+  for (int api : {26, 27, 34, 35}) {
+    SetHostFactsForTesting(Android(api));
+    const ProviderProbeResult r = ProbeProvider(Request("nnapi"));
+    EXPECT_EQ(r.reason == "os_version", api == 26) << api << " " << r.reason;
+  }
+  for (const auto& v : {std::make_pair(15, 0), std::make_pair(15, 1), std::make_pair(16, 0),
+                        std::make_pair(17, 0), std::make_pair(26, 0)}) {
+    SetHostFactsForTesting(Ios(v.first, v.second));
+    const ProviderProbeResult r = ProbeProvider(Request("coreml"));
+    const bool below = v.first == 15 && v.second == 0;
+    EXPECT_EQ(r.reason == "os_version", below) << v.first << "." << v.second << " " << r.reason;
+  }
+  TempFile file("MLComputeUnits=CPUAndNeuralEngine\n");
+  for (const auto& v : {std::make_pair(15, 1), std::make_pair(15, 4), std::make_pair(16, 0),
+                        std::make_pair(17, 0), std::make_pair(26, 0)}) {
+    SetHostFactsForTesting(Ios(v.first, v.second));
+    const ProviderProbeResult r = ProbeProvider(Request("coreml:" + file.path()));
+    const bool rejected = v.first == 15;
+    EXPECT_EQ(r.reason == "options_rejected", rejected) << v.first << "." << v.second << " " << r.reason;
+  }
+}
+
 TEST_F(ProviderProbeTest, NeuralEngineComputeUnitsNeedIos16) {
   ListAll();
   TempFile file("MLComputeUnits=CPUAndNeuralEngine\n");
