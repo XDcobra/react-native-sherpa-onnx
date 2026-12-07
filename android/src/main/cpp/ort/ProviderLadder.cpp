@@ -256,7 +256,7 @@ std::string OneLineMessage(const std::string& text, std::size_t max) {
   return s.substr(0, cut);
 }
 
-PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
+PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& engine) {
   const std::string& name = spec.name;
   if (!IsKnownProvider(name)) {
     return Unavailable("unknown_provider", "No engine knows the execution provider '" + name + "'");
@@ -265,10 +265,26 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
   // unreadable `<name>:<file>` or an empty path (`cpu:`).
   if (!spec.error.empty()) return Rejected(spec.error);
   if (name == "cpu") return PrecheckResult{};
-  // qnn keeps its own artifacts and rules: sherpa-onnx decides.
-  if (name == "qnn") return PrecheckResult{};
 
   const HostFacts host = CurrentHostFacts();
+  if (name == "qnn") {
+    // sherpa-onnx runs QNN through its own QNN code (not ONNX Runtime's EP), for some
+    // engines only; elsewhere it exits the process or runs cpu. The SDK adds no QNN.
+    if (host.platform != HostPlatform::kAndroid) {
+      return Unavailable("platform", "QNN is for Android only, not " + PlatformName(host.platform));
+    }
+    if (engine.kind == EngineKind::kOwnSession) {
+      return Unavailable("not_compiled", "The SDK's own sessions have no QNN path");
+    }
+    if (!CurrentSherpaBuildFacts().qnn) {
+      return Unavailable("not_compiled", "This sherpa-onnx build has no QNN compiled in");
+    }
+    if (!engine.qnn) {
+      return Unavailable("not_compiled",
+                         "sherpa-onnx has no QNN implementation for this engine and model");
+    }
+    return PrecheckResult{};
+  }
   if (name == "coreml") {
     if (!IsApple(host.platform)) {
       return Unavailable("platform", "Core ML is for Apple platforms only, not " +
@@ -307,7 +323,7 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
     }
   }
 
-  if (kind == EngineKind::kSherpa && name == "nnapi" && !CurrentSherpaBuildFacts().nnapi_runtime_check) {
+  if (engine.kind == EngineKind::kSherpa && name == "nnapi" && !CurrentSherpaBuildFacts().nnapi_runtime_check) {
     return Unavailable("not_compiled",
                        "This sherpa-onnx build compiles NNAPI out (it checks the Android API level "
                        "at build time); the SDK's own sessions can still use nnapi");
@@ -335,11 +351,11 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind) {
   return PrecheckResult{};
 }
 
-ProviderStep MakeProviderStep(const ProviderSpec& spec, EngineKind kind) {
+ProviderStep MakeProviderStep(const ProviderSpec& spec, const EngineTraits& engine) {
   ProviderStep step;
   step.attempt = OrtProviderAttemptFromSpec(spec);
   step.engine_provider = spec.raw.empty() ? "cpu" : spec.raw;
-  if (kind != EngineKind::kSherpa || spec.file.empty()) return step;
+  if (engine.kind != EngineKind::kSherpa || spec.file.empty()) return step;
   const SherpaBuildFacts facts = CurrentSherpaBuildFacts();
   if (spec.name == "coreml" && !facts.coreml_options) {
     step.engine_provider = "coreml";

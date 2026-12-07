@@ -210,9 +210,9 @@ Before an attempt is built, the SDK checks it, and an attempt that cannot work h
 | Check | Outcome |
 | --- | --- |
 | No engine knows the name | `unavailable` / `unknown_provider` |
-| The provider is not for this platform (Core ML on Android, NNAPI on iOS) | `unavailable` / `platform` |
+| The provider is not for this platform (Core ML on Android; NNAPI, XNNPACK and QNN on iOS) | `unavailable` / `platform` |
 | The OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1) | `unavailable` / `os_version` |
-| ONNX Runtime does not list the provider, or the linked sherpa-onnx build compiled it out (NNAPI in sherpa-onnx engines of the android-21 prebuilt; the SDK's own sessions can still use NNAPI) | `unavailable` / `not_compiled` |
+| ONNX Runtime does not list the provider, or the linked sherpa-onnx build compiled it out (NNAPI in sherpa-onnx engines of the android-21 prebuilt; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN compiled in, or the engine has no QNN implementation (sherpa-onnx has one only for speech recognition with some model kinds; the SDK's own sessions have none) | `unavailable` / `not_compiled` |
 | The config file of any provider, `cpu:<file>` included, cannot be read or its path is empty (`'cpu:'`), ONNX Runtime rejects its keys (a scratch append on throw-away session options), or `MLComputeUnits=CPUAndNeuralEngine` on iOS below 16 | `failed` / `options_rejected` |
 
 Then the engine is built. If that throws or returns nothing the attempt is `failed` / `create_failed`; the process running out of memory is `failed` / `out_of_memory` and ends the list (the create call rejects with the module's `<MODULE>_OUT_OF_MEMORY`). An accelerator's own "out of memory" (device memory) is not process memory: it is an ordinary failed attempt and the list moves on.

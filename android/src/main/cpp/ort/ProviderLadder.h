@@ -50,6 +50,20 @@ namespace sherpa_onnx {
 /** Which layer builds the engine: sherpa-onnx's own session code or the SDK's ONNX Runtime sessions. */
 enum class EngineKind { kSherpa, kOwnSession };
 
+/**
+ * What the pre-check needs to know about the engine an attempt builds: its kind and
+ * whether sherpa-onnx has a QNN implementation for it (offline and online speech
+ * recognition, for some model kinds). These are facts of the linked code, not policy.
+ */
+struct EngineTraits {
+  // NOLINTNEXTLINE(google-explicit-constructor): every engine names its kind.
+  EngineTraits(EngineKind k) : kind(k) {}
+  EngineTraits(EngineKind k, bool sherpa_qnn_path) : kind(k), qnn(sherpa_qnn_path) {}
+  EngineKind kind;
+  /** sherpa-onnx builds this engine with `provider == "qnn"` (without it sherpa-onnx exits or runs cpu). */
+  bool qnn = false;
+};
+
 inline constexpr std::size_t kMaxProviderMessage = 400;
 
 /** One tried attempt, as the JS `ProviderAttempt`. */
@@ -90,10 +104,10 @@ struct PrecheckResult {
 };
 
 /** The pre-check of one entry (see the file comment). Reads CurrentHostFacts() and CurrentSherpaBuildFacts(). */
-PrecheckResult PrecheckProvider(const ProviderSpec& spec, EngineKind kind);
+PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& engine);
 
 /** The step for an entry that passed the pre-check. Logs once when sherpa engines ignore its keys. */
-ProviderStep MakeProviderStep(const ProviderSpec& spec, EngineKind kind);
+ProviderStep MakeProviderStep(const ProviderSpec& spec, const EngineTraits& engine);
 
 void LogProviderStepWon(const ProviderStep& step, const char* what);
 
@@ -161,11 +175,11 @@ void LogAttempt(const ProviderAttemptInfo& a, const char* what);
  * `step.engine_provider` and leaves nothing behind when it fails (a half-built
  * engine is released before it returns false or throws). It may throw; it must
  * signal out of memory by throwing (std::bad_alloc, sherpaonnx::NativeBadAlloc),
- * never by returning false. `kind` says whose session code builds the engine.
+ * never by returning false. `engine` says whose session code builds the engine.
  */
 template <class Build>
 ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const char* what,
-                                           Build&& build, EngineKind kind) {
+                                           Build&& build, const EngineTraits& engine) {
   ProviderLadderResult r;
   const std::vector<std::string> entries = SplitProviderRequest(requested);
   for (const std::string& entry : entries) {
@@ -183,8 +197,8 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
           spec = ParseProviderSpec(entry);
           info.provider = spec.raw;
           r.last_provider = spec.name;
-          pre = PrecheckProvider(spec, kind);
-          if (pre.ok) step = MakeProviderStep(spec, kind);
+          pre = PrecheckProvider(spec, engine);
+          if (pre.ok) step = MakeProviderStep(spec, engine);
           return true;
         },
         &error, &out_of_memory);
@@ -230,7 +244,7 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
 }
 
 /**
- * The init attempt list of an engine (see the file comment). `kind` has no default:
+ * The init attempt list of an engine (see the file comment). `engine` has no default:
  * every caller says whose session code builds the engine, because the pre-check
  * (nnapi in sherpa engines) and the provider string handed to the build differ. The result's
  * ReportJson() is also kept as this thread's last report (TakeProviderReport),
@@ -238,8 +252,8 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
  */
 template <class Build>
 ProviderLadderResult RunProviderLadder(std::string_view requested, const char* what, Build&& build,
-                                       EngineKind kind) {
-  ProviderLadderResult r = RunProviderLadderImpl(requested, what, std::forward<Build>(build), kind);
+                                       const EngineTraits& engine) {
+  ProviderLadderResult r = RunProviderLadderImpl(requested, what, std::forward<Build>(build), engine);
   SetProviderReport(r.ReportJson());
   return r;
 }

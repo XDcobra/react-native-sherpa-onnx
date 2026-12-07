@@ -228,6 +228,28 @@ SttWrapper::~SttWrapper() {
     LOGI("SttWrapper destroyed");
 }
 
+namespace {
+/**
+ * The model kinds sherpa-onnx's offline recognizer builds with `provider == "qnn"`
+ * (offline-recognizer-impl.cc). For any other kind it exits the process.
+ */
+bool SherpaHasQnnPath(SttModelKind kind) {
+    switch (kind) {
+        case SttModelKind::kSenseVoice:
+        case SttModelKind::kTransducer:
+        case SttModelKind::kNemoTransducer:
+        case SttModelKind::kZipformerCtc:
+        case SttModelKind::kParaformer:
+        case SttModelKind::kNemoCtc:
+        case SttModelKind::kWhisper:
+        case SttModelKind::kMoonshine:
+            return true;
+        default:
+            return false;
+    }
+}
+}  // namespace
+
 SttInitializeResult SttWrapper::initialize(
     const std::string& modelDir,
     const std::string& quantization,
@@ -540,7 +562,8 @@ SttInitializeResult SttWrapper::initialize(
                     pImpl->recognizer = std::move(created);
                     return true;
                 },
-                    sherpa_onnx::EngineKind::kSherpa);
+                    sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa,
+                                              SherpaHasQnnPath(detect.selectedKind)));
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
@@ -885,7 +908,8 @@ SttInitializeResult SttWrapper::initializeCustom(
                     pImpl->recognizer = std::move(created);
                     return true;
                 },
-                    sherpa_onnx::EngineKind::kSherpa);
+                    sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa,
+                                              SherpaHasQnnPath(detect.selectedKind)));
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory

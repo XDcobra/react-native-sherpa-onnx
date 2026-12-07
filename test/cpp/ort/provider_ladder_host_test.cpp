@@ -103,7 +103,8 @@ struct Recorder {
   // provider (as passed) -> how its build ends
   std::map<std::string, std::string> behaviour;  // "false", "throw", "oom", "device_oom"
 
-  ProviderLadderResult Run(std::string_view request, EngineKind kind = EngineKind::kSherpa) {
+  ProviderLadderResult Run(std::string_view request,
+                           const EngineTraits& kind = EngineTraits(EngineKind::kSherpa, /*qnn=*/true)) {
     return RunProviderLadder(
         request, "test",
         [&](const ProviderStep& step, std::string* error) {
@@ -404,8 +405,8 @@ TEST_F(ProviderLadderTest, ProviderOrtLacksIsNotCompiledAndNeverCpu) {
     Recorder r;
     const auto res = r.Run(p, EngineKind::kOwnSession);
     if (std::string(p) == "qnn") {
-      // qnn keeps its own artifacts: sherpa-onnx decides.
-      EXPECT_TRUE(res.ok);
+      // The SDK's own sessions have no QNN path (whatever ONNX Runtime lists).
+      EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
       continue;
     }
     EXPECT_FALSE(res.ok) << p;
@@ -416,6 +417,49 @@ TEST_F(ProviderLadderTest, ProviderOrtLacksIsNotCompiledAndNeverCpu) {
   SetOrtAvailableProvidersForTesting({});
   Recorder r;
   EXPECT_TRUE(r.Run("xnnpack").ok);
+}
+
+TEST_F(ProviderLadderTest, QnnIsAnOrdinaryPrecheckedAttempt) {
+  // Outside Android: platform (sherpa-onnx's speech recognizers exit on a build without QNN).
+  for (const HostFacts& host : {Ios(17), HostFacts{}}) {
+    SetHostFactsForTesting(host);
+    Recorder r;
+    EXPECT_EQ(Outcomes(r.Run("qnn\ncpu")), (V{"qnn:unavailable/platform", "cpu:created"}));
+    EXPECT_EQ(r.built, (V{"cpu"}));
+  }
+  SetHostFactsForTesting(Android(33));
+  {
+    // A sherpa-onnx engine without a QNN implementation: never a silent cpu run.
+    Recorder r;
+    const auto res = r.Run("qnn", EngineKind::kSherpa);
+    EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
+    EXPECT_TRUE(r.built.empty());
+    EXPECT_TRUE(res.provider_failed);
+  }
+  {
+    // The SDK's own sessions.
+    Recorder r;
+    EXPECT_EQ(Outcomes(r.Run("qnn", EngineKind::kOwnSession)), (V{"qnn:unavailable/not_compiled"}));
+  }
+  {
+    // A sherpa-onnx build without QNN (an armeabi-v7a or locally built library).
+    SherpaBuildFacts facts = AllSherpaFacts();
+    facts.qnn = false;
+    SetSherpaBuildFactsForTesting(facts);
+    Recorder r;
+    const auto res = r.Run("qnn");
+    EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
+    EXPECT_NE(res.attempts[0].message.find("no QNN compiled in"), std::string::npos);
+    SetSherpaBuildFactsForTesting(AllSherpaFacts());
+  }
+  {
+    // QNN in the build and an engine with a QNN implementation: built, nothing else added.
+    SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});  // sherpa-onnx's QNN is not ORT's EP
+    Recorder r;
+    const auto res = r.Run("qnn");
+    EXPECT_TRUE(res.ok);
+    EXPECT_EQ(r.built, (V{"qnn"}));
+  }
 }
 
 TEST_F(ProviderLadderTest, ACallerFileThatCannotBeReadIsOptionsRejected) {
