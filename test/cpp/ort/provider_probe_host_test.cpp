@@ -17,6 +17,7 @@
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderLadder.h"
 #include "ort/ProviderProbe.h"
+#include "probe_test_models.h"
 
 namespace fs = std::filesystem;
 using namespace sherpa_onnx;
@@ -304,55 +305,129 @@ TEST_F(ProviderProbeTest, AViewOfTheModelIsProbedWithoutACopy) {
   EXPECT_FALSE(empty.HasModel());
 }
 
-// ---- XNNPACK: ONNX Runtime does not record its nodes (L-xnnpack) -----------------------------
+// ---- XNNPACK: ONNX Runtime does not record its single-node assignments (L-xnnpack) ------------
 //
 // The nodes of an EP that prefers the NHWC layout and runs static kernels are assigned before
-// ONNX Runtime records subgraphs, so the assignment info of a session with XNNPACK lists only the
-// nodes that went elsewhere. The probe derives the placement from a cpu session's node count.
+// ONNX Runtime records subgraphs, so the assignment info of a session with XNNPACK lists only
+// what went elsewhere: the cpu nodes, the Transposes the layout pass wraps around Conv and pooling
+// (on cpu, recorded, absent from the model), and the groups XNNPACK fused (recorded under XNNPACK).
+// The probe derives the placement per operator type from a cpu session of the same model.
+
+namespace {
+
+OrtOpCounts CpuOps(const unsigned char* data, size_t size) {
+  Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-test");
+  Ort::SessionOptions options;
+  options.AddConfigEntry("session.record_ep_graph_assignment_info", "1");
+  Ort::Session session(env, data, size, options);
+  return GetOrtSessionOpCounts(&Ort::GetApi(), static_cast<const OrtSession*>(session));
+}
+
+OrtOpCounts GemmOps() {
+  const auto& model = ProviderProbeModel();
+  return CpuOps(model.data(), model.size());
+}
+OrtOpCounts ConvOps() {
+  return CpuOps(probe_models::kConvModel, sizeof(probe_models::kConvModel));
+}
+OrtOpCounts ConvReluOps() {
+  return CpuOps(probe_models::kConvReluModel, sizeof(probe_models::kConvReluModel));
+}
+OrtOpCounts QdqConvOps() {
+  return CpuOps(probe_models::kQdqConvModel, sizeof(probe_models::kQdqConvModel));
+}
+
+// What ONNX Runtime records in an XNNPACK session: `others` under other EPs.
+OrtSessionPlacement Recorded(const OrtOpCounts& others) {
+  OrtSessionPlacement recorded;
+  recorded.known = true;
+  recorded.ep_omitted = true;
+  recorded.other_ops = others;
+  recorded.total_nodes = SumOpCounts(others);
+  return recorded;
+}
+
+}  // namespace
 
 TEST(PlacementOfAnOmittedEp, OnlyXnnpackIsOmitted) {
   EXPECT_TRUE(EpOmitsAssignedNodes("xnnpack"));
   for (const char* name : {"cpu", "coreml", "nnapi", "qnn"}) EXPECT_FALSE(EpOmitsAssignedNodes(name)) << name;
 }
 
-TEST(PlacementOfAnOmittedEp, TheNodesNotRecordedElsewhereAreTheProvidersOwn) {
-  OrtSessionPlacement recorded;  // Gemm + Relu: XNNPACK took Gemm, Relu runs on cpu and is recorded
-  recorded.known = true;
-  recorded.ep_omitted = true;
-  recorded.total_nodes = 1;
-  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 2);
+TEST(PlacementOfAnOmittedEp, TheBaselinesOfTheModelsAreWhatTheDerivationAssumes) {
+  EXPECT_EQ(GemmOps(), (OrtOpCounts{{"Gemm", 1}, {"Relu", 1}}));
+  EXPECT_EQ(ConvOps(), (OrtOpCounts{{"Conv", 1}}));
+  EXPECT_EQ(ConvReluOps(), (OrtOpCounts{{"Conv", 1}, {"Relu", 1}}));
+  const OrtOpCounts qdq = QdqConvOps();
+  EXPECT_EQ(qdq.count("Transpose"), 0u);
+  EXPECT_EQ(qdq.at("Conv"), 1u);
+  EXPECT_GE(SumOpCounts(qdq), 4u);  // Conv and the Q/DQ nodes around it
+}
+
+TEST(PlacementOfAnOmittedEp, GemmWithRelu) {
+  // XNNPACK took Gemm (unrecorded); Relu runs on cpu and is recorded.
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(Recorded({{"Relu", 1}}), GemmOps());
   EXPECT_TRUE(p.known);
   EXPECT_EQ(p.ep_nodes, 1u);
   EXPECT_EQ(p.partitions, 1u);
   EXPECT_EQ(p.total_nodes, 2u);
 }
 
-TEST(PlacementOfAnOmittedEp, EveryNodeOnTheProvider) {
-  OrtSessionPlacement recorded;  // nothing recorded at all
-  recorded.known = true;
-  recorded.ep_omitted = true;
-  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 1);
+TEST(PlacementOfAnOmittedEp, ALoneConvIsNotHiddenByTheInsertedTransposes) {
+  // Conv is unrecorded; the layout pass put two Transposes on cpu around it and they are recorded.
+  // A count difference (1 - 2) would say "no nodes".
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(Recorded({{"Transpose", 2}}), ConvOps());
   EXPECT_TRUE(p.known);
   EXPECT_EQ(p.ep_nodes, 1u);
-  EXPECT_EQ(p.total_nodes, 1u);
+  EXPECT_EQ(p.partitions, 1u);
 }
 
-TEST(PlacementOfAnOmittedEp, NoNodeTaken) {
-  OrtSessionPlacement recorded;  // everything ran on cpu and is recorded
-  recorded.known = true;
-  recorded.ep_omitted = true;
-  recorded.total_nodes = 2;
-  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 2);
+TEST(PlacementOfAnOmittedEp, AFusedConvReluRecordedUnderTheProviderCountsAsTheProviders) {
+  // The fused group is recorded under XNNPACK, so it is not among the others'; two Transposes are.
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(Recorded({{"Transpose", 2}}), ConvReluOps());
+  EXPECT_EQ(p.ep_nodes, 2u);
+  // Only the Relu left to cpu (the activation was not fused): Conv is the provider's.
+  const OrtSessionPlacement q =
+      DerivePlacementWithBaseline(Recorded({{"Transpose", 2}, {"Relu", 1}}), ConvReluOps());
+  EXPECT_EQ(q.ep_nodes, 1u);
+}
+
+TEST(PlacementOfAnOmittedEp, AQuantizedGroupRecordedUnderTheProviderCountsAsTheProviders) {
+  const OrtOpCounts baseline = QdqConvOps();
+  // Every node of the model is in the XNNPACK QDQ group; the layout pass added two Transposes.
+  const OrtSessionPlacement all = DerivePlacementWithBaseline(Recorded({{"Transpose", 2}}), baseline);
+  EXPECT_EQ(all.ep_nodes, SumOpCounts(baseline));
+  // Only the Conv group is XNNPACK's; the Q/DQ nodes at the input and output stay on cpu.
+  OrtOpCounts on_cpu = baseline;
+  on_cpu.at("Conv") = 0;
+  on_cpu["Transpose"] = 2;
+  const OrtSessionPlacement part = DerivePlacementWithBaseline(Recorded(on_cpu), baseline);
+  EXPECT_EQ(part.ep_nodes, 1u);
+}
+
+TEST(PlacementOfAnOmittedEp, NoNodeTakenIsNoNodesForEveryModel) {
+  for (const OrtOpCounts& baseline : {GemmOps(), ConvOps(), ConvReluOps(), QdqConvOps()}) {
+    // Nothing claimed: no layout pass, the recorded graph equals the baseline.
+    const OrtSessionPlacement p = DerivePlacementWithBaseline(Recorded(baseline), baseline);
+    EXPECT_TRUE(p.known);
+    EXPECT_EQ(p.ep_nodes, 0u);
+    EXPECT_EQ(p.partitions, 0u);
+    // Extra recorded nodes (a Transpose the model does not have) never make a negative or a credit.
+    OrtOpCounts more = baseline;
+    more["Transpose"] += 2;
+    EXPECT_EQ(DerivePlacementWithBaseline(Recorded(more), baseline).ep_nodes, 0u);
+  }
+}
+
+TEST(PlacementOfAnOmittedEp, EveryNodeOnTheProvider) {
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(Recorded({}), GemmOps());
   EXPECT_TRUE(p.known);
-  EXPECT_EQ(p.ep_nodes, 0u);
-  EXPECT_EQ(p.partitions, 0u);
+  EXPECT_EQ(p.ep_nodes, 2u);
+  EXPECT_EQ(p.total_nodes, 2u);
 }
 
 TEST(PlacementOfAnOmittedEp, WithoutABaselineItIsUnknownNeverNoNodes) {
-  OrtSessionPlacement recorded;
-  recorded.known = true;
-  recorded.ep_omitted = true;
-  EXPECT_FALSE(DerivePlacementWithBaseline(recorded, 0).known);
+  EXPECT_FALSE(DerivePlacementWithBaseline(Recorded({}), OrtOpCounts{}).known);
 }
 
 TEST(PlacementOfAnOmittedEp, ARecordedEpKeepsItsPlacement) {
@@ -361,7 +436,7 @@ TEST(PlacementOfAnOmittedEp, ARecordedEpKeepsItsPlacement) {
   recorded.partitions = 1;
   recorded.ep_nodes = 2;
   recorded.total_nodes = 2;
-  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 7);
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, OrtOpCounts{{"Gemm", 7}});
   EXPECT_EQ(p.ep_nodes, 2u);
   EXPECT_EQ(p.total_nodes, 2u);
 }

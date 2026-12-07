@@ -324,46 +324,92 @@ void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string
 
 bool EpOmitsAssignedNodes(const std::string& provider) { return provider == "xnnpack"; }
 
-OrtSessionPlacement DerivePlacementWithBaseline(OrtSessionPlacement recorded, size_t baseline_nodes) {
+size_t SumOpCounts(const OrtOpCounts& counts) {
+  size_t total = 0;
+  for (const auto& kv : counts) total += kv.second;
+  return total;
+}
+
+OrtSessionPlacement DerivePlacementWithBaseline(OrtSessionPlacement recorded, const OrtOpCounts& baseline) {
   if (!recorded.ep_omitted) return recorded;
   OrtSessionPlacement out = recorded;
+  const size_t baseline_nodes = SumOpCounts(baseline);
   if (baseline_nodes == 0) {
     out.known = false;
     return out;
   }
   out.known = true;
-  out.ep_nodes = baseline_nodes > recorded.total_nodes ? baseline_nodes - recorded.total_nodes : 0;
-  // How the nodes group is not recorded either: at least one subgraph when it took a node.
-  out.partitions = out.ep_nodes > 0 ? 1 : 0;
-  out.total_nodes = std::max(baseline_nodes, recorded.total_nodes);
+  // Per operator type: what the cpu graph has and the other EPs did not record is the provider's.
+  size_t derived = 0;
+  for (const auto& kv : baseline) {
+    auto other = recorded.other_ops.find(kv.first);
+    const size_t others = other != recorded.other_ops.end() ? other->second : 0;
+    if (kv.second > others) derived += kv.second - others;
+  }
+  out.ep_nodes = derived;
+  // How the nodes group is not recorded for the single-node assignments: the recorded subgraphs
+  // under the provider (fused groups), or one when it took anything.
+  out.partitions = derived > 0 ? std::max<size_t>(recorded.partitions, 1) : 0;
+  out.total_nodes = baseline_nodes;
   return out;
 }
 
-size_t GetOrtSessionAssignedNodes(const OrtApi* api, const OrtSession* session) {
+namespace {
+
+// Visits every recorded node: (ep name, operator type).
+template <typename Fn>
+bool ForEachAssignedNode(const OrtApi* api, const OrtSession* session, Fn&& fn) {
 #if defined(ORT_API_VERSION) && ORT_API_VERSION >= 24
-  if (api == nullptr || session == nullptr || api->Session_GetEpGraphAssignmentInfo == nullptr) return 0;
+  if (api == nullptr || session == nullptr || api->Session_GetEpGraphAssignmentInfo == nullptr ||
+      api->EpAssignedNode_GetOperatorType == nullptr) {
+    return false;
+  }
   const OrtEpAssignedSubgraph* const* subgraphs = nullptr;
   size_t count = 0;
   if (OrtStatus* status = api->Session_GetEpGraphAssignmentInfo(session, &subgraphs, &count)) {
     api->ReleaseStatus(status);
-    return 0;
+    return false;
   }
-  size_t total = 0;
   for (size_t i = 0; i < count; ++i) {
+    const char* ep = nullptr;
     const OrtEpAssignedNode* const* nodes = nullptr;
     size_t n = 0;
+    if (OrtStatus* s = api->EpAssignedSubgraph_GetEpName(subgraphs[i], &ep)) {
+      api->ReleaseStatus(s);
+      continue;
+    }
     if (OrtStatus* s = api->EpAssignedSubgraph_GetNodes(subgraphs[i], &nodes, &n)) {
       api->ReleaseStatus(s);
       continue;
     }
-    total += n;
+    for (size_t k = 0; k < n; ++k) {
+      const char* op = nullptr;
+      if (OrtStatus* s = api->EpAssignedNode_GetOperatorType(nodes[k], &op)) {
+        api->ReleaseStatus(s);
+        op = nullptr;
+      }
+      fn(ep != nullptr ? ep : "", op != nullptr ? op : "");
+    }
   }
-  return total;
+  return true;
 #else
   (void)api;
   (void)session;
-  return 0;
+  (void)fn;
+  return false;
 #endif
+}
+
+}  // namespace
+
+OrtOpCounts GetOrtSessionOpCounts(const OrtApi* api, const OrtSession* session) {
+  OrtOpCounts counts;
+  ForEachAssignedNode(api, session, [&](const char*, const char* op) { ++counts[op]; });
+  return counts;
+}
+
+size_t GetOrtSessionAssignedNodes(const OrtApi* api, const OrtSession* session) {
+  return SumOpCounts(GetOrtSessionOpCounts(api, session));
 }
 
 OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
@@ -396,9 +442,20 @@ OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* 
       continue;
     }
     out.total_nodes += n;
-    if (ep != nullptr && std::string(ep) == ep_name) {
+    const bool own = ep != nullptr && std::string(ep) == ep_name;
+    if (own) {
       ++out.partitions;
       out.ep_nodes += n;
+    }
+    if (out.ep_omitted && !own && api->EpAssignedNode_GetOperatorType != nullptr) {
+      for (size_t k = 0; k < n; ++k) {
+        const char* op = nullptr;
+        if (OrtStatus* s = api->EpAssignedNode_GetOperatorType(nodes[k], &op)) {
+          api->ReleaseStatus(s);
+          continue;
+        }
+        if (op != nullptr) ++out.other_ops[op];
+      }
     }
   }
 #else
@@ -424,10 +481,11 @@ int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
   const OrtSessionPlacement p = GetOrtSessionPlacement(api, session, attempt);
   if (!p.known) return -1;
   if (p.ep_omitted) {
-    // XNNPACK's own nodes are not recorded (OrtSessionPlacement::ep_omitted); the others' are.
-    ORT_PROVIDER_LOGI("%s %s: %s nodes of this provider are not reported by ONNX Runtime; %zu nodes run on other providers",
+    // XNNPACK's single-node assignments are not recorded (OrtSessionPlacement::ep_omitted); the
+    // nodes of the other providers are, and so are the Transposes its layout pass inserts.
+    ORT_PROVIDER_LOGI("%s %s: %s its nodes are not reported by ONNX Runtime; %zu nodes recorded on other providers or inserted by its layout pass",
                       OrtEpNameOf(attempt.provider), what != nullptr ? what : "session",
-                      attempt.Describe().c_str(), p.total_nodes);
+                      attempt.Describe().c_str(), SumOpCounts(p.other_ops));
     return -1;
   }
   auto cache = attempt.ep_options.find(kCoreMlCacheDirectory);

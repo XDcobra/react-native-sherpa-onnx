@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -97,6 +98,9 @@ void SetOrtProviderApplyObserverForTesting(std::function<void(const OrtProviderA
 /** Appends the EP `provider` names (OrtProviderAttemptFor). `api` / `options` null is a no-op. */
 void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string_view provider);
 
+/** Operator type -> number of nodes of that type (ONNX Runtime's EpAssignedNode_GetOperatorType). */
+using OrtOpCounts = std::map<std::string, size_t>;
+
 /** How ONNX Runtime split a session's nodes between the attempt's EP and the others. */
 struct OrtSessionPlacement {
   /** false: not reported (cpu, an EP without a known name, or an ONNX Runtime without the API). */
@@ -108,31 +112,47 @@ struct OrtSessionPlacement {
   /** Nodes the session has in all (every EP's subgraphs, cpu's included). */
   size_t total_nodes = 0;
   /**
-   * The EP's own nodes are not in the assignment info, so `partitions` and `ep_nodes` are 0 and
-   * `total_nodes` counts only the other EPs' nodes. ONNX Runtime records a subgraph only when it
-   * assigns it itself; an EP that prefers the NHWC layout and runs static kernels (XNNPACK) gets its
-   * nodes assigned during the layout pass, before that step, so they never appear. Use
-   * DerivePlacementWithBaseline to read the placement from a cpu session of the same model.
+   * The EP's single-node (static kernel) assignments are not in the assignment info, so
+   * `ep_nodes` only holds what ONNX Runtime recorded under it (fused groups) and is not the
+   * placement. ONNX Runtime records a subgraph only when it assigns it itself; an EP that prefers
+   * the NHWC layout and runs static kernels (XNNPACK) gets those nodes assigned during the layout
+   * pass, before that step, so they never appear. The layout pass also inserts Transpose nodes that
+   * run on cpu and are recorded. Use DerivePlacementWithBaseline to read the placement from a cpu
+   * session of the same model.
    */
   bool ep_omitted = false;
+  /** With `ep_omitted`: the operator types of the nodes recorded under every other EP. */
+  OrtOpCounts other_ops;
 };
 
 /** True for a provider whose own nodes ONNX Runtime does not record (see OrtSessionPlacement::ep_omitted). */
 bool EpOmitsAssignedNodes(const std::string& provider);
 
 /**
- * Nodes in all subgraphs a session recorded (`session.record_ep_graph_assignment_info` must be "1"):
- * for a cpu-only session every node of the graph after the EP-independent optimizations. 0 when
- * unknown (an ONNX Runtime without the API, or the entry not set).
+ * Operator types of all nodes a session recorded (`session.record_ep_graph_assignment_info` must be
+ * "1"): for a cpu-only session every node of the graph after the EP-independent optimizations.
+ * Empty when unknown (an ONNX Runtime without the API, or the entry not set).
+ */
+OrtOpCounts GetOrtSessionOpCounts(const OrtApi* api, const OrtSession* session);
+
+/** Sum of the counts. */
+size_t SumOpCounts(const OrtOpCounts& counts);
+
+/**
+ * Nodes in all subgraphs a session recorded; the sum of GetOrtSessionOpCounts. 0 when unknown.
  */
 size_t GetOrtSessionAssignedNodes(const OrtApi* api, const OrtSession* session);
 
 /**
- * The placement of an EP that is `ep_omitted`, read from the node count of a cpu session of the same
- * model: the nodes the provider session did not record elsewhere are the provider's. `known` false
- * when the baseline count is 0. A placement that is not `ep_omitted` is returned as it is.
+ * The placement of an EP that is `ep_omitted`, derived per operator type from a cpu session of the
+ * same model: for each type the baseline has more nodes of than the provider session recorded under
+ * other EPs, the surplus is the provider's (static kernels, fused groups and QDQ groups recorded
+ * under it alike). Transposes the layout pass inserted are recorded on cpu but absent from the
+ * baseline, so they never subtract anything. Limit: a model Transpose the layout optimizer cancels
+ * leaves one node of false credit. `known` false when the baseline is empty. A placement that is
+ * not `ep_omitted` is returned as it is.
  */
-OrtSessionPlacement DerivePlacementWithBaseline(OrtSessionPlacement recorded, size_t baseline_nodes);
+OrtSessionPlacement DerivePlacementWithBaseline(OrtSessionPlacement recorded, const OrtOpCounts& baseline);
 
 /**
  * The placement of the session's nodes (the session needs `session.record_ep_graph_assignment_info`,
