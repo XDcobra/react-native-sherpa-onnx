@@ -1124,8 +1124,12 @@ async function measure(
   const before = await ortTempEntries();
   const tInit0 = now();
   rec.wallStartMs = Date.now();
+  // A lazy case creates its engine in the first run, so `epOf` has not seen it yet: drop
+  // the attempts of the previous case instead of reporting them as this one's.
+  lastAttempts = undefined;
   const s1 = await c.open(provider, model, ctx);
-  rec.initFirstMs = now() - tInit0;
+  rec.initFirstMs = c.lazySession ? undefined : now() - tInit0;
+  if (c.lazySession) rec.initInFirstRun = true;
   rec.executionProvider = s1.executionProvider;
   rec.providerAttempts = lastAttempts;
   rec.engagement = newEntries(before, await ortTempEntries());
@@ -1138,6 +1142,8 @@ async function measure(
     }
     if (c.lazySession) {
       rec.engagement = newEntries(before, await ortTempEntries());
+      // The engine exists now: its attempts were recorded by the first run.
+      rec.providerAttempts = lastAttempts;
     }
   } finally {
     await s1.destroy();
@@ -1149,7 +1155,7 @@ async function measure(
   // A second init of the same model in this process.
   const tInit1 = now();
   const s2 = await c.open(provider, model, ctx);
-  rec.initSecondMs = now() - tInit1;
+  rec.initSecondMs = c.lazySession ? undefined : now() - tInit1;
   try {
     const t0 = now();
     await s2.run();
@@ -1262,11 +1268,11 @@ export async function runProviderChecks(): Promise<void> {
         else rec.parity = parity(ref, out);
         perProvider.push(rec);
         console.log(
-          `${TAG} ${c.id} ${labelOf(provider)} ok init=${Math.round(
-            rec.initFirstMs as number
-          )} ms run=${Math.round(
-            (rec.runMedianMs ?? rec.firstRunMs) as number
-          )} ms`
+          `${TAG} ${c.id} ${labelOf(provider)} ok init=${
+            rec.initFirstMs === undefined
+              ? 'in first run'
+              : `${Math.round(rec.initFirstMs as number)} ms`
+          } run=${Math.round((rec.runMedianMs ?? rec.firstRunMs) as number)} ms`
         );
       } catch (e) {
         perProvider.push({
