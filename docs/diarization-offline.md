@@ -294,8 +294,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | --- | --- |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing/malformed args (e.g. wrong buffer kind, missing `instanceId`) |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
-| `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT) |
-| `DIARIZATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT). When the last attempt was `cpu`, `error.userInfo.attempts` lists the attempts. |
+| `DIARIZATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `DIARIZATION_NOT_INITIALIZED` | Operation on uninitialized engine/instance |
 | `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel via `cancelDiarization` without the signal resolves with `status: 'cancelled'`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |

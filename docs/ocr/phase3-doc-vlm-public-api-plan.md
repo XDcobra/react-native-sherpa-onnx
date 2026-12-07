@@ -635,7 +635,7 @@ This phase:
 
 Phase 5 `docs/ocr-offline.md` should say that `doc_vlm` needs an ORT build with Microsoft contrib ops, and that a stock mobile build without them fails at `createOCR`, not at the first token. That sentence is not written in this phase.
 
-`provider` is unchanged at the API and is passed to `ApplyOrtProvider` like ppocr/doctr (`cpu`, `nnapi`, `xnnpack`, `coreml`). Missing or unusable EP logs and stays on CPU.
+`provider` is a `ProviderRequest` like for ppocr/doctr (`cpu`, `nnapi`, `xnnpack`, `coreml`): a string is one attempt, a list is tried in order, nothing is added. A missing or unusable provider is a failed attempt; when none creates the engine `createOcr` rejects with `OCR_PROVIDER_FAILED` or `OCR_INIT_FAILED`.
 
 ---
 

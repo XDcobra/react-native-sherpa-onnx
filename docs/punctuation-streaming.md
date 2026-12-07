@@ -334,8 +334,9 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | --- | --- |
 | `PUNCTUATION_INVALID_ARGUMENT` | Non-live buffer passed, or model is not online-capable `cnn_bilstm` for streaming |
 | `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
-| `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed |
-| `PUNCTUATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed. When the last attempt was `cpu`, `error.userInfo.attempts` lists the attempts. |
+| `PUNCTUATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_OUT_OF_MEMORY` | The pipeline ran out of memory and stopped |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |

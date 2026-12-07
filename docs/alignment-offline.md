@@ -529,7 +529,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | Code | Meaning |
 | --- | --- |
 | `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` | text buffer id not found |
-| `ALIGNMENT_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `ALIGNMENT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` | expected `txt_off_*`, wrong kind |
 | `ALIGNMENT_TEXT_BUFFER_EMPTY` | text buffer empty or not populated |
 | `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` | audio buffer id not found |

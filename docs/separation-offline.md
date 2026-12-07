@@ -334,8 +334,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | Error code | Explanation |
 | --- | --- |
 | `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
-| `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). |
-| `SEPARATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). When the last attempt was `cpu`, `error.userInfo.attempts` lists the attempts. |
+| `SEPARATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `SEPARATION_FAILED` | Generic runtime failure during separation. |
 | `SEPARATION_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `separate(...)`. |

@@ -166,8 +166,11 @@ At model init, sherpa-onnx catches allocation failures inside its create functio
 | Speaker embedding / identification | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` |
 | Alignment | `ALIGNMENT_OUT_OF_MEMORY` |
 | Diarization | `DIARIZATION_OUT_OF_MEMORY` |
-| Voice activity detection | `VAD_OUT_OF_MEMORY` |
+| Voice activity detection | `VAD_OUT_OF_MEMORY` (also from a segmentation policy with a VAD model) |
 | Keyword spotting | `KWS_OUT_OF_MEMORY` |
+| Text recognition (OCR) | `OCR_OUT_OF_MEMORY` (model init) |
+
+An out-of-memory failure at init ends the provider list: no later entry is tried, because the next attempt would need the same memory. Every other init failure is `<MODULE>_PROVIDER_FAILED` (the last attempt was not `cpu`) or `<MODULE>_INIT_FAILED` (it was), see [execution-providers.md](execution-providers.md#errors-module_provider_failed). An accelerator's own memory error is not process memory: it is an ordinary failed attempt and the list goes on.
 
 ### Testing out-of-memory handling
 

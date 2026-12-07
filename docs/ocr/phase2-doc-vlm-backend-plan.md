@@ -42,7 +42,7 @@ Graphs inspected: `vision_encoder.onnx` (opset 14), `embed_tokens.onnx` (opset 2
 | `OcrResult` | Add `doctags_utf8` and `markdown_utf8` now (empty string default). ppocr/doctr leave them empty. TS/JNI export is Phase 3. |
 | Factory | Do not edit `OcrFactory.cpp`. |
 | OpenCV | None. Lanczos is in-tree. |
-| ORT provider | `ApplyOrtProvider` (same as other first-party sessions). Empty/`cpu` → CPU. `nnapi` / `xnnpack` / `coreml` attach when available; missing or unusable EP logs and stays on CPU. `qnn` is unknown here and falls back to CPU. |
+| ORT provider | The `provider` request (`ProviderRequest`: a string is one attempt, a list is tried in order, nothing is added) is tried through the shared attempt list (`ort/ProviderLadder.h`) and applied with `ApplyOrtProviderAttempt` (same as other first-party sessions). `cpu` → CPU. `nnapi` / `xnnpack` / `coreml` attach when available; an unavailable or failing entry is a failed attempt and the next entry is tried, and when none creates the engine `createOcr` rejects with `OCR_PROVIDER_FAILED` or `OCR_INIT_FAILED`. `qnn` is an attempt that fails here (the SDK's own sessions have no QNN). |
 | Threads | `SetIntraOpNumThreads(max(1, options.num_threads))`. Leave inter-op at 1. Vision, embed, and decoder run one after another on the calling thread. `Recognize` is not thread-safe. |
 | Graph opt | `ORT_ENABLE_EXTENDED` on all three sessions. `ORT_ENABLE_ALL` on the 628 MiB decoder spends init memory on fusions this spike does not need. |
 | CI | Do not add this pack to `.github/workflows/test-ocr-host.yml` (Phase 5). The new ctest skips the ORT smoke when the pack is absent. |

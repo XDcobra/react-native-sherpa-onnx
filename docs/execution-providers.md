@@ -1,46 +1,56 @@
 # Execution Providers
 
-Hardware acceleration support for ONNX Runtime: QNN (Qualcomm NPU), NNAPI (Android), XNNPACK (Android and iOS), and Core ML (iOS).
+Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Android), XNNPACK (iOS, where the build has it) and QNN (Qualcomm NPU, probe only). The SDK gives you the tools: a provider request for every engine, a report of what was tried, typed errors and device probes. Which provider is worth using for which model is your app's decision.
 
-**Import path:** `react-native-sherpa-onnx/provider` (native checks below). For a one-shot native init smoke test, use `testSherpaInit` from `react-native-sherpa-onnx`.
+**Import path:** `react-native-sherpa-onnx/provider`. For a one-shot native init smoke test, use `testSherpaInit` from `react-native-sherpa-onnx`.
 
 ---
 
 ## Table of Contents
 
 - [Overview](#overview)
-- [Quick Start](#quick-start)
-- [API Reference](#api-reference)
-  - [AccelerationSupport](#accelerationsupport)
-  - [getQnnSupport()](#getqnnsupportmodelbase64-provider)
-  - [getDeviceQnnSoc()](#getdeviceqnnsoc)
+- [Quick start](#quick-start)
+- [API reference](#api-reference)
+  - [ProviderRequest](#providerrequest)
+  - [engine.executionProvider and engine.providerAttempts](#engineexecutionprovider-and-engineproviderattempts)
+  - [Attempts and the pre-check](#attempts-and-the-pre-check)
+  - [Errors: `<MODULE>_PROVIDER_FAILED`](#errors-module_provider_failed)
+  - [Options files](#options-files)
+  - [getCoreMlSupport()](#getcoremlsupportmodelbase64-provider)
   - [getNnapiSupport()](#getnnapisupportmodelbase64-provider)
   - [getXnnpackSupport()](#getxnnpacksupportmodelbase64-provider)
-  - [getCoreMlSupport()](#getcoremlsupportmodelbase64-provider)
+  - [getQnnSupport()](#getqnnsupportmodelbase64-provider)
+  - [getDeviceQnnSoc()](#getdeviceqnnsoc)
   - [getAvailableProviders()](#getavailableproviders)
-- [Per-Backend Behavior](#per-backend-behavior)
-- [Provider requests, attempts and `executionProvider`](#provider-requests-attempts-and-executionprovider)
-- [Errors: `<MODULE>_PROVIDER_FAILED`](#errors-module_provider_failed)
-- [Core ML options](#core-ml-options)
+  - [AccelerationSupport](#accelerationsupport)
+- [Limits](#limits)
 - [QNN Runtime Library Setup](#qnn-runtime-library-setup)
 - [Detailed Examples](#detailed-examples)
-- [Troubleshooting & Tuning](#troubleshooting--tuning)
+- [Troubleshooting](#troubleshooting)
+- [Contributor notes](#contributor-notes)
 - [See Also](#see-also)
 
 ---
 
 ## Overview
 
-| Feature | Status | Notes |
-| --- | --- | --- |
-| QNN (Qualcomm NPU) | ✅ | Android only — SM8xxx SoCs (SM8850, SM8750, SM8550, …) |
-| NNAPI | ✅ | Android only — `hasAccelerator` ≠ `canInit` (see table) |
-| XNNPACK | ✅ | Android and iOS, wherever the ONNX Runtime build lists it — CPU-optimized |
-| Core ML | ✅ | iOS only — iOS 15+ (ONNX Runtime 1.28); the SDK requires iOS 15.1 |
-| Provider list | ✅ | `getAvailableProviders()` — compiled ONNX Runtime EPs |
-| SoC detection | ✅ | `getDeviceQnnSoc()` — Android 12+ |
+| Provider | Platform | Engines and the SDK's own sessions | Probe |
+| --- | --- | --- | --- |
+| `cpu` | all | always | |
+| `coreml` | iOS 15.1+ | yes | `getCoreMlSupport` |
+| `nnapi` | Android API 27+ | yes | `getNnapiSupport` |
+| `xnnpack` | Android and iOS, wherever the ONNX Runtime build lists it | yes | `getXnnpackSupport` |
+| `qnn` | Android, Qualcomm SM8xxx | accepted as an entry; only some speech-recognition models use it | `getQnnSupport` |
 
-All `get*Support()` methods return the same `AccelerationSupport` shape. Use `provider` in the options of any engine (`createStt()`, `createTts()`, `createOcr()`, …) to select a backend. `provider` is a string (exactly one attempt) or a list (tried in order). The engine reports the attempt that created it as `engine.executionProvider` and every attempt as `engine.providerAttempts` (see [Provider requests](#provider-requests-attempts-and-executionprovider)).
+```mermaid
+flowchart LR
+  R["provider: string or list"] --> A1["attempt 1"]
+  A1 -- created --> E["engine: executionProvider, providerAttempts"]
+  A1 -- unavailable or failed --> A2["attempt 2 ..."]
+  A2 -- created --> E
+  A2 -- all failed --> X["PROVIDER_FAILED or INIT_FAILED"]
+  A1 -- out of memory --> M["OUT_OF_MEMORY, the list ends"]
+```
 
 ---
 
@@ -65,11 +75,292 @@ stt.executionProvider; // the attempt that created the engine, e.g. 'cpu'
 stt.providerAttempts; // every attempt: provider, outcome, reason, message, durationMs
 ```
 
-An accelerator can change both the speed and the output of a model, and both depend on the model, the OS version and the device. Validate your own models on the target devices before you enable a provider.
+An accelerator can change the speed and the output of a model, and both depend on the model, the OS version and the device. Validate your own models on the target devices before you enable a provider (see [Limits](#limits)).
 
 ---
 
 ## API reference
+
+### `ProviderRequest`
+
+```ts
+type ProviderRequest = string | readonly string[]; // default 'cpu'
+```
+
+```ts
+const tts = await createTts({ modelSource, provider: ['coreml', 'cpu'] });
+```
+
+The `provider` option of every `create*` function (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio tagging, punctuation, language ID, enhancement, separation, diarization, OCR), of accurate alignment and of the VAD of a segmentation policy. It is strict:
+
+- A **string** is exactly one attempt. If it cannot create the engine, the create call rejects.
+- A **list** is tried in order. The first attempt that creates the engine wins; later entries are not tried.
+- **Nothing is added.** No `cpu` follows a string or the end of a list, plain `'coreml'` is ONNX Runtime's default on every iOS version, and a name no engine knows is an unavailable attempt, never `cpu`. To fall back to cpu, put `'cpu'` last.
+
+An entry is `'cpu'`, `'xnnpack'`, `'nnapi'`, `'coreml'`, `'qnn'` or `'<name>:<options file>'` (see [Options files](#options-files)). An empty string, an empty list, a non-string entry or an entry with a line break rejects with `PROVIDER_INVALID_REQUEST` before any native call. In an options entry, a `file://` URI is turned into the plain path (`coreml:file:///data/x.cfg` is `coreml:/data/x.cfg`); any other path must be absolute.
+
+---
+
+### `engine.executionProvider` and `engine.providerAttempts`
+
+```ts
+interface ProviderAttempt {
+  provider: string;                 // as passed, including ':<file>'
+  outcome: 'created' | 'unavailable' | 'failed';
+  reason?: 'unknown_provider' | 'platform' | 'not_compiled' | 'os_version'
+         | 'options_rejected' | 'create_failed' | 'out_of_memory';
+  message?: string;                 // one line, at most 400 characters
+  durationMs: number;               // time spent on this attempt
+  model?: string;                   // engines of several models only
+}
+readonly executionProvider: ExecutionProvider;       // bare name: 'cpu' | 'coreml' | 'xnnpack' | 'nnapi' | 'qnn'
+readonly providerAttempts: readonly ProviderAttempt[];
+```
+
+```ts
+engine.executionProvider; // 'coreml', or 'cpu' when the Core ML attempt did not create the engine
+engine.providerAttempts;  // [{ provider: 'coreml', outcome: 'failed', reason: 'create_failed', ... }, { provider: 'cpu', outcome: 'created', ... }]
+```
+
+Every engine reports the provider that runs and every attempt, in the order they were tried; accurate alignment reports both in its result. Use it to log, to remember a failed provider for a model and device, or to tell the user why an accelerator is not in use.
+
+- `providerAttempts` of a created engine always has at least one entry: the attempt that created it. An engine that shares a model already created (the speaker embedding model is shared per model, provider and thread count; an alignment model is cached per model, request and thread count) reports the attempts of the call that created it.
+- `userInfo.attempts` of a rejected create is empty when the call failed before the first attempt: model detection, unreadable model files or an invalid configuration.
+- `model` names the model of an attempt for an engine of several models. Offline diarization tries the request for each model and lists the segmentation attempts, then the embedding attempts (`model: 'segmentation'`, `'embedding'`); its `executionProvider` is the first model's created provider other than `cpu`, else `cpu`.
+- `executionProvider` does not say how much of the model runs there: ONNX Runtime runs every node a provider does not take on cpu without an error. The SDK's own sessions (OCR, alignment, pyannote, Sortformer) log where their nodes run (`CoreML <session>: ... partitions=P nodes=M of N`, tag `SherpaOnnx:ort`). For the other engines, `LogSeverityLevel=1` in the entry's options file makes ONNX Runtime log its own summary. Placement is a log only, not part of the API.
+
+---
+
+### Attempts and the pre-check
+
+Before an attempt is built, the SDK checks it, and an attempt that cannot work here is reported without building anything. Then the engine is built; if that throws or returns nothing the attempt is `failed` / `create_failed`.
+
+| Check | Outcome |
+| --- | --- |
+| No engine knows the name | `unavailable` / `unknown_provider` |
+| The provider is not for this platform (Core ML on Android; NNAPI and QNN on iOS) | `unavailable` / `platform` |
+| The OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1) | `unavailable` / `os_version` |
+| ONNX Runtime does not list the provider, or the linked sherpa-onnx build left it out (NNAPI in sherpa-onnx engines of a build without the run-time API check; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN, or the engine has no QNN implementation (only some speech-recognition models; the SDK's own sessions have none) | `unavailable` / `not_compiled` |
+| The options file cannot be read or its path is empty (`'cpu:'` included), ONNX Runtime rejects its keys, or `MLComputeUnits=CPUAndNeuralEngine` on iOS below 16 | `failed` / `options_rejected` |
+| The build threw or produced nothing | `failed` / `create_failed` |
+| The process ran out of memory | `failed` / `out_of_memory`; ends the list (`<MODULE>_OUT_OF_MEMORY`) |
+
+```mermaid
+flowchart TD
+  P[entry] --> C{pre-check}
+  C -- not for this platform, OS too old,<br/>not compiled, unknown --> U[unavailable]
+  C -- options file or keys rejected --> O[failed: options_rejected]
+  C -- ok --> B{build the engine}
+  B -- created --> OK[created]
+  B -- throws or null --> F[failed: create_failed]
+  B -- process out of memory --> M[failed: out_of_memory, the list ends]
+```
+
+Unknown host facts fail open: when the SDK cannot read the OS version or the ONNX Runtime provider list, the checks that need it are skipped (and logged once), so a provider is never reported unavailable from facts that were not read. The attempt is built and fails there if it cannot work.
+
+An allocation failure that sherpa-onnx catches inside its create function is still seen when it went through C++ `operator new`; one that bypasses it (ONNX Runtime's arena uses `malloc`) stays `create_failed` (see [memory-and-models.md](memory-and-models.md#out-of-memory-error-codes)). An accelerator's own "out of memory" (device memory) is not process memory: it is an ordinary failed attempt and the list moves on.
+
+Nothing is kept across creates. Init runs no inference, so a create call does not cover a model that builds and then fails or hangs on real input, a model that runs but gives a different result than on cpu, or a failure that aborts the process (see [Limits](#limits)).
+
+---
+
+### Errors: `<MODULE>_PROVIDER_FAILED`
+
+```ts
+try {
+  tts = await createTts({ modelSource, provider: ['coreml'] });
+} catch (e: any) {
+  if (e.code === TtsErrorCode.PROVIDER_FAILED && e.userInfo?.phase === 'init') {
+    tts = await createTts({ modelSource, provider: 'cpu' });
+  }
+}
+```
+
+```mermaid
+flowchart LR
+  subgraph init [phase init: the create call]
+    I1[every attempt failed] -->|last attempt not cpu| PF1[PROVIDER_FAILED]
+    I1 -->|last attempt cpu| IF[INIT_FAILED]
+    I1 -->|process out of memory| OOM[OUT_OF_MEMORY]
+  end
+  subgraph run [phase run: after the engine exists]
+    R1[a run fails] -->|engine created off cpu| PF2[PROVIDER_FAILED]
+    R1 -->|on cpu| MC[the module's own code]
+  end
+```
+
+`<MODULE>_PROVIDER_FAILED` has `error.userInfo = { provider, phase, attempts? }`:
+
+| `phase` | When | `userInfo` |
+| --- | --- | --- |
+| `'init'` | The create call: every attempt failed or was unavailable and the last one was not `cpu`. | `provider` is the last attempt, `attempts` lists all of them. |
+| `'run'` | A run failed while the engine was created with a provider other than cpu. The message ends with `(execution provider <name>)`. | `provider` names it. |
+
+```ts
+// A run that fails under the accelerator: re-create the engine on cpu.
+try {
+  await tts.synthesize(textIn, audioOut);
+} catch (e: any) {
+  if (e.code === TtsErrorCode.PROVIDER_FAILED) {
+    await tts.destroy();
+    tts = await createTts({ modelSource, provider: 'cpu' });
+  }
+}
+```
+
+Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same failure on cpu keeps the module's usual code (`STT_TRANSCRIBE_FAILED`, `TTS_GENERATE_FAILED`, ...), and so do, on every provider, a call after `destroy()`, invalid input and a missing buffer or instance. Out of memory (the process, a typed `std::bad_alloc` or an allocation-failure text) keeps its `<MODULE>_OUT_OF_MEMORY` code on every provider and phase. In segment-based live pipelines (live-offline STT, TTS, enhancement, language ID, ...) a run that fails under a provider other than cpu stops the pipeline at once: it completes with `<MODULE>_PROVIDER_FAILED` and `userInfo` `{ provider, phase: 'run' }`, instead of running the later segments on the same provider.
+
+**Error codes per module**
+
+| Module | `INIT_FAILED` | `PROVIDER_FAILED` | `OUT_OF_MEMORY` |
+| --- | --- | --- | --- |
+| Speech-to-text (offline, streaming) | `STT_INIT_FAILED` | `STT_PROVIDER_FAILED` | `STT_OUT_OF_MEMORY` |
+| Text-to-speech | `TTS_INIT_FAILED` | `TTS_PROVIDER_FAILED` | `TTS_OUT_OF_MEMORY` |
+| Voice activity detection (also a segmentation policy with a VAD model) | `VAD_INIT_FAILED` | `VAD_PROVIDER_FAILED` | `VAD_OUT_OF_MEMORY` |
+| Keyword spotting | `KWS_INIT_FAILED` | `KWS_PROVIDER_FAILED` | `KWS_OUT_OF_MEMORY` |
+| Speaker embedding and identification | `SPEAKER_EMBEDDING_INIT_FAILED` | `SPEAKER_EMBEDDING_PROVIDER_FAILED` | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` |
+| Audio tagging | `AUDIO_TAGGING_INIT_FAILED` | `AUDIO_TAGGING_PROVIDER_FAILED` | `AUDIO_TAGGING_OUT_OF_MEMORY` |
+| Punctuation | `PUNCTUATION_INIT_FAILED` | `PUNCTUATION_PROVIDER_FAILED` | `PUNCTUATION_OUT_OF_MEMORY` |
+| Language identification | `LANGUAGE_ID_INIT_FAILED` | `LANGUAGE_ID_PROVIDER_FAILED` | `LANGUAGE_ID_OUT_OF_MEMORY` |
+| Speech enhancement | `ENHANCEMENT_INIT_FAILED` | `ENHANCEMENT_PROVIDER_FAILED` | `ENHANCEMENT_OUT_OF_MEMORY` |
+| Source separation | `SEPARATION_INIT_FAILED` | `SEPARATION_PROVIDER_FAILED` | `SEPARATION_OUT_OF_MEMORY` |
+| Diarization (offline, streaming) | `DIARIZATION_INIT_FAILED` | `DIARIZATION_PROVIDER_FAILED` | `DIARIZATION_OUT_OF_MEMORY` |
+| Text recognition (OCR) | `OCR_INIT_FAILED` | `OCR_PROVIDER_FAILED` | `OCR_OUT_OF_MEMORY` |
+| Alignment (accurate) | none: the session is built inside the call | `ALIGNMENT_PROVIDER_FAILED` | `ALIGNMENT_OUT_OF_MEMORY` |
+
+`<MODULE>_INIT_FAILED` means the last attempt was `cpu`: a model problem, not a provider problem. `error.userInfo.attempts` lists the attempts. Each module's `ErrorCode` table (`TtsErrorCode.PROVIDER_FAILED`, ...) has the three codes. `PROVIDER_INVALID_REQUEST` is not module-prefixed: it is thrown from JS for an invalid `provider` option (see [ProviderRequest](#providerrequest)) and listed in each module's error section.
+
+---
+
+### Options files
+
+```ts
+await createTts({ modelSource, provider: ['coreml:/path/to/mlprogram.config', 'coreml', 'cpu'] });
+```
+
+`'<name>:<path>'` passes a file of `key=value` lines (`#` starts a comment) to the provider. One parser reads it for every provider (`coreml:`, `nnapi:`, `xnnpack:`, `qnn:`, `cpu:`). Provider keys go to the execution provider; session keys work as in sherpa-onnx. Plain `'coreml'` and the other bare names set no option: everything is ONNX Runtime's default.
+
+| Provider | Provider keys |
+| --- | --- |
+| `coreml:` | `ModelFormat` (`NeuralNetwork` or `MLProgram`), `MLComputeUnits` (`ALL`, `CPUAndGPU`, `CPUOnly`, `CPUAndNeuralEngine`), `ModelCacheDirectory`, and the others of the [ONNX Runtime CoreML Execution Provider](https://onnxruntime.ai/docs/execution-providers/CoreML-ExecutionProvider.html) |
+| `nnapi:` | `NNAPI_FLAG_USE_FP16`, `NNAPI_FLAG_USE_NCHW`, `NNAPI_FLAG_CPU_DISABLED`, `NNAPI_FLAG_CPU_ONLY` (`1` or `true` sets a flag; another key is `options_rejected`) |
+| `xnnpack:` | `intra_op_num_threads` |
+| `qnn:` | the QNN provider options (`backend_path`, ...); the SDK adds no QNN behaviour |
+| `cpu:` | none; session keys only |
+
+| Session key (any provider) | Effect |
+| --- | --- |
+| `LogSeverityLevel` | ONNX Runtime log level of the session; `1` (INFO) shows the partition summary |
+| `GraphOptimizationLevel` | ONNX Runtime graph optimization level |
+| `EnableMemPattern`, `EnableCpuMemArena` | `0` turns it off |
+| `ProfilingFilePrefix` | enables ONNX Runtime profiling to this file prefix |
+| `SessionConfig.<key>` | any ONNX Runtime session config entry |
+
+```
+ModelFormat=MLProgram
+MLComputeUnits=CPUAndNeuralEngine
+ModelCacheDirectory=/path/to/a/directory/for/this/model
+LogSeverityLevel=1
+```
+
+The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, Sortformer) apply every key. The other engines run in sherpa-onnx and get the whole entry: its session keys apply there too, but its provider keys apply only if the linked sherpa-onnx forwards them. One that does not runs the provider with its defaults, and the SDK logs once which keys it ignored. For `qnn:<file>` the sherpa-onnx engines get plain `qnn`.
+
+**Compute units.** The SDK does not set `MLComputeUnits`, so ONNX Runtime's default `ALL` applies.
+
+| `MLComputeUnits` | Compute units |
+| --- | --- |
+| `ALL` | CPU, GPU and Neural Engine; Core ML chooses. The default. |
+| `CPUAndGPU` | CPU and GPU |
+| `CPUOnly` | CPU only |
+| `CPUAndNeuralEngine` | CPU and Neural Engine. Core ML has it from iOS 16: below that the attempt is `failed` / `options_rejected` (the message names the requirement). The SDK never maps it to another value; to fall back, list another entry after it, for example `['coreml:<file with CPUAndNeuralEngine>', 'coreml', 'cpu']`. |
+
+**Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With it set, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are your job.
+
+---
+
+### `getCoreMlSupport(modelBase64?, provider?)`
+
+```ts
+function getCoreMlSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
+```
+
+```ts
+const cml = await getCoreMlSupport(); // { providerCompiled: true, hasAccelerator: true, canInit: true }
+```
+
+Checks whether this device can run a session with Core ML (iOS 15.1+; Android answers `reason: 'platform'`). `hasAccelerator` is true when the device has an Apple Neural Engine that third-party models can use (iOS 17+: Core ML's compute devices; before: the hardware model). It is always `false` on the Simulator. `canInit` is true when a session with `provider` (plain `'coreml'`: ONNX Runtime's defaults) builds, Core ML took at least one node and its output equals cpu's. Pass `'coreml:<file>'` to probe an options file, for example with ML Program.
+
+---
+
+### `getNnapiSupport(modelBase64?, provider?)`
+
+```ts
+function getNnapiSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
+```
+
+```ts
+const nn = await getNnapiSupport(undefined, 'nnapi:/path/nnapi.config'); // NNAPI_FLAG_* keys
+```
+
+Checks the Android Neural Networks API. iOS answers `reason: 'platform'`; below Android API 27, `canInit` is `false` with `reason: 'os_version'`. `hasAccelerator` comes from the NNAPI device list (API 29+) and is independent of `canInit`: a device with only the reference cpu implementation has no accelerator, and a device with one can still fail `canInit` for a model whose operators NNAPI does not take. Check `canInit` with your own model.
+
+---
+
+### `getXnnpackSupport(modelBase64?, provider?)`
+
+```ts
+function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
+```
+
+```ts
+const xnn = await getXnnpackSupport(); // { providerCompiled: true, hasAccelerator: true, canInit: true }
+```
+
+Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). The keys of an `xnnpack:<file>` apply to the SDK's own sessions; the sherpa-onnx engines append XNNPACK with ONNX Runtime's defaults.
+
+---
+
+### `getQnnSupport(modelBase64?, provider?)`
+
+```ts
+function getQnnSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
+```
+
+```ts
+const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
+```
+
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a device with a Qualcomm SM8xxx SoC, the QNN runtime libraries ([setup](#qnn-runtime-library-setup)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx uses it for some speech-recognition models.
+
+---
+
+### `getDeviceQnnSoc()`
+
+```ts
+function getDeviceQnnSoc(): Promise<{ soc: string | null; isSupported: boolean }>;
+```
+
+```ts
+const { soc, isSupported } = await getDeviceQnnSoc(); // e.g. { soc: 'SM8850', isSupported: true }
+```
+
+Returns the device SoC identifier on Android 12+. `isSupported` is `true` for SM8xxx SoCs. iOS and older Android return `{ soc: null, isSupported: false }`. Use `soc` for display and `isSupported` to pick QNN models in the download manager.
+
+---
+
+### `getAvailableProviders()`
+
+```ts
+function getAvailableProviders(): Promise<string[]>;
+```
+
+```ts
+await getAvailableProviders(); // e.g. ['coreml', 'xnnpack', 'cpu'] on iOS
+```
+
+Lists the execution providers of the bundled ONNX Runtime. The same native code answers on both platforms, with the lower-case names the `provider` option takes: `cpu`, `xnnpack`, `nnapi`, `coreml`, `qnn`. `cpu` is always in the list. A provider this SDK does not know is listed by its ONNX Runtime name without the `ExecutionProvider` suffix, lower case. A provider in the list is compiled in; it says nothing about whether the device can use it (use the probes).
+
+---
 
 ### `AccelerationSupport`
 
@@ -83,12 +374,12 @@ export type AccelerationSupport = {
 };
 ```
 
-All `get*Support()` methods return this shape. One native probe answers them on both platforms.
+All `get*Support()` functions return this shape, answered by one native probe on both platforms. They take the same two optional parameters:
 
-- **`providerCompiled`**: the provider's execution provider is in the ONNX Runtime build.
-- **`hasAccelerator`**: the device has the hardware the provider is for. NNAPI: a GPU or accelerator in the NNAPI device list (Android 10+, `false` below). QNN: the Hexagon backend can be created. Core ML: a Neural Engine. XNNPACK: equal to `providerCompiled` (it is a CPU library).
-- **`canInit`**: all three of the checks below hold. It is a device- and provider-level answer about one model: the probed one. It never covers runs of your engines.
-- **`reason`**: the first check that failed. The pre-check reasons are the ones of `ProviderAttemptReason` (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`), then `create_failed`, `out_of_memory`, `no_nodes`, `placement_unknown`, `run_failed` and `output_mismatch`.
+- `modelBase64`: the model whose session is probed (base64 ONNX file). Without it the SDK uses a built-in model.
+- `provider`: `'<name>'` or `'<name>:<file>'`, read by the same parser as the engines. It must name the probed provider, otherwise the call rejects with `PROVIDER_INVALID_REQUEST`. An undecodable `modelBase64` rejects with `PROVIDER_<COREML|NNAPI|XNNPACK|QNN>_PROBE_FAILED`.
+
+`reason` is set exactly when `canInit` is false: one of the pre-check reasons (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`), then `create_failed`, `out_of_memory`, `no_nodes` (the provider took no node: every node runs on cpu), `placement_unknown` (ONNX Runtime cannot report the placement, so the probe never passes silently), `run_failed` and `output_mismatch`.
 
 ```mermaid
 flowchart TD
@@ -107,261 +398,34 @@ flowchart TD
   E -- yes --> OK[canInit true]
 ```
 
-How the checks work:
+- **Placement.** ONNX Runtime runs every node the provider cannot take on cpu without an error, so a session that builds proves nothing. The probe asks ONNX Runtime which provider took which node and requires at least one.
+- **Output.** The probe runs the model once on cpu and once on the provider with the same synthetic inputs and compares the outputs. Inputs come from the model's own metadata: dynamic dimensions are 1, floats (also half and bfloat16) follow a fixed pattern, integers and booleans are 0. Floats may differ by 1e-2 absolute plus 1e-2 relative (accelerators run in half precision), integers must be equal. A model that cannot run on cpu with synthetic inputs (a context binary, a string or sequence input, an input over four million elements, a run that fails for the probe's inputs) has no baseline: the output check is skipped and the placement check alone decides.
+- **Cost.** The probe builds the model twice (cpu baseline, then the provider) and runs each once, but never holds two loaded copies: the cpu session is destroyed before the provider's is built. With the built-in model that is the provider's compile time plus a few milliseconds; with `modelBase64` it is the load time of that model, twice. The SDK does not cache probe results (Core ML compiles every time); cache the answer in your app.
+- **It runs your model.** With `modelBase64` the probe runs that model on the provider. A provider that aborts the process on that model aborts the app inside `get*Support`; nothing can catch that. Keep probes of models you have not run on that provider before out of the first-launch path.
 
-- **Placement.** ONNX Runtime runs every node the provider cannot take on cpu without an error, so a session that builds proves nothing. The probe asks ONNX Runtime which provider took which node and requires at least one for the provider.
-- **Output.** The probe runs the model once on cpu and once on the provider with the same synthetic input (floats from a fixed pattern, dynamic dimensions of 1, integers and booleans 0) and compares the outputs. Floats may differ by 1e-2 absolute plus 1e-2 relative (accelerators run in fp16), integers must be equal. A model that cannot run on cpu with synthetic inputs (a context binary, an input type the probe cannot make) skips this check; the placement check still applies.
-- **Cost and memory.** The probe builds the model twice (cpu baseline, then the provider) and runs each once, but never holds two loaded copies: the cpu session is destroyed before the provider's is built, so the peak is one load of the model plus its bytes. With the built-in model (a few hundred bytes) that is a few milliseconds plus the provider's own compile time; with `modelBase64` it is the load time of that model, twice.
-- **No caching.** The SDK does not cache probe results; every call builds the model again (Core ML compiles it every time). Cache the answer in your app.
-- **The probe runs your model.** With `modelBase64` the probe runs that model once on cpu and once on the provider. A provider that aborts the process at run time on that model (an OS-level crash, not an error) aborts the app inside `get*Support`; nothing can catch that. Keep probes of models you have not run on that provider before out of the first-launch path.
-- **Invalid input.** An undecodable `modelBase64` rejects with `PROVIDER_<QNN|NNAPI|XNNPACK|COREML>_PROBE_FAILED` on both platforms.
+`canInit` is a device- and provider-level answer about **the probed model**. It does not say that another model, another input shape or a long run works. For an engine, `providerAttempts` and `PROVIDER_FAILED` stay the truth.
 
-`canInit` says what a session of **this model** does on **this device** with this provider. It does not say that another model, another input shape or a long run works: engines can still fail or place their nodes differently. For an engine, `providerAttempts` and `PROVIDER_FAILED` stay the truth.
-
-Every probe takes the same two optional parameters:
-
-- `modelBase64`: the model whose session is probed (base64 ONNX file). Without it the SDK uses its built-in model (`y = Relu(Gemm(x, W, B))`, float32).
-- `provider`: `'<name>'` or `'<name>:<file>'`, the entries the `provider` option of an engine takes, read by the same parser. The name must be the probed provider, otherwise the call rejects with `PROVIDER_INVALID_REQUEST`.
-
-```ts
-// Does Core ML take the model with ML Program?
-const support = await getCoreMlSupport(modelBase64, 'coreml:/path/mlprogram.config');
-```
+| Provider | `providerCompiled` | `hasAccelerator` | `canInit` |
+| --- | --- | --- | --- |
+| **Core ML** (iOS) | Core ML in the ONNX Runtime list | Neural Engine present | session builds, Core ML took a node, output matches |
+| **NNAPI** (Android) | NNAPI in the list | GPU or accelerator in the NNAPI device list (API 29+) | API 27+; session builds, NNAPI took a node, output matches |
+| **XNNPACK** | XNNPACK in the list | = `providerCompiled` | session builds, XNNPACK took a node, output matches |
+| **QNN** (Android) | QNN in the list | the Hexagon (HTP) backend can be created | session builds, QNN took a node, output matches |
+| any, off its platform | `false` | `false` | `false` (`platform`) |
 
 ---
 
-### `getQnnSupport(modelBase64?, provider?)`
-
-```ts
-function getQnnSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
-```
-
-QNN (Qualcomm AI Engine Direct). Android only; iOS answers `reason: 'platform'`.
-
-Requires:
-- Device with Qualcomm SM8xxx SoC
-- QNN runtime libraries in the correct directory (see [QNN Runtime Library Setup](#qnn-runtime-library-setup))
-- QNN-compatible model files (`.onnx` compiled for QNN, or QNN context binary)
-
-Without `modelBase64` the probe uses a QNN context-binary test model. QNN is probed as before; the SDK's own sessions and engines do not select it yet.
-
----
-
-### `getDeviceQnnSoc()`
-
-```ts
-function getDeviceQnnSoc(): Promise<{
-  soc: string | null;
-  isSupported: boolean;
-}>;
-```
-
-Returns the device SoC identifier (e.g. `"SM8850"`) on Android 12+. `isSupported` is `true` when the SoC is SM8xxx (supported for QNN). iOS and older Android return `{ soc: null, isSupported: false }`.
-
-Use `soc` for display and `isSupported` to auto-select QNN models in the download manager.
-
----
-
-### `getNnapiSupport(modelBase64?, provider?)`
-
-```ts
-function getNnapiSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
-```
-
-Android Neural Networks API. iOS answers `reason: 'platform'`. Below Android API 27, `canInit` is `false` with `reason: 'os_version'`.
-
-```ts
-const nn = await getNnapiSupport(undefined, 'nnapi:/path/nnapi.config'); // NNAPI_FLAG_* keys
-```
-
-`hasAccelerator` comes from the NNAPI device list and is independent of `canInit`: a device with only the reference cpu implementation has no accelerator, and a device with one can still fail `canInit` for a model whose operators NNAPI does not take. Check `canInit` with your own model.
-
----
-
-### `getXnnpackSupport(modelBase64?, provider?)`
-
-```ts
-function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
-```
-
-XNNPACK CPU-optimized provider. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`: the shipped Android and iOS builds do. On a build without it, `providerCompiled` is `false` and `reason` is `'not_compiled'`.
-
-On iOS the sherpa-onnx engines append XNNPACK with ONNX Runtime's defaults when the list has it (`session.cc`: `AppendExecutionProvider("XNNPACK")`), and fall back to cpu with a log line when it does not. The keys of an `xnnpack:<file>` provider file are not forwarded by the bundled sherpa-onnx; the SDK's own sessions apply them.
-
-`hasAccelerator` equals `providerCompiled` (no separate hardware: it runs on cpu with optimized kernels).
-
----
-
-### `getCoreMlSupport(modelBase64?, provider?)`
-
-```ts
-function getCoreMlSupport(modelBase64?: string, provider?: string): Promise<AccelerationSupport>;
-```
-
-Apple Core ML. iOS only (iOS 15.1+); Android answers `reason: 'platform'`.
-
-- `providerCompiled`: `CoreMLExecutionProvider` is in ONNX Runtime's provider list.
-- `hasAccelerator`: the device has an Apple Neural Engine that third-party Core ML models can use. iOS 17+: Core ML's `availableComputeDevices`; before iOS 17: the hardware model (A12 and later: `iPhone11,x`+, `iPad8,x`+). Always `false` on the Simulator.
-- `canInit`: a session with `provider` (plain `'coreml'`: ONNX Runtime's defaults) builds, Core ML took at least one node and its output equals cpu's.
-
-```ts
-const cml = await getCoreMlSupport();
-// { providerCompiled: true, hasAccelerator: true, canInit: true }
-```
-
----
-
-### `getAvailableProviders()`
-
-```ts
-function getAvailableProviders(): Promise<string[]>;
-```
-
-List the execution providers of the bundled ONNX Runtime. The same native code answers on both platforms, with the lower-case names the `provider` option takes: `cpu`, `xnnpack`, `nnapi`, `coreml`, `qnn` (e.g. `["coreml", "xnnpack", "cpu"]` on iOS). `cpu` is always in the list. A provider this SDK does not know is listed by its ONNX Runtime name without the `ExecutionProvider` suffix, lower case.
-
----
-
-## Per-Backend Behavior
-
-| Backend | Platform | `providerCompiled` | `hasAccelerator` | `canInit` |
-| --- | --- | --- | --- | --- |
-| **QNN** | Android | QNN EP compiled in ORT | Hexagon (HTP) backend can be created | Session builds, QNN took a node, output matches |
-| **QNN** | iOS | `false` | `false` | `false` (`platform`) |
-| **NNAPI** | Android | NNAPI EP compiled | GPU or accelerator in the NNAPI device list (API 29+) | API 27+; session builds, NNAPI took a node, output matches |
-| **NNAPI** | iOS | `false` | `false` | `false` (`platform`) |
-| **XNNPACK** | Android, iOS | XNNPACK EP in ONNX Runtime's list | = `providerCompiled` | Session builds, XNNPACK took a node, output matches |
-| **Core ML** | iOS | Core ML in ONNX Runtime's list | Neural Engine present (A12+) | Session builds, Core ML took a node, output matches |
-| **Core ML** | Android | `false` | `false` | `false` (`platform`) |
-
----
-
-## Provider requests, attempts and `executionProvider`
-
-Every `create*` function (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio tagging, punctuation, language ID, enhancement, separation, diarization, OCR) and accurate alignment takes `provider?: ProviderRequest`:
-
-```ts
-type ProviderRequest = string | readonly string[]; // default 'cpu'
-```
-
-- A **string** is exactly one attempt. If it cannot create the engine, the create call rejects.
-- A **list** is tried in order. The first attempt that creates the engine wins; later entries are not tried.
-- **Nothing is added.** No `cpu` step follows a string or the end of a list, plain `'coreml'` is ONNX Runtime's default (NeuralNetwork format) on every iOS version, and a provider no engine knows is an unavailable attempt, never `cpu`. To fall back to cpu, put `'cpu'` last. To try ML Program first on a device that handles it, pass `['coreml:<file with ModelFormat=MLProgram>', 'coreml', 'cpu']`.
-
-An entry is `'cpu'`, `'xnnpack'`, `'nnapi'`, `'coreml'`, `'qnn'` or `'<name>:<config file>'` (see [Provider config files](#core-ml-options)). An empty string, an empty list or an entry that is not a single-line string rejects with `PROVIDER_INVALID_REQUEST`.
-
-### The pre-check
-
-Before an attempt is built, the SDK checks it, and an attempt that cannot work here is reported without building anything:
-
-| Check | Outcome |
-| --- | --- |
-| No engine knows the name | `unavailable` / `unknown_provider` |
-| The provider is not for this platform (Core ML on Android; NNAPI and QNN on iOS) | `unavailable` / `platform` |
-| The OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1) | `unavailable` / `os_version` |
-| ONNX Runtime does not list the provider, or the linked sherpa-onnx build compiled it out (NNAPI in sherpa-onnx engines of the android-21 prebuilt; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN compiled in, or the engine has no QNN implementation (sherpa-onnx has one only for speech recognition with some model kinds; the SDK's own sessions have none) | `unavailable` / `not_compiled` |
-| The config file of any provider, `cpu:<file>` included, cannot be read or its path is empty (`'cpu:'`), ONNX Runtime rejects its keys (a scratch append on throw-away session options), or `MLComputeUnits=CPUAndNeuralEngine` on iOS below 16 | `failed` / `options_rejected` |
-
-Then the engine is built. If that throws or returns nothing the attempt is `failed` / `create_failed`; the process running out of memory is `failed` / `out_of_memory` and ends the list (the create call rejects with the module's `<MODULE>_OUT_OF_MEMORY`). This includes an allocation failure that sherpa-onnx catches inside its create function, as long as it went through C++ `operator new`; one that bypasses it (ONNX Runtime's arena uses `malloc`) stays `create_failed` (see [memory-and-models.md](memory-and-models.md#out-of-memory-error-codes)). An accelerator's own "out of memory" (device memory) is not process memory: it is an ordinary failed attempt and the list moves on.
-
-### `providerAttempts` and `executionProvider`
-
-```ts
-interface ProviderAttempt {
-  provider: string;                 // as passed, including ':<file>'
-  outcome: 'created' | 'unavailable' | 'failed';
-  reason?: 'unknown_provider' | 'platform' | 'not_compiled' | 'os_version'
-         | 'options_rejected' | 'create_failed' | 'out_of_memory';
-  message?: string;                 // one line, at most 400 characters
-  durationMs: number;               // time spent on this attempt
-  model?: string;                   // engines of several models only (offline diarization)
-}
-```
-
-An engine built from several models tries the request for each model and lists every model's attempts in the order they ran, each with `model` (offline diarization: `'segmentation'`, then `'embedding'`). Its `executionProvider` is the first model's created provider other than `'cpu'`, else `'cpu'`. An engine that shares an already created model (the speaker embedding model is shared per model, provider and thread count) reports the attempts that created it.
-
-Every engine (and the result of accurate alignment) reports `providerAttempts: ProviderAttempt[]` in the order they were tried and `executionProvider`, the bare name of the attempt that created it (`'coreml'` for `'coreml:<file>'`):
-
-```ts
-const tts = await createTts({ modelSource, provider: ['coreml', 'cpu'] });
-tts.executionProvider; // 'coreml', or 'cpu' when the Core ML attempt did not create the engine
-tts.providerAttempts; // [{ provider: 'coreml', outcome: 'failed', reason: 'create_failed', ... }, { provider: 'cpu', outcome: 'created', ... }]
-```
-
-`executionProvider` does not say how much of the model runs there: ONNX Runtime runs the nodes a provider does not take on cpu without an error. The SDK's own sessions (OCR, alignment, pyannote, sortformer) log where their nodes run (`CoreML <session>: ... partitions=P nodes=M of N`, tag `SherpaOnnx:ort`); for the other engines, `LogSeverityLevel=1` (INFO) in the entry's file (`coreml:<file>`, `xnnpack:<file>`, ...) makes ONNX Runtime log its own summary of the session (`... number of nodes supported by ...`; at WARNING when the model is split into several partitions). Placement is a log only, not part of the API.
-
-Nothing is kept across creates. Init runs no inference, and the create call does not cover a model that builds and then fails or hangs on real input, a model that runs but gives a different result than on cpu (for example an empty transcript), or a failure that aborts the process while a model loads. Check the output of the features you use on the target devices.
-
----
-
-## Errors: `<MODULE>_PROVIDER_FAILED`
-
-`<MODULE>_PROVIDER_FAILED` (`STT_PROVIDER_FAILED`, `TTS_PROVIDER_FAILED`, `OCR_PROVIDER_FAILED`, ...; each module's `ErrorCode` table has `PROVIDER_FAILED`) has `error.userInfo = { provider, phase, attempts? }`:
-
-| `phase` | When | `userInfo` |
-| --- | --- | --- |
-| `'init'` | The create call: every attempt failed and the last one was not `cpu`. | `provider` is the last attempt, `attempts` lists all of them. |
-| `'run'` | A run failed while the engine was created with a provider other than cpu. The message ends with `(execution provider <name>)`. | `provider` names it. |
-
-The other create-time errors:
-
-- `<MODULE>_INIT_FAILED` when the last attempt was `cpu` (a model problem). `error.userInfo.attempts` lists the attempts.
-- `<MODULE>_OUT_OF_MEMORY` when the process ran out of memory. It ends the list.
-
-```ts
-try {
-  tts = await createTts({ modelSource, provider: ['coreml'] });
-} catch (e: any) {
-  if (e.code === TtsErrorCode.PROVIDER_FAILED && e.userInfo?.phase === 'init') {
-    tts = await createTts({ modelSource, provider: 'cpu' });
-  }
-}
-// A run that fails under the accelerator: re-create the engine on cpu.
-try {
-  await tts.synthesize(textIn, audioOut);
-} catch (e: any) {
-  if (e.code === TtsErrorCode.PROVIDER_FAILED) {
-    await tts.destroy();
-    tts = await createTts({ modelSource, provider: 'cpu' });
-  }
-}
-```
-
-Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same failure on cpu keeps the module's usual code (`STT_TRANSCRIBE_FAILED`, `TTS_GENERATE_FAILED`, ...), and so do, on every provider, a call after `destroy()`, invalid input and a missing buffer or instance. Out of memory (the process, a typed `std::bad_alloc` or an allocation-failure text) keeps its `<MODULE>_OUT_OF_MEMORY` code on every provider and phase. In segment-based live pipelines (live-offline STT, TTS, enhancement, language ID, ...) a run that fails under a provider other than cpu stops the pipeline at once: it completes with `<MODULE>_PROVIDER_FAILED` and `userInfo` `{ provider, phase: 'run' }`, instead of running the later segments on the same provider.
-
----
-
-## Core ML options
-
-Plain `provider: 'coreml'` sets no Core ML option: everything is ONNX Runtime's default (NeuralNetwork format, compute units `ALL`, no model cache). To choose other values, pass `'coreml:<path to a file>'` with `key=value` lines (`#` starts a comment). `'nnapi:<file>'`, `'xnnpack:<file>'` and `'qnn:<file>'` use the same parser. Provider keys go to the execution provider, session keys work as in sherpa-onnx (`LogSeverityLevel`, `GraphOptimizationLevel`, `SessionConfig.<key>`):
-
-```
-ModelFormat=MLProgram
-MLComputeUnits=CPUAndNeuralEngine
-ModelCacheDirectory=/path/to/a/directory/for/this/model
-LogSeverityLevel=1
-```
-
-The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, sortformer) apply every key of every provider's file. The other engines run in sherpa-onnx and get the whole entry: the session keys of the file apply there too. Their Core ML provider keys need a sherpa-onnx prebuilt that forwards Core ML provider options, and their NNAPI and XNNPACK provider keys need one that forwards those. The bundled sherpa-onnx (v2.0.1) does neither, so those engines run the provider with its defaults, and the SDK logs once which keys they ignore. For `qnn:<file>` the sherpa-onnx engines get plain `qnn`: their QNN path reads no provider file.
-
-| Provider | Keys |
-| --- | --- |
-| `coreml` | `ModelFormat`, `MLComputeUnits`, `ModelCacheDirectory`, ... ([ONNX Runtime CoreML Execution Provider](https://onnxruntime.ai/docs/execution-providers/CoreML-ExecutionProvider.html)) |
-| `nnapi` | `NNAPI_FLAG_USE_FP16`, `NNAPI_FLAG_USE_NCHW`, `NNAPI_FLAG_CPU_DISABLED`, `NNAPI_FLAG_CPU_ONLY` (`1` or `true` sets a flag) |
-| `xnnpack` | `intra_op_num_threads` |
-| `qnn` | the QNN provider options (`backend_path`, ...); the SDK adds no QNN behaviour |
-
-**Compute units.** The SDK does not set `MLComputeUnits`, so the default `ALL` applies; set it in the `coreml:<file>` to choose:
-
-| `MLComputeUnits` | Compute units |
-| --- | --- |
-| `ALL` | CPU, GPU and Neural Engine; Core ML chooses. The default when the key is not set. |
-| `CPUAndGPU` | CPU and GPU |
-| `CPUOnly` | CPU only |
-| `CPUAndNeuralEngine` | CPU and Neural Engine. Core ML has it from iOS 16: on iOS 15.x the attempt is `failed` / `options_rejected` (the message names the iOS 16 requirement). The SDK never maps it to another value; to fall back, list another entry after it (for example `['coreml:<file with CPUAndNeuralEngine>', 'coreml', 'cpu']`). |
-
-**Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With `ModelCacheDirectory` set in the file, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are the caller's job.
-
-A file that cannot be read makes the attempt `failed` / `options_rejected`. Each of the SDK's own Core ML sessions logs where its nodes run (`CoreML <session>: CoreML (ModelFormat=...) partitions=P nodes=M of N`).
+## Limits
+
+Acceleration comes with limits no API can remove. The SDK reports what it can see; the rest is yours to validate.
+
+- **Aborts.** A provider, or the OS framework behind it, can abort the process (no error, no JS exception) while it builds or runs a model it cannot handle, or with an option the OS version does not support. Nothing in the SDK can catch that, and neither a probe nor a create call is a guarantee. Mitigate in the app: validate each provider on the target OS versions and devices, keep untested combinations out of the first-launch path, and mark an init as in flight so that a process that dies during it is remembered as a failure of that provider.
+- **Silent wrong output.** A provider can run a model without an error and produce a different result than cpu: wrong values, an empty transcript, noise. The create call does not see it and `canInit` covers only the probed model. Compare the output of the features you use on the target devices before you enable a provider for them.
+- **Partial placement.** ONNX Runtime runs the nodes a provider does not take on cpu without an error. An accelerator can therefore be slower than cpu, because a model that is split into many partitions pays for the transfers between them. Measure per model.
+- **Run failures.** A model can build under a provider and fail only on real input. That is `<MODULE>_PROVIDER_FAILED` with `phase: 'run'`; re-create the engine on cpu.
+- **Device memory.** An accelerator's own memory error is an ordinary failed attempt, not `OUT_OF_MEMORY`.
+- **`MLComputeUnits=CPUAndNeuralEngine` below iOS 16** is `options_rejected`; it is not remapped.
+- **NNAPI** is deprecated by Android from API 35. The SDK still supports it, with a run-time API level check; apps decide whether to offer it.
 
 ---
 
@@ -423,6 +487,15 @@ async function providersThatCanInit(): Promise<string[]> {
 }
 ```
 
+### Read why an accelerator was not used
+
+```typescript
+const stt = await createStt({ modelSource, provider: ['nnapi', 'xnnpack', 'cpu'] });
+for (const a of stt.providerAttempts) {
+  console.log(a.provider, a.outcome, a.reason ?? '', a.message ?? '', `${a.durationMs} ms`);
+}
+```
+
 ### Check QNN SoC and show in UI
 
 ```typescript
@@ -433,58 +506,46 @@ const { soc, isSupported } = await getDeviceQnnSoc();
 if (isSupported) {
   const qnn = await getQnnSupport();
   console.log(`SoC: ${soc}, QNN ready: ${qnn.canInit}`);
-  // Show QNN toggle in settings
 } else {
   console.log('QNN not supported on this device');
 }
 ```
 
-### List all providers
-
-```typescript
-import { getAvailableProviders } from 'react-native-sherpa-onnx/provider';
-
-const providers = await getAvailableProviders();
-console.log('Available EPs:', providers);
-// e.g. ["cpu", "nnapi", "qnn", "xnnpack"]
-```
-
 ---
 
-## Troubleshooting & Tuning
+## Troubleshooting
 
 | Issue | Solution |
 | --- | --- |
-| `canInit` false for QNN | Check that QNN runtime `.so` files are in jniLibs and the SoC is SM8xxx |
-| `canInit` false for NNAPI | Read `reason`: `os_version` below Android API 27; `no_nodes` when the model's operators are not supported — test with `modelBase64` of your actual model |
-| `canInit` false with `reason: 'no_nodes'` | The session built but the provider took no node (ONNX Runtime ran everything on cpu); the provider does not help this model |
-| `canInit` false with `reason: 'output_mismatch'` | The provider's output differs from cpu's beyond fp16 tolerance; validate the model's output on that provider before you enable it |
-| Provider not in `getAvailableProviders()` | The EP was not compiled into the ORT build; check your `onnxruntime` AAR variant (the list names are lower case: `xnnpack`, not `XnnpackExecutionProvider`) |
-| `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime.so` must come from the `com.xdcobra.sherpa:onnxruntime` release the SDK was built against (sherpa-onnx AAR does not ship it). Clean/rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
-| Core ML `hasAccelerator` false on Simulator | The Simulator has no Neural Engine; Core ML runs on the Mac's CPU/GPU there and does not predict device behaviour — test on a physical device |
 | A create call rejects with `<MODULE>_PROVIDER_FAILED` (`phase: 'init'`) | Read `error.userInfo.attempts` (`reason`, `message`) and the `SherpaOnnx:ort` log line; add `'cpu'` to the list to fall back |
 | `engine.executionProvider` is `'cpu'` although `'coreml'` was listed first | The Core ML attempt did not create the engine; see `engine.providerAttempts` |
+| `PROVIDER_INVALID_REQUEST` | The `provider` option is empty, an empty list or has an empty or multi-line entry |
+| An attempt is `options_rejected` | The options file cannot be read (use an absolute path or a `file://` URI), has a key the provider does not know, or `MLComputeUnits=CPUAndNeuralEngine` runs on iOS below 16 |
+| `canInit` false for NNAPI | Read `reason`: `os_version` below Android API 27; `no_nodes` when the model's operators are not supported; test with `modelBase64` of your actual model |
+| `canInit` false with `reason: 'no_nodes'` | The session built but the provider took no node (ONNX Runtime ran everything on cpu); the provider does not help this model |
+| `canInit` false with `reason: 'output_mismatch'` | The provider's output differs from cpu's beyond half-precision tolerance; validate the model's output on that provider before you enable it |
+| `canInit` false for QNN | Check that the QNN runtime `.so` files are in jniLibs and the SoC is SM8xxx |
+| Provider not in `getAvailableProviders()` | The execution provider was not compiled into the ONNX Runtime build (the names are lower case: `xnnpack`, not `XnnpackExecutionProvider`) |
+| `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime.so` must come from the `com.xdcobra.sherpa:onnxruntime` release the SDK was built against (the sherpa-onnx AAR does not ship it). Clean and rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
+| Core ML `hasAccelerator` false on the Simulator | The Simulator has no Neural Engine and does not predict device behaviour; test on a physical device |
 | QNN models crash | Re-export the QNN context binary for the exact SoC family; mismatched HTP versions crash |
 
-**Unsupported hardware:**
-- RK35xx (Rockchip) — no QNN/NNAPI acceleration
-- Ascend NPU — not supported by ONNX Runtime mobile
+**Unsupported hardware:** Rockchip RK35xx has no QNN or NNAPI acceleration; Ascend NPUs are not supported by ONNX Runtime mobile.
 
-**Performance tips:**
+**Performance tips:** NNAPI and XNNPACK may not accelerate all operators (the runtime keeps the rest on cpu); Core ML converts and compiles the model on every init unless `ModelCacheDirectory` is set in the options file; measure init and run time per model, because `canInit` does not guarantee a speed-up.
 
-- QNN runs only on supported Qualcomm devices with context binaries built for that SoC family
-- NNAPI and XNNPACK may not accelerate all ops — the runtime falls back to CPU per-op
-- Core ML: every init converts and compiles the model unless the `coreml:<file>` sets a `ModelCacheDirectory`; measure init and run time per model on the target devices
-- Always measure latency with your specific model — `canInit` doesn't guarantee speed improvement
+---
+
+## Contributor notes
+
+The pre-check also needs to know what the linked sherpa-onnx prebuilt can do (whether its engines can attach NNAPI at run time, whether they forward Core ML options, whether it has QNN). The SDK derives these build facts from the prebuilt release tag; a locally built AAR or xcframework overrides them. How: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
 
 ## Example app
-
 
 | ![Settings: QNN, NNAPI and XNNPACK support check buttons](./images/example/settings_1.png) | ![Settings: QNN and NNAPI check results with providerCompiled and canInit](./images/example/settings_2.png) | ![Settings: XNNPACK and Core ML results and the list of available providers](./images/example/settings_3.png) |
 | --- | --- | --- |
 
 *Screenshots: the example app's Settings screen with execution provider diagnostics — left: the app and SDK version with the QNN, NNAPI and XNNPACK check buttons; middle: the QNN and NNAPI check results; right: the XNNPACK and Core ML check results and the available execution providers list.*
-
 
 The monorepo example exposes **Settings** (provider diagnostics) as a developer showcase for execution-provider checks. See [example/README.md](../example/README.md#settings-and-provider-diagnostics).
 
@@ -496,12 +557,13 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 - [TTS](tts-offline.md) — `provider` option in `createTts()`
 - [OCR](ocr-offline.md) — `provider` option in `createOcr()`
 - [Alignment](alignment-offline.md) — `provider` option on accurate `alignTextToAudio`
+- [Segmentation engine](segmentation-engine.md) — `provider` of the VAD in a `speech_vad_model` policy
 - [Diarization streaming](diarization-streaming.md) — `provider` option in `createStreamingDiarization()`
 - [VAD](vad-streaming.md), [KWS](kws-streaming.md), [Punctuation](punctuation-offline.md), [Enhancement](enhancement-offline.md), [Separation](separation-offline.md), [Audio tagging](audio-tagging-offline.md), [Language ID](language-identification-offline.md), [Speaker identification](speaker-identification-offline.md), [Diarization](diarization-offline.md), [STT streaming](stt-streaming.md) — `provider` option of each engine
+- [Memory and models](memory-and-models.md) — out-of-memory codes
 - [Download Manager](download-manager.md) — QNN model category
 - [Model Setup](model-setup.md) — Model discovery and paths
 
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-
