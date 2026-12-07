@@ -357,7 +357,7 @@ const ocr = await createOcr({
 });
 ```
 
-A missing or unusable `provider` logs and stays on CPU (no throw). If the EP attaches but session create fails, `createOcr` rejects `OCR_INTERNAL_ERROR` — it does not silently retry CPU. See [execution-providers.md](execution-providers.md). Init fields: [Types](#types).
+`provider` is a provider request: a string is one attempt, a list is tried in order, and nothing falls back to cpu on its own. When no attempt creates the engine, `createOcr` rejects with `OCR_PROVIDER_FAILED` (`error.userInfo.phase: 'init'`; the last attempt was not cpu), `OCR_INIT_FAILED` (the last attempt was cpu) or `OCR_OUT_OF_MEMORY`; `error.userInfo.attempts` lists the attempts of the first two. The engine's `executionProvider` and `providerAttempts` say which attempt created it. See [execution-providers.md](execution-providers.md#provider-requests-attempts-and-executionprovider). Init fields: [Types](#types).
 
 ### `engine.recognize(imageBuffer, textOut, options?)`
 
@@ -472,7 +472,6 @@ const page = await ocr.recognize(image, textOut, {
 | `OcrContent` | `{ format: 'markdown' \| 'plain' \| 'latex' \| 'code', value }` (`code` also has `language`) |
 | `OcrElement` | `{ kind, frameIndex, quad, utf16Start, utf16End, headingLevel, checked }` |
 | `OCR_CAPABILITIES` | Per-family `tasks`, `granularities`, `supportsCrop`, `producesElements` |
-| `OCR_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
 | `OcrVlmStopReason` | `'doctag_end' \| 'eos' \| 'max_new_tokens' \| 'invalid_sequence'`. `invalid_sequence` = Granite stream left the DocTags grammar. Default `raw: 'accepted'` stops decode there; `raw: 'full'` continues so `result.raw` is the complete stream |
 | `OcrProgress` | `{ phase, done, total, frameIndex, frameCount }`. `total === 0` → indeterminate |
 | `OCR_PROGRESS_PHASES` | Known phase names; extra strings are allowed |
@@ -515,7 +514,10 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |
 | `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box). |
 | `OCR_BUSY` | Concurrent recognize on the same instance. |
-| `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result; and a `createOcr` failure when session create fails (unsupported EP ops, missing contrib ops such as `GroupQueryAttention`, `paddleocr-vl-1.6-fp16` + `xnnpack`, OOM). |
+| `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result. |
+| `OCR_INIT_FAILED` | `createOcr`: no attempt created the engine and the last attempt was cpu (a model problem, e.g. missing contrib ops such as `GroupQueryAttention`). `error.userInfo.attempts` lists the attempts. |
+| `OCR_PROVIDER_FAILED` | `createOcr`: every attempt failed and the last one was not cpu (`error.userInfo.phase: 'init'`, `provider` is that last attempt, `attempts` lists all; e.g. `paddleocr-vl-1.6-fp16` + `xnnpack`). A run: the engine runs on a provider other than cpu and the run failed (`phase: 'run'`; re-create the engine with `provider: 'cpu'`). See [execution-providers.md](execution-providers.md#errors-module_provider_failed). |
+| `OCR_OUT_OF_MEMORY` | `createOcr`: the process ran out of memory while loading the model. It ends the attempt list. |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
 
 ---

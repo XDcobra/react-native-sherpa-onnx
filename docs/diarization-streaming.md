@@ -475,7 +475,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | --- | --- |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |
 | `DIARIZATION_INIT_FAILED` | Engine initialization failed (missing model file, invalid ONNX structure, or ORT initialization error). |
-| `DIARIZATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `DIARIZATION_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |
 | `DIARIZATION_OUT_OF_MEMORY` | The streaming pipeline ran out of memory and stopped. |
 | `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |

@@ -333,7 +333,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | --- | --- |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Bad options / buffer kind / unsupported segmentation / missing required fields. |
 | `AUDIO_TAGGING_INIT_FAILED` | Model load / native construct failed. |
-| `AUDIO_TAGGING_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `AUDIO_TAGGING_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `AUDIO_TAGGING_DESTROYED` | Call after `destroy()`. |
 | `AUDIO_TAGGING_TAG_FAILED` | Offline or live tag path failed. |
 | `AUDIO_TAGGING_NOT_INITIALIZED` | Native instance missing (native path). |

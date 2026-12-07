@@ -276,7 +276,7 @@ export type DiarizationProcessNativeResult = {
 export type SeparationInitializeNativeResult = {
   success: boolean;
   error?: string;
-  /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+  /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
   executionProvider?: string;
   providerAttempts?: Array<{
     provider: string;
@@ -475,7 +475,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: SttInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -1330,7 +1330,7 @@ export interface Spec extends TurboModule {
      */
     options: Object
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2026,7 +2026,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: VadInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2091,7 +2091,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: TtsInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2590,7 +2590,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: AudioTaggingInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2679,7 +2679,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: LanguageIdInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2743,7 +2743,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: DiarizationInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2789,7 +2789,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: Object
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -2840,7 +2840,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: SpeakerEmbeddingInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -3118,7 +3118,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: PunctuationInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -3163,7 +3163,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: PunctuationInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -3243,7 +3243,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: EnhancementInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;
@@ -3278,7 +3278,7 @@ export interface Spec extends TurboModule {
     instanceId: string,
     options: EnhancementInitBridgeOptions
   ): Promise<{
-    /** Execution provider that runs after the init fallback (cpu, coreml, ...). */
+    /** Execution provider that runs: the bare name of the attempt that created the engine (cpu, coreml, ...). */
     executionProvider?: string;
     providerAttempts?: Array<{
       provider: string;

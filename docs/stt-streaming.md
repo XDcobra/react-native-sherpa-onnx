@@ -369,7 +369,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | Code | Typical reason |
 | --- | --- |
 | `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load) |
-| `STT_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `STT_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
 | `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
 | `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is missing or unknown |

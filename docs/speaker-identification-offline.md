@@ -471,7 +471,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | --- | --- |
 | `SPEAKER_EMBEDDING_DETECT_FAILED` | `detectSpeakerEmbeddingModel` failed or returned no usable layout. |
 | `SPEAKER_EMBEDDING_INIT_FAILED` | Extractor init failed (invalid model path/type or native construct failure). |
-| `SPEAKER_EMBEDDING_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#run-failures-module_provider_failed)) |
+| `SPEAKER_EMBEDDING_PROVIDER_FAILED` | The engine run failed on a provider other than cpu (Core ML, NNAPI, XNNPACK). `error.userInfo.provider` names it; re-create the engine with `provider: 'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the extractor or computing an embedding. The message keeps the native text. |
 | `SPEAKER_EMBEDDING_COMPUTE_FAILED` | Embedding extraction failed for an offline audio buffer / range. |
 | `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding / destroy failed. |
