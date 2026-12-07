@@ -23,7 +23,7 @@ jest.mock('../detect/resolveModelInput', () => ({
 }));
 
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { executionProviderOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { createAudioTagging } from '../audio-tagging';
 import { createLanguageId } from '../language-identification';
 import { AudioTaggingErrorCode } from '../audio-tagging/types';
@@ -39,6 +39,56 @@ import { SttErrorCode } from '../stt/types';
 import { TtsErrorCode } from '../tts/customConfig';
 import { VadErrorCode } from '../vad/customConfig';
 import { AlignmentErrorCode } from '../alignment/customConfig';
+
+describe('providerAttemptsOf', () => {
+  it('keeps the model of an engine of several models', () => {
+    const attempts = providerAttemptsOf({
+      providerAttempts: [
+        {
+          provider: 'nnapi',
+          model: 'segmentation',
+          outcome: 'failed',
+          reason: 'create_failed',
+          durationMs: 3,
+        },
+        {
+          provider: 'cpu',
+          model: 'segmentation',
+          outcome: 'created',
+          durationMs: 5,
+        },
+        {
+          provider: 'nnapi',
+          model: 'embedding',
+          outcome: 'created',
+          durationMs: 7,
+        },
+      ],
+    });
+    expect(attempts.map((a) => a.model)).toEqual([
+      'segmentation',
+      'segmentation',
+      'embedding',
+    ]);
+    expect(attempts[0]).toEqual({
+      provider: 'nnapi',
+      model: 'segmentation',
+      outcome: 'failed',
+      reason: 'create_failed',
+      durationMs: 3,
+    });
+  });
+
+  it('has no model for an engine with one model', () => {
+    const [a] = providerAttemptsOf({
+      providerAttempts: [
+        { provider: 'cpu', outcome: 'created', durationMs: 1 },
+      ],
+    });
+    expect(a).toEqual({ provider: 'cpu', outcome: 'created', durationMs: 1 });
+    expect('model' in (a as object)).toBe(false);
+  });
+});
 
 describe('executionProviderOf', () => {
   it('reads the native init result', () => {
