@@ -92,13 +92,17 @@ All `get*Support()` methods return this shape. One native probe answers them on 
 
 ```mermaid
 flowchart TD
-  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file}
+  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file<br/>QNN: its own shorter pre-check}
   B -- fails --> X[canInit false, reason from the pre-check]
-  B -- passes --> C{session builds}
+  B -- passes --> BL[cpu baseline: build, run, keep outputs, destroy]
+  BL --> C{provider session builds}
   C -- no --> X2[create_failed / out_of_memory]
   C -- yes --> D{provider took at least one node}
+  D -- ONNX Runtime cannot tell --> X5[placement_unknown]
   D -- no --> X3[no_nodes]
-  D -- yes --> E{output equals cpu within tolerance}
+  D -- yes --> F{cpu baseline available}
+  F -- no --> SK[output check skipped, canInit true on placement alone]
+  F -- yes --> E{output equals cpu within tolerance}
   E -- no --> X4[output_mismatch / run_failed]
   E -- yes --> OK[canInit true]
 ```
@@ -107,7 +111,10 @@ How the checks work:
 
 - **Placement.** ONNX Runtime runs every node the provider cannot take on cpu without an error, so a session that builds proves nothing. The probe asks ONNX Runtime which provider took which node and requires at least one for the provider.
 - **Output.** The probe runs the model once on cpu and once on the provider with the same synthetic input (floats from a fixed pattern, dynamic dimensions of 1, integers and booleans 0) and compares the outputs. Floats may differ by 1e-2 absolute plus 1e-2 relative (accelerators run in fp16), integers must be equal. A model that cannot run on cpu with synthetic inputs (a context binary, an input type the probe cannot make) skips this check; the placement check still applies.
-- **Cost.** The probe builds the session twice (provider and cpu) and runs each once. With the built-in model (a few hundred bytes) that is a few milliseconds plus the provider's own compile time; with `modelBase64` it is the load time of that model, twice.
+- **Cost and memory.** The probe builds the model twice (cpu baseline, then the provider) and runs each once, but never holds two loaded copies: the cpu session is destroyed before the provider's is built, so the peak is one load of the model plus its bytes. With the built-in model (a few hundred bytes) that is a few milliseconds plus the provider's own compile time; with `modelBase64` it is the load time of that model, twice.
+- **No caching.** The SDK does not cache probe results; every call builds the model again (Core ML compiles it every time). Cache the answer in your app.
+- **The probe runs your model.** With `modelBase64` the probe runs that model once on cpu and once on the provider. A provider that aborts the process at run time on that model (an OS-level crash, not an error) aborts the app inside `get*Support`; nothing can catch that. Keep probes of models you have not run on that provider before out of the first-launch path.
+- **Invalid input.** An undecodable `modelBase64` rejects with `PROVIDER_<QNN|NNAPI|XNNPACK|COREML>_PROBE_FAILED` on both platforms.
 
 `canInit` says what a session of **this model** does on **this device** with this provider. It does not say that another model, another input shape or a long run works: engines can still fail or place their nodes differently. For an engine, `providerAttempts` and `PROVIDER_FAILED` stay the truth.
 

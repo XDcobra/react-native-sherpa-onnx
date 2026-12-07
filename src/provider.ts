@@ -215,6 +215,12 @@ export type AccelerationProbeReason =
  * output equals cpu's within a tolerance on a synthetic input. It never covers runs of your
  * engines (other models, shapes or inputs can still fail or fall back), so an engine's
  * `providerAttempts` and its run errors remain the truth for that engine.
+ *
+ * The probe runs the model it is given once on cpu and once on the provider. A provider that
+ * aborts the process at run time on that model aborts the app inside the call (not catchable).
+ * The SDK does not cache results (cache them in your app); each call builds the model again,
+ * and Core ML compiles it each time. Peak memory is one load of the model plus its bytes.
+ * An undecodable `modelBase64` rejects with `PROVIDER_<NAME>_PROBE_FAILED` on both platforms.
  */
 export type AccelerationSupport = {
   /** ONNX Runtime lists the provider in this binary. */

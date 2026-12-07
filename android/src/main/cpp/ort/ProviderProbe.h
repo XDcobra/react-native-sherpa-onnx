@@ -75,7 +75,13 @@ struct ProviderProbeResult {
   std::string ToJson() const;
 };
 
-/** Never throws, never aborts the process on a provider error. Blocking: run it off the UI thread. */
+/**
+ * Never throws: every error is a result with a `reason`. It runs the model it is given on the
+ * provider, so a provider that aborts the process at run time on that model aborts the probe (and
+ * the app); nothing can catch that. Peak memory is one load of the model plus its bytes (the cpu
+ * baseline is destroyed before the provider's session is built). Results are not cached. Blocking:
+ * run it off the UI thread.
+ */
 ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request);
 
 /** The built-in probe model: `y = Relu(Gemm(x, W, B))`, float32 (1, 8). */
