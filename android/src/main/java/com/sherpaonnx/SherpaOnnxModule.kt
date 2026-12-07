@@ -577,47 +577,68 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * QNN support (AccelerationSupport): providerCompiled, hasAccelerator (native HTP init), canInit (session test).
-   * If modelBase64 is not provided, uses embedded test model from assets for canInit (same pattern as NNAPI/XNNPACK).
+   * The shared native provider probe (ort/ProviderProbe.h) for `name`: providerCompiled,
+   * hasAccelerator and canInit (a session builds, the provider took a node, the output matches cpu),
+   * plus `reason` / `message` when canInit is false. `modelBase64` is the model whose session is
+   * probed; without it the native built-in model is used (QNN: the QNN test model from the assets,
+   * which is a context binary). `provider` is `<name>` or `<name>:<file>`, the entries engines take.
    */
-  override fun getQnnSupport(modelBase64: String?, promise: Promise) {
-    runDetect(promise, "QNN_SUPPORT_FAILED") {
+  private fun probeProvider(
+    promise: Promise,
+    label: String,
+    name: String,
+    modelBase64: String?,
+    provider: String?,
+    modelAsset: String? = null,
+  ) {
+    val code = "PROVIDER_${label}_PROBE_FAILED"
+    val entry = try {
+      com.sherpaonnx.provider.ProviderProbe.entryFor(name, provider)
+    } catch (e: com.sherpaonnx.provider.ProviderProbe.InvalidEntryException) {
+      promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
+      return
+    }
+    var model: ByteArray? = null
+    if (!modelBase64.isNullOrEmpty()) {
+      model = try {
+        android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
+      } catch (e: IllegalArgumentException) {
+        promise.reject(code, "modelBase64 is not valid base64", e)
+        return
+      }
+      if (model.isEmpty()) {
+        promise.reject(code, "modelBase64 is not valid base64")
+        return
+      }
+    }
+    runDetect(promise, code) {
       try {
-        val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
-        val providerCompiled = providers.any { it.name.contains("QNN", ignoreCase = true) }
-        val hasAccelerator = try { nativeCanInitQnnHtp() } catch (_: Exception) { false }
-        val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
-        val modelBytes = when {
-          !modelBase64.isNullOrEmpty() -> try {
-            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-          } catch (_: Exception) { null }
-          else -> loadTestModelFromAssets(qnnTestModelAsset)
-        }
-        val canInit = providerCompiled && modelBytes != null && canReallyUseQnn(modelBytes)
+        val bytes = model ?: modelAsset?.let { loadTestModelFromAssets(it) }
+        val result = com.sherpaonnx.provider.ProviderProbe.parse(
+          nativeProbeProvider(entry, bytes, android.os.Build.VERSION.SDK_INT)
+        )
         val map = Arguments.createMap()
-        map.putBoolean("providerCompiled", providerCompiled)
-        map.putBoolean("hasAccelerator", hasAccelerator)
-        map.putBoolean("canInit", canInit)
-        android.util.Log.i(NAME, "QNN support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
+        map.putBoolean("providerCompiled", result.providerCompiled)
+        map.putBoolean("hasAccelerator", result.hasAccelerator)
+        map.putBoolean("canInit", result.canInit)
+        result.reason?.let { map.putString("reason", it) }
+        result.message?.let { map.putString("message", it) }
+        android.util.Log.i(
+          NAME,
+          "$label support: providerCompiled=${result.providerCompiled} hasAccelerator=${result.hasAccelerator} " +
+            "canInit=${result.canInit} reason=${result.reason ?: "-"}"
+        )
         promise.resolve(map)
       } catch (e: Exception) {
-        android.util.Log.e(NAME, "getQnnSupport failed", e)
-        promise.reject("PROVIDER_QNN_PROBE_FAILED", "Failed to get QNN support: ${e.message}", e)
+        android.util.Log.e(NAME, "get${label}Support failed", e)
+        promise.reject(code, "Failed to get $label support: ${e.message}", e)
       }
     }
   }
 
-  private fun canReallyUseQnn(modelBytes: ByteArray): Boolean {
-    if (modelBytes.isEmpty()) return false
-    return try {
-      ai.onnxruntime.OrtSession.SessionOptions().use { opts ->
-        opts.addQnn(emptyMap())
-        ai.onnxruntime.OrtEnvironment.getEnvironment().createSession(modelBytes, opts).use { }
-      }
-      true
-    } catch (_: Throwable) {
-      false
-    }
+  /** QNN support. Without `modelBase64` the probe session is the QNN test model (ORT testdata: qnn_multi_ctx_embed). */
+  override fun getQnnSupport(modelBase64: String?, provider: String?, promise: Promise) {
+    probeProvider(promise, "QNN", "qnn", modelBase64, provider, qnnTestModelAsset)
   }
 
   // ─── FileSource helpers ──────────────────────────────────────────────
@@ -704,85 +725,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  /** Asset path for embedded NNAPI test model (ORT testdata: nnapi_internal_uint8_support). */
-  private val nnapiTestModelAsset = "testModels/nnapi_internal_uint8_support.onnx"
-
-  /**
-   * NNAPI support (AccelerationSupport): providerCompiled, hasAccelerator (native), canInit (session test).
-   * If modelBase64 is not provided, uses embedded test model from assets for canInit.
-   */
-  override fun getNnapiSupport(modelBase64: String?, promise: Promise) {
-    runDetect(promise, "NNAPI_SUPPORT_FAILED") {
-      try {
-        val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
-        val providerCompiled = providers.any { it.name.contains("NNAPI", ignoreCase = true) }
-        val hasAccelerator = try { nativeHasNnapiAccelerator(android.os.Build.VERSION.SDK_INT) } catch (_: Exception) { false }
-        val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
-        val modelBytes = when {
-          !modelBase64.isNullOrEmpty() -> try {
-            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-          } catch (_: Exception) { null }
-          else -> loadTestModelFromAssets(nnapiTestModelAsset)
-        }
-        val canInit = providerCompiled && modelBytes != null && canReallyUseNnapi(modelBytes)
-        val map = Arguments.createMap()
-        map.putBoolean("providerCompiled", providerCompiled)
-        map.putBoolean("hasAccelerator", hasAccelerator)
-        map.putBoolean("canInit", canInit)
-        android.util.Log.i(NAME, "NNAPI support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
-        promise.resolve(map)
-      } catch (e: Exception) {
-        android.util.Log.e(NAME, "getNnapiSupport failed", e)
-        promise.reject("PROVIDER_NNAPI_PROBE_FAILED", "Failed to get NNAPI support: ${e.message}", e)
-      }
-    }
+  /** NNAPI support through the shared native probe (see [probeProvider]); below API 27 canInit is false. */
+  override fun getNnapiSupport(modelBase64: String?, provider: String?, promise: Promise) {
+    probeProvider(promise, "NNAPI", "nnapi", modelBase64, provider)
   }
 
-  private fun canReallyUseNnapi(modelBytes: ByteArray): Boolean {
-    if (modelBytes.isEmpty()) return false
-    return try {
-      ai.onnxruntime.OrtSession.SessionOptions().use { opts ->
-        opts.addNnapi()
-        ai.onnxruntime.OrtEnvironment.getEnvironment().createSession(modelBytes, opts).use { }
-      }
-      true
-    } catch (_: Throwable) {
-      false
-    }
-  }
-
-  /** Asset path for embedded XNNPACK test model (ORT testdata: add_mul_add). */
-  private val xnnpackTestModelAsset = "testModels/add_mul_add.onnx"
-
-  /**
-   * XNNPACK support (AccelerationSupport): providerCompiled, hasAccelerator = true when compiled (CPU-optimized), canInit (session test).
-   * If modelBase64 is not provided, uses embedded test model from assets for canInit.
-   */
-  override fun getXnnpackSupport(modelBase64: String?, promise: Promise) {
-    runDetect(promise, "XNNPACK_SUPPORT_FAILED") {
-      try {
-        val providers = ai.onnxruntime.OrtEnvironment.getAvailableProviders()
-        val providerCompiled = providers.any { it.name.contains("XNNPACK", ignoreCase = true) }
-        val modelSource = if (!modelBase64.isNullOrEmpty()) "user-provided modelBase64" else "embedded test model"
-        val modelBytes = when {
-          !modelBase64.isNullOrEmpty() -> try {
-            android.util.Base64.decode(modelBase64, android.util.Base64.DEFAULT)
-          } catch (_: Exception) { null }
-          else -> loadTestModelFromAssets(xnnpackTestModelAsset)
-        }
-        val canInit = providerCompiled && modelBytes != null && canReallyUseXnnpack(modelBytes)
-        val hasAccelerator = providerCompiled // XNNPACK: CPU-optimized
-        val map = Arguments.createMap()
-        map.putBoolean("providerCompiled", providerCompiled)
-        map.putBoolean("hasAccelerator", hasAccelerator)
-        map.putBoolean("canInit", canInit)
-        android.util.Log.i(NAME, "XNNPACK support: providerCompiled=$providerCompiled hasAccelerator=$hasAccelerator canInit=$canInit (canInit test: $modelSource)")
-        promise.resolve(map)
-      } catch (e: Exception) {
-        android.util.Log.e(NAME, "getXnnpackSupport failed", e)
-        promise.reject("PROVIDER_XNNPACK_PROBE_FAILED", "Failed to get XNNPACK support: ${e.message}", e)
-      }
-    }
+  /** XNNPACK support through the shared native probe (see [probeProvider]). */
+  override fun getXnnpackSupport(modelBase64: String?, provider: String?, promise: Promise) {
+    probeProvider(promise, "XNNPACK", "xnnpack", modelBase64, provider)
   }
 
   /**
@@ -797,33 +747,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun canReallyUseXnnpack(modelBytes: ByteArray): Boolean {
-    if (modelBytes.isEmpty()) return false
-    return try {
-      ai.onnxruntime.OrtSession.SessionOptions().use { opts ->
-        opts.addXnnpack(emptyMap())
-        ai.onnxruntime.OrtEnvironment.getEnvironment().createSession(modelBytes, opts).use { }
-      }
-      true
-    } catch (_: Throwable) {
-      false
-    }
-  }
-
   /**
-   * Core ML support (AccelerationSupport). Android: always false (Core ML is iOS-only).
+   * Core ML support. Android has no Core ML: the native probe answers `platform` (the same answer
+   * and the same entry check as iOS).
    */
-  override fun getCoreMlSupport(modelBase64: String?, promise: Promise) {
-    try {
-      val map = Arguments.createMap()
-      map.putBoolean("providerCompiled", false)
-      map.putBoolean("hasAccelerator", false)
-      map.putBoolean("canInit", false)
-      promise.resolve(map)
-    } catch (e: Exception) {
-      android.util.Log.e(NAME, "getCoreMlSupport failed", e)
-      promise.reject("PROVIDER_COREML_PROBE_FAILED", "Failed to get Core ML support: ${e.message}", e)
-    }
+  override fun getCoreMlSupport(modelBase64: String?, provider: String?, promise: Promise) {
+    probeProvider(promise, "COREML", "coreml", modelBase64, provider)
   }
 
   /**
@@ -9614,13 +9543,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     @JvmStatic
     private external fun nativeGetDebugOomInjection(): String
 
-    /** True if QNN HTP backend can be initialized (QnnBackend_create + free). */
+    /**
+     * The shared native provider probe (ort/ProviderProbe.h). `provider` is `<name>` or `<name>:<file>`,
+     * `model` the bytes of the model to probe (null: the built-in model), `sdkInt` the device's API level.
+     * Returns the result JSON (ProviderProbe.parse).
+     */
     @JvmStatic
-    private external fun nativeCanInitQnnHtp(): Boolean
-
-    /** True if the device has an NNAPI accelerator (GPU/DSP). Android API 29+. */
-    @JvmStatic
-    private external fun nativeHasNnapiAccelerator(sdkInt: Int): Boolean
+    private external fun nativeProbeProvider(provider: String, model: ByteArray?, sdkInt: Int): String?
 
     /** Model detection for STT: returns HashMap with success, error, detectedModels, modelType, paths (for Kotlin API config). */
     @JvmStatic

@@ -1,8 +1,8 @@
 /**
  * sherpa-onnx-module-jni.cpp
  *
- * Purpose: JNI entry points for SherpaOnnxModule: nativeTestSherpaInit, nativeCanInitQnnHtp,
- * nativeHasNnapiAccelerator, nativeDetectSttModel, nativeDetectTtsModel.
+ * Purpose: JNI entry points for SherpaOnnxModule: nativeTestSherpaInit, nativeProbeProvider,
+ * nativeDetectSttModel, nativeDetectTtsModel.
  * Used by Kotlin to probe
  * capabilities and get model paths for the Kotlin STT/TTS API.
  */
@@ -10,14 +10,7 @@
 #include <string>
 #include <optional>
 
-#if defined(__ANDROID__)
-#include <dlfcn.h>
-#include <android/log.h>
-#include <cstdint>
-#endif
-
-#define NNAPI_LOG_TAG "SherpaOnnx"
-
+#include "ort/ProviderProbe.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-wrapper.h"
 #include "sherpa-onnx-tts-wrapper.h"
@@ -125,150 +118,29 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeTestSherpaInit(JNIEnv* env, jobject /
   return env->NewStringUTF("sherpa-onnx native (libsherpaonnx) loaded");
 }
 
-// Check if QNN HTP backend can actually be initialized (QnnBackend_create + free).
-// Uses dlopen/dlsym so we do not need to link against QNN SDK at build time.
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_SherpaOnnxModule_nativeCanInitQnnHtp(JNIEnv* /* env */, jobject /* this */) {
-#if !defined(__ANDROID__)
-  return JNI_FALSE;
-#else
-  static const char* QNN_LOG_TAG = "SherpaOnnx";
-  using CreateFn = int (*)(const char*, const void*, void**);
-  using FreeFn = int (*)(void*);
-  // Loaded once per process and never dlclose()d: the library may register
-  // thread-exit destructors (pthread keys) that live inside its image, and
-  // unloading it would make any later thread exit call unmapped code.
-  struct QnnLib {
-    CreateFn create = nullptr;
-    FreeFn free_fn = nullptr;
-  };
-  static const QnnLib qnn = [] {
-    QnnLib lib;
-    void* handle = dlopen("libQnnHtp.so", RTLD_NOW | RTLD_LOCAL);
-    if (!handle) {
-      __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: dlopen(libQnnHtp.so) failed: %s", dlerror());
-      return lib;
-    }
-    lib.create = reinterpret_cast<CreateFn>(dlsym(handle, "QnnBackend_create"));
-    lib.free_fn = reinterpret_cast<FreeFn>(dlsym(handle, "QnnBackend_free"));
-    if (!lib.create || !lib.free_fn) {
-      __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: dlsym failed: %s", dlerror());
-      lib = QnnLib{};
-    }
-    return lib;
-  }();
-  const auto create = qnn.create;
-  const auto free_fn = qnn.free_fn;
-  if (!create || !free_fn) {
-    return JNI_FALSE;
-  }
-  void* backend = nullptr;
-  const int err = create("QnnHtp", nullptr, &backend);
-  __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: QnnBackend_create err=%d backend=%p", err, (void*)backend);
-  if (err == 0 && backend) {
-    free_fn(backend);
-  }
-  jboolean ok = (err == 0 && backend) ? JNI_TRUE : JNI_FALSE;
-  __android_log_print(ANDROID_LOG_INFO, QNN_LOG_TAG, "QNN: canInit=%s", ok ? "true" : "false");
-  return ok;
-#endif
-}
-
-// NNAPI device enumeration via dlopen so it works regardless of compile-time minSdk (API 29+ at runtime).
-#if defined(__ANDROID__)
-namespace {
-constexpr int ANEURALNETWORKS_NO_ERROR = 0;
-// Must match enum values in Android NDK NeuralNetworks.h: 
-// https://android.googlesource.com/platform/frameworks/ml/+/refs/heads/master/nn/runtime/include/NeuralNetworks.h
-// UNKNOWN= 0, OTHER = 1, CPU = 2, GPU = 3, ACCELERATOR = 4.
-constexpr int32_t ANEURALNETWORKS_DEVICE_GPU = 3;
-constexpr int32_t ANEURALNETWORKS_DEVICE_ACCELERATOR = 4;
-struct ANeuralNetworksDeviceOpaque;
-using ANeuralNetworksDevice = ANeuralNetworksDeviceOpaque*;
-}  // namespace
-#endif
-
-// Check if the device has an NNAPI accelerator (GPU/DSP/NPU). Requires Android API 29+ at runtime.
-// Loads NNAPI from libandroid.so via dlopen so it works even when the app is built with minSdk < 29.
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_SherpaOnnxModule_nativeHasNnapiAccelerator(JNIEnv* /* env */, jobject /* this */, jint sdkInt) {
-#if !defined(__ANDROID__)
-  return JNI_FALSE;
-#else
-  __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG,
-                     "NNAPI hasAccelerator: called (runtime SDK=%d)", sdkInt);
-  if (sdkInt < 29) {
-    __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: SDK %d < 29, returning false", sdkInt);
-    return JNI_FALSE;
-  }
-  using GetDeviceCountFn = int (*)(uint32_t*);
-  using GetDeviceFn = int (*)(uint32_t, ANeuralNetworksDevice*);  // out param: ANeuralNetworksDevice*
-  using GetTypeFn = int (*)(ANeuralNetworksDevice, int32_t*);
-  // Loaded once per process and never dlclose()d. ANeuralNetworks_getDeviceCount makes a HIDL
-  // call that registers a pthread key whose destructor lives inside libneuralnetworks.so;
-  // unloading the library would make the calling thread's exit call unmapped code (SIGSEGV).
-  // ONNX Runtime and TFLite keep the library loaded for the same reason.
-  struct NnapiLib {
-    GetDeviceCountFn getDeviceCount = nullptr;
-    GetDeviceFn getDevice = nullptr;
-    GetTypeFn getType = nullptr;
-  };
-  static const NnapiLib nnapi = [] {
-    NnapiLib lib;
-    // NNAPI symbols can be in libneuralnetworks.so (runtime) or libandroid.so; try both.
-    const char* libs[] = {"libneuralnetworks.so", "libandroid.so"};
-    void* handle = nullptr;
-    for (const char* libName : libs) {
-      handle = dlopen(libName, RTLD_NOW);
-      if (handle) break;
-      __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: dlopen(%s) failed: %s", libName, dlerror());
-    }
-    if (!handle) {
-      return lib;
-    }
-    lib.getDeviceCount = reinterpret_cast<GetDeviceCountFn>(dlsym(handle, "ANeuralNetworks_getDeviceCount"));
-    lib.getDevice = reinterpret_cast<GetDeviceFn>(dlsym(handle, "ANeuralNetworks_getDevice"));
-    lib.getType = reinterpret_cast<GetTypeFn>(dlsym(handle, "ANeuralNetworksDevice_getType"));
-    if (!lib.getDeviceCount || !lib.getDevice || !lib.getType) {
-      __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI: dlsym failed (getCount=%p getDevice=%p getType=%p): %s",
-                         (void*)lib.getDeviceCount, (void*)lib.getDevice, (void*)lib.getType, dlerror());
-      lib = NnapiLib{};
-    }
-    return lib;
-  }();
-  const auto getDeviceCount = nnapi.getDeviceCount;
-  const auto getDevice = nnapi.getDevice;
-  const auto getType = nnapi.getType;
-  if (!getDeviceCount || !getDevice || !getType) {
-    return JNI_FALSE;
-  }
-  uint32_t numDevices = 0;
-  int err = getDeviceCount(&numDevices);
-  __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI getDeviceCount: err=%d numDevices=%u", err, numDevices);
-  if (err != ANEURALNETWORKS_NO_ERROR || numDevices == 0) {
-    return JNI_FALSE;
-  }
-  jboolean hasAccelerator = JNI_FALSE;
-  for (uint32_t i = 0; i < numDevices; ++i) {
-    ANeuralNetworksDevice device = nullptr;
-    err = getDevice(i, &device);
-    if (err != ANEURALNETWORKS_NO_ERROR || !device) {
-      __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG,
-                         "NNAPI device[%u] getDevice: err=%d device=%p", i, err, (void*)device);
-      continue;
-    }
-    int32_t type = 0;
-    int typeErr = getType(device, &type);
-    __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG,
-                       "NNAPI device[%u] getType: err=%d type=%d (1=OTHER 2=CPU 3=GPU 4=ACCELERATOR)", i, typeErr, type);
-    if (typeErr == ANEURALNETWORKS_NO_ERROR &&
-        (type == ANEURALNETWORKS_DEVICE_ACCELERATOR || type == ANEURALNETWORKS_DEVICE_GPU)) {
-      hasAccelerator = JNI_TRUE;
+// The shared execution-provider probe (ort/ProviderProbe.h): one call for XNNPACK, NNAPI and QNN.
+// `provider` is the entry to probe (`<name>` or `<name>:<file>`), `model` the bytes of the model
+// whose session is probed (null: the built-in model), `sdkInt` the device's API level.
+// Returns the result as JSON ({"providerCompiled","hasAccelerator","canInit","reason"?,"message"?}).
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring j_provider,
+    jbyteArray j_model,
+    jint sdk_int) {
+  sherpa_onnx::ProviderProbeRequest request;
+  if (auto provider = OptionalJstring(env, j_provider)) request.provider = *provider;
+  request.android_api = static_cast<int>(sdk_int);
+  if (j_model != nullptr) {
+    const jsize len = env->GetArrayLength(j_model);
+    if (len > 0) {
+      request.model.resize(static_cast<size_t>(len));
+      env->GetByteArrayRegion(j_model, 0, len, reinterpret_cast<jbyte*>(request.model.data()));
     }
   }
-  __android_log_print(ANDROID_LOG_INFO, NNAPI_LOG_TAG, "NNAPI hasAccelerator result=%s", hasAccelerator ? "true" : "false");
-  return hasAccelerator;
-#endif
+  const std::string json = sherpa_onnx::ProbeProvider(request).ToJson();
+  return env->NewStringUTF(json.c_str());
 }
 
 // Detect STT model from optional directory and/or asset name. Returns HashMap with unified detect fields.
