@@ -320,6 +320,9 @@ std::vector<Values> RunSession(Ort::Session& session, const std::vector<std::str
 std::unique_ptr<Ort::Session> CpuSession(Ort::Env& env, const void* data, size_t size) {
   Ort::SessionOptions options;
   options.SetIntraOpNumThreads(1);
+  // The node count of this session is what the placement of an EP that ONNX Runtime does not
+  // record (XNNPACK) is derived from.
+  options.AddConfigEntry("session.record_ep_graph_assignment_info", "1");
   return std::make_unique<Ort::Session>(env, data, size, options);
 }
 
@@ -330,9 +333,10 @@ std::unique_ptr<Ort::Session> CpuSession(Ort::Env& env, const void* data, size_t
 // baseline and is not output-checked.
 bool CpuBaseline(Ort::Env& env, const char* provider, const void* data, size_t size,
                  std::vector<std::string>* names, std::vector<Ort::Value>* inputs,
-                 std::vector<Values>* want) {
+                 std::vector<Values>* want, size_t* graph_nodes) {
   try {
     std::unique_ptr<Ort::Session> cpu = CpuSession(env, data, size);
+    *graph_nodes = GetOrtSessionAssignedNodes(&Ort::GetApi(), static_cast<const OrtSession*>(*cpu));
     if (!MakeInputs(*cpu, names, inputs)) return false;
     *want = RunSession(*cpu, *names, *inputs);
     return true;
@@ -353,8 +357,9 @@ void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t si
   std::vector<std::string> names;
   std::vector<Ort::Value> inputs;
   std::vector<Values> want;
+  size_t graph_nodes = 0;
   const bool have_baseline =
-      CpuBaseline(env, attempt.provider.c_str(), data, size, &names, &inputs, &want);
+      CpuBaseline(env, attempt.provider.c_str(), data, size, &names, &inputs, &want, &graph_nodes);
 
   std::unique_ptr<Ort::Session> session;
   try {
@@ -376,8 +381,10 @@ void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t si
   }
   r->session_created = true;
 
-  const OrtSessionPlacement placement =
-      GetOrtSessionPlacement(api, static_cast<const OrtSession*>(*session), attempt);
+  // An EP whose own nodes ONNX Runtime does not record (XNNPACK) is read from the cpu session's node
+  // count; without it (the model has no cpu session) its placement is unknown, never "no nodes".
+  const OrtSessionPlacement placement = DerivePlacementWithBaseline(
+      GetOrtSessionPlacement(api, static_cast<const OrtSession*>(*session), attempt), graph_nodes);
   const bool placement_known = placement.known && !PlacementUnknownForTesting();
   r->placement_known = placement_known;
   r->partitions = placement.partitions;

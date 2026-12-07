@@ -1,5 +1,7 @@
 #include "ort/ApplyOrtProvider.h"
 
+#include <algorithm>
+
 #include <cctype>
 #include <cstdio>
 #include <mutex>
@@ -320,6 +322,50 @@ void ApplyOrtProvider(const OrtApi* api, OrtSessionOptions* options, std::string
   }
 }
 
+bool EpOmitsAssignedNodes(const std::string& provider) { return provider == "xnnpack"; }
+
+OrtSessionPlacement DerivePlacementWithBaseline(OrtSessionPlacement recorded, size_t baseline_nodes) {
+  if (!recorded.ep_omitted) return recorded;
+  OrtSessionPlacement out = recorded;
+  if (baseline_nodes == 0) {
+    out.known = false;
+    return out;
+  }
+  out.known = true;
+  out.ep_nodes = baseline_nodes > recorded.total_nodes ? baseline_nodes - recorded.total_nodes : 0;
+  // How the nodes group is not recorded either: at least one subgraph when it took a node.
+  out.partitions = out.ep_nodes > 0 ? 1 : 0;
+  out.total_nodes = std::max(baseline_nodes, recorded.total_nodes);
+  return out;
+}
+
+size_t GetOrtSessionAssignedNodes(const OrtApi* api, const OrtSession* session) {
+#if defined(ORT_API_VERSION) && ORT_API_VERSION >= 24
+  if (api == nullptr || session == nullptr || api->Session_GetEpGraphAssignmentInfo == nullptr) return 0;
+  const OrtEpAssignedSubgraph* const* subgraphs = nullptr;
+  size_t count = 0;
+  if (OrtStatus* status = api->Session_GetEpGraphAssignmentInfo(session, &subgraphs, &count)) {
+    api->ReleaseStatus(status);
+    return 0;
+  }
+  size_t total = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const OrtEpAssignedNode* const* nodes = nullptr;
+    size_t n = 0;
+    if (OrtStatus* s = api->EpAssignedSubgraph_GetNodes(subgraphs[i], &nodes, &n)) {
+      api->ReleaseStatus(s);
+      continue;
+    }
+    total += n;
+  }
+  return total;
+#else
+  (void)api;
+  (void)session;
+  return 0;
+#endif
+}
+
 OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
                                            const OrtProviderAttempt& attempt) {
   OrtSessionPlacement out;
@@ -336,6 +382,7 @@ OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* 
     return out;
   }
   out.known = true;
+  out.ep_omitted = EpOmitsAssignedNodes(attempt.provider);
   for (size_t i = 0; i < count; ++i) {
     const char* ep = nullptr;
     const OrtEpAssignedNode* const* nodes = nullptr;
@@ -376,6 +423,13 @@ int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,
                            const OrtProviderAttempt& attempt, const char* what) {
   const OrtSessionPlacement p = GetOrtSessionPlacement(api, session, attempt);
   if (!p.known) return -1;
+  if (p.ep_omitted) {
+    // XNNPACK's own nodes are not recorded (OrtSessionPlacement::ep_omitted); the others' are.
+    ORT_PROVIDER_LOGI("%s %s: %s nodes of this provider are not reported by ONNX Runtime; %zu nodes run on other providers",
+                      OrtEpNameOf(attempt.provider), what != nullptr ? what : "session",
+                      attempt.Describe().c_str(), p.total_nodes);
+    return -1;
+  }
   auto cache = attempt.ep_options.find(kCoreMlCacheDirectory);
   ORT_PROVIDER_LOGI("%s %s: %s partitions=%zu nodes=%zu of %zu%s%s", OrtEpNameOf(attempt.provider),
                     what != nullptr ? what : "session", attempt.Describe().c_str(), p.partitions,

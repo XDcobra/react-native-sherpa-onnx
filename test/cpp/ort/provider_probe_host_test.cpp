@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "onnx_test_models.h"
+#include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderLadder.h"
 #include "ort/ProviderProbe.h"
@@ -301,6 +302,82 @@ TEST_F(ProviderProbeTest, AViewOfTheModelIsProbedWithoutACopy) {
   empty.model_view = &byte;
   empty.model_view_size = 0;
   EXPECT_FALSE(empty.HasModel());
+}
+
+// ---- XNNPACK: ONNX Runtime does not record its nodes (L-xnnpack) -----------------------------
+//
+// The nodes of an EP that prefers the NHWC layout and runs static kernels are assigned before
+// ONNX Runtime records subgraphs, so the assignment info of a session with XNNPACK lists only the
+// nodes that went elsewhere. The probe derives the placement from a cpu session's node count.
+
+TEST(PlacementOfAnOmittedEp, OnlyXnnpackIsOmitted) {
+  EXPECT_TRUE(EpOmitsAssignedNodes("xnnpack"));
+  for (const char* name : {"cpu", "coreml", "nnapi", "qnn"}) EXPECT_FALSE(EpOmitsAssignedNodes(name)) << name;
+}
+
+TEST(PlacementOfAnOmittedEp, TheNodesNotRecordedElsewhereAreTheProvidersOwn) {
+  OrtSessionPlacement recorded;  // Gemm + Relu: XNNPACK took Gemm, Relu runs on cpu and is recorded
+  recorded.known = true;
+  recorded.ep_omitted = true;
+  recorded.total_nodes = 1;
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 2);
+  EXPECT_TRUE(p.known);
+  EXPECT_EQ(p.ep_nodes, 1u);
+  EXPECT_EQ(p.partitions, 1u);
+  EXPECT_EQ(p.total_nodes, 2u);
+}
+
+TEST(PlacementOfAnOmittedEp, EveryNodeOnTheProvider) {
+  OrtSessionPlacement recorded;  // nothing recorded at all
+  recorded.known = true;
+  recorded.ep_omitted = true;
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 1);
+  EXPECT_TRUE(p.known);
+  EXPECT_EQ(p.ep_nodes, 1u);
+  EXPECT_EQ(p.total_nodes, 1u);
+}
+
+TEST(PlacementOfAnOmittedEp, NoNodeTaken) {
+  OrtSessionPlacement recorded;  // everything ran on cpu and is recorded
+  recorded.known = true;
+  recorded.ep_omitted = true;
+  recorded.total_nodes = 2;
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 2);
+  EXPECT_TRUE(p.known);
+  EXPECT_EQ(p.ep_nodes, 0u);
+  EXPECT_EQ(p.partitions, 0u);
+}
+
+TEST(PlacementOfAnOmittedEp, WithoutABaselineItIsUnknownNeverNoNodes) {
+  OrtSessionPlacement recorded;
+  recorded.known = true;
+  recorded.ep_omitted = true;
+  EXPECT_FALSE(DerivePlacementWithBaseline(recorded, 0).known);
+}
+
+TEST(PlacementOfAnOmittedEp, ARecordedEpKeepsItsPlacement) {
+  OrtSessionPlacement recorded;
+  recorded.known = true;
+  recorded.partitions = 1;
+  recorded.ep_nodes = 2;
+  recorded.total_nodes = 2;
+  const OrtSessionPlacement p = DerivePlacementWithBaseline(recorded, 7);
+  EXPECT_EQ(p.ep_nodes, 2u);
+  EXPECT_EQ(p.total_nodes, 2u);
+}
+
+// The derivation relies on a cpu-only session recording every node of the graph.
+TEST_F(ProviderProbeTest, ACpuSessionRecordsEveryNodeOfTheBuiltInModel) {
+  const OrtApi* api = &Ort::GetApi();
+  Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-test");
+  Ort::SessionOptions options;
+  options.AddConfigEntry("session.record_ep_graph_assignment_info", "1");
+  const auto& model = ProviderProbeModel();
+  Ort::Session session(env, model.data(), model.size(), options);
+  EXPECT_EQ(GetOrtSessionAssignedNodes(api, static_cast<const OrtSession*>(session)), 2u);  // Gemm, Relu
+  Ort::SessionOptions without;
+  Ort::Session unrecorded(env, model.data(), model.size(), without);
+  EXPECT_EQ(GetOrtSessionAssignedNodes(api, static_cast<const OrtSession*>(unrecorded)), 0u);
 }
 
 TEST_F(ProviderProbeTest, TheBuiltInModelIsNotEmpty) {
