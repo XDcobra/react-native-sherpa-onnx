@@ -21,21 +21,33 @@ namespace {
 
 // What one native alignment call reports about its provider, into the caller's String[2]:
 // [0] the execution provider, [1] the attempt report JSON ("" when the call never reached a
-// session). Called on success and in every catch, before the Java exception is thrown (a
-// JNI call with an exception pending is not allowed). Paths and ONNX Runtime messages are
-// not Modified UTF-8, hence NewJStringUtf8.
+// session). Called on success and after every catch has unwound, before the Java exception is
+// thrown (a JNI call with an exception pending is not allowed). An out-of-memory catch only sets
+// a flag: no Java string is allocated inside it. Paths and ONNX Runtime messages are not
+// Modified UTF-8, hence NewJStringUtf8.
 void StoreProviderOut(JNIEnv* env, jobjectArray out,
-                      const sherpa_onnx::ctc_alignment::ProviderInfo& info) {
-  if (out == nullptr || env->GetArrayLength(out) < 2) return;
-  jstring provider = sherpaonnx::NewJStringUtf8(env, info.execution_provider);
-  jstring report = sherpaonnx::NewJStringUtf8(env, info.report);
-  if (provider != nullptr) {
-    env->SetObjectArrayElement(out, 0, provider);
-    env->DeleteLocalRef(provider);
-  }
-  if (report != nullptr) {
-    env->SetObjectArrayElement(out, 1, report);
-    env->DeleteLocalRef(report);
+                      const sherpa_onnx::ctc_alignment::ProviderInfo& info) noexcept {
+  // Never throws and never leaves a Java exception pending: a failed allocation (here or in
+  // NewString) drops the report and keeps the error the caller is about to throw.
+  try {
+    if (out == nullptr || env->GetArrayLength(out) < 2) return;
+    const std::string* values[2] = {&info.execution_provider, &info.report};
+    for (jsize i = 0; i < 2; ++i) {
+      jstring text = sherpaonnx::NewJStringUtf8(env, *values[i]);
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+      }
+      if (text == nullptr) continue;
+      env->SetObjectArrayElement(out, i, text);
+      env->DeleteLocalRef(text);
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+      }
+    }
+  } catch (...) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
   }
 }
 
@@ -435,9 +447,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
 
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    StoreProviderOut(env, jProviderOut, providerInfo);
-    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
-    return nullptr;
+    // Nothing is allocated in here; the report and the exception follow after the chain.
   } catch (const std::exception& e) {
     StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
@@ -449,6 +459,10 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: Accurate alignment (PCM) failed");
     return nullptr;
   }
+  // The out-of-memory catch has unwound: the buffers it held are free, so the report can go out.
+  StoreProviderOut(env, jProviderOut, providerInfo);
+  ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
+  return nullptr;
 }
 
 extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccurateFromFile(
@@ -553,9 +567,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
 
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    StoreProviderOut(env, jProviderOut, providerInfo);
-    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
-    return nullptr;
+    // Nothing is allocated in here; the report and the exception follow after the chain.
   } catch (const std::exception& e) {
     StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
@@ -567,6 +579,10 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed");
     return nullptr;
   }
+  // The out-of-memory catch has unwound: the buffers it held are free, so the report can go out.
+  StoreProviderOut(env, jProviderOut, providerInfo);
+  ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
+  return nullptr;
 }
 
 extern "C" JNIEXPORT jobject JNICALL
@@ -630,9 +646,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     StoreProviderOut(env, jProviderOut, providerInfo);
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    StoreProviderOut(env, jProviderOut, providerInfo);
-    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
-    return nullptr;
+    // Nothing is allocated in here; the report and the exception follow after the chain.
   } catch (const std::exception& e) {
     StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
@@ -644,6 +658,10 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: Accurate alignment (PCM) failed");
     return nullptr;
   }
+  // The out-of-memory catch has unwound: the buffers it held are free, so the report can go out.
+  StoreProviderOut(env, jProviderOut, providerInfo);
+  ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
+  return nullptr;
 }
 
 extern "C" JNIEXPORT jobject JNICALL
@@ -708,9 +726,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     StoreProviderOut(env, jProviderOut, providerInfo);
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    StoreProviderOut(env, jProviderOut, providerInfo);
-    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
-    return nullptr;
+    // Nothing is allocated in here; the report and the exception follow after the chain.
   } catch (const std::exception& e) {
     StoreProviderOut(env, jProviderOut, providerInfo);
     ThrowRuntimeException(
@@ -722,4 +738,8 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed");
     return nullptr;
   }
+  // The out-of-memory catch has unwound: the buffers it held are free, so the report can go out.
+  StoreProviderOut(env, jProviderOut, providerInfo);
+  ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
+  return nullptr;
 }
