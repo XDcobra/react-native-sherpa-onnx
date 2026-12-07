@@ -1335,6 +1335,8 @@ type ProviderFailure = {
   provider?: string;
   phase?: string;
   attempts: readonly ProviderAttempt[];
+  /** `userInfo.attempts` was an array (not absent). */
+  attemptsArray: boolean;
 };
 
 const RELEASE_ATTEMPT_OUTCOMES = ['created', 'unavailable', 'failed'];
@@ -1377,6 +1379,7 @@ async function tryCreate(
         provider: err.userInfo?.provider,
         phase: err.userInfo?.phase,
         attempts: err.userInfo?.attempts ?? [],
+        attemptsArray: Array.isArray(err.userInfo?.attempts),
       },
     };
   }
@@ -1589,6 +1592,7 @@ async function forcedFailureChecks(): Promise<CaseResult[]> {
           : r.failure?.phase === undefined) &&
         first?.outcome === outcome &&
         first?.reason === reason &&
+        r.failure?.attemptsArray === true &&
         attemptsAreWellFormed(r.failure?.attempts),
       provider,
       failure: r.failure,
@@ -1643,6 +1647,23 @@ async function forcedFailureChecks(): Promise<CaseResult[]> {
     });
     await r.engine?.destroy();
   }
+
+  // a create that fails before the first attempt (no such model): INIT_FAILED with an empty list
+  const missing = await tryCreate(() =>
+    createStreamingVad({
+      modelSource: { kind: 'fs', path: '/nonexistent/provider-checks/vad' },
+    })
+  );
+  cases.push({
+    name: 'provider_init_failed_before_the_first_attempt_has_an_empty_attempts_array',
+    ok:
+      missing.engine === undefined &&
+      missing.failure?.code === 'VAD_INIT_FAILED' &&
+      missing.failure.attemptsArray &&
+      missing.failure.attempts.length === 0,
+    failure: missing.failure,
+  });
+  await missing.engine?.destroy();
 
   // a list in which nothing can work and cpu is not last: PROVIDER_FAILED names the last entry
   const none = await tryCreate(create, ['bogus', offPlatform]);
@@ -1763,11 +1784,15 @@ async function forcedFailureChecks(): Promise<CaseResult[]> {
           )
         : {
             name: 'provider_coreml_neural_engine_units_from_ios16_reach_core_ml',
+            // With a Neural Engine the engine is created on Core ML. Without one (the simulator)
+            // ONNX Runtime may create it as well or refuse it; either way the answer is its own,
+            // never the SDK's iOS 16 pre-check.
             ok: hasNeuralEngine
               ? na[0]?.outcome === 'created'
-              : na[0]?.outcome === 'failed' &&
-                !(na[0]?.message ?? '').includes('iOS 16') &&
-                na[1]?.outcome === 'created',
+              : (na[0]?.outcome === 'created' ||
+                  (na[0]?.outcome === 'failed' &&
+                    !(na[0]?.message ?? '').includes('iOS 16'))) &&
+                n.engine !== undefined,
             hasNeuralEngine,
             attempts: na,
             failure: n.failure,
