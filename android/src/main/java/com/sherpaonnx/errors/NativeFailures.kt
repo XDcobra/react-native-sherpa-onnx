@@ -10,12 +10,13 @@ internal object NativeFailures {
   const val OUT_OF_MEMORY_KEY = "outOfMemory"
 
   private val ALLOCATION_FAILURE_TEXTS =
-    listOf("bad_alloc", "bad allocation", "failed to allocate memory", "out of memory")
+    listOf("bad_alloc", "bad allocation", "failed to allocate memory")
 
   /**
-   * True when an exception text reports a failed allocation (case-insensitive). Mirrors
+   * True when an exception text reports a failed PROCESS allocation (case-insensitive). Mirrors
    * `IsAllocationFailureText` in `ort/NativeRunGuard.h`, so Kotlin and C++ agree on what
-   * ONNX Runtime and libc++ emit.
+   * ONNX Runtime and libc++ emit. An accelerator's own "out of memory" (device memory) is not
+   * matched: that is a provider failure, not `<MODULE>_OUT_OF_MEMORY`.
    */
   fun isAllocationFailureText(text: String?): Boolean =
     text != null && ALLOCATION_FAILURE_TEXTS.any { text.contains(it, ignoreCase = true) }

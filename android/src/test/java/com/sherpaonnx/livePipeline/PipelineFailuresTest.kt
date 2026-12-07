@@ -13,7 +13,7 @@ class PipelineFailuresTest {
     PipelineFailures.classify(e, "X_OUT_OF_MEMORY", "X_FAILED", "probe")
 
   @Test
-  fun providerFailureIsNonFatalWithItsCodeAndProvider() {
+  fun providerFailureStopsThePipelineWithItsCodeAndProvider() {
     val e = ProviderErrors.ProviderFailedException(
       "X_PROVIDER_FAILED",
       "Decode failed (execution provider xnnpack)",
@@ -21,7 +21,7 @@ class PipelineFailuresTest {
     )
     val failure = classify(e)
     assertEquals("X_PROVIDER_FAILED", failure.code)
-    assertFalse(failure.fatal)
+    assertTrue(failure.fatal)
     assertTrue(failure.message!!.startsWith("X_PROVIDER_FAILED:"))
     assertEquals("xnnpack", ProviderErrors.providerOfMessage(failure.message))
   }
@@ -31,9 +31,19 @@ class PipelineFailuresTest {
     val native = RuntimeException("X_PROVIDER_FAILED: Decode failed (execution provider coreml)")
     val failure = classify(IllegalStateException("worker failed", native))
     assertEquals("X_PROVIDER_FAILED", failure.code)
-    assertFalse(failure.fatal)
+    assertTrue(failure.fatal)
     assertEquals(native.message, failure.message)
     assertEquals("coreml", ProviderErrors.providerOfMessage(failure.message))
+  }
+
+  @Test
+  fun anAcceleratorsDeviceMemoryErrorIsAProviderFailureNotOutOfMemory() {
+    val e = IllegalStateException(
+      "X_PROVIDER_FAILED: Neural Engine: out of memory (execution provider coreml)",
+    )
+    val failure = classify(e)
+    assertEquals("X_PROVIDER_FAILED", failure.code)
+    assertTrue(failure.fatal)
   }
 
   @Test

@@ -91,8 +91,10 @@ private:
   void runLoop();
   /**
    * Stores a failed segment as the pipeline error with its module code. Out of memory
-   * (std::bad_alloc, native text the shared detector reports as an allocation failure, or the module's out-of-memory code at the start of the message) is
-   * fatal: the pipeline stops, later segments would fail the same way.
+   * (std::bad_alloc, process allocation-failure text, or the module's out-of-memory code at
+   * the start of the message) and a run that failed under a provider other than cpu
+   * (`<MODULE>_PROVIDER_FAILED` at the start of the message) are fatal: the pipeline stops,
+   * later segments would fail the same way.
    */
   void recordFailure(const std::exception *e);
   void processCommands();

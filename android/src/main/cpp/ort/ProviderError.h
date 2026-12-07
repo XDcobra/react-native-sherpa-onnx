@@ -49,6 +49,30 @@ inline bool IsProviderFailureMessage(const std::string& message) {
 }
 
 /**
+ * How a segment-based live pipeline treats the exception of a failed segment. Out of
+ * memory (a typed std::bad_alloc, process allocation-failure text, or the module's own
+ * out-of-memory code at the start of the message) and a run that failed under a provider
+ * other than cpu (`<MODULE>_PROVIDER_FAILED: ...`) are FATAL: the pipeline stops at once and
+ * completes with that code, because later segments would fail the same way. Any other
+ * failure is recorded and the next segment still runs. `e` null is a non-std exception.
+ */
+struct PipelineFailureKind {
+  bool out_of_memory = false;
+  bool provider_failed = false;
+  bool fatal() const { return out_of_memory || provider_failed; }
+};
+
+inline PipelineFailureKind ClassifyPipelineFailure(const std::exception* e,
+                                                   const std::string& out_of_memory_code) {
+  PipelineFailureKind kind;
+  const std::string what = e != nullptr ? e->what() : "";
+  kind.out_of_memory = (e != nullptr && sherpaonnx::IsOutOfMemory(*e)) ||
+                       (!out_of_memory_code.empty() && what.rfind(out_of_memory_code, 0) == 0);
+  kind.provider_failed = !kind.out_of_memory && IsProviderFailureMessage(what);
+  return kind;
+}
+
+/**
  * Runs one engine call (decode, generate, ...). Under a provider other than cpu
  * a C++ exception from it is rethrown as
  * `<MODULE>_PROVIDER_FAILED: <error> (execution provider <p>)`; the bridges,

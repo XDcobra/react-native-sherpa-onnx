@@ -27,7 +27,8 @@ struct StreamingPipelineStatus {
 /**
  * Module error code of a worker failure: `outOfMemoryCode` for a std::bad_alloc, a message
  * that starts with that code, or native text the shared detector (sherpaonnx::IsOutOfMemory) reports
- * as an allocation failure, otherwise `failureCode` (may be empty).
+ * as a process allocation failure (an accelerator's device-memory error is not one);
+ * `<MODULE>_PROVIDER_FAILED` for a run that failed off cpu; otherwise `failureCode` (may be empty).
  */
 inline std::string so_streaming_pipeline_error_code(
     const std::exception &e, const char *outOfMemoryCode, const char *failureCode) {

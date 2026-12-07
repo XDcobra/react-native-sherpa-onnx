@@ -143,7 +143,7 @@ class DiarizationStreamingPipelineWorker(
       code = if (outOfMemory) DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY
       else code ?: DiarizationErrorCodes.DIARIZATION_FAILED,
       message = message,
-      fatal = outOfMemory,
+      fatal = outOfMemory || code?.endsWith("_PROVIDER_FAILED") == true,
     )
   }
 

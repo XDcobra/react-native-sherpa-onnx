@@ -14,7 +14,8 @@ class NativeFailuresTest {
     assertTrue(NativeFailures.isAllocationFailureText("Op failed: STD::BAD_ALLOC"))
     assertTrue(NativeFailures.isAllocationFailureText("bad allocation"))
     assertTrue(NativeFailures.isAllocationFailureText("Failed to allocate memory for requested buffer of size 12"))
-    assertTrue(NativeFailures.isAllocationFailureText("CUDA Out Of Memory"))
+    // An accelerator's device-memory error is a provider failure, not process memory.
+    assertFalse(NativeFailures.isAllocationFailureText("CUDA Out Of Memory"))
   }
 
   @Test

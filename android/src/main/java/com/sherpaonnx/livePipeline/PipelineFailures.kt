@@ -10,8 +10,9 @@ import com.sherpaonnx.errors.ProviderErrors
  * Out of memory (a native `std::bad_alloc` as [NativeOutOfMemoryException] or as allocation-failure text from
  * a native wrapper, a Java [OutOfMemoryError], or a module `*_OUT_OF_MEMORY` code in the message) becomes a fatal
  * failure with the module's out-of-memory code, on every execution provider. A run that failed under a provider
- * other than cpu becomes a non-fatal `<MODULE>_PROVIDER_FAILED`. Any other exception becomes a non-fatal
- * failure with the module's run code; any other [Error] is fatal.
+ * other than cpu becomes a fatal `<MODULE>_PROVIDER_FAILED`: a segment-based pipeline stops at once and completes
+ * with that code (later segments would fail on the same provider), so the app can re-create the engine on cpu.
+ * Any other exception becomes a non-fatal failure with the module's run code; any other [Error] is fatal.
  */
 internal object PipelineFailures {
   private const val MAX_CAUSE_DEPTH = 8
@@ -41,13 +42,13 @@ internal object PipelineFailures {
   ): PipelineFailureException {
     if (e is PipelineFailureException) return e
     if (!outOfMemory) {
-      // A run that failed under a provider other than cpu: `<MODULE>_PROVIDER_FAILED`, and the
-      // text keeps the code and the provider for the JS completion (`userInfo.provider`).
+      // A run that failed under a provider other than cpu: `<MODULE>_PROVIDER_FAILED`, fatal, and
+      // the text keeps the code and the provider for the JS completion (`userInfo`).
       ProviderErrors.providerFailureOf(e)?.let { provider ->
         return PipelineFailureException(
           code = provider.code,
           message = ProviderErrors.completionError(e, provider.code),
-          fatal = false,
+          fatal = true,
           cause = e,
         )
       }
