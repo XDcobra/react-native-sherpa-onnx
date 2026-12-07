@@ -49,11 +49,13 @@ export type SpeechVadSegmentationPolicy = SegmentationPolicyCommon & {
    * `createVad` (`'cpu'` default): a string is exactly one attempt, a list is tried in order,
    * and nothing is added (no implicit cpu). See `react-native-sherpa-onnx/provider`.
    * When no attempt creates the VAD, the segmentation engine does not start and rejects with
-   * `VAD_PROVIDER_FAILED` (the last attempt was not cpu; the message lists the attempts) or
-   * `VAD_OUT_OF_MEMORY`; any other init failure keeps
-   * `SEGMENTATION_POLICY_MODEL_UNAVAILABLE`. A VAD run that fails off cpu: offline
-   * segmentation rejects with `VAD_PROVIDER_FAILED`; a live engine stops its VAD evaluation
-   * and logs the error.
+   * `VAD_PROVIDER_FAILED` (the last attempt was not cpu; `error.userInfo` is `{ provider,
+   * phase: 'init', attempts }`) or `VAD_OUT_OF_MEMORY` (`userInfo.attempts`); a failure whose
+   * last attempt was cpu, or that happened before the first attempt, is
+   * `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` (`userInfo.attempts`, empty before the first
+   * attempt). A VAD run that fails off cpu: offline segmentation rejects with
+   * `VAD_PROVIDER_FAILED` (`userInfo` `{ provider, phase: 'run' }`); a live engine stops its
+   * VAD evaluation and logs the error.
    */
   provider?: ProviderRequest;
   vadThreshold?: number;

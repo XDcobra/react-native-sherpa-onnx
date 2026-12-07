@@ -1,4 +1,5 @@
 #import "../../SherpaOnnx.h"
+#import "../../provider/SherpaProviderErrors.h"
 #import <Foundation/Foundation.h>
 #include "SegmentRegistry.h"
 #include "SegJson.h"
@@ -241,6 +242,44 @@ static void seg_reject_coded(RCTPromiseRejectBlock reject, const std::string &co
   reject(nsCode, nsMsg, nil);
 }
 
+// A failure of the engine call. A failed init of the policy's VAD model (`reportKnown`) is rejected
+// like every module's init: VAD_PROVIDER_FAILED (`userInfo` { provider, phase: 'init', attempts }),
+// VAD_OUT_OF_MEMORY or SEGMENTATION_POLICY_MODEL_UNAVAILABLE (the last attempt was cpu), the last two
+// with `userInfo.attempts`. A VAD run that failed off cpu is VAD_PROVIDER_FAILED with phase 'run'.
+static void seg_reject_engine(RCTPromiseRejectBlock reject, const std::string &code,
+                              const std::string &error, const std::string &report) {
+  std::string message = error;
+  const std::string prefix = code + ": ";
+  if (!code.empty() && message.compare(0, prefix.size(), prefix) == 0) {
+    message = message.substr(prefix.size());
+  }
+  NSString *nsCode = code.empty() ? @"SEGMENT_INTERNAL_ERROR" : seg_nsstring_from_std(code);
+  NSString *nsMsg = message.empty() ? @"Segmentation engine error" : seg_nsstring_from_std(message);
+  const bool vadInit = code == "VAD_PROVIDER_FAILED" ? !report.empty()
+                       : (code == "VAD_OUT_OF_MEMORY" || code == "SEGMENTATION_POLICY_MODEL_UNAVAILABLE");
+  if (vadInit) {
+    if (code == "VAD_OUT_OF_MEMORY") {
+      SherpaRejectOutOfMemory(reject, nsCode, nsMsg, report);
+    } else {
+      SherpaRejectInit(reject, nsCode, nsMsg, report, @"VAD_PROVIDER_FAILED");
+    }
+    return;
+  }
+  if (code == "VAD_PROVIDER_FAILED") {
+    const std::string full = error;
+    const std::string key = "(execution provider ";
+    std::string provider = "cpu";
+    const size_t at = full.find(key);
+    if (at != std::string::npos) {
+      const size_t end = full.find(')', at + key.size());
+      if (end != std::string::npos) provider = full.substr(at + key.size(), end - at - key.size());
+    }
+    reject(nsCode, nsMsg, SherpaProviderError(nsCode, nsMsg, provider));
+    return;
+  }
+  reject(nsCode, nsMsg, nil);
+}
+
 static void seg_bind_live_appended_emitter(SherpaOnnx *module,
                                            const std::shared_ptr<SegLiveEntry> &entry) {
   if (!module || !entry) return;
@@ -305,8 +344,9 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     SegEngineInfoSnapshot info;
     std::string code;
     std::string error;
-    if (!seg_engine_attach(bid, domainRaw, parsed, &info, &code, &error)) {
-      seg_reject_coded(reject, code, error);
+    std::string report;
+    if (!seg_engine_attach(bid, domainRaw, parsed, &info, &code, &error, &report)) {
+      seg_reject_engine(reject, code, error, report);
       return;
     }
     if (!info.segmentBufferId.empty()) {
@@ -377,9 +417,10 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     int count = 0;
     std::string code;
     std::string error;
+    std::string report;
     if (!seg_engine_segment_offline(bid, domainRaw, parsed, &segments, &outId, &count, &code,
-                                    &error)) {
-      seg_reject_coded(reject, code, error);
+                                    &error, &report)) {
+      seg_reject_engine(reject, code, error, report);
       return;
     }
     if (domainRaw == "text") {

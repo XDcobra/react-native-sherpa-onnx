@@ -419,14 +419,27 @@ std::string okInfo(const SegEngineInfoSnapshot &info) {
   return std::string("{\"ok\":true,\"info\":") + infoToJson(info) + "}";
 }
 
-std::string failJson(const std::string &code, const std::string &message) {
+// `reportKnown`: the failure came from the init of the policy's VAD model; `report` is then its
+// provider report (JSON, "" when no attempt list ran) and goes out as a string the bridge parses.
+std::string failJson(const std::string &code, const std::string &message, bool reportKnown = false,
+                     const std::string &report = std::string()) {
   std::string msg = message;
   const std::string prefix = code + ": ";
   if (!code.empty() && msg.compare(0, prefix.size(), prefix) == 0) {
     msg = msg.substr(prefix.size());
   }
-  return std::string("{\"ok\":false,\"code\":\"") + jsonEscape(code) + "\",\"message\":\"" +
-         jsonEscape(msg) + "\"}";
+  std::string out = std::string("{\"ok\":false,\"code\":\"") + jsonEscape(code) +
+                    "\",\"message\":\"" + jsonEscape(msg) + "\"";
+  if (reportKnown) out += ",\"report\":\"" + jsonEscape(report) + "\"";
+  return out + "}";
+}
+
+// Whether the failure is a failed init of the policy's VAD model (SegEngine.cpp
+// seg_init_vad_runtime): then it carries `userInfo.attempts` (empty before the first attempt).
+// VAD_PROVIDER_FAILED is an init failure only when the ladder ran (a run failure has no report).
+bool isVadInitFailure(const std::string &code, const std::string &report) {
+  if (code == "VAD_PROVIDER_FAILED") return !report.empty();
+  return code == "VAD_OUT_OF_MEMORY" || code == "SEGMENTATION_POLICY_MODEL_UNAVAILABLE";
 }
 
 std::string messageOnly(const std::string &code, const std::string &error) {
@@ -559,10 +572,12 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeAttach(JNIEnv 
   SegEngineInfoSnapshot info;
   std::string code;
   std::string error;
+  std::string report;
   if (!seg_engine_attach(jstringToUtf8(env, bufferId), jstringToUtf8(env, domain), policy, &info,
-                         &code, &error)) {
+                         &code, &error, &report)) {
     return utf8ToJstring(env, failJson(code.empty() ? "SEGMENT_INTERNAL_ERROR" : code,
-                                       error.empty() ? "attach failed" : error));
+                                       error.empty() ? "attach failed" : error,
+                                       isVadInitFailure(code, report), report));
   }
   installSpeechEmitter(info.segmentBufferId);
   return utf8ToJstring(env, okInfo(info));
@@ -610,10 +625,12 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeSegmentOffline
   int count = 0;
   std::string code;
   std::string error;
+  std::string report;
   if (!seg_engine_segment_offline(bid, domainRaw, policy, &segments, &outId, &count, &code,
-                                  &error)) {
+                                  &error, &report)) {
     return utf8ToJstring(env, failJson(code.empty() ? "SEGMENT_INTERNAL_ERROR" : code,
-                                       error.empty() ? "segment offline failed" : error));
+                                       error.empty() ? "segment offline failed" : error,
+                                       isVadInitFailure(code, report), report));
   }
   std::string domainLower = domainRaw;
   for (char &c : domainLower) {

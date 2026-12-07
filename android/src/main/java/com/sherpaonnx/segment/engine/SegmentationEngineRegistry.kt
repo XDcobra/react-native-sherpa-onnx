@@ -1,5 +1,7 @@
 package com.sherpaonnx.segment.engine
 
+import com.facebook.react.bridge.Promise
+import com.sherpaonnx.errors.ProviderErrors
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,6 +66,11 @@ data class SegmentAnnotationSnapshot(
 private class SegmentationEngineException(
   val code: String,
   override val message: String,
+  /**
+   * The provider report (JSON) of a failed init of the policy's VAD model, "" when its init failed
+   * before any attempt; null for every other failure.
+   */
+  val report: String? = null,
 ) : RuntimeException(message)
 
 object SegmentationEngineRegistry {
@@ -93,6 +100,7 @@ object SegmentationEngineRegistry {
       throw SegmentationEngineException(
         code = root.optString("code", "SEGMENT_INTERNAL_ERROR"),
         message = root.optString("message", "Segmentation engine error"),
+        report = if (root.has("report")) root.optString("report", "") else null,
       )
     }
     return root
@@ -268,6 +276,30 @@ object SegmentationEngineRegistry {
       )
     }
     return records
+  }
+
+  /**
+   * Rejects `promise` for a failed native call. A failed init of the policy's VAD model is
+   * rejected like every module's init: `VAD_PROVIDER_FAILED` (`userInfo` { provider, phase:
+   * 'init', attempts }), `VAD_OUT_OF_MEMORY` or `SEGMENTATION_POLICY_MODEL_UNAVAILABLE`
+   * (the last attempt was cpu), the last two with `userInfo.attempts`. A VAD run that failed
+   * off cpu is `VAD_PROVIDER_FAILED` with `userInfo` { provider, phase: 'run' }.
+   */
+  fun reject(promise: Promise, throwable: Throwable, fallbackCode: String) {
+    val (code, message) = toError(throwable, fallbackCode)
+    val report = (throwable as? SegmentationEngineException)?.report
+    if (report != null) {
+      when (code) {
+        "VAD_OUT_OF_MEMORY" ->
+          ProviderErrors.rejectOutOfMemory(promise, code, message, report, throwable)
+        else ->
+          ProviderErrors.rejectInitFromReport(promise, report, code, message, throwable, "VAD_PROVIDER_FAILED")
+      }
+    } else if (code.endsWith("_PROVIDER_FAILED")) {
+      ProviderErrors.reject(promise, code, message, throwable)
+    } else {
+      promise.reject(code, message, throwable)
+    }
   }
 
   fun toError(

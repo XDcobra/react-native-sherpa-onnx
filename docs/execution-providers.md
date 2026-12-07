@@ -125,7 +125,7 @@ engine.providerAttempts;  // [{ provider: 'coreml', outcome: 'failed', reason: '
 Every engine reports the provider that runs and every attempt, in the order they were tried; accurate alignment reports both in its result. Use it to log, to remember a failed provider for a model and device, or to tell the user why an accelerator is not in use.
 
 - `providerAttempts` of a created engine always has at least one entry: the attempt that created it. An engine that shares a model already created (the speaker embedding model is shared per model, provider and thread count; an alignment model is cached per model, request and thread count) reports the attempts of the call that created it.
-- `userInfo.attempts` of a rejected create is empty when the call failed before the first attempt: model detection, unreadable model files or an invalid configuration.
+- `userInfo.attempts` of a rejected create is always an array, on both platforms. It is empty when the call failed before the first attempt: model detection, unreadable model files or an invalid configuration. A create that failed for another reason than the model, e.g. an invalid `provider` request, is `PROVIDER_INVALID_REQUEST` and has no `userInfo`.
 - `model` names the model of an attempt for an engine of several models. Offline diarization tries the request for each model and lists the segmentation attempts, then the embedding attempts (`model: 'segmentation'`, `'embedding'`); its `executionProvider` is the first model's created provider other than `cpu`, else `cpu`.
 - `executionProvider` does not say how much of the model runs there: ONNX Runtime runs every node a provider does not take on cpu without an error. The SDK's own sessions (OCR, alignment, pyannote, Sortformer) log where their nodes run (`CoreML <session>: ... partitions=P nodes=M of N`, tag `SherpaOnnx:ort`). For the other engines, `LogSeverityLevel=1` in the entry's options file makes ONNX Runtime log its own summary. Placement is a log only, not part of the API.
 
@@ -216,7 +216,8 @@ Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same fail
 | --- | --- | --- | --- |
 | Speech-to-text (offline, streaming) | `STT_INIT_FAILED` | `STT_PROVIDER_FAILED` | `STT_OUT_OF_MEMORY` |
 | Text-to-speech | `TTS_INIT_FAILED` | `TTS_PROVIDER_FAILED` | `TTS_OUT_OF_MEMORY` |
-| Voice activity detection (also a segmentation policy with a VAD model) | `VAD_INIT_FAILED` | `VAD_PROVIDER_FAILED` | `VAD_OUT_OF_MEMORY` |
+| Voice activity detection | `VAD_INIT_FAILED` | `VAD_PROVIDER_FAILED` | `VAD_OUT_OF_MEMORY` |
+| Segmentation policy with a VAD model | `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` (last attempt cpu, or no attempt made) | `VAD_PROVIDER_FAILED` | `VAD_OUT_OF_MEMORY` |
 | Keyword spotting | `KWS_INIT_FAILED` | `KWS_PROVIDER_FAILED` | `KWS_OUT_OF_MEMORY` |
 | Speaker embedding and identification | `SPEAKER_EMBEDDING_INIT_FAILED` | `SPEAKER_EMBEDDING_PROVIDER_FAILED` | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` |
 | Audio tagging | `AUDIO_TAGGING_INIT_FAILED` | `AUDIO_TAGGING_PROVIDER_FAILED` | `AUDIO_TAGGING_OUT_OF_MEMORY` |
@@ -228,7 +229,7 @@ Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same fail
 | Text recognition (OCR) | `OCR_INIT_FAILED` | `OCR_PROVIDER_FAILED` | `OCR_OUT_OF_MEMORY` |
 | Alignment (accurate) | none: the session is built inside the call | `ALIGNMENT_PROVIDER_FAILED` | `ALIGNMENT_OUT_OF_MEMORY` |
 
-`<MODULE>_INIT_FAILED` means the last attempt was `cpu`: a model problem, not a provider problem. `error.userInfo.attempts` lists the attempts. Each module's `ErrorCode` table (`TtsErrorCode.PROVIDER_FAILED`, ...) has the three codes. `PROVIDER_INVALID_REQUEST` is not module-prefixed: it is thrown from JS for an invalid `provider` option (see [ProviderRequest](#providerrequest)) and listed in each module's error section.
+`<MODULE>_INIT_FAILED` means the last attempt was `cpu`, or that the call failed before the first attempt: a model or configuration problem, not a provider problem. Every rejection of a create call carries `error.userInfo.attempts`, an array that is empty only when no attempt was made: `<MODULE>_INIT_FAILED`, `<MODULE>_PROVIDER_FAILED` (phase `init`, with `provider` and `phase` next to it), and `<MODULE>_OUT_OF_MEMORY`, which ends the list at the attempt that ran out of memory. Each module's `ErrorCode` table (`TtsErrorCode.PROVIDER_FAILED`, ...) has the three codes. `PROVIDER_INVALID_REQUEST` is not module-prefixed: it is thrown from JS for an invalid `provider` option (see [ProviderRequest](#providerrequest)) and listed in each module's error section.
 
 ---
 

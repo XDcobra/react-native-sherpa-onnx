@@ -70,11 +70,13 @@ struct SegOfflineTextSegment {
  * Attach a live text or speech buffer.
  * Speech creates the live segment buffer via seg_create_live.
  * `out` may be null. On failure returns false and sets errorCode / error
- * (`CODE: message` when error is non-null).
+ * (`CODE: message` when error is non-null). `providerReport` (optional) gets the provider report
+ * (JSON, ProviderLadderResult::ReportJson) of a failed init of the policy's VAD model, else "".
  */
 bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
                        const SegEnginePolicy &policy, SegEngineInfoSnapshot *out,
-                       std::string *errorCode, std::string *error);
+                       std::string *errorCode, std::string *error,
+                       std::string *providerReport = nullptr);
 
 bool seg_engine_get_info(const std::string &engineId, SegEngineInfoSnapshot *out,
                          std::string *errorCode, std::string *error);
@@ -89,7 +91,8 @@ bool seg_engine_segment_offline(const std::string &bufferId, const std::string &
                                 const SegEnginePolicy &policy,
                                 std::vector<SegOfflineTextSegment> *textSegments,
                                 std::string *outBufferId, int *segmentCount,
-                                std::string *errorCode, std::string *error);
+                                std::string *errorCode, std::string *error,
+                                std::string *providerReport = nullptr);
 
 bool seg_engine_detach(const std::string &engineId, bool flushFinal, std::string *error);
 bool seg_engine_flush(const std::string &engineId, std::string *error);

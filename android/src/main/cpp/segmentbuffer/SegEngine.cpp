@@ -480,10 +480,13 @@ SegEngineInfoSnapshot seg_engine_snapshot(const SegEngine &engine) {
 
 // `codeOut` (optional) gets the segmentation error code of a failed init: VAD_OUT_OF_MEMORY when the
 // process ran out of memory, VAD_PROVIDER_FAILED when every attempt of the policy's provider
-// request failed and the last was not cpu (the message lists the attempts), else "".
+// request failed and the last was not cpu, else "". `reportOut` (optional) gets the provider
+// report (JSON, ProviderLadderResult::ReportJson) of a failed init that ran the ladder, else "".
 bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRate,
-                          std::string *errorOut, std::string *codeOut) {
+                          std::string *errorOut, std::string *codeOut,
+                          std::string *reportOut = nullptr) {
   if (codeOut) codeOut->clear();
+  if (reportOut) reportOut->clear();
   if (!engine) {
     if (errorOut) *errorOut = "Segmentation engine is null";
     return false;
@@ -521,8 +524,8 @@ bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRa
   auto runtime = std::make_shared<sherpaonnx::VadEngineWrapper>();
   const auto init = runtime->initialize(cfg);
   if (!init.success) {
-    const bool providerFailed =
-        init.providerReport.find("\"kind\":\"provider_failed\"") != std::string::npos;
+    const bool providerFailed = init.providerReport.rfind("{\"kind\":\"provider_failed\"", 0) == 0;
+    if (reportOut) *reportOut = init.providerReport;
     if (codeOut) {
       if (init.outOfMemory) *codeOut = "VAD_OUT_OF_MEMORY";
       else if (providerFailed) *codeOut = "VAD_PROVIDER_FAILED";
@@ -530,7 +533,6 @@ bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRa
     if (errorOut) {
       *errorOut = "speech_vad_model failed to initialize runtime: " +
                   (init.error.empty() ? std::string("unknown error") : init.error);
-      if (providerFailed) *errorOut += " (attempts: " + init.providerReport + ")";
     }
     return false;
   }
@@ -940,7 +942,7 @@ bool seg_segment_offline_text(const std::string &bufferId, const SegEnginePolicy
 
 bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePolicy &policyIn,
                                 std::string *outBufferId, int *segmentCount, std::string *errorCode,
-                                std::string *error) {
+                                std::string *error, std::string *providerReport) {
   if (outBufferId == nullptr) {
     return seg_fail(errorCode, error, "SEGMENT_INTERNAL_ERROR",
                     "segment buffer id output is null");
@@ -1000,7 +1002,7 @@ bool seg_segment_offline_speech(const std::string &bufferId, const SegEnginePoli
     tempEngine->policy = p;
     std::string vadError;
     std::string vadCode;
-    if (!seg_init_vad_runtime(tempEngine, sampleRate, &vadError, &vadCode)) {
+    if (!seg_init_vad_runtime(tempEngine, sampleRate, &vadError, &vadCode, providerReport)) {
       return seg_fail(errorCode, error,
                       vadCode.empty() ? "SEGMENTATION_POLICY_MODEL_UNAVAILABLE" : vadCode.c_str(),
                       vadError.empty() ? "speech_vad_model runtime init failed" : vadError);
@@ -1379,7 +1381,8 @@ void seg_engine_release_all() {
 
 bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
                        const SegEnginePolicy &policy, SegEngineInfoSnapshot *out,
-                       std::string *errorCode, std::string *error) {
+                       std::string *errorCode, std::string *error, std::string *providerReport) {
+  if (providerReport) providerReport->clear();
   try {
     SegEngineDomain d;
     if (!seg_parse_domain(domain, &d, errorCode, error)) return false;
@@ -1438,7 +1441,7 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
         }
         std::string vadError;
         std::string vadCode;
-        if (!seg_init_vad_runtime(engine, live->sampleRate, &vadError, &vadCode)) {
+        if (!seg_init_vad_runtime(engine, live->sampleRate, &vadError, &vadCode, providerReport)) {
           seg_release_buffer(engine->segmentBufferId);
           engine->segmentBufferId.clear();
           return seg_fail(errorCode, error,
@@ -1491,7 +1494,9 @@ bool seg_engine_segment_offline(const std::string &bufferId, const std::string &
                                 const SegEnginePolicy &policy,
                                 std::vector<SegOfflineTextSegment> *textSegments,
                                 std::string *outBufferId, int *segmentCount,
-                                std::string *errorCode, std::string *error) {
+                                std::string *errorCode, std::string *error,
+                                std::string *providerReport) {
+  if (providerReport) providerReport->clear();
   try {
     SegEngineDomain d;
     if (!seg_parse_domain(domain, &d, errorCode, error)) return false;
@@ -1501,7 +1506,7 @@ bool seg_engine_segment_offline(const std::string &bufferId, const std::string &
     }
     if (textSegments) textSegments->clear();
     return seg_segment_offline_speech(bufferId, policy, outBufferId, segmentCount, errorCode,
-                                      error);
+                                      error, providerReport);
   } catch (const std::exception &e) {
     // A VAD run that failed off cpu keeps its code (VAD_PROVIDER_FAILED).
     const std::string what = e.what();

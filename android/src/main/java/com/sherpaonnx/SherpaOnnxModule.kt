@@ -6805,12 +6805,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       )
       promise.resolve(segmentationEngineInfoToWritableMap(info))
     } catch (t: Throwable) {
-      val (code, message) =
-        com.sherpaonnx.segment.engine.SegmentationEngineRegistry.toError(
-          throwable = t,
-          fallbackCode = com.sherpaonnx.segment.pipeline.SegmentErrorCodes.INTERNAL_ERROR,
-        )
-      promise.reject(code, message, t)
+      com.sherpaonnx.segment.engine.SegmentationEngineRegistry.reject(
+        promise,
+        t,
+        com.sherpaonnx.segment.pipeline.SegmentErrorCodes.INTERNAL_ERROR,
+      )
     }
   }
 
@@ -6889,12 +6888,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
       promise.resolve(out)
     } catch (t: Throwable) {
-      val (code, message) =
-        com.sherpaonnx.segment.engine.SegmentationEngineRegistry.toError(
-          throwable = t,
-          fallbackCode = com.sherpaonnx.segment.pipeline.SegmentErrorCodes.INTERNAL_ERROR,
-        )
-      promise.reject(code, message, t)
+      com.sherpaonnx.segment.engine.SegmentationEngineRegistry.reject(
+        promise,
+        t,
+        com.sherpaonnx.segment.pipeline.SegmentErrorCodes.INTERNAL_ERROR,
+      )
     }
   }
 

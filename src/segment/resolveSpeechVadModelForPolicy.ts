@@ -5,7 +5,7 @@ import type {
   SpeechVadModelConfig,
   SpeechVadSegmentationPolicy,
 } from './engine-types';
-import { sdkError } from '../sdkError';
+import { sdkInitError } from '../provider';
 
 export async function resolveSpeechVadModelForPolicy(
   config: SpeechVadModelConfig
@@ -17,12 +17,9 @@ export async function resolveSpeechVadModelForPolicy(
     );
     const onnxPath = paths.model?.trim() ?? '';
     if (!onnxPath) {
-      throw Object.assign(
-        sdkError(
-          'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
-          'Custom VAD model path is missing after validation.'
-        ),
-        { code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE' }
+      throw sdkInitError(
+        'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
+        'Custom VAD model path is missing after validation.'
       );
     }
     return { modelPath: onnxPath, modelType: config.modelType };
@@ -41,12 +38,9 @@ export async function resolveSpeechVadModelForPolicy(
       typeof detect.error === 'string' && detect.error.trim().length > 0
         ? detect.error.trim()
         : 'VAD model detection failed';
-    throw Object.assign(
-      sdkError(
-        'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
-        `speech_vad_model requires a detectable VAD bundle (${detail})`
-      ),
-      { code: 'SEGMENTATION_POLICY_MODEL_UNAVAILABLE' }
+    throw sdkInitError(
+      'SEGMENTATION_POLICY_MODEL_UNAVAILABLE',
+      `speech_vad_model requires a detectable VAD bundle (${detail})`
     );
   }
   return { modelPath: onnxPath, modelType: detect.modelType };

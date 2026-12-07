@@ -205,6 +205,46 @@ describe('segmentation engine VAD (speech_vad_model)', () => {
     ).rejects.toMatchObject({ code: 'PROVIDER_INVALID_REQUEST' });
   });
 
+  it('passes the native init failure of the policy VAD through with its userInfo', async () => {
+    const nativeError = Object.assign(
+      new Error('speech_vad_model failed to initialize runtime: create failed'),
+      {
+        code: 'VAD_PROVIDER_FAILED',
+        userInfo: {
+          provider: 'coreml',
+          phase: 'init',
+          attempts: [
+            {
+              provider: 'coreml',
+              outcome: 'failed',
+              reason: 'create_failed',
+              durationMs: 4,
+            },
+          ],
+        },
+      }
+    );
+    native.attachSegmentationEngine.mockRejectedValueOnce(nativeError);
+    const failure = (await attachSegmentationEngine(LIVE_AUDIO_ID, {
+      policy: { ...vadPolicy, provider: 'coreml' },
+    }).catch((e: unknown) => e)) as typeof nativeError;
+    expect(failure.code).toBe('VAD_PROVIDER_FAILED');
+    expect(failure.userInfo).toMatchObject({
+      provider: 'coreml',
+      phase: 'init',
+    });
+    expect(failure.userInfo.attempts).toHaveLength(1);
+    expect(failure.message).not.toContain('{"kind"');
+  });
+
+  it('a VAD model that cannot be resolved carries an empty attempts list', async () => {
+    mockDetectVadModel.mockResolvedValueOnce({ success: false, error: 'x' });
+    const failure = (await attachSegmentationEngine(LIVE_AUDIO_ID, {
+      policy: vadPolicy,
+    }).catch((e: unknown) => e)) as { userInfo?: unknown };
+    expect(failure.userInfo).toEqual({ attempts: [] });
+  });
+
   it('throws SEGMENTATION_POLICY_MODEL_UNAVAILABLE when detectVadModel fails', async () => {
     mockDetectVadModel.mockResolvedValueOnce({
       success: false,
