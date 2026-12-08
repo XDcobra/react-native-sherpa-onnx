@@ -246,10 +246,10 @@ Path keys per feature: [Required files per feature](#required-files-per-feature)
 | Speaker identification | `createSpeakerIdentification` | `modelSource` | `customConfig` |
 | Punctuation offline | `createPunctuation` | `modelSource` | `customConfig` |
 | Punctuation streaming | `createStreamingPunctuation` | `modelSource` | `customConfig` |
-| Alignment | `alignTextToAudio` (`mode: 'accurate'` only) | `modelSource` | `customConfig` — **per call**, no engine init |
+| Alignment | `createAlignment` (`model`, for `mode: 'accurate'`) | `modelSource` | `customConfig` |
 | Segmentation | `segmentOfflineBuffer` / policy (`speech_vad_model`) | `modelPath` | `customConfig` — reuses VAD keys |
 
-No TurboModule `initialize*` entry for alignment or segmentation — see [sdk-init-bridge.md](sdk-init-bridge.md).
+No TurboModule `initialize*` entry for segmentation — see [sdk-init-bridge.md](sdk-init-bridge.md).
 
 TypeScript helpers: `src/stt/customConfig.ts`, `src/vad/customConfig.ts`, etc. Runtime truth is native validate tables.
 

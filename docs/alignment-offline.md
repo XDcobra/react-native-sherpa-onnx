@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Offline forced alignment with a **buffer-first** API. Takes a reference transcript and waveform, writes time-aligned segments (`kind: 'alignment'`) into an offline segment buffer. Supports proportional, estimated, accurate (wav2vec2 CTC), and VAD-anchored modes.
+Offline forced alignment with a **buffer-first** API. Takes a reference transcript and waveform, writes time-aligned segments (`kind: 'alignment'`) into an offline segment buffer. Supports proportional, estimated, accurate (wav2vec2 CTC), and VAD-anchored modes. An engine owns its alignment model: `createAlignment({ model })` loads it, `destroy()` frees it.
 
 Import path: **`react-native-sherpa-onnx/alignment`**.
 
@@ -12,7 +12,7 @@ Import path: **`react-native-sherpa-onnx/alignment`**.
 | --- | --- | --- |
 | `proportional` | text + audio duration | `proportional` |
 | `estimated` | text + `segmentSampleCounts` | `estimated` |
-| `accurate` | text + audio + wav2vec2 ONNX (row 3 one-shot, or rows 4a/4b with segmentation auto) | `accurate` |
+| `accurate` | text + audio + the engine's wav2vec2 model (`createAlignment({ model })`; row 3 one-shot, or rows 4a/4b with segmentation auto) | `accurate` |
 | `vad` | text + VAD `speech` anchors from `seg_off_*` | `vad` |
 
 Granularity rules:
@@ -27,7 +27,7 @@ Granularity rules:
 | --- | --- | --- | --- | --- |
 | `proportional` | `sentence`, `word` | Offline text + offline audio duration | Splits text by granularity and distributes timing by text weight over full audio duration | No acoustic boundaries; purely duration/text-weight based |
 | `estimated` | `sentence`, `word` | Offline text + `segmentSampleCounts` (+ optional `sampleRate`) | Uses estimated chunk/sample timeline to assign timestamps | Not forced alignment; quality depends on provided chunk counts |
-| `accurate` | `sentence`, `word`, `character` | Offline text + offline audio + wav2vec2 alignment model | CTC forced alignment on waveform and text | `character` is supported only in plain `accurate` (without segmentation) |
+| `accurate` | `sentence`, `word`, `character` | Offline text + offline audio + the engine's wav2vec2 alignment model | CTC forced alignment on waveform and text | `character` is supported only in plain `accurate` (without segmentation) |
 | `vad` | `sentence`, `word` | Offline text + VAD speech anchors from `seg_off_*` | Splits text by granularity, then maps units monotonically to VAD speech anchors (`vadMonotonicWeightDP`) and writes `alignment` segments only for mapped units | If `textUnits > vadAnchors`, multiple units merge into one output segment |
 | `accurate` + `mappingStrategy: 'asr_mediated'` | `sentence`, `word` | Offline text + offline audio + wav2vec2 + speech anchors + hypothesis text buffer with token timestamps | Linker-assisted per-anchor accurate alignment (asrMediated, row 4a) | Missing timestamps reject with `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS`; no fallback |
 | `accurate` + `mappingStrategy: 'chunked_forced_ctc'` | `sentence`, `word` | Offline text + offline audio + wav2vec2 + speech anchors | Cursor-driven per-anchor forced CTC (chunkedForcedCtc, row 4b) | Emits deterministic progress/residual warnings; no fallback |
@@ -92,7 +92,9 @@ const VAD_MODEL: FileSource = {
   path: '/abs/path/to/vad-model-dir-or-onnx',
 };
 
-const engine = createAlignment();
+// The engine loads its alignment model once, here, and keeps it until `destroy()`.
+// Without `model` it serves proportional, estimated and vad only.
+const engine = await createAlignment({ model: { modelSource: ALIGNMENT_MODEL } });
 const textBuf = await createOfflineTextBufferFromText('Hello world.');
 const audioBuf = await createOfflineAudioBufferFromFile({
   kind: 'fs',
@@ -130,13 +132,22 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 ### `accurate` (plain)
 
 ```ts
-// wav2vec2 CTC forced alignment over full offline audio.
+// wav2vec2 CTC forced alignment over full offline audio with the engine's model.
 const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
   mode: 'accurate',
   granularity: 'word',
-  modelSource: { kind: 'fs', path: '/abs/path/to/model.onnx' },
-  provider: 'cpu',
-  numThreads: 2,
+});
+```
+
+The model, its execution provider and its thread count belong to the engine:
+
+```ts
+const engine = await createAlignment({
+  model: {
+    modelSource: { kind: 'fs', path: '/abs/path/to/wav2vec2-alignment-model' },
+    provider: ['coreml', 'cpu'],
+    numThreads: 2,
+  },
 });
 ```
 
@@ -204,7 +215,6 @@ await stt.transcribe(audioBuf, asrHypothesisOut, {
 const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
   mode: 'accurate',
   granularity: 'word',
-  modelSource: ALIGNMENT_MODEL,
   segmentation: {
     mode: 'auto',
     anchorSegmentBuffer: anchorRef,
@@ -234,7 +244,6 @@ await releasePipelineAudioBuffer(audioBuf).catch(() => {});
 const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
   mode: 'accurate',
   granularity: 'word',
-  modelSource: { kind: 'fs', path: '/abs/path/to/model.onnx' },
   segmentation: {
     mode: 'auto',
     anchorSegmentBuffer: vadSegmentOut,
@@ -308,19 +317,42 @@ if (!det.success) throw new Error(det.error ?? 'Alignment detection failed');
 
 ### `createAlignment(options?)`
 
-Creates an `AlignmentEngine`. The engine itself carries no model state — model paths are per-call on `alignTextToAudio`.
+Creates an `AlignmentEngine`. With `options.model` the engine loads the alignment model once, here (the ONNX Runtime session is built under `model.provider`), and keeps it until `destroy()`. Without it the engine serves `proportional`, `estimated` and `vad`; an `accurate` call then throws `ALIGNMENT_MODEL_MISSING`.
 
 ```ts
-function createAlignment(options?: AlignmentEngineOptions): AlignmentEngine;
+function createAlignment(options?: AlignmentEngineOptions): Promise<AlignmentEngine>;
+
+interface AlignmentEngineOptions {
+  model?: AlignmentAccurateModelAuto | AlignmentAccurateModelCustom;
+}
+
+interface AlignmentEngine {
+  readonly instanceId: string;
+  readonly executionProvider?: ExecutionProvider; // set with a model
+  readonly providerAttempts: readonly ProviderAttempt[]; // empty without a model
+  alignTextToAudio: AlignTextToAudioFn;
+  destroy(): Promise<void>;
+}
 ```
 
 ```ts
-const engine = createAlignment();
+const engine = await createAlignment({
+  model: {
+    modelSource: { kind: 'fs', path: '/abs/path/to/wav2vec2-alignment-model' },
+    provider: ['coreml', 'cpu'],
+    numThreads: 2,
+  },
+});
+console.log(engine.executionProvider); // 'coreml', or 'cpu' when it fell back
 ```
+
+`model.provider` is a `ProviderRequest`: a string is one attempt, a list is tried in order, nothing is added. `model.numThreads` is an integer >= 1. `engine.executionProvider` names the attempt that created the model and `engine.providerAttempts` lists every attempt (see [Execution providers](./execution-providers.md)). Every engine owns its own model: two engines hold two models, and `destroy()` of one frees only its own.
+
+A model that cannot be created rejects `createAlignment`, like every other engine: `ALIGNMENT_PROVIDER_FAILED` (every attempt failed and the last one was not `cpu`; `error.userInfo` is `{ provider, phase: 'init', attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY` (`error.userInfo.attempts`). Memory: the model and its working memory stay allocated until `destroy()`; see [Memory and models](./memory-and-models.md).
 
 ### `engine.alignTextToAudio(textIn, audioIn, segmentOut, options)`
 
-Writes alignment segments into `segmentOut` (`seg_off_*`). Mode, granularity, and model config are all on the options object. `segmentOut` must be a pre-created **empty** offline segment buffer.
+Writes alignment segments into `segmentOut` (`seg_off_*`). Mode and granularity are on the options object; the model is the engine's. `segmentOut` must be a pre-created **empty** offline segment buffer.
 
 ```ts
 alignTextToAudio(
@@ -335,7 +367,7 @@ alignTextToAudio(
 ): Promise<AlignTextToAudioWriteResult>;
 ```
 
-Four TypeScript overloads (no catch-all). Hover lists only the error codes for that `mode`.
+Four TypeScript overloads (no catch-all). Hover lists only the error codes for that `mode`. Calls on one engine run one at a time, in call order; engines run in parallel.
 
 ```ts
 const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
@@ -345,19 +377,12 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 console.log(write.segmentsWritten);
 ```
 
-**`write.sessionCreated`** (`boolean`). `true` when this call created or rebuilt the native alignment session, so its time includes the session init (a cold call); `false` when it reused the cached session (a warm call) or ran without an alignment model. The session is keyed by model path, the requested `provider` string and `numThreads`: a request `['coreml', 'cpu']` that falls back to cpu is not the same key as `'cpu'`, so the next call with `'cpu'` reports `true`. The cache is process-wide: it is shared by all alignment engines and survives `engine.destroy()`, so only the first call with a key in the process is cold. A call that runs the model per anchor (`accurate` with `segmentation.mode: 'auto'` or `source: 'vad'`) reports `true` when any of its runs created the session. Use it to tell cold from warm calls when measuring speed. See also `providerAttempts` in [Execution providers](./execution-providers.md).
-
-```ts
-const { sessionCreated } = await engine.alignTextToAudio(textBuf, audioBuf, out, accurateOptions); // true on the first call with this model in the process
-```
-
 **Cancel.** Pass an `AbortSignal` as `signal` (all modes). It is checked before the call starts. For `accurate` with `segmentation.mode: 'auto'` it is also checked before each anchor and before each retry of an anchor; an anchor that is already running in native code finishes first. The other modes run one native pass, so only an abort before it starts has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and the link map it created, and `segmentOut` stays empty. No `onProgress` call follows the rejection. If the signal aborts while the last anchor runs, the call still resolves.
 
 ```ts
 const controller = new AbortController();
 const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
   mode: 'accurate',
-  modelSource: { kind: 'fs', path: '/abs/path/to/model.onnx' },
   segmentation: {
     mode: 'auto',
     anchorSegmentBuffer: vadSegmentOut,
@@ -370,7 +395,7 @@ const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 
 ### `engine.destroy()`
 
-Marks the engine as destroyed. Methods throw `ALIGNMENT_DESTROYED` after this call.
+Frees the engine's model. A call that is running finishes first; calls made afterwards throw `ALIGNMENT_DESTROYED`. Calling it again does nothing.
 
 ```ts
 destroy(): Promise<void>;
@@ -430,7 +455,7 @@ function assertAlignmentGranularityForMode(
 
 ```mermaid
 flowchart LR
-  A[OfflineTextBuffer] --> C[createAlignment().alignTextToAudio]
+  A[OfflineTextBuffer] --> C[engine.alignTextToAudio]
   B[OfflineAudioBuffer] --> C
   C --> D[OfflineSegmentBuffer alignment segments]
   D --> E[Subtitle or timestamp export]
@@ -470,7 +495,6 @@ Example:
 const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
   mode: 'accurate',
   granularity: 'word',
-  modelSource: { kind: 'fs', path: '/abs/path/to/model.onnx' },
   segmentation: {
     mode: 'auto',
     anchorSegmentBuffer: anchorRef,
@@ -504,17 +528,18 @@ Caveats:
 | `AlignTextToAudioOptions` | Union of `Proportional \| Estimated \| Accurate \| Vad` option types |
 | `AlignTextToAudioOptionsProportional` | `{ mode: 'proportional'; granularity?: 'sentence' \| 'word'; language?: string }` |
 | `AlignTextToAudioOptionsEstimated` | `{ mode: 'estimated'; chunks: AlignmentChunkTimeline; granularity?: 'sentence' \| 'word'; language?: string }` |
-| `AlignTextToAudioOptionsAccurate` | `{ mode: 'accurate'; modelSource: FileSource; provider?: string; numThreads?: number; granularity?: 'sentence' \| 'word' \| 'character'; segmentation?: { mode: 'auto'; anchorSegmentBuffer; mappingStrategy; asr? } }` |
+| `AlignTextToAudioOptionsAccurate` | `{ mode: 'accurate'; granularity?: 'sentence' \| 'word' \| 'character'; segmentation?: { mode: 'auto'; anchorSegmentBuffer; mappingStrategy; asr? } }` |
+| `AlignmentEngineOptions` | `{ model?: AlignmentAccurateModelAuto \| AlignmentAccurateModelCustom }` |
 | `AlignmentAccurateModelAuto` | `{ initMode?: 'auto'; modelSource: FileSource; quantization?; provider?; numThreads? }` |
 | `AlignmentAccurateModelCustom` | `{ initMode: 'custom'; modelType: 'wav2vec2'; customConfig; provider?; numThreads? }` |
 | `AlignTextToAudioOptionsVad` | `{ mode: 'vad'; granularity?: 'sentence' \| 'word'; segmentation: { source: 'vad'; segmentBuffer } }` |
-| `AlignTextToAudioWriteResult` | `{ outputSegmentBufferId, segmentsWritten, sessionCreated, executionProvider?, providerAttempts?, linkMap?, warningCode?, warnings?, vadAnchorCount?, minAnchorsApplied? }` |
+| `AlignTextToAudioWriteResult` | `{ outputSegmentBufferId, segmentsWritten, linkMap?, warningCode?, warnings? }` |
 | `AlignmentChunkTimeline` | `{ sampleRate: number; segmentSampleCounts: readonly number[] }` |
 | `AlignmentAsrConfig` | `{ hypothesisTextBuffer: OfflineTextBufferIdSource }` |
 | `AlignmentWarning` | `{ code: AlignmentWarningCode; message: string }` |
 | `AlignmentWarningCode` | `'ALIGNMENT_PARTIAL_COVERAGE' \| 'ALIGNMENT_LOW_CONFIDENCE_UNIT_PRESENT' \| 'ALIGNMENT_ANCHOR_NO_PROGRESS' \| 'ALIGNMENT_UNALIGNABLE_TEXT_SKIPPED' \| 'ALIGNMENT_RESIDUAL_TOKENS_REMAINING'` |
 | `AlignmentDetectModelResult` | Return of `detectAlignmentModel()` |
-| `AlignmentEngine` | `alignTextToAudio`, `destroy` |
+| `AlignmentEngine` | `instanceId`, `executionProvider?`, `providerAttempts`, `alignTextToAudio`, `destroy` |
 | `AlignmentProgressCallbacks` | `{ onProgress?: (progress: OrchestrationProgress) => void }` |
 | `AlignmentCancelOptions` | `{ signal?: AbortSignal }` (part of every `AlignTextToAudioOptions` variant) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
@@ -535,8 +560,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | Code | Meaning |
 | --- | --- |
 | `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` | text buffer id not found |
-| `ALIGNMENT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
-| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
+| `ALIGNMENT_PROVIDER_FAILED` | Thrown by `createAlignment`: no provider of `model.provider` could create the model (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them). Thrown by a call: a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a `model.provider` list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
+| `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be created and the last attempt was `cpu` (or none was made); `error.userInfo.attempts` lists the attempts |
+| `PROVIDER_INVALID_REQUEST` | The `model.provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` | expected `txt_off_*`, wrong kind |
 | `ALIGNMENT_TEXT_BUFFER_EMPTY` | text buffer empty or not populated |
 | `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` | audio buffer id not found |
@@ -546,14 +572,15 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_BUFFER_NOT_FOUND` | output segment buffer id not found |
 | `SEGMENT_BUFFER_KIND_MISMATCH` | expected `seg_off_*` output buffer |
 | `SEGMENT_INVALID_STATE` | output segment buffer already populated |
-| `ALIGNMENT_MODEL_MISSING` | accurate mode without `modelSource` |
+| `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
+| `ALIGNMENT_DESTROYED` | a call after `engine.destroy()` |
 | `ALIGNMENT_CHUNKS_MISSING` | estimated mode without `segmentSampleCounts` |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |
 | `ALIGNMENT_FORCED_CTC_STUCK` | `chunkedForcedCtc` had no progress on three consecutive anchors |
 | `ALIGNMENT_NATIVE_UNKNOWN` | native bridge returned unknown error shape |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
-| `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment; native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
+| `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment (a call), or for the model (`createAlignment`, with `error.userInfo.attempts`); native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
 
 ## Use case examples
 
@@ -592,11 +619,12 @@ const vad = await createStreamingVad({
 try {
   await vad.process({ audioIn: audio, segmentOut: vadAnchors, options: {} });
 
-  const alignment = createAlignment();
+  const alignment = await createAlignment({
+    model: { modelSource: { kind: 'fs', path: '/path/to/wav2vec2-alignment-model' } },
+  });
   await alignment.alignTextToAudio(transcript, audio, alignedOut, {
     mode: 'accurate',
     granularity: 'word',
-    modelSource: { kind: 'fs', path: '/path/to/wav2vec2-alignment-model' },
     segmentation: {
       mode: 'auto',
       anchorSegmentBuffer: vadAnchors,
@@ -631,7 +659,7 @@ import { createEmptyOfflineSegmentBuffer, getOfflineSegmentBufferSegments, relea
 const audio = await createOfflineAudioBufferFromFile({ kind: 'fs', path: '/path/to/clip.wav' });
 const text = await createOfflineTextBufferFromText('hello world from alignment');
 const out = await createEmptyOfflineSegmentBuffer({ sourceAudioBufferId: audio });
-const engine = createAlignment();
+const engine = await createAlignment(); // no model needed
 await engine.alignTextToAudio(text, audio, out, { mode: 'proportional', granularity: 'word' });
 const segs = await getOfflineSegmentBufferSegments(out, 0, 256);
 console.log(segs.map((s) => ({ text: s.payload?.text, start: s.startSample, end: s.endSample })));
@@ -659,11 +687,12 @@ const hypothesis = await createEmptyOfflineTextBuffer();
 await stt.transcribe(audio, hypothesis);
 
 const alignedOut = await createEmptyOfflineSegmentBuffer({ sourceAudioBufferId: audio });
-const alignment = createAlignment();
+const alignment = await createAlignment({
+  model: { modelSource: { kind: 'fs', path: '/path/to/wav2vec2-alignment-model' } },
+});
 await alignment.alignTextToAudio(hypothesis, audio, alignedOut, {
   mode: 'accurate',
   granularity: 'word',
-  modelSource: { kind: 'fs', path: '/path/to/wav2vec2-alignment-model' },
 });
 await alignment.destroy();
 await stt.destroy();

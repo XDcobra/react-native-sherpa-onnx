@@ -50,7 +50,7 @@ There is no single answer—it depends on the model family, quantization, and ho
 | TTS – Zipvoice | ~200 MB | — | — |
 | VAD (Silero) | ~5 MB | — | — |
 | Speech enhancement (GTCRN) | ~5 MB | — | — |
-| Alignment (wav2vec2) | ~350 MB | — | — |
+| Alignment (wav2vec2), per engine | ~350 MB | — | — |
 | Punctuation | ~50–100 MB | — | — |
 
 > **Important:** these are weight-file sizes. Peak RSS during inference may be 1.2–1.5× higher due to activation tensors, especially for encoder-decoder models (Whisper, Matcha, Kokoro). Int8/quantized models reduce weight size by ~50–70 % and the SDK supports them via `quantization: 'int8'` (or `'fp16'`, `'int4'`, etc.).
@@ -69,7 +69,7 @@ There is no single answer—it depends on the model family, quantization, and ho
 | Peak RAM | Spike during inference, zero after release | Constant base cost while active |
 | Multiple concurrent | Rare (sequential jobs typical) | Common (STT → TTS pipeline) |
 
-**Offline engines** should be released promptly with `engine.destroy()` after the job completes. Keep the handle in React state only as long as the UI needs the engine; release in a `useEffect` cleanup.
+**Offline engines** should be released promptly with `engine.destroy()` after the job completes. This includes the alignment engine: it owns its wav2vec2 model from `createAlignment({ model })` until `destroy()`, and `destroy()` frees that model and its working memory (nothing is kept process-wide). Keep the handle in React state only as long as the UI needs the engine; release in a `useEffect` cleanup.
 
 **Streaming engines** are designed to stay open (e.g., for a microphone session). Budget their RAM as a fixed cost for the feature lifetime.
 
@@ -164,7 +164,7 @@ At model init, sherpa-onnx catches allocation failures inside its create functio
 | Language identification | `LANGUAGE_ID_OUT_OF_MEMORY` |
 | Punctuation | `PUNCTUATION_OUT_OF_MEMORY` |
 | Speaker embedding / identification | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` |
-| Alignment | `ALIGNMENT_OUT_OF_MEMORY` |
+| Alignment | `ALIGNMENT_OUT_OF_MEMORY` (from `createAlignment` when the model does not fit, or from a call) |
 | Diarization | `DIARIZATION_OUT_OF_MEMORY` |
 | Voice activity detection | `VAD_OUT_OF_MEMORY` (also from a segmentation policy with a VAD model) |
 | Keyword spotting | `KWS_OUT_OF_MEMORY` |

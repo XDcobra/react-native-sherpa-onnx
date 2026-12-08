@@ -707,7 +707,7 @@ try {
     options: { chunkSize: 512 },
   });
 
-  const alignment = createAlignment();
+  const alignment = await createAlignment();
   await alignment.alignTextToAudio(transcript, audio, alignedOut, {
     mode: 'vad',
     granularity: 'word',

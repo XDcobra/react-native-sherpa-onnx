@@ -33,9 +33,9 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 
 | Public concept | Typical producers | Typical consumers | Notes |
 | --- | --- | --- | --- |
-| `OfflineAudioBuffer` (`off_*`) | `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, offline feature outputs | `createStt().transcribe`, `createEnhancement().enhance`, `createSeparation().separate`, `createAlignment().alignTextToAudio`, `saveAudioAsFile` | Batch input/output; deterministic completion |
+| `OfflineAudioBuffer` (`off_*`) | `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, offline feature outputs | `createStt().transcribe`, `createEnhancement().enhance`, `createSeparation().separate`, `AlignmentEngine.alignTextToAudio`, `saveAudioAsFile` | Batch input/output; deterministic completion |
 | `LiveAudioBuffer` (`live_*`) | `createEmptyLiveAudioBuffer`, mic capture, file ingest, streaming feature outputs | `createStreamingStt().transcribe`, `createStreamingEnhancement().enhance`, `createSeparation().separate` (live overload), VAD `process`, `labelLiveSegments`, PCM player | Continuous stream; supports running pipelines |
-| `OfflineTextBuffer` (`txt_off_*`) | `createOfflineTextBufferFromText`, offline STT output, offline punctuation output, offline OCR output, `extractDocumentText`, `extractPdfTextLayer` | `createTts().synthesize`, `createAlignment().alignTextToAudio`, offline punctuation input | Batch text handoff; OCR / PDF / markup also write spatial spans |
+| `OfflineTextBuffer` (`txt_off_*`) | `createOfflineTextBufferFromText`, offline STT output, offline punctuation output, offline OCR output, `extractDocumentText`, `extractPdfTextLayer` | `createTts().synthesize`, `AlignmentEngine.alignTextToAudio`, offline punctuation input | Batch text handoff; OCR / PDF / markup also write spatial spans |
 | `OfflineImageBuffer` (`img_off_*`) | `createOfflineImageBufferFromFiles` (lazy), `rasterizePdfPages`, `extractDocumentImages` | `createOcr().recognize`, FrameView, export | File create stays compressed until ensure / OCR |
 | `LiveImageBuffer` (`img_live_*`) | `createEmptyLiveImageBuffer`, `appendLiveImageFrame`, `ingestFileToLiveImageBuffer` | OCR / FrameView / export **after** `finalizeLiveImageBuffer` | Compressed JPEG/WebP/HEIC ring; recording → finished; same id |
 | `LiveTextBuffer` (`txt_live_*`) | app commits, streaming STT output, streaming punctuation output | `createTts().synthesize` (live overload), streaming punctuation input | Partial + committed segments |
@@ -356,7 +356,7 @@ Related docs:
 
 ```mermaid
 flowchart LR
-  A[OfflineTextBuffer transcript] --> C[createAlignment().alignTextToAudio]
+  A[OfflineTextBuffer transcript] --> C[engine.alignTextToAudio]
   B[OfflineAudioBuffer waveform] --> C
   C --> D[OfflineSegmentBuffer alignment segments]
   D --> E[Subtitle or timestamp export]

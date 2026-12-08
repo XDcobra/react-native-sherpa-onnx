@@ -91,7 +91,7 @@ type ProviderRequest = string | readonly string[]; // default 'cpu'
 const tts = await createTts({ modelSource, provider: ['coreml', 'cpu'] });
 ```
 
-The `provider` option of every `create*` function (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio tagging, punctuation, language ID, enhancement, separation, diarization, OCR), of accurate alignment and of the VAD of a segmentation policy. It is strict:
+The `provider` option of every `create*` function (STT, streaming STT, TTS, VAD, KWS, speaker embedding, audio tagging, punctuation, language ID, enhancement, separation, diarization, OCR), of the alignment model (`createAlignment({ model: { provider } })`) and of the VAD of a segmentation policy. It is strict:
 
 - A **string** is exactly one attempt. If it cannot create the engine, the create call rejects.
 - A **list** is tried in order. The first attempt that creates the engine wins; later entries are not tried.
@@ -122,9 +122,9 @@ engine.executionProvider; // 'coreml', or 'cpu' when the Core ML attempt did not
 engine.providerAttempts;  // [{ provider: 'coreml', outcome: 'failed', reason: 'create_failed', ... }, { provider: 'cpu', outcome: 'created', ... }]
 ```
 
-Every engine reports the provider that runs and every attempt, in the order they were tried; accurate alignment reports both in its result. Use it to log, to remember a failed provider for a model and device, or to tell the user why an accelerator is not in use.
+Every engine reports the provider that runs and every attempt, in the order they were tried. An alignment engine reports them when it has a model; without one `executionProvider` is absent and `providerAttempts` is empty. Use it to log, to remember a failed provider for a model and device, or to tell the user why an accelerator is not in use.
 
-- `providerAttempts` of a created engine always has at least one entry: the attempt that created it. An engine that shares a model already created (the speaker embedding model is shared per model, provider and thread count; an alignment model is cached per model, request and thread count) reports the attempts of the call that created it (`sessionCreated` of an alignment result tells whether that was this call; see [Offline alignment](./alignment-offline.md)).
+- `providerAttempts` of a created engine always has at least one entry: the attempt that created it. An engine that shares a model already created (the speaker embedding model is shared per model, provider and thread count) reports the attempts of the call that created it. An alignment engine owns its model and reports the attempts of its own `createAlignment` (an alignment engine without a model has none).
 - `userInfo.attempts` of a rejected create is always an array, on both platforms. It is empty when the call failed before the first attempt: model detection, unreadable model files or an invalid configuration. A create that failed for another reason than the model, e.g. an invalid `provider` request, is `PROVIDER_INVALID_REQUEST` and has no `userInfo`.
 - `model` names the model of an attempt for an engine of several models. Offline diarization tries the request for each model and lists the segmentation attempts, then the embedding attempts (`model: 'segmentation'`, `'embedding'`); its `executionProvider` is the first model's created provider other than `cpu`, else `cpu`.
 - `executionProvider` does not say how much of the model runs there: ONNX Runtime runs every node a provider does not take on cpu without an error. The SDK's own sessions (OCR, alignment, pyannote, Sortformer) log where their nodes run (`CoreML <session>: ... partitions=P nodes=M of N`, tag `SherpaOnnx:ort`). For the other engines, `LogSeverityLevel=1` in the entry's options file makes ONNX Runtime log its own summary. Placement is a log only, not part of the API.
@@ -227,7 +227,7 @@ Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same fail
 | Source separation | `SEPARATION_INIT_FAILED` | `SEPARATION_PROVIDER_FAILED` | `SEPARATION_OUT_OF_MEMORY` |
 | Diarization (offline, streaming) | `DIARIZATION_INIT_FAILED` | `DIARIZATION_PROVIDER_FAILED` | `DIARIZATION_OUT_OF_MEMORY` |
 | Text recognition (OCR) | `OCR_INIT_FAILED` | `OCR_PROVIDER_FAILED` | `OCR_OUT_OF_MEMORY` |
-| Alignment (accurate) | none: the session is built inside the call | `ALIGNMENT_PROVIDER_FAILED` | `ALIGNMENT_OUT_OF_MEMORY` |
+| Alignment (accurate) | `ALIGNMENT_INIT_FAILED` | `ALIGNMENT_PROVIDER_FAILED` | `ALIGNMENT_OUT_OF_MEMORY` |
 
 `<MODULE>_INIT_FAILED` means the last attempt was `cpu`, or that the call failed before the first attempt: a model or configuration problem, not a provider problem. Every rejection of a create call carries `error.userInfo.attempts`, an array that is empty only when no attempt was made: `<MODULE>_INIT_FAILED`, `<MODULE>_PROVIDER_FAILED` (phase `init`, with `provider` and `phase` next to it), and `<MODULE>_OUT_OF_MEMORY`, which ends the list at the attempt that ran out of memory. Each module's `ErrorCode` table (`TtsErrorCode.PROVIDER_FAILED`, ...) has the three codes. `PROVIDER_INVALID_REQUEST` is not module-prefixed: it is thrown from JS for an invalid `provider` option (see [ProviderRequest](#providerrequest)) and listed in each module's error section.
 
@@ -560,7 +560,7 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 - [STT](stt-offline.md) — `provider` option in `createStt()`
 - [TTS](tts-offline.md) — `provider` option in `createTts()`
 - [OCR](ocr-offline.md) — `provider` option in `createOcr()`
-- [Alignment](alignment-offline.md) — `provider` option on accurate `alignTextToAudio`
+- [Alignment](alignment-offline.md) — `model.provider` option of `createAlignment`
 - [Segmentation engine](segmentation-engine.md) — `provider` of the VAD in a `speech_vad_model` policy
 - [Diarization streaming](diarization-streaming.md) — `provider` option in `createStreamingDiarization()`
 - [VAD](vad-streaming.md), [KWS](kws-streaming.md), [Punctuation](punctuation-offline.md), [Enhancement](enhancement-offline.md), [Separation](separation-offline.md), [Audio tagging](audio-tagging-offline.md), [Language ID](language-identification-offline.md), [Speaker identification](speaker-identification-offline.md), [Diarization](diarization-offline.md), [STT streaming](stt-streaming.md) — `provider` option of each engine
