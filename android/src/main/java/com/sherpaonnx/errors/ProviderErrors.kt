@@ -49,9 +49,6 @@ object ProviderErrors {
       null
     }
 
-  /** `kind` of a report: `ok`, `provider_failed`, `init_failed` or `out_of_memory`; null without one. */
-  fun kindOf(report: String?): String? = parseReport(report)?.optString("kind")?.takeIf { it.isNotEmpty() }
-
   /** The attempts of a report as a JS array (empty without one). */
   fun attemptsOf(report: String?): WritableArray {
     val out = Arguments.createArray()
@@ -219,28 +216,20 @@ object ProviderErrors {
     return e.message ?: fallback
   }
 
-  /** `userInfo` of a provider failure: phase `init` with the attempts when `report` says every attempt failed, else `run`. */
-  private fun failureUserInfo(provider: String, report: String?): WritableMap =
-    if (kindOf(report) == "provider_failed") {
-      userInfo(provider, "init", attemptsOf(report))
-    } else {
-      userInfo(provider)
-    }
-
   /**
-   * Rejects `promise` when `e` is (or wraps) a provider failure; returns true then. `report` is
-   * the native attempt report of the call's session init, when it has one (alignment).
+   * Rejects `promise` when `e` is (or wraps) a provider failure (`userInfo` { provider, phase:
+   * 'run' }); returns true then.
    */
-  fun rejectIfProviderFailure(promise: Promise, e: Throwable, report: String? = null): Boolean {
+  fun rejectIfProviderFailure(promise: Promise, e: Throwable): Boolean {
     var t: Throwable? = e
     while (t != null) {
       if (t is ProviderFailedException) {
-        promise.reject(t.code, t.message, t, failureUserInfo(t.provider, report))
+        promise.reject(t.code, t.message, t, userInfo(t.provider))
         return true
       }
       val parsed = fromNativeMessage(t.message)
       if (parsed != null) {
-        promise.reject(parsed.code, parsed.message, t, failureUserInfo(parsed.provider, report))
+        promise.reject(parsed.code, parsed.message, t, userInfo(parsed.provider))
         return true
       }
       t = t.cause
@@ -249,19 +238,16 @@ object ProviderErrors {
   }
 
   /**
-   * Rejects with `code`; provider failures carry `userInfo` { provider, phase }. A failure of
-   * the session's own init (the native `report` says `provider_failed`) is phase `init`, with
-   * the attempts; any other provider failure is phase `run`.
+   * Rejects with `code`; provider failures carry `userInfo` { provider, phase: 'run' }.
    */
   fun reject(
     promise: Promise,
     code: String,
     message: String,
     throwable: Throwable? = null,
-    report: String? = null,
   ) {
     if (code.endsWith("_PROVIDER_FAILED")) {
-      promise.reject(code, message, throwable, failureUserInfo(providerOfMessage(message), report))
+      promise.reject(code, message, throwable, userInfo(providerOfMessage(message)))
     } else if (throwable != null) {
       promise.reject(code, message, throwable)
     } else {

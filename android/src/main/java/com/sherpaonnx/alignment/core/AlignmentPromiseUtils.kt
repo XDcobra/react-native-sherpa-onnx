@@ -9,7 +9,6 @@ internal object AlignmentPromiseUtils {
     fallbackCode: String,
     rawMessage: String,
     error: Throwable? = null,
-    report: String? = null,
   ) {
     val message = rawMessage.trim()
     val embeddedCode = message.substringBefore(':').trim()
@@ -18,7 +17,7 @@ internal object AlignmentPromiseUtils {
     } else {
       fallbackCode
     }
-    // ALIGNMENT_PROVIDER_FAILED carries userInfo { provider, phase } (phase init: the attempts as well).
-    ProviderErrors.reject(promise, code, message, error, report)
+    // ALIGNMENT_PROVIDER_FAILED carries userInfo { provider, phase: 'run' }.
+    ProviderErrors.reject(promise, code, message, error)
   }
 }

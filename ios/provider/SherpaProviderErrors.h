@@ -160,16 +160,11 @@ static inline RCTPromiseRejectBlock SherpaInitReject(RCTPromiseRejectBlock rejec
  */
 static inline void SherpaRejectRun(RCTPromiseRejectBlock reject, NSString *defaultCode,
                                    const std::string &errorCode, NSString *message,
-                                   const std::string &executionProvider,
-                                   const std::string &report = std::string()) {
+                                   const std::string &executionProvider) {
   NSString *code = errorCode.empty() ? defaultCode
                                      : ([NSString stringWithUTF8String:errorCode.c_str()] ?: defaultCode);
   if ([code hasSuffix:@"_PROVIDER_FAILED"]) {
-    // A session whose own init failed (alignment: the report says so) is phase `init`.
-    const bool init = [SherpaParseProviderReport(report)[@"kind"] isEqualToString:@"provider_failed"];
-    reject(code, message,
-           SherpaProviderError(code, message, executionProvider, init ? @"init" : @"run",
-                               init ? SherpaProviderAttempts(report) : nil));
+    reject(code, message, SherpaProviderError(code, message, executionProvider));
     return;
   }
   reject(code, message, nil);
