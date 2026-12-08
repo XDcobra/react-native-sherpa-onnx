@@ -40,7 +40,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
 | `coreml` | iOS 15.1+ | yes | `getCoreMlSupport` |
 | `nnapi` | Android API 27+ | yes | `getNnapiSupport` |
 | `xnnpack` | Android and iOS, wherever the ONNX Runtime build lists it | yes | `getXnnpackSupport` |
-| `qnn` | Android, Qualcomm SM8xxx | `unavailable` / `not_compiled` in every engine today: sherpa-onnx engines need a sherpa-onnx build whose C API carries the QNN configuration (none does yet), and the SDK's own sessions have none | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
+| `qnn` | Android, Qualcomm SM8xxx | sherpa-onnx engines that have a QNN implementation (some speech recognition models); `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions. sherpa-onnx rejects `qnn` without a QNN backend library, so such an attempt is `failed` / `create_failed` | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
 
 ```mermaid
 flowchart LR
@@ -140,7 +140,7 @@ Before an attempt is built, the SDK checks it, and an attempt that cannot work h
 | No engine knows the name | `unavailable` / `unknown_provider` |
 | The provider is not for this platform (Core ML on Android; NNAPI and QNN on iOS) | `unavailable` / `platform` |
 | The OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1) | `unavailable` / `os_version` |
-| ONNX Runtime does not list the provider, or the linked sherpa-onnx build left it out (NNAPI in sherpa-onnx engines of a build without the run-time API check; the SDK's own sessions can still use NNAPI). QNN: the linked sherpa-onnx has no QNN, its C API forwards no QNN backend library or context binary (true of every build today, so `qnn` never reaches a sherpa-onnx engine, which would crash the process), or the engine has no QNN implementation (the SDK's own sessions have none) | `unavailable` / `not_compiled` |
+| ONNX Runtime does not list the provider. `qnn`: the engine has no QNN implementation (the SDK's own sessions have none) | `unavailable` / `not_compiled` |
 | The options file cannot be read or its path is empty (`'cpu:'` included), ONNX Runtime rejects its keys, or `MLComputeUnits=CPUAndNeuralEngine` on iOS below 16 | `failed` / `options_rejected` |
 | The build threw or produced nothing | `failed` / `create_failed` |
 | The process ran out of memory | `failed` / `out_of_memory`; ends the list (`<MODULE>_OUT_OF_MEMORY`) |
@@ -264,7 +264,7 @@ ModelCacheDirectory=/path/to/a/directory/for/this/model
 LogSeverityLevel=1
 ```
 
-The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, Sortformer) apply every key. The other engines run in sherpa-onnx and get the whole entry: its session keys apply there too, but its provider keys apply only if the linked sherpa-onnx forwards them. One that does not runs the provider with its defaults, and the SDK logs once which keys it ignored. For `qnn:<file>` the sherpa-onnx engines get plain `qnn`.
+The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, Sortformer) apply every key. The other engines run in sherpa-onnx and get the whole entry: its provider keys and its session keys apply there too. For `qnn:<file>` the sherpa-onnx engines get plain `qnn`.
 
 **Compute units.** The SDK does not set `MLComputeUnits`, so ONNX Runtime's default `ALL` applies.
 
@@ -276,6 +276,8 @@ The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, Sortformer) apply
 | `CPUAndNeuralEngine` | CPU and Neural Engine. Core ML has it from iOS 16: below that the attempt is `failed` / `options_rejected` (the message names the requirement). The SDK never maps it to another value; to fall back, list another entry after it, for example `['coreml:<file with CPUAndNeuralEngine>', 'coreml', 'cpu']`. |
 
 **Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With it set, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are your job.
+
+Use one `ModelCacheDirectory` per set of model weights. The sherpa-onnx engines load their models from memory, and for such a model ONNX Runtime keys the cached model by the graph (the names of its inputs and node outputs), not by the weights: two models of the same architecture in one directory can reuse the wrong compiled model. ONNX Runtime also treats the cache as present as soon as its output path exists, so a process killed during the first compile can leave a broken cache; delete the directory when an init with it fails.
 
 ---
 
@@ -317,7 +319,7 @@ function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<Acc
 const xnn = await getXnnpackSupport(); // { providerCompiled: true, hasAccelerator: true, canInit: true }
 ```
 
-Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). The keys of an `xnnpack:<file>` apply to the SDK's own sessions; the sherpa-onnx engines append XNNPACK with ONNX Runtime's defaults.
+Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). The keys of an `xnnpack:<file>` apply to the SDK's own sessions; the sherpa-onnx engines pass the keys of the file to XNNPACK too.
 
 ---
 
@@ -331,7 +333,7 @@ function getQnnSupport(modelBase64?: string, provider?: string): Promise<Acceler
 const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
 ```
 
-Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a device with a Qualcomm SM8xxx SoC, the QNN runtime libraries ([setup](#qnn-runtime-library-setup)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx engines cannot use it until a sherpa-onnx build forwards a QNN configuration; this probe tests ONNX Runtime's QNN EP only.
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a device with a Qualcomm SM8xxx SoC, the QNN runtime libraries ([setup](#qnn-runtime-library-setup)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
 
 ---
 
@@ -540,7 +542,7 @@ if (isSupported) {
 
 ## Contributor notes
 
-The pre-check also needs to know what the linked sherpa-onnx prebuilt can do (whether its engines can attach NNAPI at run time, whether they forward Core ML options, whether it has QNN, whether its C API forwards a QNN configuration). The SDK derives these build facts from the prebuilt release tag; a locally built AAR or xcframework overrides them. How: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
+Developers can build the sherpa-onnx prebuilts locally and use them instead of the pinned release: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
 
 ## Example app
 
