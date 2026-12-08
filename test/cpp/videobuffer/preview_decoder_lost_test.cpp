@@ -37,11 +37,15 @@ struct Probe {
   std::atomic<int> submits{0};
   std::atomic<int> flushes{0};
   std::atomic<int> failuresTaken{0};
+  // Submits count (and can fail) only once the test thread has posted its last input: a
+  // decoder that fails on every submit may otherwise take the player into Error from the
+  // pump thread before the test's own Seek or Play arrives, and Error rejects both.
+  std::atomic<bool> armed{false};
 };
 
 /**
- * Shows a frame per submit. From the `lostAt`-th submit on it loses its decoder session:
- * once (`always` false, the decoder was opened again) or on every submit.
+ * Shows a frame per submit. From the `lostAt`-th armed submit on it loses its decoder
+ * session: once (`always` false, the decoder was opened again) or on every submit.
  */
 class LosingVideo : public IVideoRenderer {
  public:
@@ -49,8 +53,8 @@ class LosingVideo : public IVideoRenderer {
       : probe_(std::move(probe)), lostAt_(lostAt), always_(always) {}
   Status Configure(const VideoTrackInfo&) override { return Status::Ok(); }
   Status Submit(const EncodedPacket& pkt, bool display, uint64_t gen) override {
-    const int n = ++probe_->submits;
-    if ((n == lostAt_) || (always_ && n > lostAt_)) {
+    const int n = probe_->armed.load() ? ++probe_->submits : 0;
+    if (n > 0 && ((n == lostAt_) || (always_ && n > lostAt_))) {
       std::lock_guard<std::mutex> l(mu_);
       failure_ = Status::Fail(kErrDecodeFailed, "the decoder session was lost");
       return *failure_;
@@ -120,6 +124,7 @@ void Start(Session* run, std::shared_ptr<Probe> probe, int lostAt, bool always) 
   seek.mode = SeekMode::Accurate;
   ASSERT_TRUE(run->player->Post(seek, 0).status.ok);
   ASSERT_TRUE(run->player->Post({PreviewInputKind::Play}, 0).status.ok);
+  probe->armed = true;
 }
 
 void Stop(Session* run) {
