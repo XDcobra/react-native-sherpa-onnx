@@ -28,23 +28,14 @@ internal object AlignmentOptionParsers {
     }
   }
 
-  fun parseAlignmentModelPath(options: ReadableMap?): String {
-    val p = options?.getString("modelPath")?.trim().orEmpty()
-    if (p.isBlank()) {
-      throw IllegalArgumentException(
-        "ALIGNMENT_MODEL_MISSING: Provide options.modelPath for accurate alignment.",
-      )
-    }
-    return p
-  }
-
-  /** Optional sidecar vocab.json path; empty when absent (native falls back to sidecar/default). */
-  fun parseAlignmentVocabPath(options: ReadableMap?): String {
-    return options?.getString("vocabPath")?.trim().orEmpty()
+  /** A trimmed optional string option; empty when absent. */
+  fun parseOptionalString(options: ReadableMap?, key: String): String {
+    if (options == null || !options.hasKey(key) || options.isNull(key)) return ""
+    return options.getString(key)?.trim().orEmpty()
   }
 
   fun parseAlignmentProvider(options: ReadableMap?): String {
-    return options?.getString("provider")?.trim().orEmpty()
+    return parseOptionalString(options, "provider")
   }
 
   fun parseAlignmentNumThreads(options: ReadableMap?): Int {
@@ -54,19 +45,6 @@ internal object AlignmentOptionParsers {
     val raw = options.getDouble("numThreads")
     val intValue = raw.toInt()
     if (!raw.isFinite() || raw != intValue.toDouble() || intValue < 1) {
-      throw IllegalArgumentException(
-        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.",
-      )
-    }
-    return intValue
-  }
-
-  fun parseOptionalNumThreads(numThreads: Double?): Int {
-    if (numThreads == null) {
-      return 0
-    }
-    val intValue = numThreads.toInt()
-    if (!numThreads.isFinite() || numThreads != intValue.toDouble() || intValue < 1) {
       throw IllegalArgumentException(
         "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.",
       )
@@ -120,35 +98,9 @@ internal object AlignmentOptionParsers {
     if (direct.isNotEmpty()) {
       return direct
     }
-    val source = options?.getString("segmentationSource")?.trim().orEmpty()
-    if (source == "vad") {
-      throw IllegalArgumentException(
-        "ALIGNMENT_FAILED: options.segmentationBufferId is required when segmentationSource='vad'.",
-      )
-    }
     throw IllegalArgumentException(
       "ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.",
     )
-  }
-
-  fun parseSegmentationSource(options: ReadableMap?): String {
-    return options?.getString("segmentationSource")?.trim()?.lowercase().orEmpty()
-  }
-
-  fun parseMinAnchors(options: ReadableMap?, defaultValue: Int = 2): Int {
-    val raw = options?.takeIf { it.hasKey("minAnchors") }?.getDouble("minAnchors")
-    val value = if (raw == null || !raw.isFinite()) {
-      defaultValue.toDouble()
-    } else {
-      raw
-    }
-    val intValue = value.toInt()
-    if (value != intValue.toDouble() || intValue !in 1..10) {
-      throw IllegalArgumentException(
-        "ALIGNMENT_FAILED: options.minAnchors must be an integer between 1 and 10.",
-      )
-    }
-    return intValue
   }
 
   fun parsePcmSliceDescriptor(pcm: ReadableMap?): PcmSliceDescriptor {

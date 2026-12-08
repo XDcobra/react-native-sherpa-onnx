@@ -8,9 +8,10 @@ import com.sherpaonnx.alignment.core.AlignmentErrorCodes
 import com.sherpaonnx.alignment.core.AlignmentOptionParsers
 import com.sherpaonnx.alignment.core.AlignmentPromiseUtils
 import com.sherpaonnx.alignment.core.AlignmentResultMapper
-import com.sherpaonnx.alignment.core.SttAlignmentSegment
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
+import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.segment.pipeline.SegmentErrorCodes
 import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -18,27 +19,48 @@ import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import org.json.JSONObject
 import java.util.HashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlin.math.roundToInt
 
 internal class SherpaOnnxAlignmentHelper {
-  private val executor = Executors.newSingleThreadExecutor()
+  /**
+   * One alignment engine: its own single-thread executor serialises its calls in call order
+   * (calls of different engines run in parallel, like the iOS per-instance queue); the object
+   * is also the [NativeInstanceGate] key, so a destroy waits for the call that runs. The model
+   * (the ONNX Runtime session) lives in C++, keyed by the same instance id.
+   */
+  private class Instance(val executor: ExecutorService)
+
+  private val instances = ConcurrentHashMap<String, Instance>()
 
   fun shutdown() {
-    executor.shutdownNow()
+    val ids = instances.keys.toList()
+    for (id in ids) {
+      val instance = instances.remove(id) ?: continue
+      instance.executor.shutdownNow()
+      try {
+        nativeDestroyAlignment(id)
+      } catch (_: Throwable) {
+      }
+    }
   }
 
-  // Every accurate native call takes a `providerOut` array of three strings and fills it, on
-  // success and on failure: [0] the execution provider, [1] the attempt report (JSON; absent
-  // when the call failed before it reached a session), [2] "true" when the call created or
-  // rebuilt the alignment session ("false" when it reused it; once "true" it stays so). The caller
-  // owns the array, so nothing is kept per thread, and a call spanning several native runs
-  // passes the same array.
-  private fun providerOf(providerOut: Array<String?>): String = providerOut[0] ?: "cpu"
+  // Registers the engine; with a model path it builds the engine's session and throws when that
+  // fails. `providerOut` is filled on success and on failure: [0] the execution provider, [1]
+  // the attempt report (JSON; "" when the creation failed before its attempt list).
+  private external fun nativeCreateAlignment(
+    instanceId: String,
+    modelPath: String,
+    vocabPath: String,
+    provider: String,
+    numThreads: Int,
+    providerOut: Array<String?>,
+  )
 
-  private fun reportOf(providerOut: Array<String?>): String = providerOut[1].orEmpty()
-
-  private fun sessionCreatedOf(providerOut: Array<String?>): Boolean = providerOut[2] == "true"
+  private external fun nativeDestroyAlignment(instanceId: String)
 
   private external fun nativeAlignProportional(
     text: String,
@@ -57,45 +79,18 @@ internal class SherpaOnnxAlignmentHelper {
   ): HashMap<String, Any>
 
   private external fun nativeAlignAccurateFromBuffer(
-    modelPath: String,
+    instanceId: String,
     text: String,
     bufferId: String,
     startSample: Int,
     endSampleExclusive: Int,
     sampleRate: Int,
     granularity: String,
-    vocabPath: String,
-    provider: String,
-    numThreads: Int,
     textBufferId: String?,
-    providerOut: Array<String?>,
-  ): HashMap<String, Any>
-
-  private external fun nativeAlignAccurateFromFloatPcm(
-    modelPath: String,
-    text: String,
-    samples: FloatArray,
-    sampleRate: Int,
-    granularity: String,
-    vocabPath: String,
-    provider: String,
-    numThreads: Int,
-    providerOut: Array<String?>,
-  ): HashMap<String, Any>
-
-  private external fun nativeAlignAccurateFromFile(
-    modelPath: String,
-    text: String,
-    audioPath: String,
-    granularity: String,
-    vocabPath: String,
-    provider: String,
-    numThreads: Int,
-    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
   private external fun nativeAlignAccurateForcedCtcFromBuffer(
-    modelPath: String,
+    instanceId: String,
     windowText: String,
     bufferId: String,
     startSample: Int,
@@ -103,24 +98,121 @@ internal class SherpaOnnxAlignmentHelper {
     sampleRate: Int,
     granularity: String,
     language: String,
-    vocabPath: String,
-    provider: String,
-    numThreads: Int,
-    providerOut: Array<String?>,
   ): HashMap<String, Any>
 
-  private external fun nativeAlignAccurateForcedCtcFromFloatPcm(
-    modelPath: String,
-    windowText: String,
-    samples: FloatArray,
-    sampleRate: Int,
-    granularity: String,
-    language: String,
-    vocabPath: String,
-    provider: String,
-    numThreads: Int,
-    providerOut: Array<String?>,
-  ): HashMap<String, Any>
+  fun initializeAlignment(instanceId: String, options: ReadableMap, promise: Promise) {
+    val providerOut = arrayOfNulls<String>(2)
+    try {
+      if (instanceId.isBlank() || instances.containsKey(instanceId)) {
+        promise.reject(
+          AlignmentErrorCodes.ERR_INVALID_ARGUMENT,
+          "instanceId must be new and not empty: $instanceId",
+        )
+        return
+      }
+      val modelPath = AlignmentOptionParsers.parseOptionalString(options, "modelPath")
+      val vocabPath = AlignmentOptionParsers.parseOptionalString(options, "vocabPath")
+      val provider = AlignmentOptionParsers.parseAlignmentProvider(options)
+      val numThreads = AlignmentOptionParsers.parseAlignmentNumThreads(options)
+      nativeCreateAlignment(instanceId, modelPath, vocabPath, provider, numThreads, providerOut)
+      instances[instanceId] = Instance(Executors.newSingleThreadExecutor())
+      promise.resolve(
+        com.facebook.react.bridge.Arguments.createMap().apply {
+          putString("instanceId", instanceId)
+          putBoolean("hasModel", modelPath.isNotEmpty())
+          if (modelPath.isNotEmpty()) {
+            putString("executionProvider", providerOut[0] ?: "cpu")
+            ProviderErrors.putProviderAttempts(this, providerOut[1].orEmpty())
+          }
+        }
+      )
+    } catch (e: NativeOutOfMemoryException) {
+      Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
+      ProviderErrors.rejectOutOfMemory(
+        promise,
+        AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
+        e.message,
+        providerOut[1].orEmpty(),
+        e,
+      )
+    } catch (e: OutOfMemoryError) {
+      Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
+      ProviderErrors.rejectOutOfMemory(
+        promise,
+        AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
+        OfflineOomError.message("alignment"),
+        providerOut[1].orEmpty(),
+        e,
+      )
+    } catch (e: Exception) {
+      Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_INIT_FAILED: ${e.message}", e)
+      val message = (e.message ?: "Alignment engine init failed").trim()
+      if (message.startsWith(AlignmentErrorCodes.ERR_OPTIONS_INVALID)) {
+        // A rejected option is not an init attempt: no attempts, no provider.
+        ProviderErrors.rejectInitFromReport(
+          promise, null, AlignmentErrorCodes.ERR_OPTIONS_INVALID, message, e,
+        )
+      } else {
+        ProviderErrors.rejectInitFromReport(
+          promise, providerOut[1].orEmpty(), AlignmentErrorCodes.ERR_INIT_FAILED, message, e,
+        )
+      }
+    }
+  }
+
+  /**
+   * Frees the engine's model. A call that runs finishes first (the instance gate), calls queued
+   * behind it reject with `ALIGNMENT_DESTROYED`.
+   */
+  fun destroyAlignment(instanceId: String, promise: Promise) {
+    val instance = instances.remove(instanceId)
+    if (instance == null) {
+      promise.resolve(null)
+      return
+    }
+    NativeInstanceGate.releaseWhenIdle(NativeInstanceGate.keyFor(instance)) {
+      try {
+        nativeDestroyAlignment(instanceId)
+      } catch (e: Exception) {
+        Log.w(AlignmentErrorCodes.TAG, "destroyAlignment native error: ${e.message}")
+      }
+    }
+    instance.executor.shutdown()
+    promise.resolve(null)
+  }
+
+  // Runs `block` on the engine's executor, inside the instance gate. An engine that is gone (or
+  // goes while the call waits in the queue) rejects with ALIGNMENT_DESTROYED.
+  private fun runOnInstance(instanceId: String, promise: Promise, block: () -> Unit) {
+    val instance = instances[instanceId]
+    if (instance == null) {
+      rejectDestroyed(promise, instanceId)
+      return
+    }
+    val key = NativeInstanceGate.keyFor(instance)
+    try {
+      instance.executor.execute {
+        if (instances[instanceId] !== instance || !NativeInstanceGate.beginUse(key)) {
+          rejectDestroyed(promise, instanceId)
+          return@execute
+        }
+        try {
+          block()
+        } finally {
+          NativeInstanceGate.endUse(key)
+        }
+      }
+    } catch (_: RejectedExecutionException) {
+      rejectDestroyed(promise, instanceId)
+    }
+  }
+
+  private fun rejectDestroyed(promise: Promise, instanceId: String) {
+    promise.reject(
+      AlignmentErrorCodes.ERR_DESTROYED,
+      "${AlignmentErrorCodes.ERR_DESTROYED}: the alignment engine has been destroyed: $instanceId",
+    )
+  }
 
   private data class VadaAnchor(
     val startSample: Int,
@@ -189,27 +281,18 @@ internal class SherpaOnnxAlignmentHelper {
     segmentOutId: String,
     outputEntry: com.sherpaonnx.segment.pipeline.OfflineSegmentEntry,
     records: List<SegmentRecord>,
-    providerOut: Array<String?>,
-    warningCode: String? = null,
-    vadAnchorCount: Int? = null,
-    minAnchorsApplied: Int? = null,
   ) {
     outputEntry.populate(records)
     promise.resolve(
       com.facebook.react.bridge.Arguments.createMap().apply {
         putString("outputSegmentBufferId", segmentOutId)
         putInt("segmentsWritten", records.size)
-        putString("executionProvider", providerOf(providerOut))
-        putBoolean("sessionCreated", sessionCreatedOf(providerOut))
-        ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
-        warningCode?.let { putString("warningCode", it) }
-        vadAnchorCount?.let { putInt("vadAnchorCount", it) }
-        minAnchorsApplied?.let { putInt("minAnchorsApplied", it) }
       }
     )
   }
 
   fun alignOfflineTextToAudio(
+    instanceId: String,
     textInBufferId: String,
     audioInBufferId: String,
     segmentOutBufferId: String,
@@ -218,20 +301,19 @@ internal class SherpaOnnxAlignmentHelper {
     options: ReadableMap?,
     promise: Promise,
   ) {
-    executor.execute {
-      val providerOut = arrayOfNulls<String>(3)
+    runOnInstance(instanceId, promise) {
       try {
         val textId = textInBufferId.trim()
         if (textId.isEmpty()) {
           promise.reject(AlignmentErrorCodes.ERR_TEXT_NOT_FOUND, "textInBufferId is required")
-          return@execute
+          return@runOnInstance
         }
         if (!textId.startsWith("txt_off_")) {
           promise.reject(
             AlignmentErrorCodes.ERR_TEXT_KIND_MISMATCH,
             "Expected offline text buffer (txt_off_*), got: $textInBufferId",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val textEntry = TextPipelineRegistry.getOffline(textId)
@@ -247,7 +329,7 @@ internal class SherpaOnnxAlignmentHelper {
               "Offline text buffer not found: $textId",
             )
           }
-          return@execute
+          return@runOnInstance
         }
 
         if (!textEntry.populated || textEntry.utf16Length <= 0) {
@@ -255,20 +337,20 @@ internal class SherpaOnnxAlignmentHelper {
             AlignmentErrorCodes.ERR_TEXT_EMPTY,
             "Offline text buffer is empty or not populated: $textInBufferId",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val audioId = audioInBufferId.trim()
         if (audioId.isEmpty()) {
           promise.reject(AlignmentErrorCodes.ERR_AUDIO_NOT_FOUND, "audioInBufferId is required")
-          return@execute
+          return@runOnInstance
         }
         if (!audioId.startsWith("off_")) {
           promise.reject(
             AlignmentErrorCodes.ERR_AUDIO_KIND_MISMATCH,
             "Expected offline audio buffer (off_*), got: $audioInBufferId",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val audioEntry = PipelineAudioRegistry.getOffline(audioId)
@@ -284,7 +366,7 @@ internal class SherpaOnnxAlignmentHelper {
               "Offline audio buffer not found: $audioId",
             )
           }
-          return@execute
+          return@runOnInstance
         }
 
         if (audioEntry.sampleRate <= 0 || audioEntry.numSamples <= 0) {
@@ -292,7 +374,7 @@ internal class SherpaOnnxAlignmentHelper {
             AlignmentErrorCodes.ERR_AUDIO_EMPTY,
             "Offline audio buffer is empty: $audioInBufferId",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val segmentOutId = segmentOutBufferId.trim()
@@ -301,14 +383,14 @@ internal class SherpaOnnxAlignmentHelper {
             SegmentErrorCodes.INVALID_ARGUMENT,
             "segmentOutBufferId is required"
           )
-          return@execute
+          return@runOnInstance
         }
         if (!segmentOutId.startsWith("seg_off_")) {
           promise.reject(
             SegmentErrorCodes.BUFFER_KIND_MISMATCH,
             "Expected offline segment buffer (seg_off_*), got: $segmentOutBufferId"
           )
-          return@execute
+          return@runOnInstance
         }
         val outputEntry = SegmentPipelineRegistry.getOffline(segmentOutId)
         if (outputEntry == null) {
@@ -316,7 +398,7 @@ internal class SherpaOnnxAlignmentHelper {
             SegmentErrorCodes.BUFFER_NOT_FOUND,
             "Offline segment buffer not found: $segmentOutBufferId"
           )
-          return@execute
+          return@runOnInstance
         }
 
         val normalizedMode = AlignmentOptionParsers.normalizeMode(mode)
@@ -326,7 +408,7 @@ internal class SherpaOnnxAlignmentHelper {
             SegmentErrorCodes.INVALID_ARGUMENT,
             "mode=vad supports only sentence or word granularity"
           )
-          return@execute
+          return@runOnInstance
         }
         val raw = when (normalizedMode) {
           "proportional" -> nativeAlignProportional(
@@ -350,156 +432,22 @@ internal class SherpaOnnxAlignmentHelper {
           }
 
           "accurate" -> {
-            val modelPath = AlignmentOptionParsers.parseAlignmentModelPath(options)
-            val vocabPath = AlignmentOptionParsers.parseAlignmentVocabPath(options)
-            val provider = AlignmentOptionParsers.parseAlignmentProvider(options)
-            val numThreads = AlignmentOptionParsers.parseAlignmentNumThreads(options)
-            val segmentationSource = AlignmentOptionParsers.parseSegmentationSource(options)
-            if (segmentationSource == "vad") {
-              if (normalizedGranularity == "character") {
-                promise.reject(
-                  SegmentErrorCodes.INVALID_ARGUMENT,
-                  "accurate+vad supports only sentence or word granularity"
-                )
-                return@execute
-              }
-              val segmentationBufferId = AlignmentOptionParsers.parseSegmentationBufferId(options)
-              if (!segmentationBufferId.startsWith("seg_off_")) {
-                promise.reject(
-                  SegmentErrorCodes.BUFFER_KIND_MISMATCH,
-                  "Expected offline segment buffer (seg_off_*), got: $segmentationBufferId"
-                )
-                return@execute
-              }
-              val anchors = resolveVadAnchorsFromOfflineBuffer(segmentationBufferId)
-              val minAnchors = AlignmentOptionParsers.parseMinAnchors(options)
-              if (anchors.size < minAnchors) {
-                val warningCode = if (anchors.isEmpty()) {
-                  "ALIGNMENT_EMPTY_VAD_ANCHORS"
-                } else {
-                  "ALIGNMENT_BELOW_MIN_VAD_ANCHORS"
-                }
-                writeAlignmentResult(
-                  promise,
-                  segmentOutId,
-                  outputEntry,
-                  emptyList(),
-                  providerOut,
-                  warningCode = warningCode,
-                  vadAnchorCount = anchors.size,
-                  minAnchorsApplied = minAnchors,
-                )
-                return@execute
-              }
-              if (audioEntry.numSamples <= 0) {
-                promise.reject(
-                  AlignmentErrorCodes.ERR_AUDIO_EMPTY,
-                  "Offline audio buffer is empty: $audioInBufferId",
-                )
-                return@execute
-              }
-              // VAD unit split still needs a local string (window strings remain the escape hatch).
-              val textForUnits =
-                com.sherpaonnx.text.pipeline.TextBufferNative.nativeReadOfflineText(textId).orEmpty()
-              val units = splitTextUnits(textForUnits, normalizedGranularity)
-              val mapped = mapUnitsToAnchorsMonotonicWeight(units, anchors)
-              val unmappedAnchorCount = mapped.count { it.isEmpty() }
-              val records = mutableListOf<SegmentRecord>()
-              for (i in anchors.indices) {
-                val unitGroup = mapped[i]
-                if (unitGroup.isEmpty()) continue
-                val joined = unitGroup.joinToString(" ").trim()
-                if (joined.isEmpty()) continue
-                val anchor = anchors[i]
-                val start = anchor.startSample.coerceAtLeast(0).coerceAtMost(audioEntry.numSamples)
-                val end = anchor.endSample.coerceAtLeast(start).coerceAtMost(audioEntry.numSamples)
-                if (end <= start) continue
-                val chunkRaw = try {
-                  nativeAlignAccurateFromBuffer(
-                    modelPath,
-                    joined,
-                    audioInBufferId,
-                    start,
-                    end,
-                    audioEntry.sampleRate,
-                    normalizedGranularity,
-                    vocabPath,
-                    provider,
-                    numThreads,
-                    null,
-                    providerOut,
-                  )
-                } catch (e: Exception) {
-                  throw IllegalStateException(
-                    "${AlignmentErrorCodes.ERR_CONSTRAINED_ACCURATE}: constrained accurate run failed for anchor $i: ${e.message}",
-                    e,
-                  )
-                }
-                val (subtitleItems) = AlignmentResultMapper.parseSubtitleItems(chunkRaw)
-                val textUnitCountForGroup = splitTextUnits(joined, normalizedGranularity).size
-                subtitleItems.forEachIndexed { itemIndex, item ->
-                  val localStart = (item.startSec * audioEntry.sampleRate.toDouble())
-                    .roundToInt()
-                    .coerceAtLeast(0)
-                  val localEnd = (item.endSec * audioEntry.sampleRate.toDouble())
-                    .roundToInt()
-                    .coerceAtLeast(localStart)
-                  val startSample = (start + localStart).coerceAtMost(end)
-                  val endSample = (start + localEnd).coerceAtLeast(startSample).coerceAtMost(end)
-                  val durationUs =
-                    SegmentRecord.framesToUs((endSample - startSample).toLong(), audioEntry.sampleRate)
-                  val tokenMetadata = JSONObject().apply {
-                    put("constraintSource", "vad")
-                    put("constraintMode", "hard")
-                    put("mappingStrategy", "vadMonotonicWeightDP")
-                    put("textUnitCount", units.size)
-                    put("vadAnchorCount", anchors.size)
-                    put("mappedUnitCount", textUnitCountForGroup)
-                    put("unmappedVadAnchorCount", unmappedAnchorCount)
-                    put("minAnchorsApplied", minAnchors)
-                  }
-                  records.add(
-                    SegmentRecord(
-                      id = "seg_align_acc_vad_${i}_${itemIndex}_${startSample}_$endSample",
-                      kind = "alignment",
-                      sourceAudioBufferId = audioId,
-                      startSample = startSample,
-                      endSample = endSample,
-                      sampleRate = audioEntry.sampleRate,
-                      durationUs = durationUs,
-                      payloadJson = JSONObject().apply {
-                        put("text", item.text)
-                        put("timingMode", "accurate")
-                        put("granularity", normalizedGranularity)
-                        put("tokenMetadata", tokenMetadata)
-                      }.toString(),
-                    )
-                  )
-                }
-              }
-              writeAlignmentResult(promise, segmentOutId, outputEntry, records, providerOut)
-              return@execute
-            }
             if (audioEntry.numSamples <= 0) {
               promise.reject(
                 AlignmentErrorCodes.ERR_AUDIO_EMPTY,
                 "Offline audio buffer is empty: $audioInBufferId",
               )
-              return@execute
+              return@runOnInstance
             }
             nativeAlignAccurateFromBuffer(
-              modelPath,
+              instanceId,
               "",
               audioInBufferId,
               -1,
               -1,
               audioEntry.sampleRate,
               normalizedGranularity,
-              vocabPath,
-              provider,
-              numThreads,
               textId,
-              providerOut,
             )
           }
 
@@ -510,12 +458,12 @@ internal class SherpaOnnxAlignmentHelper {
                 SegmentErrorCodes.BUFFER_KIND_MISMATCH,
                 "Expected offline segment buffer (seg_off_*), got: $segmentationBufferId"
               )
-              return@execute
+              return@runOnInstance
             }
             val anchors = resolveVadAnchorsFromOfflineBuffer(segmentationBufferId)
             if (anchors.isEmpty()) {
-              writeAlignmentResult(promise, segmentOutId, outputEntry, emptyList(), providerOut)
-              return@execute
+              writeAlignmentResult(promise, segmentOutId, outputEntry, emptyList())
+              return@runOnInstance
             }
             val textForUnits =
               com.sherpaonnx.text.pipeline.TextBufferNative.nativeReadOfflineText(textId).orEmpty()
@@ -559,8 +507,8 @@ internal class SherpaOnnxAlignmentHelper {
                 )
               )
             }
-            writeAlignmentResult(promise, segmentOutId, outputEntry, records, providerOut)
-            return@execute
+            writeAlignmentResult(promise, segmentOutId, outputEntry, records)
+            return@runOnInstance
           }
 
           else -> throw IllegalArgumentException("Unsupported alignment mode: $normalizedMode")
@@ -600,9 +548,6 @@ internal class SherpaOnnxAlignmentHelper {
           com.facebook.react.bridge.Arguments.createMap().apply {
             putString("outputSegmentBufferId", segmentOutId)
             putInt("segmentsWritten", records.size)
-            putString("executionProvider", providerOf(providerOut))
-            putBoolean("sessionCreated", sessionCreatedOf(providerOut))
-            ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           }
         )
       } catch (e: SegmentPipelineException) {
@@ -621,7 +566,6 @@ internal class SherpaOnnxAlignmentHelper {
           AlignmentErrorCodes.ERR_ALIGNMENT,
           e.message ?: "Alignment failed",
           e,
-          reportOf(providerOut),
         )
       }
     }
@@ -634,14 +578,14 @@ internal class SherpaOnnxAlignmentHelper {
     }
     val prefix = source.substringBefore(':').trim()
     return when (prefix) {
-      AlignmentErrorCodes.ERR_MODEL_LOAD_FAILED,
+      AlignmentErrorCodes.ERR_MODEL_MISSING,
+      AlignmentErrorCodes.ERR_DESTROYED,
       AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
       AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
       AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
       AlignmentErrorCodes.ERR_NATIVE_UNKNOWN,
       AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
-      AlignmentErrorCodes.ERR_ALIGNMENT,
-      AlignmentErrorCodes.ERR_CONSTRAINED_ACCURATE -> prefix
+      AlignmentErrorCodes.ERR_ALIGNMENT -> prefix
       else -> null
     }
   }
@@ -678,36 +622,23 @@ internal class SherpaOnnxAlignmentHelper {
   }
 
   fun alignAccurateFromPcm(
-    modelPath: String,
+    instanceId: String,
     text: String,
     pcm: ReadableMap,
     sampleRate: Double,
     granularity: String,
     language: String?,
-    vocabPath: String?,
-    provider: String?,
-    numThreads: Double?,
     promise: Promise,
   ) {
-    executor.execute {
-      val providerOut = arrayOfNulls<String>(3)
+    runOnInstance(instanceId, promise) {
       try {
-        val normalizedModelPath = modelPath.trim()
-        if (normalizedModelPath.isEmpty()) {
-          promise.reject(
-            AlignmentErrorCodes.ERR_MODEL_LOAD_FAILED,
-            "${AlignmentErrorCodes.ERR_MODEL_LOAD_FAILED}: modelPath is required.",
-          )
-          return@execute
-        }
-
         val normalizedText = text.trim()
         if (normalizedText.isEmpty()) {
           promise.reject(
             AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
             "${AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED}: text must not be empty.",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val normalizedSampleRate = sampleRate.toInt()
@@ -716,36 +647,22 @@ internal class SherpaOnnxAlignmentHelper {
             AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
             "${AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED}: sampleRate must be positive.",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val normalizedGranularity = AlignmentOptionParsers.normalizeGranularity(granularity)
-        val normalizedVocabPath = vocabPath?.trim().orEmpty()
-        val normalizedProvider = provider?.trim().orEmpty()
-        val normalizedNumThreads = AlignmentOptionParsers.parseOptionalNumThreads(numThreads)
         val span = resolveOfflinePcmSpan(pcm, normalizedSampleRate)
         val raw = nativeAlignAccurateFromBuffer(
-          normalizedModelPath,
+          instanceId,
           normalizedText,
           span.bufferId,
           span.startSample,
           span.endSampleExclusive,
           normalizedSampleRate,
           normalizedGranularity,
-          normalizedVocabPath,
-          normalizedProvider,
-          normalizedNumThreads,
           null,
-          providerOut,
         )
-
-        promise.resolve(
-          AlignmentResultMapper.alignmentResultToWritable(raw).apply {
-            putString("executionProvider", providerOf(providerOut))
-            putBoolean("sessionCreated", sessionCreatedOf(providerOut))
-            ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
-          },
-        )
+        promise.resolve(AlignmentResultMapper.alignmentResultToWritable(raw))
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
@@ -755,7 +672,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
-        if (ProviderErrors.rejectIfProviderFailure(promise, e, reportOf(providerOut))) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@runOnInstance
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: Native accurate alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
@@ -765,36 +682,23 @@ internal class SherpaOnnxAlignmentHelper {
   }
 
   fun alignAccurateForcedCtcFromPcm(
-    modelPath: String,
+    instanceId: String,
     windowText: String,
     pcm: ReadableMap,
     sampleRate: Double,
     granularity: String,
     language: String?,
-    vocabPath: String?,
-    provider: String?,
-    numThreads: Double?,
     promise: Promise,
   ) {
-    executor.execute {
-      val providerOut = arrayOfNulls<String>(3)
+    runOnInstance(instanceId, promise) {
       try {
-        val normalizedModelPath = modelPath.trim()
-        if (normalizedModelPath.isEmpty()) {
-          promise.reject(
-            AlignmentErrorCodes.ERR_MODEL_LOAD_FAILED,
-            "${AlignmentErrorCodes.ERR_MODEL_LOAD_FAILED}: modelPath is required.",
-          )
-          return@execute
-        }
-
         val normalizedWindowText = windowText.trim()
         if (normalizedWindowText.isEmpty()) {
           promise.reject(
             AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
             "${AlignmentErrorCodes.ERR_FORCED_CTC_FAILED}: windowText must not be empty.",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val normalizedSampleRate = sampleRate.toInt()
@@ -803,7 +707,7 @@ internal class SherpaOnnxAlignmentHelper {
             AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
             "${AlignmentErrorCodes.ERR_FORCED_CTC_FAILED}: sampleRate must be positive.",
           )
-          return@execute
+          return@runOnInstance
         }
 
         val normalizedGranularity = AlignmentOptionParsers
@@ -811,12 +715,8 @@ internal class SherpaOnnxAlignmentHelper {
           .let { if (it == "character") "word" else it }
 
         val span = resolveOfflinePcmSpan(pcm, normalizedSampleRate)
-        val normalizedVocabPath = vocabPath?.trim().orEmpty()
-        val normalizedProvider = provider?.trim().orEmpty()
-        val normalizedNumThreads = AlignmentOptionParsers.parseOptionalNumThreads(numThreads)
-
         val raw = nativeAlignAccurateForcedCtcFromBuffer(
-          normalizedModelPath,
+          instanceId,
           normalizedWindowText,
           span.bufferId,
           span.startSample,
@@ -824,19 +724,8 @@ internal class SherpaOnnxAlignmentHelper {
           normalizedSampleRate,
           normalizedGranularity,
           language?.trim().orEmpty(),
-          normalizedVocabPath,
-          normalizedProvider,
-          normalizedNumThreads,
-          providerOut,
         )
-
-        promise.resolve(
-          AlignmentResultMapper.forcedCtcResultToWritable(raw).apply {
-            putString("executionProvider", providerOf(providerOut))
-            putBoolean("sessionCreated", sessionCreatedOf(providerOut))
-            ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
-          },
-        )
+        promise.resolve(AlignmentResultMapper.forcedCtcResultToWritable(raw))
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
@@ -846,80 +735,11 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
-        if (ProviderErrors.rejectIfProviderFailure(promise, e, reportOf(providerOut))) return@execute
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@runOnInstance
         val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
         val message = (e.message ?: "$code: forced CTC alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
         promise.reject(code, message, e)
-      }
-    }
-  }
-
-  fun alignTextToPcmForStt(
-    text: String,
-    samples: FloatArray,
-    sampleRate: Int,
-    mode: String,
-    granularity: String,
-    modelPath: String?,
-    onSuccess: (segments: List<SttAlignmentSegment>, timingMode: String) -> Unit,
-    onError: (message: String, error: Throwable?) -> Unit,
-  ) {
-    executor.execute {
-      // This path reports no provider; the array only satisfies the native call.
-      val providerOut = arrayOfNulls<String>(3)
-      try {
-        if (text.isBlank()) {
-          onError("text is required", null)
-          return@execute
-        }
-        if (sampleRate <= 0) {
-          onError("sampleRate must be positive", null)
-          return@execute
-        }
-        if (samples.isEmpty()) {
-          onError("samples array is empty", null)
-          return@execute
-        }
-
-        val normalizedMode = AlignmentOptionParsers.normalizeMode(mode)
-        val normalizedGranularity = AlignmentOptionParsers.normalizeGranularity(granularity)
-
-        val raw = when (normalizedMode) {
-          "proportional" -> nativeAlignProportional(
-            text,
-            samples.size,
-            sampleRate,
-            normalizedGranularity,
-            null,
-          )
-
-          "accurate" -> {
-            val resolved = modelPath?.trim().orEmpty()
-            if (resolved.isEmpty()) {
-              throw IllegalArgumentException("ALIGNMENT_MODEL_MISSING: modelPath is required for accurate mode")
-            }
-            nativeAlignAccurateFromFloatPcm(
-              resolved,
-              text,
-              samples,
-              sampleRate,
-              normalizedGranularity,
-              "",
-              "",
-              0,
-              providerOut,
-            )
-          }
-
-          else -> throw IllegalArgumentException("Unsupported alignment mode for STT stage: $normalizedMode")
-        }
-
-        val (segments, timingMode) = AlignmentResultMapper.parseSttSegments(raw)
-        onSuccess(segments, timingMode)
-      } catch (e: Exception) {
-        Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_FAILED: ${e.message}", e)
-        onError(e.message ?: "Alignment failed", e)
       }
     }
   }

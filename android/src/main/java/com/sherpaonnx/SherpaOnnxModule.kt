@@ -7763,7 +7763,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     offlineTtsHelper.cancelTtsSynthesis(operationId, promise)
   }
 
+  override fun initializeAlignment(instanceId: String, options: ReadableMap, promise: Promise) {
+    runOffModuleInit("alignment:$instanceId", promise, "ALIGNMENT_INIT_FAILED") { initPromise ->
+      alignmentHelper.initializeAlignment(instanceId, options, initPromise)
+    }
+  }
+
+  override fun destroyAlignment(instanceId: String, promise: Promise) {
+    runOffModuleThread("alignment:$instanceId", promise, "ALIGNMENT_DESTROY_FAILED") {
+      alignmentHelper.destroyAlignment(instanceId, promise)
+    }
+  }
+
   override fun alignOfflineTextToAudio(
+    instanceId: String,
     textInBufferId: String,
     audioInBufferId: String,
     segmentOutBufferId: String,
@@ -7773,6 +7786,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise,
   ) {
     alignmentHelper.alignOfflineTextToAudio(
+      instanceId,
       textInBufferId,
       audioInBufferId,
       segmentOutBufferId,
@@ -7784,53 +7798,41 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun alignAccurateForcedCtcFromPcm(
-    modelPath: String,
+    instanceId: String,
     windowText: String,
     pcm: ReadableMap,
     sampleRate: Double,
     granularity: String,
     language: String?,
-    vocabPath: String?,
-    provider: String?,
-    numThreads: Double?,
     promise: Promise,
   ) {
     alignmentHelper.alignAccurateForcedCtcFromPcm(
-      modelPath,
+      instanceId,
       windowText,
       pcm,
       sampleRate,
       granularity,
       language,
-      vocabPath,
-      provider,
-      numThreads,
       promise,
     )
   }
 
   override fun alignAccurateFromPcm(
-    modelPath: String,
+    instanceId: String,
     text: String,
     pcm: ReadableMap,
     sampleRate: Double,
     granularity: String,
     language: String?,
-    vocabPath: String?,
-    provider: String?,
-    numThreads: Double?,
     promise: Promise,
   ) {
     alignmentHelper.alignAccurateFromPcm(
-      modelPath,
+      instanceId,
       text,
       pcm,
       sampleRate,
       granularity,
       language,
-      vocabPath,
-      provider,
-      numThreads,
       promise,
     )
   }

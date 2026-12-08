@@ -34,20 +34,6 @@ internal object AlignmentResultMapper {
   }
 
   @Suppress("UNCHECKED_CAST")
-  fun parseSttSegments(raw: HashMap<String, Any>): Pair<List<SttAlignmentSegment>, String> {
-    val (items, timingMode) = parseSubtitleItems(raw)
-    val segments = items.map { item ->
-      SttAlignmentSegment(
-        text = item.text,
-        startSec = item.startSec,
-        endSec = item.endSec,
-      )
-    }
-
-    return segments to timingMode
-  }
-
-  @Suppress("UNCHECKED_CAST")
   fun alignmentResultToWritable(raw: HashMap<String, Any>): WritableMap {
     val (items, timingMode) = parseSubtitleItems(raw)
 
