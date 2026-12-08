@@ -7,7 +7,9 @@
 #
 # Requires: ANDROID_NDK (or ANDROID_NDK_HOME / ANDROID_NDK_ROOT).
 # For --qnn: QNN_SDK_ROOT must point to the Qualcomm QNN SDK installation.
-# Sherpa-onnx source: third_party/sherpa-onnx (submodule).
+# Sherpa-onnx source: third_party/sherpa-onnx (submodule, or SHERPA_ONNX_SOURCE_DIR). The build runs in a
+# scratch copy of that commit with patches/*.patch applied (SHERPA_ONNX_WORK_DIR; default
+# third_party/sherpa-onnx-prebuilt/build_android_work/sherpa-onnx-source); the submodule is never modified.
 #
 # ONNX Runtime: Resolved in order (1) SHERPA_ONNXRUNTIME_LIB_DIR + INCLUDE_DIR if set,
 # (2) third_party/onnxruntime_prebuilt/android-arm64-qnn-nnapi-xnnpack/ if present (output of build_onnxruntime_android_aar.sh),
@@ -17,7 +19,8 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SHERPA_SRC="$REPO_ROOT/third_party/sherpa-onnx"
+SHERPA_SUBMODULE="${SHERPA_ONNX_SOURCE_DIR:-$REPO_ROOT/third_party/sherpa-onnx}"
+SHERPA_SRC="${SHERPA_ONNX_WORK_DIR:-$SCRIPT_DIR/build_android_work/sherpa-onnx-source}"
 OUTPUT_BASE="$SCRIPT_DIR/android"
 # Unstripped .so (pre install/strip) for Crashlytics/Play native-debug-symbols — not shipped in runtime zip/AAR.
 SYMBOLS_OUTPUT_BASE="$SCRIPT_DIR/android-native-debug-symbols"
@@ -56,11 +59,14 @@ for arg in "$@"; do
     esac
 done
 
-if [ ! -d "$SHERPA_SRC" ] || [ ! -f "$SHERPA_SRC/build-android-arm64-v8a.sh" ]; then
-    echo "Error: sherpa-onnx source not found at: $SHERPA_SRC"
+if [ ! -d "$SHERPA_SUBMODULE" ] || [ ! -f "$SHERPA_SUBMODULE/build-android-arm64-v8a.sh" ]; then
+    echo "Error: sherpa-onnx source not found at: $SHERPA_SUBMODULE"
     echo "Run: git submodule update --init third_party/sherpa-onnx"
     exit 1
 fi
+# The patches of patches/ go onto a scratch copy of the submodule commit; fail loudly if one does not apply.
+source "$SCRIPT_DIR/prepare_sherpa_source.sh"
+prepare_sherpa_source "$SHERPA_SUBMODULE" "$SHERPA_SRC" || exit 1
 
 # NDK: sherpa-onnx scripts use ANDROID_NDK; accept ANDROID_NDK_HOME/ANDROID_NDK_ROOT too
 if [ -n "$ANDROID_NDK" ]; then

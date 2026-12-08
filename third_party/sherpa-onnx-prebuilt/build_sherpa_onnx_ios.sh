@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build sherpa-onnx XCFramework for iOS (device + simulator).
-# Uses the sherpa-onnx submodule at third_party/sherpa-onnx if present; otherwise clones
-# from k2-fsa/sherpa-onnx. Runs upstream build-ios.sh (SherpaOnnxC.framework per slice),
+# Uses the sherpa-onnx submodule at third_party/sherpa-onnx (or SHERPA_ONNX_SOURCE_DIR) if present;
+# otherwise clones from k2-fsa/sherpa-onnx. The build runs in a scratch copy of that commit with
+# patches/*.patch applied (SHERPA_ONNX_WORK_DIR; default build_ios_work/sherpa-onnx-source); the
+# submodule is never modified. Runs upstream build-ios.sh (SherpaOnnxC.framework per slice),
 # merges cxx-api + ONNX Runtime into the framework binary, and outputs sherpa_onnx.xcframework.
 #
 # Usage: build_sherpa_onnx_ios.sh <GIT_REF>
@@ -35,21 +37,21 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-SUBMODULE_DIR="$REPO_ROOT/third_party/sherpa-onnx"
+SUBMODULE_DIR="${SHERPA_ONNX_SOURCE_DIR:-$REPO_ROOT/third_party/sherpa-onnx}"
+SHERPA_SRC="${SHERPA_ONNX_WORK_DIR:-$BUILD_TOP/sherpa-onnx-source}"
+source "$SCRIPT_DIR/prepare_sherpa_source.sh"
 if [ -f "$SUBMODULE_DIR/build-ios.sh" ]; then
   echo "===== Using sherpa-onnx submodule ====="
-  SHERPA_SRC="$SUBMODULE_DIR"
+  prepare_sherpa_source "$SUBMODULE_DIR" "$SHERPA_SRC" || exit 1
 else
   echo "===== Cloning sherpa-onnx ($GIT_REF) ====="
-  rm -rf "$BUILD_TOP"
+  CLONE_DIR="$BUILD_TOP/sherpa-onnx-clone"
+  rm -rf "$CLONE_DIR"
   mkdir -p "$BUILD_TOP"
-  cd "$BUILD_TOP"
-  git clone --depth 1 --branch "$GIT_REF" https://github.com/k2-fsa/sherpa-onnx.git sherpa-onnx-source || \
-    git clone --depth 1 https://github.com/k2-fsa/sherpa-onnx.git sherpa-onnx-source
-  cd sherpa-onnx-source
-  git checkout "$GIT_REF" || git checkout main
-  git log -1 --oneline
-  SHERPA_SRC="$BUILD_TOP/sherpa-onnx-source"
+  git clone --depth 1 --branch "$GIT_REF" https://github.com/k2-fsa/sherpa-onnx.git "$CLONE_DIR" || \
+    git clone --depth 1 https://github.com/k2-fsa/sherpa-onnx.git "$CLONE_DIR"
+  (cd "$CLONE_DIR" && { git checkout "$GIT_REF" || git checkout main; } && git log -1 --oneline)
+  prepare_sherpa_source "$CLONE_DIR" "$SHERPA_SRC" || exit 1
 fi
 
 echo "===== Building sherpa-onnx XCFramework (upstream build-ios.sh) ====="

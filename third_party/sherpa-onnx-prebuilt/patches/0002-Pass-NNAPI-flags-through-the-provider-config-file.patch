@@ -1,0 +1,185 @@
+From f377c95b2c56a020ab63741bab39a76a514a739b Mon Sep 17 00:00:00 2001
+From: XDcobra <xdcobra11@gmail.com>
+Date: Tue, 8 Dec 2026 10:36:16 +0700
+Subject: [PATCH 2/3] Pass NNAPI flags through the provider config file
+
+---
+ sherpa-onnx/csrc/session-test.cc | 49 +++++++++++++++++++++++
+ sherpa-onnx/csrc/session.cc      | 68 +++++++++++++++++++++++++++++++-
+ sherpa-onnx/csrc/session.h       |  9 +++++
+ 3 files changed, 124 insertions(+), 2 deletions(-)
+
+diff --git a/sherpa-onnx/csrc/session-test.cc b/sherpa-onnx/csrc/session-test.cc
+index 214af79..21bac63 100644
+--- a/sherpa-onnx/csrc/session-test.cc
++++ b/sherpa-onnx/csrc/session-test.cc
+@@ -322,6 +322,55 @@ TEST(Provider, CoreMLBadOptionFallsBackToCpu) {
+ }
+ #endif
+ 
++TEST(NnapiFlags, NoKeysMeansNoFlags) {
++  uint32_t flags = 123;
++  EXPECT_TRUE(BuildNnapiFlags({}, &flags));
++  EXPECT_EQ(flags, 0u);
++  EXPECT_TRUE(BuildNnapiFlags({{"DEBUG", "1"}}, &flags));
++  EXPECT_EQ(flags, 0u);
++}
++
++TEST(NnapiFlags, SetsFlagsForOneAndTrue) {
++  uint32_t flags = 0;
++  EXPECT_TRUE(BuildNnapiFlags({{"NNAPI_FLAG_USE_FP16", "1"},
++                               {"NNAPI_FLAG_USE_NCHW", "true"},
++                               {"NNAPI_FLAG_CPU_DISABLED", "0"},
++                               {"NNAPI_FLAG_CPU_ONLY", "false"}},
++                              &flags));
++  EXPECT_EQ(flags, 0x001u | 0x002u);
++
++  EXPECT_TRUE(BuildNnapiFlags({{"NNAPI_FLAG_CPU_DISABLED", "1"}}, &flags));
++  EXPECT_EQ(flags, 0x004u);
++
++  EXPECT_TRUE(BuildNnapiFlags({{"NNAPI_FLAG_CPU_ONLY", "1"}}, &flags));
++  EXPECT_EQ(flags, 0x008u);
++}
++
++TEST(NnapiFlags, RejectsCpuDisabledWithCpuOnly) {
++  uint32_t flags = 77;
++  EXPECT_FALSE(BuildNnapiFlags({{"NNAPI_FLAG_CPU_DISABLED", "1"},
++                                {"NNAPI_FLAG_CPU_ONLY", "1"}},
++                               &flags));
++  EXPECT_EQ(flags, 77u);
++}
++
++TEST(NnapiFlags, RejectsInvalidValue) {
++  uint32_t flags = 77;
++  for (const char *value : {"TRUE", "yes", "2", ""}) {
++    EXPECT_FALSE(BuildNnapiFlags({{"NNAPI_FLAG_USE_FP16", value}}, &flags))
++        << value;
++  }
++  EXPECT_EQ(flags, 77u);
++}
++
++TEST(NnapiFlags, RejectsUnknownKey) {
++  uint32_t flags = 77;
++  EXPECT_FALSE(BuildNnapiFlags({{"NNAPI_FLAG_USE_FP16", "1"},
++                                {"NNAPI_FLAG_NO_SUCH_FLAG", "1"}},
++                               &flags));
++  EXPECT_EQ(flags, 77u);
++}
++
+ TEST(Provider, ConvertsOpenVINOCaseInsensitively) {
+   EXPECT_EQ(StringToProvider("openvino"), Provider::kOpenVINO);
+   EXPECT_EQ(StringToProvider("OpenVINO"), Provider::kOpenVINO);
+diff --git a/sherpa-onnx/csrc/session.cc b/sherpa-onnx/csrc/session.cc
+index e3ab83d..ac89511 100644
+--- a/sherpa-onnx/csrc/session.cc
++++ b/sherpa-onnx/csrc/session.cc
+@@ -76,6 +76,10 @@ static void ParseConfigFile(
+   //   ModelFormat=MLProgram
+   //   MLComputeUnits=ALL
+   //   ModelCacheDirectory=/path/to/coreml-cache
++  // and for nnapi (flags of nnapi_provider_factory.h, 1 sets a flag; see
++  // https://onnxruntime.ai/docs/execution-providers/NNAPI-ExecutionProvider.html):
++  //   NNAPI_FLAG_USE_FP16=1
++  //   NNAPI_FLAG_CPU_DISABLED=1
+   // # is treated as comment. Empty lines are ignored. The legacy key:value
+   // format is still supported for backward compatibility.
+   // additionally, DEBUG=1 can be set to print all configs read from the file.
+@@ -200,6 +204,62 @@ std::unordered_map<std::string, std::string> BuildCoreMLProviderOptions(
+   return config;
+ }
+ 
++bool BuildNnapiFlags(const std::unordered_map<std::string, std::string> &config,
++                     uint32_t *flags) {
++  // Values of NNAPI_FLAG_* in nnapi_provider_factory.h, which is not available
++  // on every platform.
++  static constexpr uint32_t kUseFp16 = 0x001;
++  static constexpr uint32_t kUseNchw = 0x002;
++  static constexpr uint32_t kCpuDisabled = 0x004;
++  static constexpr uint32_t kCpuOnly = 0x008;
++#if defined(SHERPA_ONNX_HAS_NNAPI_FACTORY)
++  static_assert(kUseFp16 == NNAPI_FLAG_USE_FP16, "");
++  static_assert(kUseNchw == NNAPI_FLAG_USE_NCHW, "");
++  static_assert(kCpuDisabled == NNAPI_FLAG_CPU_DISABLED, "");
++  static_assert(kCpuOnly == NNAPI_FLAG_CPU_ONLY, "");
++#endif
++
++  uint32_t result = 0;
++  for (const auto &kv : config) {
++    if (kv.first == "DEBUG") {
++      continue;
++    }
++
++    uint32_t bit = 0;
++    if (kv.first == "NNAPI_FLAG_USE_FP16") {
++      bit = kUseFp16;
++    } else if (kv.first == "NNAPI_FLAG_USE_NCHW") {
++      bit = kUseNchw;
++    } else if (kv.first == "NNAPI_FLAG_CPU_DISABLED") {
++      bit = kCpuDisabled;
++    } else if (kv.first == "NNAPI_FLAG_CPU_ONLY") {
++      bit = kCpuOnly;
++    } else {
++      SHERPA_ONNX_LOGE("Unknown NNAPI option: %s", kv.first.c_str());
++      return false;
++    }
++
++    if (kv.second == "1" || kv.second == "true") {
++      result |= bit;
++    } else if (kv.second != "0" && kv.second != "false") {
++      SHERPA_ONNX_LOGE("Invalid value '%s' for NNAPI option %s. Use 0, 1, "
++                       "true or false",
++                       kv.second.c_str(), kv.first.c_str());
++      return false;
++    }
++  }
++
++  // onnxruntime rejects this combination only when the session is created
++  if ((result & kCpuDisabled) && (result & kCpuOnly)) {
++    SHERPA_ONNX_LOGE(
++        "NNAPI_FLAG_CPU_DISABLED and NNAPI_FLAG_CPU_ONLY cannot both be set");
++    return false;
++  }
++
++  *flags = result;
++  return true;
++}
++
+ #if defined(__APPLE__) && (ORT_API_VERSION >= 15) && \
+     !defined(SHERPA_ONNX_DISABLE_COREML)
+ // Appends the CoreML EP. On failure the session runs on cpu.
+@@ -594,9 +654,13 @@ Ort::SessionOptions GetSessionOptionsImpl(
+       // Please see
+       // https://onnxruntime.ai/docs/execution-providers/NNAPI-ExecutionProvider.html#usage
+       // to enable different flags
++      // The flags come from the NNAPI_FLAG_* keys of the config file.
+       uint32_t nnapi_flags = 0;
+-      // nnapi_flags |= NNAPI_FLAG_USE_FP16;
+-      // nnapi_flags |= NNAPI_FLAG_CPU_DISABLED;
++      if (!BuildNnapiFlags(config, &nnapi_flags)) {
++        SHERPA_ONNX_LOGE("Invalid NNAPI options. Fallback to cpu!");
++        break;
++      }
++
+       OrtStatus *status = OrtSessionOptionsAppendExecutionProvider_Nnapi(
+           sess_opts, nnapi_flags);
+ 
+diff --git a/sherpa-onnx/csrc/session.h b/sherpa-onnx/csrc/session.h
+index e2d45bf..0e82c61 100644
+--- a/sherpa-onnx/csrc/session.h
++++ b/sherpa-onnx/csrc/session.h
+@@ -48,6 +48,15 @@ bool GetCudaDeviceId(
+ std::unordered_map<std::string, std::string> BuildCoreMLProviderOptions(
+     std::unordered_map<std::string, std::string> config);
+ 
++// Convert the NNAPI_FLAG_USE_FP16, NNAPI_FLAG_USE_NCHW, NNAPI_FLAG_CPU_DISABLED
++// and NNAPI_FLAG_CPU_ONLY keys (0, 1, true or false) to the flags argument of
++// OrtSessionOptionsAppendExecutionProvider_Nnapi. "DEBUG" is ignored. Return
++// false and leave *flags unchanged for any other key or value, or if both
++// NNAPI_FLAG_CPU_DISABLED and NNAPI_FLAG_CPU_ONLY are set.
++// Exposed for testing.
++bool BuildNnapiFlags(const std::unordered_map<std::string, std::string> &config,
++                     uint32_t *flags);
++
+ Ort::SessionOptions GetSessionOptionsImpl(
+     int32_t num_threads, const std::string &provider_str,
+     const ProviderConfig *provider_config = nullptr);
