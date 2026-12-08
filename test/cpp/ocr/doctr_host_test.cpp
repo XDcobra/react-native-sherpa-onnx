@@ -162,6 +162,27 @@ TEST(DoctrManifestUnit, ParseModelDir) {
   EXPECT_TRUE(m.IsCrnn() || m.IsParseq());
 }
 
+// A manifest writer that escapes non-ASCII (Python's json.dump does by default) gives the same
+// vocabulary characters as one that writes them literally.
+TEST(DoctrManifestUnit, VocabWithUnicodeEscapesMatchesTheLiteralText) {
+  const fs::path dir = fs::temp_directory_path() / "doctr_host_test_manifest_escapes";
+  fs::create_directories(dir);
+  const auto parse = [&](const std::string& vocab_json) {
+    std::ofstream out(dir / "ocr_manifest.json", std::ios::binary);
+    out << "{\"family\": \"doctr\", \"rec\": {\"vocab\": \"" << vocab_json << "\"}}";
+    out.close();
+    return ParseDoctrManifest(dir.string());
+  };
+  // a, e-acute, euro sign, U+1F600 (surrogate pair), quote, backslash, slash
+  const DoctrManifest escaped = parse("a\\u00e9\\u20AC\\ud83d\\ude00\\\"\\\\\\/");
+  const DoctrManifest literal = parse("a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\\\"\\\\\\/");
+  fs::remove_all(dir);
+  ASSERT_EQ(escaped.rec_vocab.size(), 7u);
+  EXPECT_EQ(escaped.rec_vocab, literal.rec_vocab);
+  EXPECT_EQ(escaped.rec_vocab[1], "\xC3\xA9");
+  EXPECT_EQ(escaped.rec_vocab[3], "\xF0\x9F\x98\x80");
+}
+
 TEST(DoctrCtcUnit, BlankLastSynthetic) {
   // Synthetic vocab: a=0, b=1, c=2, blank=3 (C=4, blank=C-1)
   std::vector<std::string> vocab = {"a", "b", "c"};

@@ -542,6 +542,59 @@ TEST(VocabProfile, XlsrUsesBracketPadAsBlank) {
   EXPECT_TRUE(saw_delim);
 }
 
+// Python's json.dump writes non-ASCII tokens as \uXXXX by default; they must come out as the
+// characters (as JSON.parse reads them), not as the letters "u00e9" (which turn into <unk>).
+TEST(VocabProfile, UnicodeEscapesInTokensAreDecoded) {
+  using namespace sherpa_onnx::ctc_alignment;
+  const std::string vocab_json =
+      "{\"<pad>\": 0, \"<unk>\": 1, \"|\": 2, \"a\": 3, "
+      "\"\\u00e9\": 4, \"\\u00C9\": 5, \"\\u0131\": 6, "          // e-acute, E-acute, dotless i
+      "\"\\ud83d\\ude00\": 7, "                                   // surrogate pair: U+1F600
+      "\"\\ud83d\": 8, "                                          // lone high surrogate
+      "\"q\\u0027\": 9, \"\\/\": 10, \"\\\\\": 11, \"\\\"\": 12}";
+  const AlignmentVocabProfile profile = ResolveVocabProfile("", vocab_json);
+  const auto id_of = [&](const std::string& token) {
+    const auto it = profile.vocab.find(token);
+    return it == profile.vocab.end() ? -1 : it->second;
+  };
+  EXPECT_EQ(id_of("\xC3\xA9"), 4);              // U+00E9
+  EXPECT_EQ(id_of("\xC3\x89"), 5);              // U+00C9, upper-case hex digits
+  EXPECT_EQ(id_of("\xC4\xB1"), 6);              // U+0131
+  EXPECT_EQ(id_of("\xF0\x9F\x98\x80"), 7);      // U+1F600 from the surrogate pair
+  EXPECT_EQ(id_of("\xEF\xBF\xBD"), 8);          // a lone surrogate becomes U+FFFD
+  EXPECT_EQ(id_of("q'"), 9);
+  EXPECT_EQ(id_of("/"), 10);
+  EXPECT_EQ(id_of("\\"), 11);
+  EXPECT_EQ(id_of("\""), 12);
+  EXPECT_EQ(id_of("u00e9"), -1);
+}
+
+TEST(VocabProfile, EscapedAndLiteralSpellingsOfATokenAreTheSameKey) {
+  using namespace sherpa_onnx::ctc_alignment;
+  const AlignmentVocabProfile escaped =
+      ResolveVocabProfile("", "{\"<pad>\": 0, \"<unk>\": 1, \"\\u00fc\": 2}");
+  const AlignmentVocabProfile literal =
+      ResolveVocabProfile("", "{\"<pad>\": 0, \"<unk>\": 1, \"\xC3\xBC\": 2}");
+  EXPECT_EQ(escaped.vocab, literal.vocab);
+}
+
+TEST(VocabProfile, MalformedUnicodeEscapeIsRejected) {
+  using namespace sherpa_onnx::ctc_alignment;
+  for (const std::string bad : {std::string("{\"<pad>\": 0, \"\\u00e\": 1}"),
+                                std::string("{\"<pad>\": 0, \"\\u00zz\": 1}"),
+                                std::string("{\"<pad>\": 0, \"\\x\": 1}")}) {
+    EXPECT_THROW(ResolveVocabProfile("", bad), std::runtime_error) << bad;
+  }
+}
+
+TEST(VocabProfile, AUtf8ByteOrderMarkInFrontIsSkipped) {
+  using namespace sherpa_onnx::ctc_alignment;
+  const std::string vocab_json = "\xEF\xBB\xBF{\"<pad>\": 0, \"<unk>\": 1, \"a\": 2}";
+  const AlignmentVocabProfile profile = ResolveVocabProfile("", vocab_json);
+  EXPECT_EQ(profile.vocab.at("a"), 2);
+  EXPECT_EQ(profile.vocab.size(), 3u);
+}
+
 TEST(VocabProfile, DefaultBakedEnglishUppercase) {
   using namespace sherpa_onnx::ctc_alignment;
   const AlignmentVocabProfile profile = ResolveVocabProfile("", "");

@@ -37,6 +37,40 @@ size_t SkipWs(const std::string& s, size_t pos) {
   return pos;
 }
 
+// Four hex digits at s[pos..pos+4); false when they are not.
+bool ParseHex4(const std::string& s, size_t pos, uint32_t& out) {
+  if (pos + 4 > s.size()) return false;
+  uint32_t v = 0;
+  for (size_t k = 0; k < 4; ++k) {
+    const char h = s[pos + k];
+    v <<= 4;
+    if (h >= '0' && h <= '9') v += static_cast<uint32_t>(h - '0');
+    else if (h >= 'a' && h <= 'f') v += static_cast<uint32_t>(h - 'a' + 10);
+    else if (h >= 'A' && h <= 'F') v += static_cast<uint32_t>(h - 'A' + 10);
+    else return false;
+  }
+  out = v;
+  return true;
+}
+
+void AppendUtf8(std::string& out, uint32_t cp) {
+  if (cp < 0x80) {
+    out.push_back(static_cast<char>(cp));
+  } else if (cp < 0x800) {
+    out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else if (cp < 0x10000) {
+    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else {
+    out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  }
+}
+
 // Parse a JSON string value (assumes pos points at opening '"').
 std::string ParseString(const std::string& s, size_t& pos) {
   if (pos >= s.size() || s[pos] != '"') {
@@ -54,6 +88,31 @@ std::string ParseString(const std::string& s, size_t& pos) {
         case 'n': out.push_back('\n'); break;
         case 'r': out.push_back('\r'); break;
         case 't': out.push_back('\t'); break;
+        case 'b': out.push_back('\b'); break;
+        case 'f': out.push_back('\f'); break;
+        case 'u': {
+          // rec.vocab holds non-ASCII characters; a writer that escapes them (Python's json.dump
+          // does by default) must give the same characters as JSON.parse.
+          uint32_t cp = 0;
+          if (!ParseHex4(s, pos + 1, cp)) {
+            throw std::runtime_error("DoctrManifest: bad \\u escape");
+          }
+          pos += 4;
+          if (cp >= 0xD800 && cp <= 0xDBFF) {
+            uint32_t lo = 0;
+            if (pos + 7 <= s.size() && s[pos + 1] == '\\' && s[pos + 2] == 'u' &&
+                ParseHex4(s, pos + 3, lo) && lo >= 0xDC00 && lo <= 0xDFFF) {
+              cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+              pos += 6;
+            } else {
+              cp = 0xFFFD;
+            }
+          } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+            cp = 0xFFFD;
+          }
+          AppendUtf8(out, cp);
+          break;
+        }
         default: out.push_back(s[pos]); break;
       }
     } else {
