@@ -40,7 +40,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
 | `coreml` | iOS 15.1+ | yes | `getCoreMlSupport` |
 | `nnapi` | Android API 27+ | yes | `getNnapiSupport` |
 | `xnnpack` | Android and iOS, wherever the ONNX Runtime build lists it | yes | `getXnnpackSupport` |
-| `qnn` | Android, Qualcomm SM8xxx | sherpa-onnx engines that have a QNN implementation (some speech recognition models); `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions. sherpa-onnx rejects `qnn` without a QNN backend library, so such an attempt is `failed` / `create_failed` | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
+| `qnn` | Android, Qualcomm SM8xxx | never creates an engine: in the sherpa-onnx speech recognizers that have a QNN implementation the attempt always ends `failed` / `create_failed`, because the sherpa-onnx C API carries no QNN configuration (no backend library) and sherpa-onnx rejects `qnn` without one; the error text is generic and the sherpa-onnx log names the cause. `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
 
 ```mermaid
 flowchart LR
@@ -277,7 +277,7 @@ The SDK's own ONNX Runtime sessions (OCR, alignment, pyannote, Sortformer) apply
 
 **Compiled models.** Without `ModelCacheDirectory`, Core ML converts and compiles the model on every init. With it set, ONNX Runtime keeps the compiled model in that directory and reuses it in later inits, also across app launches. ONNX Runtime does not detect a changed model: choosing the directory, invalidating it when the model, the options or the ONNX Runtime version change, and deleting it are your job.
 
-Use one `ModelCacheDirectory` per set of model weights. The sherpa-onnx engines load their models from memory, and for such a model ONNX Runtime keys the cached model by the graph (the names of its inputs and node outputs), not by the weights: two models of the same architecture in one directory can reuse the wrong compiled model. ONNX Runtime also treats the cache as present as soon as its output path exists, so a process killed during the first compile can leave a broken cache; delete the directory when an init with it fails.
+Use one `ModelCacheDirectory` per set of model weights. The sherpa-onnx engines load their models from memory, and for such a model ONNX Runtime keys the cached model by the graph (the names of its inputs and node outputs), not by the weights: two models of the same architecture in one directory can reuse the wrong compiled model. A model loaded from a path is keyed by that path, so a file replaced at the same path reuses the stale cache as well. ONNX Runtime also treats the cache as present as soon as its output path exists, so a process killed during the first compile can leave a broken cache; delete the directory when an init with it fails.
 
 ---
 
@@ -542,7 +542,7 @@ if (isSupported) {
 
 ## Contributor notes
 
-Developers can build the sherpa-onnx prebuilts locally and use them instead of the pinned release: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
+The SDK needs the sherpa-onnx prebuilts that the build scripts produce from the sherpa-onnx submodule commit and the patches of `third_party/sherpa-onnx-prebuilt/patches/`; building them locally is required and the build fails when they are missing: [internal/PREBUILT_RESOLUTION.md](internal/PREBUILT_RESOLUTION.md). The example app's `providerChecks` and `releaseChecks` run the attempt, error and probe rules of this page on a device.
 
 ## Example app
 

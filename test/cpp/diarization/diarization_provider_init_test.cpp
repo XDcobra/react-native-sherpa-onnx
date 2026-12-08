@@ -125,7 +125,7 @@ class PyannoteOwnSessionProviderTest : public ::testing::Test {
   std::filesystem::path dir_;
 };
 
-TEST_F(PyannoteOwnSessionProviderTest, NnapiIsTriedWithItsFlagsWhateverTheSherpaBuild) {
+TEST_F(PyannoteOwnSessionProviderTest, NnapiIsTriedWithItsFlags) {
   sherpa_onnx::HostFacts android;
   android.platform = sherpa_onnx::HostPlatform::kAndroid;
   android.android_api = 33;
@@ -140,7 +140,7 @@ TEST_F(PyannoteOwnSessionProviderTest, NnapiIsTriedWithItsFlagsWhateverTheSherpa
   (void)model.Load(options);
   const std::string report = model.providerResult().ReportJson();
 
-  // Built, not refused by the sherpa-onnx build facts (the host has no NNAPI, so it fails there).
+  // The attempt is built, not refused (the host has no NNAPI, so it fails there).
   EXPECT_EQ(report.find("not_compiled"), std::string::npos) << report;
   EXPECT_NE(report.find("\"reason\":\"create_failed\""), std::string::npos) << report;
   ASSERT_EQ(applied_.size(), 1u);

@@ -1,7 +1,6 @@
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../ort/OomInjection.h"
 
-#include "sherpa-onnx-enhancement-c-api-set-voice-sample.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-enhancement.h"
 #include "../ort/NativeRunGuard.h"

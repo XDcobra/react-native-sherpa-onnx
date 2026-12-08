@@ -120,7 +120,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 A committed span can hold many sentences (for example with `maxLengthChars: 500`), and the model used to finish all of them before `stop()` took effect. Now the worker synthesizes with a generation callback that the model polls, and `stop()` (and handle release) makes it return 0:
 
 - Most models (VITS/Piper, Kokoro, Matcha, Kitten, ...) end after the sentence they are on. A single very long sentence still runs to its end.
-- Models that report finer progress end sooner: ZipVoice after the current flow-matching step (it needs a sherpa-onnx build with `step_progress`; ZipVoice cloning is batch only, see [tts-offline.md](tts-offline.md)).
+- Models that report finer progress end sooner: ZipVoice after the current flow-matching step (ZipVoice cloning is batch only, see [tts-offline.md](tts-offline.md)).
 - Audio of the span that was ended is dropped, not appended to `audioOut`; audio of spans that finished before the stop stays. No empty chunks are written.
 - Committed spans still queued when `stop()` arrives are not synthesized. To synthesize them, `flush()` or finalize the text buffer first and `await completed`.
 - `flush()` never cancels: it finishes the span in progress and then synthesizes the committed spans. `reset()` does not cancel either.

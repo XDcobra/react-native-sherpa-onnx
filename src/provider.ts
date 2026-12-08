@@ -29,14 +29,13 @@ import { sdkError, type SdkError } from './sdkError';
  * `['coreml:<file with ModelFormat=MLProgram>', 'coreml', 'cpu']`.
  *
  * Before an attempt is built the SDK checks it (platform, OS version, ONNX Runtime's list,
- * the sherpa-onnx build, a scratch append of the file's keys). An attempt that cannot work
+ * a scratch append of the file's keys). An attempt that cannot work
  * here is reported as `unavailable` or `failed` without building anything.
  *
  * Keys of `'<name>:<file>'` reach ONNX Runtime in the SDK's own sessions (OCR, alignment,
- * speaker diarization, Sortformer) on every build. For sherpa-onnx engines they need a
- * sherpa-onnx prebuilt that forwards them (Core ML keys: the provider-options change;
- * NNAPI and XNNPACK keys: a later one). Until then those engines run the provider with its
- * defaults, and the SDK logs that once.
+ * speaker diarization, Sortformer) and in the sherpa-onnx engines (the sherpa-onnx prebuilts
+ * of the SDK forward them). The exception is `qnn`: the sherpa-onnx C API carries no QNN
+ * configuration, so `qnn` in a sherpa-onnx engine always ends `failed` / `create_failed`.
  */
 export type ProviderRequest = string | readonly string[];
 
@@ -47,7 +46,7 @@ export type ProviderAttemptOutcome = 'created' | 'unavailable' | 'failed';
  * Why an attempt did not create the engine. Absent when it was `created`.
  * - `'unknown_provider'`: no engine knows the provider name.
  * - `'platform'`: the provider is not for this platform (Core ML on Android, NNAPI on iOS).
- * - `'not_compiled'`: ONNX Runtime, or the sherpa-onnx build the SDK links, lacks the provider.
+ * - `'not_compiled'`: ONNX Runtime lacks the provider, or the engine has no implementation for it (`qnn` outside the sherpa-onnx speech recognizers).
  * - `'os_version'`: the OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1).
  * - `'options_rejected'`: the config file could not be read, or ONNX Runtime rejected its keys.
  * - `'create_failed'`: building the engine threw or returned nothing.

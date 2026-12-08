@@ -301,7 +301,7 @@ const STEPS: Record<string, Step> = {
     vad_list: await created(() => F.vad!(['qnn', 'cpu'])),
   }),
 
-  /** 8 (Android): STT with qnn. Without the QNN runtime libraries sherpa-onnx's own QNN code may abort the process. */
+  /** 8 (Android): STT with qnn. The sherpa-onnx C API carries no QNN backend library, so the attempt ends failed/create_failed and the process stays alive. */
   i08_qnn_stt: async () => ({
     stt: await created(() => F.stt!('qnn')),
     stt_list: await created(() => F.stt!(['qnn', 'cpu'])),
