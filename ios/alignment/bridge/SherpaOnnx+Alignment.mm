@@ -11,6 +11,7 @@
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-model-detect.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -82,6 +83,10 @@ static NSDictionary *alignmentDetectResultToDict(
   return dict;
 }
 
+// Bumped when the module is invalidated: an init that was inside its model creation then drops
+// the session it built instead of registering it for a context that is gone.
+static std::atomic<uint64_t> g_alignmentGeneration{0};
+
 static NSString *const kAlignmentErrCode = @"ALIGNMENT_FAILED";
 static NSString *const kAlignmentErrTextBufferNotFound = @"ALIGNMENT_TEXT_BUFFER_NOT_FOUND";
 static NSString *const kAlignmentErrTextBufferKindMismatch = @"ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH";
@@ -116,6 +121,30 @@ static NSString *extractAlignmentCodeFromMessage(NSString *message) {
     return prefix;
   }
   return kAlignmentErrCode;
+}
+
+// The engine's session for a call that starts to run: false (the call is rejected) when the engine
+// has been destroyed, or, with `requireModel`, was created without a model. `session` stays null
+// for an engine without a model when the call needs none.
+static bool AcquireAlignmentSession(
+    NSString *instanceId, bool requireModel,
+    std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> *session,
+    RCTPromiseRejectBlock reject) {
+  if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
+          instanceId != nil ? std::string([instanceId UTF8String]) : std::string(), session)) {
+    reject(kAlignmentErrDestroyed,
+           [NSString stringWithFormat:@"%@: the alignment engine has been destroyed: %@",
+                                      kAlignmentErrDestroyed, instanceId],
+           nil);
+    return false;
+  }
+  if (requireModel && !*session) {
+    reject(kAlignmentErrModelMissing,
+           @"ALIGNMENT_MODEL_MISSING: this alignment engine was created without a model.",
+           nil);
+    return false;
+  }
+  return true;
 }
 
 static std::string alignmentTimingModeToSegmentTimingMode(const std::string &timingMode, const std::string &fallbackMode) {
@@ -263,6 +292,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
   SherpaOnnxRunModelLifecycle(@"alignment", ^{
     // The attempt report of this engine's model creation, success or failure.
     sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
+    const uint64_t generation = g_alignmentGeneration.load();
     try {
       const std::string id = instanceId != nil ? std::string([instanceId UTF8String]) : std::string();
       if (id.empty() ||
@@ -280,6 +310,10 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       if (!modelPath.empty()) {
         session = sherpa_onnx::alignment::CreateAlignmentSession(
             modelPath, vocabPath, provider, numThreads, &providerInfo);
+      }
+      if (generation != g_alignmentGeneration.load()) {
+        throw std::runtime_error(
+            "ALIGNMENT_INIT_FAILED: the module was invalidated while the engine was created.");
       }
       const bool hasModel = session != nullptr;
       sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Add(id, std::move(session));
@@ -312,8 +346,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
   });
 }
 
-// Frees the engine's model: the registry drops its reference, a call that runs keeps the session
-// alive until it returns. Calls queued behind the destroy find no instance.
+// Frees the engine's model at once: the registry drops its reference, a call that runs keeps the
+// session alive until it returns, a call that has not started finds no engine and rejects with
+// ALIGNMENT_DESTROYED. The JS engine waits for its own calls before it calls this.
 - (void)destroyAlignment:(NSString *)instanceId
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
@@ -348,20 +383,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     return;
   }
 
-  // The engine's model is taken here, on the module queue, in call order: a destroyAlignment that
-  // follows only drops the registry's reference and can neither free the session under the run
-  // nor make this call fail. The run itself is off the module queue, one at a time per engine.
-  std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
-  if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
-          instanceId != nil ? std::string([instanceId UTF8String]) : std::string(), &session)) {
-    reject(kAlignmentErrDestroyed,
-           [NSString stringWithFormat:@"%@: the alignment engine has been destroyed: %@",
-                                      kAlignmentErrDestroyed, instanceId],
-           nil);
-    return;
-  }
-
+  // The engine is looked up when the call starts to run, on the engine's queue: a destroy that
+  // lands before that rejects the call, one that lands later cannot free the session under it
+  // (the call holds its own reference).
   SherpaOnnxRunInference(@"alignment", instanceId, ^{
+    std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
+    if (!AcquireAlignmentSession(instanceId, /*requireModel=*/false, &session, reject)) return;
     try {
       std::string textId = [textInBufferId UTF8String];
       std::string audioId = [audioInBufferId UTF8String];
@@ -681,22 +708,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       pcm.audioBufferId(),
       pcm.startSample(),
       pcm.sampleCount());
-  std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
-  if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
-          instanceId != nil ? std::string([instanceId UTF8String]) : std::string(), &session)) {
-    reject(kAlignmentErrDestroyed,
-           [NSString stringWithFormat:@"%@: the alignment engine has been destroyed: %@",
-                                      kAlignmentErrDestroyed, instanceId],
-           nil);
-    return;
-  }
-  if (!session) {
-    reject(kAlignmentErrModelMissing,
-           @"ALIGNMENT_MODEL_MISSING: this alignment engine was created without a model.",
-           nil);
-    return;
-  }
   SherpaOnnxRunInference(@"alignment", instanceId, ^{
+    std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
+    if (!AcquireAlignmentSession(instanceId, /*requireModel=*/true, &session, reject)) return;
     try {
       const std::string textStr =
           (text != nil) ? std::string([text UTF8String]) : std::string();
@@ -843,22 +857,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       pcm.audioBufferId(),
       pcm.startSample(),
       pcm.sampleCount());
-  std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
-  if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
-          instanceId != nil ? std::string([instanceId UTF8String]) : std::string(), &session)) {
-    reject(kAlignmentErrDestroyed,
-           [NSString stringWithFormat:@"%@: the alignment engine has been destroyed: %@",
-                                      kAlignmentErrDestroyed, instanceId],
-           nil);
-    return;
-  }
-  if (!session) {
-    reject(kAlignmentErrModelMissing,
-           @"ALIGNMENT_MODEL_MISSING: this alignment engine was created without a model.",
-           nil);
-    return;
-  }
   SherpaOnnxRunInference(@"alignment", instanceId, ^{
+    std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
+    if (!AcquireAlignmentSession(instanceId, /*requireModel=*/true, &session, reject)) return;
     try {
       const std::string windowTextStr =
           (windowText != nil) ? std::string([windowText UTF8String]) : std::string();
@@ -995,3 +996,10 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 }
 
 @end
+
+// Frees every alignment engine of the process when the module is invalidated (a JS reload
+// recreates the module, and the JS side starts again without the ids of the old context).
+extern "C" void sherpaonnx_alignment_invalidate_all(void) {
+  g_alignmentGeneration.fetch_add(1);
+  sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Clear();
+}

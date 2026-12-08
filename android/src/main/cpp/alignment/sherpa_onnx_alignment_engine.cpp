@@ -926,6 +926,7 @@ std::shared_ptr<ctc_alignment::CtcAlignmentSession> CreateAlignmentSession(
     const std::string& provider,
     int32_t num_threads,
     ctc_alignment::ProviderInfo* provider_info) {
+  // Reset here as well: reading the vocabulary file can throw before Create gets to reset it.
   if (provider_info != nullptr) *provider_info = ctc_alignment::ProviderInfo{};
   return ctc_alignment::CtcAlignmentSession::Create(
       model_path, LoadVocabJsonIfPresent(vocab_path), provider, num_threads, provider_info);

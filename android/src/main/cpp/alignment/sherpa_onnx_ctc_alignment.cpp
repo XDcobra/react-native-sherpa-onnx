@@ -474,11 +474,25 @@ AlignmentVocabProfile ResolveVocabProfile(
     const std::string& vocab_json_utf8) {
   AlignmentVocabProfile profile;
   const char* source = "default";
-  try {
-    if (!vocab_json_utf8.empty()) {
-      profile = BuildProfileFromVocab(ParseVocabJson(vocab_json_utf8));
-      source = "explicit";
-    } else {
+  if (!vocab_json_utf8.empty()) {
+    // A vocabulary the caller named is the one to use: one that does not parse (or is empty) is
+    // an init failure, not a silent switch to the English defaults (wrong timings, no notice).
+    try {
+      auto parsed = ParseVocabJson(vocab_json_utf8);
+      if (!VocabLooksUsable(parsed)) {
+        throw std::runtime_error("Vocabulary JSON has no entries");
+      }
+      profile = BuildProfileFromVocab(std::move(parsed));
+    } catch (const std::bad_alloc&) {
+      throw;
+    } catch (const std::exception& e) {
+      throw std::runtime_error(std::string("ALIGNMENT_INIT_FAILED: the explicit vocabulary is not usable: ") +
+                               e.what());
+    }
+    source = "explicit";
+  } else {
+    // A sidecar vocab.json is optional: one that does not parse falls back to the defaults.
+    try {
       const std::string sidecar = TryLoadSidecarVocabJson(model_path);
       if (!sidecar.empty()) {
         auto parsed = ParseVocabJson(sidecar);
@@ -493,10 +507,12 @@ AlignmentVocabProfile ResolveVocabProfile(
         profile = BuildProfileFromVocab(DefaultWav2Vec2Vocab());
         source = "default";
       }
+    } catch (const std::bad_alloc&) {
+      throw;
+    } catch (...) {
+      profile = BuildProfileFromVocab(DefaultWav2Vec2Vocab());
+      source = "default_after_parse_error";
     }
-  } catch (...) {
-    profile = BuildProfileFromVocab(DefaultWav2Vec2Vocab());
-    source = "default_after_parse_error";
   }
 
   LogAlignmentDebug(
@@ -1241,6 +1257,15 @@ void CtcAlignmentSessionRegistry::Remove(const std::string& id) {
     sessions_.erase(it);
   }
   // The session is freed here, outside the registry lock, unless a run still holds it.
+}
+
+void CtcAlignmentSessionRegistry::Clear() {
+  std::unordered_map<std::string, std::shared_ptr<CtcAlignmentSession>> dropped;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    dropped.swap(sessions_);
+  }
+  // The sessions are freed here, outside the registry lock, unless a run still holds one.
 }
 
 }  // namespace ctc_alignment

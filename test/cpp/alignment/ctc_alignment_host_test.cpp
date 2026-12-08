@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -25,6 +26,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -858,4 +860,149 @@ TEST(CtcAlignmentSessionObject, FailedBuildIsAnInitFailureAndLeavesNothingBehind
 
   auto session = CtcAlignmentSession::Create(in.model, in.vocab, "cpu");
   EXPECT_FALSE(session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
+}
+
+// Clear drops every engine at once (the module is invalidated); a run that holds a session
+// finishes on it.
+TEST(CtcAlignmentSessionObject, ClearDropsEveryEngineAndKeepsHeldSessionsAlive) {
+  using namespace sherpa_onnx::ctc_alignment;
+  TinyAlignmentInput in;
+  auto& registry = CtcAlignmentSessionRegistry::Instance();
+  registry.Add("host-test-clear-a", CtcAlignmentSession::Create(in.model, in.vocab));
+  registry.Add("host-test-clear-b", CtcAlignmentSession::Create(in.model, in.vocab));
+  registry.Add("host-test-clear-none", nullptr);
+
+  std::shared_ptr<CtcAlignmentSession> held;
+  ASSERT_TRUE(registry.Lookup("host-test-clear-a", &held));
+  std::weak_ptr<CtcAlignmentSession> other;
+  {
+    std::shared_ptr<CtcAlignmentSession> b;
+    ASSERT_TRUE(registry.Lookup("host-test-clear-b", &b));
+    other = b;
+  }
+
+  registry.Clear();
+  EXPECT_FALSE(registry.Lookup("host-test-clear-a", nullptr));
+  EXPECT_FALSE(registry.Lookup("host-test-clear-b", nullptr));
+  EXPECT_FALSE(registry.Lookup("host-test-clear-none", nullptr));
+  // Nothing holds b: Clear freed it. a lives on for the run that holds it.
+  EXPECT_TRUE(other.expired());
+  EXPECT_FALSE(held->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
+  // Clearing an empty registry, and an id that is registered again afterwards, both work.
+  registry.Clear();
+  registry.Add("host-test-clear-a", CtcAlignmentSession::Create(in.model, in.vocab));
+  EXPECT_TRUE(registry.Lookup("host-test-clear-a", nullptr));
+  registry.Clear();
+}
+
+// A run on one thread while another thread destroys (Remove), replaces (Add) or clears the engine:
+// every run holds its own reference, so each one finishes on a live session and the session is
+// freed by whoever lets go last. Meant for the sanitizer builds (ASan / TSan) as well.
+TEST(CtcAlignmentSessionObject, RunsRaceDestroyReplaceAndClearOfTheirEngine) {
+  using namespace sherpa_onnx::ctc_alignment;
+  TinyAlignmentInput in;
+  auto& registry = CtcAlignmentSessionRegistry::Instance();
+  const std::string id = "host-test-race-engine";
+  registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> runs{0};
+  std::atomic<int> failures{0};
+  const auto runner = [&]() {
+    while (!stop.load()) {
+      std::shared_ptr<CtcAlignmentSession> session;
+      if (!registry.Lookup(id, &session) || !session) continue;  // destroyed: nothing to run
+      try {
+        if (session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty()) {
+          failures.fetch_add(1);
+        }
+        runs.fetch_add(1);
+      } catch (...) {
+        failures.fetch_add(1);
+      }
+    }
+  };
+  // Two runners on the same engine (serialised by the session's mutex) and one on a second engine.
+  const std::string other_id = "host-test-race-other";
+  registry.Add(other_id, CtcAlignmentSession::Create(in.model, in.vocab));
+  std::thread other_runner([&]() {
+    while (!stop.load()) {
+      std::shared_ptr<CtcAlignmentSession> session;
+      if (!registry.Lookup(other_id, &session) || !session) continue;
+      if (session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty()) {
+        failures.fetch_add(1);
+      }
+      runs.fetch_add(1);
+    }
+  });
+  std::thread run_a(runner);
+  std::thread run_b(runner);
+
+  // The destroyer: replace, remove and re-add the engine many times while the runners go.
+  for (int i = 0; i < 40; ++i) {
+    switch (i % 4) {
+      case 0:
+        registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));  // replace
+        break;
+      case 1:
+        registry.Remove(id);
+        break;
+      case 2:
+        registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));
+        break;
+      default:
+        registry.Remove(id);
+        registry.Remove(id);  // twice is a no-op
+        break;
+    }
+    std::this_thread::yield();
+  }
+  registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));
+  while (runs.load() < 20) std::this_thread::yield();
+  registry.Clear();  // the module goes away while the runners still loop
+  stop.store(true);
+  run_a.join();
+  run_b.join();
+  other_runner.join();
+
+  EXPECT_EQ(failures.load(), 0);
+  EXPECT_GE(runs.load(), 20);
+  EXPECT_FALSE(registry.Lookup(id, nullptr));
+  EXPECT_FALSE(registry.Lookup(other_id, nullptr));
+}
+
+// An explicit vocabulary that does not parse (or is empty) is an init failure, not a silent switch
+// to the English defaults; no session is created and a good vocabulary right after still works.
+TEST(CtcAlignmentSessionObject, AnExplicitVocabularyThatIsNotUsableIsAnInitFailure) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
+  TinyAlignmentInput in;
+  for (const std::string bad : {std::string("not json"), std::string("{\"a\": "),
+                                std::string("[1, 2]"), std::string("{}")}) {
+    sherpa_onnx::ctc_alignment::ProviderInfo info;
+    try {
+      CtcAlignmentSession::Create(in.model, bad, "cpu", 0, &info);
+      FAIL() << "vocabulary '" << bad << "' must not create a session";
+    } catch (const std::exception& e) {
+      EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_INIT_FAILED:", 0), 0u) << e.what();
+    }
+    // Rejected before the attempt list: no attempts to report.
+    EXPECT_TRUE(info.report.empty()) << info.report;
+  }
+  EXPECT_NE(CtcAlignmentSession::Create(in.model, in.vocab, "cpu"), nullptr);
+}
+
+// Without an explicit vocabulary a sidecar vocab.json that does not parse is still ignored: the
+// English defaults apply (the sidecar was never named by the caller).
+TEST(CtcAlignmentSessionObject, ASidecarVocabularyThatDoesNotParseFallsBackToTheDefaults) {
+  using namespace sherpa_onnx::ctc_alignment;
+  const fs::path dir = fs::temp_directory_path() / "ctc_alignment_host_test_sidecar";
+  fs::create_directories(dir);
+  {
+    std::ofstream out(dir / "vocab.json");
+    out << "not json";
+  }
+  const AlignmentVocabProfile profile = ResolveVocabProfile((dir / "model.onnx").string(), "");
+  fs::remove_all(dir);
+  EXPECT_FALSE(profile.vocab.empty());
+  EXPECT_EQ(profile.caseMode, CaseMode::kUpper);
 }

@@ -11,7 +11,6 @@ import com.sherpaonnx.alignment.core.AlignmentResultMapper
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.segment.pipeline.SegmentErrorCodes
 import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -28,25 +27,41 @@ import kotlin.math.roundToInt
 internal class SherpaOnnxAlignmentHelper {
   /**
    * One alignment engine: its own single-thread executor serialises its calls in call order
-   * (calls of different engines run in parallel, like the iOS per-instance queue); the object
-   * is also the [NativeInstanceGate] key, so a destroy waits for the call that runs. The model
-   * (the ONNX Runtime session) lives in C++, keyed by the same instance id.
+   * (calls of different engines run in parallel, like the iOS per-instance queue). The model
+   * (the ONNX Runtime session) lives in C++, keyed by the same instance id; every native call
+   * holds its own reference to it, so destroying the engine never has to wait for a call.
    */
   private class Instance(val executor: ExecutorService)
 
   private val instances = ConcurrentHashMap<String, Instance>()
 
+  // Set when the module is invalidated: an init that is still inside its native create when
+  // [shutdown] runs sees it afterwards and frees what it registered.
+  @Volatile private var shutDown = false
+
   fun shutdown() {
+    shutDown = true
     val ids = instances.keys.toList()
     for (id in ids) {
       val instance = instances.remove(id) ?: continue
       instance.executor.shutdownNow()
-      try {
-        nativeDestroyAlignment(id)
-      } catch (_: Throwable) {
-      }
+      freeNativeSession(id)
     }
   }
+
+  private fun freeNativeSession(instanceId: String) {
+    try {
+      nativeDestroyAlignment(instanceId)
+    } catch (e: Throwable) {
+      Log.w(AlignmentErrorCodes.TAG, "nativeDestroyAlignment failed: ${e.message}")
+    }
+  }
+
+  // One named daemon thread per engine, created with its first call.
+  private fun newExecutor(instanceId: String): ExecutorService =
+    Executors.newSingleThreadExecutor { r ->
+      Thread(r, "sherpa-alignment-$instanceId").apply { isDaemon = true }
+    }
 
   // Registers the engine; with a model path it builds the engine's session and throws when that
   // fails. `providerOut` is filled on success and on failure: [0] the execution provider, [1]
@@ -114,10 +129,16 @@ internal class SherpaOnnxAlignmentHelper {
       val vocabPath = AlignmentOptionParsers.parseOptionalString(options, "vocabPath")
       val provider = AlignmentOptionParsers.parseAlignmentProvider(options)
       val numThreads = AlignmentOptionParsers.parseAlignmentNumThreads(options)
+      if (shutDown) {
+        promise.reject(AlignmentErrorCodes.ERR_INIT_FAILED, "module is shutting down")
+        return
+      }
       nativeCreateAlignment(instanceId, modelPath, vocabPath, provider, numThreads, providerOut)
-      instances[instanceId] = Instance(Executors.newSingleThreadExecutor())
-      promise.resolve(
-        com.facebook.react.bridge.Arguments.createMap().apply {
+      // The native session is registered now and JS knows nothing of it yet: whatever fails
+      // before the engine is registered here (and, after that, before the promise resolves)
+      // must free it, or nothing ever can.
+      val result = try {
+        val map = com.facebook.react.bridge.Arguments.createMap().apply {
           putString("instanceId", instanceId)
           putBoolean("hasModel", modelPath.isNotEmpty())
           if (modelPath.isNotEmpty()) {
@@ -125,7 +146,16 @@ internal class SherpaOnnxAlignmentHelper {
             ProviderErrors.putProviderAttempts(this, providerOut[1].orEmpty())
           }
         }
-      )
+        instances[instanceId] = Instance(newExecutor(instanceId))
+        // shutdown() ran (or runs) while this init was inside the native create.
+        if (shutDown) throw IllegalStateException("module is shutting down")
+        map
+      } catch (t: Throwable) {
+        instances.remove(instanceId)?.executor?.shutdownNow()
+        freeNativeSession(instanceId)
+        throw t
+      }
+      promise.resolve(result)
     } catch (e: NativeOutOfMemoryException) {
       Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
       ProviderErrors.rejectOutOfMemory(
@@ -161,46 +191,34 @@ internal class SherpaOnnxAlignmentHelper {
   }
 
   /**
-   * Frees the engine's model. A call that runs finishes first (the instance gate), calls queued
-   * behind it reject with `ALIGNMENT_DESTROYED`.
+   * Frees the engine's model at once: a native call that runs keeps its own reference and
+   * finishes on it (the memory goes when it returns), calls that have not started reject with
+   * `ALIGNMENT_DESTROYED`. The JS engine waits for its own calls before it calls this.
    */
   fun destroyAlignment(instanceId: String, promise: Promise) {
     val instance = instances.remove(instanceId)
-    if (instance == null) {
-      promise.resolve(null)
-      return
+    if (instance != null) {
+      instance.executor.shutdown()
+      freeNativeSession(instanceId)
     }
-    NativeInstanceGate.releaseWhenIdle(NativeInstanceGate.keyFor(instance)) {
-      try {
-        nativeDestroyAlignment(instanceId)
-      } catch (e: Exception) {
-        Log.w(AlignmentErrorCodes.TAG, "destroyAlignment native error: ${e.message}")
-      }
-    }
-    instance.executor.shutdown()
     promise.resolve(null)
   }
 
-  // Runs `block` on the engine's executor, inside the instance gate. An engine that is gone (or
-  // goes while the call waits in the queue) rejects with ALIGNMENT_DESTROYED.
+  // Runs `block` on the engine's executor. An engine that is gone (or goes while the call waits
+  // in the queue) rejects with ALIGNMENT_DESTROYED.
   private fun runOnInstance(instanceId: String, promise: Promise, block: () -> Unit) {
     val instance = instances[instanceId]
     if (instance == null) {
       rejectDestroyed(promise, instanceId)
       return
     }
-    val key = NativeInstanceGate.keyFor(instance)
     try {
       instance.executor.execute {
-        if (instances[instanceId] !== instance || !NativeInstanceGate.beginUse(key)) {
+        if (instances[instanceId] !== instance) {
           rejectDestroyed(promise, instanceId)
           return@execute
         }
-        try {
-          block()
-        } finally {
-          NativeInstanceGate.endUse(key)
-        }
+        block()
       }
     } catch (_: RejectedExecutionException) {
       rejectDestroyed(promise, instanceId)
