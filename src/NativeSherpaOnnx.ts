@@ -2220,6 +2220,8 @@ export interface Spec extends TurboModule {
     minAnchorsApplied?: number;
     /** Execution provider of the alignment model when one ran (cpu, coreml, ...). */
     executionProvider?: string;
+    /** True when the call created or rebuilt the alignment session, false when it reused it. */
+    sessionCreated?: boolean;
     providerAttempts?: Array<{
       provider: string;
       outcome: string;
@@ -2256,6 +2258,8 @@ export interface Spec extends TurboModule {
     timingMode: string;
     /** Execution provider of the alignment model (cpu, coreml, ...). */
     executionProvider?: string;
+    /** True when the call created or rebuilt the alignment session, false when it reused it. */
+    sessionCreated?: boolean;
     providerAttempts?: Array<{
       provider: string;
       outcome: string;
@@ -2296,6 +2300,8 @@ export interface Spec extends TurboModule {
     };
     /** Execution provider of the alignment model (cpu, coreml, ...). */
     executionProvider?: string;
+    /** True when the call created or rebuilt the alignment session, false when it reused it. */
+    sessionCreated?: boolean;
     providerAttempts?: Array<{
       provider: string;
       outcome: string;

@@ -559,6 +559,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             @"segmentsWritten": @((int)records.size()),
             @"executionProvider": SherpaExecutionProviderString(
                 providerInfo.execution_provider),
+            @"sessionCreated": @(providerInfo.session_created),
             @"providerAttempts": SherpaProviderAttempts(
                 providerInfo.report),
           });
@@ -684,6 +685,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           @"segmentsWritten": @((int)records.size()),
           @"executionProvider": SherpaExecutionProviderString(
               providerInfo.execution_provider),
+          @"sessionCreated": @(providerInfo.session_created),
             @"providerAttempts": SherpaProviderAttempts(
                 providerInfo.report),
         });
@@ -732,6 +734,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         @"segmentsWritten": @((int)records.size()),
         @"executionProvider": SherpaExecutionProviderString(
             providerInfo.execution_provider),
+        @"sessionCreated": @(providerInfo.session_created),
             @"providerAttempts": SherpaProviderAttempts(
                 providerInfo.report),
       });
@@ -906,6 +909,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         @"timingMode": [NSString stringWithUTF8String:normalizedTimingMode.c_str()] ?: @"accurate",
         @"executionProvider": SherpaExecutionProviderString(
             providerInfo.execution_provider),
+        @"sessionCreated": @(providerInfo.session_created),
             @"providerAttempts": SherpaProviderAttempts(
                 providerInfo.report),
       });
@@ -1086,6 +1090,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         @"consumedTokenCount": @(result.consumed_token_count),
         @"executionProvider": SherpaExecutionProviderString(
             providerInfo.execution_provider),
+        @"sessionCreated": @(providerInfo.session_created),
             @"providerAttempts": SherpaProviderAttempts(
                 providerInfo.report),
         @"diagnostics": @{

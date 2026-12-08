@@ -28,13 +28,17 @@ internal class SherpaOnnxAlignmentHelper {
     executor.shutdownNow()
   }
 
-  // Every accurate native call takes a `providerOut` array of two strings and fills it, on
+  // Every accurate native call takes a `providerOut` array of three strings and fills it, on
   // success and on failure: [0] the execution provider, [1] the attempt report (JSON; absent
-  // when the call failed before it reached a session). The caller owns the array, so nothing
-  // is kept per thread, and a call spanning several native runs passes the same array.
+  // when the call failed before it reached a session), [2] "true" when the call created or
+  // rebuilt the alignment session ("false" when it reused it; once "true" it stays so). The caller
+  // owns the array, so nothing is kept per thread, and a call spanning several native runs
+  // passes the same array.
   private fun providerOf(providerOut: Array<String?>): String = providerOut[0] ?: "cpu"
 
   private fun reportOf(providerOut: Array<String?>): String = providerOut[1].orEmpty()
+
+  private fun sessionCreatedOf(providerOut: Array<String?>): Boolean = providerOut[2] == "true"
 
   private external fun nativeAlignProportional(
     text: String,
@@ -196,6 +200,7 @@ internal class SherpaOnnxAlignmentHelper {
         putString("outputSegmentBufferId", segmentOutId)
         putInt("segmentsWritten", records.size)
         putString("executionProvider", providerOf(providerOut))
+        putBoolean("sessionCreated", sessionCreatedOf(providerOut))
         ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
         warningCode?.let { putString("warningCode", it) }
         vadAnchorCount?.let { putInt("vadAnchorCount", it) }
@@ -214,7 +219,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
-      val providerOut = arrayOfNulls<String>(2)
+      val providerOut = arrayOfNulls<String>(3)
       try {
         val textId = textInBufferId.trim()
         if (textId.isEmpty()) {
@@ -596,6 +601,7 @@ internal class SherpaOnnxAlignmentHelper {
             putString("outputSegmentBufferId", segmentOutId)
             putInt("segmentsWritten", records.size)
             putString("executionProvider", providerOf(providerOut))
+            putBoolean("sessionCreated", sessionCreatedOf(providerOut))
             ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           }
         )
@@ -684,7 +690,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
-      val providerOut = arrayOfNulls<String>(2)
+      val providerOut = arrayOfNulls<String>(3)
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -736,6 +742,7 @@ internal class SherpaOnnxAlignmentHelper {
         promise.resolve(
           AlignmentResultMapper.alignmentResultToWritable(raw).apply {
             putString("executionProvider", providerOf(providerOut))
+            putBoolean("sessionCreated", sessionCreatedOf(providerOut))
             ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           },
         )
@@ -770,7 +777,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     executor.execute {
-      val providerOut = arrayOfNulls<String>(2)
+      val providerOut = arrayOfNulls<String>(3)
       try {
         val normalizedModelPath = modelPath.trim()
         if (normalizedModelPath.isEmpty()) {
@@ -826,6 +833,7 @@ internal class SherpaOnnxAlignmentHelper {
         promise.resolve(
           AlignmentResultMapper.forcedCtcResultToWritable(raw).apply {
             putString("executionProvider", providerOf(providerOut))
+            putBoolean("sessionCreated", sessionCreatedOf(providerOut))
             ProviderErrors.putProviderAttempts(this, reportOf(providerOut))
           },
         )
@@ -859,7 +867,7 @@ internal class SherpaOnnxAlignmentHelper {
   ) {
     executor.execute {
       // This path reports no provider; the array only satisfies the native call.
-      val providerOut = arrayOfNulls<String>(2)
+      val providerOut = arrayOfNulls<String>(3)
       try {
         if (text.isBlank()) {
           onError("text is required", null)

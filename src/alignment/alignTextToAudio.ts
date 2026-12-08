@@ -221,6 +221,7 @@ export async function runAlignTextToAudio(
       return {
         outputSegmentBufferId: resolveOfflineSegmentBufferId(segmentOut),
         segmentsWritten: 0,
+        sessionCreated: false,
       };
     }
   }
@@ -242,9 +243,16 @@ export async function runAlignTextToAudio(
     granularity,
     nativeOptions
   );
-  const { providerAttempts: nativeAttempts, ...rest } = written;
+  const {
+    providerAttempts: nativeAttempts,
+    sessionCreated: nativeSessionCreated,
+    ...rest
+  } = written;
   const providerAttempts = providerAttemptsOf({
     providerAttempts: nativeAttempts,
   });
-  return providerAttempts.length > 0 ? { ...rest, providerAttempts } : rest;
+  const sessionCreated = nativeSessionCreated === true;
+  return providerAttempts.length > 0
+    ? { ...rest, providerAttempts, sessionCreated }
+    : { ...rest, sessionCreated };
 }

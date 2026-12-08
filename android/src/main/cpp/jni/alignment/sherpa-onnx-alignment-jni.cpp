@@ -19,9 +19,10 @@
 
 namespace {
 
-// What one native alignment call reports about its provider, into the caller's String[2]:
+// What one native alignment call reports about its provider, into the caller's String[3]:
 // [0] the execution provider, [1] the attempt report JSON ("" when the call never reached a
-// session). Called on success and after every catch has unwound, before the Java exception is
+// session), [2] "true" when this call created or rebuilt the alignment session (sticky: a later
+// native run of the same call never turns it back to "false"). Called on success and after every catch has unwound, before the Java exception is
 // thrown (a JNI call with an exception pending is not allowed). An out-of-memory catch only sets
 // a flag: no Java string is allocated inside it. Paths and ONNX Runtime messages are not
 // Modified UTF-8, hence NewJStringUtf8.
@@ -30,9 +31,22 @@ void StoreProviderOut(JNIEnv* env, jobjectArray out,
   // Never throws and never leaves a Java exception pending: a failed allocation (here or in
   // NewString) drops the report and keeps the error the caller is about to throw.
   try {
-    if (out == nullptr || env->GetArrayLength(out) < 2) return;
-    const std::string* values[2] = {&info.execution_provider, &info.report};
-    for (jsize i = 0; i < 2; ++i) {
+    if (out == nullptr || env->GetArrayLength(out) < 3) return;
+    const std::string sessionCreated = info.session_created ? "true" : "false";
+    const std::string* values[3] = {&info.execution_provider, &info.report, &sessionCreated};
+    for (jsize i = 0; i < 3; ++i) {
+      if (i == 2 && !info.session_created) {
+        // Keep a "true" an earlier run of this call stored.
+        jobject previous = env->GetObjectArrayElement(out, i);
+        if (env->ExceptionCheck()) {
+          env->ExceptionClear();
+          return;
+        }
+        if (previous != nullptr) {
+          env->DeleteLocalRef(previous);
+          continue;
+        }
+      }
       jstring text = sherpaonnx::NewJStringUtf8(env, *values[i]);
       if (env->ExceptionCheck()) {
         env->ExceptionClear();

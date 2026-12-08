@@ -861,6 +861,8 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
     return;
   }
 
+  // Past the cache hit above: this call builds the session, whether or not the build succeeds.
+  if (info != nullptr) info->session_created = true;
   if (g_ort_cache.session != nullptr) {
     g_ort_cache.api->ReleaseSession(g_ort_cache.session);
     g_ort_cache.session = nullptr;
@@ -1128,7 +1130,12 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     const std::string& provider,
     int32_t num_threads,
     ProviderInfo* info) {
-  if (info != nullptr) *info = ProviderInfo{};
+  if (info != nullptr) {
+    // A call spans several runs on one object: `session_created` keeps what an earlier run set.
+    const bool session_created = info->session_created;
+    *info = ProviderInfo{};
+    info->session_created = session_created;
+  }
 #if !defined(SHERPA_ONNX_HAS_ORT_C_API)
   (void)model_path;
   (void)text_utf8;

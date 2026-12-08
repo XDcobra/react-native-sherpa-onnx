@@ -759,3 +759,38 @@ TEST(CtcAlignmentGolden, ZeroEnMatchesExpectedWords) {
 }
 
 }  // namespace
+
+// `session_created` says whether the call built the cached session (a cold call) or reused it.
+// The session is keyed by model path, provider and thread count.
+TEST(CtcAlignmentProvider, SessionCreatedTellsAColdCallFromAWarmOne) {
+  TinyAlignmentInput in;
+  // The same model under a second path is another cache key.
+  const std::string other =
+      (std::filesystem::temp_directory_path() / "ctc_alignment_host_test_other.onnx").string();
+  std::filesystem::copy_file(in.model, other, std::filesystem::copy_options::overwrite_existing);
+
+  const auto run = [&](const std::string& model) {
+    sherpa_onnx::ctc_alignment::ProviderInfo info;
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", 0, &info);
+    return info.session_created;
+  };
+
+  // A -> A: the first call builds (or rebuilds after an earlier test), the second reuses.
+  run(in.model);
+  EXPECT_FALSE(run(in.model));
+  // A -> B -> A: every switch rebuilds.
+  EXPECT_TRUE(run(other));
+  EXPECT_TRUE(run(in.model));
+  EXPECT_FALSE(run(in.model));
+
+  // Several runs of one call share one info: it stays true once a run built the session.
+  sherpa_onnx::ctc_alignment::ProviderInfo shared;
+  for (const std::string& model : {other, other}) {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", 0, &shared);
+  }
+  EXPECT_TRUE(shared.session_created);
+
+  std::filesystem::remove(other);
+}

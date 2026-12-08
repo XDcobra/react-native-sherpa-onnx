@@ -140,6 +140,13 @@ export interface AlignTextToAudioWriteResult {
    * Set together with `executionProvider`.
    */
   providerAttempts?: readonly ProviderAttempt[];
+  /**
+   * True when this call created (or rebuilt) the native alignment session, so its time includes
+   * the session init (a cold call); false when it reused the cached session (a warm call) or
+   * used no alignment model. The session is cached per model path, execution provider and
+   * thread count: aligning with model A, then B, then A again creates it each time.
+   */
+  sessionCreated: boolean;
   linkMap?: SegmentLinkMapRef;
   warningCode?: string;
   warnings?: AlignmentWarning[];

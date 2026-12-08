@@ -345,6 +345,14 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 console.log(write.segmentsWritten);
 ```
 
+**`write.sessionCreated`** (`boolean`). `true` when this call created or rebuilt the native alignment session, so its time includes the session init (a cold call); `false` when it reused the cached session (a warm call) or ran without an alignment model. The session is cached per model path, execution provider and thread count: aligning with model A, then B, then A again reports `true` each time, A twice in a row reports `true`, then `false`. Use it to tell cold from warm calls when measuring speed.
+
+```ts
+const cold = await engine.alignTextToAudio(textBuf, audioBuf, outA, accurateOptions);
+const warm = await engine.alignTextToAudio(textBuf, audioBuf, outB, accurateOptions);
+console.log(cold.sessionCreated, warm.sessionCreated); // true, false
+```
+
 **Cancel.** Pass an `AbortSignal` as `signal` (all modes). It is checked before the call starts. For `accurate` with `segmentation.mode: 'auto'` it is also checked before each anchor and before each retry of an anchor; an anchor that is already running in native code finishes first. The other modes run one native pass, so only an abort before it starts has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and the link map it created, and `segmentOut` stays empty. No `onProgress` call follows the rejection. If the signal aborts while the last anchor runs, the call still resolves.
 
 ```ts
@@ -502,7 +510,7 @@ Caveats:
 | `AlignmentAccurateModelAuto` | `{ initMode?: 'auto'; modelSource: FileSource; quantization?; provider?; numThreads? }` |
 | `AlignmentAccurateModelCustom` | `{ initMode: 'custom'; modelType: 'wav2vec2'; customConfig; provider?; numThreads? }` |
 | `AlignTextToAudioOptionsVad` | `{ mode: 'vad'; granularity?: 'sentence' \| 'word'; segmentation: { source: 'vad'; segmentBuffer } }` |
-| `AlignTextToAudioWriteResult` | `{ outputSegmentBufferId, segmentsWritten, linkMap?, warningCode?, warnings?, vadAnchorCount?, minAnchorsApplied? }` |
+| `AlignTextToAudioWriteResult` | `{ outputSegmentBufferId, segmentsWritten, sessionCreated, executionProvider?, providerAttempts?, linkMap?, warningCode?, warnings?, vadAnchorCount?, minAnchorsApplied? }` |
 | `AlignmentChunkTimeline` | `{ sampleRate: number; segmentSampleCounts: readonly number[] }` |
 | `AlignmentAsrConfig` | `{ hypothesisTextBuffer: OfflineTextBufferIdSource }` |
 | `AlignmentWarning` | `{ code: AlignmentWarningCode; message: string }` |

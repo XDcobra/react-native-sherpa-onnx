@@ -49,6 +49,15 @@ export function executionProviderOfNativeResult(
   return typeof p === 'string' && p.length > 0 ? p : undefined;
 }
 
+/** True when one native result reports that its call created the alignment session. */
+export function sessionCreatedOfNativeResult(raw: unknown): boolean {
+  return (
+    typeof raw === 'object' &&
+    raw != null &&
+    (raw as { sessionCreated?: unknown }).sessionCreated === true
+  );
+}
+
 /** `providerAttempts` of one native result, when it has some. */
 export function providerAttemptsOfNativeResult(
   raw: unknown

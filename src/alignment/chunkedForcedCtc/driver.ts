@@ -3,6 +3,7 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
   executionProviderOfNativeResult,
   providerAttemptsOfNativeResult,
+  sessionCreatedOfNativeResult,
   providerUserInfoOf,
   withoutCodePrefix,
 } from '../providerFailure';
@@ -518,6 +519,7 @@ export async function runAccurateChunkedForcedCtc(
     return {
       outputSegmentBufferId: segmentOutBufferId,
       segmentsWritten: 0,
+      sessionCreated: false,
     };
   }
 
@@ -526,6 +528,7 @@ export async function runAccurateChunkedForcedCtc(
     return {
       outputSegmentBufferId: segmentOutBufferId,
       segmentsWritten: 0,
+      sessionCreated: false,
     };
   }
 
@@ -541,6 +544,8 @@ export async function runAccurateChunkedForcedCtc(
   // The provider the native runs reported (the last one wins).
   let executionProvider: string | undefined;
   let providerAttempts: readonly ProviderAttempt[] | undefined;
+  // Any native run of the call created the session.
+  let sessionCreated = false;
   let consecutiveNoProgress = 0;
 
   try {
@@ -659,6 +664,8 @@ export async function runAccurateChunkedForcedCtc(
                 executionProviderOfNativeResult(raw) ?? executionProvider;
               providerAttempts =
                 providerAttemptsOfNativeResult(raw) ?? providerAttempts;
+              sessionCreated =
+                sessionCreated || sessionCreatedOfNativeResult(raw);
               return raw;
             })()
           );
@@ -883,6 +890,7 @@ export async function runAccurateChunkedForcedCtc(
       linkMap,
       ...(executionProvider ? { executionProvider } : {}),
       ...(providerAttempts ? { providerAttempts } : {}),
+      sessionCreated,
       ...(warningCode ? { warningCode } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     };

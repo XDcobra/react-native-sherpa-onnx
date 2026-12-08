@@ -3,6 +3,7 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
   executionProviderOfNativeResult,
   providerAttemptsOfNativeResult,
+  sessionCreatedOfNativeResult,
   providerUserInfoOf,
   withoutCodePrefix,
 } from '../providerFailure';
@@ -555,6 +556,8 @@ export async function runAccurateAsrMediated(
     // The provider the native runs reported (the last one wins).
     let executionProvider: string | undefined;
     let providerAttempts: readonly ProviderAttempt[] | undefined;
+    // Any native run of the call created the session.
+    let sessionCreated = false;
 
     for (const [j, job] of jobs.entries()) {
       throwIfOrchestrationAborted(signal);
@@ -611,6 +614,8 @@ export async function runAccurateAsrMediated(
         executionProviderOfNativeResult(nativeResultRaw) ?? executionProvider;
       providerAttempts =
         providerAttemptsOfNativeResult(nativeResultRaw) ?? providerAttempts;
+      sessionCreated =
+        sessionCreated || sessionCreatedOfNativeResult(nativeResultRaw);
       const nativeSubtitles = parseAsrMediatedNativeSubtitles(
         (nativeResultRaw as { subtitles?: unknown }).subtitles
       );
@@ -681,6 +686,7 @@ export async function runAccurateAsrMediated(
         segmentsWritten: aggregatedSegments.length,
         ...(executionProvider ? { executionProvider } : {}),
         ...(providerAttempts ? { providerAttempts } : {}),
+        sessionCreated,
         ...(typeof linkerResult.linkMapId === 'string' &&
         linkerResult.linkMapId.length > 0
           ? { linkMap: { linkMapId: linkerResult.linkMapId } }

@@ -287,6 +287,41 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
     expect(progressCallOrder!).toBeLessThan(nativeCallOrder!);
   });
 
+  it('reports sessionCreated from the native result, false when it is absent', async () => {
+    const engine = createAlignment();
+    const options = {
+      mode: 'proportional' as const,
+      granularity: 'sentence' as const,
+    };
+    native.alignOfflineTextToAudio
+      .mockResolvedValueOnce({
+        outputSegmentBufferId: 'seg_out',
+        segmentsWritten: 1,
+        sessionCreated: true,
+      })
+      .mockResolvedValueOnce({
+        outputSegmentBufferId: 'seg_out',
+        segmentsWritten: 1,
+        sessionCreated: false,
+      })
+      .mockResolvedValueOnce({
+        outputSegmentBufferId: 'seg_out',
+        segmentsWritten: 1,
+      });
+    const results = [];
+    for (let i = 0; i < 3; i++) {
+      results.push(
+        await engine.alignTextToAudio(
+          'txt_off',
+          'off_audio',
+          'seg_out',
+          options
+        )
+      );
+    }
+    expect(results.map((r) => r.sessionCreated)).toEqual([true, false, false]);
+  });
+
   it('does not emit progress for vad when there are no speech anchors', async () => {
     const engine = createAlignment();
     const onProgress = jest.fn();
@@ -306,6 +341,7 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
     ).resolves.toEqual({
       outputSegmentBufferId: 'seg_out',
       segmentsWritten: 0,
+      sessionCreated: false,
     });
 
     expect(onProgress).not.toHaveBeenCalled();
