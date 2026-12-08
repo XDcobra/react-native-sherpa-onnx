@@ -12,6 +12,8 @@
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 
 #include <atomic>
+#include <unordered_set>
+#import <objc/runtime.h>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -21,6 +23,41 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+
+// What one module instance owns: the engines it registered, and whether it was invalidated. The
+// flag and the registration share one lock, so an init cannot register its engine after the
+// invalidation freed the others (nothing in the new JS context knows its id, the model would
+// stay until the process ends). The registry is process wide; this state is per module instance,
+// so invalidating one module never touches the engines of another that is alive.
+@interface SherpaAlignmentModuleState : NSObject {
+ @public
+  std::mutex mutex;
+  bool invalidated;
+  std::unordered_set<std::string> ids;
+}
+@end
+
+@implementation SherpaAlignmentModuleState
+- (instancetype)init {
+  self = [super init];
+  if (self) {
+    invalidated = false;
+  }
+  return self;
+}
+@end
+
+static SherpaAlignmentModuleState *SherpaAlignmentStateOf(SherpaOnnx *module) {
+  static char key;
+  @synchronized(module) {
+    SherpaAlignmentModuleState *state = objc_getAssociatedObject(module, &key);
+    if (state == nil) {
+      state = [[SherpaAlignmentModuleState alloc] init];
+      objc_setAssociatedObject(module, &key, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return state;
+  }
+}
 
 namespace {
 
@@ -82,10 +119,6 @@ static NSDictionary *alignmentDetectResultToDict(
 
   return dict;
 }
-
-// Bumped when the module is invalidated: an init that was inside its model creation then drops
-// the session it built instead of registering it for a context that is gone.
-static std::atomic<uint64_t> g_alignmentGeneration{0};
 
 static NSString *const kAlignmentErrCode = @"ALIGNMENT_FAILED";
 static NSString *const kAlignmentErrTextBufferNotFound = @"ALIGNMENT_TEXT_BUFFER_NOT_FOUND";
@@ -289,10 +322,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                      reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  // Taken here, before the init is queued: an init that waits behind other alignment work while
+  // the module is invalidated must see the invalidation, not the state of a later moment.
+  SherpaAlignmentModuleState *state = SherpaAlignmentStateOf(self);
   SherpaOnnxRunModelLifecycle(@"alignment", ^{
     // The attempt report of this engine's model creation, success or failure.
     sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
-    const uint64_t generation = g_alignmentGeneration.load();
     try {
       const std::string id = instanceId != nil ? std::string([instanceId UTF8String]) : std::string();
       if (id.empty() ||
@@ -306,17 +341,27 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       const std::string vocabPath = sherpaonnx::alignment::bridge::ParseAlignmentVocabPath(options);
       const std::string provider = sherpaonnx::alignment::bridge::ParseAlignmentProvider(options);
       const int32_t numThreads = sherpaonnx::alignment::bridge::ParseAlignmentNumThreads(options);
+      const auto invalidatedError = [] {
+        return std::runtime_error(
+            "ALIGNMENT_INIT_FAILED: the module was invalidated while the engine was created.");
+      };
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->invalidated) throw invalidatedError();  // no model is built for a gone context
+      }
       std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
       if (!modelPath.empty()) {
         session = sherpa_onnx::alignment::CreateAlignmentSession(
             modelPath, vocabPath, provider, numThreads, &providerInfo);
       }
-      if (generation != g_alignmentGeneration.load()) {
-        throw std::runtime_error(
-            "ALIGNMENT_INIT_FAILED: the module was invalidated while the engine was created.");
-      }
       const bool hasModel = session != nullptr;
-      sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Add(id, std::move(session));
+      {
+        // The check and the registration are one step with respect to the invalidation.
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->invalidated) throw invalidatedError();  // `session` is freed on the way out
+        sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Add(id, std::move(session));
+        state->ids.insert(id);
+      }
       NSMutableDictionary *out = [@{
         @"instanceId": instanceId ?: @"",
         @"hasModel": @(hasModel),
@@ -353,9 +398,14 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
+  SherpaAlignmentModuleState *state = SherpaAlignmentStateOf(self);
   SherpaOnnxRunModelLifecycle(@"alignment", ^{
-    sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Remove(
-        instanceId != nil ? std::string([instanceId UTF8String]) : std::string());
+    const std::string id = instanceId != nil ? std::string([instanceId UTF8String]) : std::string();
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      state->ids.erase(id);
+    }
+    sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Remove(id);
     resolve(nil);
   });
 }
@@ -997,9 +1047,19 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 
 @end
 
-// Frees every alignment engine of the process when the module is invalidated (a JS reload
-// recreates the module, and the JS side starts again without the ids of the old context).
-extern "C" void sherpaonnx_alignment_invalidate_all(void) {
-  g_alignmentGeneration.fetch_add(1);
-  sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Clear();
+// Frees the alignment engines this module instance registered when it is invalidated (a JS
+// reload recreates the module, and the JS side starts again without the ids of the old context).
+// Engines of another module instance stay.
+extern "C" void sherpaonnx_alignment_invalidate(SherpaOnnx *module) {
+  SherpaAlignmentModuleState *state = SherpaAlignmentStateOf(module);
+  std::unordered_set<std::string> ids;
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->invalidated = true;
+    ids.swap(state->ids);
+  }
+  auto &registry = sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance();
+  for (const std::string &id : ids) {
+    registry.Remove(id);  // a run that holds the session finishes on it
+  }
 }

@@ -32,6 +32,7 @@
 namespace fs = std::filesystem;
 
 #include "onnxruntime/core/session/onnxruntime_c_api.h"
+#include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/OomInjection.h"
@@ -989,6 +990,29 @@ TEST(CtcAlignmentSessionObject, AnExplicitVocabularyThatIsNotUsableIsAnInitFailu
     EXPECT_TRUE(info.report.empty()) << info.report;
   }
   EXPECT_NE(CtcAlignmentSession::Create(in.model, in.vocab, "cpu"), nullptr);
+}
+
+// A vocabulary file that was named but is empty (a download cut off at 0 bytes) is an init failure;
+// it must not read as "no vocabulary" and fall back to the sidecar or the English defaults.
+TEST(CtcAlignmentSessionObject, AnEmptyVocabularyFileIsAnInitFailure) {
+  TinyAlignmentInput in;
+  const fs::path dir = fs::temp_directory_path() / "ctc_alignment_host_test_empty_vocab";
+  fs::create_directories(dir);
+  const std::string empty = (dir / "empty.json").string();
+  { std::ofstream out(empty, std::ios::binary); }
+  try {
+    sherpa_onnx::alignment::CreateAlignmentSession(in.model, empty, "cpu", 0, nullptr);
+    FAIL() << "an empty vocabulary file must not create a session";
+  } catch (const std::exception& e) {
+    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_INIT_FAILED:", 0), 0u) << e.what();
+  }
+  // A file that is not there keeps its own message; a vocabulary with content still works.
+  EXPECT_THROW(sherpa_onnx::alignment::CreateAlignmentSession(in.model, (dir / "none.json").string(), "cpu", 0, nullptr),
+               std::runtime_error);
+  EXPECT_NE(sherpa_onnx::alignment::CreateAlignmentSession(
+                in.model, RepoRelativeFixture("alignment/tiny_vocab.json"), "cpu", 0, nullptr),
+            nullptr);
+  fs::remove_all(dir);
 }
 
 // Without an explicit vocabulary a sidecar vocab.json that does not parse is still ignored: the

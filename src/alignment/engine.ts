@@ -482,7 +482,13 @@ export async function createAlignment(
         destroyed = true;
         destroyPromise = (async () => {
           await Promise.allSettled([...running]);
-          await SherpaOnnx.destroyAlignment(instanceId);
+          try {
+            await SherpaOnnx.destroyAlignment(instanceId);
+          } catch (error) {
+            // A failed free can be retried: the next destroy() asks the native side again.
+            destroyPromise = undefined;
+            throw error;
+          }
         })();
       }
       return destroyPromise;

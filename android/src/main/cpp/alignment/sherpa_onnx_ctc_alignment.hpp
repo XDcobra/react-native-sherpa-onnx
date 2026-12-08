@@ -148,7 +148,8 @@ class CtcAlignmentSessionRegistry {
   bool Lookup(const std::string& id, std::shared_ptr<CtcAlignmentSession>* session) const;
   void Remove(const std::string& id);
   /**
-   * Drops every engine (the module is being torn down). Like Remove, a run that holds a session
+   * Drops every engine of the process (a full teardown; a module instance frees only the ids it
+   * registered, with Remove). Like Remove, a run that holds a session
    * keeps it alive until it returns; the sessions nothing holds are freed here.
    */
   void Clear();

@@ -150,4 +150,25 @@ describe('AlignmentEngine.destroy', () => {
       code: 'ALIGNMENT_DESTROY_FAILED',
     });
   });
+
+  it('retries the native destroy after a failed one', async () => {
+    native.destroyAlignment.mockRejectedValueOnce(
+      Object.assign(new Error('ALIGNMENT_DESTROY_FAILED: boom'), {
+        code: 'ALIGNMENT_DESTROY_FAILED',
+      })
+    );
+    const engine = await createAlignment();
+
+    await expect(engine.destroy()).rejects.toMatchObject({
+      code: 'ALIGNMENT_DESTROY_FAILED',
+    });
+    await expect(engine.destroy()).resolves.toBeUndefined();
+    expect(native.destroyAlignment).toHaveBeenCalledTimes(2);
+    // A destroy that went through is not repeated.
+    await engine.destroy();
+    expect(native.destroyAlignment).toHaveBeenCalledTimes(2);
+    await expect(
+      engine.alignTextToAudio('t', 'a', 's', proportional)
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
+  });
 });

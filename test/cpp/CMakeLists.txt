@@ -548,6 +548,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_ladder_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_probe_host_test.cpp"
     "${ALIGNMENT_CPP}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"

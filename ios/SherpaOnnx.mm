@@ -35,7 +35,7 @@ extern void paMicInstallSessionHandler(SherpaOnnx *module);
 // ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm
 extern "C" void sherpaonnx_punct_offline_invalidate_all(void);
 extern "C" void sherpaonnx_punct_online_invalidate_all(void);
-extern "C" void sherpaonnx_alignment_invalidate_all(void);
+extern "C" void sherpaonnx_alignment_invalidate(SherpaOnnx *module);
 // ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm
 extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 
@@ -83,7 +83,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
     paMicStopQueue();
     sherpaonnx_punct_offline_invalidate_all();
     sherpaonnx_punct_online_invalidate_all();
-    sherpaonnx_alignment_invalidate_all();
+    sherpaonnx_alignment_invalidate(self);
     txt_release_all_entries();
     seg_release_all_entries();
     slm_release_all_link_maps();

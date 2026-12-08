@@ -57,10 +57,12 @@ internal class SherpaOnnxAlignmentHelper {
     }
   }
 
-  // One named daemon thread per engine, created with its first call.
+  // One named daemon thread per engine, created with its first call. The kernel keeps 15
+  // characters of a thread name, so the name is short and ends in the engine's counter
+  // (`alignment_<token>_<n>`): native thread lists tell engines apart.
   private fun newExecutor(instanceId: String): ExecutorService =
     Executors.newSingleThreadExecutor { r ->
-      Thread(r, "sherpa-alignment-$instanceId").apply { isDaemon = true }
+      Thread(r, "sherpa-al-${instanceId.substringAfterLast('_')}").apply { isDaemon = true }
     }
 
   // Registers the engine; with a model path it builds the engine's session and throws when that
@@ -130,7 +132,10 @@ internal class SherpaOnnxAlignmentHelper {
       val provider = AlignmentOptionParsers.parseAlignmentProvider(options)
       val numThreads = AlignmentOptionParsers.parseAlignmentNumThreads(options)
       if (shutDown) {
-        promise.reject(AlignmentErrorCodes.ERR_INIT_FAILED, "module is shutting down")
+        // No provider attempt was made: an empty attempts list, like the other init rejections.
+        ProviderErrors.rejectInitFromReport(
+          promise, "", AlignmentErrorCodes.ERR_INIT_FAILED, "module is shutting down",
+        )
         return
       }
       nativeCreateAlignment(instanceId, modelPath, vocabPath, provider, numThreads, providerOut)

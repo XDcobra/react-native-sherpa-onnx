@@ -917,7 +917,13 @@ static std::string LoadVocabJsonIfPresent(const std::string& vocab_path) {
   }
   std::ostringstream oss;
   oss << ifs.rdbuf();
-  return oss.str();
+  std::string content = oss.str();
+  if (content.empty()) {
+    // A vocabulary that was named is the one to use. An empty content would read as "no
+    // vocabulary" further down and silently switch to the sidecar or the English defaults.
+    throw std::runtime_error("ALIGNMENT_INIT_FAILED: vocabPath is empty: " + vocab_path);
+  }
+  return content;
 }
 
 std::shared_ptr<ctc_alignment::CtcAlignmentSession> CreateAlignmentSession(
