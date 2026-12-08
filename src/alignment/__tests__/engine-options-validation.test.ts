@@ -5,6 +5,11 @@ jest.mock('../../NativeSherpaOnnx', () => ({
       success: true,
       paths: { model: '/tmp/alignment-model/model.onnx' },
     }),
+    initializeAlignment: jest.fn().mockResolvedValue({
+      instanceId: 'alignment_x',
+      hasModel: false,
+    }),
+    destroyAlignment: jest.fn().mockResolvedValue(undefined),
     alignOfflineTextToAudio: jest.fn().mockResolvedValue({
       outputSegmentBufferId: 'seg_out',
       segmentsWritten: 1,
@@ -57,8 +62,13 @@ jest.mock('../../detect', () => ({
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAlignment } from '../engine';
 
+const MODEL = {
+  modelSource: { kind: 'fs', path: '/tmp/model' },
+} as const;
+
 describe('AlignmentEngine options validation', () => {
   const native = SherpaOnnx as unknown as {
+    initializeAlignment: jest.Mock;
     alignOfflineTextToAudio: jest.Mock;
   };
 
@@ -67,7 +77,7 @@ describe('AlignmentEngine options validation', () => {
   });
 
   it('emits ALIGNMENT_OPTIONS_INVALID for unknown mode', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
@@ -77,50 +87,102 @@ describe('AlignmentEngine options validation', () => {
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_MODEL_PATH_INVALID for non-ModelPath accurate input', async () => {
-    const engine = createAlignment();
-
+  it('createAlignment rejects ALIGNMENT_MODEL_PATH_INVALID for a non-FileSource modelSource', async () => {
     await expect(
-      engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
-        mode: 'accurate',
-        modelSource: '/tmp/model',
-      } as any)
+      createAlignment({ model: { modelSource: '/tmp/model' } as any })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_PATH_INVALID' });
-    expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
+    expect(native.initializeAlignment).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_MODEL_PATH_INVALID for custom mode with invalid customConfig', async () => {
-    const engine = createAlignment();
+  it('createAlignment rejects ALIGNMENT_MODEL_PATH_INVALID for custom mode with invalid customConfig', async () => {
+    await expect(
+      createAlignment({
+        model: {
+          initMode: 'custom',
+          modelType: 'wav2vec2',
+          customConfig: { model: '/tmp/model.onnx' },
+        } as any,
+      })
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_PATH_INVALID' });
+    expect(native.initializeAlignment).not.toHaveBeenCalled();
+  });
+
+  it('createAlignment rejects ALIGNMENT_MODEL_PATH_INVALID for custom mode with wrong modelType', async () => {
+    await expect(
+      createAlignment({
+        model: {
+          initMode: 'custom',
+          modelType: 'other',
+          customConfig: { model: { kind: 'fs', path: '/tmp/model.onnx' } },
+        } as any,
+      })
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_PATH_INVALID' });
+    expect(native.initializeAlignment).not.toHaveBeenCalled();
+  });
+
+  it('createAlignment rejects ALIGNMENT_OPTIONS_INVALID for invalid numThreads', async () => {
+    for (const numThreads of [0, 1.5, -1, Number.NaN, '2']) {
+      await expect(
+        createAlignment({
+          model: {
+            modelSource: { kind: 'fs', path: '/tmp/model' },
+            numThreads,
+          } as any,
+        })
+      ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
+    }
+    expect(native.initializeAlignment).not.toHaveBeenCalled();
+  });
+
+  it('an accurate call on an engine without a model throws ALIGNMENT_MODEL_MISSING', async () => {
+    const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
         mode: 'accurate',
-        initMode: 'custom',
-        modelType: 'wav2vec2',
-        customConfig: { model: '/tmp/model.onnx' },
         segmentation: { mode: 'off' },
-      } as any)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_PATH_INVALID' });
+      })
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_MISSING' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_MODEL_PATH_INVALID for custom mode with wrong modelType', async () => {
-    const engine = createAlignment();
+  it('proportional, estimated and vad work on an engine without a model', async () => {
+    const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
-        mode: 'accurate',
-        initMode: 'custom',
-        modelType: 'other',
-        customConfig: { model: { kind: 'fs', path: '/tmp/model.onnx' } },
-        segmentation: { mode: 'off' },
-      } as any)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_PATH_INVALID' });
-    expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
+        mode: 'proportional',
+      })
+    ).resolves.toMatchObject({ segmentsWritten: 1 });
+    expect(native.alignOfflineTextToAudio).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    [
+      'ALIGNMENT_PROVIDER_FAILED',
+      { provider: 'coreml', phase: 'init', attempts: [] },
+    ],
+    ['ALIGNMENT_INIT_FAILED', { attempts: [] }],
+    ['ALIGNMENT_OUT_OF_MEMORY', { attempts: [] }],
+  ])(
+    'passes the native init rejection %s (code and userInfo) through createAlignment',
+    async (code, userInfo) => {
+      const failure = Object.assign(new Error(`${code}: x`), {
+        code,
+        userInfo,
+      });
+      native.initializeAlignment.mockRejectedValueOnce(failure);
+
+      await expect(
+        createAlignment({
+          model: { modelSource: { kind: 'fs', path: '/tmp/model' } },
+        })
+      ).rejects.toBe(failure);
+    }
+  );
 
   it('emits ALIGNMENT_GRANULARITY_INVALID for disallowed granularity', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
@@ -131,21 +193,8 @@ describe('AlignmentEngine options validation', () => {
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_OPTIONS_INVALID for invalid numThreads', async () => {
-    const engine = createAlignment();
-
-    await expect(
-      engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
-        mode: 'accurate',
-        modelSource: { kind: 'fs', path: '/tmp/model' },
-        numThreads: 0,
-      } as any)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
-    expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
-  });
-
   it('emits ALIGNMENT_OPTIONS_INVALID for non-function onProgress', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
@@ -157,12 +206,11 @@ describe('AlignmentEngine options validation', () => {
   });
 
   it('emits ALIGNMENT_ASR_HYPOTHESIS_MISSING when asrMediated omits hypothesis buffer', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment({ model: MODEL });
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
         mode: 'accurate',
-        modelSource: { kind: 'fs', path: '/tmp/model' },
         granularity: 'word',
         segmentation: {
           mode: 'auto',
@@ -175,12 +223,11 @@ describe('AlignmentEngine options validation', () => {
   });
 
   it('emits ALIGNMENT_OPTIONS_INVALID when chunkedForcedCtc incorrectly passes asr config', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment({ model: MODEL });
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
         mode: 'accurate',
-        modelSource: { kind: 'fs', path: '/tmp/model' },
         granularity: 'word',
         segmentation: {
           mode: 'auto',
@@ -194,7 +241,7 @@ describe('AlignmentEngine options validation', () => {
   });
 
   it('emits ALIGNMENT_DESTROYED after destroy()', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment({ model: MODEL });
     await engine.destroy();
 
     await expect(
@@ -207,7 +254,7 @@ describe('AlignmentEngine options validation', () => {
   });
 
   it('passes through ALIGNMENT_NOT_IMPLEMENTED from native bridge', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment({ model: MODEL });
     native.alignOfflineTextToAudio.mockRejectedValueOnce(
       Object.assign(
         new Error('ALIGNMENT_NOT_IMPLEMENTED: row not implemented natively'),
@@ -220,7 +267,6 @@ describe('AlignmentEngine options validation', () => {
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
         mode: 'accurate',
-        modelSource: { kind: 'fs', path: '/tmp/model' },
         granularity: 'word',
         segmentation: { mode: 'off' },
       })
@@ -228,12 +274,11 @@ describe('AlignmentEngine options validation', () => {
   });
 
   it('rejects segmentation.mode=manual with SEGMENTATION_POLICY_INVALID', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment({ model: MODEL });
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
         mode: 'accurate',
-        modelSource: { kind: 'fs', path: '/tmp/model' },
         granularity: 'word',
         segmentation: {
           mode: 'manual',

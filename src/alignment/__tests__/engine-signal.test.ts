@@ -5,6 +5,11 @@ jest.mock('../../NativeSherpaOnnx', () => ({
       success: true,
       paths: { model: '/resolved/alignment/model.onnx' },
     }),
+    initializeAlignment: jest.fn().mockResolvedValue({
+      instanceId: 'alignment_x',
+      hasModel: false,
+    }),
+    destroyAlignment: jest.fn().mockResolvedValue(undefined),
     alignOfflineTextToAudio: jest.fn().mockResolvedValue({
       outputSegmentBufferId: 'seg_out',
       segmentsWritten: 1,
@@ -81,7 +86,7 @@ describe('alignTextToAudio signal', () => {
   });
 
   it('rejects before the single native pass when already aborted', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment();
     const onProgress = jest.fn();
 
     await expect(
@@ -96,7 +101,7 @@ describe('alignTextToAudio signal', () => {
   });
 
   it('rejects vad mode before reading anchors when already aborted', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
@@ -110,12 +115,13 @@ describe('alignTextToAudio signal', () => {
   });
 
   it('passes the signal to the segmented accurate driver', async () => {
-    const engine = createAlignment();
+    const engine = await createAlignment({
+      model: { modelSource: { kind: 'fs', path: '/models/alignment' } },
+    });
     const controller = new AbortController();
 
     await engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
       mode: 'accurate',
-      modelSource: { kind: 'fs', path: '/models/alignment' },
       segmentation: {
         mode: 'auto',
         anchorSegmentBuffer: 'seg_anchor',

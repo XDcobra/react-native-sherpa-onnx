@@ -1,13 +1,6 @@
 import { sdkError } from '../../sdkError';
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import {
-  executionProviderOfNativeResult,
-  providerAttemptsOfNativeResult,
-  sessionCreatedOfNativeResult,
-  providerUserInfoOf,
-  withoutCodePrefix,
-} from '../providerFailure';
-import { encodeProviderRequest, type ProviderAttempt } from '../../provider';
+import { providerUserInfoOf, withoutCodePrefix } from '../providerFailure';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
@@ -42,11 +35,12 @@ import type {
 } from '../../textbuffer/types';
 import { throwIfOrchestrationAborted } from '../../pipeline/cancellation';
 import { releaseSegmentLinkMap } from '../../segment';
-import { resolveAlignmentOnnxPath } from '../resolveAlignmentOnnxPath';
-import { prepareAlignmentTranscript } from '../modelProfiles';
+import {
+  prepareAlignmentTranscript,
+  type AlignmentModelProfile,
+} from '../modelProfiles';
 import { runLinker } from '../linker/linker';
 import type {
-  AlignmentAccurateModelConfig,
   AlignmentErrorCode,
   AlignmentWarning,
   AlignmentWarningCode,
@@ -394,6 +388,8 @@ function mapNativeAsrMediatedError(error: unknown): AsrMediatedRuntimeError {
 
   if (
     normalizedCode === 'ALIGNMENT_MODEL_LOAD_FAILED' ||
+    normalizedCode === 'ALIGNMENT_MODEL_MISSING' ||
+    normalizedCode === 'ALIGNMENT_DESTROYED' ||
     normalizedCode === 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' ||
     normalizedCode === 'ALIGNMENT_NATIVE_ACCURATE_FAILED'
   ) {
@@ -433,7 +429,8 @@ interface RunAccurateAsrMediatedInput {
   segmentOut: OfflineSegmentBufferIdSource;
   anchorSegmentBuffer: OfflineSegmentBufferIdSource;
   hypothesisTextBuffer: OfflineTextBufferIdSource;
-  model: AlignmentAccurateModelConfig;
+  /** The engine's instance id and its model's transcript profile. */
+  native: { instanceId: string; profile: AlignmentModelProfile };
   granularity?: 'sentence' | 'word';
   language?: string;
   onProgress?: (progress: OrchestrationProgress) => void;
@@ -462,33 +459,21 @@ export async function runAccurateAsrMediated(
     await getPipelineTextBufferInfo(textInBufferId),
     'textIn'
   );
-  const [
-    audioInfoRaw,
-    anchorInfoRaw,
-    segmentOutInfoRaw,
-    referenceTextRaw,
-    resolvedModel,
-  ] = await Promise.all([
-    getPipelineAudioBufferInfo(audioInBufferId),
-    getPipelineSegmentBufferInfo(anchorSegmentBufferId),
-    getPipelineSegmentBufferInfo(segmentOutBufferId),
-    getOfflineTextBufferTextSlice(textInBufferId, 0, textInfo.utf16Length ?? 0),
-    resolveAlignmentOnnxPath(input.model),
-  ]);
-  const resolvedModelPath = resolvedModel.modelPath;
-  const resolvedVocabPath = resolvedModel.vocabPath;
-  const alignmentProfile = resolvedModel.profile;
+  const [audioInfoRaw, anchorInfoRaw, segmentOutInfoRaw, referenceTextRaw] =
+    await Promise.all([
+      getPipelineAudioBufferInfo(audioInBufferId),
+      getPipelineSegmentBufferInfo(anchorSegmentBufferId),
+      getPipelineSegmentBufferInfo(segmentOutBufferId),
+      getOfflineTextBufferTextSlice(
+        textInBufferId,
+        0,
+        textInfo.utf16Length ?? 0
+      ),
+    ]);
+  const instanceId = input.native.instanceId;
+  const alignmentProfile = input.native.profile;
   const languageOpt =
     typeof input.language === 'string' ? input.language : undefined;
-  const providerOpt =
-    input.model.provider !== undefined
-      ? encodeProviderRequest(input.model.provider)
-      : undefined;
-  const numThreadsOpt =
-    typeof input.model.numThreads === 'number'
-      ? input.model.numThreads
-      : undefined;
-
   const audioInfo = asOfflineAudioBufferInfo(audioInfoRaw);
   const anchorInfo = asOfflineSegmentBufferInfo(
     anchorInfoRaw,
@@ -553,12 +538,6 @@ export async function runAccurateAsrMediated(
     }
 
     const aggregatedSegments: AsrMediatedAggregatedAlignmentSegment[] = [];
-    // The provider the native runs reported (the last one wins).
-    let executionProvider: string | undefined;
-    let providerAttempts: readonly ProviderAttempt[] | undefined;
-    // Any native run of the call created the session.
-    let sessionCreated = false;
-
     for (const [j, job] of jobs.entries()) {
       throwIfOrchestrationAborted(signal);
       assertAnchorRangeWithinAudio(job.anchor, audioInfo);
@@ -587,35 +566,24 @@ export async function runAccurateAsrMediated(
       );
       const nativeResultRaw = await (async () => {
         try {
-          const vocabPath =
-            resolvedVocabPath.length > 0 ? resolvedVocabPath : undefined;
           const pcm = {
             audioBufferId: audioInBufferId,
             startSample: job.anchor.startSample,
             sampleCount: frameCount,
           };
           return await SherpaOnnx.alignAccurateFromPcm(
-            resolvedModelPath,
+            instanceId,
             preparedText,
             pcm,
             audioInfo.sampleRate,
             granularity,
-            languageOpt,
-            vocabPath,
-            providerOpt,
-            numThreadsOpt
+            languageOpt
           );
         } catch (error) {
           throw mapNativeAsrMediatedError(error);
         }
       })();
 
-      executionProvider =
-        executionProviderOfNativeResult(nativeResultRaw) ?? executionProvider;
-      providerAttempts =
-        providerAttemptsOfNativeResult(nativeResultRaw) ?? providerAttempts;
-      sessionCreated =
-        sessionCreated || sessionCreatedOfNativeResult(nativeResultRaw);
       const nativeSubtitles = parseAsrMediatedNativeSubtitles(
         (nativeResultRaw as { subtitles?: unknown }).subtitles
       );
@@ -684,9 +652,6 @@ export async function runAccurateAsrMediated(
       return {
         outputSegmentBufferId: segmentOutBufferId,
         segmentsWritten: aggregatedSegments.length,
-        ...(executionProvider ? { executionProvider } : {}),
-        ...(providerAttempts ? { providerAttempts } : {}),
-        sessionCreated,
         ...(typeof linkerResult.linkMapId === 'string' &&
         linkerResult.linkMapId.length > 0
           ? { linkMap: { linkMapId: linkerResult.linkMapId } }

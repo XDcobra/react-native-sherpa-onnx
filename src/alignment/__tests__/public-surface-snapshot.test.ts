@@ -20,7 +20,6 @@ describe('alignment public surface snapshot', () => {
         "ALIGNMENT_MODEL_TYPES",
         "AlignmentErrorCode",
         "OrchestrationErrorCode",
-        "accurateOptionsToModelConfig",
         "applyVocabRomanizerToProfile",
         "assertAlignmentCustomConfig",
         "createAlignment",

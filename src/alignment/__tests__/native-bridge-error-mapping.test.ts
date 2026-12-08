@@ -116,6 +116,7 @@ jest.mock('../linker/linker', () => ({
   }),
 }));
 
+import { resolveAlignmentPackProfile } from '../modelProfiles';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { runAccurateAsrMediated } from '../asrMediated/driver';
 import { runAccurateChunkedForcedCtc } from '../chunkedForcedCtc/driver';
@@ -145,7 +146,10 @@ describe('alignment/native bridge error mapping', () => {
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
         hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_LOAD_FAILED' });
@@ -170,7 +174,10 @@ describe('alignment/native bridge error mapping', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({
@@ -194,7 +201,10 @@ describe('alignment/native bridge error mapping', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_NATIVE_UNKNOWN' });

@@ -154,6 +154,7 @@ jest.mock('../../linker/linker', () => ({
   }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import SherpaOnnx from '../../../NativeSherpaOnnx';
 import { runAccurateAsrMediated } from '../driver';
 
@@ -170,7 +171,10 @@ describe('asrMediated/driver native errors', () => {
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
         hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
         language: 'en',
       })
@@ -196,7 +200,10 @@ describe('asrMediated/driver native errors', () => {
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
       hypothesisTextBuffer: 'txt_hyp',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
       language: 'en',
     }).catch((e: unknown) => e);

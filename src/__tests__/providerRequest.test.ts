@@ -275,26 +275,7 @@ describe('error mapping', () => {
     expect(err.userInfo).toBeUndefined();
   });
 
-  it('alignment keeps the native phase and attempts', () => {
-    const init = providerUserInfoOf(
-      {
-        userInfo: {
-          provider: 'nnapi',
-          phase: 'init',
-          attempts: [
-            {
-              provider: 'nnapi',
-              outcome: 'failed',
-              reason: 'create_failed',
-              durationMs: 3,
-            },
-          ],
-        },
-      },
-      'ALIGNMENT_PROVIDER_FAILED: x (execution provider nnapi)'
-    );
-    expect(init.phase).toBe('init');
-    expect(init.attempts).toHaveLength(1);
+  it('alignment names the provider of a failed call and its phase run', () => {
     expect(
       providerUserInfoOf({ userInfo: { provider: 'xnnpack' } }, 'x')
     ).toEqual({ provider: 'xnnpack', phase: 'run' });

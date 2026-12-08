@@ -145,8 +145,6 @@ type Output = {
   data?: unknown;
   /** Not compared; shown in the result. */
   info?: string;
-  /** Lazy sessions: the provider the run reports. */
-  executionProvider?: string;
 };
 
 type Session = {
@@ -191,8 +189,6 @@ type Case = {
   source: string;
   /** Output is not deterministic; parity is informative only. */
   stochastic?: boolean;
-  /** First inference includes the session build (lazy sessions). */
-  lazySession?: boolean;
   open: (
     provider: ProviderRequest,
     model: FileSource,
@@ -723,9 +719,11 @@ const CASES: Case[] = [
     layer: 'sdk',
     model: 'wav2vec2-base-960h-int8',
     source: 'fs:wav2vec2-base-960h-int8',
-    lazySession: true,
     open: async (provider, model, ctx) => {
-      const engine = createAlignment();
+      // The engine loads its model here, under the provider request.
+      const engine = await createAlignment({
+        model: { modelSource: model, provider },
+      });
       return {
         run: async () => {
           const audio = await speech16k(ctx);
@@ -734,17 +732,10 @@ const CASES: Case[] = [
             sourceAudioBufferId: audio,
           });
           try {
-            const aligned = await engine.alignTextToAudio(
-              textBuf,
-              audio,
-              segmentOut,
-              {
-                mode: 'accurate',
-                granularity: 'word',
-                modelSource: model,
-                provider,
-              }
-            );
+            await engine.alignTextToAudio(textBuf, audio, segmentOut, {
+              mode: 'accurate',
+              granularity: 'word',
+            });
             const segments = await getOfflineSegmentBufferSegments(
               segmentOut,
               0,
@@ -753,7 +744,6 @@ const CASES: Case[] = [
             return {
               data: segments,
               info: `segments=${segments.length}`,
-              executionProvider: epOf(aligned),
             };
           } finally {
             await releasePipelineAudioBuffer(audio);
@@ -761,7 +751,8 @@ const CASES: Case[] = [
             await releasePipelineSegmentBuffer(segmentOut);
           }
         },
-        destroy: async () => undefined,
+        destroy: () => engine.destroy(),
+        executionProvider: epOf(engine),
       };
     },
   },
@@ -1124,12 +1115,10 @@ async function measure(
   const before = await ortTempEntries();
   const tInit0 = now();
   rec.wallStartMs = Date.now();
-  // A lazy case creates its engine in the first run, so `epOf` has not seen it yet: drop
-  // the attempts of the previous case instead of reporting them as this one's.
+  // Drop the attempts of the previous case instead of reporting them as this one's.
   lastAttempts = undefined;
   const s1 = await c.open(provider, model, ctx);
-  rec.initFirstMs = c.lazySession ? undefined : now() - tInit0;
-  if (c.lazySession) rec.initInFirstRun = true;
+  rec.initFirstMs = now() - tInit0;
   rec.executionProvider = s1.executionProvider;
   rec.providerAttempts = lastAttempts;
   rec.engagement = newEntries(before, await ortTempEntries());
@@ -1140,22 +1129,16 @@ async function measure(
       out = await s1.run();
       times.push(now() - t0);
     }
-    if (c.lazySession) {
-      rec.engagement = newEntries(before, await ortTempEntries());
-      // The engine exists now: its attempts were recorded by the first run.
-      rec.providerAttempts = lastAttempts;
-    }
   } finally {
     await s1.destroy();
   }
-  if (out?.executionProvider) rec.executionProvider = out.executionProvider;
   rec.firstRunMs = times[0];
   rec.runMedianMs = median(times.slice(1));
   rec.runsMs = times;
   // A second init of the same model in this process.
   const tInit1 = now();
   const s2 = await c.open(provider, model, ctx);
-  rec.initSecondMs = c.lazySession ? undefined : now() - tInit1;
+  rec.initSecondMs = now() - tInit1;
   try {
     const t0 = now();
     await s2.run();
@@ -1228,7 +1211,6 @@ export async function runProviderChecks(): Promise<void> {
       layer: c.layer,
       model: c.model,
       stochastic: c.stochastic ?? false,
-      lazySession: c.lazySession ?? false,
     };
     results.push(entry);
     let model: FileSource;

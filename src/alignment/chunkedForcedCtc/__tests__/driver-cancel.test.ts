@@ -106,6 +106,7 @@ jest.mock('../../../segment', () => ({
   releaseSegmentLinkMap: jest.fn().mockResolvedValue(undefined),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateChunkedForcedCtc } from '../driver';
 import SherpaOnnx from '../../../NativeSherpaOnnx';
 
@@ -137,7 +138,10 @@ function run(signal: AbortSignal, onProgress?: jest.Mock) {
     audioIn: 'off_audio',
     segmentOut: 'seg_out',
     anchorSegmentBuffer: 'seg_anchor',
-    model: { modelSource: { kind: 'fs', path: '/m' } },
+    native: {
+      instanceId: 'alignment_t',
+      profile: resolveAlignmentPackProfile('/m'),
+    },
     granularity: 'word',
     language: 'en',
     signal,

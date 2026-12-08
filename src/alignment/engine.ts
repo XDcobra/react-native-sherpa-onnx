@@ -1,12 +1,27 @@
+import SherpaOnnx, {
+  type AlignmentInitBridgeOptions,
+} from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { assertAlignmentCustomConfig } from './customConfig';
 import { runAlignTextToAudio } from './alignTextToAudio';
+import {
+  resolveAlignmentOnnxPath,
+  type AlignmentResolvedModelPaths,
+} from './resolveAlignmentOnnxPath';
 import type {
   AlignTextToAudioFn,
   AlignTextToAudioOptions,
   AlignTextToAudioWriteResult,
+  AlignmentAccurateModelConfig,
   AlignmentErrorCode,
 } from './types';
+import {
+  encodeProviderRequest,
+  executionProviderOf,
+  providerAttemptsOf,
+  type ExecutionProvider,
+  type ProviderAttempt,
+} from '../provider';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
@@ -80,37 +95,49 @@ function validateGranularity(
   }
 }
 
-function validateAccurateOptions(options: Record<string, unknown>): void {
-  if (options.initMode === 'custom') {
-    if (options.modelType !== 'wav2vec2') {
+/**
+ * Validates `createAlignment({ model })`. The model is the engine's for its whole life, so it is
+ * checked once here, before anything is loaded.
+ */
+function validateModelOptions(
+  model: unknown
+): asserts model is AlignmentAccurateModelConfig {
+  if (!isRecord(model)) {
+    throw createAlignmentError(
+      'ALIGNMENT_OPTIONS_INVALID',
+      'options.model must be an object when provided.'
+    );
+  }
+  if (model.initMode === 'custom') {
+    if (model.modelType !== 'wav2vec2') {
       throw createAlignmentError(
         'ALIGNMENT_MODEL_PATH_INVALID',
-        "Accurate custom mode requires modelType: 'wav2vec2'."
+        "Custom alignment model requires modelType: 'wav2vec2'."
       );
     }
-    if (!isRecord(options.customConfig)) {
+    if (!isRecord(model.customConfig)) {
       throw createAlignmentError(
         'ALIGNMENT_MODEL_PATH_INVALID',
-        'Accurate custom mode requires customConfig with model: FileSource.'
+        'Custom alignment model requires customConfig with model: FileSource.'
       );
     }
     try {
-      assertAlignmentCustomConfig(options.customConfig);
+      assertAlignmentCustomConfig(model.customConfig);
     } catch (error) {
       throw createAlignmentError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         error instanceof Error ? error.message : String(error)
       );
     }
-  } else if (!isFileSource(options.modelSource)) {
+  } else if (!isFileSource(model.modelSource)) {
     throw createAlignmentError(
       'ALIGNMENT_MODEL_PATH_INVALID',
-      'Accurate mode requires modelSource: FileSource.'
+      'The alignment model requires modelSource: FileSource.'
     );
   }
 
-  if (options.numThreads !== undefined) {
-    const n = options.numThreads;
+  if (model.numThreads !== undefined) {
+    const n = model.numThreads;
     if (
       typeof n !== 'number' ||
       !Number.isFinite(n) ||
@@ -123,7 +150,9 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
       );
     }
   }
+}
 
+function validateAccurateOptions(options: Record<string, unknown>): void {
   const segmentation = options.segmentation;
   if (segmentation == null) {
     return;
@@ -306,17 +335,86 @@ function validateAlignTextToAudioOptions(
 }
 
 export interface AlignmentEngineOptions {
-  // Reserved for future engine-level defaults and hooks.
+  /**
+   * The alignment model for `mode: 'accurate'`. The engine loads it once, here, and keeps it
+   * until `destroy()`: the init cost and the init errors belong to `createAlignment`, every
+   * `accurate` call reuses the loaded model. Without it the engine serves `proportional`,
+   * `estimated` and `vad`; an `accurate` call then throws `ALIGNMENT_MODEL_MISSING`.
+   */
+  model?: AlignmentAccurateModelConfig;
 }
 
 export interface AlignmentEngine {
+  /** Native id of this engine. */
+  readonly instanceId: string;
+  /**
+   * Provider of the attempt that created the model, as a bare name; see `ExecutionProvider`.
+   * Absent when the engine has no model.
+   */
+  readonly executionProvider?: ExecutionProvider;
+  /**
+   * Every attempt that created the model, in order; see `ProviderRequest`. Empty when the
+   * engine has no model.
+   */
+  readonly providerAttempts: readonly ProviderAttempt[];
   alignTextToAudio: AlignTextToAudioFn;
+  /**
+   * Frees the model. A call that runs finishes first; calls made after `destroy()` throw
+   * `ALIGNMENT_DESTROYED`. Calling it again does nothing.
+   */
   destroy(): Promise<void>;
 }
 
-export function createAlignment(
-  _options?: AlignmentEngineOptions
-): AlignmentEngine {
+let alignmentInstanceCounter = 0;
+
+/**
+ * Creates an alignment engine, with its own model when `options.model` is given. A model that
+ * cannot be loaded rejects here, like the other engines: `ALIGNMENT_PROVIDER_FAILED` (every
+ * attempt failed and the last one was not cpu; `error.userInfo` `{ provider, phase: 'init',
+ * attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY`
+ * (`error.userInfo.attempts`).
+ * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `options` or `model.numThreads` is malformed.
+ * @throws {Error} `ALIGNMENT_MODEL_PATH_INVALID` — `model.modelSource` or `model.customConfig` is invalid.
+ * @throws {Error} `ALIGNMENT_MODEL_MISSING` — `model.modelSource` resolved to an empty directory.
+ * @throws {Error} `ALIGNMENT_MODEL_LOAD_FAILED` — the model folder holds no usable alignment model.
+ * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — see above.
+ * @throws {Error} `ALIGNMENT_INIT_FAILED` — the model could not be created.
+ * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — the process ran out of memory creating the model.
+ */
+export async function createAlignment(
+  engineOptions?: AlignmentEngineOptions
+): Promise<AlignmentEngine> {
+  if (engineOptions != null && !isRecord(engineOptions)) {
+    throw createAlignmentError(
+      'ALIGNMENT_OPTIONS_INVALID',
+      'createAlignment options must be an object.'
+    );
+  }
+  const modelConfig = engineOptions?.model;
+  let resolved: AlignmentResolvedModelPaths | undefined;
+  if (modelConfig !== undefined) {
+    validateModelOptions(modelConfig);
+    resolved = await resolveAlignmentOnnxPath(modelConfig);
+  }
+
+  const instanceId = `alignment_${++alignmentInstanceCounter}`;
+  const bridgeOptions: AlignmentInitBridgeOptions = {
+    ...(resolved ? { modelPath: resolved.modelPath } : {}),
+    ...(resolved && resolved.vocabPath.length > 0
+      ? { vocabPath: resolved.vocabPath }
+      : {}),
+    ...(modelConfig?.provider !== undefined
+      ? { provider: encodeProviderRequest(modelConfig.provider) }
+      : {}),
+    ...(modelConfig?.numThreads !== undefined
+      ? { numThreads: modelConfig.numThreads }
+      : {}),
+  };
+  const initResult = await SherpaOnnx.initializeAlignment(
+    instanceId,
+    bridgeOptions
+  );
+
   let destroyed = false;
 
   const guardNotDestroyed = () => {
@@ -336,14 +434,31 @@ export function createAlignment(
   ): Promise<AlignTextToAudioWriteResult> => {
     guardNotDestroyed();
     validateAlignTextToAudioOptions(options);
+    if (options.mode === 'accurate' && resolved === undefined) {
+      throw createAlignmentError(
+        'ALIGNMENT_MODEL_MISSING',
+        "mode='accurate' needs the engine's model: pass createAlignment({ model })."
+      );
+    }
 
-    return runAlignTextToAudio(textIn, audioIn, segmentOut, options);
+    return runAlignTextToAudio(
+      { instanceId, profile: resolved?.profile },
+      textIn,
+      audioIn,
+      segmentOut,
+      options
+    );
   };
 
   return {
+    instanceId,
+    ...(resolved ? { executionProvider: executionProviderOf(initResult) } : {}),
+    providerAttempts: resolved ? providerAttemptsOf(initResult) : [],
     alignTextToAudio,
     async destroy(): Promise<void> {
+      if (destroyed) return;
       destroyed = true;
+      await SherpaOnnx.destroyAlignment(instanceId);
     },
   };
 }

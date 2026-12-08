@@ -443,10 +443,11 @@ export default function GenerateTimestampScreen() {
       });
       outputSegmentBufferId = outputBuffer.bufferId;
 
-      const accurateAlignmentModel = activeMode.requiresAlignmentModel
-        ? alignment.buildAccurateAlignmentModelArg()
-        : null;
-      if (activeMode.requiresAlignmentModel && !accurateAlignmentModel) {
+      // The engine owns its model: an engine without one has no execution provider.
+      if (
+        activeMode.requiresAlignmentModel &&
+        alignmentEngine.executionProvider === undefined
+      ) {
         throw new Error('Alignment model is not prepared.');
       }
 
@@ -506,7 +507,6 @@ export default function GenerateTimestampScreen() {
               {
                 mode: 'accurate',
                 granularity,
-                ...accurateAlignmentModel!,
               }
             )
           : mode === 'vad'
@@ -531,7 +531,6 @@ export default function GenerateTimestampScreen() {
               {
                 mode: 'accurate',
                 granularity: textGranularity,
-                ...accurateAlignmentModel!,
                 segmentation: {
                   mode: 'auto',
                   anchorSegmentBuffer: anchorSegmentBufferId!,
@@ -549,7 +548,6 @@ export default function GenerateTimestampScreen() {
               {
                 mode: 'accurate',
                 granularity: textGranularity,
-                ...accurateAlignmentModel!,
                 segmentation: {
                   mode: 'auto',
                   anchorSegmentBuffer: anchorSegmentBufferId!,
@@ -1042,11 +1040,6 @@ export default function GenerateTimestampScreen() {
                                 {String(
                                   segment.payload.tokenMetadata
                                     .vadAnchorCount ?? 'n/a'
-                                )}{' '}
-                                minAnchors=
-                                {String(
-                                  segment.payload.tokenMetadata
-                                    .minAnchorsApplied ?? 'n/a'
                                 )}
                               </Text>
                             ) : null}

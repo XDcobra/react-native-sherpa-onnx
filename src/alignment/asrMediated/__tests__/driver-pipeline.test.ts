@@ -159,6 +159,7 @@ jest.mock('../../linker/linker', () => ({
   }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import SherpaOnnx from '../../../NativeSherpaOnnx';
 import { runAccurateAsrMediated } from '../driver';
 
@@ -190,7 +191,10 @@ describe('asrMediated/driver pipeline', () => {
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
       hypothesisTextBuffer: 'txt_hyp',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
       language: 'en',
       onProgress,
@@ -201,7 +205,7 @@ describe('asrMediated/driver pipeline', () => {
     expect(native.alignAccurateFromPcm).toHaveBeenCalledTimes(2);
     expect(native.alignAccurateFromPcm).toHaveBeenNthCalledWith(
       1,
-      '/resolved/alignment.onnx',
+      'alignment_t',
       'hello world',
       {
         audioBufferId: 'off_audio',
@@ -210,10 +214,7 @@ describe('asrMediated/driver pipeline', () => {
       },
       16000,
       'word',
-      'en',
-      undefined,
-      undefined,
-      undefined
+      'en'
     );
     expect(onProgress).toHaveBeenCalledTimes(2);
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -264,40 +265,4 @@ describe('asrMediated/driver pipeline', () => {
       linkMap: { linkMapId: 'link_map_asr' },
     });
   });
-  // The model runs once per anchor and only the first run builds the session: a cold call is
-  // cold whichever run built it.
-  test.each([
-    { first: true, second: false, expected: true },
-    { first: false, second: false, expected: false },
-  ])(
-    'sessionCreated is $expected when the native runs report $first then $second',
-    async ({ first, second, expected }) => {
-      native.alignAccurateFromPcm.mockReset();
-      native.alignAccurateFromPcm
-        .mockResolvedValueOnce({
-          subtitles: [{ text: 'hello world', start: 0.00125, end: 0.0125 }],
-          timingMode: 'accurate',
-          sessionCreated: first,
-        })
-        .mockResolvedValueOnce({
-          subtitles: [{ text: 'again', start: 0, end: 0.009375 }],
-          timingMode: 'accurate',
-          sessionCreated: second,
-        });
-
-      const out = await runAccurateAsrMediated({
-        textIn: 'txt_ref',
-        audioIn: 'off_audio',
-        segmentOut: 'seg_out',
-        anchorSegmentBuffer: 'seg_anchor',
-        hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
-        granularity: 'word',
-        language: 'en',
-      });
-
-      expect(native.alignAccurateFromPcm).toHaveBeenCalledTimes(2);
-      expect(out.sessionCreated).toBe(expected);
-    }
-  );
 });

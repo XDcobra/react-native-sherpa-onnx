@@ -112,6 +112,7 @@ jest.mock('../../../segment', () => ({
   addSegmentLink: jest.fn().mockResolvedValue({ linkId: 'lnk_stuck_1' }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateChunkedForcedCtc } from '../driver';
 
 describe('chunkedForcedCtc/driver stuck detection', () => {
@@ -122,7 +123,10 @@ describe('chunkedForcedCtc/driver stuck detection', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_FORCED_CTC_STUCK' });

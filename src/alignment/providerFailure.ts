@@ -1,21 +1,19 @@
 /**
- * Execution-provider fields of the chunked native alignment calls
- * (`alignAccurateFromPcm`, `alignAccurateForcedCtcFromPcm`).
+ * Execution-provider failures of the native alignment calls (`alignAccurateFromPcm`,
+ * `alignAccurateForcedCtcFromPcm`).
  * @internal
  */
-import { providerAttemptsOf, type ProviderAttempt } from '../provider';
-
 /**
- * `userInfo` of a native `ALIGNMENT_PROVIDER_FAILED` rejection: the provider, the phase
- * (`init`: the session's own attempts failed, with `attempts`; `run`) as the native side sent them.
+ * `userInfo` of a native `ALIGNMENT_PROVIDER_FAILED` rejection of a call: the provider the native
+ * side sent, else the one named at the end of the message. A call only fails in phase `run`; the
+ * model's own init failure rejects `createAlignment`.
  */
 export function providerUserInfoOf(
   error: unknown,
   message: string
 ): {
   provider: string;
-  phase: 'init' | 'run';
-  attempts?: readonly ProviderAttempt[];
+  phase: 'run';
 } {
   const info =
     typeof error === 'object' && error != null
@@ -28,46 +26,7 @@ export function providerUserInfoOf(
       : m
       ? m[1]!
       : 'unknown';
-  if (info?.phase === 'init') {
-    return {
-      provider,
-      phase: 'init',
-      attempts: providerAttemptsOf({ providerAttempts: info.attempts }),
-    };
-  }
   return { provider, phase: 'run' };
-}
-
-/** `executionProvider` of one native result, when it names one. */
-export function executionProviderOfNativeResult(
-  raw: unknown
-): string | undefined {
-  const p =
-    typeof raw === 'object' && raw != null
-      ? (raw as { executionProvider?: unknown }).executionProvider
-      : undefined;
-  return typeof p === 'string' && p.length > 0 ? p : undefined;
-}
-
-/** True when one native result reports that its call created the alignment session. */
-export function sessionCreatedOfNativeResult(raw: unknown): boolean {
-  return (
-    typeof raw === 'object' &&
-    raw != null &&
-    (raw as { sessionCreated?: unknown }).sessionCreated === true
-  );
-}
-
-/** `providerAttempts` of one native result, when it has some. */
-export function providerAttemptsOfNativeResult(
-  raw: unknown
-): readonly ProviderAttempt[] | undefined {
-  const attempts = providerAttemptsOf(
-    typeof raw === 'object' && raw != null
-      ? (raw as { providerAttempts?: unknown })
-      : undefined
-  );
-  return attempts.length > 0 ? attempts : undefined;
 }
 
 /** The message without a leading `<code>: `. */

@@ -94,6 +94,7 @@ jest.mock('../../../segment', () => ({
   addSegmentLink: jest.fn().mockResolvedValue({ linkId: 'lnk_progress_1' }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateChunkedForcedCtc } from '../driver';
 
 describe('chunkedForcedCtc/driver progress', () => {
@@ -103,7 +104,10 @@ describe('chunkedForcedCtc/driver progress', () => {
       audioIn: 'off_audio',
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
     });
 
@@ -127,7 +131,10 @@ describe('chunkedForcedCtc/driver progress', () => {
       audioIn: 'off_audio',
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
       onProgress,
     });

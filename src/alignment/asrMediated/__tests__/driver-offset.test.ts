@@ -124,6 +124,7 @@ jest.mock('../../linker/linker', () => ({
   }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateAsrMediated } from '../driver';
 
 const segmentbuffer = jest.requireMock('../../../segmentbuffer') as {
@@ -138,7 +139,10 @@ describe('asrMediated/driver offset', () => {
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
       hypothesisTextBuffer: 'txt_hyp',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
     });
 

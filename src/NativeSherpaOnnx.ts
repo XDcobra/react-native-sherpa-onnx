@@ -304,6 +304,17 @@ export type PunctuationInitBridgeOptions = {
   debug?: boolean;
 };
 
+/** `initializeAlignment(instanceId, options)`. All fields are optional: without `modelPath` the engine has no model. */
+export type AlignmentInitBridgeOptions = {
+  /** Absolute path of the alignment ONNX model. */
+  modelPath?: string;
+  /** Absolute path of the model's vocab.json (otherwise a sidecar next to the model, else the baked English defaults). */
+  vocabPath?: string;
+  /** Encoded provider request (`encodeProviderRequest`). */
+  provider?: string;
+  numThreads?: number;
+};
+
 /** `initializeOcr(instanceId, options)`. */
 export type OcrInitBridgeOptions = {
   initMode?: string;
@@ -2197,8 +2208,40 @@ export interface Spec extends TurboModule {
   // ==================== Alignment / Subtitle Methods ====================
 
   /**
+   * Create an alignment engine. With `options.modelPath` the engine owns its alignment model
+   * (an ONNX Runtime session, built here under `options.provider`, with `options.vocabPath` and
+   * `options.numThreads`) until `destroyAlignment`; without it the engine runs the modes that
+   * need no model. Rejects like the other engines' init: `ALIGNMENT_PROVIDER_FAILED` (phase
+   * `init`) / `ALIGNMENT_INIT_FAILED` / `ALIGNMENT_OUT_OF_MEMORY`, each with `userInfo.attempts`.
+   */
+  initializeAlignment(
+    instanceId: string,
+    /**
+     * {@link AlignmentInitBridgeOptions}. Declared `Object` so the iOS bridge gets an
+     * `NSDictionary`.
+     */
+    options: Object
+  ): Promise<{
+    instanceId: string;
+    hasModel: boolean;
+    /** Execution provider that runs: the bare name of the attempt that created the model (cpu, coreml, ...). Set with a model. */
+    executionProvider?: string;
+    providerAttempts?: Array<{
+      provider: string;
+      outcome: string;
+      reason?: string;
+      message?: string;
+      durationMs: number;
+    }>;
+  }>;
+
+  /** Free the engine's model once the call that runs is done. Calls queued behind it reject with `ALIGNMENT_DESTROYED`. */
+  destroyAlignment(instanceId: string): Promise<void>;
+
+  /**
    * Standalone offline alignment from pipeline buffers (all modes).
    *
+   * - `instanceId`: the engine from `initializeAlignment` (its model serves `accurate`)
    * - `textInBufferId`: offline text buffer (`txt_off_*`)
    * - `audioInBufferId`: offline audio buffer (`off_*`)
    * - `segmentOutBufferId`: caller-provided offline segment buffer (`seg_off_*`)
@@ -2206,6 +2249,7 @@ export interface Spec extends TurboModule {
    * Text/audio buffers are read-only; alignment writes only into `segmentOutBufferId`.
    */
   alignOfflineTextToAudio(
+    instanceId: string,
     textInBufferId: string,
     audioInBufferId: string,
     segmentOutBufferId: string,
@@ -2215,28 +2259,14 @@ export interface Spec extends TurboModule {
   ): Promise<{
     outputSegmentBufferId: string;
     segmentsWritten: number;
-    warningCode?: string;
-    vadAnchorCount?: number;
-    minAnchorsApplied?: number;
-    /** Execution provider of the alignment model when one ran (cpu, coreml, ...). */
-    executionProvider?: string;
-    /** True when the call created or rebuilt the alignment session, false when it reused it. */
-    sessionCreated?: boolean;
-    providerAttempts?: Array<{
-      provider: string;
-      outcome: string;
-      reason?: string;
-      message?: string;
-      durationMs: number;
-    }>;
   }>;
 
   /**
-   * Accurate alignment on a single PCM slice.
+   * Accurate alignment on a single PCM slice with the engine's model.
    * Used by `asr_mediated` to align each linker-assigned anchor slice.
    */
   alignAccurateFromPcm(
-    modelPath: string,
+    instanceId: string,
     text: string,
     pcm: {
       audioBufferId: string;
@@ -2245,10 +2275,7 @@ export interface Spec extends TurboModule {
     },
     sampleRate: number,
     granularity: 'sentence' | 'word' | 'character',
-    language?: string,
-    vocabPath?: string,
-    provider?: string,
-    numThreads?: number
+    language?: string
   ): Promise<{
     subtitles: Array<{
       text: string;
@@ -2256,25 +2283,14 @@ export interface Spec extends TurboModule {
       end: number;
     }>;
     timingMode: string;
-    /** Execution provider of the alignment model (cpu, coreml, ...). */
-    executionProvider?: string;
-    /** True when the call created or rebuilt the alignment session, false when it reused it. */
-    sessionCreated?: boolean;
-    providerAttempts?: Array<{
-      provider: string;
-      outcome: string;
-      reason?: string;
-      message?: string;
-      durationMs: number;
-    }>;
   }>;
 
   /**
-   * Forced CTC alignment on a single PCM slice + text window.
+   * Forced CTC alignment on a single PCM slice + text window with the engine's model.
    * Used by `chunked_forced_ctc` to advance a cursor across anchors.
    */
   alignAccurateForcedCtcFromPcm(
-    modelPath: string,
+    instanceId: string,
     windowText: string,
     pcm: {
       audioBufferId: string;
@@ -2283,10 +2299,7 @@ export interface Spec extends TurboModule {
     },
     sampleRate: number,
     granularity: 'sentence' | 'word',
-    language?: string,
-    vocabPath?: string,
-    provider?: string,
-    numThreads?: number
+    language?: string
   ): Promise<{
     tokens: Array<{
       text: string;
@@ -2298,17 +2311,6 @@ export interface Spec extends TurboModule {
       ctcBlankRatio?: number;
       framesProcessed?: number;
     };
-    /** Execution provider of the alignment model (cpu, coreml, ...). */
-    executionProvider?: string;
-    /** True when the call created or rebuilt the alignment session, false when it reused it. */
-    sessionCreated?: boolean;
-    providerAttempts?: Array<{
-      provider: string;
-      outcome: string;
-      reason?: string;
-      message?: string;
-      durationMs: number;
-    }>;
   }>;
 
   detectAlignmentModel(

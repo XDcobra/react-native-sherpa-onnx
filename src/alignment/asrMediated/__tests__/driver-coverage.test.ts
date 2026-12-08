@@ -133,6 +133,7 @@ jest.mock('../../linker/linker', () => ({
   }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateAsrMediated } from '../driver';
 
 describe('asrMediated/driver coverage', () => {
@@ -143,7 +144,10 @@ describe('asrMediated/driver coverage', () => {
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
       hypothesisTextBuffer: 'txt_hyp',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
       language: 'en',
     });
@@ -154,27 +158,5 @@ describe('asrMediated/driver coverage', () => {
       'ALIGNMENT_PARTIAL_COVERAGE',
       'ALIGNMENT_LOW_CONFIDENCE_UNIT_PRESENT',
     ]);
-    // The mock native result names no provider.
-    expect(out.executionProvider).toBeUndefined();
-  });
-
-  test('reports the execution provider the native runs name', async () => {
-    const SherpaOnnx = jest.requireMock('../../../NativeSherpaOnnx').default;
-    SherpaOnnx.alignAccurateFromPcm.mockResolvedValueOnce({
-      subtitles: [{ text: 'hello', start: 0.00125, end: 0.0075 }],
-      timingMode: 'accurate',
-      executionProvider: 'cpu',
-    });
-    const out = await runAccurateAsrMediated({
-      textIn: 'txt_ref',
-      audioIn: 'off_audio',
-      segmentOut: 'seg_out',
-      anchorSegmentBuffer: 'seg_anchor',
-      hypothesisTextBuffer: 'txt_hyp',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
-      granularity: 'word',
-      language: 'en',
-    });
-    expect(out.executionProvider).toBe('cpu');
   });
 });

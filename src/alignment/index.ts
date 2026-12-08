@@ -28,10 +28,7 @@ export type {
   AlignmentCustomConfig,
   AlignmentCustomPathKey,
 } from './customConfig';
-export {
-  resolveAlignmentOnnxPath,
-  accurateOptionsToModelConfig,
-} from './resolveAlignmentOnnxPath';
+export { resolveAlignmentOnnxPath } from './resolveAlignmentOnnxPath';
 export type { AlignmentResolvedModelPaths } from './resolveAlignmentOnnxPath';
 export {
   resolveAlignmentPackProfile,

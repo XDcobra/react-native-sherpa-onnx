@@ -5,11 +5,7 @@ import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
-import type {
-  ExecutionProvider,
-  ProviderAttempt,
-  ProviderRequest,
-} from '../provider';
+import type { ProviderRequest } from '../provider';
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
 export type AlignmentConcreteModelType = 'wav2vec2';
@@ -22,16 +18,21 @@ export const ALIGNMENT_MODEL_TYPES: readonly AlignmentModelType[] = [
   'auto',
 ] as const;
 
+/**
+ * The alignment model of an engine: `createAlignment({ model })` loads it once and the engine
+ * keeps it until `destroy()`. Auto: a model folder (detected). Custom: explicit file paths.
+ */
 export type AlignmentAccurateModelAuto = {
   initMode?: 'auto';
   modelSource: FileSource;
   quantization?: QuantizationPreference;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
-   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * attempt; a list is tried until one creates the model. Nothing is added: there is no
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** ONNX Runtime intra-op threads; an integer >= 1 (default: ONNX Runtime's own). */
   numThreads?: number;
 };
 
@@ -41,10 +42,11 @@ export type AlignmentAccurateModelCustom = {
   customConfig: import('./customConfig').AlignmentCustomConfig;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
-   * attempt; a list is tried until one creates the engine. Nothing is added: there is no
+   * attempt; a list is tried until one creates the model. Nothing is added: there is no
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** ONNX Runtime intra-op threads; an integer >= 1 (default: ONNX Runtime's own). */
   numThreads?: number;
 };
 
@@ -67,8 +69,6 @@ export interface AlignmentChunkTimeline {
 export interface AlignmentVadSegmentationConfig {
   source: 'vad';
   segmentBuffer: OfflineSegmentBufferIdSource;
-  /** Minimum required speech anchors before constrained accurate execution starts. Default: 2 */
-  minAnchors?: number;
 }
 
 export type AlignmentMappingStrategy = 'asr_mediated' | 'chunked_forced_ctc';
@@ -130,31 +130,9 @@ export type AlignmentCancelOptions = {
 export interface AlignTextToAudioWriteResult {
   outputSegmentBufferId: string;
   segmentsWritten: number;
-  /**
-   * Provider of the attempt that created the alignment model, as a bare name; see
-   * `ExecutionProvider`. Set when an accurate run used the alignment model.
-   */
-  executionProvider?: ExecutionProvider;
-  /**
-   * Every attempt that created the alignment model, in order; see `ProviderRequest`.
-   * Set together with `executionProvider`.
-   */
-  providerAttempts?: readonly ProviderAttempt[];
-  /**
-   * True when this call created (or rebuilt) the native alignment session, so its time includes
-   * the session init (a cold call); false when it reused the cached session (a warm call) or
-   * used no alignment model. The session is process-wide (all engines, kept after `destroy()`)
-   * and keyed by model path, the requested `provider` string and `numThreads`: aligning with
-   * model A, then B, then A again creates it each time, and a `['coreml', 'cpu']` request that
-   * fell back to cpu is another key than `'cpu'`. A call that runs the model per anchor
-   * reports true when any run created it.
-   */
-  sessionCreated: boolean;
   linkMap?: SegmentLinkMapRef;
   warningCode?: string;
   warnings?: AlignmentWarning[];
-  vadAnchorCount?: number;
-  minAnchorsApplied?: number;
 }
 
 export type AlignmentWarningCode =
@@ -189,15 +167,15 @@ export type AlignTextToAudioOptionsEstimated = {
   AlignmentCancelOptions;
 
 type AlignTextToAudioOptionsAccurateBase =
-  | ({
+  | {
       mode: 'accurate';
       granularity?: AlignmentGranularity;
       language?: string;
       segmentation?: {
         mode: 'off';
       };
-    } & AlignmentAccurateModelConfig)
-  | ({
+    }
+  | {
       mode: 'accurate';
       granularity?: 'sentence' | 'word';
       language?: string;
@@ -205,9 +183,9 @@ type AlignTextToAudioOptionsAccurateBase =
         AlignmentAccurateSegmentationConfig,
         { mode: 'auto' }
       >;
-    } & AlignmentAccurateModelConfig);
+    };
 
-/** Accurate: wav2vec2 CTC forced alignment. */
+/** Accurate: wav2vec2 CTC forced alignment with the engine's model (`createAlignment({ model })`). */
 export type AlignTextToAudioOptionsAccurate =
   AlignTextToAudioOptionsAccurateBase &
     AlignmentProgressCallbacks &
@@ -308,9 +286,7 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options or accurate segmentation are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — granularity is not valid for this accurate path.
-   * @throws {Error} `ALIGNMENT_MODEL_PATH_INVALID` — custom paths or `modelSource` are invalid.
-   * @throws {Error} `ALIGNMENT_MODEL_MISSING` — auto mode resolved an empty model directory.
-   * @throws {Error} `ALIGNMENT_MODEL_LOAD_FAILED` — alignment model could not be loaded.
+   * @throws {Error} `ALIGNMENT_MODEL_MISSING` — the engine was created without a `model`.
    * @throws {Error} `ALIGNMENT_ASR_HYPOTHESIS_MISSING` — `asr_mediated` has no hypothesis buffer.
    * @throws {Error} `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` — hypothesis has no timestamps.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — `segmentation.mode` is `manual`.
@@ -322,8 +298,7 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_FORCED_CTC_FAILED` — native forced CTC failed.
    * @throws {Error} `ALIGNMENT_NATIVE_ACCURATE_FAILED` — native accurate align failed.
    * @throws {Error} `ALIGNMENT_NATIVE_UNKNOWN` — native returned an unknown alignment error.
-   * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — the alignment model failed under an execution provider other than cpu (`error.userInfo.provider`).
-   * @throws {Error} `ALIGNMENT_CONSTRAINED_ACCURATE_FAILED` — constrained accurate pass failed.
+   * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — a run of the alignment model failed under an execution provider other than cpu (`error.userInfo.provider`, `phase: 'run'`).
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
    * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
@@ -346,6 +321,8 @@ export type AlignmentErrorCode =
   | 'ALIGNMENT_OPTIONS_INVALID'
   | 'ALIGNMENT_MODEL_PATH_INVALID'
   | 'ALIGNMENT_MODEL_LOAD_FAILED'
+  | 'ALIGNMENT_MODEL_MISSING'
+  | 'ALIGNMENT_INIT_FAILED'
   | 'ALIGNMENT_GRANULARITY_INVALID'
   | 'ALIGNMENT_ASR_HYPOTHESIS_MISSING'
   | 'ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS'

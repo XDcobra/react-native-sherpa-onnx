@@ -23,10 +23,7 @@ import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import { resolveAlignmentCustomConfigPaths } from '../customConfig';
-import {
-  accurateOptionsToModelConfig,
-  resolveAlignmentOnnxPath,
-} from '../resolveAlignmentOnnxPath';
+import { resolveAlignmentOnnxPath } from '../resolveAlignmentOnnxPath';
 
 const mockDetect = SherpaOnnx.detectAlignmentModel as jest.Mock;
 const mockResolveInit = resolveFileSourceForModelInit as jest.Mock;
@@ -140,69 +137,5 @@ describe('resolveAlignmentOnnxPath', () => {
     expect(resolved.profile.id).toBe('xlsr_56');
     expect(resolved.profile.needsRomanization).toBe(false);
     expect(resolved.profile.romanizerId).toBe('identity');
-  });
-});
-
-describe('accurateOptionsToModelConfig', () => {
-  const fsPath = (p: string) => ({ kind: 'fs' as const, path: p });
-
-  it('maps auto accurate options', () => {
-    expect(
-      accurateOptionsToModelConfig({
-        mode: 'accurate',
-        modelSource: fsPath('/m'),
-        segmentation: { mode: 'off' },
-      })
-    ).toEqual({
-      initMode: 'auto',
-      modelSource: fsPath('/m'),
-    });
-  });
-
-  it('forwards provider on auto accurate options', () => {
-    expect(
-      accurateOptionsToModelConfig({
-        mode: 'accurate',
-        modelSource: fsPath('/m'),
-        provider: 'nnapi',
-        segmentation: { mode: 'off' },
-      })
-    ).toEqual({
-      initMode: 'auto',
-      modelSource: fsPath('/m'),
-      provider: 'nnapi',
-    });
-  });
-
-  it('forwards numThreads on auto accurate options', () => {
-    expect(
-      accurateOptionsToModelConfig({
-        mode: 'accurate',
-        modelSource: fsPath('/m'),
-        numThreads: 2,
-        segmentation: { mode: 'off' },
-      })
-    ).toEqual({
-      initMode: 'auto',
-      modelSource: fsPath('/m'),
-      numThreads: 2,
-    });
-  });
-
-  it('maps custom accurate options', () => {
-    const customConfig = { model: fsPath('/custom.onnx') };
-    expect(
-      accurateOptionsToModelConfig({
-        mode: 'accurate',
-        initMode: 'custom',
-        modelType: 'wav2vec2',
-        customConfig,
-        segmentation: { mode: 'off' },
-      })
-    ).toEqual({
-      initMode: 'custom',
-      modelType: 'wav2vec2',
-      customConfig,
-    });
   });
 });

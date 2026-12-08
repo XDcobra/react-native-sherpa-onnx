@@ -123,6 +123,7 @@ jest.mock('../../../segment', () => ({
   addSegmentLink: jest.fn().mockResolvedValue({ linkId: 'lnk_1' }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateChunkedForcedCtc } from '../driver';
 import SherpaOnnx from '../../../NativeSherpaOnnx';
 
@@ -163,7 +164,10 @@ describe('chunkedForcedCtc/driver pipeline', () => {
       audioIn: 'off_audio',
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
       language: 'en',
       onProgress,
@@ -178,7 +182,7 @@ describe('chunkedForcedCtc/driver pipeline', () => {
 
     expect(native.alignAccurateForcedCtcFromPcm).toHaveBeenNthCalledWith(
       1,
-      '/resolved/alignment.onnx',
+      'alignment_t',
       expect.any(String),
       {
         audioBufferId: 'off_audio',
@@ -187,10 +191,7 @@ describe('chunkedForcedCtc/driver pipeline', () => {
       },
       16000,
       'word',
-      'en',
-      undefined,
-      undefined,
-      undefined
+      'en'
     );
     expect(onProgress).toHaveBeenCalledTimes(2);
     expect(onProgress).toHaveBeenNthCalledWith(
@@ -257,51 +258,6 @@ describe('chunkedForcedCtc/driver pipeline', () => {
     );
   });
 
-  // The model runs once per anchor and only the first run builds the session: a cold call is
-  // cold whichever run built it.
-  test.each([
-    { first: true, second: false, expected: true },
-    { first: false, second: false, expected: false },
-  ])(
-    'sessionCreated is $expected when the native runs report $first then $second',
-    async ({ first, second, expected }) => {
-      native.alignAccurateForcedCtcFromPcm.mockReset();
-      native.alignAccurateForcedCtcFromPcm
-        .mockResolvedValueOnce({
-          tokens: [
-            { text: 'alpha', startMs: 0, endMs: 80 },
-            { text: 'beta', startMs: 100, endMs: 180 },
-          ],
-          consumedTokenCount: 2,
-          diagnostics: { ctcBlankRatio: 0.1, framesProcessed: 3200 },
-          sessionCreated: first,
-        })
-        .mockResolvedValueOnce({
-          tokens: [
-            { text: 'gamma', startMs: 0, endMs: 70 },
-            { text: 'delta', startMs: 90, endMs: 150 },
-            { text: 'epsilon', startMs: 160, endMs: 220 },
-          ],
-          consumedTokenCount: 3,
-          diagnostics: { ctcBlankRatio: 0.05, framesProcessed: 3200 },
-          sessionCreated: second,
-        });
-
-      const out = await runAccurateChunkedForcedCtc({
-        textIn: 'txt_ref',
-        audioIn: 'off_audio',
-        segmentOut: 'seg_out',
-        anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
-        granularity: 'word',
-        language: 'en',
-      });
-
-      expect(native.alignAccurateForcedCtcFromPcm).toHaveBeenCalledTimes(2);
-      expect(out.sessionCreated).toBe(expected);
-    }
-  );
-
   test('fails deterministically when link map creation fails', async () => {
     segment.createSegmentLinkMap.mockRejectedValueOnce(
       new Error('SEGMENT_LINK_MAP_NOT_FOUND: fail')
@@ -313,7 +269,10 @@ describe('chunkedForcedCtc/driver pipeline', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
         language: 'en',
       })

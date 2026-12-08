@@ -12,10 +12,7 @@ import {
   inferRomanizerFromVocabTokens,
   tokensFromVocabJson,
 } from './romanization';
-import type {
-  AlignTextToAudioOptionsAccurate,
-  AlignmentAccurateModelConfig,
-} from './types';
+import type { AlignmentAccurateModelConfig } from './types';
 import { sdkError } from '../sdkError';
 
 export interface AlignmentResolvedModelPaths {
@@ -120,32 +117,5 @@ export async function resolveAlignmentOnnxPath(
     modelType: 'wav2vec2',
     profile,
     profileHint,
-  };
-}
-
-export function accurateOptionsToModelConfig(
-  options: AlignTextToAudioOptionsAccurate
-): AlignmentAccurateModelConfig {
-  const providerField =
-    options.provider !== undefined ? { provider: options.provider } : {};
-  const numThreadsField =
-    options.numThreads != null ? { numThreads: options.numThreads } : {};
-  if (options.initMode === 'custom') {
-    return {
-      initMode: 'custom',
-      modelType: options.modelType,
-      customConfig: options.customConfig,
-      ...providerField,
-      ...numThreadsField,
-    };
-  }
-  return {
-    initMode: 'auto',
-    modelSource: options.modelSource,
-    ...(options.quantization != null
-      ? { quantization: options.quantization }
-      : {}),
-    ...providerField,
-    ...numThreadsField,
   };
 }

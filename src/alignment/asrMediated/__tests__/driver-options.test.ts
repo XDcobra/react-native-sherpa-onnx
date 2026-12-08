@@ -103,6 +103,7 @@ jest.mock('../../linker/linker', () => ({
   runLinker: jest.fn(),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import SherpaOnnx from '../../../NativeSherpaOnnx';
 import { runAccurateAsrMediated } from '../driver';
 
@@ -151,7 +152,10 @@ describe('asrMediated/driver options', () => {
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
         hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_LINKER_INPUT_INVALID' });
@@ -174,7 +178,10 @@ describe('asrMediated/driver options', () => {
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
         hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_LINKER_NO_MAPPING' });
@@ -228,7 +235,10 @@ describe('asrMediated/driver options', () => {
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
         hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
         onProgress,
       })

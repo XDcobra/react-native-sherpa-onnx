@@ -220,7 +220,6 @@ async function alignOnce(
   modelPath?: string
 ): Promise<Rec> {
   const path = modelPath ?? `${modelsDir()}/wav2vec2-base-960h-int8`;
-  const engine = createAlignment();
   const audio = await createOfflineAudioBufferFromFile(fsSource(speechPath()), {
     targetSampleRateHz: 16000,
   });
@@ -229,32 +228,29 @@ async function alignOnce(
     sourceAudioBufferId: audio,
   });
   const t0 = now();
+  let engine: Awaited<ReturnType<typeof createAlignment>> | undefined;
   try {
-    const r = (await engine.alignTextToAudio(textBuf, audio, out, {
+    // The engine loads its model here: a provider that cannot create it rejects the create.
+    engine = await createAlignment({
+      model: { modelSource: fsSource(path), provider },
+    });
+    const r = await engine.alignTextToAudio(textBuf, audio, out, {
       mode: 'accurate',
       granularity: 'word',
-      modelSource: fsSource(path),
-      provider,
-    } as never)) as unknown as {
-      executionProvider?: string;
-      providerAttempts?: readonly ProviderAttempt[];
-      segmentsWritten?: number;
-      sessionCreated?: boolean;
-    };
+    });
     const segs = await getOfflineSegmentBufferSegments(out, 0, 400);
     return {
       ok: true,
-      executionProvider: r.executionProvider,
-      attempts: r.providerAttempts?.map(attemptText),
+      executionProvider: engine.executionProvider,
+      attempts: engine.providerAttempts.map(attemptText),
       segmentsWritten: r.segmentsWritten,
-      sessionCreated: r.sessionCreated,
       segs: segs.length,
       ms: now() - t0,
     };
   } catch (e) {
     return { ...failureOf(e), ms: now() - t0 };
   } finally {
-    await engine.destroy().catch(() => undefined);
+    await engine?.destroy().catch(() => undefined);
     await releasePipelineAudioBuffer(audio).catch(() => undefined);
     await releasePipelineTextBuffer(textBuf).catch(() => undefined);
     await releasePipelineSegmentBuffer(out).catch(() => undefined);

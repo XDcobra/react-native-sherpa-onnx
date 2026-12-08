@@ -75,6 +75,7 @@ jest.mock('../../../NativeSherpaOnnx', () => ({
   },
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import { runAccurateAsrMediated } from '../driver';
 
 describe('asrMediated/missing-timestamps', () => {
@@ -86,7 +87,10 @@ describe('asrMediated/missing-timestamps', () => {
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
         hypothesisTextBuffer: 'txt_hyp',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({

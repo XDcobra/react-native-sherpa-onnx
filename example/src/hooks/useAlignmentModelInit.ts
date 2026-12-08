@@ -6,7 +6,6 @@ import {
   type AlignmentEngine,
   type AlignmentModelType,
 } from 'react-native-sherpa-onnx/alignment';
-import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { getModelDisplayName } from '../modelConfig';
 import {
   clearAlignmentCache,
@@ -127,7 +126,9 @@ export function useAlignmentModelInit(
         engineRef.current = cached.engine;
         return cached.engine;
       }
-      const engine = createAlignment();
+      // Without a model: serves proportional, estimated and vad. A model is loaded by creating
+      // the engine again with `model` (applySelectedModel).
+      const engine = await createAlignment();
       engineRef.current = engine;
       setAlignmentCache(
         engine,
@@ -195,7 +196,9 @@ export function useAlignmentModelInit(
         );
       }
 
-      const engine = await ensureAlignmentEngine();
+      // The engine loads its model here, once, and keeps it until it is released.
+      const engine = await createAlignment({ model: { modelSource } });
+      engineRef.current = engine;
       const modelType =
         detection.modelType ?? detection.detectedModels[0]?.type ?? null;
       const prepInfo: AlignmentCachedPrepInfo = {
@@ -206,7 +209,9 @@ export function useAlignmentModelInit(
         customConfig: null,
       };
       const summary = getModelDisplayName(modelFolder);
-      const message = `Ready: ${summary}\nmodel: ${modelPath}`;
+      const message = `Ready: ${summary}\nmodel: ${modelPath}\nprovider: ${
+        engine.executionProvider ?? 'cpu'
+      }`;
       setCurrentModelFolder(modelFolder);
       setSelectedModelForInit(modelFolder);
       setPreparedModelPath(modelPath);
@@ -223,7 +228,6 @@ export function useAlignmentModelInit(
       setLoading(false);
     }
   }, [
-    ensureAlignmentEngine,
     persistCache,
     releaseCurrentEngine,
     resolveModelPath,
@@ -247,7 +251,14 @@ export function useAlignmentModelInit(
 
     try {
       await releaseCurrentEngine();
-      const engine = await ensureAlignmentEngine();
+      const engine = await createAlignment({
+        model: {
+          initMode: 'custom',
+          modelType: 'wav2vec2',
+          customConfig: { model: customInitForm.fileSources.model },
+        },
+      });
+      engineRef.current = engine;
       const prepInfo: AlignmentCachedPrepInfo = {
         initMode: 'custom',
         modelFolder: null,
@@ -270,12 +281,7 @@ export function useAlignmentModelInit(
     } finally {
       setLoading(false);
     }
-  }, [
-    customInitForm.fileSources,
-    ensureAlignmentEngine,
-    persistCache,
-    releaseCurrentEngine,
-  ]);
+  }, [customInitForm.fileSources, persistCache, releaseCurrentEngine]);
 
   const applySelectedModel = useCallback(() => {
     if (initMode === 'custom') {
@@ -333,37 +339,6 @@ export function useAlignmentModelInit(
     setIsPrepared(false);
   }, [releaseCurrentEngine]);
 
-  const buildAccurateAlignmentModelArg = useCallback(():
-    | {
-        initMode: 'custom';
-        modelType: 'wav2vec2';
-        customConfig: { model: FileSource };
-      }
-    | { modelSource: FileSource }
-    | null => {
-    const cached = getAlignmentCache();
-    const prep = cached.prepInfo;
-    if (!prep) {
-      return null;
-    }
-    if (prep.initMode === 'custom') {
-      const model =
-        prep.customConfig?.model ?? customInitForm.fileSources.model;
-      if (!model) {
-        return null;
-      }
-      return {
-        initMode: 'custom' as const,
-        modelType: 'wav2vec2' as const,
-        customConfig: { model },
-      };
-    }
-    if (!prep.modelFolder) {
-      return null;
-    }
-    return { modelSource: resolveModelPath(prep.modelFolder) };
-  }, [customInitForm.fileSources.model, resolveModelPath]);
-
   return {
     engineRef,
     catalogEntries,
@@ -389,7 +364,6 @@ export function useAlignmentModelInit(
     fillFromSelectedModel,
     prepareScatteredTest,
     releaseEngine,
-    buildAccurateAlignmentModelArg,
     ensureAlignmentEngine,
   };
 }

@@ -90,6 +90,7 @@ jest.mock('../../../segment', () => ({
   addSegmentLink: jest.fn().mockResolvedValue({ linkId: 'lnk_opts_1' }),
 }));
 
+import { resolveAlignmentPackProfile } from '../../modelProfiles';
 import SherpaOnnx from '../../../NativeSherpaOnnx';
 import { runAccurateChunkedForcedCtc } from '../driver';
 
@@ -131,7 +132,10 @@ describe('chunkedForcedCtc/driver options', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
@@ -156,7 +160,10 @@ describe('chunkedForcedCtc/driver options', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' });
@@ -178,7 +185,10 @@ describe('chunkedForcedCtc/driver options', () => {
         audioIn: 'off_audio',
         segmentOut: 'seg_out',
         anchorSegmentBuffer: 'seg_anchor',
-        model: { modelSource: { kind: 'fs', path: '/m' } },
+        native: {
+          instanceId: 'alignment_t',
+          profile: resolveAlignmentPackProfile('/m'),
+        },
         granularity: 'word',
       })
     ).rejects.toMatchObject({ code: 'ALIGNMENT_FORCED_CTC_FAILED' });
@@ -198,7 +208,10 @@ describe('chunkedForcedCtc/driver options', () => {
       audioIn: 'off_audio',
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
     }).catch((e: unknown) => e);
     // No userInfo on the native error: the provider comes from the message.
@@ -223,7 +236,6 @@ describe('chunkedForcedCtc/driver options', () => {
       ],
       consumedTokenCount: 2,
       diagnostics: { ctcBlankRatio: 0.1, framesProcessed: 1600 },
-      executionProvider: 'coreml',
     });
 
     segmentbuffer.getOfflineSegmentBufferSegments.mockResolvedValueOnce([
@@ -243,12 +255,14 @@ describe('chunkedForcedCtc/driver options', () => {
       audioIn: 'off_audio',
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
     });
 
     expect(out.segmentsWritten).toBe(2);
-    expect(out.executionProvider).toBe('coreml');
     expect(out.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -295,7 +309,10 @@ describe('chunkedForcedCtc/driver options', () => {
       audioIn: 'off_audio',
       segmentOut: 'seg_out',
       anchorSegmentBuffer: 'seg_anchor',
-      model: { modelSource: { kind: 'fs', path: '/m' } },
+      native: {
+        instanceId: 'alignment_t',
+        profile: resolveAlignmentPackProfile('/m'),
+      },
       granularity: 'word',
     });
 

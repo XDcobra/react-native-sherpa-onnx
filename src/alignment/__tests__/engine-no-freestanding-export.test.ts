@@ -33,7 +33,6 @@ describe('alignment public exports', () => {
       'ALIGNMENT_MODEL_TYPES',
       'AlignmentErrorCode',
       'OrchestrationErrorCode',
-      'accurateOptionsToModelConfig',
       'applyVocabRomanizerToProfile',
       'assertAlignmentCustomConfig',
       'createAlignment',

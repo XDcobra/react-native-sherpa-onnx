@@ -1,13 +1,6 @@
 import { sdkError } from '../../sdkError';
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import {
-  executionProviderOfNativeResult,
-  providerAttemptsOfNativeResult,
-  sessionCreatedOfNativeResult,
-  providerUserInfoOf,
-  withoutCodePrefix,
-} from '../providerFailure';
-import { encodeProviderRequest, type ProviderAttempt } from '../../provider';
+import { providerUserInfoOf, withoutCodePrefix } from '../providerFailure';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
@@ -40,7 +33,6 @@ import type {
   OfflineTextBufferIdSource,
   OfflineTextBufferInfo,
 } from '../../textbuffer/types';
-import { resolveAlignmentOnnxPath } from '../resolveAlignmentOnnxPath';
 import {
   hasAlignableAlignmentLetters,
   prepareAlignmentTranscript,
@@ -54,7 +46,6 @@ import {
 } from '../../segment';
 import type { SegmentLinkMapRef } from '../../segment/segment-link';
 import type {
-  AlignmentAccurateModelConfig,
   AlignmentErrorCode,
   AlignmentWarning,
   AlignmentWarningCode,
@@ -398,6 +389,8 @@ function mapNativeChunkedForcedCtcError(
 
   if (
     normalizedCode === 'ALIGNMENT_MODEL_LOAD_FAILED' ||
+    normalizedCode === 'ALIGNMENT_MODEL_MISSING' ||
+    normalizedCode === 'ALIGNMENT_DESTROYED' ||
     normalizedCode === 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' ||
     normalizedCode === 'ALIGNMENT_FORCED_CTC_FAILED'
   ) {
@@ -436,7 +429,8 @@ interface RunAccurateChunkedForcedCtcInput {
   audioIn: OfflineAudioBufferIdSource;
   segmentOut: OfflineSegmentBufferIdSource;
   anchorSegmentBuffer: OfflineSegmentBufferIdSource;
-  model: AlignmentAccurateModelConfig;
+  /** The engine's instance id and its model's transcript profile. */
+  native: { instanceId: string; profile: AlignmentModelProfile };
   granularity?: 'sentence' | 'word';
   language?: string;
   onProgress?: (progress: OrchestrationProgress) => void;
@@ -463,33 +457,21 @@ export async function runAccurateChunkedForcedCtc(
     'textIn'
   );
 
-  const [
-    audioInfoRaw,
-    anchorInfoRaw,
-    segmentOutInfoRaw,
-    referenceTextRaw,
-    resolvedModel,
-  ] = await Promise.all([
-    getPipelineAudioBufferInfo(audioInBufferId),
-    getPipelineSegmentBufferInfo(anchorSegmentBufferId),
-    getPipelineSegmentBufferInfo(segmentOutBufferId),
-    getOfflineTextBufferTextSlice(textInBufferId, 0, textInfo.utf16Length ?? 0),
-    resolveAlignmentOnnxPath(input.model),
-  ]);
-  const resolvedModelPath = resolvedModel.modelPath;
-  const resolvedVocabPath = resolvedModel.vocabPath;
-  const alignmentProfile = resolvedModel.profile;
+  const [audioInfoRaw, anchorInfoRaw, segmentOutInfoRaw, referenceTextRaw] =
+    await Promise.all([
+      getPipelineAudioBufferInfo(audioInBufferId),
+      getPipelineSegmentBufferInfo(anchorSegmentBufferId),
+      getPipelineSegmentBufferInfo(segmentOutBufferId),
+      getOfflineTextBufferTextSlice(
+        textInBufferId,
+        0,
+        textInfo.utf16Length ?? 0
+      ),
+    ]);
+  const instanceId = input.native.instanceId;
+  const alignmentProfile = input.native.profile;
   const languageOpt =
     typeof input.language === 'string' ? input.language : undefined;
-  const providerOpt =
-    input.model.provider !== undefined
-      ? encodeProviderRequest(input.model.provider)
-      : undefined;
-  const numThreadsOpt =
-    typeof input.model.numThreads === 'number'
-      ? input.model.numThreads
-      : undefined;
-
   const audioInfo = asOfflineAudioBufferInfo(audioInfoRaw);
   const anchorInfo = asOfflineSegmentBufferInfo(
     anchorInfoRaw,
@@ -519,7 +501,6 @@ export async function runAccurateChunkedForcedCtc(
     return {
       outputSegmentBufferId: segmentOutBufferId,
       segmentsWritten: 0,
-      sessionCreated: false,
     };
   }
 
@@ -528,7 +509,6 @@ export async function runAccurateChunkedForcedCtc(
     return {
       outputSegmentBufferId: segmentOutBufferId,
       segmentsWritten: 0,
-      sessionCreated: false,
     };
   }
 
@@ -541,11 +521,6 @@ export async function runAccurateChunkedForcedCtc(
   let createdLinkMap: SegmentLinkMapRef | undefined;
 
   let segmentsWritten = 0;
-  // The provider the native runs reported (the last one wins).
-  let executionProvider: string | undefined;
-  let providerAttempts: readonly ProviderAttempt[] | undefined;
-  // Any native run of the call created the session.
-  let sessionCreated = false;
   let consecutiveNoProgress = 0;
 
   try {
@@ -642,31 +617,19 @@ export async function runAccurateChunkedForcedCtc(
         try {
           nativeResult = parseNativeResult(
             await (async () => {
-              const vocabPath =
-                resolvedVocabPath.length > 0 ? resolvedVocabPath : undefined;
               const pcm = {
                 audioBufferId: audioInBufferId,
                 startSample: anchor.startSample,
                 sampleCount: anchorFrameCount,
               };
-              const raw = await SherpaOnnx.alignAccurateForcedCtcFromPcm(
-                resolvedModelPath,
+              return await SherpaOnnx.alignAccurateForcedCtcFromPcm(
+                instanceId,
                 preparedWindowText,
                 pcm,
                 audioInfo.sampleRate,
                 granularity,
-                languageOpt,
-                vocabPath,
-                providerOpt,
-                numThreadsOpt
+                languageOpt
               );
-              executionProvider =
-                executionProviderOfNativeResult(raw) ?? executionProvider;
-              providerAttempts =
-                providerAttemptsOfNativeResult(raw) ?? providerAttempts;
-              sessionCreated =
-                sessionCreated || sessionCreatedOfNativeResult(raw);
-              return raw;
             })()
           );
         } catch (error) {
@@ -888,9 +851,6 @@ export async function runAccurateChunkedForcedCtc(
       outputSegmentBufferId: segmentOutBufferId,
       segmentsWritten,
       linkMap,
-      ...(executionProvider ? { executionProvider } : {}),
-      ...(providerAttempts ? { providerAttempts } : {}),
-      sessionCreated,
       ...(warningCode ? { warningCode } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     };
