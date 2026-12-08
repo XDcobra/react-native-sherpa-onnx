@@ -453,6 +453,9 @@ TEST(CtcAlignmentProvider, TheInfoBelongsToTheCallAndNothingLeaksIntoTheNext) {
                std::exception);
   EXPECT_TRUE(reused.report.empty()) << reused.report;
   EXPECT_EQ(reused.execution_provider, "cpu");
+  // `next` built the session; the failed call is its own call, so the flag does not carry over.
+  EXPECT_TRUE(next.session_created);
+  EXPECT_FALSE(reused.session_created);
 }
 
 // Several runs of one logical call (chunks, windows, anchors) share one info; a cached session
@@ -761,18 +764,24 @@ TEST(CtcAlignmentGolden, ZeroEnMatchesExpectedWords) {
 }  // namespace
 
 // `session_created` says whether the call built the cached session (a cold call) or reused it.
-// The session is keyed by model path, provider and thread count.
+// The session is keyed by model path, requested provider string and thread count.
 TEST(CtcAlignmentProvider, SessionCreatedTellsAColdCallFromAWarmOne) {
   TinyAlignmentInput in;
   // The same model under a second path is another cache key.
   const std::string other =
       (std::filesystem::temp_directory_path() / "ctc_alignment_host_test_other.onnx").string();
   std::filesystem::copy_file(in.model, other, std::filesystem::copy_options::overwrite_existing);
+  struct Cleanup {
+    std::string path;
+    ~Cleanup() { std::filesystem::remove(path); }
+  } cleanup{other};
 
-  const auto run = [&](const std::string& model) {
+  const auto run = [&](const std::string& model, const std::string& provider = "cpu",
+                       int32_t threads = 0) {
     sherpa_onnx::ctc_alignment::ProviderInfo info;
     sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", 0, &info);
+        model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, provider, threads,
+        &info);
     return info.session_created;
   };
 
@@ -784,13 +793,23 @@ TEST(CtcAlignmentProvider, SessionCreatedTellsAColdCallFromAWarmOne) {
   EXPECT_TRUE(run(in.model));
   EXPECT_FALSE(run(in.model));
 
-  // Several runs of one call share one info: it stays true once a run built the session.
-  sherpa_onnx::ctc_alignment::ProviderInfo shared;
-  for (const std::string& model : {other, other}) {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", 0, &shared);
-  }
-  EXPECT_TRUE(shared.session_created);
+  // A thread-count change is another key, and so is the way back.
+  EXPECT_TRUE(run(in.model, "cpu", 1));
+  EXPECT_FALSE(run(in.model, "cpu", 1));
+  EXPECT_TRUE(run(in.model, "cpu", 0));
 
-  std::filesystem::remove(other);
+  // The key is the requested provider string, not the provider that ran: a list that ends on
+  // cpu is another key than "cpu" although both run on cpu.
+  EXPECT_TRUE(run(in.model, "no-such-provider\ncpu"));
+  EXPECT_FALSE(run(in.model, "no-such-provider\ncpu"));
+  EXPECT_TRUE(run(in.model, "cpu"));
+
+  // A failed build releases the cache, so the next good call builds again and reports it.
+  sherpa_onnx::ctc_alignment::ProviderInfo failed;
+  EXPECT_THROW(sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+                   in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
+                   "no-such-provider", 0, &failed),
+               std::exception);
+  EXPECT_TRUE(run(in.model));
+  EXPECT_FALSE(run(in.model));
 }

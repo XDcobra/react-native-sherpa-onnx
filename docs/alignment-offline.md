@@ -345,12 +345,10 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 console.log(write.segmentsWritten);
 ```
 
-**`write.sessionCreated`** (`boolean`). `true` when this call created or rebuilt the native alignment session, so its time includes the session init (a cold call); `false` when it reused the cached session (a warm call) or ran without an alignment model. The session is cached per model path, execution provider and thread count: aligning with model A, then B, then A again reports `true` each time, A twice in a row reports `true`, then `false`. Use it to tell cold from warm calls when measuring speed.
+**`write.sessionCreated`** (`boolean`). `true` when this call created or rebuilt the native alignment session, so its time includes the session init (a cold call); `false` when it reused the cached session (a warm call) or ran without an alignment model. The session is keyed by model path, the requested `provider` string and `numThreads`: a request `['coreml', 'cpu']` that falls back to cpu is not the same key as `'cpu'`, so the next call with `'cpu'` reports `true`. The cache is process-wide: it is shared by all alignment engines and survives `engine.destroy()`, so only the first call with a key in the process is cold. A call that runs the model per anchor (`accurate` with `segmentation.mode: 'auto'` or `source: 'vad'`) reports `true` when any of its runs created the session. Use it to tell cold from warm calls when measuring speed. See also `providerAttempts` in [Execution providers](./execution-providers.md).
 
 ```ts
-const cold = await engine.alignTextToAudio(textBuf, audioBuf, outA, accurateOptions);
-const warm = await engine.alignTextToAudio(textBuf, audioBuf, outB, accurateOptions);
-console.log(cold.sessionCreated, warm.sessionCreated); // true, false
+const { sessionCreated } = await engine.alignTextToAudio(textBuf, audioBuf, out, accurateOptions); // true on the first call with this model in the process
 ```
 
 **Cancel.** Pass an `AbortSignal` as `signal` (all modes). It is checked before the call starts. For `accurate` with `segmentation.mode: 'auto'` it is also checked before each anchor and before each retry of an anchor; an anchor that is already running in native code finishes first. The other modes run one native pass, so only an abort before it starts has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and the link map it created, and `segmentOut` stays empty. No `onProgress` call follows the rejection. If the signal aborts while the last anchor runs, the call still resolves.

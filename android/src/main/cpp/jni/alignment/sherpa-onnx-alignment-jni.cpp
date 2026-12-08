@@ -22,10 +22,10 @@ namespace {
 // What one native alignment call reports about its provider, into the caller's String[3]:
 // [0] the execution provider, [1] the attempt report JSON ("" when the call never reached a
 // session), [2] "true" when this call created or rebuilt the alignment session (sticky: a later
-// native run of the same call never turns it back to "false"). Called on success and after every catch has unwound, before the Java exception is
-// thrown (a JNI call with an exception pending is not allowed). An out-of-memory catch only sets
-// a flag: no Java string is allocated inside it. Paths and ONNX Runtime messages are not
-// Modified UTF-8, hence NewJStringUtf8.
+// native run of the same call never turns it back to "false"). Called on success and after
+// every catch has unwound, before the Java exception is thrown (a JNI call with an exception
+// pending is not allowed). An out-of-memory catch only sets a flag: no Java string is allocated
+// inside it. Paths and ONNX Runtime messages are not Modified UTF-8, hence NewJStringUtf8.
 void StoreProviderOut(JNIEnv* env, jobjectArray out,
                       const sherpa_onnx::ctc_alignment::ProviderInfo& info) noexcept {
   // Never throws and never leaves a Java exception pending: a failed allocation (here or in

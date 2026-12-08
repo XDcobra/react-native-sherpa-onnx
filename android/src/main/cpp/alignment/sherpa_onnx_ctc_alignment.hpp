@@ -81,16 +81,15 @@ struct ProviderInfo {
   std::string report;
   /**
    * True when a run of the call created (or rebuilt) the cached session instead of reusing it
-   * (first call, or another model path, provider or thread count than the cached one). It stays
-   * true across the several runs of one call, so a call that spans chunks reports it once.
+   * (first call, or another model path, requested provider or thread count than the cached one).
+   * Like the rest of the info it describes one run: a caller that spans several runs ORs it.
    */
   bool session_created = false;
 };
 
 /**
  * Mono float PCM at source_sample_rate Hz → 16 kHz → normalize → ORT → CTC → timings.
- * `info` (optional) is reset at the start of the call (except `session_created`, which only
- * accumulates) and filled with the call's provider.
+ * `info` (optional) is fully reset at the start of the run and filled with the run's provider.
  * @throws std::runtime_error (or other std::exception) on failure.
  */
 CtcAlignmentResult RunCtcAlignmentFromFloatPcm(

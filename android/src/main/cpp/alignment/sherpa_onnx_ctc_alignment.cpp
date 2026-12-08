@@ -1130,12 +1130,7 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     const std::string& provider,
     int32_t num_threads,
     ProviderInfo* info) {
-  if (info != nullptr) {
-    // A call spans several runs on one object: `session_created` keeps what an earlier run set.
-    const bool session_created = info->session_created;
-    *info = ProviderInfo{};
-    info->session_created = session_created;
-  }
+  if (info != nullptr) *info = ProviderInfo{};
 #if !defined(SHERPA_ONNX_HAS_ORT_C_API)
   (void)model_path;
   (void)text_utf8;

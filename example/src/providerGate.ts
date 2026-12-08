@@ -239,6 +239,7 @@ async function alignOnce(
       executionProvider?: string;
       providerAttempts?: readonly ProviderAttempt[];
       segmentsWritten?: number;
+      sessionCreated?: boolean;
     };
     const segs = await getOfflineSegmentBufferSegments(out, 0, 400);
     return {
@@ -246,6 +247,7 @@ async function alignOnce(
       executionProvider: r.executionProvider,
       attempts: r.providerAttempts?.map(attemptText),
       segmentsWritten: r.segmentsWritten,
+      sessionCreated: r.sessionCreated,
       segs: segs.length,
       ms: now() - t0,
     };

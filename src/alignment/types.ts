@@ -143,8 +143,11 @@ export interface AlignTextToAudioWriteResult {
   /**
    * True when this call created (or rebuilt) the native alignment session, so its time includes
    * the session init (a cold call); false when it reused the cached session (a warm call) or
-   * used no alignment model. The session is cached per model path, execution provider and
-   * thread count: aligning with model A, then B, then A again creates it each time.
+   * used no alignment model. The session is process-wide (all engines, kept after `destroy()`)
+   * and keyed by model path, the requested `provider` string and `numThreads`: aligning with
+   * model A, then B, then A again creates it each time, and a `['coreml', 'cpu']` request that
+   * fell back to cpu is another key than `'cpu'`. A call that runs the model per anchor
+   * reports true when any run created it.
    */
   sessionCreated: boolean;
   linkMap?: SegmentLinkMapRef;

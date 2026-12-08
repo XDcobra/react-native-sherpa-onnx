@@ -472,6 +472,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             return group.empty();
           });
           std::vector<SegRecord> records;
+          // One run per anchor, each resets providerInfo: a call is cold when any run built the session.
+          bool sessionCreated = false;
           for (size_t i = 0; i < anchors.size(); ++i) {
             const auto &group = mapped[i];
             if (group.empty()) continue;
@@ -505,6 +507,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   std::string("ALIGNMENT_CONSTRAINED_ACCURATE_FAILED: constrained accurate run failed for anchor ") +
                   std::to_string(i) + ": " + e.what());
             }
+            sessionCreated = sessionCreated || providerInfo.session_created;
             const std::string timingMode = alignmentTimingModeToSegmentTimingMode(chunkResult.timing_mode, "accurate");
             for (size_t itemIndex = 0; itemIndex < chunkResult.subtitles.size(); ++itemIndex) {
               const auto &item = chunkResult.subtitles[itemIndex];
@@ -559,7 +562,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             @"segmentsWritten": @((int)records.size()),
             @"executionProvider": SherpaExecutionProviderString(
                 providerInfo.execution_provider),
-            @"sessionCreated": @(providerInfo.session_created),
+            @"sessionCreated": @(sessionCreated),
             @"providerAttempts": SherpaProviderAttempts(
                 providerInfo.report),
           });
