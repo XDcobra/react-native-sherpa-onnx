@@ -2213,6 +2213,8 @@ export interface Spec extends TurboModule {
    * `options.numThreads`) until `destroyAlignment`; without it the engine runs the modes that
    * need no model. Rejects like the other engines' init: `ALIGNMENT_PROVIDER_FAILED` (phase
    * `init`) / `ALIGNMENT_INIT_FAILED` / `ALIGNMENT_OUT_OF_MEMORY`, each with `userInfo.attempts`.
+   * A `options.vocabPath` that cannot be read or is not a usable vocabulary is an
+   * `ALIGNMENT_INIT_FAILED` (empty attempts), not a silent switch to the English defaults.
    */
   initializeAlignment(
     instanceId: string,
@@ -2235,7 +2237,12 @@ export interface Spec extends TurboModule {
     }>;
   }>;
 
-  /** Free the engine's model once the call that runs is done. Calls queued behind it reject with `ALIGNMENT_DESTROYED`. */
+  /**
+   * Free the engine's model at once. A native call that runs keeps its own reference and
+   * finishes (the memory goes when it returns); a call that has not started, or starts later,
+   * rejects with `ALIGNMENT_DESTROYED`, on both platforms. The JS engine waits for its own
+   * calls before it calls this. An unknown id resolves.
+   */
   destroyAlignment(instanceId: string): Promise<void>;
 
   /**

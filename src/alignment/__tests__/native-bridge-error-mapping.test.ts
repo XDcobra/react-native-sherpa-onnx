@@ -126,15 +126,17 @@ describe('alignment/native bridge error mapping', () => {
     jest.clearAllMocks();
   });
 
-  test('propagates ALIGNMENT_MODEL_LOAD_FAILED from native accurate slice call', async () => {
+  test('propagates ALIGNMENT_DESTROYED from native accurate slice call', async () => {
     const native = SherpaOnnx as unknown as {
       alignAccurateFromPcm: jest.Mock;
     };
     native.alignAccurateFromPcm.mockRejectedValueOnce(
       Object.assign(
-        new Error('ALIGNMENT_MODEL_LOAD_FAILED: model load failed'),
+        new Error(
+          'ALIGNMENT_DESTROYED: the alignment engine has been destroyed'
+        ),
         {
-          code: 'ALIGNMENT_MODEL_LOAD_FAILED',
+          code: 'ALIGNMENT_DESTROYED',
         }
       )
     );
@@ -152,7 +154,7 @@ describe('alignment/native bridge error mapping', () => {
         },
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_MODEL_LOAD_FAILED' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
   });
 
   test('propagates OFFLINE_OOM from native forced-ctc call', async () => {

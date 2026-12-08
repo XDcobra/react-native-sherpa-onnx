@@ -71,7 +71,7 @@ describe('createAlignment', () => {
 
     expect(typeof engine.alignTextToAudio).toBe('function');
     expect(typeof engine.destroy).toBe('function');
-    expect(engine.instanceId).toMatch(/^alignment_\d+$/);
+    expect(engine.instanceId).toMatch(/^alignment_[a-z0-9]+_\d+$/);
   });
 
   it('creates an engine without a model natively with no model fields', async () => {
@@ -112,11 +112,41 @@ describe('createAlignment', () => {
     expect(engine.providerAttempts).toHaveLength(1);
   });
 
+  it('rejects an invalid provider before model detection and any native call', async () => {
+    const detect = (
+      SherpaOnnx as unknown as { detectAlignmentModel: jest.Mock }
+    ).detectAlignmentModel;
+
+    await expect(
+      createAlignment({
+        model: { modelSource: { kind: 'fs', path: '/m' }, provider: '' },
+      })
+    ).rejects.toMatchObject({ code: 'PROVIDER_INVALID_REQUEST' });
+    expect(detect).not.toHaveBeenCalled();
+    expect(native.initializeAlignment).not.toHaveBeenCalled();
+  });
+
   it('gives every engine its own instance id', async () => {
     const a = await createAlignment();
     const b = await createAlignment();
 
     expect(a.instanceId).not.toBe(b.instanceId);
+  });
+
+  it('never repeats an id after the JS context starts again (a reload)', async () => {
+    const before = await createAlignment();
+    // A reload loads the module again: its counter starts at 1, the ids still differ.
+    let after: string | undefined;
+    await jest.isolateModulesAsync(async () => {
+      const reloaded = require('../engine') as typeof import('../engine');
+      after = (await reloaded.createAlignment()).instanceId;
+    });
+
+    expect(after).toMatch(/^alignment_[a-z0-9]+_1$/);
+    expect(after).not.toBe(before.instanceId);
+    expect(after?.replace(/_1$/, '')).not.toBe(
+      before.instanceId.replace(/_\d+$/, '')
+    );
   });
 
   it('destroy frees the native engine once and is idempotent', async () => {

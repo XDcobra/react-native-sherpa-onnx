@@ -35,7 +35,7 @@ Granularity rules:
 For `vad` mode, mismatch behavior is deterministic by design:
 - `textUnits > vadAnchors`: multiple text units can be merged into one anchor/segment.
 - `vadAnchors > textUnits`: extra anchors remain unmapped (reported in diagnostics).
-- `vadAnchorCount = 0`: valid success path with `segmentsWritten = 0` (no reject).
+- No speech anchors: valid success path with `segmentsWritten = 0` (no reject).
 
 For `accurate` with segmentation auto:
 - `asrMediated` requires caller-provided hypothesis token timestamps.
@@ -348,7 +348,7 @@ console.log(engine.executionProvider); // 'coreml', or 'cpu' when it fell back
 
 `model.provider` is a `ProviderRequest`: a string is one attempt, a list is tried in order, nothing is added. `model.numThreads` is an integer >= 1. `engine.executionProvider` names the attempt that created the model and `engine.providerAttempts` lists every attempt (see [Execution providers](./execution-providers.md)). Every engine owns its own model: two engines hold two models, and `destroy()` of one frees only its own.
 
-A model that cannot be created rejects `createAlignment`, like every other engine: `ALIGNMENT_PROVIDER_FAILED` (every attempt failed and the last one was not `cpu`; `error.userInfo` is `{ provider, phase: 'init', attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY` (`error.userInfo.attempts`). Memory: the model and its working memory stay allocated until `destroy()`; see [Memory and models](./memory-and-models.md).
+A model that cannot be created rejects `createAlignment`, like every other engine: `ALIGNMENT_PROVIDER_FAILED` (every attempt failed and the last one was not `cpu`; `error.userInfo` is `{ provider, phase: 'init', attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY` (`error.userInfo.attempts`). A vocabulary the engine was given (the `vocab.json` that model detection found in the model folder, or `customConfig.vocab`) that cannot be read or is not a usable vocabulary rejects `ALIGNMENT_INIT_FAILED` too, with an empty `attempts`: the engine never falls back to the English defaults for it, which would give wrong timings without a notice. Without a vocabulary the engine uses the English defaults. Memory: the model and its working memory stay allocated until `destroy()`; see [Memory and models](./memory-and-models.md).
 
 ### `engine.alignTextToAudio(textIn, audioIn, segmentOut, options)`
 
@@ -395,7 +395,7 @@ const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 
 ### `engine.destroy()`
 
-Frees the engine's model. A call that is running finishes first; calls made afterwards throw `ALIGNMENT_DESTROYED`. Calling it again does nothing.
+Frees the engine's model. The `alignTextToAudio` calls of this engine that are running finish first, a `segmentation.mode: 'auto'` run with all of its anchors included; the promise resolves after the model is freed. Calls made after `destroy()` throw `ALIGNMENT_DESTROYED`. Calling it again returns the same promise. Android and iOS behave the same.
 
 ```ts
 destroy(): Promise<void>;
@@ -561,7 +561,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | --- | --- |
 | `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` | text buffer id not found |
 | `ALIGNMENT_PROVIDER_FAILED` | Thrown by `createAlignment`: no provider of `model.provider` could create the model (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them). Thrown by a call: a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a `model.provider` list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
-| `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be created and the last attempt was `cpu` (or none was made); `error.userInfo.attempts` lists the attempts |
+| `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be created and the last attempt was `cpu` (or none was made), or the vocabulary it was given is unreadable or not usable; `error.userInfo.attempts` lists the attempts (empty when none was made) |
 | `PROVIDER_INVALID_REQUEST` | The `model.provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` | expected `txt_off_*`, wrong kind |
 | `ALIGNMENT_TEXT_BUFFER_EMPTY` | text buffer empty or not populated |
@@ -574,6 +574,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_INVALID_STATE` | output segment buffer already populated |
 | `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
 | `ALIGNMENT_DESTROYED` | a call after `engine.destroy()` |
+| `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: releasing the native resources failed (Android: also when the module is shutting down) |
 | `ALIGNMENT_CHUNKS_MISSING` | estimated mode without `segmentSampleCounts` |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |

@@ -387,7 +387,6 @@ function mapNativeAsrMediatedError(error: unknown): AsrMediatedRuntimeError {
   }
 
   if (
-    normalizedCode === 'ALIGNMENT_MODEL_LOAD_FAILED' ||
     normalizedCode === 'ALIGNMENT_MODEL_MISSING' ||
     normalizedCode === 'ALIGNMENT_DESTROYED' ||
     normalizedCode === 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' ||

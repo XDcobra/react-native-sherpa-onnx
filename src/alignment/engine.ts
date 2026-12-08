@@ -359,12 +359,19 @@ export interface AlignmentEngine {
   readonly providerAttempts: readonly ProviderAttempt[];
   alignTextToAudio: AlignTextToAudioFn;
   /**
-   * Frees the model. A call that runs finishes first; calls made after `destroy()` throw
-   * `ALIGNMENT_DESTROYED`. Calling it again does nothing.
+   * Frees the model. The `alignTextToAudio` calls of this engine that are running (a
+   * `segmentation.mode: 'auto'` run included, all of its anchors) finish first and the promise
+   * resolves after the model is freed; calls made after `destroy()` throw `ALIGNMENT_DESTROYED`.
+   * Calling it again returns the same promise.
    */
   destroy(): Promise<void>;
 }
 
+// Engine ids are unique per JS context: the counter starts again at 1 after a reload, and the
+// token keeps a native engine that outlived the old context from ever sharing an id with a new one.
+const alignmentContextToken = `${Date.now().toString(36)}${Math.random()
+  .toString(36)
+  .slice(2, 8)}`;
 let alignmentInstanceCounter = 0;
 
 /**
@@ -392,20 +399,24 @@ export async function createAlignment(
   }
   const modelConfig = engineOptions?.model;
   let resolved: AlignmentResolvedModelPaths | undefined;
+  // Everything that can be checked without touching the files is checked before model detection
+  // (which may copy the model).
+  let encodedProvider: string | undefined;
   if (modelConfig !== undefined) {
     validateModelOptions(modelConfig);
+    if (modelConfig.provider !== undefined) {
+      encodedProvider = encodeProviderRequest(modelConfig.provider);
+    }
     resolved = await resolveAlignmentOnnxPath(modelConfig);
   }
 
-  const instanceId = `alignment_${++alignmentInstanceCounter}`;
+  const instanceId = `alignment_${alignmentContextToken}_${++alignmentInstanceCounter}`;
   const bridgeOptions: AlignmentInitBridgeOptions = {
     ...(resolved ? { modelPath: resolved.modelPath } : {}),
     ...(resolved && resolved.vocabPath.length > 0
       ? { vocabPath: resolved.vocabPath }
       : {}),
-    ...(modelConfig?.provider !== undefined
-      ? { provider: encodeProviderRequest(modelConfig.provider) }
-      : {}),
+    ...(encodedProvider !== undefined ? { provider: encodedProvider } : {}),
     ...(modelConfig?.numThreads !== undefined
       ? { numThreads: modelConfig.numThreads }
       : {}),
@@ -416,6 +427,10 @@ export async function createAlignment(
   );
 
   let destroyed = false;
+  let destroyPromise: Promise<void> | undefined;
+  // The runs of this engine that have started: destroy() waits for them, so a run with several
+  // native calls (segmentation.mode 'auto': one per anchor) is never cut off between two of them.
+  const running = new Set<Promise<unknown>>();
 
   const guardNotDestroyed = () => {
     if (destroyed) {
@@ -441,13 +456,19 @@ export async function createAlignment(
       );
     }
 
-    return runAlignTextToAudio(
+    const run = runAlignTextToAudio(
       { instanceId, profile: resolved?.profile },
       textIn,
       audioIn,
       segmentOut,
       options
     );
+    running.add(run);
+    try {
+      return await run;
+    } finally {
+      running.delete(run);
+    }
   };
 
   return {
@@ -455,10 +476,16 @@ export async function createAlignment(
     ...(resolved ? { executionProvider: executionProviderOf(initResult) } : {}),
     providerAttempts: resolved ? providerAttemptsOf(initResult) : [],
     alignTextToAudio,
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyAlignment(instanceId);
+    destroy(): Promise<void> {
+      if (destroyPromise === undefined) {
+        // New calls reject from here on; the runs that started finish, then the model is freed.
+        destroyed = true;
+        destroyPromise = (async () => {
+          await Promise.allSettled([...running]);
+          await SherpaOnnx.destroyAlignment(instanceId);
+        })();
+      }
+      return destroyPromise;
     },
   };
 }
