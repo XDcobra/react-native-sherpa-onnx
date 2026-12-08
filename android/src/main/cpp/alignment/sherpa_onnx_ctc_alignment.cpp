@@ -854,6 +854,16 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
         "GetAllocatorWithDefaultOptions failed");
   }
 
+  // Invalid options are rejected before the cache is touched: they must not evict a good session.
+  if (num_threads < 0) {
+    throw std::runtime_error(
+        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
+  }
+  if (num_threads >= 1 && g_ort_cache.api->SetIntraOpNumThreads == nullptr) {
+    throw std::runtime_error(
+        "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
+  }
+
   if (g_ort_cache.session != nullptr && g_ort_cache.model_path == model_path &&
       g_ort_cache.provider == provider &&
       g_ort_cache.num_threads == num_threads) {
@@ -872,14 +882,6 @@ static void EnsureOrtSessionCacheLocked(const std::string& model_path,
   if (g_ort_cache.session_options != nullptr) {
     g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
     g_ort_cache.session_options = nullptr;
-  }
-  if (num_threads < 0) {
-    throw std::runtime_error(
-        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
-  }
-  if (num_threads >= 1 && g_ort_cache.api->SetIntraOpNumThreads == nullptr) {
-    throw std::runtime_error(
-        "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
   }
   // The init attempt list (ProviderLadder.h): the caller's providers in order;
   // the cache key stays the requested provider.

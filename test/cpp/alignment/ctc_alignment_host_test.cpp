@@ -813,3 +813,23 @@ TEST(CtcAlignmentProvider, SessionCreatedTellsAColdCallFromAWarmOne) {
   EXPECT_TRUE(run(in.model));
   EXPECT_FALSE(run(in.model));
 }
+
+// A call with invalid options is rejected before it touches the cached session: it must not
+// evict the session a valid call built.
+TEST(CtcAlignmentProvider, InvalidThreadCountKeepsTheCachedSession) {
+  TinyAlignmentInput in;
+  const auto run = [&](int32_t threads, sherpa_onnx::ctc_alignment::ProviderInfo* info) {
+    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
+        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", threads,
+        info);
+  };
+  sherpa_onnx::ctc_alignment::ProviderInfo warmup;
+  run(0, &warmup);
+
+  sherpa_onnx::ctc_alignment::ProviderInfo rejected;
+  EXPECT_THROW(run(-1, &rejected), std::exception);
+
+  sherpa_onnx::ctc_alignment::ProviderInfo after;
+  run(0, &after);
+  EXPECT_FALSE(after.session_created);
+}
