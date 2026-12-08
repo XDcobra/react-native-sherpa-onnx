@@ -59,14 +59,8 @@ class NativeRunExceptionTest : public ::testing::Test {
   void SetUp() override {
     fake_engine::Reset();
     // The pre-check reads the device facts and ONNX Runtime's list; the host build has no
-    // XNNPACK / NNAPI, the fake engines take any. Android API 33 with a sherpa-onnx build
-    // that has everything; the Core ML tests say iOS.
+    // XNNPACK / NNAPI, the fake engines take any. Android API 33; the Core ML tests say iOS.
     SetAndroid(33);
-    sherpa_onnx::SherpaBuildFacts facts;
-    facts.nnapi_runtime_check = true;
-    facts.coreml_options = true;
-    facts.nnapi_xnnpack_options = true;
-    sherpa_onnx::SetSherpaBuildFactsForTesting(facts);
     sherpa_onnx::SetOrtAvailableProvidersForTesting(
         {"CoreMLExecutionProvider", "XnnpackExecutionProvider", "NnapiExecutionProvider",
          "CPUExecutionProvider"});
@@ -87,7 +81,6 @@ class NativeRunExceptionTest : public ::testing::Test {
   void TearDown() override {
     sherpa_onnx::ClearOrtAvailableProvidersForTesting();
     sherpa_onnx::ClearHostFactsForTesting();
-    sherpa_onnx::ClearSherpaBuildFactsForTesting();
     // No handle, stream or result may leak, whatever path a call took.
     EXPECT_EQ(S().liveHandles, 0);
     EXPECT_EQ(S().liveStreams, 0);
@@ -984,20 +977,6 @@ TEST_F(NativeRunExceptionTest, EveryEngineUnknownProviderIsAnUnavailableAttempt)
     EXPECT_FALSE(r.ok) << e.name;
     EXPECT_TRUE(S().createdSteps.empty()) << e.name;
     EXPECT_NE(r.report.find("\"reason\":\"unknown_provider\""), std::string::npos) << e.name << r.report;
-  }
-}
-
-TEST_F(NativeRunExceptionTest, EveryEngineSherpaBuildWithoutNnapiMakesItNotCompiledForSherpaEnginesOnly) {
-  sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
-  for (const Engine& e : AllEngines()) {
-    fake_engine::Reset();
-    const auto r = e.init("nnapi");
-    const bool ownSession = std::string(e.name) == "speaker embedding";
-    (void)ownSession;
-    // Every engine of this matrix builds through sherpa-onnx's C API.
-    EXPECT_FALSE(r.ok) << e.name;
-    EXPECT_TRUE(S().createdSteps.empty()) << e.name;
-    EXPECT_NE(r.report.find("\"reason\":\"not_compiled\""), std::string::npos) << e.name << r.report;
   }
 }
 

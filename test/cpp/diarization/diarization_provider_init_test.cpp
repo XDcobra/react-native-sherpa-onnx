@@ -104,7 +104,6 @@ TEST(DiarizationProviderInit, AFailingCpuModelStaysAModelError) {
 class PyannoteOwnSessionProviderTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
     sherpa_onnx::SetOrtProviderApplyObserverForTesting(
         [this](const sherpa_onnx::OrtProviderAttempt& a) { applied_.push_back(a); });
     dir_ = std::filesystem::temp_directory_path() / "sherpa-onnx-pyannote-provider-test";
@@ -112,7 +111,6 @@ class PyannoteOwnSessionProviderTest : public ::testing::Test {
   }
   void TearDown() override {
     sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
-    sherpa_onnx::ClearSherpaBuildFactsForTesting();
     sherpa_onnx::ClearHostFactsForTesting();
     sherpa_onnx::ClearOrtAvailableProvidersForTesting();
     std::error_code ec;

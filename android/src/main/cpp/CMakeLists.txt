@@ -805,13 +805,6 @@ endif()
 if(USE_LEXBOR AND LEXBOR_INCLUDE_DIR)
     target_include_directories(sherpaonnx PRIVATE ${LEXBOR_INCLUDE_DIR})
 endif()
-# What the linked sherpa-onnx prebuilt can do (Gradle passes them): ort/SherpaBuildFacts.h.
-if(DEFINED SHERPA_ONNX_PREBUILT_VERSION)
-    target_compile_definitions(sherpaonnx PRIVATE SHERPA_ONNX_PREBUILT_VERSION="${SHERPA_ONNX_PREBUILT_VERSION}")
-endif()
-if(DEFINED SHERPA_ONNX_BUILD_FACTS AND NOT SHERPA_ONNX_BUILD_FACTS STREQUAL "")
-    target_compile_definitions(sherpaonnx PRIVATE SHERPA_ONNX_BUILD_FACTS="${SHERPA_ONNX_BUILD_FACTS}")
-endif()
 # When USE_FFMPEG=OFF, do NOT define HAVE_FFMPEG at all. Then #ifdef HAVE_FFMPEG is false
 # in C++ and the stub (#else) branches are used — no FFmpeg headers needed.
 if(USE_FFMPEG)

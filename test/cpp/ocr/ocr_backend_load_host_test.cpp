@@ -102,8 +102,7 @@ TEST(OcrBackendLoad, ANonStandardExceptionAlsoReleasesTheBackend) {
   EXPECT_NE(r.ladder.ReportJson().find("\"kind\":\"init_failed\""), std::string::npos);
 }
 
-TEST(OcrBackendLoad, OwnSessionsTryNnapiWhateverTheSherpaBuild) {
-  SetSherpaBuildFactsForTesting(SherpaBuildFacts{});
+TEST(OcrBackendLoad, OwnSessionsTryNnapi) {
   SetHostFactsForTesting([] {
     HostFacts f;
     f.platform = HostPlatform::kAndroid;
@@ -113,7 +112,6 @@ TEST(OcrBackendLoad, OwnSessionsTryNnapiWhateverTheSherpaBuild) {
   SetOrtAvailableProvidersForTesting({"NnapiExecutionProvider", "CPUExecutionProvider"});
   Counters c;
   OcrBackendLoad r = LoadOcrBackend("fake", "/m", Options("nnapi"), Factory(&c, ""));
-  ClearSherpaBuildFactsForTesting();
   ClearHostFactsForTesting();
   ClearOrtAvailableProvidersForTesting();
   EXPECT_TRUE(r.ladder.ok);

@@ -72,22 +72,12 @@ HostFacts Ios(int major, int minor = 0) {
   return f;
 }
 
-SherpaBuildFacts AllSherpaFacts() {
-  SherpaBuildFacts f;
-  f.nnapi_runtime_check = true;
-  f.coreml_options = true;
-  f.nnapi_xnnpack_options = true;
-  f.qnn = true;
-  f.qnn_engine_config = true;
-  return f;
-}
 
 // Restores the process-wide test overrides after each test.
 class ProviderLadderTest : public ::testing::Test {
  protected:
   void SetUp() override {
     SetHostFactsForTesting(Android(33));
-    SetSherpaBuildFactsForTesting(AllSherpaFacts());
     // The host build lacks XNNPACK / NNAPI: say what a device build lists.
     SetOrtAvailableProvidersForTesting({"CoreMLExecutionProvider", "XnnpackExecutionProvider",
                                         "NnapiExecutionProvider", "QNNExecutionProvider",
@@ -95,7 +85,6 @@ class ProviderLadderTest : public ::testing::Test {
   }
   void TearDown() override {
     ClearHostFactsForTesting();
-    ClearSherpaBuildFactsForTesting();
     ClearOrtAvailableProvidersForTesting();
   }
 };
@@ -344,103 +333,6 @@ TEST_F(ProviderLadderTest, NnapiBelowApi27WithAListLandsOnTheNextEntry) {
   EXPECT_EQ(Outcomes(res), (V{"nnapi:unavailable/os_version", "cpu:created"}));
 }
 
-TEST_F(ProviderLadderTest, SherpaBuildWithoutNnapiMakesItNotCompiledForSherpaEnginesOnly) {
-  SetSherpaBuildFactsForTesting(SherpaBuildFacts{});  // the android-21 prebuilt
-  for (int api : {27, 33, 35}) {
-    SetHostFactsForTesting(Android(api));
-    Recorder sherpa;
-    auto res = sherpa.Run("nnapi", EngineKind::kSherpa);
-    EXPECT_EQ(Outcomes(res), (V{"nnapi:unavailable/not_compiled"})) << api;
-    EXPECT_TRUE(sherpa.built.empty());
-    Recorder own;
-    res = own.Run("nnapi", EngineKind::kOwnSession);
-    EXPECT_TRUE(res.ok) << api;
-    EXPECT_EQ(res.execution_provider, "nnapi");
-  }
-  // Below API 27 the OS version is named first.
-  SetHostFactsForTesting(Android(24));
-  Recorder r;
-  EXPECT_EQ(Outcomes(r.Run("nnapi")), (V{"nnapi:unavailable/os_version"}));
-}
-
-TEST_F(ProviderLadderTest, PrebuiltVersionCodeIsParsedFromTheTag) {
-  EXPECT_EQ(SherpaPrebuiltVersionCode("2.0.1-2"), 20001);
-  EXPECT_EQ(SherpaPrebuiltVersionCode("2.0.4-1"), 20004);
-  EXPECT_EQ(SherpaPrebuiltVersionCode("2.0.4"), 20004);
-  EXPECT_EQ(SherpaPrebuiltVersionCode("1.12.31"), 11231);
-  EXPECT_EQ(SherpaPrebuiltVersionCode("10.2.3-rc1"), 100203);
-  for (const char* garbage : {"", "unknown", "v2.0.1", "2.0", "2..1", "2.0.x", "2.100.1", "-1.0.0"}) {
-    EXPECT_EQ(SherpaPrebuiltVersionCode(garbage), 0) << garbage;
-  }
-}
-
-TEST_F(ProviderLadderTest, BuildFactsComeFromThePrebuiltVersion) {
-  const HostPlatform android = HostPlatform::kAndroid;
-  // The android-21 prebuilts: nothing but QNN (arm64 only).
-  SherpaBuildFacts f = DeriveSherpaBuildFacts("2.0.1-2", "", android, true);
-  EXPECT_FALSE(f.nnapi_runtime_check);
-  EXPECT_FALSE(f.coreml_options);
-  EXPECT_FALSE(f.nnapi_xnnpack_options);
-  EXPECT_TRUE(f.qnn);
-  // No sherpa-onnx C API forwards a QNN configuration: never from a version.
-  EXPECT_FALSE(f.qnn_engine_config);
-  EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.9-1", "", android, true).qnn_engine_config);
-  EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.1-2", "", android, false).qnn);
-  EXPECT_FALSE(DeriveSherpaBuildFacts("2.0.1-1", "", HostPlatform::kIos, true).qnn);
-  // 2.0.4: UP-1 and #4353 (Q4), never UP-2 from a version.
-  f = DeriveSherpaBuildFacts("2.0.4-1", "", android, true);
-  EXPECT_TRUE(f.nnapi_runtime_check);
-  EXPECT_TRUE(f.coreml_options);
-  EXPECT_FALSE(f.nnapi_xnnpack_options);
-  f = DeriveSherpaBuildFacts("9.0.0-1", "", HostPlatform::kIos, true);
-  EXPECT_FALSE(f.nnapi_xnnpack_options);
-  // An unknown version is the conservative answer.
-  EXPECT_EQ(DeriveSherpaBuildFacts("garbage", "", android, true), SherpaBuildFacts{});
-  EXPECT_EQ(DeriveSherpaBuildFacts("", "", android, true), SherpaBuildFacts{});
-}
-
-TEST_F(ProviderLadderTest, BuildFactsOverrideReplacesTheVersion) {
-  // A locally built UP-1 AAR on top of a 2.0.1 tag.
-  std::string problem;
-  SherpaBuildFacts f =
-      DeriveSherpaBuildFacts("2.0.1-2", "nnapi_runtime_check, QNN", HostPlatform::kAndroid, true, &problem);
-  EXPECT_TRUE(f.nnapi_runtime_check);
-  EXPECT_TRUE(f.qnn);
-  EXPECT_FALSE(f.coreml_options);
-  EXPECT_TRUE(problem.empty());
-  EXPECT_FALSE(f.qnn_engine_config);
-  f = DeriveSherpaBuildFacts("2.0.1-2", "qnn,qnn_engine_config", HostPlatform::kAndroid, true, &problem);
-  EXPECT_TRUE(f.qnn_engine_config);
-  EXPECT_TRUE(problem.empty());
-  // A #4353 xcframework.
-  f = DeriveSherpaBuildFacts("2.0.1-1", "coreml_options", HostPlatform::kIos, true);
-  EXPECT_TRUE(f.coreml_options);
-  EXPECT_FALSE(f.nnapi_runtime_check);
-  // `none` turns every fact off, also those a version would imply.
-  EXPECT_EQ(DeriveSherpaBuildFacts("2.0.4-1", "none", HostPlatform::kAndroid, true), SherpaBuildFacts{});
-  f = DeriveSherpaBuildFacts("2.0.4-1", "nnapi_xnnpack_options,bogus", HostPlatform::kAndroid, true,
-                             &problem);
-  EXPECT_TRUE(f.nnapi_xnnpack_options);
-  EXPECT_FALSE(f.coreml_options);
-  EXPECT_EQ(problem, "bogus");
-  // Blank is unset: the version decides.
-  EXPECT_TRUE(DeriveSherpaBuildFacts("2.0.4-1", "  ", HostPlatform::kAndroid, true).coreml_options);
-}
-
-TEST_F(ProviderLadderTest, CurrentBuildFactsAreThoseOfThisBuildsDefines) {
-  ClearSherpaBuildFactsForTesting();
-#if defined(__aarch64__)
-  constexpr bool kArm64 = true;
-#else
-  constexpr bool kArm64 = false;
-#endif
-  // The host build passes no prebuilt version: the conservative answer.
-  EXPECT_EQ(CurrentSherpaBuildFacts(),
-            DeriveSherpaBuildFacts(SHERPA_ONNX_PREBUILT_VERSION, SHERPA_ONNX_BUILD_FACTS,
-                                   HostPlatform::kMacos, kArm64));
-  EXPECT_EQ(CurrentSherpaBuildFacts(), SherpaBuildFacts{});
-}
-
 TEST_F(ProviderLadderTest, CoreMlOnAndroidIsPlatform) {
   Recorder r;
   const auto res = r.Run("coreml\nxnnpack");
@@ -518,32 +410,6 @@ TEST_F(ProviderLadderTest, QnnIsAnOrdinaryPrecheckedAttempt) {
     // The SDK's own sessions.
     Recorder r;
     EXPECT_EQ(Outcomes(r.Run("qnn", EngineKind::kOwnSession)), (V{"qnn:unavailable/not_compiled"}));
-  }
-  {
-    // A sherpa-onnx build without QNN (an armeabi-v7a or locally built library).
-    SherpaBuildFacts facts = AllSherpaFacts();
-    facts.qnn = false;
-    SetSherpaBuildFactsForTesting(facts);
-    Recorder r;
-    const auto res = r.Run("qnn");
-    EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
-    EXPECT_NE(res.attempts[0].message.find("no QNN compiled in"), std::string::npos);
-    SetSherpaBuildFactsForTesting(AllSherpaFacts());
-  }
-  {
-    // A sherpa-onnx C API without a QNN configuration (every prebuilt today): sherpa-onnx would
-    // start QNN with an empty backend library and crash, so the attempt never starts.
-    SherpaBuildFacts facts = AllSherpaFacts();
-    facts.qnn_engine_config = false;
-    SetSherpaBuildFactsForTesting(facts);
-    Recorder r;
-    const auto res = r.Run("qnn");
-    EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/not_compiled"}));
-    EXPECT_NE(res.attempts[0].message.find("passes no QNN backend library"), std::string::npos);
-    EXPECT_TRUE(r.built.empty());
-    Recorder r2;
-    EXPECT_EQ(Outcomes(r2.Run("qnn\ncpu")), (V{"qnn:unavailable/not_compiled", "cpu:created"}));
-    SetSherpaBuildFactsForTesting(AllSherpaFacts());
   }
   {
     // QNN in the build and an engine with a QNN implementation: built, nothing else added.
@@ -646,19 +512,12 @@ TEST_F(ProviderLadderTest, SherpaEnginesGetTheEntryAsPassed) {
   SetHostFactsForTesting(Ios(17));
   ASSERT_TRUE(r.Run("coreml:" + file).ok);
   EXPECT_EQ(r.built, (V{"coreml:" + file}));
-  // A prebuilt that ignores the provider keys still gets the whole entry: sherpa-onnx
-  // applies the session keys of the file (the SDK logs once which keys it ignores).
-  SetSherpaBuildFactsForTesting(SherpaBuildFacts{});
-  Recorder old;
-  ASSERT_TRUE(old.Run("coreml:" + file).ok);
-  EXPECT_EQ(old.built, (V{"coreml:" + file}));
   // The SDK's own sessions get the entry too.
   Recorder own;
   ASSERT_TRUE(own.Run("coreml:" + file, EngineKind::kOwnSession).ok);
   EXPECT_EQ(own.built, (V{"coreml:" + file}));
   // So do cpu, xnnpack and nnapi.
   SetHostFactsForTesting(Android(33));
-  SetSherpaBuildFactsForTesting(AllSherpaFacts());
   for (const char* name : {"cpu", "xnnpack", "nnapi"}) {
     const std::string other = dir.Write(std::string(name) + ".config", "SessionConfig.a.b=1\n");
     Recorder each;

@@ -374,7 +374,6 @@ TEST(CtcAlignmentProvider, OwnSessionGetsNnapiAndTheKeysOfItsFile) {
       (std::filesystem::temp_directory_path() / "sherpa-onnx-alignment-nnapi.config").string();
   std::ofstream(file) << "NNAPI_FLAG_USE_FP16=1\n";
   std::vector<sherpa_onnx::OrtProviderAttempt> applied;
-  sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
   sherpa_onnx::HostFacts android;
   android.platform = sherpa_onnx::HostPlatform::kAndroid;
   android.android_api = 33;
@@ -392,7 +391,6 @@ TEST(CtcAlignmentProvider, OwnSessionGetsNnapiAndTheKeysOfItsFile) {
   }
   const std::string report = info.report;
   sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
-  sherpa_onnx::ClearSherpaBuildFactsForTesting();
   sherpa_onnx::ClearHostFactsForTesting();
   sherpa_onnx::ClearOrtAvailableProvidersForTesting();
   std::remove(file.c_str());
@@ -409,7 +407,6 @@ TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
       (std::filesystem::temp_directory_path() / "sherpa-onnx-alignment-coreml.config").string();
   std::ofstream(file) << "ModelFormat=MLProgram\nMLComputeUnits=CPUOnly\n";
   std::vector<sherpa_onnx::OrtProviderAttempt> applied;
-  sherpa_onnx::SetSherpaBuildFactsForTesting(sherpa_onnx::SherpaBuildFacts{});
   sherpa_onnx::SetOrtProviderApplyObserverForTesting(
       [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
   sherpa_onnx::ctc_alignment::ProviderInfo info;
@@ -421,7 +418,6 @@ TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
   }
   const std::string report = info.report;
   sherpa_onnx::SetOrtProviderApplyObserverForTesting({});
-  sherpa_onnx::ClearSherpaBuildFactsForTesting();
   std::remove(file.c_str());
   ASSERT_EQ(applied.size(), 1u) << report;
   EXPECT_EQ(applied[0].provider, "coreml");

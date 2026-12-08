@@ -14,8 +14,6 @@
  * - the OS version (`os_version`: nnapi below Android API 27, coreml below
  *   iOS 15.1),
  * - the execution providers ONNX Runtime lists (`not_compiled`),
- * - the sherpa-onnx build (`not_compiled`: ort/SherpaBuildFacts.h; the SDK's own
- *   sessions do not depend on it),
  * - the config file and a scratch append of the keys on throw-away session
  *   options (`options_rejected`).
  * An attempt that passes is built (`build`, guarded): created, or `failed` /
@@ -42,7 +40,6 @@
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
-#include "ort/SherpaBuildFacts.h"
 
 namespace sherpa_onnx {
 
@@ -129,10 +126,10 @@ struct PrecheckResult {
   std::string message;
 };
 
-/** The pre-check of one entry (see the file comment). Reads CurrentHostFacts() and CurrentSherpaBuildFacts(). */
+/** The pre-check of one entry (see the file comment). Reads CurrentHostFacts(). */
 PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& engine);
 
-/** The step for an entry that passed the pre-check. Logs once when sherpa engines ignore its keys. */
+/** The step for an entry that passed the pre-check. */
 ProviderStep MakeProviderStep(const ProviderSpec& spec, const EngineTraits& engine);
 
 void LogProviderStepWon(const ProviderStep& step, const char* what);
