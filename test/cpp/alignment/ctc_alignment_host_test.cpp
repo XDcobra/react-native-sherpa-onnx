@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <new>
 #include <regex>
 #include <sstream>
@@ -271,7 +272,7 @@ TEST(WavFixture, ZeroEnWavLoadsAsPcmMono16) {
   EXPECT_GT(energy, 1e-6f);
 }
 
-/** End-to-end smoke for RunCtcAlignmentFromFloatPcm with stub model (see file header). */
+/** End-to-end smoke for CtcAlignmentSession::Align with stub model (see file header). */
 TEST(CtcAlignmentCore, PipelineWithTinyLinearModel) {
   const std::string model = RepoRelativeFixture("alignment/tiny_ctc_linear.onnx");
   const std::string vocab_path = RepoRelativeFixture("alignment/tiny_vocab.json");
@@ -281,13 +282,8 @@ TEST(CtcAlignmentCore, PipelineWithTinyLinearModel) {
 
   const std::string vocab_json = ReadWholeFile(vocab_path);
   std::vector<float> samples(100, 0.02f);
-  auto result = sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-      model,
-      "A",
-      vocab_json,
-      samples.data(),
-      samples.size(),
-      16000);
+  auto session = sherpa_onnx::ctc_alignment::CtcAlignmentSession::Create(model, vocab_json);
+  auto result = session->Align("A", samples.data(), samples.size(), 16000);
 
   ASSERT_FALSE(result.chars.empty());
   ASSERT_FALSE(result.words.empty());
@@ -320,11 +316,13 @@ size_t CountOf(const std::string& text, const std::string& part) {
 TEST(CtcAlignmentProvider, AListFallsToTheNextEntryAndReportsEveryAttempt) {
   TinyAlignmentInput in;
   sherpa_onnx::ctc_alignment::ProviderInfo info;
-  const auto result = sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-      in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
-      "no-such-provider\ncpu", 0, &info);
+  const auto session = sherpa_onnx::ctc_alignment::CtcAlignmentSession::Create(
+      in.model, in.vocab, "no-such-provider\ncpu", 0, &info);
+  const auto result = session->Align("A", in.samples.data(), in.samples.size(), 16000);
   EXPECT_FALSE(result.words.empty());
   EXPECT_EQ(info.execution_provider, "cpu");
+  EXPECT_EQ(session->ExecutionProvider(), "cpu");
+  EXPECT_EQ(session->ProviderReport(), info.report);
   const std::string report = info.report;
   EXPECT_NE(report.find("\"kind\":\"ok\""), std::string::npos) << report;
   EXPECT_NE(report.find("\"reason\":\"unknown_provider\""), std::string::npos) << report;
@@ -335,9 +333,8 @@ TEST(CtcAlignmentProvider, AStringThatCannotCreateTheSessionIsAProviderFailureNo
   TinyAlignmentInput in;
   sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "no-such-provider",
-        0, &info);
+    sherpa_onnx::ctc_alignment::CtcAlignmentSession::Create(in.model, in.vocab,
+                                                            "no-such-provider", 0, &info);
     FAIL() << "the unknown provider must not become cpu";
   } catch (const std::exception& e) {
     EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_PROVIDER_FAILED:", 0), 0u) << e.what();
@@ -353,9 +350,8 @@ TEST(CtcAlignmentProvider, OutOfMemoryEndsTheListAsATypedBadAlloc) {
   bool threw = false;
   sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu\ncpu", 0,
-        &info);
+    sherpa_onnx::ctc_alignment::CtcAlignmentSession::Create(in.model, in.vocab, "cpu\ncpu", 0,
+                                                            &info);
   } catch (const std::bad_alloc&) {
     threw = true;
   }
@@ -383,9 +379,8 @@ TEST(CtcAlignmentProvider, OwnSessionGetsNnapiAndTheKeysOfItsFile) {
       [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
   sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "nnapi:" + file, 0,
-        &info);
+    sherpa_onnx::ctc_alignment::CtcAlignmentSession::Create(in.model, in.vocab, "nnapi:" + file,
+                                                            0, &info);
   } catch (const std::exception&) {
     // The host has no NNAPI: the attempt is built and fails there.
   }
@@ -411,9 +406,8 @@ TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
       [&](const sherpa_onnx::OrtProviderAttempt& a) { applied.push_back(a); });
   sherpa_onnx::ctc_alignment::ProviderInfo info;
   try {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "coreml:" + file, 0,
-        &info);
+    sherpa_onnx::ctc_alignment::CtcAlignmentSession::Create(in.model, in.vocab, "coreml:" + file,
+                                                            0, &info);
   } catch (const std::exception&) {
   }
   const std::string report = info.report;
@@ -425,50 +419,40 @@ TEST(CtcAlignmentProvider, CoreMlKeysOfTheFileReachTheSession) {
   EXPECT_EQ(applied[0].ep_options.at("MLComputeUnits"), "CPUOnly");
 }
 
-// The provider belongs to the call, not to the thread (L-alignment): one info object per call,
-// a failed call fills it as far as it got, and nothing leaks into the next call.
-TEST(CtcAlignmentProvider, TheInfoBelongsToTheCallAndNothingLeaksIntoTheNext) {
+// The provider belongs to the session, not to the thread: one info object per create, a failed
+// create fills it as far as it got, and nothing leaks into the next create.
+TEST(CtcAlignmentProvider, TheInfoBelongsToTheCreateAndNothingLeaksIntoTheNext) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
   TinyAlignmentInput in;
   sherpa_onnx::ctc_alignment::ProviderInfo failed;
-  EXPECT_THROW(sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-                   in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
-                   "no-such-provider", 0, &failed),
+  EXPECT_THROW(CtcAlignmentSession::Create(in.model, in.vocab, "no-such-provider", 0, &failed),
                std::exception);
   EXPECT_NE(failed.report.find("provider_failed"), std::string::npos) << failed.report;
 
-  // The next call on the same thread starts from a clean info, whatever came before.
+  // The next create on the same thread starts from a clean info, whatever came before.
   sherpa_onnx::ctc_alignment::ProviderInfo next;
-  sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-      in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", 0, &next);
+  const auto session = CtcAlignmentSession::Create(in.model, in.vocab, "cpu", 0, &next);
   EXPECT_EQ(next.execution_provider, "cpu");
   EXPECT_NE(next.report.find("\"kind\":\"ok\""), std::string::npos) << next.report;
   EXPECT_EQ(next.report.find("no-such-provider"), std::string::npos) << next.report;
 
-  // A call that fails before it reaches the session reports no attempts, and the object
-  // passed in is reset (no stale report from an earlier call).
+  // A create that fails before it reaches the attempt list reports no attempts, and the object
+  // passed in is reset (no stale report from an earlier create).
   sherpa_onnx::ctc_alignment::ProviderInfo reused = next;
-  EXPECT_THROW(sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-                   in.model, "", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu",
-                   0, &reused),
-               std::exception);
+  EXPECT_THROW(CtcAlignmentSession::Create("", in.vocab, "cpu", 0, &reused), std::exception);
   EXPECT_TRUE(reused.report.empty()) << reused.report;
   EXPECT_EQ(reused.execution_provider, "cpu");
-  // `next` built the session; the failed call is its own call, so the flag does not carry over.
-  EXPECT_TRUE(next.session_created);
-  EXPECT_FALSE(reused.session_created);
 }
 
-// Several runs of one logical call (chunks, windows, anchors) share one info; a cached session
-// reports the attempts that created it.
-TEST(CtcAlignmentProvider, ASessionServedFromTheCacheReportsItsOriginalAttempts) {
+// A session reports the attempts that created it, however many runs it served.
+TEST(CtcAlignmentProvider, ASessionReportsItsOriginalAttemptsForEveryRun) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
   TinyAlignmentInput in;
-  sherpa_onnx::ctc_alignment::ProviderInfo shared;
+  const auto session = CtcAlignmentSession::Create(in.model, in.vocab, "no-such-provider\ncpu");
   for (int i = 0; i < 2; ++i) {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
-        "no-such-provider\ncpu", 0, &shared);
-    EXPECT_EQ(shared.execution_provider, "cpu");
-    EXPECT_EQ(CountOf(shared.report, "\"outcome\""), 2u) << shared.report;
+    session->Align("A", in.samples.data(), in.samples.size(), 16000);
+    EXPECT_EQ(session->ExecutionProvider(), "cpu");
+    EXPECT_EQ(CountOf(session->ProviderReport(), "\"outcome\""), 2u) << session->ProviderReport();
   }
 }
 
@@ -718,8 +702,9 @@ TEST(CtcAlignmentGolden, ZeroEnMatchesExpectedWords) {
   const double duration_s =
       static_cast<double>(samples.size()) / static_cast<double>(rate);
 
-  CtcAlignmentResult result = RunCtcAlignmentFromFloatPcm(
-      model_path, transcript, /*vocab_json_utf8=*/"", samples.data(), samples.size(), rate);
+  const auto session = CtcAlignmentSession::Create(model_path, /*vocab_json_utf8=*/"");
+  CtcAlignmentResult result =
+      session->Align(transcript, samples.data(), samples.size(), rate);
 
   ASSERT_FALSE(result.words.empty());
   for (size_t i = 0; i < result.words.size(); ++i) {
@@ -763,73 +748,114 @@ TEST(CtcAlignmentGolden, ZeroEnMatchesExpectedWords) {
 
 }  // namespace
 
-// `session_created` says whether the call built the cached session (a cold call) or reused it.
-// The session is keyed by model path, requested provider string and thread count.
-TEST(CtcAlignmentProvider, SessionCreatedTellsAColdCallFromAWarmOne) {
+// ---- the session is an object: created by the engine, freed with it ---------------------
+
+namespace {
+struct TempCopy {
+  std::string path;
+  explicit TempCopy(const std::string& from, const char* name)
+      : path((std::filesystem::temp_directory_path() / name).string()) {
+    std::filesystem::copy_file(from, path, std::filesystem::copy_options::overwrite_existing);
+  }
+  ~TempCopy() { std::filesystem::remove(path); }
+};
+
+std::string Joined(const sherpa_onnx::ctc_alignment::CtcAlignmentResult& r) {
+  std::ostringstream out;
+  for (const auto& w : r.words) out << w.text << '@' << w.start_s << '-' << w.end_s << ' ';
+  return out.str();
+}
+}  // namespace
+
+// create, run twice, destroy: the second run reuses the session the create built.
+TEST(CtcAlignmentSessionObject, CreateRunTwiceAndDestroy) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
   TinyAlignmentInput in;
-  // The same model under a second path is another cache key.
-  const std::string other =
-      (std::filesystem::temp_directory_path() / "ctc_alignment_host_test_other.onnx").string();
-  std::filesystem::copy_file(in.model, other, std::filesystem::copy_options::overwrite_existing);
-  struct Cleanup {
-    std::string path;
-    ~Cleanup() { std::filesystem::remove(path); }
-  } cleanup{other};
-
-  const auto run = [&](const std::string& model, const std::string& provider = "cpu",
-                       int32_t threads = 0) {
-    sherpa_onnx::ctc_alignment::ProviderInfo info;
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, provider, threads,
-        &info);
-    return info.session_created;
-  };
-
-  // A -> A: the first call builds (or rebuilds after an earlier test), the second reuses.
-  run(in.model);
-  EXPECT_FALSE(run(in.model));
-  // A -> B -> A: every switch rebuilds.
-  EXPECT_TRUE(run(other));
-  EXPECT_TRUE(run(in.model));
-  EXPECT_FALSE(run(in.model));
-
-  // A thread-count change is another key, and so is the way back.
-  EXPECT_TRUE(run(in.model, "cpu", 1));
-  EXPECT_FALSE(run(in.model, "cpu", 1));
-  EXPECT_TRUE(run(in.model, "cpu", 0));
-
-  // The key is the requested provider string, not the provider that ran: a list that ends on
-  // cpu is another key than "cpu" although both run on cpu.
-  EXPECT_TRUE(run(in.model, "no-such-provider\ncpu"));
-  EXPECT_FALSE(run(in.model, "no-such-provider\ncpu"));
-  EXPECT_TRUE(run(in.model, "cpu"));
-
-  // A failed build releases the cache, so the next good call builds again and reports it.
-  sherpa_onnx::ctc_alignment::ProviderInfo failed;
-  EXPECT_THROW(sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-                   in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000,
-                   "no-such-provider", 0, &failed),
-               std::exception);
-  EXPECT_TRUE(run(in.model));
-  EXPECT_FALSE(run(in.model));
+  std::weak_ptr<CtcAlignmentSession> weak;
+  {
+    auto session = CtcAlignmentSession::Create(in.model, in.vocab, "cpu", 1);
+    weak = session;
+    const auto first = session->Align("A", in.samples.data(), in.samples.size(), 16000);
+    const auto second = session->Align("A", in.samples.data(), in.samples.size(), 16000);
+    ASSERT_FALSE(first.words.empty());
+    EXPECT_EQ(Joined(first), Joined(second));
+    EXPECT_EQ(session->ExecutionProvider(), "cpu");
+  }
+  // Nothing process-wide keeps the session: the last reference frees it.
+  EXPECT_TRUE(weak.expired());
 }
 
-// A call with invalid options is rejected before it touches the cached session: it must not
-// evict the session a valid call built.
-TEST(CtcAlignmentProvider, InvalidThreadCountKeepsTheCachedSession) {
+// Two engines, two models: alternating runs neither rebuild nor disturb each other, and freeing
+// one leaves the other usable.
+TEST(CtcAlignmentSessionObject, TwoSessionsWithDifferentModelsAlternate) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
   TinyAlignmentInput in;
-  const auto run = [&](int32_t threads, sherpa_onnx::ctc_alignment::ProviderInfo* info) {
-    sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-        in.model, "A", in.vocab, in.samples.data(), in.samples.size(), 16000, "cpu", threads,
-        info);
-  };
-  sherpa_onnx::ctc_alignment::ProviderInfo warmup;
-  run(0, &warmup);
+  TempCopy other_model(in.model, "ctc_alignment_host_test_other.onnx");
+  auto a = CtcAlignmentSession::Create(in.model, in.vocab);
+  auto b = CtcAlignmentSession::Create(other_model.path, in.vocab, "cpu", 2);
 
-  sherpa_onnx::ctc_alignment::ProviderInfo rejected;
-  EXPECT_THROW(run(-1, &rejected), std::exception);
+  const std::string expected = Joined(a->Align("A", in.samples.data(), in.samples.size(), 16000));
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(Joined(a->Align("A", in.samples.data(), in.samples.size(), 16000)), expected);
+    EXPECT_EQ(Joined(b->Align("A", in.samples.data(), in.samples.size(), 16000)), expected);
+  }
+  a.reset();
+  EXPECT_EQ(Joined(b->Align("A", in.samples.data(), in.samples.size(), 16000)), expected);
+}
 
-  sherpa_onnx::ctc_alignment::ProviderInfo after;
-  run(0, &after);
-  EXPECT_FALSE(after.session_created);
+// The registry hands out the engine's session; a destroy while a call holds it only drops the
+// registry's reference, the call finishes on a live session.
+TEST(CtcAlignmentSessionObject, RegistryKeepsTheSessionAliveForARunningCall) {
+  using namespace sherpa_onnx::ctc_alignment;
+  TinyAlignmentInput in;
+  auto& registry = CtcAlignmentSessionRegistry::Instance();
+  registry.Add("host-test-engine", CtcAlignmentSession::Create(in.model, in.vocab));
+  registry.Add("host-test-no-model", nullptr);
+
+  std::shared_ptr<CtcAlignmentSession> held;
+  ASSERT_TRUE(registry.Lookup("host-test-engine", &held));
+  ASSERT_NE(held, nullptr);
+  std::shared_ptr<CtcAlignmentSession> none;
+  ASSERT_TRUE(registry.Lookup("host-test-no-model", &none));
+  EXPECT_EQ(none, nullptr);
+
+  registry.Remove("host-test-engine");
+  registry.Remove("host-test-no-model");
+  EXPECT_FALSE(registry.Lookup("host-test-engine", nullptr));
+  EXPECT_FALSE(registry.Lookup("host-test-no-model", nullptr));
+  EXPECT_FALSE(held->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
+}
+
+// Invalid options are rejected at create, before anything is built.
+TEST(CtcAlignmentSessionObject, InvalidThreadCountIsRejectedAtCreate) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
+  TinyAlignmentInput in;
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
+  try {
+    CtcAlignmentSession::Create(in.model, in.vocab, "cpu", -1, &info);
+    FAIL() << "numThreads -1 must be rejected";
+  } catch (const std::exception& e) {
+    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_OPTIONS_INVALID:", 0), 0u) << e.what();
+  }
+  EXPECT_TRUE(info.report.empty()) << info.report;
+  // A good create right after is unaffected.
+  EXPECT_NE(CtcAlignmentSession::Create(in.model, in.vocab, "cpu", 0), nullptr);
+}
+
+// A failed build leaves nothing behind (the next create builds a fresh session) and names the
+// right code: a bad model is an init failure, not a provider failure, when the last attempt is cpu.
+TEST(CtcAlignmentSessionObject, FailedBuildIsAnInitFailureAndLeavesNothingBehind) {
+  using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
+  TinyAlignmentInput in;
+  sherpa_onnx::ctc_alignment::ProviderInfo info;
+  try {
+    CtcAlignmentSession::Create("/no/such/model.onnx", in.vocab, "cpu", 0, &info);
+    FAIL() << "a missing model must not create a session";
+  } catch (const std::exception& e) {
+    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_INIT_FAILED:", 0), 0u) << e.what();
+  }
+  EXPECT_NE(info.report.find("\"kind\":\"init_failed\""), std::string::npos) << info.report;
+
+  auto session = CtcAlignmentSession::Create(in.model, in.vocab, "cpu");
+  EXPECT_FALSE(session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
 }
