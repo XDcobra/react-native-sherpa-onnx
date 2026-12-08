@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
 # Build sherpa-onnx XCFramework for iOS (device + simulator).
-# Uses the sherpa-onnx submodule at third_party/sherpa-onnx (or SHERPA_ONNX_SOURCE_DIR) if present;
-# otherwise clones from k2-fsa/sherpa-onnx. The build runs in a scratch copy of that commit with
-# patches/*.patch applied (SHERPA_ONNX_WORK_DIR; default build_ios_work/sherpa-onnx-source); the
-# submodule is never modified. Runs upstream build-ios.sh (SherpaOnnxC.framework per slice),
+# Builds the sherpa-onnx submodule commit this SDK records (third_party/sherpa-onnx, or a checkout of
+# the same commit in SHERPA_ONNX_SOURCE_DIR); there is no fallback to another upstream commit. The build
+# runs in a scratch copy of that commit with patches/*.patch applied (SHERPA_ONNX_WORK_DIR; default
+# build_ios_work/sherpa-onnx-source); the submodule is never modified. Runs upstream build-ios.sh (SherpaOnnxC.framework per slice),
 # merges cxx-api + ONNX Runtime into the framework binary, and outputs sherpa_onnx.xcframework.
 #
-# Usage: build_sherpa_onnx_ios.sh <GIT_REF>
-#   GIT_REF: branch or tag to use (e.g. v2.0.1, main). Required.
+# Usage: build_sherpa_onnx_ios.sh [GIT_REF]
+#   GIT_REF: accepted for the CI workflow and ignored (the submodule commit is built).
 #
 # Environment:
-#   SHERPA_ONNX_ONNXRUNTIME_VERSION or ONNXRUNTIME_VERSION — ORT version (default 1.28.2)
+#   SHERPA_ONNX_ONNXRUNTIME_VERSION or ONNXRUNTIME_VERSION — ORT version (default: ONNXRUNTIME_VERSION of
+#   third_party/onnxruntime_prebuilt/VERSIONS, the version the Android build links as well)
 #
-# Output: third_party/sherpa-onnx-prebuilt/sherpa_onnx.xcframework
+# Output: third_party/sherpa-onnx-prebuilt/sherpa_onnx.xcframework (with BUILD_INFO.txt: commit + patches)
 # Requires: macOS, Xcode, CMake. Run from repo root or from third_party/sherpa-onnx-prebuilt.
 
 set -e
 
-if [ -z "$1" ]; then
-  echo "Usage: $0 <GIT_REF>" >&2
-  echo "  GIT_REF: branch or tag for k2-fsa/sherpa-onnx (e.g. v2.0.1, main)" >&2
-  exit 1
-fi
-GIT_REF="$1"
+GIT_REF="${1:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -30,7 +26,15 @@ BUILD_TOP="$SCRIPT_DIR/build_ios_work"
 SHERPA_SRC="$BUILD_TOP/sherpa-onnx-source"
 OUTPUT_XCFRAMEWORK="$SCRIPT_DIR/sherpa_onnx.xcframework"
 
-ORT_VERSION="${SHERPA_ONNX_ONNXRUNTIME_VERSION:-${ONNXRUNTIME_VERSION:-1.28.2}}"
+# One ORT version on both platforms: the Android build links the version of VERSIONS.
+ORT_VERSION="${SHERPA_ONNX_ONNXRUNTIME_VERSION:-${ONNXRUNTIME_VERSION:-}}"
+if [ -z "$ORT_VERSION" ]; then
+  ORT_VERSION="$(sed -n 's/^ONNXRUNTIME_VERSION=//p' "$REPO_ROOT/third_party/onnxruntime_prebuilt/VERSIONS" | head -1 | tr -d '\r')"
+fi
+if [ -z "$ORT_VERSION" ]; then
+  echo "Error: ONNX Runtime version unknown: set ONNXRUNTIME_VERSION or fix third_party/onnxruntime_prebuilt/VERSIONS." >&2
+  exit 1
+fi
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "iOS builds require macOS" >&2
@@ -40,19 +44,14 @@ fi
 SUBMODULE_DIR="${SHERPA_ONNX_SOURCE_DIR:-$REPO_ROOT/third_party/sherpa-onnx}"
 SHERPA_SRC="${SHERPA_ONNX_WORK_DIR:-$BUILD_TOP/sherpa-onnx-source}"
 source "$SCRIPT_DIR/prepare_sherpa_source.sh"
-if [ -f "$SUBMODULE_DIR/build-ios.sh" ]; then
-  echo "===== Using sherpa-onnx submodule ====="
-  prepare_sherpa_source "$SUBMODULE_DIR" "$SHERPA_SRC" || exit 1
-else
-  echo "===== Cloning sherpa-onnx ($GIT_REF) ====="
-  CLONE_DIR="$BUILD_TOP/sherpa-onnx-clone"
-  rm -rf "$CLONE_DIR"
-  mkdir -p "$BUILD_TOP"
-  git clone --depth 1 --branch "$GIT_REF" https://github.com/k2-fsa/sherpa-onnx.git "$CLONE_DIR" || \
-    git clone --depth 1 https://github.com/k2-fsa/sherpa-onnx.git "$CLONE_DIR"
-  (cd "$CLONE_DIR" && { git checkout "$GIT_REF" || git checkout main; } && git log -1 --oneline)
-  prepare_sherpa_source "$CLONE_DIR" "$SHERPA_SRC" || exit 1
+if [ ! -f "$SUBMODULE_DIR/build-ios.sh" ]; then
+  echo "Error: sherpa-onnx source not found at: $SUBMODULE_DIR" >&2
+  echo "Run: git submodule update --init third_party/sherpa-onnx" >&2
+  exit 1
 fi
+echo "===== Using sherpa-onnx submodule ====="
+prepare_sherpa_source "$SUBMODULE_DIR" "$SHERPA_SRC" || exit 1
+rm -rf "$OUTPUT_XCFRAMEWORK"
 
 echo "===== Building sherpa-onnx XCFramework (upstream build-ios.sh) ====="
 echo "ONNX Runtime version: $ORT_VERSION"
@@ -169,6 +168,9 @@ merge_slice ios-arm64_x86_64-simulator build/simulator
 echo "===== Copying XCFramework to output (sherpa_onnx.xcframework) ====="
 rm -rf "$OUTPUT_XCFRAMEWORK"
 cp -R "$BUILD_IOS_DIR/$FRAMEWORK_NAME" "$OUTPUT_XCFRAMEWORK"
+
+# scripts/setup-ios-framework.sh verifies this record (commit = the one the SDK records) before it installs the framework.
+write_sherpa_build_info "$OUTPUT_XCFRAMEWORK/BUILD_INFO.txt" "platform=ios" "onnxruntime=$ORT_VERSION"
 
 echo "Build complete: $OUTPUT_XCFRAMEWORK"
 du -sh "$OUTPUT_XCFRAMEWORK" 2>/dev/null || true

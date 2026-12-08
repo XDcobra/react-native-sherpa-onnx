@@ -8,6 +8,10 @@
 #   ./scripts/setup-ios-framework.sh --force            # Re-download (atomic replace; keeps the old copy if download fails)
 #   ./scripts/setup-ios-framework.sh --interactive       # Interactive mode with prompts
 # To force re-download during pod install: SHERPA_ONNX_IOS_FORCE_DOWNLOAD=1 pod install
+# sherpa-onnx: while third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED exists, only the local
+# third_party/sherpa-onnx-prebuilt/sherpa_onnx.xcframework (build_sherpa_onnx_ios.sh) is installed, never a
+# download, and the script fails when it is missing or built from another sherpa-onnx commit than the one
+# this SDK records. Deleting the marker file returns sherpa-onnx to the IOS_RELEASE_TAG download.
 # CocoaPods evaluates the podspec several times per install; FORCE downloads once per parent process.
 
 set -e
@@ -94,8 +98,15 @@ if [ -f "$FRAMEWORKS_DIR/.framework-version-sherpa-onnx" ] && [ -f "$FRAMEWORKS_
   rm -f "$FRAMEWORKS_DIR/.framework-version"
 fi
 
-# Framework slugs to manage (order: sherpa-onnx first, then libarchive, then ffmpeg)
-FRAMEWORK_SLUGS=(sherpa-onnx)
+# Framework slugs to manage (order: sherpa-onnx first, then libarchive, then ffmpeg).
+# sherpa-onnx is downloaded only without the marker; with it the local build is installed (install_local_sherpa_onnx).
+SHERPA_PREBUILT_DIR="$PROJECT_ROOT/third_party/sherpa-onnx-prebuilt"
+LOCAL_PREBUILTS_REQUIRED=false
+[ -f "$SHERPA_PREBUILT_DIR/LOCAL_PREBUILTS_REQUIRED" ] && LOCAL_PREBUILTS_REQUIRED=true
+FRAMEWORK_SLUGS=()
+if [ "$LOCAL_PREBUILTS_REQUIRED" != true ]; then
+  FRAMEWORK_SLUGS+=(sherpa-onnx)
+fi
 
 if [ "${SHERPA_ONNX_DISABLE_LIBARCHIVE:-0}" != "1" ] && [ "${SHERPA_ONNX_DISABLE_LIBARCHIVE:-false}" != "true" ]; then
   FRAMEWORK_SLUGS+=(libarchive)
@@ -376,6 +387,41 @@ get_desired_version() {
   get_desired_version_from_tag "$slug"
 }
 
+# Local sherpa-onnx (marker present): install the framework build_sherpa_onnx_ios.sh produced, after checking
+# that its BUILD_INFO.txt names the sherpa-onnx commit this SDK records. No stamp file, no download.
+install_local_sherpa_onnx() {
+  local src="$SHERPA_PREBUILT_DIR/sherpa_onnx.xcframework"
+  local dest="$FRAMEWORKS_DIR/sherpa_onnx.xcframework"
+  local hint="Build it: cd third_party/sherpa-onnx-prebuilt && ./build_sherpa_onnx_ios.sh (macOS, Xcode, CMake). The SDK links only this patched build until the maintainer publishes sherpa-onnx prebuilts built after upstream 2.0.4 and deletes third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED."
+  if ! framework_valid sherpa-onnx "$src" || [ ! -f "$src/BUILD_INFO.txt" ]; then
+    echo -e "${RED}Error: the locally built sherpa_onnx.xcframework is missing or incomplete: $src${NC}" >&2
+    echo "$hint" >&2
+    exit 1
+  fi
+  local built recorded
+  built=$(sed -n 's/^sherpa_onnx_commit=//p' "$src/BUILD_INFO.txt" | head -1 | tr -d '\r\n')
+  recorded=$(git -C "$PROJECT_ROOT" rev-parse HEAD:third_party/sherpa-onnx 2>/dev/null || true)
+  if [ -z "$built" ] || { [ -n "$recorded" ] && [ "$built" != "$recorded" ]; }; then
+    echo -e "${RED}Error: $src was built from sherpa-onnx ${built:-<unknown>}, but this SDK records ${recorded:-<unreadable>}.${NC}" >&2
+    echo "$hint" >&2
+    exit 1
+  fi
+  rm -f "$FRAMEWORKS_DIR/.framework-version-sherpa-onnx" "$FRAMEWORKS_DIR/.framework-version"
+  if [ -f "$dest/BUILD_INFO.txt" ] && cmp -s "$src/BUILD_INFO.txt" "$dest/BUILD_INFO.txt" && framework_valid sherpa-onnx "$dest" \
+     && cmp -s "$src/ios-arm64/SherpaOnnxC.framework/SherpaOnnxC" "$dest/ios-arm64/SherpaOnnxC.framework/SherpaOnnxC"; then
+    echo "[SherpaOnnx] Local sherpa-onnx $built + patches already installed at $dest, skipping." >&2
+    return 0
+  fi
+  rm -rf "$dest.new.$$"
+  cp -R "$src" "$dest.new.$$" || exit 1
+  rm -rf "$dest"
+  mv "$dest.new.$$" "$dest" || exit 1
+  echo -e "${GREEN}[SherpaOnnx] Installed local sherpa-onnx $built + patches from $src${NC}" >&2
+}
+if [ "$LOCAL_PREBUILTS_REQUIRED" = true ]; then
+  install_local_sherpa_onnx
+fi
+
 # Check early exit: all frameworks present, valid, and matching their desired version
 SKIP_ALL=true
 for slug in "${FRAMEWORK_SLUGS[@]}"; do
@@ -415,8 +461,8 @@ if [ "$FORCE_DOWNLOAD" != true ]; then
   done
 fi
 
-# Require desired version for sherpa-onnx (main dependency)
-if [ -z "$(get_desired_version sherpa-onnx)" ]; then
+# Require desired version for sherpa-onnx (main dependency; with the local-prebuilts marker it is installed above)
+if [ "$LOCAL_PREBUILTS_REQUIRED" != true ] && [ -z "$(get_desired_version sherpa-onnx)" ]; then
   get_framework_config "sherpa-onnx" || true
   echo -e "${RED}Error: IOS_RELEASE_TAG not found at $TAG_FILE or invalid format (expected ${TAG_PREFIX}X.Y.Z-N). Reinstall the package or run from repo.${NC}" >&2
   exit 1

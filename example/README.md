@@ -8,6 +8,8 @@ For SDK-level feature docs, start from [docs/README.md](../docs/README.md) and t
 
 ## Run and setup
 
+**Before the first Android or iOS build:** the SDK links only the sherpa-onnx prebuilts it builds itself from the sherpa-onnx submodule plus its patches (until the maintainer publishes new release prebuilts). Run `third_party/sherpa-onnx-prebuilt/build_sherpa_onnx.sh` (Android) and `build_sherpa_onnx_ios.sh` (iOS) once from the repository root; both Gradle and `pod install` fail with that instruction when the output is missing. Details: [docs/internal/PREBUILT_RESOLUTION.md](../docs/internal/PREBUILT_RESOLUTION.md).
+
 Run all commands from `example/`:
 
 ```sh

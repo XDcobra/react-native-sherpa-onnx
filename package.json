@@ -228,6 +228,7 @@
     "!third_party/**",
     "third_party/sherpa-onnx-prebuilt/IOS_RELEASE_TAG",
     "third_party/sherpa-onnx-prebuilt/ANDROID_RELEASE_TAG",
+    "third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED",
     "third_party/ffmpeg_prebuilt/ANDROID_RELEASE_TAG",
     "third_party/ffmpeg_prebuilt/ANDROID_VSW_RELEASE_TAG",
     "third_party/ffmpeg_prebuilt/IOS_RELEASE_TAG",

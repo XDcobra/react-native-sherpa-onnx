@@ -1,0 +1,9 @@
+# While this file exists, the SDK links ONLY the sherpa-onnx prebuilts that build_sherpa_onnx.sh
+# (Android) and build_sherpa_onnx_ios.sh (iOS) produce next to it, and the build fails with
+# instructions when they are missing or were built from another sherpa-onnx commit than the
+# one this SDK records. ANDROID_RELEASE_TAG / IOS_RELEASE_TAG are not used for sherpa-onnx
+# (no Maven, no GitHub download) so an old release can never be linked by accident.
+#
+# Delete this file when the maintainer has published sherpa-onnx prebuilts built after upstream
+# 2.0.4 under those tags; resolution then returns to the release prebuilts.
+# See docs/internal/PREBUILT_RESOLUTION.md.

@@ -12,8 +12,9 @@
 // When sherpaOnnxDisableLibarchive=true (gradle.properties), libarchive is not required; see docs/disable-libarchive.md.
 // When sherpaOnnxEnableLibwebp=false (default), libwebp is not required (ImageBuffer WebP decode/export disabled).
 // When sherpaOnnxEnableLexbor=false (default), lexbor is not required (document HTML extract disabled).
-// When sherpaOnnxLocalNative=true (or env SHERPA_ONNX_LOCAL_NATIVE=1), the sherpa-onnx and onnxruntime libs and headers
-// already under src/main/jniLibs + src/main/cpp/include are used as they are (locally built sherpa-onnx); see docs/internal/PREBUILT_RESOLUTION.md.
+// sherpa-onnx: while third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED exists, only the local build of
+// build_sherpa_onnx.sh is used (stage 1 below, no Maven, no GitHub) and the build fails when it is missing or built
+// from another sherpa-onnx commit than the one this SDK records; see docs/internal/PREBUILT_RESOLUTION.md.
 
 def sherpaOnnxDisableFfmpeg = (project.findProperty("sherpaOnnxDisableFfmpeg") ?: "false").toString().toLowerCase() in ["true", "1"]
 def sherpaOnnxDisableLibarchive = (project.findProperty("sherpaOnnxDisableLibarchive") ?: "false").toString().toLowerCase() in ["true", "1"]
@@ -26,9 +27,6 @@ def sherpaOnnxEnableLexbor = (project.findProperty("sherpaOnnxEnableLexbor") ?: 
 // Opt-in (default false). When true, resolve com.xdcobra.sherpa:ffmpeg-vsw and the vsw GitHub zip.
 def sherpaOnnxEnableVideoSwDecoders = (project.findProperty("sherpaOnnxEnableVideoSwDecoders") ?: "false").toString().toLowerCase() in ["true", "1"]
 
-// Opt-out for a deliberate local override (default false). A locally built sherpa-onnx / onnxruntime that was copied into
-// jniLibs and cpp/include is never replaced, with or without a version stamp. A missing file is an error, not a download.
-def sherpaOnnxLocalNative = (project.findProperty("sherpaOnnxLocalNative") ?: System.getenv("SHERPA_ONNX_LOCAL_NATIVE") ?: "false").toString().toLowerCase() in ["true", "1"]
 
 def requiredAbis = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
 def requiredFfmpegSoFiles = [
@@ -49,6 +47,8 @@ def jniLibsDir = file("${project.projectDir}/src/main/jniLibs")
 
 def thirdPartyDir = file("${project.projectDir.parent}/third_party")
 def thirdPartySherpaDir = new File(thirdPartyDir, "sherpa-onnx-prebuilt/android")
+// While this marker exists the patched local sherpa-onnx build is the only source (see the header comment).
+def sherpaLocalPrebuiltsRequired = new File(thirdPartyDir, "sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED").exists()
 def thirdPartyFfmpegDir = new File(thirdPartyDir, "ffmpeg_prebuilt/android")
 def thirdPartyShineDir = new File(thirdPartyDir, "shine_prebuilt/android")
 def thirdPartyLibarchiveDir = new File(thirdPartyDir, "libarchive_prebuilt/android")
@@ -324,6 +324,31 @@ def firstAbiWithMissingLibs = { List<String> required ->
   return null
 }
 
+/** One `key=value` line of the BUILD_INFO.txt the build scripts write next to their outputs. */
+def readBuildInfoValue = { File info, String key ->
+  if (!info.exists()) return null
+  def line = info.readLines().find { it.startsWith("${key}=") }
+  return line ? line.substring(key.length() + 1).trim() : null
+}
+
+/** The sherpa-onnx commit this SDK checkout records (gitlink of third_party/sherpa-onnx), or null without git. */
+def recordedSherpaOnnxCommit = {
+  try {
+    def proc = ['git', '-C', project.projectDir.parentFile.absolutePath, 'rev-parse', 'HEAD:third_party/sherpa-onnx'].execute()
+    def out = proc.text.trim()
+    proc.waitFor()
+    return (proc.exitValue() == 0 && out ==~ /[0-9a-f]{40}/) ? out : null
+  } catch (Exception e) { return null }
+}
+
+/** Local sherpa-onnx build: <abi>/lib/ (build_sherpa_onnx.sh output) or jni/<abi>/ (release layout). */
+def sherpaLocalSoDirForAbi = { String abi ->
+  def abiLibDir = new File(thirdPartySherpaDir, "${abi}/lib")
+  if (abiLibDir.exists()) return abiLibDir
+  def jniDir = new File(thirdPartySherpaDir, "jni/${abi}")
+  return jniDir.exists() ? jniDir : null
+}
+
 /** `[package]  part  SOURCE  detail` — fixed columns, no dot-padding. */
 def logPrebuilt = { String pkg, String part, String source, String detail = "" ->
   println String.format("%-14s %-8s %-14s%s", "[${pkg}]", part, source, detail ? " ${detail}" : "")
@@ -338,7 +363,7 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     def storedSherpaVersion = (sherpaVersionFile.exists() ? sherpaVersionFile.text.trim() : null)
     def sherpaLibsOk = hasAllSherpaLibs()
     def sherpaHdrsOk = hasSherpaHeaders()
-    def sherpaNeedsUpdate = !sherpaOnnxLocalNative &&
+    def sherpaNeedsUpdate = !sherpaLocalPrebuiltsRequired &&
         (!sherpaLibsOk || !sherpaHdrsOk || storedSherpaVersion == null || storedSherpaVersion != currentSherpaVersion)
 
     def currentFfmpegVersion = project.ext.ffmpegVersion
@@ -395,7 +420,46 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     // =====================================================================
     // sherpa-onnx: JNI (.so) + C headers
     // =====================================================================
-    if (sherpaNeedsUpdate) {
+    if (sherpaLocalPrebuiltsRequired) {
+      def buildHint = "Build them (Android NDK required; see third_party/sherpa-onnx-prebuilt/README.md): " +
+        "cd third_party/sherpa-onnx-prebuilt && ./build_sherpa_onnx.sh  (add --qnn for QNN). " +
+        "The SDK links only this patched build until the maintainer publishes sherpa-onnx prebuilts built after upstream 2.0.4 " +
+        "and deletes third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED."
+      def buildInfo = new File(thirdPartySherpaDir, "BUILD_INFO.txt")
+      def missingAbi = requiredAbis.find { abi ->
+        def dir = sherpaLocalSoDirForAbi(abi)
+        dir == null || requiredSherpaOnnxSoFiles.any { !new File(dir, it).exists() }
+      }
+      if (missingAbi != null || !new File(thirdPartySherpaDir, "include/sherpa-onnx/c-api/c-api.h").exists() || !buildInfo.exists()) {
+        throw new RuntimeException(
+          "The locally built sherpa-onnx prebuilts are missing or incomplete in ${thirdPartySherpaDir} " +
+          "(need ${requiredSherpaOnnxSoFiles} for ${requiredAbis} as <abi>/lib/ or jni/<abi>/, " +
+          "include/sherpa-onnx/c-api/c-api.h and BUILD_INFO.txt" +
+          (missingAbi != null ? "; first incomplete ABI: ${missingAbi}" : "") + "). " + buildHint)
+      }
+      def builtCommit = readBuildInfoValue(buildInfo, "sherpa_onnx_commit")
+      def recordedCommit = recordedSherpaOnnxCommit()
+      if (builtCommit == null || (recordedCommit != null && builtCommit != recordedCommit)) {
+        throw new RuntimeException(
+          "The local sherpa-onnx prebuilts in ${thirdPartySherpaDir} were built from sherpa-onnx " +
+          "${builtCommit ?: '(unknown: BUILD_INFO.txt has no sherpa_onnx_commit)'}, but this SDK records ${recordedCommit}. " + buildHint)
+      }
+      def localStamp = buildInfo.text.trim()
+      def stampOk = storedSherpaVersion == localStamp && sherpaLibsOk && sherpaHdrsOk
+      if (!stampOk) {
+        requiredAbis.each { abi ->
+          copy { from sherpaLocalSoDirForAbi(abi); include '*.so'; into new File(jniLibsDir, abi) }
+        }
+        def includeSherpaDir = file("${project.projectDir}/src/main/cpp/include/sherpa-onnx")
+        project.delete(includeSherpaDir)
+        includeSherpaDir.mkdirs()
+        copy { from new File(thirdPartySherpaDir, "include/sherpa-onnx"); into includeSherpaDir }
+        downloadDir.mkdirs()
+        sherpaVersionFile.text = localStamp
+      }
+      sherpaResolved = true
+      logPrebuilt("sherpa-onnx", "native", stampOk ? "LOCAL_SDK" : "LOCAL_BUILD", "commit ${builtCommit} + patches (${thirdPartySherpaDir})")
+    } else if (sherpaNeedsUpdate) {
       // Stage 1: THIRD_PARTY
       def tpJni = hasAllLibsUnder(thirdPartySherpaDir, requiredSherpaOnnxSoFiles)
       def tpHdr = new File(thirdPartySherpaDir, "include/sherpa-onnx/c-api/c-api.h").exists()
@@ -451,15 +515,6 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
           println "[sherpa-onnx] MAVEN_AAR failed: ${e.message} --> trying GITHUB_RELEASE"
         }
       }
-    } else if (sherpaOnnxLocalNative) {
-      if (!sherpaLibsOk || !sherpaHdrsOk) {
-        throw new RuntimeException(
-          "sherpaOnnxLocalNative is set but the local sherpa-onnx files are incomplete: " +
-          "need ${requiredSherpaOnnxSoFiles} for ${requiredAbis} under src/main/jniLibs and " +
-          "src/main/cpp/include/sherpa-onnx/c-api/c-api.h. Copy your local build there or unset the property.")
-      }
-      sherpaResolved = true
-      logPrebuilt("sherpa-onnx", "native", "LOCAL_OVERRIDE", "sherpaOnnxLocalNative: files kept as they are")
     } else {
       sherpaResolved = true
       logPrebuilt("sherpa-onnx", "native", "LOCAL_SDK", currentSherpaVersion)
@@ -920,8 +975,7 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     def currentOrtVersion = project.ext.ortVersion
     def ortVersionFile = new File(downloadDir, "onnxruntime-version.txt")
     def storedOrtVersion = (ortVersionFile.exists() ? ortVersionFile.text.trim() : null)
-    def ortNeedsUpdate = !sherpaOnnxLocalNative &&
-        (!hasAllOnnxruntimeBundleLibs() || !hasOnnxruntimeHeaders() ||
+    def ortNeedsUpdate = (!hasAllOnnxruntimeBundleLibs() || !hasOnnxruntimeHeaders() ||
         storedOrtVersion == null || storedOrtVersion != currentOrtVersion)
 
     def ortOnnxHeadersDest = file("${project.projectDir}/src/main/cpp/include/onnxruntime")
@@ -950,9 +1004,7 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     }
 
     def ortMatchedPairCopied = false
-    if (sherpaOnnxLocalNative) {
-      logPrebuilt("onnxruntime", "native", "LOCAL_OVERRIDE", "sherpaOnnxLocalNative: files kept as they are")
-    } else if (!ortNeedsUpdate) {
+    if (!ortNeedsUpdate) {
       logPrebuilt("onnxruntime", "native", "LOCAL_SDK", currentOrtVersion)
     } else if (hasAllLibsUnder(thirdPartyOrtDir, requiredOnnxruntimeBundleSoFiles)) {
       requiredAbis.each { abi ->

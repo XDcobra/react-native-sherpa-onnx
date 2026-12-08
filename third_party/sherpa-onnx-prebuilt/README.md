@@ -40,9 +40,15 @@ cd third_party/sherpa-onnx-prebuilt
 
 If `QNN_SDK_ROOT` is not set or invalid, the script exits with a clear error before running CMake. See [sherpa-onnx QNN build docs](https://k2-fsa.github.io/sherpa/onnx/qnn/build.html) for details.
 
-### Using built `.so` in the React Native SDK
+### Using the build in the React Native SDK
 
-Prefer letting **Gradle** resolve prebuilts (`android/prebuilt-download.gradle`: local `jniLibs`, Maven `com.xdcobra.sherpa:sherpa-onnx`, or GitHub `ANDROID_RELEASE_TAG`). If you need a fully local layout after `./build_sherpa_onnx.sh`, copy `android/<abi>/lib/*.so` into `android/src/main/jniLibs/<abi>/` in the RN package (same paths the Gradle task would populate). Then build with `-PsherpaOnnxLocalNative=true` (or `SHERPA_ONNX_LOCAL_NATIVE=1`) so Gradle keeps your files instead of resolving the release again; see `docs/internal/PREBUILT_RESOLUTION.md`.
+Nothing to copy. While `LOCAL_PREBUILTS_REQUIRED` (next to this README) exists, the SDK links only the prebuilts of these scripts and never the release in `ANDROID_RELEASE_TAG` / `IOS_RELEASE_TAG`: Gradle reads `android/<abi>/lib`, `android/include` and `android/BUILD_INFO.txt` from here, `pod install` installs `sherpa_onnx.xcframework` from here, and both fail with the build command when the output is missing or was built from another sherpa-onnx commit than the one the SDK records (`git rev-parse HEAD:third_party/sherpa-onnx`). Rebuild after every submodule or patch change. The scripts record the commit and the applied patches in `BUILD_INFO.txt` next to the outputs.
+
+When the maintainer has published sherpa-onnx prebuilts built after upstream 2.0.4, the marker file is deleted and the SDK resolves the release again; see `docs/internal/PREBUILT_RESOLUTION.md`.
+
+## iOS
+
+`./build_sherpa_onnx_ios.sh` builds the same submodule commit with the same patches into `sherpa_onnx.xcframework` (static ONNX Runtime of `third_party/onnxruntime_prebuilt/VERSIONS`, Core ML and XNNPACK included). The `GIT_REF` argument the CI workflow passes is ignored.
 
 ## API variant: Kotlin vs Java (for Maven classifiers)
 
@@ -65,4 +71,4 @@ The build script can produce JVM API jars used when packaging **fat** AARs. Reac
 - `android/<abi>/lib/*.so` – **stripped** libraries for runtime (e.g. `libsherpa-onnx-jni.so`). Used in `sherpa-onnx-android.zip` / Maven AAR.
 - `android-native-debug-symbols/<abi>/*.so` – **unstripped** copies (same BuildID) for Crashlytics / Play Console. Packaged only as GitHub Release asset `sherpa-onnx-android-native-debug-symbols.zip` — **not** on Maven, **not** for app runtime.
 - `android/java/classes.jar` – sherpa-onnx API (default: Kotlin from `sherpa-onnx/kotlin-api`; or Java from `sherpa-onnx/java-api` when using `--java`). With `--both`, `classes-java.jar` is also produced.
-- Built stripped `.so` files under `android/<abi>/lib/` can be copied into the RN module’s `android/src/main/jniLibs/<abi>/` when not using Maven/GitHub fetch.
+- `android/BUILD_INFO.txt` – sherpa-onnx commit, ONNX Runtime version, applied patches (name + sha256); checked by Gradle.

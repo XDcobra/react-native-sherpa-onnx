@@ -10,9 +10,9 @@ on:
         required: false
         default: ''
       onnxruntime_version:
-        description: 'ONNX Runtime version for csukuangfj/onnxruntime-libs static iOS xcframework. Passed as SHERPA_ONNX_ONNXRUNTIME_VERSION to build-ios.sh.'
+        description: 'ONNX Runtime version for csukuangfj/onnxruntime-libs static iOS xcframework. Empty: ONNXRUNTIME_VERSION of third_party/onnxruntime_prebuilt/VERSIONS (the version the Android build links).'
         required: false
-        default: '1.28.2'
+        default: ''
 
 jobs:
   build-framework:
@@ -73,10 +73,8 @@ jobs:
         env:
           SHERPA_ONNX_ONNXRUNTIME_VERSION: ${{ github.event.inputs.onnxruntime_version }}
         run: |
-          if [ -z "${SHERPA_ONNX_ONNXRUNTIME_VERSION:-}" ]; then
-            export SHERPA_ONNX_ONNXRUNTIME_VERSION="1.28.2"
-          fi
-          echo "SHERPA_ONNX_ONNXRUNTIME_VERSION=${SHERPA_ONNX_ONNXRUNTIME_VERSION}"
+          # Empty: build_sherpa_onnx_ios.sh reads ONNXRUNTIME_VERSION from third_party/onnxruntime_prebuilt/VERSIONS.
+          echo "SHERPA_ONNX_ONNXRUNTIME_VERSION=${SHERPA_ONNX_ONNXRUNTIME_VERSION:-<VERSIONS>}"
           cd third_party/sherpa-onnx-prebuilt
           chmod +x build_sherpa_onnx_ios.sh
           ./build_sherpa_onnx_ios.sh ${{ steps.version.outputs.tag }}
@@ -132,8 +130,7 @@ jobs:
 
       - name: Create version info file
         run: |
-          ORT_VER='${{ github.event.inputs.onnxruntime_version }}'
-          [ -z "$ORT_VER" ] && ORT_VER='1.28.2'
+          ORT_VER=$(sed -n 's/^onnxruntime=//p' ios/Frameworks/sherpa_onnx.xcframework/BUILD_INFO.txt)
           cat > ios/Frameworks/sherpa_onnx.xcframework/VERSION.txt << EOF
           sherpa-onnx version: ${{ steps.version.outputs.release_tag }}
           ONNX Runtime version (build-ios): ${ORT_VER}

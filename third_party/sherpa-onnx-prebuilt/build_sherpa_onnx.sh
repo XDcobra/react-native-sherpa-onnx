@@ -67,6 +67,8 @@ fi
 # The patches of patches/ go onto a scratch copy of the submodule commit; fail loudly if one does not apply.
 source "$SCRIPT_DIR/prepare_sherpa_source.sh"
 prepare_sherpa_source "$SHERPA_SUBMODULE" "$SHERPA_SRC" || exit 1
+# A failed build must not leave the record of an earlier one next to its outputs.
+rm -f "$OUTPUT_BASE/BUILD_INFO.txt"
 
 # NDK: sherpa-onnx scripts use ANDROID_NDK; accept ANDROID_NDK_HOME/ANDROID_NDK_ROOT too
 if [ -n "$ANDROID_NDK" ]; then
@@ -409,5 +411,9 @@ fi
 
 [ -n "$ORT_PREBUILT_ROOT" ] && [ -d "$ORT_PREBUILT_ROOT" ] && rm -rf "$ORT_PREBUILT_ROOT"
 
+# The Gradle build verifies this record (commit = the one the SDK records) before it uses the outputs.
+write_sherpa_build_info "$OUTPUT_BASE/BUILD_INFO.txt" "platform=android" "onnxruntime=$ONNXRUNTIME_VERSION" "qnn=$ENABLE_QNN"
+echo "Build record: $OUTPUT_BASE/BUILD_INFO.txt"
+
 echo "Done. Prebuilts are in $OUTPUT_BASE/<abi>/lib/ and $OUTPUT_BASE/java/ (classes.jar [Kotlin] and/or classes-java.jar [Java])"
-echo "For the RN SDK: copy android/<abi>/lib/*.so into ../../android/src/main/jniLibs/<abi>/ or rely on Gradle/Maven prebuilts."
+echo "For the RN SDK: nothing to copy. The Gradle build reads $OUTPUT_BASE (android/<abi>/lib, android/include, BUILD_INFO.txt) itself."

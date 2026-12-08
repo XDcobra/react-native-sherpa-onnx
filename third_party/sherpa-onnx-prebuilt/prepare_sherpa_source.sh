@@ -6,16 +6,35 @@
 # Usage (sourced by build_sherpa_onnx.sh and build_sherpa_onnx_ios.sh):
 #   prepare_sherpa_source <submodule-dir> <work-dir>
 #
-# Patches are applied in file-name order (patches/README.md). A patch that does not
-# apply stops the build: the submodule moved past what the patch expects, or upstream
-# already contains it (delete the patch file then).
+# The commit built must be the one this SDK commit records for third_party/sherpa-onnx
+# (git rev-parse HEAD:third_party/sherpa-onnx); any other commit stops the build. Patches
+# are applied in file-name order (patches/README.md). A patch that does not apply stops
+# the build: the submodule moved past what the patch expects, or upstream already
+# contains it (delete the patch file then).
+#
+# After a successful prepare, write_sherpa_build_info <file> [key=value ...] records the
+# commit and the applied patches (name and sha256) in <file>, which the Gradle build and
+# scripts/setup-ios-framework.sh verify before they use the prebuilt.
 
 prepare_sherpa_source() {
   local src="$1" work="$2"
   local patch_dir
   patch_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patches"
-  local sha
+  local sha repo_root recorded
   sha="$(git -C "$src" rev-parse HEAD)" || { echo "Error: $src is not a git checkout of sherpa-onnx." >&2; return 1; }
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  recorded="$(git -C "$repo_root" rev-parse HEAD:third_party/sherpa-onnx 2>/dev/null)" || {
+    echo "Error: cannot read the sherpa-onnx commit recorded by this SDK checkout (git rev-parse HEAD:third_party/sherpa-onnx in $repo_root)." >&2
+    return 1
+  }
+  if [ "$sha" != "$recorded" ]; then
+    echo "Error: $src is at sherpa-onnx $sha, but this SDK commit records $recorded." >&2
+    echo "  Run: git submodule update --init third_party/sherpa-onnx   (or point SHERPA_ONNX_SOURCE_DIR at a checkout of $recorded)" >&2
+    return 1
+  fi
+  if [ -n "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    echo "Warning: $src has uncommitted changes; they are not built (only commit $sha plus patches/ is)." >&2
+  fi
 
   if [ ! -d "$work/.git" ]; then
     rm -rf "$work"
@@ -30,6 +49,8 @@ prepare_sherpa_source() {
   git -C "$work" clean -fdq -e 'build*' -e '*.zip'
 
   local applied=""
+  SHERPA_PREPARED_COMMIT="$sha"
+  SHERPA_PREPARED_PATCHES=""
   local p
   for p in "$patch_dir"/*.patch; do
     [ -f "$p" ] || continue
@@ -41,7 +62,24 @@ prepare_sherpa_source() {
     fi
     git -C "$work" apply "$p" || return 1
     applied="$applied $(basename "$p")"
+    SHERPA_PREPARED_PATCHES="$SHERPA_PREPARED_PATCHES $p"
     echo "Applied patch: $(basename "$p")"
   done
   echo "sherpa-onnx source: $work (submodule commit $sha;${applied:- no patches})"
+}
+
+# write_sherpa_build_info <file> [key=value ...]
+# Records the commit and the patches of the last prepare_sherpa_source in <file>.
+write_sherpa_build_info() {
+  local out="$1"; shift
+  local p
+  {
+    echo "# sherpa-onnx prebuilt built by third_party/sherpa-onnx-prebuilt (verified by the SDK build; see docs/internal/PREBUILT_RESOLUTION.md)"
+    echo "sherpa_onnx_commit=$SHERPA_PREPARED_COMMIT"
+    local kv
+    for kv in "$@"; do echo "$kv"; done
+    for p in $SHERPA_PREPARED_PATCHES; do
+      echo "patch=$(basename "$p") sha256=$(shasum -a 256 "$p" | cut -d' ' -f1)"
+    done
+  } > "$out"
 }
