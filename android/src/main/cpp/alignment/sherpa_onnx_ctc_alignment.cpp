@@ -472,18 +472,6 @@ static std::string TryLoadSidecarVocabJson(const std::string& model_path) {
 AlignmentVocabProfile ResolveVocabProfile(
     const std::string& model_path,
     const std::string& vocab_json_utf8) {
-  static std::mutex g_profile_mutex;
-  static std::string g_cache_key;
-  static AlignmentVocabProfile g_cached_profile;
-
-  const std::string cache_key = model_path + "|" + vocab_json_utf8;
-  {
-    std::lock_guard<std::mutex> lock(g_profile_mutex);
-    if (!g_cached_profile.vocab.empty() && g_cache_key == cache_key) {
-      return g_cached_profile;
-    }
-  }
-
   AlignmentVocabProfile profile;
   const char* source = "default";
   try {
@@ -521,12 +509,7 @@ AlignmentVocabProfile ResolveVocabProfile(
       static_cast<int>(profile.caseMode),
       profile.frameSeconds);
 
-  {
-    std::lock_guard<std::mutex> lock(g_profile_mutex);
-    g_cache_key = cache_key;
-    g_cached_profile = profile;
-    return g_cached_profile;
-  }
+  return profile;
 }
 
 namespace {
@@ -726,320 +709,37 @@ static std::vector<std::vector<float>> LogSoftmax(
 
 #if defined(SHERPA_ONNX_HAS_ORT_C_API)
 
-struct OrtSessionCache {
+// One process-lifetime ONNX Runtime environment, shared by every alignment session (like the OCR
+// engines'): creating an OrtEnv is cheap but it owns the global thread pools and logging, so
+// sessions neither create nor release their own. Sessions, the models, are per engine.
+struct OrtEnvHolder {
   const OrtApi* api = nullptr;
   OrtEnv* env = nullptr;
-  OrtSessionOptions* session_options = nullptr;
-  OrtSession* session = nullptr;
   OrtAllocator* allocator = nullptr;
-  std::string model_path;
-  std::string provider;
-  int32_t num_threads = 0;
-  std::string input_name;
-  std::string output_name;
-  /** The execution provider that runs (the created attempt). */
-  std::string execution_provider = "cpu";
-  /** The attempt report of the session's init (ProviderLadderResult::ReportJson). */
-  std::string report;
 };
 
-static std::mutex g_ort_cache_mutex;
-static OrtSessionCache g_ort_cache;
-
-// Creates the session for one provider step (`engine_provider` as the ladder
-// hands it over) and reads its input / output names. Throws on failure.
-static void BuildOrtSessionLocked(const std::string& model_path,
-                                  const std::string& engine_provider,
-                                  int32_t num_threads) {
-  const OrtProviderAttempt attempt = OrtProviderAttemptFor(engine_provider);
-  g_ort_cache.session = [&]() {
-        if (g_ort_cache.session_options != nullptr) {
-          g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
-          g_ort_cache.session_options = nullptr;
-        }
-        CheckOrtStatus(
-            g_ort_cache.api,
-            g_ort_cache.api->CreateSessionOptions(&g_ort_cache.session_options),
-            "CreateSessionOptions failed");
-        if (num_threads >= 1) {
-          CheckOrtStatus(
-              g_ort_cache.api,
-              g_ort_cache.api->SetIntraOpNumThreads(
-                  g_ort_cache.session_options, num_threads),
-              "SetIntraOpNumThreads failed");
-        }
-        ApplyOrtProviderAttempt(g_ort_cache.api, g_ort_cache.session_options,
-                                attempt);
-        OrtSession* session = nullptr;
-        CheckOrtStatus(
-            g_ort_cache.api,
-            g_ort_cache.api->CreateSession(
-                g_ort_cache.env,
-                model_path.c_str(),
-                g_ort_cache.session_options,
-                &session),
-            "CreateSession failed");
-        LogOrtSessionPlacement(g_ort_cache.api, session, attempt, "alignment");
-        return session;
-  }();
-
-  size_t input_count = 0;
-  size_t output_count = 0;
-  CheckOrtStatus(
-      g_ort_cache.api,
-      g_ort_cache.api->SessionGetInputCount(g_ort_cache.session, &input_count),
-      "SessionGetInputCount failed");
-  CheckOrtStatus(
-      g_ort_cache.api,
-      g_ort_cache.api->SessionGetOutputCount(g_ort_cache.session, &output_count),
-      "SessionGetOutputCount failed");
-  if (input_count == 0 || output_count == 0) {
-    throw std::runtime_error("Alignment model has no inputs/outputs");
+static OrtEnvHolder& ProcessOrtEnv() {
+  static std::mutex mutex;
+  static OrtEnvHolder holder;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (holder.env == nullptr) {
+    const OrtApi* api = ResolveOrtApiForAlignment();
+    OrtEnv* env = nullptr;
+    CheckOrtStatus(api,
+                   api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-ctc-align", &env),
+                   "CreateEnv failed");
+    OrtAllocator* allocator = nullptr;
+    CheckOrtStatus(api, api->GetAllocatorWithDefaultOptions(&allocator),
+                   "GetAllocatorWithDefaultOptions failed");
+    holder.api = api;
+    holder.allocator = allocator;
+    holder.env = env;
   }
-
-  char* input_name = nullptr;
-  char* output_name = nullptr;
-  CheckOrtStatus(
-      g_ort_cache.api,
-      g_ort_cache.api->SessionGetInputName(
-          g_ort_cache.session, 0, g_ort_cache.allocator, &input_name),
-      "SessionGetInputName failed");
-  CheckOrtStatus(
-      g_ort_cache.api,
-      g_ort_cache.api->SessionGetOutputName(
-          g_ort_cache.session, 0, g_ort_cache.allocator, &output_name),
-      "SessionGetOutputName failed");
-
-  g_ort_cache.input_name = input_name != nullptr ? input_name : "";
-  g_ort_cache.output_name = output_name != nullptr ? output_name : "";
-  if (input_name != nullptr) {
-    (void)g_ort_cache.api->AllocatorFree(g_ort_cache.allocator, input_name);
-  }
-  if (output_name != nullptr) {
-    (void)g_ort_cache.api->AllocatorFree(g_ort_cache.allocator, output_name);
-  }
-  if (g_ort_cache.input_name.empty() || g_ort_cache.output_name.empty()) {
-    throw std::runtime_error("Alignment model has empty input/output names");
-  }
-
-}
-
-static void ReleaseOrtSessionLocked() {
-  if (g_ort_cache.session != nullptr) {
-    g_ort_cache.api->ReleaseSession(g_ort_cache.session);
-    g_ort_cache.session = nullptr;
-  }
-  g_ort_cache.input_name.clear();
-  g_ort_cache.output_name.clear();
-}
-
-static std::vector<std::vector<float>> RunOrtInferenceLocked(const std::vector<float>& samples);
-
-static void EnsureOrtSessionCacheLocked(const std::string& model_path,
-                                        const std::string& provider,
-                                        int32_t num_threads,
-                                        ProviderInfo* info) {
-  if (g_ort_cache.api == nullptr) {
-    g_ort_cache.api = ResolveOrtApiForAlignment();
-    CheckOrtStatus(
-        g_ort_cache.api,
-        g_ort_cache.api->CreateEnv(
-            ORT_LOGGING_LEVEL_WARNING,
-            "sherpa-onnx-ctc-align",
-            &g_ort_cache.env),
-        "CreateEnv failed");
-    CheckOrtStatus(
-        g_ort_cache.api,
-        g_ort_cache.api->GetAllocatorWithDefaultOptions(&g_ort_cache.allocator),
-        "GetAllocatorWithDefaultOptions failed");
-  }
-
-  // Invalid options are rejected before the cache is touched: they must not evict a good session.
-  if (num_threads < 0) {
-    throw std::runtime_error(
-        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
-  }
-  if (num_threads >= 1 && g_ort_cache.api->SetIntraOpNumThreads == nullptr) {
-    throw std::runtime_error(
-        "ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
-  }
-
-  if (g_ort_cache.session != nullptr && g_ort_cache.model_path == model_path &&
-      g_ort_cache.provider == provider &&
-      g_ort_cache.num_threads == num_threads) {
-    if (info != nullptr) info->report = g_ort_cache.report;
-    return;
-  }
-
-  // Past the cache hit above: this call builds the session, whether or not the build succeeds.
-  if (info != nullptr) info->session_created = true;
-  if (g_ort_cache.session != nullptr) {
-    g_ort_cache.api->ReleaseSession(g_ort_cache.session);
-    g_ort_cache.session = nullptr;
-    g_ort_cache.input_name.clear();
-    g_ort_cache.output_name.clear();
-  }
-  if (g_ort_cache.session_options != nullptr) {
-    g_ort_cache.api->ReleaseSessionOptions(g_ort_cache.session_options);
-    g_ort_cache.session_options = nullptr;
-  }
-  // The init attempt list (ProviderLadder.h): the caller's providers in order;
-  // the cache key stays the requested provider.
-  const auto ladder = RunProviderLadder(
-      provider, "alignment",
-      [&](const ProviderStep& step, std::string* error) {
-        (void)error;
-        try {
-          SHERPAONNX_INJECT_OOM("alignment", kInit);
-          BuildOrtSessionLocked(model_path, step.engine_provider, num_threads);
-        } catch (...) {
-          // A session created before a later check threw: the next step must not overwrite it.
-          ReleaseOrtSessionLocked();
-          throw;
-        }
-        return true;
-      },
-          EngineKind::kOwnSession);
-  const std::string report = ladder.ReportJson();
-  if (info != nullptr) info->report = report;
-  if (!ladder.ok) {
-    ReleaseOrtSessionLocked();
-    // Out of memory ended the ladder: keep it a bad_alloc for the module's code.
-    if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
-    // Every attempt failed: the caller's provider list is the cause, not the model.
-    if (ladder.provider_failed) {
-      throw std::runtime_error(ProviderFailedCode("ALIGNMENT", ladder.last_provider) + ": " +
-                               ladder.error + " (execution provider " + ladder.last_provider + ")");
-    }
-    throw std::runtime_error(ladder.error);
-  }
-  g_ort_cache.report = report;
-  g_ort_cache.execution_provider = ladder.execution_provider;
-  g_ort_cache.model_path = model_path;
-  g_ort_cache.provider = provider;
-  g_ort_cache.num_threads = num_threads;
-}
-
-static std::vector<std::vector<float>> RunOrtInference(
-    const std::string& modelPath,
-    const std::vector<float>& samples,
-    const std::string& provider,
-    int32_t num_threads,
-    ProviderInfo* info) {
-  if (samples.empty()) {
-    return {};
-  }
-
-  SHERPAONNX_INJECT_OOM("alignment", kRun);
-
-  std::lock_guard<std::mutex> lock(g_ort_cache_mutex);
-  EnsureOrtSessionCacheLocked(modelPath, provider, num_threads, info);
-  if (info != nullptr) info->execution_provider = g_ort_cache.execution_provider;
-  // Off cpu a failed run is ALIGNMENT_PROVIDER_FAILED; out of memory keeps its code.
-  return RunEngine("ALIGNMENT", g_ort_cache.execution_provider,
-                   [&] { return RunOrtInferenceLocked(samples); });
-}
-
-static std::vector<std::vector<float>> RunOrtInferenceLocked(const std::vector<float>& samples) {
-  const OrtApi* api = g_ort_cache.api;
-
-  OrtMemoryInfo* memoryInfo = nullptr;
-  OrtValue* inputTensor = nullptr;
-  OrtValue* outputTensor = nullptr;
-  OrtTensorTypeAndShapeInfo* shapeInfo = nullptr;
-
-  auto cleanup = [&]() {
-    if (shapeInfo != nullptr) {
-      api->ReleaseTensorTypeAndShapeInfo(shapeInfo);
-    }
-    shapeInfo = nullptr;
-    if (outputTensor != nullptr) {
-      api->ReleaseValue(outputTensor);
-    }
-    outputTensor = nullptr;
-    if (inputTensor != nullptr) {
-      api->ReleaseValue(inputTensor);
-    }
-    inputTensor = nullptr;
-    if (memoryInfo != nullptr) {
-      api->ReleaseMemoryInfo(memoryInfo);
-    }
-    memoryInfo = nullptr;
-  };
-
-  try {
-    CheckOrtStatus(
-        api,
-        api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memoryInfo),
-        "CreateCpuMemoryInfo failed");
-
-    int64_t inputShape[2] = {1, static_cast<int64_t>(samples.size())};
-    CheckOrtStatus(
-        api,
-        api->CreateTensorWithDataAsOrtValue(
-            memoryInfo,
-            const_cast<float*>(samples.data()),
-            samples.size() * sizeof(float),
-            inputShape,
-            2,
-            ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
-            &inputTensor),
-        "CreateTensorWithDataAsOrtValue failed");
-
-    const char* inputNames[] = {g_ort_cache.input_name.c_str()};
-    const char* outputNames[] = {g_ort_cache.output_name.c_str()};
-    const OrtValue* inputValues[] = {inputTensor};
-    CheckOrtStatus(
-        api,
-        api->Run(
-            g_ort_cache.session,
-            nullptr,
-            inputNames,
-            inputValues,
-            1,
-            outputNames,
-            1,
-            &outputTensor),
-        "Run failed");
-
-    CheckOrtStatus(api, api->GetTensorTypeAndShape(outputTensor, &shapeInfo), "GetTensorTypeAndShape failed");
-    size_t dimCount = 0;
-    CheckOrtStatus(api, api->GetDimensionsCount(shapeInfo, &dimCount), "GetDimensionsCount failed");
-    std::vector<int64_t> dims(dimCount, 0);
-    if (dimCount > 0) {
-      CheckOrtStatus(api, api->GetDimensions(shapeInfo, dims.data(), dimCount), "GetDimensions failed");
-    }
-    size_t elementCount = 0;
-    CheckOrtStatus(api, api->GetTensorShapeElementCount(shapeInfo, &elementCount), "GetTensorShapeElementCount failed");
-    if (elementCount == 0) {
-      throw std::runtime_error("Model output tensor is empty");
-    }
-    float* logitsData = nullptr;
-    CheckOrtStatus(api, api->GetTensorMutableData(outputTensor, reinterpret_cast<void**>(&logitsData)), "GetTensorMutableData failed");
-    std::vector<float> logitsFlat(logitsData, logitsData + elementCount);
-
-    int32_t frames = 1;
-    int32_t vocabSize = static_cast<int32_t>(elementCount);
-    if (dims.size() >= 3) {
-      frames = std::max<int32_t>(1, static_cast<int32_t>(dims[1]));
-      vocabSize = std::max<int32_t>(1, static_cast<int32_t>(dims[2]));
-    } else if (dims.size() == 2) {
-      frames = std::max<int32_t>(1, static_cast<int32_t>(dims[0]));
-      vocabSize = std::max<int32_t>(1, static_cast<int32_t>(dims[1]));
-    }
-    frames = std::max<int32_t>(1, std::min<int32_t>(frames, static_cast<int32_t>(elementCount)));
-    vocabSize = std::max<int32_t>(1, std::min<int32_t>(vocabSize, static_cast<int32_t>(elementCount / frames)));
-
-    std::vector<std::vector<float>> logProbs = LogSoftmax(logitsFlat, frames, vocabSize);
-    cleanup();
-    return logProbs;
-  } catch (...) {
-    cleanup();
-    throw;
-  }
+  return holder;
 }
 
 #endif  // SHERPA_ONNX_HAS_ORT_C_API
+
 
 struct ExpandedTarget {
   std::vector<int32_t> ids;
@@ -1122,31 +822,286 @@ static std::vector<int32_t> CtcBacktrack(
 
 }  // namespace
 
-CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
+#if defined(SHERPA_ONNX_HAS_ORT_C_API)
+
+struct CtcAlignmentSession::Impl {
+  OrtEnvHolder* env = nullptr;
+  OrtSessionOptions* session_options = nullptr;
+  OrtSession* session = nullptr;
+  std::string input_name;
+  std::string output_name;
+  AlignmentVocabProfile profile;
+  /** The provider that runs (the created attempt). */
+  std::string execution_provider = "cpu";
+  /** The attempt report of the session's init (ProviderLadderResult::ReportJson). */
+  std::string report;
+  /** Serialises the runs of this session; other sessions run in parallel. */
+  std::mutex mutex;
+
+  ~Impl() { ReleaseSession(); }
+
+  void ReleaseSession() {
+    if (session != nullptr) {
+      env->api->ReleaseSession(session);
+      session = nullptr;
+    }
+    if (session_options != nullptr) {
+      env->api->ReleaseSessionOptions(session_options);
+      session_options = nullptr;
+    }
+    input_name.clear();
+    output_name.clear();
+  }
+
+  // Creates the session for one provider step (`engine_provider` as the ladder hands it over)
+  // and reads its input / output names. Throws on failure.
+  void Build(const std::string& model_path, const std::string& engine_provider,
+             int32_t num_threads) {
+    const OrtApi* api = env->api;
+    const OrtProviderAttempt attempt = OrtProviderAttemptFor(engine_provider);
+    CheckOrtStatus(api, api->CreateSessionOptions(&session_options),
+                   "CreateSessionOptions failed");
+    if (num_threads >= 1) {
+      CheckOrtStatus(api, api->SetIntraOpNumThreads(session_options, num_threads),
+                     "SetIntraOpNumThreads failed");
+    }
+    ApplyOrtProviderAttempt(api, session_options, attempt);
+    CheckOrtStatus(api, api->CreateSession(env->env, model_path.c_str(), session_options, &session),
+                   "CreateSession failed");
+    LogOrtSessionPlacement(api, session, attempt, "alignment");
+
+    size_t input_count = 0;
+    size_t output_count = 0;
+    CheckOrtStatus(api, api->SessionGetInputCount(session, &input_count),
+                   "SessionGetInputCount failed");
+    CheckOrtStatus(api, api->SessionGetOutputCount(session, &output_count),
+                   "SessionGetOutputCount failed");
+    if (input_count == 0 || output_count == 0) {
+      throw std::runtime_error("Alignment model has no inputs/outputs");
+    }
+    char* in_name = nullptr;
+    char* out_name = nullptr;
+    CheckOrtStatus(api, api->SessionGetInputName(session, 0, env->allocator, &in_name),
+                   "SessionGetInputName failed");
+    CheckOrtStatus(api, api->SessionGetOutputName(session, 0, env->allocator, &out_name),
+                   "SessionGetOutputName failed");
+    input_name = in_name != nullptr ? in_name : "";
+    output_name = out_name != nullptr ? out_name : "";
+    if (in_name != nullptr) (void)api->AllocatorFree(env->allocator, in_name);
+    if (out_name != nullptr) (void)api->AllocatorFree(env->allocator, out_name);
+    if (input_name.empty() || output_name.empty()) {
+      throw std::runtime_error("Alignment model has empty input/output names");
+    }
+  }
+
+  std::vector<std::vector<float>> Run(const std::vector<float>& samples) {
+    SHERPAONNX_INJECT_OOM("alignment", kRun);
+    std::lock_guard<std::mutex> lock(mutex);
+    // Off cpu a failed run is ALIGNMENT_PROVIDER_FAILED; out of memory keeps its code.
+    return RunEngine("ALIGNMENT", execution_provider, [&] { return RunLocked(samples); });
+  }
+
+  std::vector<std::vector<float>> RunLocked(const std::vector<float>& samples) {
+    const OrtApi* api = env->api;
+
+    OrtMemoryInfo* memoryInfo = nullptr;
+    OrtValue* inputTensor = nullptr;
+    OrtValue* outputTensor = nullptr;
+    OrtTensorTypeAndShapeInfo* shapeInfo = nullptr;
+
+    auto cleanup = [&]() {
+      if (shapeInfo != nullptr) {
+        api->ReleaseTensorTypeAndShapeInfo(shapeInfo);
+      }
+      shapeInfo = nullptr;
+      if (outputTensor != nullptr) {
+        api->ReleaseValue(outputTensor);
+      }
+      outputTensor = nullptr;
+      if (inputTensor != nullptr) {
+        api->ReleaseValue(inputTensor);
+      }
+      inputTensor = nullptr;
+      if (memoryInfo != nullptr) {
+        api->ReleaseMemoryInfo(memoryInfo);
+      }
+      memoryInfo = nullptr;
+    };
+
+    try {
+      CheckOrtStatus(
+          api,
+          api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memoryInfo),
+          "CreateCpuMemoryInfo failed");
+
+      int64_t inputShape[2] = {1, static_cast<int64_t>(samples.size())};
+      CheckOrtStatus(
+          api,
+          api->CreateTensorWithDataAsOrtValue(
+              memoryInfo,
+              const_cast<float*>(samples.data()),
+              samples.size() * sizeof(float),
+              inputShape,
+              2,
+              ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+              &inputTensor),
+          "CreateTensorWithDataAsOrtValue failed");
+
+      const char* inputNames[] = {input_name.c_str()};
+      const char* outputNames[] = {output_name.c_str()};
+      const OrtValue* inputValues[] = {inputTensor};
+      CheckOrtStatus(
+          api,
+          api->Run(
+              session,
+              nullptr,
+              inputNames,
+              inputValues,
+              1,
+              outputNames,
+              1,
+              &outputTensor),
+          "Run failed");
+
+      CheckOrtStatus(api, api->GetTensorTypeAndShape(outputTensor, &shapeInfo), "GetTensorTypeAndShape failed");
+      size_t dimCount = 0;
+      CheckOrtStatus(api, api->GetDimensionsCount(shapeInfo, &dimCount), "GetDimensionsCount failed");
+      std::vector<int64_t> dims(dimCount, 0);
+      if (dimCount > 0) {
+        CheckOrtStatus(api, api->GetDimensions(shapeInfo, dims.data(), dimCount), "GetDimensions failed");
+      }
+      size_t elementCount = 0;
+      CheckOrtStatus(api, api->GetTensorShapeElementCount(shapeInfo, &elementCount), "GetTensorShapeElementCount failed");
+      if (elementCount == 0) {
+        throw std::runtime_error("Model output tensor is empty");
+      }
+      float* logitsData = nullptr;
+      CheckOrtStatus(api, api->GetTensorMutableData(outputTensor, reinterpret_cast<void**>(&logitsData)), "GetTensorMutableData failed");
+      std::vector<float> logitsFlat(logitsData, logitsData + elementCount);
+
+      int32_t frames = 1;
+      int32_t vocabSize = static_cast<int32_t>(elementCount);
+      if (dims.size() >= 3) {
+        frames = std::max<int32_t>(1, static_cast<int32_t>(dims[1]));
+        vocabSize = std::max<int32_t>(1, static_cast<int32_t>(dims[2]));
+      } else if (dims.size() == 2) {
+        frames = std::max<int32_t>(1, static_cast<int32_t>(dims[0]));
+        vocabSize = std::max<int32_t>(1, static_cast<int32_t>(dims[1]));
+      }
+      frames = std::max<int32_t>(1, std::min<int32_t>(frames, static_cast<int32_t>(elementCount)));
+      vocabSize = std::max<int32_t>(1, std::min<int32_t>(vocabSize, static_cast<int32_t>(elementCount / frames)));
+
+      std::vector<std::vector<float>> logProbs = LogSoftmax(logitsFlat, frames, vocabSize);
+      cleanup();
+      return logProbs;
+    } catch (...) {
+      cleanup();
+      throw;
+    }
+  }
+};
+
+#else
+
+struct CtcAlignmentSession::Impl {
+  AlignmentVocabProfile profile;
+  std::string execution_provider = "cpu";
+  std::string report;
+};
+
+#endif  // SHERPA_ONNX_HAS_ORT_C_API
+
+CtcAlignmentSession::CtcAlignmentSession(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+CtcAlignmentSession::~CtcAlignmentSession() = default;
+
+const std::string& CtcAlignmentSession::ExecutionProvider() const {
+  return impl_->execution_provider;
+}
+
+const std::string& CtcAlignmentSession::ProviderReport() const { return impl_->report; }
+
+std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
     const std::string& model_path,
-    const std::string& text_utf8,
     const std::string& vocab_json_utf8,
-    const float* samples,
-    size_t sample_count,
-    int32_t source_sample_rate,
     const std::string& provider,
     int32_t num_threads,
     ProviderInfo* info) {
   if (info != nullptr) *info = ProviderInfo{};
 #if !defined(SHERPA_ONNX_HAS_ORT_C_API)
   (void)model_path;
-  (void)text_utf8;
   (void)vocab_json_utf8;
+  (void)provider;
+  (void)num_threads;
+  throw std::runtime_error(
+      "ALIGNMENT_INIT_FAILED: Accurate alignment requires ONNX Runtime C API headers at build "
+      "time (onnxruntime_c_api.h).");
+#else
+  // Invalid options are rejected before anything is built.
+  if (model_path.empty()) {
+    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: modelPath is required.");
+  }
+  if (num_threads < 0) {
+    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
+  }
+  OrtEnvHolder& env = ProcessOrtEnv();
+  if (num_threads >= 1 && env.api->SetIntraOpNumThreads == nullptr) {
+    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
+  }
+
+  auto impl = std::make_unique<Impl>();
+  impl->env = &env;
+  impl->profile = ResolveVocabProfile(model_path, vocab_json_utf8);
+
+  // The init attempt list (ProviderLadder.h): the caller's providers in order.
+  const auto ladder = RunProviderLadder(
+      provider, "alignment",
+      [&](const ProviderStep& step, std::string* error) {
+        (void)error;
+        try {
+          SHERPAONNX_INJECT_OOM("alignment", kInit);
+          impl->Build(model_path, step.engine_provider, num_threads);
+        } catch (...) {
+          // A session created before a later check threw: the next step must not overwrite it.
+          impl->ReleaseSession();
+          throw;
+        }
+        return true;
+      },
+      EngineKind::kOwnSession);
+  impl->report = ladder.ReportJson();
+  if (info != nullptr) info->report = impl->report;
+  if (!ladder.ok) {
+    impl->ReleaseSession();
+    // Out of memory ended the ladder: keep it a bad_alloc for the module's code.
+    if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
+    // Every attempt failed: the caller's provider list is the cause, not the model.
+    if (ladder.provider_failed) {
+      throw std::runtime_error(ProviderFailedCode("ALIGNMENT", ladder.last_provider) + ": " +
+                               ladder.error + " (execution provider " + ladder.last_provider + ")");
+    }
+    throw std::runtime_error("ALIGNMENT_INIT_FAILED: " + ladder.error);
+  }
+  impl->execution_provider = ladder.execution_provider;
+  if (info != nullptr) info->execution_provider = impl->execution_provider;
+  return std::shared_ptr<CtcAlignmentSession>(new CtcAlignmentSession(std::move(impl)));
+#endif
+}
+
+CtcAlignmentResult CtcAlignmentSession::Align(
+    const std::string& text_utf8,
+    const float* samples,
+    size_t sample_count,
+    int32_t source_sample_rate) {
+#if !defined(SHERPA_ONNX_HAS_ORT_C_API)
+  (void)text_utf8;
   (void)samples;
   (void)sample_count;
   (void)source_sample_rate;
-  (void)provider;
-  (void)num_threads;
-  (void)info;
   throw std::runtime_error(
       "Accurate alignment requires ONNX Runtime C API headers at build time (onnxruntime_c_api.h).");
 #else
-  const AlignmentVocabProfile profile = ResolveVocabProfile(model_path, vocab_json_utf8);
+  const AlignmentVocabProfile& profile = impl_->profile;
   const int32_t blankId = profile.blankId;
   const BuiltTokens built = BuildTokens(text_utf8, profile);
   if (built.ids.empty()) {
@@ -1173,8 +1128,7 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
     throw std::runtime_error("Audio is empty after preprocessing");
   }
 
-  std::vector<std::vector<float>> logProbs =
-      RunOrtInference(model_path, normalized, provider, num_threads, info);
+  std::vector<std::vector<float>> logProbs = impl_->Run(normalized);
   if (logProbs.empty()) {
     throw std::runtime_error("Alignment model produced empty probabilities");
   }
@@ -1250,6 +1204,43 @@ CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
   out.chars = std::move(charItems);
   return out;
 #endif
+}
+
+CtcAlignmentSessionRegistry& CtcAlignmentSessionRegistry::Instance() {
+  static CtcAlignmentSessionRegistry instance;
+  return instance;
+}
+
+void CtcAlignmentSessionRegistry::Add(const std::string& id,
+                                      std::shared_ptr<CtcAlignmentSession> session) {
+  std::shared_ptr<CtcAlignmentSession> replaced;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = sessions_.find(id);
+    if (it != sessions_.end()) replaced = std::move(it->second);
+    sessions_[id] = std::move(session);
+  }
+}
+
+bool CtcAlignmentSessionRegistry::Lookup(const std::string& id,
+                                         std::shared_ptr<CtcAlignmentSession>* session) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = sessions_.find(id);
+  if (it == sessions_.end()) return false;
+  if (session != nullptr) *session = it->second;
+  return true;
+}
+
+void CtcAlignmentSessionRegistry::Remove(const std::string& id) {
+  std::shared_ptr<CtcAlignmentSession> dropped;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = sessions_.find(id);
+    if (it == sessions_.end()) return;
+    dropped = std::move(it->second);
+    sessions_.erase(it);
+  }
+  // The session is freed here, outside the registry lock, unless a run still holds it.
 }
 
 }  // namespace ctc_alignment

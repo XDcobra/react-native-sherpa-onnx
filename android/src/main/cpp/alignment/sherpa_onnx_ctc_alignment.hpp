@@ -9,6 +9,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -65,43 +67,88 @@ AlignmentVocabProfile ResolveVocabProfile(
 BuiltTokens BuildTokens(const std::string& text_utf8, const AlignmentVocabProfile& profile);
 
 /**
- * What one alignment call reports about its provider. The caller owns it and passes it per
- * call, so nothing is kept per thread: a call that spans several runs (chunks, windows,
- * anchors) passes the same object and reads it after the last one, and a failed call fills it
- * as far as it got.
+ * What creating a session reports about its provider, also when the creation fails (then the
+ * exception carries only the message): the provider that runs and the attempt report.
  */
 struct ProviderInfo {
-  /** The provider that runs (the attempt that created the session); cpu until a session exists. */
+  /** The provider that runs (the attempt that created the session); cpu until one exists. */
   std::string execution_provider = "cpu";
   /**
-   * The attempt report (ProviderLadderResult::ReportJson) of the session the call asked for,
-   * success or failure; "" when the call failed before it reached the session. A cached
-   * session reports the attempts that created it.
+   * The attempt report (ProviderLadderResult::ReportJson) of the session's init, success or
+   * failure; "" when the creation failed before it reached the attempt list.
    */
   std::string report;
-  /**
-   * True when a run of the call created (or rebuilt) the cached session instead of reusing it
-   * (first call, or another model path, requested provider or thread count than the cached one).
-   * Like the rest of the info it describes one run: a caller that spans several runs ORs it.
-   */
-  bool session_created = false;
 };
 
 /**
- * Mono float PCM at source_sample_rate Hz → 16 kHz → normalize → ORT → CTC → timings.
- * `info` (optional) is fully reset at the start of the run and filled with the run's provider.
- * @throws std::runtime_error (or other std::exception) on failure.
+ * One alignment model: an ONNX Runtime session with its vocabulary profile, owned by one
+ * engine (created with it, freed with it). The ONNX Runtime environment is shared by the
+ * process; nothing else is. Runs of one session are serialised by its own mutex, sessions of
+ * different engines run in parallel.
  */
-CtcAlignmentResult RunCtcAlignmentFromFloatPcm(
-    const std::string& model_path,
-    const std::string& text_utf8,
-    const std::string& vocab_json_utf8,
-    const float* samples,
-    size_t sample_count,
-    int32_t source_sample_rate,
-    const std::string& provider = "",
-    int32_t num_threads = 0,
-    ProviderInfo* info = nullptr);
+class CtcAlignmentSession {
+ public:
+  /**
+   * Builds the session: the vocabulary profile (explicit JSON, a sidecar vocab.json next to
+   * model_path, or the baked English defaults) and the model under the provider attempt list
+   * `provider` ("" is one cpu attempt). `info` (optional) is reset and filled with the
+   * attempts, also when this throws.
+   * @throws std::runtime_error with an `ALIGNMENT_OPTIONS_INVALID`, `ALIGNMENT_INIT_FAILED` or
+   *   `ALIGNMENT_PROVIDER_FAILED` prefix; a typed bad_alloc when out of memory.
+   */
+  static std::shared_ptr<CtcAlignmentSession> Create(
+      const std::string& model_path,
+      const std::string& vocab_json_utf8,
+      const std::string& provider = "",
+      int32_t num_threads = 0,
+      ProviderInfo* info = nullptr);
+
+  ~CtcAlignmentSession();
+  CtcAlignmentSession(const CtcAlignmentSession&) = delete;
+  CtcAlignmentSession& operator=(const CtcAlignmentSession&) = delete;
+
+  /**
+   * Mono float PCM at source_sample_rate Hz -> 16 kHz -> normalize -> ORT -> CTC -> timings.
+   * @throws std::runtime_error (or other std::exception) on failure; off cpu a failed run is
+   *   `ALIGNMENT_PROVIDER_FAILED`.
+   */
+  CtcAlignmentResult Align(
+      const std::string& text_utf8,
+      const float* samples,
+      size_t sample_count,
+      int32_t source_sample_rate);
+
+  /** The provider that runs (the attempt that created the session). */
+  const std::string& ExecutionProvider() const;
+  /** The attempt report of the session's init (ProviderLadderResult::ReportJson). */
+  const std::string& ProviderReport() const;
+
+ private:
+  struct Impl;
+  explicit CtcAlignmentSession(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
+};
+
+/**
+ * The alignment engines of the process by instance id. An engine without a model is an entry
+ * with a null session (proportional / estimated / vad need none). Holding a returned
+ * shared_ptr keeps the session alive across a concurrent Remove, which only drops the
+ * registry's reference.
+ */
+class CtcAlignmentSessionRegistry {
+ public:
+  static CtcAlignmentSessionRegistry& Instance();
+  /** Registers (or replaces) `id`; `session` may be null. */
+  void Add(const std::string& id, std::shared_ptr<CtcAlignmentSession> session);
+  /** True when `id` is registered; `session` (optional) receives its session, possibly null. */
+  bool Lookup(const std::string& id, std::shared_ptr<CtcAlignmentSession>* session) const;
+  void Remove(const std::string& id);
+
+ private:
+  CtcAlignmentSessionRegistry() = default;
+  mutable std::mutex mutex_;
+  std::unordered_map<std::string, std::shared_ptr<CtcAlignmentSession>> sessions_;
+};
 
 }  // namespace ctc_alignment
 }  // namespace sherpa_onnx

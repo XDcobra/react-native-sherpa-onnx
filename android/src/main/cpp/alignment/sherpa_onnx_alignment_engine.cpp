@@ -814,128 +814,6 @@ static bool IsCharacterGranularity(const std::string& g) {
   return g == "character";
 }
 
-static uint16_t ReadLe16(std::istream& is) {
-  uint8_t b[2];
-  is.read(reinterpret_cast<char*>(b), 2);
-  if (!is.good()) {
-    return 0;
-  }
-  return static_cast<uint16_t>(b[0] | (b[1] << 8));
-}
-
-static uint32_t ReadLe32(std::istream& is) {
-  uint8_t b[4];
-  is.read(reinterpret_cast<char*>(b), 4);
-  if (!is.good()) {
-    return 0;
-  }
-  return static_cast<uint32_t>(
-      b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24));
-}
-
-static bool DecodeMonoWavFile(
-    const std::string& audio_path,
-    std::vector<float>* out_samples,
-    int32_t* out_sample_rate) {
-  if (out_samples == nullptr || out_sample_rate == nullptr) {
-    return false;
-  }
-
-  std::ifstream ifs(audio_path, std::ios::binary);
-  if (!ifs.is_open()) {
-    return false;
-  }
-
-  char riff[4];
-  ifs.read(riff, 4);
-  if (!ifs.good() || std::memcmp(riff, "RIFF", 4) != 0) {
-    return false;
-  }
-  (void)ReadLe32(ifs);  // chunk size
-  char wave[4];
-  ifs.read(wave, 4);
-  if (!ifs.good() || std::memcmp(wave, "WAVE", 4) != 0) {
-    return false;
-  }
-
-  uint16_t audio_format = 0;    // PCM = 1, IEEE float = 3
-  uint16_t num_channels = 0;    // must be mono
-  uint32_t sample_rate = 0;
-  uint16_t bits_per_sample = 0;  // 16 PCM or 32 float
-  std::vector<uint8_t> data;
-
-  while (ifs.good()) {
-    char chunk_id[4];
-    ifs.read(chunk_id, 4);
-    if (!ifs.good()) {
-      break;
-    }
-    const uint32_t chunk_size = ReadLe32(ifs);
-    if (!ifs.good()) {
-      break;
-    }
-
-    if (std::memcmp(chunk_id, "fmt ", 4) == 0) {
-      if (chunk_size < 16) {
-        return false;
-      }
-      audio_format = ReadLe16(ifs);
-      num_channels = ReadLe16(ifs);
-      sample_rate = ReadLe32(ifs);
-      (void)ReadLe32(ifs);  // byte rate
-      (void)ReadLe16(ifs);  // block align
-      bits_per_sample = ReadLe16(ifs);
-      if (chunk_size > 16) {
-        ifs.seekg(static_cast<std::streamoff>(chunk_size - 16), std::ios::cur);
-      }
-    } else if (std::memcmp(chunk_id, "data", 4) == 0) {
-      data.resize(chunk_size);
-      if (chunk_size > 0) {
-        ifs.read(reinterpret_cast<char*>(data.data()), chunk_size);
-      }
-      if (!ifs.good() && !ifs.eof()) {
-        return false;
-      }
-    } else {
-      ifs.seekg(static_cast<std::streamoff>(chunk_size), std::ios::cur);
-    }
-
-    if (chunk_size & 1u) {
-      ifs.seekg(1, std::ios::cur);
-    }
-  }
-
-  if (audio_format == 0 || sample_rate == 0 || num_channels != 1 || data.empty()) {
-    return false;
-  }
-
-  std::vector<float> decoded;
-  if (audio_format == 1 && bits_per_sample == 16) {
-    const size_t count = data.size() / 2;
-    decoded.resize(count, 0.0f);
-    for (size_t i = 0; i < count; ++i) {
-      const uint8_t lo = data[i * 2];
-      const uint8_t hi = data[i * 2 + 1];
-      const int16_t s = static_cast<int16_t>(lo | (hi << 8));
-      decoded[i] = static_cast<float>(s) / 32768.0f;
-    }
-  } else if (audio_format == 3 && bits_per_sample == 32) {
-    const size_t count = data.size() / 4;
-    decoded.resize(count, 0.0f);
-    for (size_t i = 0; i < count; ++i) {
-      float v = 0.0f;
-      std::memcpy(&v, data.data() + (i * 4), sizeof(float));
-      decoded[i] = std::isfinite(v) ? v : 0.0f;
-    }
-  } else {
-    return false;
-  }
-
-  *out_samples = std::move(decoded);
-  *out_sample_rate = static_cast<int32_t>(sample_rate);
-  return true;
-}
-
 static void AssertGranularity(
     const std::string& mode,
     const std::string& granularity) {
@@ -1042,22 +920,26 @@ static std::string LoadVocabJsonIfPresent(const std::string& vocab_path) {
   return oss.str();
 }
 
-AlignmentResult AlignAccurateFromPcm(
+std::shared_ptr<ctc_alignment::CtcAlignmentSession> CreateAlignmentSession(
     const std::string& model_path,
-    const std::string& text,
-    const float* samples,
-    size_t sample_count,
-    int32_t sample_rate,
-    const std::string& granularity,
     const std::string& vocab_path,
     const std::string& provider,
     int32_t num_threads,
     ctc_alignment::ProviderInfo* provider_info) {
+  if (provider_info != nullptr) *provider_info = ctc_alignment::ProviderInfo{};
+  return ctc_alignment::CtcAlignmentSession::Create(
+      model_path, LoadVocabJsonIfPresent(vocab_path), provider, num_threads, provider_info);
+}
+
+AlignmentResult AlignAccurateFromPcm(
+    ctc_alignment::CtcAlignmentSession& session,
+    const std::string& text,
+    const float* samples,
+    size_t sample_count,
+    int32_t sample_rate,
+    const std::string& granularity) {
   AssertGranularity("aligned", granularity);
 
-  if (model_path.empty()) {
-    throw std::runtime_error("modelPath is required for accurate mode");
-  }
   if (text.empty()) {
     throw std::runtime_error("text is required");
   }
@@ -1068,17 +950,7 @@ AlignmentResult AlignAccurateFromPcm(
     throw std::runtime_error("sampleRate must be positive");
   }
 
-  const std::string vocab_json = LoadVocabJsonIfPresent(vocab_path);
-  const auto ctc = sherpa_onnx::ctc_alignment::RunCtcAlignmentFromFloatPcm(
-      model_path,
-      text,
-      vocab_json,
-      samples,
-      sample_count,
-      sample_rate,
-      provider,
-      num_threads,
-      provider_info);
+  const auto ctc = session.Align(text, samples, sample_count, sample_rate);
 
   const std::vector<SubtitleItem> word_items = NormalizeIntervals(ctc.words);
   const std::vector<SubtitleItem> char_items = NormalizeIntervals(ctc.chars);
@@ -1097,65 +969,25 @@ AlignmentResult AlignAccurateFromPcm(
   return out;
 }
 
-AlignmentResult AlignAccurateFromFile(
-    const std::string& model_path,
-    const std::string& text,
-    const std::string& audio_path,
-    const std::string& granularity,
-    const std::string& vocab_path,
-    const std::string& provider,
-    int32_t num_threads,
-    ctc_alignment::ProviderInfo* provider_info) {
-  if (audio_path.empty()) {
-    throw std::runtime_error("audioPath is required");
-  }
-
-  std::vector<float> samples;
-  int32_t sample_rate = 0;
-  if (!DecodeMonoWavFile(audio_path, &samples, &sample_rate)) {
-    throw std::runtime_error("Failed to decode audio for alignment");
-  }
-
-  return AlignAccurateFromPcm(
-      model_path,
-      text,
-      samples.data(),
-      samples.size(),
-      sample_rate,
-      granularity,
-      vocab_path,
-      provider,
-      num_threads,
-      provider_info);
-}
-
 ForcedCtcResult AlignAccurateForcedCtcFromPcm(
-    const std::string& model_path,
+    ctc_alignment::CtcAlignmentSession& session,
     const std::string& window_text,
     const float* samples,
     size_t sample_count,
     int32_t sample_rate,
     const std::string& granularity,
-    const std::string& /*language*/,
-    const std::string& vocab_path,
-    const std::string& provider,
-    int32_t num_threads,
-    ctc_alignment::ProviderInfo* provider_info) {
+    const std::string& /*language*/) {
   if (window_text.empty()) {
     throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: windowText is required");
   }
 
   const AlignmentResult aligned = AlignAccurateFromPcm(
-      model_path,
+      session,
       window_text,
       samples,
       sample_count,
       sample_rate,
-      granularity,
-      vocab_path,
-      provider,
-      num_threads,
-      provider_info);
+      granularity);
 
   ForcedCtcResult out;
   out.diagnostics.frames_processed =
