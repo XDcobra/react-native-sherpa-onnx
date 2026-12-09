@@ -167,8 +167,14 @@ bool PcmPlayerSession::ensureEngineRunningLocked() {
     if (audioEngine.isRunning) return true;
     // An interruption or a configuration change stopped the engine (not a failure of the pipeline).
     NSError *error = nil;
-    if (![audioEngine startAndReturnError:&error]) {
-        NSLog(@"PCM player engine restart failed playerId=%s error=%@", playerId.c_str(), error);
+    // AVAudioEngine can raise (not only return NO) when the graph is in an unusable state.
+    @try {
+        if (![audioEngine startAndReturnError:&error]) {
+            NSLog(@"PCM player engine restart failed playerId=%s error=%@", playerId.c_str(), error);
+            return false;
+        }
+    } @catch (NSException *exception) {
+        NSLog(@"PCM player engine restart raised playerId=%s reason=%@", playerId.c_str(), exception.reason);
         return false;
     }
     return true;
