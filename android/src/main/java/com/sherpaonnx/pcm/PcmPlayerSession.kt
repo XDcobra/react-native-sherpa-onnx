@@ -680,12 +680,7 @@ internal class PcmPlayerSession(
     val sample = absolutePlaybackSample()
     heldPositionSample = -1L
     // wasPlaying is false while paused; seek keeps pause, then we play.
-    val seeked = try {
-      seekToSample(sample)
-    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      // The player carries the code (see failPipeline); the caller rejects with it.
-      throw e
-    }
+    val seeked = seekToSample(sample)
     if (!seeked) {
       android.util.Log.w(
         "PcmPlayer",

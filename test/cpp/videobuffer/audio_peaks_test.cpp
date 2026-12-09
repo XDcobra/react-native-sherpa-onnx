@@ -193,6 +193,16 @@ TEST(AudioPeaksRule, BucketStartFrameIsExactWithoutInt128) {
   EXPECT_TRUE(acc.Init(Opts(48000, 1, 1, 21)).ok);
 }
 
+TEST(AudioPeaksRule, InitRejectsBucketUsThatOverflowsSampleRateProduct) {
+  PeaksAccumulator acc;
+  const int64_t bucketUs =
+      std::numeric_limits<int64_t>::max() / 48000 + 1;
+  const auto st = acc.Init(Opts(48000, 1, 1, bucketUs));
+  EXPECT_FALSE(st.ok);
+  EXPECT_EQ(st.errorCode, std::string(kErrPeaksInvalid));
+  EXPECT_NE(st.errorMessage.find("bucket length too large"), std::string::npos);
+}
+
 TEST(AudioPeaksFit, MergingTwoBucketsEqualsTheDoubledBucketLength) {
   const auto pcm = Noise(44100 * 4, 99);
   // 4 s at 7777 µs would be 515 buckets; 64 are allowed.

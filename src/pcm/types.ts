@@ -75,6 +75,10 @@ export interface PcmPlayer {
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native pause failed.
+   * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `PCM_PLAYER_OUT_OF_MEMORY` — after the player failed (it stays registered and rejects with its error until destroy()).
    */
   pause(): Promise<void>;
 
@@ -83,6 +87,10 @@ export interface PcmPlayer {
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native resume failed.
+   * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `PCM_PLAYER_OUT_OF_MEMORY` — after the player failed (it stays registered and rejects with its error until destroy()).
    */
   resume(): Promise<void>;
 
@@ -97,6 +105,10 @@ export interface PcmPlayer {
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native seek failed.
+   * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `PCM_PLAYER_OUT_OF_MEMORY` — after the player failed (it stays registered and rejects with its error until destroy()).
    */
   seekTo(positionUs: number): Promise<void>;
 
@@ -106,6 +118,10 @@ export interface PcmPlayer {
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native restart failed.
+   * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `PCM_PLAYER_OUT_OF_MEMORY` — after the player failed (it stays registered and rejects with its error until destroy()).
    */
   restart(): Promise<void>;
 
@@ -114,6 +130,10 @@ export interface PcmPlayer {
    * @throws {Error} `PCM_PLAYER_NOT_FOUND` — player id is unknown.
    * @throws {Error} `PCM_PLAYER_DESTROYED` — player was already destroyed.
    * @throws {Error} `PCM_PLAYER_FAILED` — native status read failed.
+   * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — after the player failed (it stays registered and rejects with its error until destroy()).
+   * @throws {Error} `PCM_PLAYER_OUT_OF_MEMORY` — after the player failed (it stays registered and rejects with its error until destroy()).
    */
   getStatus(): Promise<PcmPlayerStatus>;
 
