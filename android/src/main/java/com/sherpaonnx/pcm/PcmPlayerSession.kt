@@ -537,7 +537,13 @@ internal class PcmPlayerSession(
       }
     }, "pcm-live-drain-$playerId").also {
       it.isDaemon = true
-      it.start()
+      try {
+        it.start()
+      } catch (e: Throwable) {
+        // The thread never ran, so it cannot close the pin, cursor and listener itself.
+        handles.close()
+        throw e
+      }
     }
   }
 
