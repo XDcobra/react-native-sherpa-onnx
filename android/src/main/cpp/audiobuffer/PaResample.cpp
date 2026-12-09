@@ -92,8 +92,7 @@ bool ResampleStream(SwrContext *swr, const float *in, size_t count, int channels
   }
   return true;
 }
-#endif
-
+#else
 /** The linear fallback of `pa_resample_stream`: output frames computed block by block. */
 bool ResampleLinearStream(const float *in, size_t count, int channels, int inRate, int outRate,
                           int64_t want, const PaResampleSink &sink, std::string *errorMessage) {
@@ -122,6 +121,7 @@ bool ResampleLinearStream(const float *in, size_t count, int channels, int inRat
   }
   return true;
 }
+#endif
 
 void SetError(std::string *code, std::string *message, const char *c, const std::string &m) {
   if (code) *code = c;
