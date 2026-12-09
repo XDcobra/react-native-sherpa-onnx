@@ -154,6 +154,7 @@ bool pa_create_offline_from_difference(const std::string &mixBufferId,
 /**
  * Drain live cursor into caller-owned dest (no allocating drainCursor vector).
  * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — drain-into-dest).
+ * A cursor that fell behind the retained data fails with `AUDIO_CURSOR_LAG_EXCEEDED`.
  */
 bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *dest,
                           int maxSamples, int *outCopied, std::string *errorCode,

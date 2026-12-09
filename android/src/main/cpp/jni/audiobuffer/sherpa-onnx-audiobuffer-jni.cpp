@@ -566,6 +566,13 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeDrainCursorInto(
   const bool ok =
       pa_drain_cursor_into(id, cursorId, elems + outOffset, toCopy, &copied, &errCode, &errMsg);
   env->ReleasePrimitiveArrayCritical(out, elems, ok ? 0 : JNI_ABORT);
+  // A cursor that fell behind the retained data cannot recover: end the pipeline with that code
+  // (the callers catch PipelineAudioException) instead of reading 0 samples forever. Any other
+  // failure (buffer gone, bad arguments) still reads as 0.
+  if (!ok && errCode == "AUDIO_CURSOR_LAG_EXCEEDED") {
+    ThrowPipelineAudioException(env, errCode, errMsg);
+    return 0;
+  }
   return ok ? copied : 0;
 }
 

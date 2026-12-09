@@ -953,8 +953,12 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
     if (outCopied) *outCopied = n;
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_INVALID_STATE";
-    if (errorMessage) *errorMessage = e.what();
+    // The code is the text before the first colon ("AUDIO_CURSOR_LAG_EXCEEDED: ...").
+    const std::string message = e.what();
+    const auto colon = message.find(':');
+    const std::string code = colon == std::string::npos ? "" : message.substr(0, colon);
+    if (errorCode) *errorCode = code.rfind("AUDIO_", 0) == 0 ? code : "AUDIO_INVALID_STATE";
+    if (errorMessage) *errorMessage = message;
     return false;
   }
 }

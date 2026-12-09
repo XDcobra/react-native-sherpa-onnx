@@ -215,7 +215,10 @@ class LiveEntry(
   fun drainCursor(cursorId: Int, maxSamples: Int): FloatArray =
     AudioBufferNative.nativeDrainCursor(bufferId, cursorId, maxSamples) ?: FloatArray(0)
 
-  /** Drain into [out] at [outOffset]; returns samples written (no new FloatArray). */
+  /**
+   * Drain into [out] at [outOffset]; returns samples written (no new FloatArray).
+   * @throws PipelineAudioException `AUDIO_CURSOR_LAG_EXCEEDED` when the cursor fell behind the retained data.
+   */
   fun drainCursorInto(
     cursorId: Int,
     out: FloatArray,
