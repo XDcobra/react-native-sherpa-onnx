@@ -87,9 +87,36 @@ class PcmLiveDrainWorker {
         bool reachedSourceEnd = false;
         while (running_.load() && session_->drainGeneration.load() == generation_) {
             // Read the state before draining: a recording that was FINISHED before an empty drain
-            // was fully played, even if its id vanished from the registry right after.
+            // was fully played, even if its id vanishes from the registry right after.
             const bool finishedBefore = liveEntry_->state == PaLiveEntry::FINISHED;
-            auto chunk = liveEntry_->drainCursor(cursorId_, kDrainChunkSize);
+            // The id vanishing from the registry (released or moved into an offline buffer) is the
+            // reliable signal: the player itself holds references to the entry, so the entry's own
+            // flags may never flip.
+            const bool gone = pa_get_live_entry(session_->bufferId) != liveEntry_;
+            std::vector<float> chunk;
+            try {
+                chunk = liveEntry_->drainCursor(cursorId_, kDrainChunkSize);
+            } catch (const std::exception &e) {
+                // e.g. AUDIO_CURSOR_LAG_EXCEEDED: the cursor fell behind the retained data.
+                if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
+                    std::string message = e.what();
+                    const auto colon = message.find(':');
+                    std::string code = colon == std::string::npos ? "PCM_PLAYER_FAILED" : message.substr(0, colon);
+                    session_->failPipeline(code, message);
+                }
+                break;
+            }
+
+            // Strict contract: releasing the buffer during playback ends with
+            // AUDIO_BUFFER_INVALIDATED, unless the finished recording was already played to its end.
+            if (gone && !(finishedBefore && chunk.empty())) {
+                if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
+                    session_->failPipeline("AUDIO_BUFFER_INVALIDATED",
+                                           "AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
+                }
+                break;
+            }
+
             if (!chunk.empty()) {
                 if (!session_->enqueueMonoFloat32(chunk.data(), (int32_t)chunk.size(), generation_, &running_)) {
                     break;
@@ -99,20 +126,6 @@ class PcmLiveDrainWorker {
 
             if (finishedBefore) {
                 reachedSourceEnd = true;
-                break;
-            }
-
-            // Moved into an offline buffer or released while it plays: nothing more will come.
-            // Playback ends with AUDIO_BUFFER_INVALIDATED instead of stalling or ending as if
-            // the whole recording had played. The player itself holds references to the entry
-            // (the live-entry map and this worker), so the entry's own flags may never flip:
-            // the id vanishing from the registry is the reliable signal.
-            if (liveEntry_->moved_ || liveEntry_->released_ ||
-                pa_get_live_entry(session_->bufferId) != liveEntry_) {
-                if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
-                    session_->failPipeline("AUDIO_BUFFER_INVALIDATED",
-                                           "AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
-                }
                 break;
             }
 
@@ -464,7 +477,10 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         }
     }
 
-    NSString *intentId = [NSString stringWithFormat:@"pcm:%@", playerId];
+    // Unique per session: a reused player id replaces the old session, whose destroy() releases
+    // only its own intent.
+    static std::atomic<uint64_t> s_intentCounter{0};
+    NSString *intentId = [NSString stringWithFormat:@"pcm:%@:%llu", playerId, (unsigned long long)(++s_intentCounter)];
     BOOL intentAcquired = NO;
     BOOL createSucceeded = NO;
     std::shared_ptr<PcmPlayerSession> session;
@@ -477,6 +493,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         intentAcquired = YES;
 
         session = std::make_shared<PcmPlayerSession>();
+        session->audioIntentId = [intentId UTF8String];
         session->playerId = [playerId UTF8String];
         session->bufferId = bufferId;
         session->sampleRate = sampleRate;
@@ -812,7 +829,13 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         return;
     }
     @try {
-        session->resume();
+        if (!session->resume()) {
+            // The pipeline failed meanwhile: report its code, not a generic failure.
+            if (!so_reject_if_terminal_oom(session, reject)) {
+                reject(@"PCM_PLAYER_FAILED", @"Failed to resume PCM player: the audio engine is not running", nil);
+            }
+            return;
+        }
         resolve(nil);
     } @catch (NSException *exception) {
         reject(@"PCM_PLAYER_FAILED",
@@ -881,6 +904,11 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         auto oldOfflineWorker = pcm_take_offline_worker(playerIdStr);
         if (oldOfflineWorker) oldOfflineWorker->stop();
 
+        // A worker may have failed the pipeline while it was being joined.
+        if (so_reject_if_terminal_oom(session, reject)) {
+            return;
+        }
+
         // Reset session for seek (preserve pause)
         session->resetForSeek(sampleIndex, resumePlayback);
 
@@ -904,6 +932,11 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (oldLiveWorker) oldLiveWorker->stop();
         auto oldOfflineWorker = pcm_take_offline_worker(playerIdStr);
         if (oldOfflineWorker) oldOfflineWorker->stop();
+
+        // A worker may have failed the pipeline while it was being joined.
+        if (so_reject_if_terminal_oom(session, reject)) {
+            return;
+        }
 
         // Clamp to end for offline
         int64_t maxSamples = session->offlineTotalSamples;
@@ -1027,12 +1060,9 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         }
     }
     if (session) {
+        // Also releases the session's own audio-session intent.
         session->destroy();
     }
-
-    // Release PCM player intent from coordinator
-    NSString *intentId = [NSString stringWithFormat:@"pcm:%@", playerId];
-    [[PaAudioSessionCoordinator shared] releaseIntent:intentId];
 
     resolve(nil);
 }

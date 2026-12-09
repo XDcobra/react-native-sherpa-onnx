@@ -39,13 +39,19 @@ void PcmPlayerSession::failPipeline(const std::string &code, const std::string &
     // seek/restart join the drain workers first (on the module queue), and failPipeline is only
     // called from a worker that is still running, so the node and engine cannot be torn down
     // concurrently. The session stays registered (the app destroys it).
-    if (destroyed) return;
-    stopPositionReporting();
-    if (playerNode != nil) [playerNode stop];
-    if (audioEngine != nil) [audioEngine stop];
+    std::string intent;
+    {
+        std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+        if (destroyed) return;
+        stopPositionReporting();
+        if (playerNode != nil) [playerNode stop];
+        if (audioEngine != nil) [audioEngine stop];
+        intent = audioIntentId;
+    }
     // The failed player no longer needs the audio session (destroy() releases again, idempotent).
-    NSString *intentId = [NSString stringWithFormat:@"pcm:%s", playerId.c_str()];
-    [[PaAudioSessionCoordinator shared] releaseIntent:intentId];
+    if (!intent.empty()) {
+        [[PaAudioSessionCoordinator shared] releaseIntent:[NSString stringWithUTF8String:intent.c_str()]];
+    }
 }
 
 bool PcmPlayerSession::pipelineError(std::string *code, std::string *message) {
@@ -132,6 +138,7 @@ void PcmPlayerSession::markSourceExhausted() {
 }
 
 void PcmPlayerSession::pause() {
+    std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
     if (destroyed || playerNode == nil) return;
     stopPositionReporting();
     // Capture the playhead before the node stops rendering: while paused
@@ -143,12 +150,16 @@ void PcmPlayerSession::pause() {
     [playerNode pause];
 }
 
-void PcmPlayerSession::resume() {
-    if (destroyed || playerNode == nil) return;
+bool PcmPlayerSession::resume() {
+    std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+    if (destroyed || playerNode == nil) return true;
+    // A failed pipeline stops the engine; playing a node on a stopped engine raises.
+    if (terminalPipeline.load() || terminalOom.load() || !audioEngine.isRunning) return false;
     heldPositionSamples.store(-1);
     [playerNode play];
     isPlaying.store(true);
     startPositionReporting();
+    return true;
 }
 
 void PcmPlayerSession::startPositionReporting() {
@@ -160,7 +171,10 @@ void PcmPlayerSession::startPositionReporting() {
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
     if (timer == nil) return;
-    positionTimer = timer;
+    {
+        std::lock_guard<std::mutex> lock(timerMutex);
+        positionTimer = timer;
+    }
     dispatch_source_set_timer(
         timer,
         dispatch_time(DISPATCH_TIME_NOW, 0),
@@ -181,13 +195,19 @@ void PcmPlayerSession::startPositionReporting() {
 }
 
 void PcmPlayerSession::stopPositionReporting() {
-    if (positionTimer != nil) {
-        dispatch_source_cancel(positionTimer);
+    dispatch_source_t timer = nil;
+    {
+        std::lock_guard<std::mutex> lock(timerMutex);
+        timer = positionTimer;
         positionTimer = nil;
+    }
+    if (timer != nil) {
+        dispatch_source_cancel(timer);
     }
 }
 
 void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback) {
+    std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
     // Increment generation to invalidate in-flight completion handlers
     drainGeneration.fetch_add(1);
     stopPositionReporting();
@@ -211,7 +231,9 @@ void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumeP
     enqueueCv.notify_all();
 
     // Preserve prior play/pause intent — seek must not auto-resume.
-    if (resumePlayback && playerNode != nil) {
+    // A failed pipeline stops the engine (playing a node on a stopped engine raises): stay stopped.
+    if (resumePlayback && playerNode != nil && !terminalPipeline.load() && !terminalOom.load() &&
+        audioEngine != nil && audioEngine.isRunning) {
         [playerNode play];
         isPlaying.store(true);
         startPositionReporting();
@@ -240,27 +262,36 @@ double PcmPlayerSession::getPositionUs() {
 }
 
 void PcmPlayerSession::destroy() {
-    if (destroyed) return;
-    destroyed = true;
-    isPlaying.store(false);
-    stopPositionReporting();
-    drainGeneration.fetch_add(1);
+    std::string intent;
     {
-        std::lock_guard<std::mutex> lock(enqueueMutex);
-        bufferedFrames = 0;
-        highWaterActive = false;
+        std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+        if (destroyed) return;
+        destroyed = true;
+        isPlaying.store(false);
+        stopPositionReporting();
+        drainGeneration.fetch_add(1);
+        {
+            std::lock_guard<std::mutex> lock(enqueueMutex);
+            bufferedFrames = 0;
+            highWaterActive = false;
+        }
+        enqueueCv.notify_all();
+        if (playerNode != nil) [playerNode stop];
+        if (audioEngine != nil) {
+            [audioEngine stop];
+            [audioEngine reset];
+        }
+        playerNode = nil;
+        audioEngine = nil;
+        audioFormat = nil;
+        onEndedCallback = nullptr;
+        onPositionCallback = nullptr;
+        intent = audioIntentId;
     }
-    enqueueCv.notify_all();
-    if (playerNode != nil) [playerNode stop];
-    if (audioEngine != nil) {
-        [audioEngine stop];
-        [audioEngine reset];
+    // Idempotent: failPipeline may have released it already.
+    if (!intent.empty()) {
+        [[PaAudioSessionCoordinator shared] releaseIntent:[NSString stringWithUTF8String:intent.c_str()]];
     }
-    playerNode = nil;
-    audioEngine = nil;
-    audioFormat = nil;
-    onEndedCallback = nullptr;
-    onPositionCallback = nullptr;
 }
 
 std::shared_ptr<PcmPlayerSession> pcmPlayerGet(const std::string &playerId) {

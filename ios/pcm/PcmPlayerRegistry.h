@@ -23,6 +23,12 @@ struct PcmPlayerSession {
     __strong AVAudioPlayerNode *playerNode = nil;
     __strong AVAudioFormat *audioFormat = nil;
     bool destroyed = false;
+    /** Audio-session intent owned by this session (unique per session, so a reused player id cannot drop another player's intent). Empty until acquired. */
+    std::string audioIntentId;
+    /** Serializes the timer/node/engine start and stop of failPipeline, pause, resume, resetForSeek and destroy. */
+    std::recursive_mutex lifecycleMutex;
+    /** Guards `positionTimer` only (also taken from render completion handlers, never held across node calls). */
+    std::mutex timerMutex;
 
     // ---- onEnded support ----
     std::function<void()> onEndedCallback;
@@ -76,7 +82,8 @@ struct PcmPlayerSession {
                             const std::atomic<bool> *keepRunning = nullptr);
     void markSourceExhausted();
     void pause();
-    void resume();
+    /** Starts playback. Returns false without playing when the session failed (terminal) or its engine is not running. */
+    bool resume();
     void destroy();
     double getPositionUs();
     /** Absolute playback sample index from the node's render clock (seek base + frames rendered). */
