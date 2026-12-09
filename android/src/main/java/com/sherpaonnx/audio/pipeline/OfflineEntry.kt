@@ -144,7 +144,17 @@ typealias CloseableSampleReader = OfflineReader
 private class NativeOfflineReader(private val entry: OfflineEntry) : OfflineReader {
   private var pos = 0
 
+  /**
+   * Throws [PipelineAudioException] `AUDIO_BUFFER_NOT_FOUND` when the buffer was released while
+   * it plays (the same on iOS), and `AUDIO_BUFFER_SOURCE_MODIFIED` when the file it maps changed.
+   */
   override fun readSamples(out: FloatArray, offset: Int, maxSamples: Int): Int {
+    if (AudioBufferNative.nativeOfflineNumSamples(entry.bufferId) < 0) {
+      throw PipelineAudioException(
+        PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
+        "Offline buffer not found: ${entry.bufferId}",
+      )
+    }
     if (pos >= entry.numSamples || maxSamples <= 0 || offset < 0 || offset >= out.size) return 0
     val n = AudioBufferNative.nativeReadOfflineInto(entry.bufferId, pos, out, offset, maxSamples)
     pos += n

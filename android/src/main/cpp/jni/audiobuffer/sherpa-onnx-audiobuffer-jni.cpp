@@ -270,7 +270,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadOfflineInto(
   const bool ok =
       pa_copy_offline_samples(id, start, elems + outOffset, toCopy, &copied, &errCode, &errMsg);
   env->ReleasePrimitiveArrayCritical(out, elems, ok ? 0 : JNI_ABORT);
-  if (!ok && errCode == kSourceModifiedCode) {
+  if (!ok && (errCode == kSourceModifiedCode || errCode == "AUDIO_BUFFER_NOT_FOUND")) {
     ThrowPipelineAudioException(env, errCode, errMsg);
     return 0;
   }
