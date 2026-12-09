@@ -131,7 +131,7 @@ function copyChecked(
  * Computes the peaks of `source`: the lowest and highest sample per bucket,
  * streamed (the decoded audio is never kept, so memory is the size of the
  * result whatever the file's length).
- * @throws {Error} `AUDIO_PEAKS_INVALID_ARGUMENT` — neither or both of `bucketUs` / `buckets`, a bucket shorter than a frame, a bad range or channel count.
+ * @throws {Error} `AUDIO_PEAKS_INVALID_ARGUMENT` — neither or both of `bucketUs` / `buckets`, a bucket shorter than a frame, a bad range or channel count, or above Number.MAX_SAFE_INTEGER.
  * @throws {Error} `AUDIO_PEAKS_SOURCE_FAILED` — the source cannot be read or decoded (missing file, video without audio, empty range).
  * @throws {Error} `AUDIO_PEAKS_TOO_LARGE` — more than `maxBuckets` buckets with `bucketUs`.
  * @throws {Error} `AUDIO_PEAKS_CANCELLED` — `signal` aborted.
