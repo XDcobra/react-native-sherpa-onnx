@@ -122,3 +122,10 @@
 -keep class com.sherpaonnx.errors.NativeOutOfMemoryException {
     <init>(java.lang.String);
 }
+
+# JNI: the audio buffer bridge looks the exception up with FindClass and constructs it
+# with (code, message) through GetMethodID; a renamed class or constructor makes every
+# source-modified rejection fall back to a plain RuntimeException.
+-keep class com.sherpaonnx.audio.pipeline.PipelineAudioException {
+    <init>(java.lang.String, java.lang.String);
+}
