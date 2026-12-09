@@ -451,6 +451,9 @@ internal class PcmPlayerSession(
       try {
         while (!destroyed && terminalError == null && drainGeneration.get() == gen) {
           val slot = acquireWritableSlot(gen) ?: break
+          // Read the state before draining: a recording that was FINISHED before an empty drain
+          // was fully played, even if its id left the registry right after.
+          val finishedBefore = AudioBufferNative.nativeLiveState(entry.bufferId) == 1
           val n = entry.drainCursorInto(liveCursorId, slot.data, 0, slot.data.size)
           if (n > 0) {
             if (!enqueueFilledSlot(slot, n, gen)) {
@@ -459,6 +462,8 @@ internal class PcmPlayerSession(
             continue
           }
           recycleSlot(slot)
+
+          if (finishedBefore) break
 
           // The id is gone from the registry (the buffer was moved into an offline buffer or
           // released): nothing more will come, and the state read below would stay "recording".

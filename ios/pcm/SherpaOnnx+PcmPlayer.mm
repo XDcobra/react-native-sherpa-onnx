@@ -86,6 +86,9 @@ class PcmLiveDrainWorker {
     void runLoop() {
         bool reachedSourceEnd = false;
         while (running_.load() && session_->drainGeneration.load() == generation_) {
+            // Read the state before draining: a recording that was FINISHED before an empty drain
+            // was fully played, even if its id vanished from the registry right after.
+            const bool finishedBefore = liveEntry_->state == PaLiveEntry::FINISHED;
             auto chunk = liveEntry_->drainCursor(cursorId_, kDrainChunkSize);
             if (!chunk.empty()) {
                 if (!session_->enqueueMonoFloat32(chunk.data(), (int32_t)chunk.size(), generation_, &running_)) {
@@ -94,10 +97,18 @@ class PcmLiveDrainWorker {
                 continue;
             }
 
+            if (finishedBefore) {
+                reachedSourceEnd = true;
+                break;
+            }
+
             // Moved into an offline buffer or released while it plays: nothing more will come.
             // Playback ends with AUDIO_BUFFER_INVALIDATED instead of stalling or ending as if
-            // the whole recording had played.
-            if (liveEntry_->moved_ || liveEntry_->released_) {
+            // the whole recording had played. The player itself holds references to the entry
+            // (the live-entry map and this worker), so the entry's own flags may never flip:
+            // the id vanishing from the registry is the reliable signal.
+            if (liveEntry_->moved_ || liveEntry_->released_ ||
+                pa_get_live_entry(session_->bufferId) != liveEntry_) {
                 if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
                     session_->failPipeline("AUDIO_BUFFER_INVALIDATED",
                                            "AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");

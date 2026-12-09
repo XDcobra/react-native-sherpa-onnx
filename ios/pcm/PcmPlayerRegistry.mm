@@ -6,6 +6,7 @@
 #import <React/RCTLog.h>
 
 #include "PcmPlayerRegistry.h"
+#import "../audio/session/PaAudioSessionCoordinator.h"
 
 #include <algorithm>
 #include <chrono>
@@ -34,16 +35,17 @@ void PcmPlayerSession::failPipeline(const std::string &code, const std::string &
         std::lock_guard<std::mutex> lock(enqueueMutex);
         enqueueCv.notify_all();
     }
-    // This runs on a drain thread: the position timer, the node and the engine are stopped on
-    // the main queue. The session stays registered (the app destroys it).
-    const std::string id = playerId;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        auto session = pcmPlayerGet(id);
-        if (!session) return;
-        session->stopPositionReporting();
-        if (session->playerNode != nil) [session->playerNode stop];
-        if (session->audioEngine != nil) [session->audioEngine stop];
-    });
+    // Runs on a drain thread. Stopping inline is safe against destroy(): destroy and every
+    // seek/restart join the drain workers first (on the module queue), and failPipeline is only
+    // called from a worker that is still running, so the node and engine cannot be torn down
+    // concurrently. The session stays registered (the app destroys it).
+    if (destroyed) return;
+    stopPositionReporting();
+    if (playerNode != nil) [playerNode stop];
+    if (audioEngine != nil) [audioEngine stop];
+    // The failed player no longer needs the audio session (destroy() releases again, idempotent).
+    NSString *intentId = [NSString stringWithFormat:@"pcm:%s", playerId.c_str()];
+    [[PaAudioSessionCoordinator shared] releaseIntent:intentId];
 }
 
 bool PcmPlayerSession::pipelineError(std::string *code, std::string *message) {
