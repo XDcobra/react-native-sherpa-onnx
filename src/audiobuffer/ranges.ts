@@ -197,13 +197,6 @@ export async function createOfflineAudioBufferFromRanges(
   const mapping: AudioRangeMapping[] = [];
   let built: OfflineAudioBufferRef;
   try {
-    if (!accumulator.info.hasActiveSpool) {
-      throw sdkError(
-        PipelineAudioErrorCode.SPOOL_UNAVAILABLE,
-        `the accumulator has no spool file`
-      );
-    }
-
     let outFrames = 0;
     const silence = gapFrames > 0 ? new Float32Array(gapFrames) : null;
     for (const [i, range] of frameRanges.entries()) {

@@ -325,16 +325,4 @@ describe('createOfflineAudioBufferFromRanges', () => {
     ).rejects.toThrow('AUDIO_BUFFER_KIND_MISMATCH');
     expect(liveCreate.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
   });
-
-  it('releases the accumulator and rejects when it has no spool', async () => {
-    liveCreate.createSdkSpoolLiveAudioBuffer!.mockResolvedValueOnce({
-      bufferId: 'live_acc',
-      info: { bufferId: 'live_acc', hasActiveSpool: false },
-      unsubscribeEvents: jest.fn(),
-    });
-    await expect(
-      createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
-    ).rejects.toThrow('AUDIO_SPOOL_UNAVAILABLE');
-    expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith('live_acc');
-  });
 });

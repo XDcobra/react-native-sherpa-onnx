@@ -876,6 +876,7 @@ export interface Spec extends TurboModule {
     totalSamplesWritten: number;
     ringEvictedSamples: number;
     hasActiveSpool: boolean;
+    spoolFailed?: boolean;
   }>;
 
   /**
@@ -906,6 +907,7 @@ export interface Spec extends TurboModule {
     totalSamplesWritten?: number;
     ringEvictedSamples?: number;
     hasActiveSpool?: boolean;
+    spoolFailed?: boolean;
   }>;
 
   /**

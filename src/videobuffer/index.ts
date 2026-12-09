@@ -998,6 +998,7 @@ export async function createOfflineAudioBufferFromVideo(
  * @throws {Error} `VIDEO_INVALID_ARGUMENT` — malformed live id, a bad `targetSampleRateHz` / `ringMs`, or a `startAt` option (not supported).
  * @throws {Error} `VIDEO_NO_AUDIO_TRACK` — the live buffer has no (decodable) audio track.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — live audio create rejected rate/channels.
+ * @throws {Error} `AUDIO_SPOOL_UNAVAILABLE` — the live audio buffer's spool file cannot be created (no space left, no permission).
  * @throws {Error} `VIDEO_INTERNAL_ERROR` — native tap failed.
  */
 export async function createLiveAudioBufferFromLiveVideo(

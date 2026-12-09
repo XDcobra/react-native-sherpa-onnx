@@ -1004,14 +1004,15 @@ export function createOfflineAudioBufferFromSamples(
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.
  * A move builds the offline buffer first and invalidates the live buffer only
- * once it exists, so a rejected call leaves the live buffer valid. A recording
- * with fewer frames than one at the new rate gives an empty buffer.
+ * once it exists, so a rejected call leaves the live buffer valid. With
+ * `fullIfSpooled`, a recording with fewer frames than one at the new rate gives
+ * an empty buffer.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, unknown `mode`, a negative or non-finite `targetSampleRateHz`, or a rate change of a multi-channel buffer.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live buffer was moved by an earlier `fullIfSpooled` conversion or transfer.
  * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — `fullIfSpooled` on a live buffer that is not finalized.
  * @throws {Error} `AUDIO_TRANSFER_CURSORS_ACTIVE` — `fullIfSpooled` while consumers still hold cursors on the live buffer.
- * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — `fullIfSpooled` and the spool file is missing or unreadable.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — `fullIfSpooled` and the spool file is missing, unreadable or incomplete (a write to it failed, see `LiveAudioBufferInfo.spoolFailed`).
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
 export async function createOfflineAudioBufferFromLive(
@@ -1038,6 +1039,7 @@ export async function createOfflineAudioBufferFromLive(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, invalid target rate, or
  *   `fromUs` / `toUs` empty / outside the source.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — source buffer was released.
+ * @throws {Error} `AUDIO_FILE_WRITE_FAILED` — a large copy could not be written to its temporary file (storage full).
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
 export async function createOfflineAudioBufferFromOffline(
@@ -1135,7 +1137,7 @@ export async function createOfflineAudioBufferFromDifference(
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live buffer was already moved.
  * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — live buffer is not finalized.
- * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — the spool file is missing or unreadable.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — the spool file is missing, unreadable or incomplete (a write to it failed, see `LiveAudioBufferInfo.spoolFailed`).
  * @throws {Error} `AUDIO_TRANSFER_CURSORS_ACTIVE` — consumers still hold cursors on the live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native transfer failed.
  */
@@ -1178,7 +1180,7 @@ export async function createEmptyOfflineAudioBuffer(
  * A `maxDuration` retention (or a `path` with `trim: { maxMs }`) keeps at least the
  * newest `maxMs` in the spool and deletes older samples (see {@link LiveBufferRetention}).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — a retention cap that is not a finite number > 0, or native rejected rate, channels, or retention.
- * @throws {Error} `AUDIO_SPOOL_UNAVAILABLE` — a spool was requested (`auto`, `session`, `maxDuration` or `path`) and its file cannot be opened (bad path, full disk).
+ * @throws {Error} `AUDIO_SPOOL_UNAVAILABLE` — a spool was requested (`auto`, `session`, `maxDuration` or `path`) and its file cannot be created or its header written (bad path, no permission, no space left). A write that fails later sets `LiveAudioBufferInfo.spoolFailed` instead.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveAudioBuffer(

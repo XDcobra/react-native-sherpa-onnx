@@ -1319,6 +1319,32 @@ describe('offline orchestrator', () => {
       });
     }
 
+    it('releases the outputs already moved when a later output fails to transfer', async () => {
+      setupDualOutputMocks();
+      const move =
+        audio.transferOfflineAudioBufferFromLive.getMockImplementation();
+      let calls = 0;
+      audio.transferOfflineAudioBufferFromLive.mockImplementation(
+        async (...args: unknown[]) => {
+          if (calls++ === 1)
+            throw new Error('AUDIO_TRANSFER_SPOOL_UNAVAILABLE');
+          return move!(...args);
+        }
+      );
+
+      const result = await runOfflineAudioMultiOutputPipeline(
+        'off_input',
+        2,
+        jest.fn().mockResolvedValue(undefined),
+        { segmentation: { mode: 'auto' } }
+      );
+
+      expect(result.status).toBe('failed');
+      expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith(
+        'off_final_0'
+      );
+    });
+
     it('produces N output buffers and invokes consumer with N temp outs per segment', async () => {
       setupDualOutputMocks();
 

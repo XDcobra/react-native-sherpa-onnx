@@ -704,15 +704,23 @@ async function finalizeAudioAccumulators(
   totalSamplesAppended: readonly number[]
 ): Promise<OfflineAudioBufferRef[]> {
   const outputBuffers: OfflineAudioBufferRef[] = [];
-  for (let i = 0; i < accumulators.length; i++) {
-    const accumulator = accumulators[i]!;
-    outputBuffers.push(
-      await finalizeAudioAccumulator(
-        accumulator,
-        sampleRate,
-        totalSamplesAppended[i] ?? 0
-      )
-    );
+  try {
+    for (let i = 0; i < accumulators.length; i++) {
+      const accumulator = accumulators[i]!;
+      outputBuffers.push(
+        await finalizeAudioAccumulator(
+          accumulator,
+          sampleRate,
+          totalSamplesAppended[i] ?? 0
+        )
+      );
+    }
+  } catch (error) {
+    // A later output failed: the ones already moved have no owner, release them.
+    for (const done of outputBuffers) {
+      await releasePipelineAudioBuffer(done.bufferId).catch(() => {});
+    }
+    throw error;
   }
   return outputBuffers;
 }

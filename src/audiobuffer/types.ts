@@ -83,6 +83,7 @@ export type OfflineAudioBufferIdSource =
 /** Argument that resolves to a live audio buffer native id (recording or finished). */
 export type LiveAudioBufferIdSource =
   | LiveAudioBufferRef
+  | LiveAudioBufferFinishedRef
   | LiveBufferHandleRecording
   | LiveBufferHandleFinished
   | string;
@@ -91,6 +92,7 @@ export type LiveAudioBufferIdSource =
 export type PipelineAudioBufferIdSource =
   | OfflineAudioBufferRef
   | LiveAudioBufferRef
+  | LiveAudioBufferFinishedRef
   | PipelineAudioBufferInfo
   | OfflineBufferHandle
   | LiveBufferHandle
@@ -116,6 +118,14 @@ export interface LiveAudioBufferInfo {
   /** Ring cache evictions. Not data loss when spool is active. */
   ringEvictedSamples: number;
   hasActiveSpool: boolean;
+  /**
+   * `true` after a write to the spool file failed (full disk, quota, the file went away).
+   * The recording goes on in the ring; the spool stops at its last good sample, so the file
+   * no longer holds the whole session and a `fullIfSpooled` conversion or transfer rejects
+   * with `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` (the live buffer stays valid). Read it with
+   * {@link refreshLiveAudioBufferInfo}; `finalizeLiveAudioBuffer` returns it fresh.
+   */
+  spoolFailed: boolean;
 }
 
 /** Discriminated union of all pipeline audio buffer info types. */
