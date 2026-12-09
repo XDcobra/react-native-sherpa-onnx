@@ -12,7 +12,6 @@ import { styles } from '../stt/STTScreen.styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
 import type { EnhancementPipelineHandle } from 'react-native-sherpa-onnx/enhancement';
 import {
   appendOfflineToLiveAudioBuffer,
@@ -368,12 +367,11 @@ export default function EnhancementStreamingScreen() {
       });
       inputLiveBufferRef.current = inputLive;
 
-      const outputLivePath = `${DocumentDirectoryPath}/streaming_enhancement_live_${Date.now()}.wav`;
       const outputLive = await createEmptyLiveAudioBuffer({
         sampleRate,
         channelCount: 1,
         ringMs,
-        retention: { mode: 'path', path: outputLivePath },
+        retention: 'auto',
         streamEvents: { framesAppended: { enabled: false, minIntervalMs: 0 } },
       });
       outputLiveBufferRef.current = outputLive;
