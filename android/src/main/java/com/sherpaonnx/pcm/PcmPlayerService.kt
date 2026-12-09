@@ -174,6 +174,13 @@ internal class PcmPlayerService(
         } else {
           createdSession?.destroy()
           createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+          // A track no session owns yet is released here.
+          if (createdSession == null) {
+            try {
+              createdTrack?.release()
+            } catch (_: Exception) {
+            }
+          }
         }
       } catch (_: Exception) {
       } finally {
@@ -190,9 +197,20 @@ internal class PcmPlayerService(
     } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
       // The live buffer was moved or released before the drain could open its cursor.
       try {
-        registry.remove(playerId)
-        createdSession?.destroy()
-        createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+        val session = createdSession
+        if (session != null && registry.remove(playerId, session)) {
+          releaseSession(session)
+        } else {
+          createdSession?.destroy()
+          createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+          // A track no session owns yet is released here.
+          if (createdSession == null) {
+            try {
+              createdTrack?.release()
+            } catch (_: Exception) {
+            }
+          }
+        }
       } catch (_: Exception) {
       } finally {
         if (intentAcquired) {
@@ -208,6 +226,13 @@ internal class PcmPlayerService(
         } else {
           createdSession?.destroy()
           createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+          // A track no session owns yet is released here.
+          if (createdSession == null) {
+            try {
+              createdTrack?.release()
+            } catch (_: Exception) {
+            }
+          }
         }
       } catch (_: Exception) {
       } finally {
