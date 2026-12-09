@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "AudioDecodeSession.h"
+#include "PaFileIdentity.h"
 
 #define LOG_TAG "AudioDecodeJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -272,6 +273,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
 
     // Open output file for streaming writes
     std::string outPathStr(outputPath);
+    pa_prepare_path_for_overwrite(outPathStr);
     FILE* outFile = fopen(outPathStr.c_str(), "wb");
     if (!outFile) {
         int err = errno;

@@ -1,4 +1,5 @@
 #include "FfmpegAudioMuxer.h"
+#include "PaFileIdentity.h"
 
 static std::string convertF32leMonoFileToFormat(const char* rawPath, int pcmSampleRate, const char* outputPath, const char* formatHint, int outputSampleRateHz) {
 #ifdef HAVE_FFMPEG
@@ -394,6 +395,7 @@ static std::string convertF32leMonoFileToFormat(const char* rawPath, int pcmSamp
     }
 
     if (!(outFmt->oformat->flags & AVFMT_NOFILE)) {
+        pa_prepare_path_for_overwrite(outputPath);
         if (avio_open(&outFmt->pb, outputPath, AVIO_FLAG_WRITE) < 0) {
             avcodec_free_context(&encCtx);
             avformat_free_context(outFmt);

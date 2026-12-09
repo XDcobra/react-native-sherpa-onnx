@@ -126,6 +126,20 @@ void sweepDirByPrefix(const std::string &dir, const char *prefix, const char *su
 
 }  // namespace
 
+namespace {
+/** A buffer that maps a caller's file refuses reads once that file was changed in place. */
+bool SourceModified(const std::shared_ptr<PaOfflineEntry> &entry, std::string *errorCode,
+                    std::string *errorMessage) {
+  if (!entry || !entry->sourceModified()) return false;
+  if (errorCode) *errorCode = "AUDIO_BUFFER_SOURCE_MODIFIED";
+  if (errorMessage) {
+    *errorMessage =
+        "The file this audio buffer maps was changed after the buffer was created";
+  }
+  return true;
+}
+}  // namespace
+
 void pa_configure_cache_dir(const std::string &cacheDir) {
   std::lock_guard<std::mutex> lock(g_pa_config_mutex);
   if (!cacheDir.empty()) g_pa_cache_dir = cacheDir;
@@ -363,6 +377,7 @@ bool pa_acquire_offline_sample_view(const std::string &bufferId, int startSample
     return false;
   }
 
+  if (SourceModified(entry, errorCode, errorMessage)) return false;
   const int total = entry->numSamples();
   int start = 0;
   int end = total;
@@ -390,6 +405,7 @@ bool pa_read_offline_samples(const std::string &bufferId, std::vector<float> *sa
     if (it == g_pa_offline.end()) return false;
     entry = it->second;
   }
+  if (SourceModified(entry, nullptr, nullptr)) return false;
   *sampleRate = entry->sampleRate;
   *samples = entry->readAllSamples();
   return true;
@@ -446,6 +462,7 @@ bool pa_get_offline_samples_slice(const std::string &bufferId, int startFrame, i
     }
     entry = it->second;
   }
+  if (SourceModified(entry, errorCode, errorMessage)) return false;
   *out = entry->readSlice(startFrame, frameCount);
   return true;
 }
@@ -478,6 +495,7 @@ bool pa_copy_offline_samples(const std::string &bufferId, int startSample, float
     }
     entry = it->second;
   }
+  if (SourceModified(entry, errorCode, errorMessage)) return false;
   const int total = entry->numSamples();
   const int safeStart = startSample;
   if (safeStart >= total) {
@@ -518,6 +536,7 @@ bool pa_copy_offline_frames(const std::string &bufferId, int64_t startFrame, flo
     }
     entry = it->second;
   }
+  if (SourceModified(entry, errorCode, errorMessage)) return false;
   const int64_t ch = std::max(entry->channelCount, 1);
   const int64_t totalFrames = static_cast<int64_t>(entry->numSamples()) / ch;
   const int64_t fit = destFloats / ch;
@@ -748,6 +767,7 @@ bool pa_append_offline_to_live(const std::string &liveBufferId, const std::strin
     if (errorMessage) *errorMessage = "Offline buffer not found";
     return false;
   }
+  if (SourceModified(offline, errorCode, errorMessage)) return false;
   const float *ptr = offline->floatPtr();
   const int n = offline->numSamples();
   if (n < 0) {
@@ -861,6 +881,12 @@ bool pa_create_offline_from_difference(const std::string &mixBufferId,
     return fail("AUDIO_CHANNEL_COUNT_MISMATCH",
                 "Channel counts differ: " + std::to_string(mix->channelCount) + " and " +
                     std::to_string(part->channelCount));
+  }
+  for (const auto &source : {mix, part}) {
+    if (source->sourceModified()) {
+      return fail("AUDIO_BUFFER_SOURCE_MODIFIED",
+                  "The file an audio buffer maps was changed after the buffer was created");
+    }
   }
   const float *mixPtr = mix->floatPtr();
   const float *partPtr = part->floatPtr();

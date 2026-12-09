@@ -138,6 +138,8 @@ const live = await createEmptyLiveAudioBuffer({
 });
 ```
 
+A `path` file is yours: it is kept after release, and an offline buffer made from it (`fullIfSpooled`, `transferOfflineAudioBufferFromLive`) may map it instead of copying it. Do not truncate or overwrite it in place while such a buffer lives; deleting, moving, renaming or replacing it is fine, and recording to the same path again through the SDK is safe (see "Your spool file stays yours" in [audiobuffer-offline.md](audiobuffer-offline.md)). Use a path in the app's own storage with default file protection (not complete data protection, not removable storage).
+
 A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive` (both move the recording), saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
 
 A spool that was asked for (`'auto'`, `'session'`, `maxDuration` or `path`) whose file cannot be created or whose WAV header cannot be written (bad path, no permission, no space left) rejects the creation with `AUDIO_SPOOL_UNAVAILABLE`; the buffer does not start without it. Only `retention: 'none'` has no spool, and only its moves and transfers copy the ring.

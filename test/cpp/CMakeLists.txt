@@ -167,7 +167,8 @@ if(TARGET PkgConfig::LIBAV)
   endif()
 
   add_executable(audio_f32le_to_format_host_test "${AUDIO_CONVERSION_TEST_DIR}/audio_f32le_host_test.cpp")
-  target_include_directories(audio_f32le_to_format_host_test PRIVATE "${AUDIO_CONVERSION_TEST_DIR}")
+  target_include_directories(audio_f32le_to_format_host_test PRIVATE "${AUDIO_CONVERSION_TEST_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer")
   target_compile_definitions(audio_f32le_to_format_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_f32le_to_format_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
 
@@ -176,7 +177,8 @@ if(TARGET PkgConfig::LIBAV)
   add_executable(audio_encode_session_host_test
     "${AUDIO_CONVERSION_TEST_DIR}/audio_encode_session_host_test.cpp"
     "${AUDIO_JNI_DIR}/AudioEncodeSession.cpp")
-  target_include_directories(audio_encode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_include_directories(audio_encode_session_host_test PRIVATE "${AUDIO_JNI_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer")
   target_compile_definitions(audio_encode_session_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_encode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
   add_test(NAME audio_encode_session_host_test COMMAND $<TARGET_FILE:audio_encode_session_host_test>)
@@ -1066,6 +1068,7 @@ add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/live_move_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/live_move_concurrency_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/live_spool_failure_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/adopted_file_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"

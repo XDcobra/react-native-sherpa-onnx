@@ -1129,8 +1129,10 @@ export async function createOfflineAudioBufferFromDifference(
  *
  * On success, the source live buffer becomes invalidated and must no longer be used;
  * on failure it stays valid. A spool is read in place (a large one is adopted as the
- * offline buffer's file), a caller's `retention: { mode: 'path' }` file is kept. Only a
- * live buffer created with `retention: 'none'` has no spool: its ring is copied.
+ * offline buffer's file), a caller's `retention: { mode: 'path' }` file is kept and mapped,
+ * not copied: do not truncate or overwrite it in place while the buffer lives (delete, move
+ * or replace is fine). Only a live buffer created with `retention: 'none'` has no spool: its
+ * ring is copied.
  * This path always preserves the live sample rate — use
  * {@link createOfflineAudioBufferFromLive} with `targetSampleRateHz` to resample.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or unsupported `mode`.
@@ -1337,6 +1339,7 @@ export async function releasePipelineAudioBuffer(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id or invalid slice range.
  * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — the buffer maps your spool file and it was changed in place.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be sliced.
  */
 export function getOfflineAudioBufferSamplesSlice(
@@ -1365,6 +1368,7 @@ export function getOfflineAudioBufferSamplesSlice(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed offline id, `dest` not a `Float32Array`, or negative / non-integer `startFrame`.
  * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — the buffer maps your spool file and it was changed in place.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be read.
  */
 export function copyOfflineAudioBufferSamplesInto(

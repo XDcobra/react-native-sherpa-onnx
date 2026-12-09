@@ -329,6 +329,13 @@ export interface LiveAudioBufferSegmentEvent {
  *   like `{ mode: 'maxDuration' }`, `'auto'` / `'session'` keep the whole session.
  *
  * A spool file the SDK creates itself is deleted on release; a `path` you pass is kept.
+ *
+ * A `path` you pass may be mapped, not copied, by the offline buffer a `fullIfSpooled`
+ * conversion or transfer creates. While that buffer lives, do not truncate or overwrite the
+ * file in place; deleting, moving or replacing it is fine, and recording or saving to the
+ * same path through the SDK is safe. An in-place change from outside rejects the buffer's
+ * next read or save with `AUDIO_BUFFER_SOURCE_MODIFIED`. Keep it in the app's own storage
+ * with default file protection.
  */
 export type LiveBufferRetention =
   | 'auto'
@@ -495,6 +502,7 @@ export const PipelineAudioErrorCode = {
   TRANSFER_SPOOL_UNAVAILABLE: 'AUDIO_TRANSFER_SPOOL_UNAVAILABLE',
   TRANSFER_CURSORS_ACTIVE: 'AUDIO_TRANSFER_CURSORS_ACTIVE',
   BUFFER_INVALIDATED: 'AUDIO_BUFFER_INVALIDATED',
+  BUFFER_SOURCE_MODIFIED: 'AUDIO_BUFFER_SOURCE_MODIFIED',
   INTERNAL_ERROR: 'AUDIO_INTERNAL_ERROR',
 } as const;
 

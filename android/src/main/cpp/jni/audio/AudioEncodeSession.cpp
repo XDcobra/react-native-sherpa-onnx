@@ -11,6 +11,7 @@
 
 #include "AudioEncodeSession.h"
 #include "FfmpegAudioMuxer.h"
+#include "PaFileIdentity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -286,6 +287,8 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
             : config.inputSampleRate;
         d->wavNeedsResample = (d->outputSampleRate != config.inputSampleRate);
 
+        // An offline buffer may map the file at this path (a buffer saved over its own file).
+        pa_prepare_path_for_overwrite(config.outputPath);
         d->wavFile = fopen(config.outputPath, "wb");
         if (!d->wavFile) {
             errorOut = "ENCODE_FILE_OPEN_FAILED: Cannot open output file for writing";
@@ -592,6 +595,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
 
     // Open output file + write header
     if (!(d->outFmt->oformat->flags & AVFMT_NOFILE)) {
+        pa_prepare_path_for_overwrite(config.outputPath);
         if (avio_open(&d->outFmt->pb, config.outputPath, AVIO_FLAG_WRITE) < 0) {
             errorOut = "ENCODE_FILE_OPEN_FAILED: Failed to open output file for writing";
             d->cleanup();

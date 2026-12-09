@@ -83,6 +83,7 @@ static NSString *const kPAErrTransferInvalidState = @"AUDIO_TRANSFER_INVALID_STA
 static NSString *const kPAErrTransferSpoolUnavailable = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
 static NSString *const kPAErrTransferCursorsActive = @"AUDIO_TRANSFER_CURSORS_ACTIVE";
 static NSString *const kPAErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
+static NSString *const kPAErrSourceModified = @"AUDIO_BUFFER_SOURCE_MODIFIED";
 static NSString *const kPAErrSpoolUnavailable = @"AUDIO_SPOOL_UNAVAILABLE";
 static NSString *const kPAErrInternalError    = @"AUDIO_INTERNAL_ERROR";
 
@@ -681,6 +682,7 @@ static std::string pa_tempDir() {
       NSString *outF32 = [NSTemporaryDirectory() stringByAppendingPathComponent:
         [NSString stringWithFormat:@"pa_off_decode_%@.f32", [[NSUUID UUID] UUIDString]]];
       std::string outPathStr = [outF32 UTF8String];
+      pa_prepare_path_for_overwrite(outPathStr);
       FILE *outFile = fopen(outPathStr.c_str(), "wb");
       if (!outFile) {
         [readHandle cleanup];
@@ -1145,6 +1147,9 @@ static std::string pa_tempDir() {
             entry = it->second;
           }
 
+          if (entry->sourceModified()) {
+            throw std::runtime_error("AUDIO_BUFFER_SOURCE_MODIFIED: The file this audio buffer maps was changed after the buffer was created");
+          }
           const float *samples = entry->floatPtr();
           int sampleCount = entry->numSamples();
           profile = pa_computeVisualizationFromSamples(
@@ -2561,6 +2566,9 @@ static std::string pa_encodeViaDecodeFile(
       } else if (it->second->numSamples() == 0) {
         lookupErrCode = @"AUDIO_SAVE_BUFFER_EMPTY";
         lookupErrMsg = @"Buffer is empty";
+      } else if (it->second->sourceModified()) {
+        lookupErrCode = kPAErrSourceModified;
+        lookupErrMsg = @"The file this audio buffer maps was changed after the buffer was created";
       } else {
         offline = it->second;
       }

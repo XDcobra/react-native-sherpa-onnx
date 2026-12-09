@@ -3,6 +3,9 @@
 #import <CommonCrypto/CommonDigest.h>
 #include <math.h>
 #include <string.h>
+#include <string>
+
+#include "PaFileIdentity.h"
 
 // Error code constants
 NSString * const kFIOErrInvalidArgument       = @"FILEIO_INVALID_ARGUMENT";
@@ -440,6 +443,8 @@ static NSString *resolveAppBundleRelativePath(
       NSString *parent = [path stringByDeletingLastPathComponent];
       [fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:nil];
     }
+    // An audio buffer may map the file at this path: unlink it so the write gets a new file.
+    pa_prepare_path_for_overwrite(std::string([path UTF8String] ?: ""));
     FileIOWriteHandle *handle = [[FileIOWriteHandle alloc] init];
     handle.isFilePath = YES;
     handle.filePath = path;
@@ -471,6 +476,7 @@ static NSString *resolveAppBundleRelativePath(
       NSString *parent = [resolved stringByDeletingLastPathComponent];
       [fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:nil];
     }
+    pa_prepare_path_for_overwrite(std::string([resolved UTF8String] ?: ""));
     FileIOWriteHandle *handle = [[FileIOWriteHandle alloc] init];
     handle.isFilePath = YES;
     handle.filePath = resolved;
@@ -503,6 +509,7 @@ static NSString *resolveAppBundleRelativePath(
       if (errorMessage) *errorMessage = [NSString stringWithFormat:@"Destination already exists: %@", filePath];
       return nil;
     }
+    pa_prepare_path_for_overwrite(std::string([filePath UTF8String] ?: ""));
     FileIOWriteHandle *handle = [[FileIOWriteHandle alloc] init];
     handle.isFilePath = YES;
     handle.filePath = filePath;

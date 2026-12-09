@@ -65,6 +65,9 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
  * live buffer is untouched and still valid. At the live rate a spool over the
  * file threshold is adopted (mapped, not copied); the file goes away with the
  * offline buffer only when it is a temporary spool, a caller's path is kept.
+ * A caller's file that is mapped stays registered by (device, inode) until the buffer is
+ * released (PaFileIdentity.h): the SDK unlinks it before it truncates the same path, and a
+ * read of the buffer fails with `AUDIO_BUFFER_SOURCE_MODIFIED` once the file was changed in place.
  * Fewer frames than one at the new rate give an empty buffer, not an error.
  *
  * Errors: `AUDIO_BUFFER_NOT_FOUND`, `AUDIO_BUFFER_INVALIDATED`,

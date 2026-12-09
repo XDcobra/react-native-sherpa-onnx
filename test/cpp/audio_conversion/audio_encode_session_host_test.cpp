@@ -5,11 +5,13 @@
 
 #include "AudioEncodeSession.h"
 #include "FfmpegAudioMuxer.h"
+#include "PaOfflineEntry.h"
 
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -151,4 +153,59 @@ TEST(AudioEncodeSessionHost, OpusIsOggAndFlacStillWorks) {
   ASSERT_TRUE(f.ok);
   EXPECT_EQ(f.codec, "flac");
   unlink(flac.c_str());
+}
+
+// A buffer maps a caller's file (a spool it adopted) and the caller saves the buffer to that
+// same path: the encoder must not truncate the inode the buffer maps.
+TEST(AudioEncodeSessionHost, SavingABufferOverTheFileItMapsKeepsTheBufferReadable) {
+  for (const char* format : {"wav", "flac"}) {
+    if (std::string(format) != "wav" && !HasMuxer(format)) continue;
+    SCOPED_TRACE(format);
+    const std::string path = TempPath(std::string("enc_own_spool_") + format);
+    std::vector<float> tone(48000);
+    for (size_t i = 0; i < tone.size(); ++i) {
+      tone[i] = 0.3f * static_cast<float>(std::sin(2.0 * M_PI * 440.0 * i / 48000.0));
+    }
+    {
+      // 44 header bytes (as a WAV spool) + the samples.
+      FILE* f = fopen(path.c_str(), "wb");
+      ASSERT_NE(f, nullptr);
+      std::vector<char> header(44, 0);
+      fwrite(header.data(), 1, header.size(), f);
+      fwrite(tone.data(), sizeof(float), tone.size(), f);
+      fclose(f);
+    }
+    auto region = PaMmapRegion::mapFile(path, 44, false);
+    ASSERT_NE(region, nullptr);
+    ASSERT_EQ(region->numSamples(), 48000);
+    struct stat before {};
+    ASSERT_EQ(stat(path.c_str(), &before), 0);
+    const size_t adoptedBefore = pa_adopted_files::size();
+
+    sherpa::AudioEncodeConfig config{};
+    config.outputPath = path.c_str();
+    config.formatHint = format;
+    config.inputSampleRate = 48000;
+    config.inputChannelCount = 1;
+    std::atomic<bool> cancel{false};
+    std::string error;
+    auto session = sherpa::AudioEncodeSession::create(config, 48000, nullptr, cancel, error);
+    ASSERT_NE(session, nullptr) << error;
+    // The encoder reads straight from the mapping while it writes to the same path.
+    ASSERT_EQ(session->feedChunk(region->floatPtr(), region->numSamples()), "");
+    ASSERT_EQ(session->finish(), "");
+
+    struct stat after {};
+    ASSERT_EQ(stat(path.c_str(), &after), 0);
+    EXPECT_NE(before.st_ino, after.st_ino) << "the output is a new file";
+    EXPECT_EQ(pa_adopted_files::size(), adoptedBefore) << "the mapping is still registered";
+    for (size_t i = 0; i < 1000; ++i) ASSERT_FLOAT_EQ(region->floatPtr()[i], tone[i]);
+    EXPECT_FALSE(region->sourceModified()) << "a new file at the path is not a change";
+    const Probed p = Probe(path);
+    ASSERT_TRUE(p.ok);
+    EXPECT_EQ(p.codec, std::string(format) == "wav" ? "pcm_s16le" : "flac");
+    region.reset();
+    EXPECT_EQ(pa_adopted_files::size(), adoptedBefore - 1);
+    unlink(path.c_str());
+  }
 }

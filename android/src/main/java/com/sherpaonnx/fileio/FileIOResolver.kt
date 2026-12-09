@@ -262,6 +262,19 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
     }
   }
 
+  /**
+   * A destination file is about to be written (and truncated). When an audio buffer maps the
+   * file at this path (a spool it adopted), it is unlinked first, so the write goes to a new
+   * file and the buffer keeps reading the old one.
+   */
+  private fun prepareForOverwrite(file: File) {
+    try {
+      com.sherpaonnx.audio.pipeline.AudioBufferNative.nativePrepareForOverwrite(file.absolutePath)
+    } catch (_: UnsatisfiedLinkError) {
+      // The native library is not loaded (JVM unit tests): nothing can be mapped then.
+    }
+  }
+
   fun resolveDestination(
     destination: ReadableMap,
     overwrite: Boolean = true,
@@ -281,6 +294,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         if (createParentDirectories) {
           file.parentFile?.mkdirs()
         }
+        prepareForOverwrite(file)
         WriteHandle.FilePath(file)
       }
 
@@ -296,6 +310,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         if (createParentDirectories) {
           file.parentFile?.mkdirs()
         }
+        prepareForOverwrite(file)
         WriteHandle.FilePath(file)
       }
 

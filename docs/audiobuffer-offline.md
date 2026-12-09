@@ -351,6 +351,13 @@ const run2 = await createOfflineAudioBufferFromOffline(base, { targetSampleRateH
 
 A negative or non-finite `targetSampleRateHz` rejects with `AUDIO_INVALID_ARGUMENT`. `windowSnapshot` of a live buffer that holds no samples gives an empty offline buffer.
 
+**Your spool file stays yours, and the buffer reads it in place.** A large recording that kept the same sample rate is not copied: the offline buffer maps the file you set with `retention: { mode: 'path', path }`. While that buffer lives:
+
+- Do not truncate or overwrite the file in place (no `ftruncate`, no opening it for writing without replacing it). Deleting it, moving it, renaming it or replacing it with a new file is fine: the buffer keeps reading the old file.
+- Recording to the same path again with `createEmptyLiveAudioBuffer`, and saving or encoding to that path through the SDK (`saveAudioAsFile`, file destinations), are safe: the SDK replaces the file with a new one and the buffer keeps the old one.
+- A change made in place from outside is caught on a best-effort basis (size or modification time): the next read or save of the buffer rejects with `AUDIO_BUFFER_SOURCE_MODIFIED`.
+- Keep the file in the app's own storage with default file protection. On iOS a file with complete data protection becomes unreadable while the device is locked, and removable storage can disappear; reading a mapped file that the system took away fails.
+
 #### `transferOfflineAudioBufferFromLive(liveBuffer, mode?)`
 
 ```ts
@@ -617,6 +624,7 @@ import {
 | `AUDIO_BUFFER_INVALIDATED` | The live buffer was moved into an offline buffer and its id is no longer valid |
 | `AUDIO_TRANSFER_INVALID_STATE` | A move or transfer of a live buffer that is not finalized |
 | `AUDIO_TRANSFER_CURSORS_ACTIVE` | A move or transfer while consumers still hold cursors on the live buffer |
+| `AUDIO_BUFFER_SOURCE_MODIFIED` | A read or save of an offline buffer that maps your file (see "Your spool file stays yours"): the file was changed in place after the buffer was created |
 | `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | A move or transfer whose live spool file is missing, unreadable or incomplete (a write to it failed: `info.spoolFailed`) |
 | `AUDIO_FILE_WRITE_FAILED` | `createOfflineAudioBufferFromOffline` of a large buffer: its copy could not be written to a temporary file (storage full) |
 | `ORCHESTRATION_CANCELLED` | `createOfflineAudioBufferFromRanges` stopped through `signal` (`name: 'AbortError'`) |

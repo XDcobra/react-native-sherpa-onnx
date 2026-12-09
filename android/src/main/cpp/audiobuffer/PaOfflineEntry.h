@@ -5,6 +5,8 @@
  * Lifted from ios/audio/bridge/SherpaOnnx+PipelineAudio.mm
  */
 
+#include "PaFileIdentity.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -27,16 +29,25 @@ struct PaMmapRegion {
   size_t dataOffsetBytes = 0;
   bool deleteOnRelease = true;
   std::string filePath;
+  /**
+   * Identity, size and mtime of the file when it was mapped. A file mapped without being
+   * owned (deleteOnRelease false: a caller's spool) is registered in pa_adopted_files until
+   * the region is released.
+   */
+  PaFileStamp stamp;
+  bool tracked = false;
 
   PaMmapRegion() = default;
   PaMmapRegion(const PaMmapRegion &) = delete;
   PaMmapRegion &operator=(const PaMmapRegion &) = delete;
   PaMmapRegion(PaMmapRegion &&o) noexcept
       : addr(o.addr), length(o.length), dataOffsetBytes(o.dataOffsetBytes),
-        deleteOnRelease(o.deleteOnRelease), filePath(std::move(o.filePath)) {
+        deleteOnRelease(o.deleteOnRelease), filePath(std::move(o.filePath)), stamp(o.stamp),
+        tracked(o.tracked) {
     o.addr = MAP_FAILED;
     o.length = 0;
     o.dataOffsetBytes = 0;
+    o.tracked = false;
   }
   PaMmapRegion &operator=(PaMmapRegion &&o) noexcept {
     if (this != &o) {
@@ -46,9 +57,12 @@ struct PaMmapRegion {
       dataOffsetBytes = o.dataOffsetBytes;
       deleteOnRelease = o.deleteOnRelease;
       filePath = std::move(o.filePath);
+      stamp = o.stamp;
+      tracked = o.tracked;
       o.addr = MAP_FAILED;
       o.length = 0;
       o.dataOffsetBytes = 0;
+      o.tracked = false;
     }
     return *this;
   }
@@ -70,10 +84,29 @@ struct PaMmapRegion {
       addr = MAP_FAILED;
       length = 0;
     }
+    if (tracked) {
+      pa_adopted_files::remove(stamp);
+      tracked = false;
+    }
     if (deleteOnRelease && !filePath.empty()) {
       unlink(filePath.c_str());
     }
     filePath.clear();
+  }
+
+  /**
+   * True when the file this region maps without owning it was changed in place from outside:
+   * the path still names the same inode and its size or mtime moved. A file that is gone,
+   * moved or replaced by another inode is not a change: the mapping keeps the old inode.
+   * Files the SDK owns (deleteOnRelease) are not checked.
+   */
+  bool sourceModified() const {
+    if (!tracked || deleteOnRelease || filePath.empty()) return false;
+    struct stat st {};
+    if (::stat(filePath.c_str(), &st) != 0) return false;
+    const PaFileStamp now = PaFileStamp::fromStat(st);
+    if (!now.sameInode(stamp)) return false;
+    return !now.sameContentStamp(stamp);
   }
 
   static std::unique_ptr<PaMmapRegion> mapFile(const std::string &path,
@@ -95,6 +128,11 @@ struct PaMmapRegion {
     region->dataOffsetBytes = dataOffsetBytes;
     region->deleteOnRelease = deleteOnRelease;
     region->filePath = path;
+    region->stamp = PaFileStamp::fromStat(st);
+    if (!deleteOnRelease) {
+      pa_adopted_files::add(region->stamp);
+      region->tracked = true;
+    }
     return region;
   }
 
@@ -156,6 +194,8 @@ struct PaOfflineEntry {
     if (isMmapBacked()) return mmapRegion->floatPtr();
     return samples.empty() ? nullptr : samples.data();
   }
+  /** The caller's file this buffer maps was changed in place (see PaMmapRegion::sourceModified). */
+  bool sourceModified() const { return mmapRegion && mmapRegion->sourceModified(); }
 
 #ifdef __OBJC__
   NSDictionary *toDict() const {

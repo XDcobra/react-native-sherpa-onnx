@@ -7,6 +7,8 @@
  * can access PaLiveEntry members. The actual registry globals live in SherpaOnnx+PipelineAudioGlobals.h.
  */
 
+#include "PaFileIdentity.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -391,6 +393,9 @@ struct PaLiveEntry {
    * Leaves nothing open on failure.
    */
   bool openSpoolFileLocked_(int rate) {
+    // An offline buffer may map the file that was recorded to this path before: unlink it so
+    // this recording gets a new inode and the buffer keeps the old one.
+    pa_prepare_path_for_overwrite(spoolPath);
     spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
     if (!spoolFile) return false;
     pa_writeWavHeaderToStream(spoolFile, rate, 32, 3, 0); // always F32
