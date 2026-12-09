@@ -441,9 +441,10 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       if (adoptedFile) {
         live->detachSpoolForTransfer();
       } else if (live->isTemporarySpool && !live->spoolPath.empty()) {
-        // The copy has everything; unlink the temporary spool now. A holder that still reads
-        // it (a worker that resolved the entry before the move) keeps its open file, and the
-        // file does not stay on disk until the last of them lets go.
+        // The copy has everything; unlink the temporary spool now so it does not stay on
+        // disk. A holder that already has the file open keeps reading it. A path-based reader
+        // (one that re-opens the spool by its path) finds it missing from now on, so its read
+        // fails: the entry is invalidated by the move and refuses new reads.
         std::remove(live->spoolPath.c_str());
       }
       // Frees the ring; a temporary spool that was not adopted is deleted with it (an
