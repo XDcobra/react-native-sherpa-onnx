@@ -160,3 +160,17 @@ TEST(PcmPlayerSession, ThePositionTimerSurvivesADestroy) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     EXPECT_LE(ticks.load(), after + 1);
 }
+
+TEST(PcmPlayerSession, ThePositionCallbackRunsOutsideTheLifecycleLock) {
+    Fixture f;
+    if (!f.ok) GTEST_SKIP() << "no audio engine on this host";
+    std::atomic<int> ticks{0};
+    // pause() takes the lifecycle lock: a callback invoked under it would deadlock here.
+    f.session->onPositionCallback = [&](double) {
+        f.session->pause();
+        ticks.fetch_add(1);
+    };
+    f.PlayToTheEnd(3000);
+    f.session->startPositionReporting();
+    EXPECT_TRUE(WaitFor([&] { return ticks.load() > 0; }, 2000));
+}
