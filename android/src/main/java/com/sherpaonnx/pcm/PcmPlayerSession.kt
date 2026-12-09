@@ -18,6 +18,8 @@ private const val DEFAULT_DRAIN_CHUNK_SIZE = 4096
 private const val DEFAULT_MAX_BUFFERED_MS = 300
 private const val DRAIN_WAIT_MS = 10L
 private const val WRITE_WAIT_MS = 200L
+/** Full-queue waits (of DRAIN_WAIT_MS) between two looks at whether a live source is still there. */
+private const val SOURCE_CHECK_EVERY_WAITS = 50
 private const val DEFAULT_POSITION_INTERVAL_MS = 50
 // A paused track is settled once its head stood still for 40 ms (a mixer period is 20 ms).
 private const val POSITION_SETTLE_POLL_MS = 5L
@@ -249,8 +251,9 @@ internal class PcmPlayerSession(
   }
 
   @Throws(InterruptedException::class)
-  private fun acquireWritableSlot(gen: Int): ChunkSlot? {
+  private fun acquireWritableSlot(gen: Int, checkSource: (() -> Unit)? = null): ChunkSlot? {
     var waitStartNs = 0L
+    var fullWaits = 0
     queueLock.withLock {
       while (true) {
         if (destroyed || writeThreadStop.get() || terminalError != null || drainGeneration.get() != gen) {
@@ -265,6 +268,11 @@ internal class PcmPlayerSession(
             waitStartNs = System.nanoTime()
           }
           queueCanProduce.await(DRAIN_WAIT_MS, TimeUnit.MILLISECONDS)
+          // A paused player keeps a full queue and never reads the source: look now and then
+          // whether the source is still there, so a released buffer does not stay pinned.
+          if (checkSource != null && ++fullWaits % SOURCE_CHECK_EVERY_WAITS == 0) {
+            checkSource()
+          }
           continue
         }
 
@@ -482,7 +490,12 @@ internal class PcmPlayerSession(
     liveDrainThread = Thread({
       try {
         while (!destroyed && terminalError == null && drainGeneration.get() == gen) {
-          val slot = acquireWritableSlot(gen) ?: break
+          // Throws AUDIO_BUFFER_INVALIDATED when the buffer was released or moved while the queue is full.
+          val slot = acquireWritableSlot(gen, checkSource = {
+            if (AudioBufferNative.nativePinnedCursorAtEnd(pin, entry.bufferId, cursorId) < 0) {
+              throw liveBufferGone(entry)
+            }
+          }) ?: break
           val n = AudioBufferNative.nativePinnedDrainCursorInto(
             pin, cursorId, slot.data, 0, slot.data.size,
           )
