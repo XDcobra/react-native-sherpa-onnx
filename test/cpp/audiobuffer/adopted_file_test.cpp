@@ -325,3 +325,36 @@ TEST_F(AdoptedFileFixture, FailedOrResampledMoveLeavesNothingRegistered) {
   EXPECT_EQ(pa_adopted_files::size(), baseline_);
   EXPECT_TRUE(pa_release_buffer(off));
 }
+
+// A failed save or export deletes only a file it created or replaced: a file that was already
+// at the destination (same inode) stays, even when the failed write truncated it.
+TEST_F(AdoptedFileFixture, OutputSnapshotNamesOnlyFilesTheWriteCreatedOrReplaced) {
+  const std::string path = Path("out.wav");
+
+  // Absent before: a file there afterwards was created by the write.
+  const PaOutputSnapshot absent = pa_snapshot_output(path);
+  EXPECT_TRUE(absent.taken);
+  EXPECT_FALSE(absent.existed);
+  EXPECT_FALSE(pa_output_is_ours(absent, path)) << "nothing was written yet";
+  { std::ofstream(path) << "partial"; }
+  EXPECT_TRUE(pa_output_is_ours(absent, path));
+
+  // Present before and rewritten in place: the same inode is the caller's.
+  const PaOutputSnapshot present = pa_snapshot_output(path);
+  EXPECT_TRUE(present.existed);
+  { std::ofstream(path, std::ios::trunc) << "x"; }
+  EXPECT_FALSE(pa_output_is_ours(present, path));
+
+  // Present before and replaced by a new inode (the new file exists before the old one goes,
+  // so the inode number cannot be reused): ours.
+  const std::string fresh = Path("fresh.wav");
+  { std::ofstream(fresh) << "new"; }
+  ASSERT_EQ(::rename(fresh.c_str(), path.c_str()), 0);
+  EXPECT_TRUE(pa_output_is_ours(present, path));
+
+  // Gone afterwards, or no snapshot: nothing to delete.
+  ASSERT_EQ(::unlink(path.c_str()), 0);
+  EXPECT_FALSE(pa_output_is_ours(present, path));
+  { std::ofstream(path) << "again"; }
+  EXPECT_FALSE(pa_output_is_ours(PaOutputSnapshot{}, path)) << "no snapshot, no delete";
+}

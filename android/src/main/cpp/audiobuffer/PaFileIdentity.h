@@ -26,10 +26,16 @@
  *   path after the file is mapped, so both sides come from the same lookup. A rewrite that
  *   keeps the size and happens in the same second as the map is not detected.
  *
+ * - `PaOutputSnapshot` records what a destination path named before an encode or export wrote
+ *   to it: nothing, or a file's (device, inode). After a failed write `pa_output_is_ours` says
+ *   whether the path now names a file the write created or replaced, the only file a failure
+ *   may delete. A file that was already there (same inode) is the caller's and stays.
+ *
  * Header only, with its own mutex: entries are destroyed (and unregistered) while the
  * registry map lock is held, so this cannot share that lock.
  */
 
+#include <cerrno>
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
@@ -116,11 +122,11 @@ inline size_t size() {
 
 enum class PaPrepareResult {
   /** Nothing to do: the path is missing, not a regular file or not adopted. */
-  NotAdopted,
+  NotAdopted = 0,
   /** The path named an adopted file and was unlinked: the open creates a new inode. */
-  Unlinked,
+  Unlinked = 1,
   /** The path names an adopted file that could not be unlinked: do not open it for writing. */
-  Refused,
+  Refused = 2,
 };
 
 /** Message for a write that was refused because the path's file is adopted and cannot be replaced. */
@@ -146,4 +152,42 @@ inline PaPrepareResult pa_prepare_path_for_overwrite(const std::string &path) {
     return PaPrepareResult::NotAdopted;
   }
   return ::unlink(resolved) == 0 ? PaPrepareResult::Unlinked : PaPrepareResult::Refused;
+}
+
+/** What a destination path named before a write: nothing, or the file `(dev, ino)`. */
+struct PaOutputSnapshot {
+  bool taken = false;
+  bool existed = false;
+  uint64_t dev = 0;
+  uint64_t ino = 0;
+};
+
+/** Records what `path` names now (symlinks are followed, as the write's open follows them). */
+inline PaOutputSnapshot pa_snapshot_output(const std::string &path) {
+  PaOutputSnapshot snap;
+  if (path.empty()) return snap;
+  struct stat st {};
+  if (::stat(path.c_str(), &st) == 0) {
+    snap.existed = true;
+    snap.dev = static_cast<uint64_t>(st.st_dev);
+    snap.ino = static_cast<uint64_t>(st.st_ino);
+    snap.taken = true;
+  } else if (errno == ENOENT) {
+    snap.taken = true;
+  }
+  return snap;
+}
+
+/**
+ * True when `path` now names a file that was not there in `before`: the path was absent, or it
+ * names a different inode. False when there is no snapshot, the path names nothing, or it is
+ * the same file as before (the caller's own file, even when a failed write truncated it).
+ */
+inline bool pa_output_is_ours(const PaOutputSnapshot &before, const std::string &path) {
+  if (!before.taken || path.empty()) return false;
+  struct stat st {};
+  if (::stat(path.c_str(), &st) != 0) return false;
+  if (!before.existed) return true;
+  return !(before.dev == static_cast<uint64_t>(st.st_dev) &&
+           before.ino == static_cast<uint64_t>(st.st_ino));
 }

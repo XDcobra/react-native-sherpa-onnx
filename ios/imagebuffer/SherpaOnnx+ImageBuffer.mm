@@ -6,6 +6,7 @@
 #import <ImageIO/ImageIO.h>
 #import <CoreGraphics/CoreGraphics.h>
 
+#include "PaFileIdentity.h"
 #include "ImageFrameEncoder.h"
 #include "ImageRegistry.h"
 #include "codec/CodecCatalog.h"
@@ -715,6 +716,9 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       opts.encodePolicy = [encodePolicy UTF8String];
     }
 
+    // What the destination names before the export writes to it: a failure removes only a file
+    // the export created or replaced.
+    const PaOutputSnapshot before = pa_snapshot_output(std::string([wh.filePath UTF8String]));
     if (![wh prepareForOverwriteWithError:&errCode message:&errMsg]) {
       [wh cleanup];
       reject(errCode, errMsg, nil);
@@ -724,7 +728,9 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
         [bufferId UTF8String], (int)frameIndex, [wh.filePath UTF8String], opts);
     if (!result.ok) {
       [wh cleanup];
-      [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
+      if (pa_output_is_ours(before, std::string([wh.filePath UTF8String]))) {
+        [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
+      }
       reject([NSString stringWithUTF8String:result.errorCode.c_str()],
              [NSString stringWithUTF8String:result.errorMessage.c_str()], nil);
       return;

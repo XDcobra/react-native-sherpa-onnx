@@ -2135,8 +2135,13 @@ static bool pa_validateSaveParams(const std::string &fmt, int rate,
   return true;
 }
 
-static void pa_cleanupOutputFile(NSString *path) {
-  if (path) {
+/**
+ * After a failed encode: removes the output only when the encode created it or replaced it
+ * (`before` is what the path named when the encode started). A file that was already at the
+ * destination stays.
+ */
+static void pa_cleanupOutputFile(NSString *path, const PaOutputSnapshot &before) {
+  if (path && pa_output_is_ours(before, std::string([path UTF8String]))) {
     [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
   }
 }
@@ -2622,6 +2627,8 @@ static std::string pa_encodeViaDecodeFile(
   dispatch_async(SherpaAudioSaveQueue(), ^{
     @autoreleasepool {
       PaSaveProgressThrottle progress(pa_makeSaveProgressEmitter(weakSelf, opIdNs));
+      // What the destination names before the encoder opens it (see pa_cleanupOutputFile).
+      const PaOutputSnapshot outputBefore = pa_snapshot_output(outputPathStr);
       std::string err;
       try {
         if (offline) {
@@ -2651,7 +2658,7 @@ static std::string pa_encodeViaDecodeFile(
       }
 
       if (!err.empty()) {
-        [wh cleanup]; pa_cleanupOutputFile(outputPath);
+        [wh cleanup]; pa_cleanupOutputFile(outputPath, outputBefore);
         NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
         NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
@@ -2750,6 +2757,8 @@ static std::string pa_encodeViaDecodeFile(
   dispatch_async(SherpaAudioSaveQueue(), ^{
     @autoreleasepool {
       PaSaveProgressThrottle progress(pa_makeSaveProgressEmitter(weakSelf, opIdNs));
+      // What the destination names before the encoder opens it (see pa_cleanupOutputFile).
+      const PaOutputSnapshot outputBefore = pa_snapshot_output(outputPathStr);
       std::string err;
       try {
         err = pa_encodeViaDecodeFile(inputPathStr.c_str(), outputPathStr.c_str(), fmt.c_str(),
@@ -2767,7 +2776,7 @@ static std::string pa_encodeViaDecodeFile(
       [rh cleanup];
 
       if (!err.empty()) {
-        [wh cleanup]; pa_cleanupOutputFile(outputPath);
+        [wh cleanup]; pa_cleanupOutputFile(outputPath, outputBefore);
         NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
         NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";

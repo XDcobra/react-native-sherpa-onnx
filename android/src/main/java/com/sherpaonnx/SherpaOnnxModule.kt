@@ -3164,10 +3164,40 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try { dest?.tmpFile?.delete() } catch (_: Exception) {}
   }
 
-  private fun cleanupOutputFile(path: String?) {
-    if (path == null) return
+  /** What a destination path named before a write: nothing ([existed] false) or the file `(dev, ino)`. */
+  private data class OutputSnapshot(val existed: Boolean, val dev: Long, val ino: Long)
+
+  private fun snapshotOutput(path: String?): OutputSnapshot? {
+    if (path == null) return null
+    return try {
+      val st = android.system.Os.stat(path)
+      OutputSnapshot(true, st.st_dev, st.st_ino)
+    } catch (e: android.system.ErrnoException) {
+      OutputSnapshot(false, 0L, 0L)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /**
+   * Deletes [path] after a failed write only when the write created it or replaced it: the path
+   * named nothing, or a different file, in [before]. A file that was already there (same inode)
+   * is the caller's and stays, even when the encoder truncated it. Does nothing without a snapshot.
+   */
+  private fun cleanupOutputFile(path: String?, before: OutputSnapshot?) {
+    if (path == null || before == null) return
+    val now = snapshotOutput(path) ?: return
+    if (!now.existed) return
+    if (before.existed && before.dev == now.dev && before.ino == now.ino) return
     try { File(path).delete() } catch (_: Exception) {}
   }
+
+  /** Save rejection code: a failed write of the output keeps one code on both platforms. */
+  private fun saveFailureCode(code: String, message: String?): String =
+    if (code == com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.FILE_WRITE_FAILED ||
+      code == com.sherpaonnx.fileio.FileIOErrorCodes.WRITE_FAILED ||
+      message?.startsWith("AUDIO_FILE_WRITE_FAILED") == true
+    ) "AUDIO_SAVE_FILE_WRITE_FAILED" else code
 
   private fun sanitizeResolvedOutputPath(dest: ResolvedDestination?): String {
     val resolved = dest?.resolvedOutputPath?.trim().orEmpty()
@@ -3537,9 +3567,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
     decodeExecutor.execute {
       var dest: ResolvedDestination? = null
-      // False until the encoder is about to open the output: a request that fails its checks
-      // must leave a file that is already at the destination alone.
-      var outputMayExist = false
+      // Null until the encoder is about to open the output: a request that fails its checks
+      // must leave a file that is already at the destination alone. Afterwards it records what
+      // the destination named, so a failure removes only a file this save created or replaced.
+      var before: OutputSnapshot? = null
       try {
         dest = resolveDestinationForSave(destination, fmt)
 
@@ -3557,13 +3588,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             saveOfflineBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
               operationId, cancelFlagAddr, rangesUs, progress,
-              onOutputOpening = { outputMayExist = true },
+              onOutputOpening = { before = snapshotOutput(dest?.outputPath) },
             )
           } else if (bufferId.startsWith("live_")) {
             saveLiveBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
               operationId, cancelFlagAddr, rangesUs, progress,
-              onOutputOpening = { outputMayExist = true },
+              onOutputOpening = { before = snapshotOutput(dest?.outputPath) },
             )
           } else {
             throw IllegalArgumentException("Invalid buffer ID prefix: expected off_ or live_")
@@ -3583,13 +3614,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
-        promise.reject(e.code, e.message, e)
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject(saveFailureCode(e.code, e.message), e.message, e)
       } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
-        promise.reject(e.code, e.message, e)
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject(saveFailureCode(e.code, e.message), e.message, e)
       } catch (e: IllegalArgumentException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
         val code = when {
           msg.startsWith("AUDIO_SAVE_INVALID_RANGE") -> "AUDIO_SAVE_INVALID_RANGE"
@@ -3599,7 +3630,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.reject(code, e.message, e)
       } catch (e: IllegalStateException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         if (e.message?.contains("finalized", ignoreCase = true) == true) {
           promise.reject("AUDIO_SAVE_BUFFER_NOT_FINALIZED", e.message, e)
         } else if (e.message?.contains("invalidated", ignoreCase = true) == true) {
@@ -3610,12 +3641,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
         }
       } catch (e: RuntimeException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
-        val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim() else "AUDIO_SAVE_ENCODE_FAILED"
+        val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
+        else if (msg.startsWith("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
       } catch (e: Exception) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
         saveCancelFlags.remove(operationId)
@@ -3738,8 +3771,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     decodeExecutor.execute {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
       var dest: ResolvedDestination? = null
-      // False until the encoder is about to open the output (see saveAudioBufferToFile).
-      var outputMayExist = false
+      // Null until the encoder is about to open the output (see saveAudioBufferToFile).
+      var before: OutputSnapshot? = null
 
       try {
         val resolvedHandle = fileIOHelper.resolveSource(source)
@@ -3772,7 +3805,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val progress = newAudioSaveProgressReporter(operationId)
 
         try {
-          outputMayExist = true
+          before = snapshotOutput(dest.outputPath)
           encodeViaDecodeFile(
             sourcePath, sourceFd, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
             operationId, cancelFlagAddr, rangesUs, progress,
@@ -3792,10 +3825,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
-        promise.reject(e.code, e.message, e)
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject(saveFailureCode(e.code, e.message), e.message, e)
       } catch (e: IllegalArgumentException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
         val code = when {
           msg.startsWith("AUDIO_SAVE_INVALID_RANGE") -> "AUDIO_SAVE_INVALID_RANGE"
@@ -3804,19 +3837,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.reject(code, e.message, e)
       } catch (e: RuntimeException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
-        val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim() else "AUDIO_SAVE_ENCODE_FAILED"
+        val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
+        else if (msg.startsWith("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
       } catch (e: IllegalStateException) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         if (e.message?.contains("AUDIO_SAVE_DESTINATION_INVALID") == true) {
           promise.reject("AUDIO_SAVE_DESTINATION_INVALID", e.message, e)
         } else {
           promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
         }
       } catch (e: Exception) {
-        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
         saveCancelFlags.remove(operationId)
@@ -5616,6 +5651,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       // A content-URI destination is copied after the encode: hold 100 % until then.
       val copiesAfterEncode = dest.tmpFile != null
       var lastEncodedUs = 0L
+      // What the destination named before the export wrote to it (see cleanupOutputFile).
+      var before: OutputSnapshot? = null
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
         val progressCallback = com.sherpaonnx.video.VideoExportProgress { percent, encodedUs, phase ->
@@ -5626,6 +5663,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             emitVideoExportProgress(operationId, percent, encodedUs, phase)
           }
         }
+        before = snapshotOutput(dest.outputPath)
         dest.prepareForOverwrite()
         @Suppress("UNCHECKED_CAST")
         val raw = com.sherpaonnx.video.VideoBufferService.exportVideo(
@@ -5654,7 +5692,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           compositionJson,
         ) as? HashMap<String, Any>
         if (raw == null) {
-          cleanupOutputFile(dest.outputPath)
+          cleanupOutputFile(dest.outputPath, before)
           android.util.Log.w(
             "SherpaOnnx:video",
             "exportVideo null result op=$operationId",
@@ -5664,7 +5702,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
-          cleanupOutputFile(dest.outputPath)
+          cleanupOutputFile(dest.outputPath, before)
           val errMsg = raw["errorMessage"] as? String ?: err
           // A codec rejection names the limit in its message (no paths in it);
           // other failures keep the code only.
@@ -5690,11 +5728,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
-        cleanupOutputFile(dest.outputPath)
+        cleanupOutputFile(dest.outputPath, before)
         android.util.Log.w("SherpaOnnx:video", "exportVideo fileio op=$operationId: ${e.message}")
         promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
-        cleanupOutputFile(dest.outputPath)
+        cleanupOutputFile(dest.outputPath, before)
         val msg = e.message ?: "export failed"
         val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
         android.util.Log.w("SherpaOnnx:video", "exportVideo fail op=$operationId: $msg")
@@ -6395,6 +6433,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     decodeExecutor.execute {
       var dest: ResolvedDestination? = null
+      var before: OutputSnapshot? = null
       try {
         com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
         val format = (options?.getString("format") ?: "jpeg").lowercase()
@@ -6421,6 +6460,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           else -> "jpg"
         }
         dest = resolveDestinationForSave(destination, ext)
+        before = snapshotOutput(dest.outputPath)
         dest.prepareForOverwrite()
         val native = com.sherpaonnx.image.ImageBufferService.exportFrameToPath(
           bufferId,
@@ -6433,7 +6473,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         )
         val ok = native["ok"] as? Boolean ?: false
         if (!ok) {
-          cleanupOutputFile(dest.outputPath)
+          cleanupOutputFile(dest.outputPath, before)
           val code = native["errorCode"] as? String ?: "IMAGE_ENCODE_FAILED"
           val msg = native["errorMessage"] as? String ?: "encode failed"
           promise.reject(code, msg)
@@ -6449,10 +6489,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
-        cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
-        cleanupOutputFile(dest?.outputPath)
+        cleanupOutputFile(dest?.outputPath, before)
         promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
       } finally {
         cleanupSaveDestination(dest)

@@ -18,6 +18,7 @@
 #include "audio/VideoAudioExtractor.h"
 #include "core/Uuid.h"
 #include "AudioRegistry.h"
+#include "PaFileIdentity.h"
 #include "codec/CodecCatalog.h"
 #include "codec/CodecEvents.h"
 #include "codec/CodecRuntime.h"
@@ -1270,10 +1271,14 @@ static dispatch_queue_t VideoWorkQueue() {
   NSString *opIdNs = operationId;
   NSDictionary *background =
       [options[@"background"] isKindOfClass:[NSDictionary class]] ? options[@"background"] : nil;
+  // What the destination names before the export writes to it: a failure removes only a file
+  // the export created or replaced.
+  PaOutputSnapshot exportBefore;
   {
     // Everything is validated: only now may a file an audio buffer maps be moved aside.
     NSString *pCode = nil;
     NSString *pMsg = nil;
+    exportBefore = pa_snapshot_output(std::string([wh.filePath UTF8String]));
     if (![wh prepareForOverwriteWithError:&pCode message:&pMsg]) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
@@ -1310,7 +1315,9 @@ static dispatch_queue_t VideoWorkQueue() {
     SherpaVideoExportEnd(opIdNs, st.ok);
     if (!st.ok) {
       [wh cleanup];
-      [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
+      if (pa_output_is_ours(exportBefore, std::string([wh.filePath UTF8String]))) {
+        [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
+      }
       NSString *code = [NSString stringWithUTF8String:st.errorCode.c_str()];
       NSString *msg = [NSString stringWithUTF8String:st.errorMessage.c_str()];
       dispatch_async(dispatch_get_main_queue(), ^{
