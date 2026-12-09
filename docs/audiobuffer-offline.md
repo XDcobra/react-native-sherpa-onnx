@@ -313,12 +313,14 @@ const offlineFromLive = await createOfflineAudioBufferFromLive(live, {
   mode: 'fullIfSpooled',
 });
 
-// Resample to a model rate (materializes PCM; no spool zero-copy)
+// or, instead: resample to a model rate while moving (one call per live buffer)
 const offline48k = await createOfflineAudioBufferFromLive(live, {
   mode: 'fullIfSpooled',
   targetSampleRateHz: 48000,
 });
 ```
+
+Both calls move the recording, so a live buffer takes only one of them. To get several results from one recording, use the convert-once-then-copy recipe below.
 
 `targetSampleRateHz` semantics (same idea as file/fromSamples keep-source default):
 
@@ -328,13 +330,13 @@ const offline48k = await createOfflineAudioBufferFromLive(live, {
 | `0` | Keep the live buffer's sample rate |
 | `> 0` | Force that rate when different (band-limited native resample, see [Resampling](#resampling)) |
 
-When the target rate differs from the live rate, PCM is materialized and resampled (mono only). Matching rates keep the existing zero-copy / spool path.
+When the target rate differs from the live rate, the recording is resampled (mono only) straight from the spool or the ring into the new buffer. Matching rates adopt a large spool without copying it. A recording with fewer frames than one at the new rate gives an empty buffer.
 
 **Move or copy:**
 
 | `mode` | Effect on the live buffer |
 | --- | --- |
-| `'fullIfSpooled'` (default) | The recording is **moved** into the offline buffer. The live handle is invalid afterwards; any later use rejects with `AUDIO_BUFFER_INVALIDATED`. |
+| `'fullIfSpooled'` (default) | The recording is **moved** into the offline buffer. It needs a **finalized** live buffer with **no open cursors**; otherwise the call rejects (`AUDIO_TRANSFER_INVALID_STATE`, `AUDIO_TRANSFER_CURSORS_ACTIVE`) and the live buffer stays valid. After a successful move the live handle is invalid: any later use rejects with `AUDIO_BUFFER_INVALIDATED`, and releasing it is harmless. A spool you set with `retention: { mode: 'path', path }` is never deleted. |
 | `'windowSnapshot'` | Only the current ring window is **copied**. The live buffer stays valid. |
 
 Resampling follows the mode: the result is a resampled copy, and the live handle is invalidated only if the mode moves it.

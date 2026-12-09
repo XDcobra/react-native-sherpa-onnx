@@ -984,8 +984,9 @@ export function createOfflineAudioBufferFromSamples(
  * Create an offline audio buffer from a live buffer.
  *
  * - `mode: "fullIfSpooled"` (default): **moves** the recording into the new
- *   offline buffer (spool adopted, no RAM duplication; falls back to the ring
- *   if there is no spool). The live handle is invalid afterwards; any later
+ *   offline buffer (a spool is adopted or read in place, no duplication; falls
+ *   back to the ring if there is no spool). The live buffer must be finalized
+ *   and have no open cursors. The live handle is invalid afterwards; any later
  *   use of it rejects with `AUDIO_BUFFER_INVALIDATED`. For several runs,
  *   convert once, then use {@link createOfflineAudioBufferFromOffline} to copy.
  * - `mode: "windowSnapshot"`: **copies** the current ring window; the live
@@ -996,9 +997,15 @@ export function createOfflineAudioBufferFromSamples(
  *
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or native rejected the options.
+ * A move builds the offline buffer first and invalidates the live buffer only
+ * once it exists, so a rejected call leaves the live buffer valid. A recording
+ * with fewer frames than one at the new rate gives an empty buffer.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, unknown `mode`, or a rate change of a multi-channel buffer.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live buffer was moved by an earlier `fullIfSpooled` conversion or transfer.
- * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is not in a transferable state.
+ * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — `fullIfSpooled` on a live buffer that is not finalized.
+ * @throws {Error} `AUDIO_TRANSFER_CURSORS_ACTIVE` — `fullIfSpooled` while consumers still hold cursors on the live buffer.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — `fullIfSpooled` and the spool file is missing or unreadable.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
 export async function createOfflineAudioBufferFromLive(
@@ -1108,14 +1115,18 @@ export async function createOfflineAudioBufferFromDifference(
 }
 
 /**
- * Transfer ownership of a finalized live spool into a new offline buffer without copying.
+ * Transfer ownership of a finalized live recording into a new offline buffer without copying.
  *
- * On success, the source live buffer becomes invalidated and must no longer be used.
+ * On success, the source live buffer becomes invalidated and must no longer be used;
+ * on failure it stays valid. A spool is adopted, a caller's `retention: { mode: 'path' }`
+ * file is kept.
  * This path always preserves the live sample rate — use
  * {@link createOfflineAudioBufferFromLive} with `targetSampleRateHz` to resample.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
- * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — live buffer is not finalized or not transferable.
- * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — no spool to take ownership of.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or unsupported `mode`.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the live buffer was released.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live buffer was already moved.
+ * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — live buffer is not finalized.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — the spool file is missing or unreadable.
  * @throws {Error} `AUDIO_TRANSFER_CURSORS_ACTIVE` — consumers still hold cursors on the live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native transfer failed.
  */
