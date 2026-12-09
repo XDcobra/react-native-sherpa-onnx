@@ -835,7 +835,10 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     @try {
         if (!session->resume()) {
             // The pipeline failed meanwhile: report its code, not a generic failure.
-            if (!so_reject_if_terminal_oom(session, reject)) {
+            if (session->destroyed) {
+                reject(@"PCM_PLAYER_NOT_FOUND",
+                       [NSString stringWithFormat:@"PCM player not found: %@", playerId], nil);
+            } else if (!so_reject_if_terminal_oom(session, reject)) {
                 reject(@"PCM_PLAYER_FAILED", @"Failed to resume PCM player: the audio engine could not be started", nil);
             }
             return;
@@ -972,7 +975,10 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     }
 
     if (!engineRestarted) {
-        if (!so_reject_if_terminal_oom(session, reject)) {
+        if (session->destroyed) {
+            reject(@"PCM_PLAYER_NOT_FOUND",
+                   [NSString stringWithFormat:@"PCM player not found: %@", playerId], nil);
+        } else if (!so_reject_if_terminal_oom(session, reject)) {
             reject(@"PCM_PLAYER_FAILED", @"Failed to play PCM player after the seek: the audio engine could not be started", nil);
         }
         return;
