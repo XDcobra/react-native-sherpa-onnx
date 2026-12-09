@@ -130,6 +130,14 @@ struct PaMmapRegion {
     region->filePath = path;
     region->stamp = PaFileStamp::fromStat(st);
     if (!deleteOnRelease) {
+      // Compare later like with like: stamp from the path, as sourceModified() does (see
+      // PaFileIdentity.h). The registry keeps the mapped inode's own identity.
+      struct stat byPath {};
+      if (::stat(path.c_str(), &byPath) == 0 &&
+          static_cast<uint64_t>(byPath.st_ino) == region->stamp.ino &&
+          static_cast<uint64_t>(byPath.st_dev) == region->stamp.dev) {
+        region->stamp = PaFileStamp::fromStat(byPath);
+      }
       pa_adopted_files::add(region->stamp);
       region->tracked = true;
     }

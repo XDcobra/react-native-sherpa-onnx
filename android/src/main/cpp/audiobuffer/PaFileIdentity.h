@@ -20,7 +20,11 @@
  *   and unlinked. Writes that replace the path atomically (write to a temporary file, rename)
  *   do not need it.
  * - `PaFileStamp` holds inode, size and mtime at map time; a buffer compares it with the file
- *   before it reads (`PaMmapRegion::sourceModified`).
+ *   before it reads (`PaMmapRegion::sourceModified`). Size is compared exactly and mtime at
+ *   whole-second granularity: FUSE and sdcardfs mounts report timestamps with a different
+ *   precision through `stat(path)` than through `fstat(fd)`, and the stamp is taken from the
+ *   path after the file is mapped, so both sides come from the same lookup. A rewrite that
+ *   keeps the size and happens in the same second as the map is not detected.
  *
  * Header only, with its own mutex: entries are destroyed (and unregistered) while the
  * registry map lock is held, so this cannot share that lock.
@@ -61,8 +65,9 @@ struct PaFileStamp {
   }
 
   bool sameInode(const PaFileStamp &o) const { return dev == o.dev && ino == o.ino; }
+  /** Size exactly, mtime at second granularity (see the header comment). */
   bool sameContentStamp(const PaFileStamp &o) const {
-    return size == o.size && mtimeSec == o.mtimeSec && mtimeNsec == o.mtimeNsec;
+    return size == o.size && mtimeSec == o.mtimeSec;
   }
 };
 

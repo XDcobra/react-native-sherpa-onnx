@@ -25,6 +25,14 @@ namespace fs = std::filesystem;
 
 namespace {
 
+timespec MtimeOf(const struct stat &st) {
+#if defined(__APPLE__)
+  return st.st_mtimespec;
+#else
+  return st.st_mtim;
+#endif
+}
+
 // With a 1 GiB budget the file-origin threshold is ~6 MiB: this many samples are adopted.
 constexpr size_t kLargeSamples = (6ULL * 1024ULL * 1024ULL / sizeof(float)) + 4096;
 constexpr int kRate = 16000;
@@ -171,6 +179,20 @@ TEST_F(AdoptedFileFixture, ExternalTruncateOrWriteInPlaceIsDetected) {
     ExpectModified(id);
     EXPECT_TRUE(pa_release_buffer(id));
   }
+}
+
+TEST_F(AdoptedFileFixture, SubSecondTimestampJitterIsNotAChange) {
+  const auto in = Ramp(kLargeSamples);
+  const std::string id = Adopt(Path("jitter.wav"), in, false);
+  struct stat st {};
+  ASSERT_EQ(::stat(Path("jitter.wav").c_str(), &st), 0);
+  // Same second, other nanoseconds: what a FUSE mount that rounds timestamps looks like.
+  struct timespec times[2] = {{0, UTIME_OMIT}, {MtimeOf(st).tv_sec, (MtimeOf(st).tv_nsec + 500'000'000) % 1'000'000'000}};
+  ASSERT_EQ(::utimensat(AT_FDCWD, Path("jitter.wav").c_str(), times, 0), 0);
+  ASSERT_EQ(::stat(Path("jitter.wav").c_str(), &st), 0);
+  if (MtimeOf(st).tv_sec != times[1].tv_sec) GTEST_SKIP() << "the second rolled over";
+  ExpectReads(id, in);
+  EXPECT_TRUE(pa_release_buffer(id));
 }
 
 TEST_F(AdoptedFileFixture, DeleteMoveAndReplaceTheFileAreHarmless) {
