@@ -292,6 +292,8 @@ TEST_F(ResampleTest, MoveLiveResampledInvalidatesLiveAndReleasesIntermediate) {
   EXPECT_TRUE(pa_release_buffer(offlineId));
   // Releasing the already moved live id is a harmless no-op.
   EXPECT_FALSE(pa_release_buffer(id));
+  // The release leaves the id invalidated (not "not found") on every platform.
+  EXPECT_TRUE(pa_is_live_invalidated(id));
 }
 
 TEST_F(ResampleTest, MoveLiveAtSameRateKeepsTransferredBuffer) {

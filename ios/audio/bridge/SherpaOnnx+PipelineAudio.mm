@@ -2833,11 +2833,10 @@ static std::string pa_encodeViaDecodeFile(
 {
   std::string bid = [bufferId UTF8String];
   // Same rule as Android: the id leaves the registry at once, the storage goes with
-  // the last holder (a running encode, a sample view, an ingest worker).
-  if (!pa_release_buffer(bid)) {
-    std::lock_guard<std::mutex> lock(g_pa_mutex);
-    g_pa_invalidated_live_ids.erase(bid);
-  }
+  // the last holder (a running encode, a sample view, an ingest worker). The invalidated
+  // set is not touched: a moved live id keeps answering AUDIO_BUFFER_INVALIDATED after a
+  // release (ids are never reused, the set only holds short id strings).
+  pa_release_buffer(bid);
   resolve(nil); // idempotent
 }
 
