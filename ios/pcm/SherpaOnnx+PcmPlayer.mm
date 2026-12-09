@@ -484,6 +484,8 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     static std::atomic<uint64_t> s_intentCounter{0};
     NSString *intentId = [NSString stringWithFormat:@"pcm:%@:%llu", playerId, (unsigned long long)(++s_intentCounter)];
     BOOL createSucceeded = NO;
+    // Set once this create replaced the old player under the same id; only then is its cleanup ours.
+    BOOL takenOver = NO;
     std::shared_ptr<PcmPlayerSession> session;
     @try {
         // Register PCM player intent with coordinator
@@ -564,6 +566,10 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
             session->startPositionReporting();
         }
 
+        // From here the id's workers, live entry and registry slot belong to this create (the old
+        // player's are torn down below); a failure before this point must not touch them.
+        takenOver = YES;
+
         // Clean up old player with same ID
         auto oldLiveWorker = pcm_take_live_worker(playerIdStr);
         if (oldLiveWorker) {
@@ -638,7 +644,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         reject(@"PCM_PLAYER_INVALID_CONFIG",
                [NSString stringWithFormat:@"Failed to create PCM player: %@", exception.reason], nil);
     } @finally {
-        if (!createSucceeded) {
+        if (!createSucceeded && takenOver) {
             std::string playerIdStr = [playerId UTF8String];
 
             {
@@ -661,10 +667,10 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
             if (offlineWorker) {
                 offlineWorker->stop();
             }
-            if (session) {
-                // Also releases the session's audio-session intent.
-                session->destroy();
-            }
+        }
+        if (!createSucceeded && session) {
+            // Also releases the session's audio-session intent.
+            session->destroy();
         }
     }
 }
