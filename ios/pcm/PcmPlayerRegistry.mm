@@ -204,16 +204,20 @@ void PcmPlayerSession::startPositionReporting() {
     std::weak_ptr<PcmPlayerSession> weak = weak_from_this();
     dispatch_source_set_event_handler(timer, ^{
         auto session = weak.lock();
-        if (!session || session->destroyed || !session->isPlaying.load()) {
-            return;
-        }
+        if (!session) return;
         std::function<void(double)> cb;
+        double positionUs = 0.0;
         {
+            // Under the lifecycle lock the playhead is read from a live node: destroy() cannot
+            // tear it down in between. The callback runs after the lock is released.
+            std::lock_guard<std::mutex> lifecycle(session->lifecycleMutex);
+            if (session->destroyed || !session->isPlaying.load()) return;
+            positionUs = session->getPositionUs();
             std::lock_guard<std::mutex> lock(session->timerMutex);
             cb = session->onPositionCallback;
         }
         if (cb) {
-            cb(session->getPositionUs());
+            cb(positionUs);
         }
     });
     dispatch_resume(timer);
