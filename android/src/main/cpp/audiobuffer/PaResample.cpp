@@ -344,8 +344,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       // longer one was changed from outside.
       if ((static_cast<int64_t>(st.st_size) - 44) / static_cast<int64_t>(sizeof(float)) !=
           live->spoolSamplesWritten.load()) {
-        SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
-                 "Live spool file does not hold the recorded samples");
+        spoolUnavailable("Live spool file does not hold the recorded samples");
         return false;
       }
       if (st.st_size > 44) {
