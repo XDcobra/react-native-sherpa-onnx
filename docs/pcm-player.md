@@ -268,9 +268,9 @@ const player = await createPcmPlayer(audioBuffer, {
 | `PCM_PLAYER_DESTROYED` | A method was called after `destroy()` |
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
 | `PCM_PLAYER_FAILED` | A native call failed (create, pause, resume, seek, restart, status read, output-device enumeration) |
-| `AUDIO_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist |
+| `AUDIO_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist, or the buffer was released while the player played it (playback then ends like `AUDIO_BUFFER_SOURCE_MODIFIED`) |
 | `AUDIO_BUFFER_INVALIDATED` | A live buffer was moved into an offline buffer or released before playback could start, or while `seekTo` / `restart` restarted it; the call rejects with this code instead of `PCM_PLAYER_FAILED` |
-| `AUDIO_BUFFER_SOURCE_MODIFIED` | An offline buffer that maps your file (see [audiobuffer-offline.md](audiobuffer-offline.md)) was changed in place; playback ends and later calls on the player reject with this code |
+| `AUDIO_BUFFER_SOURCE_MODIFIED` | An offline buffer that maps your file (see [audiobuffer-offline.md](audiobuffer-offline.md)) was changed in place; playback ends, the player stays registered and every later call on it (`pause`, `resume`, `seekTo`, `restart`, `getStatus`) rejects with this code on both platforms until you call `destroy()` |
 | `AUDIO_INVALID_ARGUMENT` | Audio buffer id is malformed |
 | `PCM_PLAYER_OUT_OF_MEMORY` | Not enough memory for offline playback buffering. Use a streaming playback path for large audio inputs; for other large offline workloads, see the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 

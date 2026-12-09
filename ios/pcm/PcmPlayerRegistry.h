@@ -51,6 +51,17 @@ struct PcmPlayerSession {
     int64_t bufferedFrames = 0;
     bool highWaterActive = false;
     std::atomic<bool> terminalOom{false};
+    /**
+     * The first failure of the playing buffer (`AUDIO_BUFFER_SOURCE_MODIFIED`, `AUDIO_BUFFER_NOT_FOUND`, ...).
+     * Playback stops, the session stays registered and every later call rejects with this code until
+     * the app destroys the player (same as Android).
+     */
+    std::atomic<bool> terminalPipeline{false};
+    std::mutex terminalMutex;
+    std::string terminalCode;
+    std::string terminalMessage;
+    void failPipeline(const std::string &code, const std::string &message);
+    bool pipelineError(std::string *code, std::string *message);
     std::mutex enqueueMutex;
     std::condition_variable enqueueCv;
 

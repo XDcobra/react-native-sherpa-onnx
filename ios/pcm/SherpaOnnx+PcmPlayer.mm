@@ -191,6 +191,11 @@ class PcmOfflineDrainWorker {
             );
 
             if (!ok) {
+                // The buffer cannot be read any more (its file changed, or it was released):
+                // playback ends with that code instead of stalling without a word.
+                if (!errorCode.empty() && session_->drainGeneration.load() == generation_ && !session_->destroyed) {
+                    session_->failPipeline(errorCode, errorMessage.empty() ? errorCode : errorMessage);
+                }
                 break;
             }
 
@@ -330,7 +335,16 @@ static NSString *const kOfflinePlaybackOomMessage =
     @"For large offline feature workloads, consider the segmentation engine (docs/segmentation-engine.md).";
 
 static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &session, RCTPromiseRejectBlock reject) {
-    if (!session || !session->terminalOom.load()) {
+    if (!session) {
+        return NO;
+    }
+    std::string code, message;
+    if (session->pipelineError(&code, &message)) {
+        reject([NSString stringWithUTF8String:code.c_str()],
+               [NSString stringWithUTF8String:message.c_str()], nil);
+        return YES;
+    }
+    if (!session->terminalOom.load()) {
         return NO;
     }
     reject(kOfflineOomCode, kOfflinePlaybackOomMessage, nil);

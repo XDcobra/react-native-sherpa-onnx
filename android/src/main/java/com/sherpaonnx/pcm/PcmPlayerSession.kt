@@ -343,8 +343,13 @@ internal class PcmPlayerSession(
   /**
    * A buffer read or cursor failed with a pipeline code (`AUDIO_BUFFER_SOURCE_MODIFIED`: the
    * file an offline buffer maps was changed; `AUDIO_BUFFER_INVALIDATED`: a live buffer was moved
-   * or released). Playback ends with that code: the player keeps what is queued, later calls
-   * reject with the code and the app destroys the player.
+   * or released). Playback ends with that code: the player keeps what is queued, stays
+   * registered, and every later call rejects with the code until the app destroys the player
+   * (the same on iOS).
+   *
+   * Runs on a drain thread (or the seek caller): [onTerminalError] must not call [destroy] on
+   * that thread, which would wait its full 1 s join timeout for itself. The service frees the
+   * player's resources from a thread of its own.
    */
   private fun failPipeline(e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
     val first = terminalError == null
@@ -665,8 +670,9 @@ internal class PcmPlayerSession(
     // wasPlaying is false while paused; seek keeps pause, then we play.
     val seeked = try {
       seekToSample(sample)
-    } catch (_: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      return  // the player carries the code and reported it (see failPipeline)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      // The player carries the code (see failPipeline); the caller rejects with it.
+      throw e
     }
     if (!seeked) {
       android.util.Log.w(

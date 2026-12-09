@@ -126,19 +126,23 @@ internal class PcmPlayerService(
       }
       session.onTerminalError = fun(code, message) {
         Log.e(TAG, "PCM player terminal error playerId=$playerId code=$code message=$message")
-        val removed = registry.remove(playerId)
-        if (removed == null) {
-          return
+        // The session stays registered with its error: later calls reject with the code and the
+        // app destroys the player. Playback resources are freed now, on their own thread: this
+        // callback runs on a drain thread, and destroy() waits for the drain threads to end.
+        Thread({
+          try {
+            session.destroy()
+          } catch (_: Exception) {
+          }
+          try {
+            PaAudioSessionCoordinator.unregisterTrack(session.track)
+          } catch (_: Exception) {
+          }
+          PaAudioSessionCoordinator.releaseIntent("pcm:$playerId")
+        }, "pcm-terminal-cleanup-$playerId").also {
+          it.isDaemon = true
+          it.start()
         }
-        try {
-          removed.destroy()
-        } catch (_: Exception) {
-        }
-        try {
-          PaAudioSessionCoordinator.unregisterTrack(removed.track)
-        } catch (_: Exception) {
-        }
-        PaAudioSessionCoordinator.releaseIntent("pcm:$playerId")
       }
 
       registry.put(session)
@@ -275,6 +279,9 @@ internal class PcmPlayerService(
     try {
       session.resume()
       promise.resolve(null)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      // The buffer failed while the playhead was re-seeked: the player carries the code.
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to resume PCM player: $playerId", e)
       promise.reject("PCM_PLAYER_FAILED", "Failed to resume PCM player: ${e.message}", e)

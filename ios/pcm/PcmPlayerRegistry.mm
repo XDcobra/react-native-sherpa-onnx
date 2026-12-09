@@ -18,9 +18,32 @@ extern void pcmPlayerStopAllDrainWorkers(void);
 std::unordered_map<std::string, std::shared_ptr<PcmPlayerSession>> g_pcm_players;
 std::mutex g_pcm_player_mutex;
 
+void PcmPlayerSession::failPipeline(const std::string &code, const std::string &message) {
+    {
+        std::lock_guard<std::mutex> lock(terminalMutex);
+        if (terminalPipeline.load()) return;
+        terminalCode = code;
+        terminalMessage = message;
+        terminalPipeline.store(true);
+    }
+    NSLog(@"PCM player terminal error playerId=%s code=%s", playerId.c_str(), code.c_str());
+    // Wake a backpressure wait so the drain worker sees the failure and ends.
+    std::lock_guard<std::mutex> lock(enqueueMutex);
+    enqueueCv.notify_all();
+}
+
+bool PcmPlayerSession::pipelineError(std::string *code, std::string *message) {
+    if (!terminalPipeline.load()) return false;
+    std::lock_guard<std::mutex> lock(terminalMutex);
+    if (code) *code = terminalCode;
+    if (message) *message = terminalMessage;
+    return true;
+}
+
 bool PcmPlayerSession::enqueueMonoFloat32(const float *samples, int32_t numSamples, int32_t expectedGeneration,
                                           const std::atomic<bool> *keepRunning) {
-    if (destroyed || playerNode == nil || audioFormat == nil || numSamples <= 0 || terminalOom.load()) return false;
+    if (destroyed || playerNode == nil || audioFormat == nil || numSamples <= 0 || terminalOom.load() ||
+        terminalPipeline.load()) return false;
 
     {
         std::unique_lock<std::mutex> lock(enqueueMutex);
@@ -36,7 +59,7 @@ bool PcmPlayerSession::enqueueMonoFloat32(const float *samples, int32_t numSampl
             enqueueCv.wait_for(lock, std::chrono::milliseconds(10));
         }
 
-        if (destroyed || terminalOom.load() || (expectedGeneration >= 0 && drainGeneration.load() != expectedGeneration) ||
+        if (destroyed || terminalOom.load() || terminalPipeline.load() || (expectedGeneration >= 0 && drainGeneration.load() != expectedGeneration) ||
             (keepRunning != nullptr && !keepRunning->load())) {
             return false;
         }
