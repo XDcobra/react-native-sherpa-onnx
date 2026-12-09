@@ -395,7 +395,7 @@ struct PaLiveEntry {
   bool openSpoolFileLocked_(int rate) {
     // An offline buffer may map the file that was recorded to this path before: unlink it so
     // this recording gets a new inode and the buffer keeps the old one.
-    pa_prepare_path_for_overwrite(spoolPath);
+    if (pa_prepare_path_for_overwrite(spoolPath) == PaPrepareResult::Refused) return false;
     spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
     if (!spoolFile) return false;
     pa_writeWavHeaderToStream(spoolFile, rate, 32, 3, 0); // always F32

@@ -216,8 +216,9 @@ internal object AudioBufferNative {
   /**
    * Call before opening a caller's file for a write that truncates it: a file an offline
    * buffer maps is unlinked, so the write goes to a new file and the buffer keeps the old one.
+   * Returns 0 (nothing to do), 1 (unlinked) or 2 (mapped and not unlinkable: do not write).
    */
-  @JvmStatic external fun nativePrepareForOverwrite(path: String): Boolean
+  @JvmStatic external fun nativePrepareForOverwrite(path: String): Int
 
   /** A write to the spool failed: the file does not hold the whole recording. */
   @JvmStatic external fun nativeLiveSpoolFailed(liveBufferId: String): Boolean

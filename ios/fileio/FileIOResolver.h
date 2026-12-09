@@ -38,6 +38,16 @@ extern NSString * const kFIOErrPathTraversalBlocked;
 @property (nonatomic, strong, nullable) NSString *resultPath; // canonical output path/URI
 @property (nonatomic, strong, nullable) NSURL *securityScopedURL; // non-nil if we started access
 - (void)cleanup;
+/**
+ * Call immediately before opening `filePath` for a write that truncates it in place (never
+ * earlier: a request that fails validation must leave the file alone). An audio buffer may map
+ * the file at this path (a spool it adopted): it is unlinked first, so the write gets a new
+ * file and the buffer keeps the old one. Returns NO (kFIOErrWriteError) when the mapped file
+ * cannot be unlinked. Writes that replace the path atomically do not need it. Content that is
+ * not a local file (stream handles) is not touched.
+ */
+- (BOOL)prepareForOverwriteWithError:(NSString * _Nullable * _Nullable)errorCode
+                             message:(NSString * _Nullable * _Nullable)errorMessage;
 @end
 
 /**

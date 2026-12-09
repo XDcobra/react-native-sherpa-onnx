@@ -100,6 +100,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
             is FileIOResolver.WriteHandle.FilePath -> {
               outputKind = "fs"
               outputPath = wh.file.absolutePath
+              wh.prepareForOverwrite()
               wh.file.outputStream().use { output ->
                 bytesCopied = copyFromReadHandleToOutput(output)
               }
@@ -189,6 +190,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
           is FileIOResolver.WriteHandle.FilePath -> {
             outputKind = "fs"
             outputPath = wh.file.absolutePath
+            wh.prepareForOverwrite()
             wh.file.writeBytes(bytes)
           }
           is FileIOResolver.WriteHandle.Stream -> {
@@ -232,6 +234,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
         is FileIOResolver.WriteHandle.FilePath -> {
           outputKind = "fs"
           outputPath = wh.file.absolutePath
+          wh.prepareForOverwrite()
           wh.file.writeBytes(bytes)
         }
         is FileIOResolver.WriteHandle.Stream -> {

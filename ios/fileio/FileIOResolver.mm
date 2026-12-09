@@ -204,6 +204,21 @@ static void nofdAdopt(NSString *path) {
     _securityScopedURL = nil;
   }
 }
+- (BOOL)prepareForOverwriteWithError:(NSString * _Nullable * _Nullable)errorCode
+                             message:(NSString * _Nullable * _Nullable)errorMessage {
+  if (!_isFilePath || _filePath.length == 0) return YES;
+  const std::string path([_filePath UTF8String] ?: "");
+  if (pa_prepare_path_for_overwrite(path) == PaPrepareResult::Refused) {
+    if (errorCode) *errorCode = kFIOErrWriteError;
+    if (errorMessage) {
+      *errorMessage = [NSString stringWithFormat:
+          @"AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced: %@",
+          _filePath];
+    }
+    return NO;
+  }
+  return YES;
+}
 @end
 
 // ---- Helper: resolve AppBaseDir ----
@@ -443,8 +458,6 @@ static NSString *resolveAppBundleRelativePath(
       NSString *parent = [path stringByDeletingLastPathComponent];
       [fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:nil];
     }
-    // An audio buffer may map the file at this path: unlink it so the write gets a new file.
-    pa_prepare_path_for_overwrite(std::string([path UTF8String] ?: ""));
     FileIOWriteHandle *handle = [[FileIOWriteHandle alloc] init];
     handle.isFilePath = YES;
     handle.filePath = path;
@@ -476,7 +489,6 @@ static NSString *resolveAppBundleRelativePath(
       NSString *parent = [resolved stringByDeletingLastPathComponent];
       [fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:nil];
     }
-    pa_prepare_path_for_overwrite(std::string([resolved UTF8String] ?: ""));
     FileIOWriteHandle *handle = [[FileIOWriteHandle alloc] init];
     handle.isFilePath = YES;
     handle.filePath = resolved;
@@ -509,7 +521,6 @@ static NSString *resolveAppBundleRelativePath(
       if (errorMessage) *errorMessage = [NSString stringWithFormat:@"Destination already exists: %@", filePath];
       return nil;
     }
-    pa_prepare_path_for_overwrite(std::string([filePath UTF8String] ?: ""));
     FileIOWriteHandle *handle = [[FileIOWriteHandle alloc] init];
     handle.isFilePath = YES;
     handle.filePath = filePath;

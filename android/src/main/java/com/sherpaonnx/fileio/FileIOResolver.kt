@@ -71,6 +71,13 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
   sealed class WriteHandle : Closeable {
     /** Local file path. */
     class FilePath(val file: File) : WriteHandle() {
+      /**
+       * Call immediately before opening [file] for a write that truncates it in place (never
+       * earlier: a request that fails validation must leave the file alone). See
+       * [FileIOResolver.prepareForOverwrite].
+       */
+      fun prepareForOverwrite() = FileIOResolver.prepareForOverwrite(file)
+
       override fun close() {}
     }
 
@@ -263,15 +270,24 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
   }
 
   /**
-   * A destination file is about to be written (and truncated). When an audio buffer maps the
-   * file at this path (a spool it adopted), it is unlinked first, so the write goes to a new
-   * file and the buffer keeps reading the old one.
+   * Call immediately before [file] is opened for a write that truncates it in place. When an
+   * audio buffer maps the file at this path (a spool it adopted), it is unlinked first, so the
+   * write goes to a new file and the buffer keeps reading the old one. Throws
+   * [FileIOErrorCodes.WRITE_FAILED] when the mapped file cannot be unlinked, instead of
+   * truncating the mapped inode.
    */
-  private fun prepareForOverwrite(file: File) {
-    try {
+  fun prepareForOverwrite(file: File) {
+    val result = try {
       com.sherpaonnx.audio.pipeline.AudioBufferNative.nativePrepareForOverwrite(file.absolutePath)
     } catch (_: UnsatisfiedLinkError) {
       // The native library is not loaded (JVM unit tests): nothing can be mapped then.
+      0
+    }
+    if (result == 2) {
+      throw FileIOException(
+        FileIOErrorCodes.WRITE_FAILED,
+        "AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced: ${file.absolutePath}",
+      )
     }
   }
 
@@ -294,7 +310,6 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         if (createParentDirectories) {
           file.parentFile?.mkdirs()
         }
-        prepareForOverwrite(file)
         WriteHandle.FilePath(file)
       }
 
@@ -310,7 +325,6 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         if (createParentDirectories) {
           file.parentFile?.mkdirs()
         }
-        prepareForOverwrite(file)
         WriteHandle.FilePath(file)
       }
 

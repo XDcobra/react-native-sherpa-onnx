@@ -1270,6 +1270,18 @@ static dispatch_queue_t VideoWorkQueue() {
   NSString *opIdNs = operationId;
   NSDictionary *background =
       [options[@"background"] isKindOfClass:[NSDictionary class]] ? options[@"background"] : nil;
+  {
+    // Everything is validated: only now may a file an audio buffer maps be moved aside.
+    NSString *pCode = nil;
+    NSString *pMsg = nil;
+    if (![wh prepareForOverwriteWithError:&pCode message:&pMsg]) {
+      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+      [wh cleanup];
+      pa_unregister_decode_cancel(opId);
+      reject(pCode, pMsg, nil);
+      return;
+    }
+  }
   SherpaVideoExportBegin(opIdNs, background);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     // ObjC blocks capture locals as const; Run() writes decision fields.

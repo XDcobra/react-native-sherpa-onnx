@@ -682,7 +682,6 @@ static std::string pa_tempDir() {
       NSString *outF32 = [NSTemporaryDirectory() stringByAppendingPathComponent:
         [NSString stringWithFormat:@"pa_off_decode_%@.f32", [[NSUUID UUID] UUIDString]]];
       std::string outPathStr = [outF32 UTF8String];
-      pa_prepare_path_for_overwrite(outPathStr);
       FILE *outFile = fopen(outPathStr.c_str(), "wb");
       if (!outFile) {
         [readHandle cleanup];
@@ -2650,6 +2649,7 @@ static std::string pa_encodeViaDecodeFile(
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_BUFFER_EMPTY"]) code = @"AUDIO_SAVE_BUFFER_EMPTY";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_INVALID_RANGE"]) code = @"AUDIO_SAVE_INVALID_RANGE";
+        else if ([nsErr hasPrefix:@"AUDIO_FILE_WRITE_FAILED"]) code = @"AUDIO_SAVE_FILE_WRITE_FAILED";
         dispatch_async(dispatch_get_main_queue(), ^{
           reject(code, nsErr, nil);
         });
@@ -2765,6 +2765,7 @@ static std::string pa_encodeViaDecodeFile(
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_BUFFER_EMPTY"]) code = @"AUDIO_SAVE_BUFFER_EMPTY";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_INVALID_RANGE"]) code = @"AUDIO_SAVE_INVALID_RANGE";
+        else if ([nsErr hasPrefix:@"AUDIO_FILE_WRITE_FAILED"]) code = @"AUDIO_SAVE_FILE_WRITE_FAILED";
         else if ([nsErr hasPrefix:@"AUDIO_SAVE_SOURCE_NOT_FOUND"]) code = @"AUDIO_SAVE_SOURCE_NOT_FOUND";
         dispatch_async(dispatch_get_main_queue(), ^{
           reject(code, nsErr, nil);

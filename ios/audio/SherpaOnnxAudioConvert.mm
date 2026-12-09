@@ -376,13 +376,15 @@ static std::string convertToFormat(const char* inputPath, const char* outputPath
     }
 
     if (!(outFmt->oformat->flags & AVFMT_NOFILE)) {
-        pa_prepare_path_for_overwrite(outputPath);
-        if (avio_open(&outFmt->pb, outputPath, AVIO_FLAG_WRITE) < 0) {
+        const bool overwriteRefused =
+            pa_prepare_path_for_overwrite(outputPath) == PaPrepareResult::Refused;
+        if (overwriteRefused || avio_open(&outFmt->pb, outputPath, AVIO_FLAG_WRITE) < 0) {
             avcodec_free_context(&encCtx);
             avformat_free_context(outFmt);
             swr_free(&swr);
             avcodec_free_context(&decCtx);
             avformat_close_input(&inFmt);
+            if (overwriteRefused) return std::string(pa_prepare_refused_message());
             return std::string("Failed to open output file for writing");
         }
     }
@@ -855,9 +857,11 @@ static std::string convertPcmToFormatImpl(
         return std::string("Failed to set output stream parameters");
     }
     if (!(outFmt->oformat->flags & AVFMT_NOFILE)) {
-        pa_prepare_path_for_overwrite(outputPath);
-        if (avio_open(&outFmt->pb, outputPath, AVIO_FLAG_WRITE) < 0) {
+        const bool overwriteRefused =
+            pa_prepare_path_for_overwrite(outputPath) == PaPrepareResult::Refused;
+        if (overwriteRefused || avio_open(&outFmt->pb, outputPath, AVIO_FLAG_WRITE) < 0) {
             avcodec_free_context(&encCtx); avformat_free_context(outFmt);
+            if (overwriteRefused) return std::string(pa_prepare_refused_message());
             return std::string("Failed to open output file for writing");
         }
     }

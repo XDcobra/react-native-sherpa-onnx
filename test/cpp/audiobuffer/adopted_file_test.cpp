@@ -220,11 +220,11 @@ TEST_F(AdoptedFileFixture, TemporarySpoolIsNotCheckedAndIsDeletedOnRelease) {
 TEST_F(AdoptedFileFixture, PrepareLeavesFilesThatAreNotAdoptedAlone) {
   const std::string p = Path("plain.bin");
   std::ofstream(p, std::ios::binary) << "data";
-  EXPECT_FALSE(pa_prepare_path_for_overwrite(p));
+  EXPECT_EQ(pa_prepare_path_for_overwrite(p), PaPrepareResult::NotAdopted);
   EXPECT_TRUE(fs::exists(p));
-  EXPECT_FALSE(pa_prepare_path_for_overwrite(Path("missing.bin")));
-  EXPECT_FALSE(pa_prepare_path_for_overwrite(""));
-  EXPECT_FALSE(pa_prepare_path_for_overwrite(dir_.string())) << "a directory is not a file";
+  EXPECT_EQ(pa_prepare_path_for_overwrite(Path("missing.bin")), PaPrepareResult::NotAdopted);
+  EXPECT_EQ(pa_prepare_path_for_overwrite(""), PaPrepareResult::NotAdopted);
+  EXPECT_EQ(pa_prepare_path_for_overwrite(dir_.string()), PaPrepareResult::NotAdopted) << "a directory is not a file";
 }
 
 TEST_F(AdoptedFileFixture, PrepareFollowsASymlinkToTheAdoptedFile) {
@@ -232,9 +232,32 @@ TEST_F(AdoptedFileFixture, PrepareFollowsASymlinkToTheAdoptedFile) {
   const std::string p = Path("target.wav");
   const std::string id = Adopt(p, in, false);
   fs::create_symlink(p, Path("link.wav"));
-  EXPECT_TRUE(pa_prepare_path_for_overwrite(Path("link.wav")));
+  EXPECT_EQ(pa_prepare_path_for_overwrite(Path("link.wav")), PaPrepareResult::Unlinked);
   EXPECT_FALSE(fs::exists(p)) << "the adopted file itself was moved out of the way";
   ExpectReads(id, in);
+  EXPECT_TRUE(pa_release_buffer(id));
+}
+
+TEST_F(AdoptedFileFixture, PrepareRefusesWhenTheAdoptedFileCannotBeUnlinked) {
+  if (::geteuid() == 0) GTEST_SKIP() << "root can unlink from a read-only directory";
+  const auto in = Ramp(kLargeSamples);
+  fs::create_directories(dir_ / "locked");
+  const std::string p = (dir_ / "locked" / "held.wav").string();
+  const std::string id = Adopt(p, in, false);
+  fs::permissions(dir_ / "locked", fs::perms::owner_read | fs::perms::owner_exec);
+  EXPECT_EQ(pa_prepare_path_for_overwrite(p), PaPrepareResult::Refused);
+  EXPECT_TRUE(fs::exists(p)) << "a refused write leaves the mapped file as it is";
+  ExpectReads(id, in);
+
+  // A new recording to that path is refused as well, instead of truncating the mapped inode.
+  PaLiveSpoolOptions spool;
+  spool.path = p;
+  std::string live, code, msg;
+  EXPECT_FALSE(pa_create_live(kRate, 1, 1.0, spool, false, 0, &live, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_SPOOL_UNAVAILABLE");
+  ExpectReads(id, in);
+
+  fs::permissions(dir_ / "locked", fs::perms::owner_all);
   EXPECT_TRUE(pa_release_buffer(id));
 }
 

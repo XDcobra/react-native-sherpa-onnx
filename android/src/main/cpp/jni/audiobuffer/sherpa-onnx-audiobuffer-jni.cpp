@@ -597,13 +597,14 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveHasActiveSpool(JN
 
 /**
  * Before a caller's file is opened for a truncating write: unlinks it when an offline buffer
- * maps it (see PaFileIdentity.h). True when the file was unlinked.
+ * maps it (see PaFileIdentity.h). 0: nothing to do, 1: the file was unlinked, 2: it is mapped
+ * and could not be unlinked (the write must not go on).
  */
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePrepareForOverwrite(JNIEnv *env,
                                                                              jclass,
                                                                              jstring path) {
-  return pa_prepare_path_for_overwrite(jstringToUtf8(env, path)) ? JNI_TRUE : JNI_FALSE;
+  return static_cast<jint>(pa_prepare_path_for_overwrite(jstringToUtf8(env, path)));
 }
 
 /** A write to the spool failed (see PaLiveEntry::spoolFailed). */

@@ -91,6 +91,14 @@ createParentDirectories:(BOOL)createParentDirectories
       [weakSelf emitFileIOProgress:operationId bytesTransferred:bytesTransferred totalBytes:totalBytes percent:percent];
     };
 
+    if (![wh prepareForOverwriteWithError:&errCode message:&errMsg]) {
+      [rh cleanup];
+      [wh cleanup];
+      [FileIOStreamCopy unregisterOperation:operationId];
+      reject(errCode, errMsg, nil);
+      return;
+    }
+
     int64_t bytesCopied = -1;
     NSString *outputKind = nil;
     NSString *outputPath = nil;

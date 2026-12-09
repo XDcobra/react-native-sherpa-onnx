@@ -715,6 +715,11 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       opts.encodePolicy = [encodePolicy UTF8String];
     }
 
+    if (![wh prepareForOverwriteWithError:&errCode message:&errMsg]) {
+      [wh cleanup];
+      reject(errCode, errMsg, nil);
+      return;
+    }
     const auto result = sherpa_onnx::image::ExportFrameToFile(
         [bufferId UTF8String], (int)frameIndex, [wh.filePath UTF8String], opts);
     if (!result.ok) {

@@ -273,16 +273,19 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
 
     // Open output file for streaming writes
     std::string outPathStr(outputPath);
-    pa_prepare_path_for_overwrite(outPathStr);
-    FILE* outFile = fopen(outPathStr.c_str(), "wb");
+    const bool overwriteRefused =
+        pa_prepare_path_for_overwrite(outPathStr) == PaPrepareResult::Refused;
+    FILE* outFile = overwriteRefused ? nullptr : fopen(outPathStr.c_str(), "wb");
     if (!outFile) {
-        int err = errno;
+        int err = overwriteRefused ? 0 : errno;
         if (progressCbGlobal) {
             env->DeleteGlobalRef(progressCbGlobal);
         }
         if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
         env->ReleaseStringUTFChars(jOutputPath, outputPath);
-        std::string msg = "DECODE_INTERNAL_ERROR: Cannot open output file: " + std::string(strerror(err));
+        std::string msg = overwriteRefused
+            ? std::string(pa_prepare_refused_message())
+            : "DECODE_INTERNAL_ERROR: Cannot open output file: " + std::string(strerror(err));
         env->ThrowNew(env->FindClass("java/lang/RuntimeException"), msg.c_str());
         return nullptr;
     }

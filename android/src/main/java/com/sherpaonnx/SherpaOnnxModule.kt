@@ -3089,7 +3089,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val resolvedOutputPath: String,
     val writeHandle: com.sherpaonnx.fileio.FileIOResolver.WriteHandle,
     val tmpFile: File?
-  )
+  ) {
+    /** Immediately before a native writer truncates [outputPath] in place (see FileIOResolver.prepareForOverwrite). */
+    fun prepareForOverwrite() {
+      (writeHandle as? com.sherpaonnx.fileio.FileIOResolver.WriteHandle.FilePath)?.prepareForOverwrite()
+    }
+  }
 
   /**
    * Maps [FileDestination] → native encoder output path. Temp file usage for `saveAudioBufferToFile` /
@@ -5587,6 +5592,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             emitVideoExportProgress(operationId, percent, encodedUs, phase)
           }
         }
+        dest.prepareForOverwrite()
         @Suppress("UNCHECKED_CAST")
         val raw = com.sherpaonnx.video.VideoBufferService.exportVideo(
           bufferId,
@@ -6381,6 +6387,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           else -> "jpg"
         }
         dest = resolveDestinationForSave(destination, ext)
+        dest.prepareForOverwrite()
         val native = com.sherpaonnx.image.ImageBufferService.exportFrameToPath(
           bufferId,
           frameIndex.toInt(),

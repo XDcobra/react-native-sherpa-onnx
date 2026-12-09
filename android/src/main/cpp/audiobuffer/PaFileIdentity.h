@@ -11,9 +11,14 @@
  * keeps the old inode alive.
  *
  * - `pa_adopted_files` counts the (device, inode) pairs that are mapped this way.
- * - `pa_prepare_path_for_overwrite(path)` runs before the SDK opens a caller's path for a
- *   truncating write. A regular file whose inode is adopted is unlinked first, so the open
- *   creates a new inode and the buffer keeps the old one.
+ * - `pa_prepare_path_for_overwrite(path)` runs immediately before the SDK opens a caller's
+ *   path for a write that truncates in place (never earlier: a request that fails validation
+ *   must leave the file alone). A regular file whose inode is adopted is unlinked first, so the
+ *   open creates a new inode and the buffer keeps the old one. When the unlink fails, the
+ *   result is `Refused` and the caller must not open the path. A symlink is followed, as the
+ *   truncating open follows it: the inode the open would truncate is the one that is checked
+ *   and unlinked. Writes that replace the path atomically (write to a temporary file, rename)
+ *   do not need it.
  * - `PaFileStamp` holds inode, size and mtime at map time; a buffer compares it with the file
  *   before it reads (`PaMmapRegion::sourceModified`).
  *
@@ -104,21 +109,36 @@ inline size_t size() {
 
 }  // namespace pa_adopted_files
 
+enum class PaPrepareResult {
+  /** Nothing to do: the path is missing, not a regular file or not adopted. */
+  NotAdopted,
+  /** The path named an adopted file and was unlinked: the open creates a new inode. */
+  Unlinked,
+  /** The path names an adopted file that could not be unlinked: do not open it for writing. */
+  Refused,
+};
+
+/** Message for a write that was refused because the path's file is adopted and cannot be replaced. */
+inline const char *pa_prepare_refused_message() {
+  return "AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced";
+}
+
 /**
- * Call before opening `path` for a write that truncates it. When `path` is a regular file
- * whose inode an offline buffer maps, the file is unlinked, so the write goes to a new
- * inode and the buffer keeps the old one. Returns true when it unlinked. A path that does
- * not exist, is not a regular file or is not adopted is left alone.
+ * Call immediately before opening `path` for a write that truncates it. When `path` is a
+ * regular file whose inode an offline buffer maps, the file is unlinked, so the write goes to
+ * a new inode and the buffer keeps the old one. When that unlink fails the result is
+ * `Refused`: truncating the mapped inode would corrupt the buffer. A path that does not exist,
+ * is not a regular file or is not adopted is left alone.
  */
-inline bool pa_prepare_path_for_overwrite(const std::string &path) {
-  if (path.empty()) return false;
+inline PaPrepareResult pa_prepare_path_for_overwrite(const std::string &path) {
+  if (path.empty()) return PaPrepareResult::NotAdopted;
   char resolved[PATH_MAX];
-  if (::realpath(path.c_str(), resolved) == nullptr) return false;
+  if (::realpath(path.c_str(), resolved) == nullptr) return PaPrepareResult::NotAdopted;
   struct stat st {};
-  if (::lstat(resolved, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+  if (::lstat(resolved, &st) != 0 || !S_ISREG(st.st_mode)) return PaPrepareResult::NotAdopted;
   if (!pa_adopted_files::contains(static_cast<uint64_t>(st.st_dev),
                                   static_cast<uint64_t>(st.st_ino))) {
-    return false;
+    return PaPrepareResult::NotAdopted;
   }
-  return ::unlink(resolved) == 0;
+  return ::unlink(resolved) == 0 ? PaPrepareResult::Unlinked : PaPrepareResult::Refused;
 }
