@@ -127,7 +127,9 @@ struct PaMmapRegion {
       remaining -= (size_t)n;
     }
     close(fd);
-    return mapFile(path);
+    auto region = mapFile(path);
+    if (!region) unlink(path.c_str());  // never leave a file nothing owns
+    return region;
   }
 };
 

@@ -778,39 +778,44 @@ bool pa_append_offline_to_live(const std::string &liveBufferId, const std::strin
 
 bool pa_clone_offline(const std::string &sourceBufferId, std::string *offlineBufferIdOut,
                       std::string *errorCode, std::string *errorMessage) {
-  auto source = pa_get_offline_entry(sourceBufferId);
-  if (!source) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-    if (errorMessage) *errorMessage = "Offline buffer not found";
+  PaOfflineSampleView view;
+  std::string code;
+  std::string message;
+  if (!pa_acquire_offline_sample_view(sourceBufferId, -1, -1, &view, &code, &message)) {
+    if (errorCode) *errorCode = code.empty() ? "AUDIO_BUFFER_NOT_FOUND" : code;
+    if (errorMessage) *errorMessage = message.empty() ? "Offline buffer not found" : message;
     return false;
   }
-  const float *ptr = source->floatPtr();
-  const int n = source->numSamples();
-  if (n < 0 || (n > 0 && !ptr)) {
+  const float *ptr = view.data;
+  const size_t n = view.count;
+  if (n > 0 && !ptr) {
     if (errorCode) *errorCode = "AUDIO_INTERNAL_ERROR";
     if (errorMessage) *errorMessage = "Offline floatPtr unavailable";
     return false;
   }
+  const std::shared_ptr<PaOfflineEntry> &source = view.entry;
   std::string bufferId = pa_generate_id("off");
   if (!g_pa_threshold_configured) {
     pa_configure_threshold(6ULL * 1024ULL * 1024ULL * 1024ULL);
   }
   std::shared_ptr<PaOfflineEntry> entry;
-  if (n > 0 && static_cast<long>(n) * static_cast<long>(sizeof(float)) >=
-                   computeThresholdBytes(PaThresholdPathType::HEAP_ORIGIN)) {
+  if (n > 0 && static_cast<int64_t>(n) * static_cast<int64_t>(sizeof(float)) >=
+                   static_cast<int64_t>(computeThresholdBytes(PaThresholdPathType::HEAP_ORIGIN))) {
     // A large clone is written straight from the source into its file: no heap copy of the
     // whole recording first (that doubled the footprint of the very buffers that are mapped).
-    auto region = PaMmapRegion::createFromSamples(ptr, static_cast<size_t>(n), pa_temp_dir(),
-                                                  bufferId);
-    if (region) {
-      entry = std::make_shared<PaOfflineEntry>();
-      entry->bufferId = bufferId;
-      entry->sampleRate = source->sampleRate;
-      entry->channelCount = source->channelCount;
-      entry->mmapRegion = std::move(region);
+    auto region = PaMmapRegion::createFromSamples(ptr, n, pa_temp_dir(), bufferId);
+    if (!region) {
+      // A heap copy of a buffer this large is what the file is there to avoid.
+      if (errorCode) *errorCode = "AUDIO_FILE_WRITE_FAILED";
+      if (errorMessage) *errorMessage = "Failed to write the cloned audio to a temporary file";
+      return false;
     }
-  }
-  if (!entry) {
+    entry = std::make_shared<PaOfflineEntry>();
+    entry->bufferId = bufferId;
+    entry->sampleRate = source->sampleRate;
+    entry->channelCount = source->channelCount;
+    entry->mmapRegion = std::move(region);
+  } else {
     std::vector<float> owned;
     if (n > 0) {
       owned.assign(ptr, ptr + n);

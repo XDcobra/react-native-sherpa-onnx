@@ -17,7 +17,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <chrono>
 #include <filesystem>
@@ -1027,9 +1026,6 @@ std::string CreateOfflineForTest(const std::vector<float> &pcm, int sampleRate, 
 
 }  // namespace
 
-// A producer (e.g. a denoiser) returns samples at its model rate. The caller's empty output buffer
-// may carry another rate (the pipeline creates it at the input rate); adopt must label the data with
-// the rate it was produced at, not leave a mislabelled buffer.
 // A large clone is written straight into its file: no heap copy of the whole source first.
 TEST_F(AudioRegistryFixture, CloneOffline_LargeSourceNeverBuildsAFullHeapCopy) {
   pa_configure_threshold(1ULL * 1024ULL * 1024ULL * 1024ULL);  // LOW → heap ~9 MiB
@@ -1065,7 +1061,30 @@ TEST_F(AudioRegistryFixture, CloneOffline_LargeSourceNeverBuildsAFullHeapCopy) {
   EXPECT_TRUE(pa_release_buffer(cloneId));
 }
 
+// A large clone that cannot be written rejects; it does not fall back to a full heap copy.
+TEST_F(AudioRegistryFixture, CloneOffline_LargeSourceRejectsWhenItsFileCannotBeWritten) {
+  pa_configure_threshold(1ULL * 1024ULL * 1024ULL * 1024ULL);
+  const size_t n = (9ULL * 1024ULL * 1024ULL / sizeof(float)) + 2048;
+  std::vector<float> samples(n, 0.5f);
+  std::string json, errCode, errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000, 1, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  const std::string srcId = bufferIdFromCreateJson(json);
+  ASSERT_TRUE(pa_get_offline_entry(srcId)->isMmapBacked());
 
+  pa_configure_cache_dir("/nonexistent_pa_dir/none");
+  std::string cloneId;
+  EXPECT_FALSE(pa_clone_offline(srcId, &cloneId, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_FILE_WRITE_FAILED");
+  EXPECT_TRUE(cloneId.empty());
+  EXPECT_NE(pa_get_offline_entry(srcId), nullptr) << "the source is untouched";
+  EXPECT_TRUE(pa_release_buffer(srcId));
+}
+
+// A producer (e.g. a denoiser) returns samples at its model rate. The caller's empty output buffer
+// may carry another rate (the pipeline creates it at the input rate); adopt must label the data with
+// the rate it was produced at, not leave a mislabelled buffer.
 TEST_F(AudioRegistryFixture, Adopt_RelabelsWithProducerSampleRate) {
   std::string id, errCode, errMsg;
   ASSERT_TRUE(pa_create_empty_offline(44100, 1, &id, &errCode, &errMsg)) << errMsg;
