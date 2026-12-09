@@ -317,6 +317,9 @@ internal class PcmPlayerService(
         return
       }
       promise.resolve(null)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      // The live buffer was moved or released while the seek restarted the drain.
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to seek PCM player: $playerId", e)
       promise.reject("PCM_PLAYER_FAILED", "Failed to seek PCM player: ${e.message}", e)
@@ -339,6 +342,8 @@ internal class PcmPlayerService(
         return
       }
       promise.resolve(null)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to restart PCM player: $playerId", e)
       promise.reject("PCM_PLAYER_FAILED", "Failed to restart PCM player: ${e.message}", e)

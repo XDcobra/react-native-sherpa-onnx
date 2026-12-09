@@ -340,6 +340,28 @@ internal class PcmPlayerSession(
     }
   }
 
+  /**
+   * A buffer read or cursor failed with a pipeline code (`AUDIO_BUFFER_SOURCE_MODIFIED`: the
+   * file an offline buffer maps was changed; `AUDIO_BUFFER_INVALIDATED`: a live buffer was moved
+   * or released). Playback ends with that code: the player keeps what is queued, later calls
+   * reject with the code and the app destroys the player.
+   */
+  private fun failPipeline(e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+    val first = terminalError == null
+    if (first) {
+      terminalError = TerminalErrorState(code = e.code, message = e.message ?: e.code, cause = e)
+    }
+    queueLock.withLock {
+      queueCanProduce.signalAll()
+      queueHasData.signalAll()
+    }
+    drainLock.withLock { drainDataAvailable.signalAll() }
+    if (first) {
+      val err = terminalError
+      if (err != null) onTerminalError?.invoke(err.code, err.message)
+    }
+  }
+
   /** Enqueue float PCM for native playback. */
   fun enqueueMonoFloat32(samples: FloatArray) {
     if (destroyed || samples.isEmpty()) return
@@ -385,6 +407,8 @@ internal class PcmPlayerSession(
         }
       } catch (e: OutOfMemoryError) {
         failOfflineOom("offlineDrain", e)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        failPipeline(e)
       } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
       } catch (_: Exception) {
@@ -503,10 +527,17 @@ internal class PcmPlayerSession(
       endedEmitted.set(false)
 
       // 6. Restart drain from new position (queue fills while we may stay paused)
-      if (offlineEntry != null) {
-        startOfflineDrain(startSampleIndex = sampleIndex)
-      } else if (liveEntry != null) {
-        startLiveDrain(startAbsolutePos = sampleIndex)
+      try {
+        if (offlineEntry != null) {
+          startOfflineDrain(startSampleIndex = sampleIndex)
+        } else if (liveEntry != null) {
+          startLiveDrain(startAbsolutePos = sampleIndex)
+        }
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        // The live buffer was moved or released in the gap: the track is paused and flushed
+        // with nothing queued, and the player now carries the code. The caller rejects with it.
+        failPipeline(e)
+        throw e
       }
 
       // 7. Preserve prior play/pause intent — seek must not auto-resume.
@@ -632,7 +663,12 @@ internal class PcmPlayerSession(
     val sample = absolutePlaybackSample()
     heldPositionSample = -1L
     // wasPlaying is false while paused; seek keeps pause, then we play.
-    if (!seekToSample(sample)) {
+    val seeked = try {
+      seekToSample(sample)
+    } catch (_: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      return  // the player carries the code and reported it (see failPipeline)
+    }
+    if (!seeked) {
       android.util.Log.w(
         "PcmPlayer",
         "resume seek failed playerId=$playerId sample=$sample; playing in place"
