@@ -569,7 +569,7 @@ struct PaLiveEntry {
       spoolFailed = true;
       if (spoolFile.is_open()) spoolFile.close();
       spoolFile.clear();
-      writeSpoolHeaderSizes_(cap * 4);
+      writeSpoolHeaderSizes_(sealedDataSize_(cap));
     }
   }
 
@@ -821,7 +821,23 @@ struct PaLiveEntry {
     if (!spoolFile) spoolFailed = true;
     spoolFile.close();
     if (!spoolFile) spoolFailed = true;
-    if (!writeSpoolHeaderSizes_(spoolSamplesWritten.load() * 4)) spoolFailed = true;
+    if (!writeSpoolHeaderSizes_(sealedDataSize_(spoolSamplesWritten.load()))) spoolFailed = true;
+  }
+
+  /**
+   * The data size the header may claim for `samples` counted samples: never more than the file
+   * holds past its 44-byte header (a failed write can leave less than was counted, and a header
+   * that claims bytes the file lacks makes readers reject or overrun it). Read from the file after
+   * it is closed, whole samples only.
+   */
+  int64_t sealedDataSize_(int64_t samples) const {
+    int64_t size = samples * 4;
+    struct stat st {};
+    if (::stat(spoolPath.c_str(), &st) == 0) {
+      const int64_t onDisk = std::max<int64_t>(0, (int64_t)st.st_size - 44);
+      size = std::min(size, onDisk & ~int64_t{3});
+    }
+    return size;
   }
 
   /**
