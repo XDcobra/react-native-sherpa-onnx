@@ -2,9 +2,11 @@ import { Platform, TurboModuleRegistry } from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
+  appendFile,
   exists,
   moveFile,
   readFile,
+  stat,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { getModelLicenses } from 'react-native-sherpa-onnx/licenses';
@@ -931,29 +933,29 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
 }
 
 /**
- * The caller's spool file of a recording: the offline buffer made from it may map the file
- * instead of copying it. Recording to the same path again and saving the buffer to its own
- * path replace the file with a new one (the buffer keeps reading the old one); a change in
- * place from outside rejects the buffer's reads with `AUDIO_BUFFER_SOURCE_MODIFIED`, or, where
- * the platform replaces the file instead of rewriting it, leaves the buffer intact.
+ * The caller's spool file of a recording: the offline buffer made from it maps the file
+ * instead of copying it once it is large enough, so each recording here is 300 s at 16 kHz,
+ * generated and fed from code (no microphone, no playback). Recording to the same path again
+ * and saving the buffer to its own path replace the file with a new one (the buffer keeps
+ * reading the old one); a save that fails its checks leaves the file alone; a raw write into
+ * the file from outside the SDK rejects the buffer's reads with `AUDIO_BUFFER_SOURCE_MODIFIED`.
+ * Where the device copies the recording instead of mapping it, the cases are skipped.
  */
 async function audioCallerSpoolChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const path = `${baseDir()}/caller-spool.wav`;
   const rate = 16000;
-  // 60 s of one constant value, longer than the 1 s ring: the move reads the spool.
+  const seconds = 300;
+  // One constant value, far longer than the 1 s ring: the move reads the spool.
   const record = async (value: number) => {
     const live = await createEmptyLiveAudioBuffer({
       sampleRate: rate,
       ringMs: 1000,
       retention: { mode: 'path', path },
     });
-    for (let i = 0; i < 60; i++) {
-      appendSamplesToLiveAudioBuffer(
-        live,
-        new Float32Array(rate).fill(value),
-        rate
-      );
+    const chunk = new Float32Array(rate).fill(value);
+    for (let i = 0; i < seconds; i++) {
+      appendSamplesToLiveAudioBuffer(live, chunk, rate);
     }
     await finalizeLiveAudioBuffer(live);
     return createOfflineAudioBufferFromLive(live, { mode: 'fullIfSpooled' });
@@ -964,14 +966,32 @@ async function audioCallerSpoolChecks(): Promise<CaseResult[]> {
   };
   const release = (buffer: OfflineAudioBufferRef) =>
     releasePipelineAudioBuffer(buffer).catch(() => undefined);
+  const sizeOf = async () => (await stat(path)).size;
 
   try {
     const first = await record(0.25);
+    if (first.info.storageKind !== 'mmap') {
+      const reason = `the ${seconds} s recording was copied (storageKind ${first.info.storageKind}), not mapped`;
+      for (const name of [
+        'audio_spool_rerecord_same_path_keeps_both_buffers',
+        'audio_spool_save_to_own_path_keeps_the_buffer',
+        'audio_spool_failed_save_keeps_the_file',
+        'audio_spool_external_write_is_detected',
+      ]) {
+        cases.push(skippedCase(name, reason));
+      }
+      await release(first);
+      return cases;
+    }
     const second = await record(0.5); // the same path while `first` lives
     cases.push({
       name: 'audio_spool_rerecord_same_path_keeps_both_buffers',
-      ok: reads(first, 0.25) && reads(second, 0.5) && (await exists(path)),
-      storageKind: first.info.storageKind,
+      ok:
+        second.info.storageKind === 'mmap' &&
+        reads(first, 0.25) &&
+        reads(second, 0.5) &&
+        (await exists(path)),
+      storageKind: second.info.storageKind,
     });
     await release(first);
     await release(second);
@@ -985,33 +1005,53 @@ async function audioCallerSpoolChecks(): Promise<CaseResult[]> {
     }
     cases.push({
       name: 'audio_spool_save_to_own_path_keeps_the_buffer',
-      ok: saveCode === 'saved' && reads(own, 0.25) && (await exists(path)),
+      ok:
+        own.info.storageKind === 'mmap' &&
+        saveCode === 'saved' &&
+        reads(own, 0.25) &&
+        (await exists(path)),
       saveCode,
     });
     await release(own);
 
-    const edited = await record(0.25);
-    if (edited.info.storageKind !== 'mmap') {
-      cases.push(
-        skippedCase(
-          'audio_spool_external_write_is_detected_or_harmless',
-          'the recording was copied, not mapped'
-        )
-      );
-    } else {
-      await writeFile(path, 'changed from outside', 'utf8');
-      let outcome = 'intact';
-      try {
-        if (!reads(edited, 0.25)) outcome = 'wrong samples';
-      } catch (e) {
-        outcome = codeOf(e);
-      }
-      cases.push({
-        name: 'audio_spool_external_write_is_detected_or_harmless',
-        ok: outcome === 'intact' || outcome === 'AUDIO_BUFFER_SOURCE_MODIFIED',
-        outcome,
-      });
+    // A save that fails its checks (here: the buffer was released) must not touch the file
+    // that is already at the destination, the spool of a live buffer's mapping.
+    const kept = await record(0.25);
+    const gone = await record(0.75);
+    const sizeBefore = await sizeOf();
+    await release(gone);
+    let failedCode = 'saved';
+    try {
+      await saveAudioAsFile(gone, { kind: 'fs', path }, 'wav');
+    } catch (e) {
+      failedCode = codeOf(e);
     }
+    cases.push({
+      name: 'audio_spool_failed_save_keeps_the_file',
+      ok:
+        failedCode !== 'saved' &&
+        (await exists(path)) &&
+        (await sizeOf()) === sizeBefore &&
+        reads(kept, 0.25),
+      failedCode,
+    });
+    await release(kept);
+
+    // A raw write into the file, not through the SDK: react-native-fs appends through a
+    // file handle on the same inode, so the size changes.
+    const edited = await record(0.25);
+    await appendFile(path, 'changed from outside', 'utf8');
+    let outcome = 'not rejected';
+    try {
+      outcome = reads(edited, 0.25) ? 'intact' : 'wrong samples';
+    } catch (e) {
+      outcome = codeOf(e);
+    }
+    cases.push({
+      name: 'audio_spool_external_write_is_detected',
+      ok: outcome === 'AUDIO_BUFFER_SOURCE_MODIFIED',
+      outcome,
+    });
     await release(edited);
   } catch (e) {
     cases.push({
