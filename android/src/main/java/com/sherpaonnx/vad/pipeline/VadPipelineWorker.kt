@@ -74,9 +74,10 @@ class VadPipelineWorker(
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }
+    // The cursor first: when the input buffer was moved or released, no worker has started.
+    cursorId = inputEntry.createCursorHandle()
     isRunning = true
     emitEvent("pipeline.started", emptyMap())
-    cursorId = inputEntry.createCursorHandle()
     appendListener = { lock.withLock { dataAvailable.signal() } }
     inputEntry.addAppendListener(appendListener!!)
     executor.submit { runLoop() }

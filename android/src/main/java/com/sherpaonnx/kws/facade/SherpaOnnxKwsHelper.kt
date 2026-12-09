@@ -261,13 +261,22 @@ internal class SherpaOnnxKwsHelper(
         chunkSize = chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE,
       )
 
-      StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        emitPipelineCompletedEvent(completion)
-        synchronized(inst) {
-          if (inst.activePipelineId == pipelineId) {
-            inst.activePipelineId = null
+      try {
+        StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          emitPipelineCompletedEvent(completion)
+          synchronized(inst) {
+            if (inst.activePipelineId == pipelineId) {
+              inst.activePipelineId = null
+            }
           }
         }
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        // The worker never ran, so nothing else releases the stream created above.
+        try {
+          nativeReleaseStream(instanceId, streamId)
+        } catch (_: Throwable) {
+        }
+        throw e
       }
 
       synchronized(inst) {

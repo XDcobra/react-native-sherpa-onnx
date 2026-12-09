@@ -489,17 +489,6 @@ object PipelineAudioRegistry {
   fun getLiveSamplesSlice(liveBufferId: String, startFrame: Int, frameCount: Int): FloatArray =
     AudioBufferNative.nativeReadLiveSlice(liveBufferId, startFrame, frameCount) ?: FloatArray(0)
 
-  fun createLiveCursor(liveBufferId: String): Int {
-    val id = AudioBufferNative.nativeCreateCursor(liveBufferId)
-    if (id < 0) {
-      throw PipelineAudioException(
-        PipelineAudioErrorCodes.BUFFER_INVALIDATED,
-        "Live buffer was moved or released: $liveBufferId",
-      )
-    }
-    return id
-  }
-
   fun peekLiveCursor(liveBufferId: String, cursorId: Int, maxSamples: Int): FloatArray =
     AudioBufferNative.nativePeekCursor(liveBufferId, cursorId, maxSamples) ?: FloatArray(0)
 

@@ -340,8 +340,17 @@ internal class SherpaOnnxOnlineSttHelper(
         },
       )
 
-      StreamingPipelineRegistry.registerAndStart(worker) {
-        completion -> emitPipelineCompletedEvent(completion)
+      try {
+        StreamingPipelineRegistry.registerAndStart(worker) {
+          completion -> emitPipelineCompletedEvent(completion)
+        }
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        // The worker never ran, so nothing else releases the stream created above.
+        try {
+          nativeReleaseStream(instanceId, streamId)
+        } catch (_: Throwable) {
+        }
+        throw e
       }
 
       synchronized(inst) {
