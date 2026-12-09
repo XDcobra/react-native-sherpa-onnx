@@ -270,8 +270,9 @@ internal class SherpaOnnxKwsHelper(
             }
           }
         }
-      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-        // The worker never ran, so nothing else releases the stream created above.
+      } catch (e: Throwable) {
+        // The worker never ran (its input buffer was moved or released, or the start failed
+        // for any other reason), so nothing else releases the stream created above.
         try {
           nativeReleaseStream(instanceId, streamId)
         } catch (_: Throwable) {
