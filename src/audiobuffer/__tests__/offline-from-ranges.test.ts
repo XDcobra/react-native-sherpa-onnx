@@ -1,12 +1,15 @@
 jest.mock('../index', () => ({
   appendSamplesToLiveAudioBuffer: jest.fn(),
-  createSdkSpoolLiveAudioBuffer: jest.fn(),
   createOfflineAudioBufferFromOffline: jest.fn(),
   finalizeLiveAudioBuffer: jest.fn(),
   getOfflineAudioBufferSamplesSlice: jest.fn(),
   getPipelineAudioBufferInfo: jest.fn(),
   releasePipelineAudioBuffer: jest.fn(),
   transferOfflineAudioBufferFromLive: jest.fn(),
+}));
+
+jest.mock('../liveCreate', () => ({
+  createSdkSpoolLiveAudioBuffer: jest.fn(),
 }));
 
 jest.mock('../../NativeSherpaOnnx', () => ({
@@ -26,6 +29,10 @@ const CHUNK = 5 * RATE;
 
 describe('createOfflineAudioBufferFromRanges', () => {
   const audio = jest.requireMock('../index') as Record<string, jest.Mock>;
+  const liveCreate = jest.requireMock('../liveCreate') as Record<
+    string,
+    jest.Mock
+  >;
   const native = SherpaOnnx as unknown as { resolveAppBaseDir: jest.Mock };
   const fs = jest.requireMock('@dr.pogodin/react-native-fs') as {
     unlink: jest.Mock;
@@ -54,7 +61,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
       numSamples: SOURCE_FRAMES,
       durationUs: SOURCE_FRAMES * 1000,
     });
-    audio.createSdkSpoolLiveAudioBuffer!.mockResolvedValue({
+    liveCreate.createSdkSpoolLiveAudioBuffer!.mockResolvedValue({
       bufferId: 'live_acc',
       info: { bufferId: 'live_acc', hasActiveSpool: true },
       unsubscribeEvents: jest.fn(),
@@ -108,7 +115,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
       },
     ]);
     expect(result.bufferId).toBe('off_result');
-    expect(audio.createSdkSpoolLiveAudioBuffer).toHaveBeenCalledWith(
+    expect(liveCreate.createSdkSpoolLiveAudioBuffer).toHaveBeenCalledWith(
       expect.objectContaining({
         sampleRate: RATE,
         channelCount: 1,
@@ -265,7 +272,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
         }
       )
     ).rejects.toMatchObject({ code: 'ORCHESTRATION_CANCELLED' });
-    expect(audio.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
+    expect(liveCreate.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
   });
 
   it('rejects when no range is left after normalisation', async () => {
@@ -278,7 +285,7 @@ describe('createOfflineAudioBufferFromRanges', () => {
     await expect(
       createOfflineAudioBufferFromRanges(SOURCE, [])
     ).rejects.toThrow('AUDIO_INVALID_ARGUMENT');
-    expect(audio.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
+    expect(liveCreate.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
   });
 
   it('rejects invalid arguments and multi-channel sources', async () => {
@@ -316,11 +323,11 @@ describe('createOfflineAudioBufferFromRanges', () => {
     await expect(
       createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
     ).rejects.toThrow('AUDIO_BUFFER_KIND_MISMATCH');
-    expect(audio.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
+    expect(liveCreate.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
   });
 
   it('releases the accumulator and rejects when it has no spool', async () => {
-    audio.createSdkSpoolLiveAudioBuffer!.mockResolvedValueOnce({
+    liveCreate.createSdkSpoolLiveAudioBuffer!.mockResolvedValueOnce({
       bufferId: 'live_acc',
       info: { bufferId: 'live_acc', hasActiveSpool: false },
       unsubscribeEvents: jest.fn(),

@@ -10,7 +10,6 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import {
   appendSamplesToLiveAudioBuffer,
-  createSdkSpoolLiveAudioBuffer,
   createOfflineAudioBufferFromOffline,
   finalizeLiveAudioBuffer,
   getOfflineAudioBufferSamplesSlice,
@@ -18,6 +17,7 @@ import {
   releasePipelineAudioBuffer,
   transferOfflineAudioBufferFromLive,
 } from './index';
+import { createSdkSpoolLiveAudioBuffer } from './liveCreate';
 import { PipelineAudioErrorCode } from './types';
 import type {
   AudioRangeMapping,

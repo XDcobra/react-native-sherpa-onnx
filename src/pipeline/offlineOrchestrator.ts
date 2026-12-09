@@ -1,7 +1,6 @@
 import {
   appendOfflineToLiveAudioBuffer,
   appendSamplesToLiveAudioBuffer,
-  createSdkSpoolLiveAudioBuffer,
   createEmptyOfflineAudioBuffer,
   createOfflineAudioBufferFromOffline,
   createOfflineAudioBufferFromSamples,
@@ -11,6 +10,7 @@ import {
   releasePipelineAudioBuffer,
   transferOfflineAudioBufferFromLive,
 } from '../audiobuffer';
+import { createSdkSpoolLiveAudioBuffer } from '../audiobuffer/liveCreate';
 import type {
   LiveAudioBufferRef,
   OfflineAudioBufferInfo,

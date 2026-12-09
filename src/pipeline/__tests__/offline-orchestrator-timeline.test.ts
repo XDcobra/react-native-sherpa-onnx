@@ -22,14 +22,6 @@ jest.mock('../../audiobuffer', () => ({
   appendSamplesToLiveAudioBuffer: jest.fn((_id: string, s: Float32Array) => {
     mockStore.appended.push(...s);
   }),
-  createSdkSpoolLiveAudioBuffer: jest.fn(async () => ({
-    bufferId: 'live_acc',
-    info: {
-      bufferId: 'live_acc',
-      kind: 'livePcmBuffer',
-      sampleRate: MOCK_RATE,
-    },
-  })),
   createEmptyOfflineAudioBuffer: jest.fn(async () => ({
     bufferId: 'off_tmp_out',
     info: {
@@ -86,6 +78,17 @@ jest.mock('../../audiobuffer', () => ({
       kind: 'offlinePcmBuffer',
       sampleRate: MOCK_RATE,
       numSamples: mockStore.appended.length,
+    },
+  })),
+}));
+
+jest.mock('../../audiobuffer/liveCreate', () => ({
+  createSdkSpoolLiveAudioBuffer: jest.fn(async () => ({
+    bufferId: 'live_acc',
+    info: {
+      bufferId: 'live_acc',
+      kind: 'livePcmBuffer',
+      sampleRate: MOCK_RATE,
     },
   })),
 }));
@@ -274,7 +277,7 @@ describe('preserveTiming', () => {
     // numSamples counts interleaved floats: a stereo input would make the
     // writer's output twice as long as the input. It is refused up front.
     mockStore.inputChannels = 2;
-    const audiobuffer = jest.requireMock('../../audiobuffer') as {
+    const audiobuffer = jest.requireMock('../../audiobuffer/liveCreate') as {
       createSdkSpoolLiveAudioBuffer: jest.Mock;
     };
     audiobuffer.createSdkSpoolLiveAudioBuffer.mockClear();

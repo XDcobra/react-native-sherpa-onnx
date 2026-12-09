@@ -19,8 +19,8 @@ import {
   createEmptyLiveAudioBuffer,
   createOfflineAudioBufferFromLive,
   createOfflineAudioBufferFromOffline,
-  createSdkSpoolLiveAudioBuffer,
 } from '../index';
+import { createSdkSpoolLiveAudioBuffer } from '../liveCreate';
 
 describe('createEmptyLiveAudioBuffer retention', () => {
   const mockNative = (
@@ -108,6 +108,20 @@ describe('createEmptyLiveAudioBuffer retention', () => {
         createOfflineAudioBufferFromOffline(off, { targetSampleRateHz })
       ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);
     }
+  });
+
+  it('rejects an empty spool path before native', async () => {
+    for (const path of ['', '   ']) {
+      await expect(
+        createEmptyLiveAudioBuffer({ retention: { mode: 'path', path } })
+      ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);
+      await expect(
+        createEmptyLiveAudioBuffer({
+          retention: { mode: 'maxDuration', maxMs: 1000, path },
+        })
+      ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);
+    }
+    expect(mockNative.createEmptyLiveAudioBuffer).not.toHaveBeenCalled();
   });
 
   it('rejects a cap that is not a finite number > 0 before native', async () => {
