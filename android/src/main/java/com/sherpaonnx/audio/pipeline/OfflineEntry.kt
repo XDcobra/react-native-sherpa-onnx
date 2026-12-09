@@ -57,7 +57,8 @@ sealed class OfflineEntry : Closeable {
 
   /**
    * Copy offline samples into [out] at [outOffset]; returns samples written (RAM or mmap).
-   * Throws [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` or `AUDIO_BUFFER_NOT_FOUND`.
+   * Throws [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` or `AUDIO_BUFFER_NOT_FOUND`;
+   * any other failed read returns 0.
    */
   fun readInto(startSample: Int, out: FloatArray, outOffset: Int, maxSamples: Int): Int {
     if (maxSamples <= 0 || outOffset < 0 || outOffset >= out.size) return 0
@@ -156,13 +157,15 @@ private class NativeOfflineReader(private val entry: OfflineEntry) : OfflineRead
    * it plays (the same on iOS), and `AUDIO_BUFFER_SOURCE_MODIFIED` when the file it maps changed.
    */
   override fun readSamples(out: FloatArray, offset: Int, maxSamples: Int): Int {
-    if (AudioBufferNative.nativeOfflineNumSamples(entry.bufferId) < 0) {
+    // One read of the length: a release between two reads must not slip past the check.
+    val total = AudioBufferNative.nativeOfflineNumSamples(entry.bufferId)
+    if (total < 0) {
       throw PipelineAudioException(
         PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
         "Offline buffer not found: ${entry.bufferId}",
       )
     }
-    if (pos >= entry.numSamples || maxSamples <= 0 || offset < 0 || offset >= out.size) return 0
+    if (pos >= total || maxSamples <= 0 || offset < 0 || offset >= out.size) return 0
     val n = AudioBufferNative.nativeReadOfflineInto(entry.bufferId, pos, out, offset, maxSamples)
     pos += n
     return n
