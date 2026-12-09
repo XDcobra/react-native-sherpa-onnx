@@ -334,8 +334,9 @@ export interface LiveAudioBufferSegmentEvent {
  * conversion or transfer creates. While that buffer lives, do not truncate or overwrite the
  * file in place; deleting, moving or replacing it is fine, and recording or saving to the
  * same path through the SDK is safe. An in-place change from outside rejects the buffer's
- * next read or save with `AUDIO_BUFFER_SOURCE_MODIFIED`. Keep it in the app's own storage
- * with default file protection.
+ * next read, playback or save with `AUDIO_BUFFER_SOURCE_MODIFIED`. Only the SDK's own writes
+ * are guarded: a `content://` destination and other writers are not protected. Keep it in the
+ * app's own storage with default file protection.
  */
 export type LiveBufferRetention =
   | 'auto'

@@ -481,6 +481,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_OUT_OF_MEMORY` | The streaming pipeline ran out of memory and stopped. |
 | `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
+| `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer or released before the pipeline could start; the start rejects and nothing runs. |
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |

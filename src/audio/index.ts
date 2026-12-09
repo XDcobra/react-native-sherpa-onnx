@@ -98,6 +98,8 @@ function mapQuality(quality?: 'low' | 'medium' | 'high'): number {
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FOUND` — buffer is not in the native registry.
  * @throws {Error} `AUDIO_SAVE_BUFFER_NOT_FINALIZED` — live buffer is still recording.
  * @throws {Error} `AUDIO_SAVE_BUFFER_EMPTY` — buffer or selected ranges yield zero frames.
+ * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — the buffer maps your spool file and it was changed in place.
+ * @throws {Error} `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` — finished live buffer whose spool write failed (`info.spoolFailed`).
  * @throws {Error} `AUDIO_SAVE_ENCODE_FAILED` — native encode or conversion failed.
  */
 export async function saveAudioAsFile(

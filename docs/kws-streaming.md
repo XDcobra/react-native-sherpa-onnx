@@ -404,6 +404,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `KWS_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, creating the keyword stream or running the pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `KWS_PIPELINE_INSTANCE_NOT_FOUND` | The instance is not known, or it was released before the pipeline started (`getStatus()` carries it as `errorCode` in that case) |
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
+| `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer or released before the pipeline could start; the start rejects and nothing runs |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |
 | `PIPELINE_NOT_FOUND` | Invalid or already-stopped pipeline handle id |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
