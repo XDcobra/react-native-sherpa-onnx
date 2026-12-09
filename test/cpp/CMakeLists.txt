@@ -1978,10 +1978,12 @@ if(APPLE)
   add_executable(pcm_player_session_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/pcm/pcm_player_session_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/pcm/PcmPlayerRegistry.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pcm/stubs/PaAudioSessionCoordinatorStub.mm"
   )
   set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/pcm/PcmPlayerRegistry.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/pcm/pcm_player_session_test.mm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pcm/stubs/PaAudioSessionCoordinatorStub.mm"
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
   )
   target_include_directories(pcm_player_session_host_test PRIVATE
