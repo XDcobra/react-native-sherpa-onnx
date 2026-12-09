@@ -3173,7 +3173,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val st = android.system.Os.stat(path)
       OutputSnapshot(true, st.st_dev, st.st_ino)
     } catch (e: android.system.ErrnoException) {
-      OutputSnapshot(false, 0L, 0L)
+      // Only ENOENT means "absent"; any other errno is unknown (do not delete).
+      if (e.errno == android.system.OsConstants.ENOENT) OutputSnapshot(false, 0L, 0L)
+      else null
     } catch (_: Exception) {
       null
     }
@@ -3643,8 +3645,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: RuntimeException) {
         cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
-        val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
-        else if (msg.startsWith("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        val code = if (msg.contains("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        else if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
         else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
       } catch (e: Exception) {
@@ -3839,8 +3841,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: RuntimeException) {
         cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
-        val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
-        else if (msg.startsWith("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        val code = if (msg.contains("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        else if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
         else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
       } catch (e: IllegalStateException) {
