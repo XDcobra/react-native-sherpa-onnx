@@ -269,25 +269,27 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
     }
   }
 
-  /**
-   * Call immediately before [file] is opened for a write that truncates it in place. When an
-   * audio buffer maps the file at this path (a spool it adopted), it is unlinked first, so the
-   * write goes to a new file and the buffer keeps reading the old one. Throws
-   * [FileIOErrorCodes.WRITE_FAILED] when the mapped file cannot be unlinked, instead of
-   * truncating the mapped inode.
-   */
-  fun prepareForOverwrite(file: File) {
-    val result = try {
-      com.sherpaonnx.audio.pipeline.AudioBufferNative.nativePrepareForOverwrite(file.absolutePath)
-    } catch (_: UnsatisfiedLinkError) {
-      // The native library is not loaded (JVM unit tests): nothing can be mapped then.
-      0
-    }
-    if (result == 2) {
-      throw FileIOException(
-        FileIOErrorCodes.WRITE_FAILED,
-        "AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced: ${file.absolutePath}",
-      )
+  companion object {
+    /**
+     * Call immediately before [file] is opened for a write that truncates it in place. When an
+     * audio buffer maps the file at this path (a spool it adopted), it is unlinked first, so the
+     * write goes to a new file and the buffer keeps reading the old one. Throws
+     * [FileIOErrorCodes.WRITE_FAILED] when the mapped file cannot be unlinked, instead of
+     * truncating the mapped inode.
+     */
+    fun prepareForOverwrite(file: File) {
+      val result = try {
+        com.sherpaonnx.audio.pipeline.AudioBufferNative.nativePrepareForOverwrite(file.absolutePath)
+      } catch (_: UnsatisfiedLinkError) {
+        // The native library is not loaded (JVM unit tests): nothing can be mapped then.
+        0
+      }
+      if (result == 2) {
+        throw FileIOException(
+          FileIOErrorCodes.WRITE_FAILED,
+          "AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced: ${file.absolutePath}",
+        )
+      }
     }
   }
 
