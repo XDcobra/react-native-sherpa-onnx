@@ -159,6 +159,13 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
                           int maxSamples, int *outCopied, std::string *errorCode,
                           std::string *errorMessage);
 
+/**
+ * Atomic state of a live cursor (under the entry's cursor lock): -1 when the buffer is gone from
+ * the registry (released or moved) or the cursor is unknown, 1 when the recording is finished and
+ * the cursor has read all of it, 0 otherwise.
+ */
+int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId);
+
 bool pa_get_offline_metadata(const std::string &bufferId, int *sampleRate, int *numSamples,
                              std::string *errorCode, std::string *errorMessage);
 

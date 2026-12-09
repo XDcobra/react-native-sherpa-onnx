@@ -947,6 +947,21 @@ struct PaLiveEntry {
     return true;
   }
 
+  /**
+   * One atomic look at a cursor: -1 when the buffer was moved or released or the cursor is
+   * unknown (gone), 1 when the recording is FINISHED and the cursor has read all of it,
+   * 0 otherwise. FINISHED and "read all" never revert, so 1 is final.
+   */
+  int cursorAtEnd(int cursorId) {
+    std::lock_guard<std::mutex> cLock(cursorMutex);
+    if (moved_ || released_) return -1;
+    auto it = cursors.find(cursorId);
+    if (it == cursors.end()) return -1;
+    if (state != FINISHED) return 0;
+    const int64_t readPos = std::max(it->second.absoluteReadPos, oldestRetainedPos());
+    return readPos >= totalSamplesWritten ? 1 : 0;
+  }
+
   int activeCursorCount() {
     std::lock_guard<std::mutex> cLock(cursorMutex);
     return (int)cursors.size();

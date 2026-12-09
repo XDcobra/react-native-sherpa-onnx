@@ -207,6 +207,12 @@ internal object AudioBufferNative {
     maxSamples: Int,
   ): Int
 
+  /**
+   * One atomic look at a live cursor: -1 when the buffer is gone (released or moved) or the cursor
+   * is unknown, 0 when more may come, 1 when the recording is finished and the cursor read all of it.
+   */
+  @JvmStatic external fun nativeLiveCursorAtEnd(liveBufferId: String, cursorId: Int): Int
+
   @JvmStatic
   external fun nativePeekCursor(liveBufferId: String, cursorId: Int, maxSamples: Int): FloatArray?
 

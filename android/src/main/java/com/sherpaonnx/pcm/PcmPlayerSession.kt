@@ -451,31 +451,26 @@ internal class PcmPlayerSession(
       try {
         while (!destroyed && terminalError == null && drainGeneration.get() == gen) {
           val slot = acquireWritableSlot(gen) ?: break
-          // Read the state before draining: a recording that was FINISHED before an empty drain
-          // was fully played, even if its id left the registry right after.
-          val finishedBefore = AudioBufferNative.nativeLiveState(entry.bufferId) == 1
           val n = entry.drainCursorInto(liveCursorId, slot.data, 0, slot.data.size)
+          // One atomic look under the cursor lock after the drain: 1 means the finished recording
+          // was played to its end (final, whatever happens to the buffer afterwards), -1 that the
+          // buffer was released or moved before that.
+          val atEnd = AudioBufferNative.nativeLiveCursorAtEnd(entry.bufferId, liveCursorId)
           if (n > 0) {
             if (!enqueueFilledSlot(slot, n, gen)) {
               break
             }
+            if (atEnd == 1) break
             continue
           }
           recycleSlot(slot)
 
-          if (finishedBefore) break
-
-          // The id is gone from the registry (the buffer was moved into an offline buffer or
-          // released): nothing more will come, and the state read below would stay "recording".
-          if (AudioBufferNative.nativeLiveState(entry.bufferId) < 0) {
+          if (atEnd == 1) break
+          if (atEnd < 0) {
             throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
               com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
               "Live buffer was moved or released: ${entry.bufferId}",
             )
-          }
-
-          if (entry.state == LiveEntry.State.FINISHED) {
-            break
           }
 
           drainLock.withLock {

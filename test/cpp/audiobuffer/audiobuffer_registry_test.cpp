@@ -207,6 +207,38 @@ TEST_F(AudioRegistryFixture, LiveAppendDrainCursor) {
   EXPECT_TRUE(pa_release_buffer(id));
 }
 
+TEST_F(AudioRegistryFixture, LiveCursorAtEnd_ReportsGoneNotAtEndAndFinishedAtEnd) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;
+  std::vector<float> chunk(320, 0.5f);
+  ASSERT_TRUE(pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &errCode, &errMsg))
+      << errMsg;
+  auto live = pa_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  const int cursor = live->createCursorHandle();
+  ASSERT_GE(cursor, 0);
+
+  // Recording: never at its end, even with everything drained.
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor), 0);
+  EXPECT_EQ(live->drainCursor(cursor, 320).size(), 320u);
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor), 0);
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor + 99), -1);  // unknown cursor
+
+  // Finished with unread samples: not at the end yet.
+  ASSERT_TRUE(pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &errCode, &errMsg));
+  ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg));
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor), 0);
+
+  // Finished and read to the end.
+  EXPECT_EQ(live->drainCursor(cursor, 320).size(), 320u);
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor), 1);
+
+  // Released: gone, also for a finished recording that was read to its end.
+  EXPECT_TRUE(pa_release_buffer(id));
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor), -1);
+  EXPECT_EQ(pa_live_cursor_at_end("no-such-buffer", 0), -1);
+}
+
 // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — drain-into-dest).
 TEST_F(AudioRegistryFixture, CopyLiveSamplesSlice_ParityWithSlice) {
   std::string id;

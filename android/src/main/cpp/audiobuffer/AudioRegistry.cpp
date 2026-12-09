@@ -914,6 +914,12 @@ bool pa_create_offline_from_difference(const std::string &mixBufferId,
   return true;
 }
 
+int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId) {
+  auto live = pa_get_live_entry(liveBufferId);
+  if (!live || cursorId < 0) return -1;
+  return live->cursorAtEnd(cursorId);
+}
+
 bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *dest,
                           int maxSamples, int *outCopied, std::string *errorCode,
                           std::string *errorMessage) {
