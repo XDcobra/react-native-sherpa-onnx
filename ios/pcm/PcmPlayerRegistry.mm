@@ -27,9 +27,23 @@ void PcmPlayerSession::failPipeline(const std::string &code, const std::string &
         terminalPipeline.store(true);
     }
     NSLog(@"PCM player terminal error playerId=%s code=%s", playerId.c_str(), code.c_str());
-    // Wake a backpressure wait so the drain worker sees the failure and ends.
-    std::lock_guard<std::mutex> lock(enqueueMutex);
-    enqueueCv.notify_all();
+    // Playback is over: the player no longer reports a playing state.
+    isPlaying.store(false);
+    {
+        // Wake a backpressure wait so the drain worker sees the failure and ends.
+        std::lock_guard<std::mutex> lock(enqueueMutex);
+        enqueueCv.notify_all();
+    }
+    // This runs on a drain thread: the position timer, the node and the engine are stopped on
+    // the main queue. The session stays registered (the app destroys it).
+    const std::string id = playerId;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        auto session = pcmPlayerGet(id);
+        if (!session) return;
+        session->stopPositionReporting();
+        if (session->playerNode != nil) [session->playerNode stop];
+        if (session->audioEngine != nil) [session->audioEngine stop];
+    });
 }
 
 bool PcmPlayerSession::pipelineError(std::string *code, std::string *message) {
