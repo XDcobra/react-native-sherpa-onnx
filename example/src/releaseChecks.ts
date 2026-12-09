@@ -1014,27 +1014,44 @@ async function audioCallerSpoolChecks(): Promise<CaseResult[]> {
     });
     await release(own);
 
-    // A save that fails its checks (here: the buffer was released) must not touch the file
-    // that is already at the destination, the spool of a live buffer's mapping.
+    // A save that fails its checks must not touch the file that is already at the destination:
+    // the spool that `gone` still maps (its buffer stays alive). Two failing sources are
+    // saved to that path: a live buffer that is not finalized, and a buffer that was released.
     const kept = await record(0.25);
     const gone = await record(0.75);
     const sizeBefore = await sizeOf();
-    await release(gone);
-    let failedCode = 'saved';
-    try {
-      await saveAudioAsFile(gone, { kind: 'fs', path }, 'wav');
-    } catch (e) {
-      failedCode = codeOf(e);
+    const unfinished = await createEmptyLiveAudioBuffer({
+      sampleRate: rate,
+      ringMs: 1000,
+    });
+    const released = await createEmptyLiveAudioBuffer({
+      sampleRate: rate,
+      ringMs: 1000,
+    });
+    appendSamplesToLiveAudioBuffer(released, new Float32Array(rate), rate);
+    await finalizeLiveAudioBuffer(released);
+    await releasePipelineAudioBuffer(released);
+    const failedCodes: string[] = [];
+    for (const source of [unfinished, released]) {
+      try {
+        await saveAudioAsFile(source, { kind: 'fs', path }, 'wav');
+        failedCodes.push('saved');
+      } catch (e) {
+        failedCodes.push(codeOf(e));
+      }
     }
+    await releasePipelineAudioBuffer(unfinished).catch(() => undefined);
     cases.push({
       name: 'audio_spool_failed_save_keeps_the_file',
       ok:
-        failedCode !== 'saved' &&
+        failedCodes.every((code) => code !== 'saved') &&
         (await exists(path)) &&
         (await sizeOf()) === sizeBefore &&
+        reads(gone, 0.75) &&
         reads(kept, 0.25),
-      failedCode,
+      failedCodes: failedCodes.join(','),
     });
+    await release(gone);
     await release(kept);
 
     // A raw write into the file, not through the SDK: react-native-fs appends through a
