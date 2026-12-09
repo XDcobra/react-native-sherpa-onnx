@@ -68,6 +68,8 @@ internal class PcmPlayerSession(
   val sampleRate: Int,
   val channels: Int,
   val track: AudioTrack,
+  /** Audio-session intent of this session (unique per session, so a reused player id cannot drop another player's intent). */
+  val intentId: String,
   val offlineEntry: OfflineEntry? = null,
   val liveEntry: LiveEntry? = null
 ) {

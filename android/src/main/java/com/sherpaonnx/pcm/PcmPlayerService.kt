@@ -15,6 +15,7 @@ import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.audio.session.PaAudioSessionCoordinator
+import java.util.concurrent.atomic.AtomicLong
 
 internal class PcmPlayerService(
   private val context: Context,
@@ -95,11 +96,12 @@ internal class PcmPlayerService(
       createdTrack = track
 
       // Replace an existing player with the same ID to avoid leaking native resources.
-      registry.remove(playerId)?.destroy()
+      registry.remove(playerId)?.let { releaseSession(it) }
 
       track.setVolume(clampedVolume)
 
-      intentId = "pcm:$playerId"
+      // One intent per session: a replaced player's late cleanup cannot drop the new player's.
+      intentId = "pcm:$playerId:${nextIntentOrdinal.incrementAndGet()}"
       // Register PCM player intent with coordinator and apply preferred device
       PaAudioSessionCoordinator.acquireIntent(
         PaAudioSessionCoordinator.Intent(ownerId = intentId, needsInput = false, needsOutput = true)
@@ -113,6 +115,7 @@ internal class PcmPlayerService(
         sampleRate = sr,
         channels = ch,
         track = track,
+        intentId = intentId,
         offlineEntry = offlineEntry,
         liveEntry = liveEntry,
       )
@@ -130,15 +133,7 @@ internal class PcmPlayerService(
         // app destroys the player. Playback resources are freed now, on their own thread: this
         // callback runs on a drain thread, and destroy() waits for the drain threads to end.
         Thread({
-          try {
-            session.destroy()
-          } catch (_: Exception) {
-          }
-          try {
-            PaAudioSessionCoordinator.unregisterTrack(session.track)
-          } catch (_: Exception) {
-          }
-          PaAudioSessionCoordinator.releaseIntent("pcm:$playerId")
+          releaseSession(session)
         }, "pcm-terminal-cleanup-$playerId").also {
           it.isDaemon = true
           it.start()
@@ -166,12 +161,7 @@ internal class PcmPlayerService(
 
       val createError = session.terminalErrorSnapshot()
       if (createError != null) {
-        val removed = registry.remove(playerId)
-        removed?.destroy()
-        removed?.let { PaAudioSessionCoordinator.unregisterTrack(it.track) }
-        if (intentAcquired) {
-          intentId?.let { PaAudioSessionCoordinator.releaseIntent(it) }
-        }
+        registry.remove(playerId)?.let { releaseSession(it) }
         promise.reject(createError.first, createError.second, session.terminalErrorCause())
         return
       }
@@ -386,7 +376,7 @@ internal class PcmPlayerService(
     try {
       session.destroy()
       PaAudioSessionCoordinator.unregisterTrack(session.track)
-      PaAudioSessionCoordinator.releaseIntent("pcm:$playerId")
+      PaAudioSessionCoordinator.releaseIntent(session.intentId)
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to destroy PCM player: $playerId", e)
@@ -405,7 +395,7 @@ internal class PcmPlayerService(
         Log.e(TAG, "Failed to destroy PCM player during shutdown: $playerId", e)
       } finally {
         PaAudioSessionCoordinator.unregisterTrack(removed.track)
-        PaAudioSessionCoordinator.releaseIntent("pcm:$playerId")
+        PaAudioSessionCoordinator.releaseIntent(removed.intentId)
       }
     }
   }
@@ -491,7 +481,21 @@ internal class PcmPlayerService(
     return true
   }
 
+  /** Frees a session's playback resources and its audio-session intent (every step is idempotent). */
+  private fun releaseSession(session: PcmPlayerSession) {
+    try {
+      session.destroy()
+    } catch (_: Exception) {
+    }
+    try {
+      PaAudioSessionCoordinator.unregisterTrack(session.track)
+    } catch (_: Exception) {
+    }
+    PaAudioSessionCoordinator.releaseIntent(session.intentId)
+  }
+
   private companion object {
     const val TAG = "PcmPlayerService"
+    val nextIntentOrdinal = AtomicLong()
   }
 }
