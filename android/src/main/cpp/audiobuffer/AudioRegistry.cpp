@@ -1065,8 +1065,9 @@ bool pa_create_live(int sampleRate, int channelCount, double windowSec,
                                             spool.path, emitAppendEvents,
                                             appendEventMinIntervalMs, onFrames);
   if (!spool.path.empty() && !entry->hasActiveSpool) {
-    // A spool was asked for and the file cannot be opened (bad path, full disk, no
-    // permission). Recording without it would lose the "whole session" guarantee.
+    // A spool was asked for and the file cannot be created or its header written (bad path,
+    // no permission, no space left). Recording without it would lose the "whole session"
+    // guarantee. A write that fails later is reported through PaLiveEntry::spoolFailed.
     if (errorCode) *errorCode = "AUDIO_SPOOL_UNAVAILABLE";
     if (errorMessage) *errorMessage = "Cannot open the live spool file: " + spool.path;
     return false;

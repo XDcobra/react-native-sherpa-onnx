@@ -522,7 +522,14 @@ class SherpaOnnxVadHelper(
     )
     workerRef = worker
     instancePipeline[instanceId] = worker.pipelineId
-    val pipelineId = StreamingPipelineRegistry.registerAndStart(worker)
+    val pipelineId =
+      try {
+        StreamingPipelineRegistry.registerAndStart(worker)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        instancePipeline.remove(instanceId)
+        promise.reject(e.code, e.message, e)
+        return
+      }
     workers[pipelineId] = worker
     if (pipelineId != worker.pipelineId) {
       instancePipeline[instanceId] = pipelineId

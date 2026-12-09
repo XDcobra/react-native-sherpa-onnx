@@ -303,7 +303,7 @@ TEST_F(LiveMoveFixture, CreateRejectsASpoolThatCannotBeOpened) {
   EXPECT_TRUE(pa_release_buffer(id));
 }
 
-TEST_F(LiveMoveFixture, TemporaryPathSpoolIsDeletedOnReleaseAndFailedMove) {
+TEST_F(LiveMoveFixture, TemporaryPathSpoolIsDeletedOnRelease) {
   // An SDK-internal accumulator: a path spool the SDK owns (temporary = true).
   const auto in = Ramp(kSmallSamples);
   const std::string released = MakeLive(16000, in, "acc_released.wav", true);
@@ -315,6 +315,20 @@ TEST_F(LiveMoveFixture, TemporaryPathSpoolIsDeletedOnReleaseAndFailedMove) {
   ASSERT_TRUE(fs::exists(Spool("acc_empty.wav")));
   EXPECT_TRUE(pa_release_buffer(empty));
   EXPECT_FALSE(fs::exists(Spool("acc_empty.wav")));
+}
+
+TEST_F(LiveMoveFixture, FailedMoveKeepsATemporarySpoolUntilRelease) {
+  const auto in = Ramp(kSmallSamples);
+  const std::string id = MakeLive(16000, in, "acc_failed.wav", true);
+  std::string off, code, msg;
+  // A rate change of a multi-channel source cannot happen here (mono only), so refuse the
+  // move through a bad rate: the live buffer and its SDK-owned spool are untouched.
+  EXPECT_FALSE(pa_move_live_to_offline_resampled(id, -1, &off, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  EXPECT_NE(pa_get_live_entry(id), nullptr);
+  EXPECT_TRUE(fs::exists(Spool("acc_failed.wav"))) << "a failed move deletes nothing";
+  EXPECT_TRUE(pa_release_buffer(id));
+  EXPECT_FALSE(fs::exists(Spool("acc_failed.wav"))) << "release then frees the SDK-owned spool";
 }
 
 TEST_F(LiveMoveFixture, NegativeTargetRateIsRejectedAndTheLiveBufferStaysValid) {

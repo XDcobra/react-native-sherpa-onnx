@@ -134,7 +134,18 @@
     g_streaming_pipelines[pid] = worker;
   }
 
-  worker->start();
+  try {
+    worker->start();
+  } catch (const PaBufferInvalidatedError &e) {
+    // Moved or released between the lookup above and the worker's cursor.
+    {
+      std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
+      g_streaming_pipelines.erase(pid);
+    }
+    reject(@"AUDIO_BUFFER_INVALIDATED",
+           [NSString stringWithUTF8String:e.what()] ?: @"Input live buffer is invalidated", nil);
+    return;
+  }
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
 
   resolve(@{

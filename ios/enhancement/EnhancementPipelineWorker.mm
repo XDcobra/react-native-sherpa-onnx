@@ -23,6 +23,10 @@ EnhancementPipelineWorker::~EnhancementPipelineWorker() {
 void EnhancementPipelineWorker::start() {
   running.store(true);
   cursorId_ = inputEntry_->createCursorHandle();
+  if (cursorId_ < 0) {
+    running.store(false);
+    throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the input live buffer was moved or released");
+  }
 
   // Register append listener for zero-latency wakeup (token-based)
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {

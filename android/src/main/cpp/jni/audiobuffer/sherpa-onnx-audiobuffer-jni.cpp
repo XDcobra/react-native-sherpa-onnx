@@ -374,7 +374,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeMoveLiveToOffline(
   } catch (...) {
     // The id is assigned before the move commits: a live buffer that is gone with an id
     // in hand was moved and is reported as such, else the move did not happen.
-    moved = !offlineId.empty() && pa_is_live_invalidated(liveId);
+    moved = !offlineId.empty() && pa_get_offline_entry(offlineId) != nullptr;
     if (!moved) {
       errCode = "AUDIO_INTERNAL_ERROR";
       errMsg = "Moving the live buffer failed";
@@ -401,14 +401,27 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeMoveLiveToOffline(
   return out;
 }
 
-JNIEXPORT jstring JNICALL
+/** Returns {bufferId, "", ""} on success and {"", errorCode, errorMessage} on failure. */
+JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCloneOffline(JNIEnv *env, jclass,
                                                                         jstring sourceBufferId) {
   std::string offlineId, errCode, errMsg;
   if (!pa_clone_offline(jstringToUtf8(env, sourceBufferId), &offlineId, &errCode, &errMsg)) {
-    return nullptr;
+    offlineId.clear();
+    if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
   }
-  return utf8ToJstring(env, offlineId);
+  jclass stringClass = env->FindClass("java/lang/String");
+  if (!stringClass) return nullptr;
+  jobjectArray out = env->NewObjectArray(3, stringClass, nullptr);
+  env->DeleteLocalRef(stringClass);
+  if (!out) return nullptr;
+  const std::string values[3] = {offlineId, errCode, errMsg};
+  for (jsize i = 0; i < 3; ++i) {
+    jstring value = utf8ToJstring(env, values[i]);
+    env->SetObjectArrayElement(out, i, value);
+    if (value) env->DeleteLocalRef(value);
+  }
+  return out;
 }
 
 /**
@@ -472,6 +485,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendOfflineToLive(
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateCursor(JNIEnv *env, jclass,
                                                                         jstring liveBufferId) {
+  // -1: no such live buffer, or it was moved or released (the caller reports it invalidated).
   auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
   if (!live) return -1;
   return live->createCursorHandle();
@@ -579,6 +593,14 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveHasActiveSpool(JN
                                                                              jstring liveBufferId) {
   auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
   return live && live->hasActiveSpool ? JNI_TRUE : JNI_FALSE;
+}
+
+/** A write to the spool failed (see PaLiveEntry::spoolFailed). */
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveSpoolFailed(JNIEnv *env, jclass,
+                                                                         jstring liveBufferId) {
+  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  return live && live->spoolFailed ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL

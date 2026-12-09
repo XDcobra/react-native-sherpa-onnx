@@ -64,6 +64,10 @@ class LiveEntry(
   val hasActiveSpool: Boolean
     get() = AudioBufferNative.nativeLiveHasActiveSpool(bufferId)
 
+  /** A write to the spool failed (full disk, ...): see `spoolFailed` in the info. */
+  val spoolFailed: Boolean
+    get() = AudioBufferNative.nativeLiveSpoolFailed(bufferId)
+
   val spoolPath: String?
     get() = AudioBufferNative.nativeLiveSpoolPath(bufferId)
 
@@ -87,6 +91,7 @@ class LiveEntry(
     map.putDouble("totalSamplesWritten", totalSamplesWritten.toDouble())
     map.putDouble("ringEvictedSamples", AudioBufferNative.nativeLiveRingEvictedSamples(bufferId).coerceAtLeast(0).toDouble())
     map.putBoolean("hasActiveSpool", hasActiveSpool)
+    map.putBoolean("spoolFailed", spoolFailed)
     return map
   }
 
@@ -195,7 +200,17 @@ class LiveEntry(
     // C transfer owns spool detach; mirror flag for Kotlin callers.
   }
 
-  fun createCursorHandle(): Int = AudioBufferNative.nativeCreateCursor(bufferId)
+  /** @throws PipelineAudioException `AUDIO_BUFFER_INVALIDATED` when the buffer was moved or released. */
+  fun createCursorHandle(): Int {
+    val id = AudioBufferNative.nativeCreateCursor(bufferId)
+    if (id < 0) {
+      throw PipelineAudioException(
+        PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+        "Live buffer was moved or released: $bufferId",
+      )
+    }
+    return id
+  }
 
   fun drainCursor(cursorId: Int, maxSamples: Int): FloatArray =
     AudioBufferNative.nativeDrainCursor(bufferId, cursorId, maxSamples) ?: FloatArray(0)

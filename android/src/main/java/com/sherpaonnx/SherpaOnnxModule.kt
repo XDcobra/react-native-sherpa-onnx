@@ -2504,6 +2504,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           com.sherpaonnx.audio.pipeline.PersistenceConfig(tmpSpoolPath),
           temporary = true
         )
+        // The native enable gives up quietly when the file cannot be created or its header
+        // written (full disk): without a spool the ingest would drop what the ring evicts.
+        if (!liveEntry.hasActiveSpool) {
+          promise.reject("AUDIO_SPOOL_CREATE_FAILED", "Failed to create temporary spool for file ingest", null)
+          return
+        }
       } catch (e: Exception) {
         promise.reject("AUDIO_SPOOL_CREATE_FAILED", "Failed to create temporary spool for file ingest: ${e.message}", e)
         return
@@ -2772,6 +2778,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           toUs,
         )
         promise.resolve(entry.toWritableMap())
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
       } catch (e: IllegalArgumentException) {
         val msg = e.message ?: ""
         val code =

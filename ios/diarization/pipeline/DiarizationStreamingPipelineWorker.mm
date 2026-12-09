@@ -29,6 +29,10 @@ void DiarizationStreamingPipelineWorker::start() {
   }
   running.store(true);
   cursorId_ = inputEntry_->createCursorHandle();
+  if (cursorId_ < 0) {
+    running.store(false);
+    throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the input live buffer was moved or released");
+  }
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {
     cv_.notify_one();
   });

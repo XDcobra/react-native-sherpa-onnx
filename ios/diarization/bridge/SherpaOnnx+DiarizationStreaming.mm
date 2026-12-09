@@ -216,7 +216,18 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
       g_streaming_pipelines[pipelineId] = worker;
     }
 
-    worker->start();
+    try {
+      worker->start();
+    } catch (const PaBufferInvalidatedError &e) {
+      // Moved or released between the lookup above and the worker's cursor.
+      {
+        std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+        g_streaming_pipelines.erase(pipelineId);
+      }
+      reject(@"AUDIO_BUFFER_INVALIDATED",
+             [NSString stringWithUTF8String:e.what()] ?: @"Input live buffer is invalidated", nil);
+      return;
+    }
     so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });

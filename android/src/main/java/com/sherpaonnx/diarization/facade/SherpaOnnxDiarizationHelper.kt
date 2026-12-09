@@ -775,6 +775,8 @@ internal class SherpaOnnxDiarizationHelper(
       val map = Arguments.createMap()
       map.putString("pipelineId", pipelineId)
       promise.resolve(map)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject(
         DiarizationErrorCodes.DIARIZATION_FAILED,

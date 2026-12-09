@@ -354,6 +354,9 @@ internal class SherpaOnnxOnlineSttHelper(
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "startSttPipeline OOM: ${e.message}", e)
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory for speech-to-text", e)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      // The input buffer was moved or released between the lookup and the cursor.
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(logTag, "startSttPipeline failed: ${e.message}", e)
       promise.reject("PIPELINE_FAILED", "Failed to start STT pipeline: ${e.message}", e)

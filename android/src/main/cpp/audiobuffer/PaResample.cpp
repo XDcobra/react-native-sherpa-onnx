@@ -317,10 +317,23 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       // finalize_() seals the file under this mutex, so under it the file is complete.
       std::lock_guard<std::mutex> sealed(live->spoolWriteMutex);
       struct stat st {};
+      if (live->spoolFailed) {
+        SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
+                 "A write to the live spool failed; the file does not hold the whole recording");
+        return false;
+      }
       if (stat(live->spoolPath.c_str(), &st) != 0 || st.st_size < 44 ||
           ((static_cast<int64_t>(st.st_size) - 44) % static_cast<int64_t>(sizeof(float))) != 0) {
         SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
                  "Live spool file is missing or not a float WAV");
+        return false;
+      }
+      // The file must hold exactly the samples the entry counted: a short file lost writes, a
+      // longer one was changed from outside.
+      if ((static_cast<int64_t>(st.st_size) - 44) / static_cast<int64_t>(sizeof(float)) !=
+          live->spoolSamplesWritten.load()) {
+        SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
+                 "Live spool file does not hold the recorded samples");
         return false;
       }
       if (st.st_size > 44) {
@@ -385,11 +398,13 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
     // Commit: with no cursor able to appear and the live id still registered (a release
     // since the checks above would otherwise be moved back to life), swap the ids.
     bool stillLive = true;
+    bool movedByOther = false;
     const bool noCursors = live->commitIfNoCursors([&] {
       std::lock_guard<std::mutex> lock(g_pa_mutex);
       auto it = g_pa_live.find(liveBufferId);
       if (it == g_pa_live.end() || it->second != live) {
         stillLive = false;
+        movedByOther = g_pa_invalidated_live_ids.count(liveBufferId) > 0;
         return;
       }
       g_pa_offline[offlineId] = entry;
@@ -397,6 +412,9 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       g_pa_live.erase(it);
       liveErased = true;
       g_pa_invalidated_live_ids.insert(liveBufferId);
+      // Last, under cursorMutex: from here on no cursor can be made on this entry, which
+      // others may still hold (a worker that resolved it before the move).
+      live->moved_ = true;
     });
     if (!noCursors) {
       if (offlineBufferIdOut) offlineBufferIdOut->clear();
@@ -406,8 +424,13 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
     }
     if (!stillLive) {
       if (offlineBufferIdOut) offlineBufferIdOut->clear();
-      SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND",
-               "Live buffer was released during the move");
+      if (movedByOther) {
+        SetError(errorCode, errorMessage, "AUDIO_BUFFER_INVALIDATED",
+                 "Live buffer was moved and is invalidated");
+      } else {
+        SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND",
+                 "Live buffer was released during the move");
+      }
       return false;
     }
     // Committed: the recording lives in the new buffer. Cleanup below cannot undo the move.
@@ -417,8 +440,10 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
         live->detachSpoolForTransfer();
       }
       // Frees the ring; a temporary spool that was not adopted is deleted with it (an
-      // adopted file was detached above, so it stays for the offline buffer).
-      live->release();
+      // adopted file was detached above, so it stays for the offline buffer). Only the
+      // last holder frees: another one (a worker that resolved the entry before the move)
+      // may still read it, and its destructor does the job then.
+      if (live.use_count() == 1) live->release();
     } catch (...) {
     }
     return true;

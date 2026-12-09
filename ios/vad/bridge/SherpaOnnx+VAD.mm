@@ -538,7 +538,19 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     g_vad_instance_to_pipeline[iid] = worker->pipelineId;
   }
 
-  worker->start();
+  try {
+    worker->start();
+  } catch (const PaBufferInvalidatedError &e) {
+    // Moved or released between the lookup above and the worker's cursor.
+    {
+      std::lock_guard<std::mutex> lock(g_vad_mutex);
+      g_vad_pipelines.erase(worker->pipelineId);
+      g_vad_instance_to_pipeline.erase(iid);
+    }
+    reject(@"AUDIO_BUFFER_INVALIDATED",
+           [NSString stringWithUTF8String:e.what()] ?: @"Input live buffer is invalidated", nil);
+    return;
+  }
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
   });
 }

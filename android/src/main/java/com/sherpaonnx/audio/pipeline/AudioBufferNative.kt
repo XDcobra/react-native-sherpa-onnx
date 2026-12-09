@@ -151,7 +151,8 @@ internal object AudioBufferNative {
    * One PCM copy clone (same SR/channels).
    * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
    */
-  @JvmStatic external fun nativeCloneOffline(sourceBufferId: String): String?
+  /** `{bufferId, "", ""}` on success, `{"", errorCode, errorMessage}` on failure. */
+  @JvmStatic external fun nativeCloneOffline(sourceBufferId: String): Array<String>?
 
   /**
    * Frames `[startFrame, endFrame)` (`endFrame < 0`: to the end) into a new offline buffer at
@@ -211,6 +212,9 @@ internal object AudioBufferNative {
   @JvmStatic external fun nativeLiveRingEvictedSamples(liveBufferId: String): Long
   @JvmStatic external fun nativeLiveState(liveBufferId: String): Int
   @JvmStatic external fun nativeLiveHasActiveSpool(liveBufferId: String): Boolean
+
+  /** A write to the spool failed: the file does not hold the whole recording. */
+  @JvmStatic external fun nativeLiveSpoolFailed(liveBufferId: String): Boolean
   @JvmStatic external fun nativeLiveSpoolPath(liveBufferId: String): String?
   @JvmStatic external fun nativeLiveActiveCursorCount(liveBufferId: String): Int
   @JvmStatic external fun nativeEnableSpool(liveBufferId: String, path: String, temporary: Boolean)

@@ -222,8 +222,8 @@ bool pa_valid_spool_max_seconds(double maxSeconds);
 
 /**
  * `AUDIO_INVALID_ARGUMENT` for a bad rate, channel count, window or cap;
- * `AUDIO_SPOOL_UNAVAILABLE` when a spool path was given and the file cannot be opened
- * (nothing is created then).
+ * `AUDIO_SPOOL_UNAVAILABLE` when a spool path was given and the file cannot be created or
+ * its header written (nothing is created then).
  */
 bool pa_create_live(int sampleRate, int channelCount, double windowSec,
                     const PaLiveSpoolOptions &spool, bool emitAppendEvents,

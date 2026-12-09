@@ -294,6 +294,8 @@ internal class SherpaOnnxKwsHelper(
         "Not enough memory to start keyword spotting pipeline (${e.message})",
         e,
       )
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX startKwsPipeline failed: ${e.message}", e)
       promise.reject(

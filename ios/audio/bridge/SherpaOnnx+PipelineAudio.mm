@@ -1633,7 +1633,7 @@ static std::string pa_tempDir() {
     } else if (live->totalSamplesWritten <= 0) {
       // An empty ring gives an empty buffer at the new rate (same as the move and Android).
       std::vector<float> none;
-      entry = pa_create_entry_with_threshold(bufferId, effectiveTarget, 1, none);
+      entry = pa_create_entry_with_threshold(bufferId, effectiveTarget, live->channelCount, none);
     } else {
       if (live->channelCount != 1) {
         reject(kPAErrInvalidArgument, @"Resampling live→offline requires mono (channelCount=1)", nil);
@@ -1995,10 +1995,12 @@ static std::string pa_tempDir() {
       onFramesAppended
     );
     if (!spoolPath.empty() && !entry->hasActiveSpool) {
-      // A spool was asked for and the file cannot be opened (bad path, full disk): fail
-      // instead of recording without the whole-session guarantee.
+      // A spool was asked for and the file cannot be created or its header written (bad
+      // path, no permission, no space left): fail instead of recording without the
+      // whole-session guarantee. A write that fails later sets spoolFailed.
       reject(kPAErrSpoolUnavailable,
-             [NSString stringWithFormat:@"Cannot open the live spool file: %s", spoolPath.c_str()],
+             [NSString stringWithFormat:@"Cannot open the live spool file: %@",
+                                        [NSString stringWithUTF8String:spoolPath.c_str()] ?: @""],
              nil);
       return;
     }

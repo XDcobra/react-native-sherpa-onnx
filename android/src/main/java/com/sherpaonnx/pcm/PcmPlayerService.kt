@@ -189,6 +189,19 @@ internal class PcmPlayerService(
         OfflineOomError.message("playback"),
         e
       )
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      // The live buffer was moved or released before the drain could open its cursor.
+      try {
+        registry.remove(playerId)
+        createdSession?.destroy()
+        createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+      } catch (_: Exception) {
+      } finally {
+        if (intentAcquired) {
+          intentId?.let { PaAudioSessionCoordinator.releaseIntent(it) }
+        }
+      }
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       try {
         createdSession?.destroy()

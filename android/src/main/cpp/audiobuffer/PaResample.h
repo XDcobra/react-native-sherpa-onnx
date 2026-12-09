@@ -70,8 +70,11 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
  * Errors: `AUDIO_BUFFER_NOT_FOUND`, `AUDIO_BUFFER_INVALIDATED`,
  * `AUDIO_INVALID_ARGUMENT` (multi-channel source that needs resampling),
  * `AUDIO_TRANSFER_INVALID_STATE` (not finalized), `AUDIO_TRANSFER_CURSORS_ACTIVE`,
- * `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` (spool file missing or unreadable),
- * `AUDIO_INTERNAL_ERROR`.
+ * `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` (spool file missing, unreadable, or incomplete: a write
+ * to it failed or its size is not the counted samples), `AUDIO_INTERNAL_ERROR`.
+ * A second move that loses the race to the first reports `AUDIO_BUFFER_INVALIDATED`.
+ * After the commit the entry refuses new cursors; its storage is freed here only when this
+ * call holds the last reference, else by the last holder's destructor.
  */
 bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targetRate,
                                        std::string *offlineBufferIdOut,

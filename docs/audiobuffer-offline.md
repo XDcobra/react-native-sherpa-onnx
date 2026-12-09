@@ -613,11 +613,12 @@ import {
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
 | `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
 | `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
-| `AUDIO_SPOOL_UNAVAILABLE` | `createEmptyLiveAudioBuffer`: a requested spool file cannot be opened (bad path, full disk); also `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
+| `AUDIO_SPOOL_UNAVAILABLE` | `createEmptyLiveAudioBuffer`: a requested spool file cannot be created or its header written (bad path, no permission, no space left); also `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
 | `AUDIO_BUFFER_INVALIDATED` | The live buffer was moved into an offline buffer and its id is no longer valid |
 | `AUDIO_TRANSFER_INVALID_STATE` | A move or transfer of a live buffer that is not finalized |
 | `AUDIO_TRANSFER_CURSORS_ACTIVE` | A move or transfer while consumers still hold cursors on the live buffer |
-| `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | A move or transfer whose live spool file is missing or unreadable |
+| `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | A move or transfer whose live spool file is missing, unreadable or incomplete (a write to it failed: `info.spoolFailed`) |
+| `AUDIO_FILE_WRITE_FAILED` | `createOfflineAudioBufferFromOffline` of a large buffer: its copy could not be written to a temporary file (storage full) |
 | `ORCHESTRATION_CANCELLED` | `createOfflineAudioBufferFromRanges` stopped through `signal` (`name: 'AbortError'`) |
 | `DECODE_NOT_FOUND` | Source file not found or not accessible |
 | `DECODE_OPEN_FAILED` | Input could not be opened/probed by native decode |

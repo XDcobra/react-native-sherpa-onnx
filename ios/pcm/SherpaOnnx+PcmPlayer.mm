@@ -60,6 +60,10 @@ class PcmLiveDrainWorker {
         if (!liveEntry_ || !session_) return;
         running_.store(true);
         cursorId_ = liveEntry_->createCursorHandle();
+        if (cursorId_ < 0) {
+            running_.store(false);
+            throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
+        }
         if (startAbsolutePos_ >= 0) {
             liveEntry_->seekCursor(cursorId_, startAbsolutePos_);
         }
@@ -541,7 +545,14 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
             int32_t gen = session->drainGeneration.load();
             auto worker = std::make_shared<PcmLiveDrainWorker>(
                 playerIdStr, session, liveEntry, gen, hasStartPosition ? startSample : -1);
-            worker->start();
+            try {
+                worker->start();
+            } catch (const PaBufferInvalidatedError &e) {
+                // Moved or released since the lookup; the cleanup below runs for this return.
+                reject(@"AUDIO_BUFFER_INVALIDATED",
+                       [NSString stringWithUTF8String:e.what()] ?: @"Live buffer is invalidated", nil);
+                return;
+            }
             std::lock_guard<std::mutex> lock(g_pcm_live_workers_mutex);
             g_pcm_live_workers[playerIdStr] = worker;
         } else if (session->hasOfflineSource) {
@@ -840,7 +851,13 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         // Start new drain from seek position
         int32_t gen = session->drainGeneration.load();
         auto worker = std::make_shared<PcmLiveDrainWorker>(playerIdStr, session, liveEntry, gen, sampleIndex);
-        worker->start();
+        try {
+            worker->start();
+        } catch (const PaBufferInvalidatedError &e) {
+            reject(@"AUDIO_BUFFER_INVALIDATED",
+                   [NSString stringWithUTF8String:e.what()] ?: @"Live buffer is invalidated", nil);
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(g_pcm_live_workers_mutex);
             g_pcm_live_workers[playerIdStr] = worker;

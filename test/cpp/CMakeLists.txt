@@ -1064,6 +1064,8 @@ add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/live_retention_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/live_move_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/live_move_concurrency_test.cpp"
+  "${AUDIOBUFFER_TEST_DIR}/live_spool_failure_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"

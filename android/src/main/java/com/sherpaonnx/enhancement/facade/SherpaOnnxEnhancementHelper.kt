@@ -685,6 +685,8 @@ internal class SherpaOnnxEnhancementHelper(
       val out = Arguments.createMap()
       out.putString("pipelineId", pipelineId)
       promise.resolve(out)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject(
         EnhancementErrorCodes.PIPELINE_FAILED,

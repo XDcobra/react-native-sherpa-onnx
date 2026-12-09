@@ -372,7 +372,19 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
             g_streaming_pipelines[worker->pipelineId] = worker;
         }
-        worker->start();
+        try {
+            worker->start();
+        } catch (const PaBufferInvalidatedError &e) {
+            // Moved or released between the lookup above and the worker's cursor.
+            {
+                std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+                g_streaming_pipelines.erase(worker->pipelineId);
+            }
+            wrapper->releaseStream(streamId);
+            reject(@"AUDIO_BUFFER_INVALIDATED",
+                   [NSString stringWithUTF8String:e.what()] ?: @"Input live audio buffer is invalidated", nil);
+            return;
+        }
         so_start_streaming_pipeline_completion_watcher(self, worker->pipelineId, worker);
 
         {

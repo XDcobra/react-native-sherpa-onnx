@@ -233,9 +233,19 @@ object PipelineAudioRegistry {
     }
     // Same rate, whole buffer: one C-side copy via floatPtr (not readAllSamples + recreate).
     // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
-    val clonedId =
+    val cloned =
       AudioBufferNative.nativeCloneOffline(source.bufferId)
-        ?: throw IllegalStateException("Failed to clone offline buffer")
+        ?: throw PipelineAudioException(
+          PipelineAudioErrorCodes.INTERNAL_ERROR,
+          "Failed to clone offline buffer",
+        )
+    val clonedId = cloned.getOrNull(0).orEmpty()
+    if (clonedId.isEmpty()) {
+      throw PipelineAudioException(
+        cloned.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: PipelineAudioErrorCodes.INTERNAL_ERROR,
+        cloned.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "Failed to clone offline buffer",
+      )
+    }
     val wrapped =
       OfflineEntry.wrap(clonedId)
         ?: throw IllegalStateException("Cloned offline handle missing: $clonedId")
@@ -370,7 +380,8 @@ object PipelineAudioRegistry {
         appendEventConfig.minIntervalMs,
       ) ?: throw (
         if (spoolPath != null) {
-          // The only failure left after the checks above: the spool file cannot be opened.
+          // Past the checks above the native create refuses only a spool it cannot set up: the
+          // file cannot be opened or its header written (bad path, full disk, no permission).
           PipelineAudioException(
             PipelineAudioErrorCodes.SPOOL_UNAVAILABLE,
             "Cannot open the live spool file: $spoolPath",
@@ -478,7 +489,16 @@ object PipelineAudioRegistry {
   fun getLiveSamplesSlice(liveBufferId: String, startFrame: Int, frameCount: Int): FloatArray =
     AudioBufferNative.nativeReadLiveSlice(liveBufferId, startFrame, frameCount) ?: FloatArray(0)
 
-  fun createLiveCursor(liveBufferId: String): Int = AudioBufferNative.nativeCreateCursor(liveBufferId)
+  fun createLiveCursor(liveBufferId: String): Int {
+    val id = AudioBufferNative.nativeCreateCursor(liveBufferId)
+    if (id < 0) {
+      throw PipelineAudioException(
+        PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+        "Live buffer was moved or released: $liveBufferId",
+      )
+    }
+    return id
+  }
 
   fun peekLiveCursor(liveBufferId: String, cursorId: Int, maxSamples: Int): FloatArray =
     AudioBufferNative.nativePeekCursor(liveBufferId, cursorId, maxSamples) ?: FloatArray(0)

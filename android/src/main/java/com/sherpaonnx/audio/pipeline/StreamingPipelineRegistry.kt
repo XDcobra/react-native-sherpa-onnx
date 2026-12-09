@@ -56,7 +56,14 @@ object StreamingPipelineRegistry {
     if (onCompleted != null) {
       completionCallbacks[worker.pipelineId] = onCompleted
     }
-    worker.start()
+    try {
+      worker.start()
+    } catch (e: Throwable) {
+      // A worker that cannot start (its input buffer was moved or released) leaves no entry.
+      pipelines.remove(worker.pipelineId)
+      completionCallbacks.remove(worker.pipelineId)
+      throw e
+    }
     watchCompletion(worker)
     return worker.pipelineId
   }

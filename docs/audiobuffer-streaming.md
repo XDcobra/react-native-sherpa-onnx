@@ -140,7 +140,9 @@ const live = await createEmptyLiveAudioBuffer({
 
 A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive` (both move the recording), saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
 
-A spool that was asked for (`'auto'`, `'session'`, `maxDuration` or `path`) and cannot be opened (bad path, full disk) rejects the creation with `AUDIO_SPOOL_UNAVAILABLE`; the buffer never records without it. Only `retention: 'none'` has no spool, and only its moves and transfers copy the ring.
+A spool that was asked for (`'auto'`, `'session'`, `maxDuration` or `path`) whose file cannot be created or whose WAV header cannot be written (bad path, no permission, no space left) rejects the creation with `AUDIO_SPOOL_UNAVAILABLE`; the buffer does not start without it. Only `retention: 'none'` has no spool, and only its moves and transfers copy the ring.
+
+A write to the spool can still fail while recording (the storage fills up, the file goes away). The recording then goes on in the ring, the spool stops at its last good sample and `info.spoolFailed` turns `true` (read it with `refreshLiveAudioBufferInfo`; `finalizeLiveAudioBuffer` returns it fresh). The file no longer holds the whole session, so `fullIfSpooled` conversions and `transferOfflineAudioBufferFromLive` reject with `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` and leave the live buffer valid; `windowSnapshot` still copies the ring. A native consumer that fell behind the ring when the spool failed gets `AUDIO_CURSOR_LAG_EXCEEDED`.
 
 ---
 
