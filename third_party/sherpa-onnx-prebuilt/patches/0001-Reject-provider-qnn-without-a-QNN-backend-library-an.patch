@@ -1,8 +1,8 @@
-From 5599d12e0e0c2991a837eb33258f3e9c50075249 Mon Sep 17 00:00:00 2001
+From 1d5dc7f075b7b203c7610427654f6392edbddbff Mon Sep 17 00:00:00 2001
 From: XDcobra <xdcobra11@gmail.com>
 Date: Mon, 7 Dec 2026 17:26:20 +0700
-Subject: [PATCH 1/3] Reject provider qnn without a QNN backend library and
- check QnnBackend initialization
+Subject: [PATCH] Reject provider qnn without a QNN backend library and check
+ QnnBackend initialization
 
 ---
  sherpa-onnx/csrc/CMakeLists.txt               |  2 +
@@ -26,10 +26,10 @@ Subject: [PATCH 1/3] Reject provider qnn without a QNN backend library and
  create mode 100644 sherpa-onnx/csrc/online-model-config-qnn-test.cc
 
 diff --git a/sherpa-onnx/csrc/CMakeLists.txt b/sherpa-onnx/csrc/CMakeLists.txt
-index 607a70e..e4021c8 100755
+index 9f4d853..323529e 100755
 --- a/sherpa-onnx/csrc/CMakeLists.txt
 +++ b/sherpa-onnx/csrc/CMakeLists.txt
-@@ -847,6 +847,7 @@ if(SHERPA_ONNX_ENABLE_TESTS)
+@@ -851,6 +851,7 @@ if(SHERPA_ONNX_ENABLE_TESTS)
      lfr-test.cc
      math-test.cc
      offline-ctc-fst-decoder-config-test.cc
@@ -37,7 +37,7 @@ index 607a70e..e4021c8 100755
      offline-recognizer-canary-impl-test.cc
      offline-recognizer-cohere-transcribe-impl-test.cc
      offline-recognizer-ctc-impl-test.cc
-@@ -863,6 +864,7 @@ if(SHERPA_ONNX_ENABLE_TESTS)
+@@ -867,6 +868,7 @@ if(SHERPA_ONNX_ENABLE_TESTS)
      packed-sequence-test.cc
      pad-sequence-test.cc
      online-ctc-fst-decoder-config-test.cc
@@ -305,10 +305,10 @@ index 0000000..d557fed
 +
 +}  // namespace sherpa_onnx
 diff --git a/sherpa-onnx/csrc/online-model-config.cc b/sherpa-onnx/csrc/online-model-config.cc
-index 68d93f3..f51bba6 100644
+index dac9512..b248f6d 100644
 --- a/sherpa-onnx/csrc/online-model-config.cc
 +++ b/sherpa-onnx/csrc/online-model-config.cc
-@@ -187,6 +187,22 @@ static bool ValidateOnlineModelConfig(const OnlineModelConfig &config,
+@@ -191,6 +191,22 @@ static bool ValidateOnlineModelConfig(const OnlineModelConfig &config,
      return false;
    }
  
@@ -328,8 +328,8 @@ index 68d93f3..f51bba6 100644
 +    }
 +  }
 +
-   if (!config.paraformer.encoder.empty()) {
-     return validate_model(config.paraformer);
+   if (!config.kaldi.model_dir.empty()) {
+     return validate_model(config.kaldi);
    }
 diff --git a/sherpa-onnx/csrc/qnn/macros.h b/sherpa-onnx/csrc/qnn/macros.h
 index 58c65cf..47c6f06 100644
