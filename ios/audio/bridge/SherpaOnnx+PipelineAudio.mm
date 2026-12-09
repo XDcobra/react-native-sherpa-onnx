@@ -2568,7 +2568,7 @@ static std::string pa_encodeViaDecodeFile(
     if (bid.rfind("off_", 0) == 0) {
       auto it = g_pa_offline.find(bid);
       if (it == g_pa_offline.end()) {
-        lookupErrCode = @"AUDIO_SAVE_SOURCE_NOT_FOUND";
+        lookupErrCode = @"AUDIO_SAVE_BUFFER_NOT_FOUND";
         lookupErrMsg = @"Offline buffer not found";
       } else if (it->second->numSamples() == 0) {
         lookupErrCode = @"AUDIO_SAVE_BUFFER_EMPTY";
@@ -2586,7 +2586,7 @@ static std::string pa_encodeViaDecodeFile(
           lookupErrCode = kPAErrBufferInvalidated;
           lookupErrMsg = @"Live buffer is invalidated after transfer";
         } else {
-          lookupErrCode = @"AUDIO_SAVE_SOURCE_NOT_FOUND";
+          lookupErrCode = @"AUDIO_SAVE_BUFFER_NOT_FOUND";
           lookupErrMsg = @"Live buffer not found";
         }
       } else if (it->second->state != PaLiveEntry::FINISHED) {
