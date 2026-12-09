@@ -17,9 +17,10 @@ namespace {
 // Throws a JS Error carrying the error code as a `code` property, matching
 // what promise rejections from the native modules expose. The message is
 // "CODE: message" so logs stay readable.
-[[noreturn]] void throwCoded(jsi::Runtime &rt, const std::string &code,
+[[noreturn]] void throwCoded(jsi::Runtime &rt, const std::string &errorCode,
                              const std::string &message) {
-  const std::string text = message.empty() ? code : (code.empty() ? message : code + ": " + message);
+  const std::string code = errorCode.empty() ? "AUDIO_INTERNAL_ERROR" : errorCode;
+  const std::string text = message.empty() ? code : code + ": " + message;
   jsi::Value ctor = rt.global().getProperty(rt, "Error");
   if (ctor.isObject() && ctor.asObject(rt).isFunction(rt)) {
     jsi::Value err = ctor.asObject(rt).asFunction(rt).callAsConstructor(
