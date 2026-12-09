@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
+#include <memory>
+#include <sys/stat.h>
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -258,30 +261,141 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
                                        std::string *errorCode, std::string *errorMessage) {
   auto live = pa_get_live_entry(liveBufferId);
   if (!live) {
-    SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND", "Live buffer not found");
+    if (pa_is_live_invalidated(liveBufferId)) {
+      SetError(errorCode, errorMessage, "AUDIO_BUFFER_INVALIDATED",
+               "Live buffer was moved and is invalidated");
+    } else {
+      SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND", "Live buffer not found");
+    }
     return false;
   }
   const int liveRate = live->sampleRate;
+  const int channels = std::max(live->channelCount, 1);
   const int rate = targetRate > 0 ? targetRate : liveRate;
-  if (rate != liveRate && live->channelCount != 1) {
+  if (rate != liveRate && channels != 1) {
     SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
              "Resampling live to offline requires mono (channelCount=1)");
     return false;
   }
-  std::string movedId;
-  if (!pa_transfer_offline_from_live(liveBufferId, /*fullIfSpooled=*/true, &movedId, errorCode,
-                                     errorMessage)) {
+  if (live->state != PaLiveEntry::FINISHED) {
+    SetError(errorCode, errorMessage, "AUDIO_TRANSFER_INVALID_STATE",
+             "Live buffer must be finalized");
     return false;
   }
-  if (rate == liveRate) {
-    if (offlineBufferIdOut) *offlineBufferIdOut = movedId;
-    return true;
+  if (live->activeCursorCount() > 0) {
+    SetError(errorCode, errorMessage, "AUDIO_TRANSFER_CURSORS_ACTIVE",
+             "Release cursors before moving the live buffer");
+    return false;
   }
-  // The full-rate buffer is only an intermediate: release it once resampled.
-  const bool ok = pa_create_offline_from_offline_range(movedId, 0, -1, rate, offlineBufferIdOut,
-                                                       errorCode, errorMessage);
-  pa_release_buffer(movedId);
-  return ok;
+
+  const std::string offlineId = pa_generate_id("off");
+  bool offlineRegistered = false;
+  bool liveErased = false;
+  bool adoptedFile = false;
+  try {
+    // Resample first, commit last: until the new buffer is registered the live buffer is
+    // untouched, so a failure leaves the recording where it was.
+    std::unique_ptr<PaMmapRegion> spool;
+    std::vector<float> ring;
+    const float *in = nullptr;
+    size_t frames = 0;
+    if (live->hasActiveSpool && !live->spoolPath.empty()) {
+      struct stat st {};
+      if (stat(live->spoolPath.c_str(), &st) != 0 || st.st_size < 44 ||
+          ((static_cast<int64_t>(st.st_size) - 44) % static_cast<int64_t>(sizeof(float))) != 0) {
+        SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
+                 "Live spool file is missing or not a float WAV");
+        return false;
+      }
+      if (st.st_size > 44) {
+        // Read in place; the file is never deleted through this mapping until the move commits.
+        spool = PaMmapRegion::mapFile(live->spoolPath, 44, false);
+        if (!spool) {
+          SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
+                   "Failed to read the live spool");
+          return false;
+        }
+        in = spool->floatPtr();
+        frames = static_cast<size_t>(spool->numSamples()) / static_cast<size_t>(channels);
+      }
+    } else {
+      ring = live->snapshotRing();
+      in = ring.data();
+      frames = ring.size() / static_cast<size_t>(channels);
+    }
+
+    std::shared_ptr<PaOfflineEntry> entry;
+    if (rate == liveRate) {
+      if (spool && static_cast<long>(spool->length) >= pa_file_origin_threshold_bytes()) {
+        // Adopt the spool file: the offline buffer maps it, nothing is copied. Only a file the
+        // SDK made (a temporary spool) goes away with the buffer; a caller's path is kept.
+        entry = std::make_shared<PaOfflineEntry>();
+        entry->bufferId = offlineId;
+        entry->sampleRate = liveRate;
+        entry->channelCount = live->channelCount;
+        entry->mmapRegion = std::move(spool);
+        adoptedFile = true;
+      } else {
+        std::vector<float> samples;
+        if (spool) {
+          samples.assign(in, in + static_cast<size_t>(spool->numSamples()));
+        } else {
+          samples = std::move(ring);
+        }
+        entry = pa_create_entry_with_threshold(offlineId, liveRate, live->channelCount, samples);
+      }
+    } else {
+      std::vector<float> out;
+      std::string message;
+      if (!pa_resample_mono(in, frames, liveRate, rate, &out, &message)) {
+        SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR", message);
+        return false;
+      }
+      // Too few frames to give one at the new rate: an empty buffer, like an empty recording.
+      entry = pa_create_entry_with_threshold(offlineId, rate, 1, out);
+    }
+    if (!entry) {
+      SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR",
+               "Failed to create offline from live");
+      return false;
+    }
+    // Keep the file while the move can still roll back.
+    if (adoptedFile) entry->mmapRegion->deleteOnRelease = false;
+    spool.reset();
+
+    {
+      std::lock_guard<std::mutex> lock(g_pa_mutex);
+      g_pa_offline[offlineId] = entry;
+      offlineRegistered = true;
+      g_pa_live.erase(liveBufferId);
+      liveErased = true;
+      g_pa_invalidated_live_ids.insert(liveBufferId);
+    }
+    // Committed: the recording lives in the new buffer. Cleanup below cannot undo the move.
+    try {
+      if (adoptedFile) {
+        entry->mmapRegion->deleteOnRelease = live->isTemporarySpool;
+        live->detachSpoolForTransfer();
+      }
+      // Frees the ring and, for a temporary spool that was not adopted, deletes the file.
+      live->release();
+    } catch (...) {
+    }
+    if (offlineBufferIdOut) *offlineBufferIdOut = offlineId;
+    return true;
+  } catch (const std::exception &e) {
+    // Never leave a registered id behind a failed move: put the live buffer back.
+    {
+      std::lock_guard<std::mutex> lock(g_pa_mutex);
+      if (offlineRegistered) g_pa_offline.erase(offlineId);
+      if (liveErased) {
+        g_pa_live[liveBufferId] = live;
+        g_pa_invalidated_live_ids.erase(liveBufferId);
+      }
+    }
+    SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR", e.what());
+    return false;
+  }
 }
 
 bool pa_create_offline_from_samples_resampled(const float *samples, size_t count,

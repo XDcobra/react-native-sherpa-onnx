@@ -9,6 +9,7 @@
  */
 #include "AudioRegistry.h"
 #include "PaAdoptProducerAudio.h"
+#include "PaResample.h"
 
 #include <gtest/gtest.h>
 
@@ -1419,7 +1420,7 @@ TEST_F(AudioRegistryFixture, TransferOfflineFromLive_FullIfSpooledIsMmap) {
 
   ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg)) << errMsg;
   std::string offlineId;
-  ASSERT_TRUE(pa_transfer_offline_from_live(id, true, &offlineId, &errCode, &errMsg)) << errMsg;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 0, &offlineId, &errCode, &errMsg)) << errMsg;
   ASSERT_FALSE(offlineId.empty());
 
   auto offline = pa_get_offline_entry(offlineId);

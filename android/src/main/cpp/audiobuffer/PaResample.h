@@ -55,13 +55,23 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
                                           std::string *errorMessage);
 
 /**
- * Moves a finished live buffer into a new offline buffer at `targetRate`
- * (`<= 0`: the live rate): the live id is invalidated and its storage freed,
- * like `pa_transfer_offline_from_live`. At the live rate the offline buffer is
- * the transferred one (a spool is adopted, not copied). At another rate the
- * transferred buffer is only an intermediate: it is resampled into a new
- * buffer and released. A multi-channel live buffer that needs resampling is
- * rejected (`AUDIO_INVALID_ARGUMENT`) before anything is moved.
+ * Moves a finalized live buffer into a new offline buffer at `targetRate`
+ * (`<= 0`: the live rate). The one implementation behind `fullIfSpooled`
+ * conversions and transfers on both platforms.
+ *
+ * The recording is read in place (the spool is mapped, else the ring is
+ * snapshotted) and the new buffer is built before anything is changed. Only on
+ * success the live id is invalidated and its storage freed; on failure the
+ * live buffer is untouched and still valid. At the live rate a spool over the
+ * file threshold is adopted (mapped, not copied); the file goes away with the
+ * offline buffer only when it is a temporary spool, a caller's path is kept.
+ * Fewer frames than one at the new rate give an empty buffer, not an error.
+ *
+ * Errors: `AUDIO_BUFFER_NOT_FOUND`, `AUDIO_BUFFER_INVALIDATED`,
+ * `AUDIO_INVALID_ARGUMENT` (multi-channel source that needs resampling),
+ * `AUDIO_TRANSFER_INVALID_STATE` (not finalized), `AUDIO_TRANSFER_CURSORS_ACTIVE`,
+ * `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` (spool file missing or unreadable),
+ * `AUDIO_INTERNAL_ERROR`.
  */
 bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targetRate,
                                        std::string *offlineBufferIdOut,

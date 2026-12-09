@@ -190,13 +190,6 @@ std::shared_ptr<PaOfflineEntry> pa_create_entry_with_threshold(const std::string
                                                                int sampleRate, int channelCount,
                                                                std::vector<float> &samples);
 
-/**
- * Live spool → offline via mmap @ WAV offset 44 (no WAV→.f32 double copy).
- * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #9 / B — transfer mmap).
- */
-std::shared_ptr<PaOfflineEntry> pa_create_offline_from_transferred_wav_spool(
-    const std::string &bufferId, const std::string &spoolPath, int sampleRate, int channelCount);
-
 bool pa_create_empty_offline(int sampleRate, int channelCount, std::string *bufferIdOut,
                              std::string *errorCode, std::string *errorMessage);
 
@@ -237,12 +230,6 @@ bool pa_finalize_live(const std::string &liveBufferId, std::string *errorCode,
                       std::string *errorMessage);
 
 bool pa_release_buffer(const std::string &bufferId);
-
-bool pa_transfer_offline_from_live(const std::string &liveBufferId, bool fullIfSpooled,
-                                   std::string *offlineBufferIdOut, std::string *errorCode,
-                                   std::string *errorMessage);
-
-std::vector<float> pa_read_f32_wav_spool_samples(const std::string &spoolPath);
 
 bool pa_populate_offline_from_source_if_empty(const std::string &targetBufferId,
                                               const std::string &sourceBufferId,

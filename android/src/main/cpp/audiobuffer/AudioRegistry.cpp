@@ -294,41 +294,6 @@ bool pa_create_offline_from_f32_file(const std::string &f32Path, int sampleRate,
   return true;
 }
 
-/**
- * Live spool → offline via mmap @ WAV offset 44 (no WAV→.f32 double copy).
- * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #9 / B — transfer mmap).
- */
-std::shared_ptr<PaOfflineEntry> pa_create_offline_from_transferred_wav_spool(
-    const std::string &bufferId, const std::string &spoolPath, int sampleRate, int channelCount) {
-  struct stat st {};
-  if (stat(spoolPath.c_str(), &st) != 0 || st.st_size <= 44) return nullptr;
-  int64_t payloadBytes = static_cast<int64_t>(st.st_size) - 44;
-  if (payloadBytes <= 0 || (payloadBytes % (int64_t)sizeof(float)) != 0) return nullptr;
-
-  auto entry = std::make_shared<PaOfflineEntry>();
-  entry->bufferId = bufferId;
-  entry->sampleRate = sampleRate;
-  entry->channelCount = channelCount;
-  long threshold = computeThresholdBytes(PaThresholdPathType::FILE_ORIGIN);
-  if (st.st_size >= threshold) {
-    auto region = PaMmapRegion::mapFile(spoolPath, 44, true);
-    if (!region) return nullptr;
-    entry->mmapRegion = std::move(region);
-    return entry;
-  }
-  std::ifstream wavFile(spoolPath, std::ios::binary);
-  if (!wavFile) return nullptr;
-  wavFile.seekg(44);
-  if (!wavFile) return nullptr;
-  int sampleCount = (int)(payloadBytes / (int64_t)sizeof(float));
-  std::vector<float> tmp((size_t)sampleCount);
-  wavFile.read(reinterpret_cast<char *>(tmp.data()), static_cast<std::streamsize>(payloadBytes));
-  if (!wavFile && !wavFile.eof()) return nullptr;
-  entry->samples = std::move(tmp);
-  unlink(spoolPath.c_str());
-  return entry;
-}
-
 void pa_sweepOrphanedTempFiles(int maxAgeSec) {
   sweepDirByPrefix(pa_temp_dir(), "pa_off_", ".f32", maxAgeSec);
 }
@@ -1121,24 +1086,6 @@ bool pa_release_buffer(const std::string &bufferId) {
   return off || live;
 }
 
-std::vector<float> pa_read_f32_wav_spool_samples(const std::string &spoolPath) {
-  std::ifstream wavFile(spoolPath, std::ios::binary);
-  if (!wavFile) return {};
-  wavFile.seekg(0, std::ios::end);
-  std::streamoff fileSize = wavFile.tellg();
-  if (fileSize <= 44) return {};
-  wavFile.seekg(44);
-  if (!wavFile) return {};
-  size_t payloadBytes = (size_t)(fileSize - 44);
-  if (payloadBytes % sizeof(float) != 0) return {};
-  size_t sampleCount = payloadBytes / sizeof(float);
-  if (sampleCount == 0) return {};
-  std::vector<float> samples(sampleCount);
-  wavFile.read(reinterpret_cast<char *>(samples.data()), (std::streamsize)payloadBytes);
-  if (!wavFile && wavFile.gcount() != (std::streamsize)payloadBytes) return {};
-  return samples;
-}
-
 bool pa_populate_offline_from_source_if_empty(const std::string &targetBufferId,
                                               const std::string &sourceBufferId,
                                               std::string *errorCode, std::string *errorMessage) {
@@ -1194,56 +1141,4 @@ long pa_heap_origin_threshold_bytes() {
     pa_configure_threshold(6ULL * 1024ULL * 1024ULL * 1024ULL);
   }
   return gPaThresholdSnapshot.heapOriginThresholdBytes;
-}
-
-bool pa_transfer_offline_from_live(const std::string &liveBufferId, bool fullIfSpooled,
-                                   std::string *offlineBufferIdOut, std::string *errorCode,
-                                   std::string *errorMessage) {
-  auto live = pa_get_live_entry(liveBufferId);
-  if (!live) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-    if (errorMessage) *errorMessage = "Live buffer not found";
-    return false;
-  }
-  if (live->state != PaLiveEntry::FINISHED) {
-    if (errorCode) *errorCode = "AUDIO_TRANSFER_INVALID_STATE";
-    if (errorMessage) *errorMessage = "Live buffer must be finalized";
-    return false;
-  }
-  if (live->activeCursorCount() > 0) {
-    if (errorCode) *errorCode = "AUDIO_TRANSFER_CURSORS_ACTIVE";
-    if (errorMessage) *errorMessage = "Release cursors before transfer";
-    return false;
-  }
-
-  std::string offlineId = pa_generate_id("off");
-  std::shared_ptr<PaOfflineEntry> entry;
-  if (fullIfSpooled && live->hasActiveSpool && !live->spoolPath.empty()) {
-    entry = pa_create_offline_from_transferred_wav_spool(offlineId, live->spoolPath,
-                                                         live->sampleRate, live->channelCount);
-    if (!entry) {
-      if (errorCode) *errorCode = "AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
-      if (errorMessage) *errorMessage = "Failed to adopt live spool";
-      return false;
-    }
-    live->detachSpoolForTransfer();
-  } else {
-    auto samples = live->snapshotRing();
-    entry = pa_create_entry_with_threshold(offlineId, live->sampleRate, live->channelCount, samples);
-  }
-  if (!entry) {
-    if (errorCode) *errorCode = "AUDIO_INTERNAL_ERROR";
-    if (errorMessage) *errorMessage = "Failed to create offline from live";
-    return false;
-  }
-
-  {
-    std::lock_guard<std::mutex> lock(g_pa_mutex);
-    g_pa_offline[offlineId] = entry;
-    g_pa_live.erase(liveBufferId);
-    g_pa_invalidated_live_ids.insert(liveBufferId);
-  }
-  live->release();
-  if (offlineBufferIdOut) *offlineBufferIdOut = offlineId;
-  return true;
 }

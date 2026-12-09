@@ -1591,14 +1591,21 @@ static std::string pa_tempDir() {
 
     int effectiveTarget = pa_resolveEffectiveTargetSampleRateHz(options, live->sampleRate);
 
-    // fullIfSpooled always moves (same as Android): transfer/mmap-adopt (no WAV→.f32 double
-    // copy), the live id is invalidated and its storage freed. Another rate resamples the
-    // transferred buffer and releases it, so the spool is still adopted without a RAM copy.
+    // fullIfSpooled always moves (same shared C++ move as Android): the spool is read in place
+    // (adopted when the rate is kept), the new buffer is built first and only then the live id
+    // is invalidated and its storage freed, so a failure keeps the recording. No duplication.
     // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #9).
     if (modeStr == "fullIfSpooled") {
       std::string offlineId, errCode, errMsg;
-      if (!pa_move_live_to_offline_resampled(liveId, effectiveTarget, &offlineId, &errCode,
-                                             &errMsg)) {
+      bool moved = false;
+      try {
+        moved = pa_move_live_to_offline_resampled(liveId, effectiveTarget, &offlineId, &errCode,
+                                                  &errMsg);
+      } catch (const std::exception &e) {
+        errCode = "AUDIO_INTERNAL_ERROR";
+        errMsg = e.what();
+      }
+      if (!moved) {
         NSString *nsCode = errCode.empty() ? kPAErrInternalError
                                            : [NSString stringWithUTF8String:errCode.c_str()];
         NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from live"
@@ -1795,66 +1802,29 @@ static std::string pa_tempDir() {
       return;
     }
 
-    std::shared_ptr<PaLiveEntry> live;
-    {
-      std::lock_guard<std::mutex> lock(g_pa_mutex);
-      auto it = g_pa_live.find(liveId);
-      if (it == g_pa_live.end()) {
-        if (g_pa_invalidated_live_ids.find(liveId) != g_pa_invalidated_live_ids.end()) {
-          reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
-        } else {
-          reject(kPAErrBufferNotFound, @"Live buffer not found", nil);
-        }
-        return;
-      }
-      live = it->second;
+    // The same shared move as createOfflineAudioBufferFromLive 'fullIfSpooled' (Android too):
+    // a transfer keeps the live rate.
+    std::string offlineId, errCode, errMsg;
+    bool moved = false;
+    try {
+      moved = pa_move_live_to_offline_resampled(liveId, 0, &offlineId, &errCode, &errMsg);
+    } catch (const std::exception &e) {
+      errCode = "AUDIO_INTERNAL_ERROR";
+      errMsg = e.what();
     }
-
-    if (live->state != PaLiveEntry::FINISHED) {
-      reject(kPAErrTransferInvalidState, @"Live buffer must be finalized before transfer", nil);
+    if (!moved) {
+      NSString *nsCode = errCode.empty() ? kPAErrInternalError
+                                         : [NSString stringWithUTF8String:errCode.c_str()];
+      NSString *nsMsg = errMsg.empty() ? @"Failed to transfer live buffer to offline buffer"
+                                       : [NSString stringWithUTF8String:errMsg.c_str()];
+      reject(nsCode, nsMsg, nil);
       return;
     }
-
-    if (!live->hasActiveSpool || live->spoolPath.empty()) {
-      reject(kPAErrTransferSpoolUnavailable, @"Live buffer has no spool file to transfer", nil);
-      return;
-    }
-
-    if (live->activeCursorCount() > 0) {
-      reject(kPAErrTransferCursorsActive, @"Live buffer has active cursors and cannot be transferred", nil);
-      return;
-    }
-
-    std::string spoolPath = live->spoolPath;
-    std::string bufferId = pa_generate_id("off");
-    auto entry = pa_create_offline_from_transferred_wav_spool(
-      bufferId,
-      spoolPath,
-      live->sampleRate,
-      live->channelCount
-    );
+    auto entry = pa_get_offline_entry(offlineId);
     if (!entry) {
-      reject(kPAErrInternalError, @"Failed to transfer live spool to offline buffer", nil);
+      reject(kPAErrInternalError, @"Offline missing after transfer", nil);
       return;
     }
-
-    {
-      std::lock_guard<std::mutex> lock(g_pa_mutex);
-      auto it = g_pa_live.find(liveId);
-      if (it == g_pa_live.end()) {
-        if (g_pa_invalidated_live_ids.find(liveId) != g_pa_invalidated_live_ids.end()) {
-          reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
-        } else {
-          reject(kPAErrBufferNotFound, @"Live buffer not found", nil);
-        }
-        return;
-      }
-      it->second->detachSpoolForTransfer();
-      g_pa_live.erase(it);
-      g_pa_invalidated_live_ids.insert(liveId);
-      g_pa_offline[bufferId] = entry;
-    }
-
     resolve(entry->toDict());
   } @catch (NSException *e) {
     reject(kPAErrInternalError, e.reason, nil);
@@ -1916,6 +1886,7 @@ static std::string pa_tempDir() {
     int sr = (int)options.sampleRate();
     if (sr <= 0) { sr = 16000; }
     int ch = options.channelCount().has_value() ? (int)options.channelCount().value() : 1;
+    if (ch != 1) { reject(kPAErrInvalidArgument, @"Only mono (channelCount=1) is supported", nil); return; }
     // Capacities cross in ms (policy); the ring is sized in seconds internally.
     double ringSec = (options.ringMs().has_value() ? options.ringMs().value() : 60000.0) / 1000.0;
     if (ringSec <= 0) { reject(kPAErrInvalidArgument, @"ringMs must be > 0", nil); return; }

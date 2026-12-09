@@ -2725,6 +2725,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
       } catch (e: com.sherpaonnx.audio.pipeline.BufferInvalidatedException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED, e.message, e)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
       } catch (e: IllegalStateException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE, e.message, e)
       } catch (e: Exception) {

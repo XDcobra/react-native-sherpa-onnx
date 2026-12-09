@@ -137,7 +137,15 @@ internal object AudioBufferNative {
   external fun nativePopulateOfflineIfEmpty(targetBufferId: String, sourceBufferId: String): Boolean
 
   @JvmStatic external fun nativeUpgradeToMmap(bufferId: String)
-  @JvmStatic external fun nativeTransferFromLive(liveBufferId: String, fullIfSpooled: Boolean): String?
+
+  /**
+   * Moves a finalized live buffer into a new offline buffer at `targetRate` (`<= 0`: the live
+   * rate): the shared C++ move, which resamples first and invalidates the live id only on
+   * success. Returns `[bufferId, errorCode, errorMessage]`; `bufferId` is empty on failure
+   * and the live buffer is untouched.
+   */
+  @JvmStatic
+  external fun nativeMoveLiveToOffline(liveBufferId: String, targetRate: Int): Array<String>?
 
   /**
    * One PCM copy clone (same SR/channels).

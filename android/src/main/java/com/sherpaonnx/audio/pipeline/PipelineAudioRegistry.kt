@@ -117,22 +117,37 @@ object PipelineAudioRegistry {
           throw IllegalArgumentException("Live buffer not found: $liveBufferId")
         }
 
-    val fullIfSpooled = mode == "fullIfSpooled"
-    // windowSnapshot: copy ring without invalidating live; fullIfSpooled: transfer via C.
-    val entry =
-      if (mode == "windowSnapshot") {
-        val snap = live.snapshotRing()
-        createOfflineFromFloatArray(snap, live.sampleRate, live.channelCount)
-      } else {
-        val id =
-          AudioBufferNative.nativeTransferFromLive(liveBufferId, fullIfSpooled)
-            ?: throw IllegalStateException("transfer from live failed")
-        liveEntries.remove(liveBufferId)
-        OfflineEntry.wrap(id) ?: throw IllegalStateException("offline missing after transfer")
+    val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, live.sampleRate)
+    if (mode == "fullIfSpooled") {
+      // Moves the recording: the shared C++ move reads it in place, resamples into the new
+      // buffer and only then invalidates the live id, so a failure keeps the live buffer.
+      val result =
+        AudioBufferNative.nativeMoveLiveToOffline(liveBufferId, effectiveTarget)
+          ?: throw PipelineAudioException(
+            PipelineAudioErrorCodes.INTERNAL_ERROR,
+            "Failed to create offline buffer from live",
+          )
+      val id = result.getOrNull(0).orEmpty()
+      if (id.isEmpty()) {
+        val code = result.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: PipelineAudioErrorCodes.INTERNAL_ERROR
+        val message = result.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "Failed to create offline buffer from live"
+        if (code == PipelineAudioErrorCodes.BUFFER_INVALIDATED) throw BufferInvalidatedException(message)
+        throw PipelineAudioException(code, message)
       }
-    offlineEntries[entry.bufferId] = entry
+      liveEntries.remove(liveBufferId)
+      val moved =
+        OfflineEntry.wrap(id)
+          ?: throw PipelineAudioException(
+            PipelineAudioErrorCodes.INTERNAL_ERROR,
+            "Offline buffer missing after the move: $id",
+          )
+      offlineEntries[id] = moved
+      return moved
+    }
 
-    val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, entry.sampleRate)
+    // windowSnapshot: copy the ring without invalidating the live buffer.
+    val entry = createOfflineFromFloatArray(live.snapshotRing(), live.sampleRate, live.channelCount)
+    offlineEntries[entry.bufferId] = entry
     if (effectiveTarget == entry.sampleRate) return entry
     // The full-rate copy is only an intermediate: release it once resampled.
     try {
@@ -172,6 +187,8 @@ object PipelineAudioRegistry {
       throw TransferException(PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message ?: "")
     } catch (e: IllegalStateException) {
       throw TransferException(PipelineAudioErrorCodes.INVALID_STATE, e.message ?: "")
+    } catch (e: PipelineAudioException) {
+      throw TransferException(e.code, e.message ?: "")
     }
   }
 

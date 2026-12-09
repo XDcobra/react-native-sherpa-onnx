@@ -5,6 +5,7 @@
  * a spool turned on mid-session and a temporary spool keep their bookkeeping.
  */
 #include "AudioRegistry.h"
+#include "PaResample.h"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -78,6 +80,18 @@ bool Contiguous(const std::vector<float> &v) {
   return true;
 }
 
+// The float payload behind the 44-byte WAV header of a finalized spool.
+std::vector<float> ReadSpoolSamples(const std::string &path) {
+  std::ifstream f(path, std::ios::binary | std::ios::ate);
+  if (!f) return {};
+  const auto size = static_cast<int64_t>(f.tellg());
+  if (size <= 44 || (size - 44) % static_cast<int64_t>(sizeof(float)) != 0) return {};
+  std::vector<float> out(static_cast<size_t>(size - 44) / sizeof(float));
+  f.seekg(44);
+  f.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(size - 44));
+  return f ? out : std::vector<float>{};
+}
+
 }  // namespace
 
 TEST_F(LiveRetentionFixture, MaxSecondsKeepsTheNewestSecondsOnDisk) {
@@ -94,7 +108,7 @@ TEST_F(LiveRetentionFixture, MaxSecondsKeepsTheNewestSecondsOnDisk) {
   EXPECT_GE(bytes, 44 + 4 * 32000);
   EXPECT_LE(bytes, 44 + 4 * 40000);
   ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg));
-  const auto kept = pa_read_f32_wav_spool_samples(spoolPath);
+  const auto kept = ReadSpoolSamples(spoolPath);
   ASSERT_GE(kept.size(), 32000u);
   ASSERT_LE(kept.size(), 40000u);
   EXPECT_EQ(kept.back(), 159999.0f) << "the newest sample is kept";
@@ -117,7 +131,7 @@ TEST_F(LiveRetentionFixture, MaxSecondsTransferHoldsTheKeptTail) {
   AppendRamp(id, &next, 6, 999);
   ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg));
   std::string offlineId;
-  ASSERT_TRUE(pa_transfer_offline_from_live(id, true, &offlineId, &errCode, &errMsg)) << errMsg;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 0, &offlineId, &errCode, &errMsg)) << errMsg;
   auto offline = pa_get_offline_entry(offlineId);
   ASSERT_NE(offline, nullptr);
   const int n = offline->numSamples();

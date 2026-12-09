@@ -350,15 +350,32 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeUpgradeToMmap(JNIEnv 
   pa_upgradeToMmapIfNeeded(jstringToUtf8(env, bufferId));
 }
 
-JNIEXPORT jstring JNICALL
-Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeTransferFromLive(
-    JNIEnv *env, jclass, jstring liveBufferId, jboolean fullIfSpooled) {
+/**
+ * Moves a finalized live buffer into a new offline buffer at targetRate (<= 0 keeps the rate):
+ * the shared pa_move_live_to_offline_resampled. Returns {bufferId, "", ""} on success and
+ * {"", errorCode, errorMessage} on failure; a failed move leaves the live buffer untouched.
+ */
+JNIEXPORT jobjectArray JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeMoveLiveToOffline(
+    JNIEnv *env, jclass, jstring liveBufferId, jint targetRate) {
   std::string offlineId, errCode, errMsg;
-  if (!pa_transfer_offline_from_live(jstringToUtf8(env, liveBufferId), fullIfSpooled == JNI_TRUE,
-                                     &offlineId, &errCode, &errMsg)) {
-    return nullptr;
+  if (!pa_move_live_to_offline_resampled(jstringToUtf8(env, liveBufferId), targetRate,
+                                         &offlineId, &errCode, &errMsg)) {
+    offlineId.clear();
+    if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
   }
-  return utf8ToJstring(env, offlineId);
+  jclass stringClass = env->FindClass("java/lang/String");
+  if (!stringClass) return nullptr;
+  jobjectArray out = env->NewObjectArray(3, stringClass, nullptr);
+  env->DeleteLocalRef(stringClass);
+  if (!out) return nullptr;
+  const std::string values[3] = {offlineId, errCode, errMsg};
+  for (jsize i = 0; i < 3; ++i) {
+    jstring value = utf8ToJstring(env, values[i]);
+    env->SetObjectArrayElement(out, i, value);
+    if (value) env->DeleteLocalRef(value);
+  }
+  return out;
 }
 
 JNIEXPORT jstring JNICALL
