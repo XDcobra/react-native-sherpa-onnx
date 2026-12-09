@@ -111,6 +111,42 @@ TEST(PcmPlayerSession, RestartWhilePausedPlaysFromTheStart) {
     EXPECT_LT(f.session->getPositionUs(), 100000.0);
 }
 
+TEST(PcmPlayerSession, ResumeStartsAnEngineAnInterruptionStopped) {
+    Fixture f;
+    if (!f.ok) GTEST_SKIP() << "no audio engine on this host";
+    [f.session->audioEngine stop];
+    ASSERT_FALSE(f.session->audioEngine.isRunning);
+    EXPECT_TRUE(f.session->resume());
+    EXPECT_TRUE(f.session->audioEngine.isRunning);
+    EXPECT_TRUE(f.session->isPlaying.load());
+}
+
+TEST(PcmPlayerSession, ASeekWithPlayStartsAnEngineAnInterruptionStopped) {
+    Fixture f;
+    if (!f.ok) GTEST_SKIP() << "no audio engine on this host";
+    [f.session->audioEngine stop];
+    EXPECT_TRUE(f.session->resetForSeek(0, true));
+    EXPECT_TRUE(f.session->audioEngine.isRunning);
+    EXPECT_TRUE(f.session->isPlaying.load());
+}
+
+TEST(PcmPlayerSession, AFailedPipelineStaysStopped) {
+    Fixture f;
+    if (!f.ok) GTEST_SKIP() << "no audio engine on this host";
+    f.session->failPipeline("AUDIO_BUFFER_INVALIDATED", "released");
+    EXPECT_FALSE(f.session->resume());
+    EXPECT_FALSE(f.session->audioEngine.isRunning);
+    // A seek with play does not bring a failed player back; it stays paused.
+    EXPECT_TRUE(f.session->resetForSeek(0, true));
+    EXPECT_FALSE(f.session->isPlaying.load());
+}
+
+TEST(PcmPlayerSession, ResumeOfADestroyedSessionReturnsFalse) {
+    Fixture f;
+    f.session->destroy();
+    EXPECT_FALSE(f.session->resume());
+}
+
 TEST(PcmPlayerSession, ThePositionTimerSurvivesADestroy) {
     Fixture f;
     if (!f.ok) GTEST_SKIP() << "no audio engine on this host";

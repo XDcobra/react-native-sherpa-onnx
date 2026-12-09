@@ -152,13 +152,25 @@ void PcmPlayerSession::pause() {
 
 bool PcmPlayerSession::resume() {
     std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
-    if (destroyed || playerNode == nil) return true;
-    // A failed pipeline stops the engine; playing a node on a stopped engine raises.
-    if (terminalPipeline.load() || terminalOom.load() || !audioEngine.isRunning) return false;
+    if (destroyed || playerNode == nil) return false;
+    // A failed pipeline stops the engine for good; playing a node on a stopped engine raises.
+    if (terminalPipeline.load() || terminalOom.load() || !ensureEngineRunningLocked()) return false;
     heldPositionSamples.store(-1);
     [playerNode play];
     isPlaying.store(true);
     startPositionReporting();
+    return true;
+}
+
+bool PcmPlayerSession::ensureEngineRunningLocked() {
+    if (audioEngine == nil) return false;
+    if (audioEngine.isRunning) return true;
+    // An interruption or a configuration change stopped the engine (not a failure of the pipeline).
+    NSError *error = nil;
+    if (![audioEngine startAndReturnError:&error]) {
+        NSLog(@"PCM player engine restart failed playerId=%s error=%@", playerId.c_str(), error);
+        return false;
+    }
     return true;
 }
 
@@ -213,7 +225,7 @@ void PcmPlayerSession::stopPositionReporting() {
     }
 }
 
-void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback) {
+bool PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback) {
     std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
     // Increment generation to invalidate in-flight completion handlers
     drainGeneration.fetch_add(1);
@@ -239,14 +251,18 @@ void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumeP
 
     // Preserve prior play/pause intent — seek must not auto-resume.
     // A failed pipeline stops the engine (playing a node on a stopped engine raises): stay stopped.
-    if (resumePlayback && playerNode != nil && !terminalPipeline.load() && !terminalOom.load() &&
-        audioEngine != nil && audioEngine.isRunning) {
+    if (resumePlayback && playerNode != nil && !terminalPipeline.load() && !terminalOom.load()) {
+        if (!ensureEngineRunningLocked()) {
+            isPlaying.store(false);
+            return false;
+        }
         [playerNode play];
         isPlaying.store(true);
         startPositionReporting();
     } else {
         isPlaying.store(false);
     }
+    return true;
 }
 
 int64_t PcmPlayerSession::livePositionSamples() {

@@ -83,12 +83,18 @@ struct PcmPlayerSession : std::enable_shared_from_this<PcmPlayerSession> {
                             const std::atomic<bool> *keepRunning = nullptr);
     void markSourceExhausted();
     void pause();
-    /** Starts playback. Returns false without playing when the session failed (terminal) or its engine is not running. */
+    /**
+     * Starts playback. Returns false without playing when the session failed (terminal), was
+     * destroyed, or its engine is not running and cannot be started again (an interruption or a
+     * configuration change stops it).
+     */
     bool resume();
     void destroy();
     double getPositionUs();
     /** Absolute playback sample index from the node's render clock (seek base + frames rendered). */
     int64_t livePositionSamples();
+    /** Starts the engine again when an interruption or configuration change stopped it. Caller holds `lifecycleMutex`. */
+    bool ensureEngineRunningLocked();
     void startPositionReporting();
     void stopPositionReporting();
 
@@ -96,8 +102,10 @@ struct PcmPlayerSession : std::enable_shared_from_this<PcmPlayerSession> {
      * Reset playback state for seek. Stops playerNode, clears scheduled buffers,
      * resets counters. Caller must re-enqueue data after this.
      * Preserves prior play/pause intent when `resumePlayback` is false.
+     * Returns false when playback was requested but the stopped engine cannot be started again:
+     * the player then stays paused at the new position.
      */
-    void resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback = true);
+    bool resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback = true);
 };
 
 // Global player registry (thread-safe via g_pcm_player_mutex).

@@ -832,7 +832,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (!session->resume()) {
             // The pipeline failed meanwhile: report its code, not a generic failure.
             if (!so_reject_if_terminal_oom(session, reject)) {
-                reject(@"PCM_PLAYER_FAILED", @"Failed to resume PCM player: the audio engine is not running", nil);
+                reject(@"PCM_PLAYER_FAILED", @"Failed to resume PCM player: the audio engine could not be started", nil);
             }
             return;
         }
@@ -886,6 +886,9 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     }
 
     const bool resumePlayback = forcePlay || session->isPlaying.load();
+    // False when playback was requested but the stopped engine (interruption, configuration
+    // change) cannot be started again: the seek still moves the player, then rejects.
+    bool engineRestarted = true;
 
     if (liveEntry) {
         // Validate seek range for live buffers
@@ -910,7 +913,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         }
 
         // Reset session for seek (preserve pause)
-        session->resetForSeek(sampleIndex, resumePlayback);
+        engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
 
         // Start new drain from seek position
         int32_t gen = session->drainGeneration.load();
@@ -943,7 +946,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (sampleIndex > maxSamples) sampleIndex = maxSamples;
 
         // Reset session for seek (preserve pause)
-        session->resetForSeek(sampleIndex, resumePlayback);
+        engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
 
         // Restart bounded offline drain from seek position.
         int32_t gen = session->drainGeneration.load();
@@ -964,6 +967,12 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         return;
     }
 
+    if (!engineRestarted) {
+        if (!so_reject_if_terminal_oom(session, reject)) {
+            reject(@"PCM_PLAYER_FAILED", @"Failed to play PCM player after the seek: the audio engine could not be started", nil);
+        }
+        return;
+    }
     resolve(nil);
 }
 
