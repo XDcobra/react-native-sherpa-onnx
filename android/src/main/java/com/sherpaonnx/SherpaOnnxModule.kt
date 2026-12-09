@@ -3319,6 +3319,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             val wantFrames = minOf(chunkFrames.toLong(), span.endFrame - at).toInt()
             val wantSamples = wantFrames * channelCount
             val samplesRead = reader.readSamples(scratch, 0, wantSamples)
+            if (samplesRead <= 0) {
+              // A read inside the clamped span makes progress; zero would loop forever.
+              throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Short read at frame $at")
+            }
             if ((samplesRead % channelCount) != 0) {
               throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Invalid read alignment")
             }
