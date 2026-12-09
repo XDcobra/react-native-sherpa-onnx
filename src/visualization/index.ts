@@ -412,6 +412,8 @@ function normalizeOptions(
  * @throws {Error} `AUDIO_VISUALIZATION_INVALID_OPTIONS` — options are out of range or unsupported.
  * @throws {Error} `AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE` — `frameCount * barCount` exceeds 131072.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — pipeline buffer id is malformed.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released while computing.
+ * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — buffer source file was modified while computing.
  * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the native call or before `persist` writes.
  */
 export async function computeAudioVisualizationProfile(

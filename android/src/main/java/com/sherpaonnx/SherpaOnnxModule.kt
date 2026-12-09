@@ -3209,10 +3209,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   /** Save rejection code: a failed write of the output keeps one code on both platforms. */
   private fun saveFailureCode(code: String, message: String?): String =
-    if (code == com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.FILE_WRITE_FAILED ||
-      code == com.sherpaonnx.fileio.FileIOErrorCodes.WRITE_FAILED ||
-      message?.startsWith("AUDIO_FILE_WRITE_FAILED") == true
-    ) "AUDIO_SAVE_FILE_WRITE_FAILED" else code
+    when {
+      code == com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND ->
+        "AUDIO_SAVE_BUFFER_NOT_FOUND"
+      code == com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.FILE_WRITE_FAILED ||
+        code == com.sherpaonnx.fileio.FileIOErrorCodes.WRITE_FAILED ||
+        message?.startsWith("AUDIO_FILE_WRITE_FAILED") == true ->
+        "AUDIO_SAVE_FILE_WRITE_FAILED"
+      else -> code
+    }
 
   private fun sanitizeResolvedOutputPath(dest: ResolvedDestination?): String {
     val resolved = dest?.resolvedOutputPath?.trim().orEmpty()
@@ -3315,12 +3320,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             val wantSamples = wantFrames * channelCount
             val samplesRead = reader.readSamples(scratch, 0, wantSamples)
             if (samplesRead <= 0) {
-              // Offline buffers are immutable and spans are clamped to their length, so a
-              // short read means the buffer was released during the save. Fail instead of
-              // resolving with a truncated file.
-              throw IllegalArgumentException(
-                "Offline buffer not found: ${entry.bufferId} was released during the save"
-              )
+              // A read inside the clamped span makes progress; zero would loop forever.
+              throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Short read at frame $at")
             }
             if ((samplesRead % channelCount) != 0) {
               throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Invalid read alignment")
@@ -3658,7 +3659,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: RuntimeException) {
         cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
-        val code = if (msg.contains("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        val code = if (msg.removePrefix("AUDIO_SAVE_ENCODE_FAILED: ").startsWith("AUDIO_FILE_WRITE_FAILED"))
+          "AUDIO_SAVE_FILE_WRITE_FAILED"
         else if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
         else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
@@ -3854,17 +3856,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: RuntimeException) {
         cleanupOutputFile(dest?.outputPath, before)
         val msg = e.message ?: ""
-        val code = if (msg.contains("AUDIO_FILE_WRITE_FAILED")) "AUDIO_SAVE_FILE_WRITE_FAILED"
+        val code = if (msg.removePrefix("AUDIO_SAVE_ENCODE_FAILED: ").startsWith("AUDIO_FILE_WRITE_FAILED"))
+          "AUDIO_SAVE_FILE_WRITE_FAILED"
         else if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
         else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
-      } catch (e: IllegalStateException) {
-        cleanupOutputFile(dest?.outputPath, before)
-        if (e.message?.contains("AUDIO_SAVE_DESTINATION_INVALID") == true) {
-          promise.reject("AUDIO_SAVE_DESTINATION_INVALID", e.message, e)
-        } else {
-          promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
-        }
       } catch (e: Exception) {
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
