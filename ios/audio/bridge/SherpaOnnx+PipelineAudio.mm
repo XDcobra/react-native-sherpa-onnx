@@ -1591,12 +1591,14 @@ static std::string pa_tempDir() {
 
     int effectiveTarget = pa_resolveEffectiveTargetSampleRateHz(options, live->sampleRate);
 
-    // Same-SR fullIfSpooled: transfer/mmap-adopt (no WAV→.f32 double copy); invalidates live.
+    // fullIfSpooled always moves (same as Android): transfer/mmap-adopt (no WAV→.f32 double
+    // copy), the live id is invalidated and its storage freed. Another rate resamples the
+    // transferred buffer and releases it, so the spool is still adopted without a RAM copy.
     // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #9).
-    if (modeStr == "fullIfSpooled" && effectiveTarget == live->sampleRate) {
+    if (modeStr == "fullIfSpooled") {
       std::string offlineId, errCode, errMsg;
-      if (!pa_transfer_offline_from_live(liveId, /*fullIfSpooled=*/true, &offlineId, &errCode,
-                                         &errMsg)) {
+      if (!pa_move_live_to_offline_resampled(liveId, effectiveTarget, &offlineId, &errCode,
+                                             &errMsg)) {
         NSString *nsCode = errCode.empty() ? kPAErrInternalError
                                            : [NSString stringWithUTF8String:errCode.c_str()];
         NSString *nsMsg = errMsg.empty() ? @"Failed to create offline buffer from live"
@@ -1625,14 +1627,7 @@ static std::string pa_tempDir() {
         reject(kPAErrInvalidArgument, @"Resampling live→offline requires mono (channelCount=1)", nil);
         return;
       }
-      std::vector<float> pcm;
-      if (modeStr == "fullIfSpooled" && live->hasActiveSpool && live->state == PaLiveEntry::FINISHED &&
-          !live->spoolPath.empty()) {
-        pcm = pa_read_f32_wav_spool_samples(live->spoolPath);
-      }
-      if (pcm.empty()) {
-        pcm = live->snapshotRing();
-      }
+      std::vector<float> pcm = live->snapshotRing();
       std::vector<float> resampled;
       std::string resampleErr;
       if (!pa_resample_mono(pcm.data(), pcm.size(), live->sampleRate, effectiveTarget,

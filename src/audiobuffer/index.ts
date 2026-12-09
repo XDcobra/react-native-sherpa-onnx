@@ -992,8 +992,7 @@ export function createOfflineAudioBufferFromSamples(
  *   buffer stays valid.
  * - `targetSampleRateHz`: omit/`0` keeps the live rate; `> 0` forces that rate
  *   via the native band-limited resampler. The result is a resampled copy, and
- *   whether the live handle is invalidated follows `mode` as above (on iOS a
- *   resampled `fullIfSpooled` conversion copies and leaves the live handle valid).
+ *   whether the live handle is invalidated follows `mode` as above.
  *
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.

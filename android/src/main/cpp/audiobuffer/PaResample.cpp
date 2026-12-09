@@ -253,6 +253,37 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
   return Register(out, rate, channels, bufferIdOut, errorCode, errorMessage);
 }
 
+bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targetRate,
+                                       std::string *offlineBufferIdOut,
+                                       std::string *errorCode, std::string *errorMessage) {
+  auto live = pa_get_live_entry(liveBufferId);
+  if (!live) {
+    SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND", "Live buffer not found");
+    return false;
+  }
+  const int liveRate = live->sampleRate;
+  const int rate = targetRate > 0 ? targetRate : liveRate;
+  if (rate != liveRate && live->channelCount != 1) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
+             "Resampling live to offline requires mono (channelCount=1)");
+    return false;
+  }
+  std::string movedId;
+  if (!pa_transfer_offline_from_live(liveBufferId, /*fullIfSpooled=*/true, &movedId, errorCode,
+                                     errorMessage)) {
+    return false;
+  }
+  if (rate == liveRate) {
+    if (offlineBufferIdOut) *offlineBufferIdOut = movedId;
+    return true;
+  }
+  // The full-rate buffer is only an intermediate: release it once resampled.
+  const bool ok = pa_create_offline_from_offline_range(movedId, 0, -1, rate, offlineBufferIdOut,
+                                                       errorCode, errorMessage);
+  pa_release_buffer(movedId);
+  return ok;
+}
+
 bool pa_create_offline_from_samples_resampled(const float *samples, size_t count,
                                               int sampleRate, int targetRate,
                                               std::string *json,

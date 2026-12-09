@@ -337,7 +337,7 @@ When the target rate differs from the live rate, PCM is materialized and resampl
 | `'fullIfSpooled'` (default) | The recording is **moved** into the offline buffer. The live handle is invalid afterwards; any later use rejects with `AUDIO_BUFFER_INVALIDATED`. |
 | `'windowSnapshot'` | Only the current ring window is **copied**. The live buffer stays valid. |
 
-Resampling follows the mode: the result is a resampled copy, and the live handle is invalidated only if the mode moves it. On iOS a resampled `fullIfSpooled` conversion copies, so the live handle stays valid there; do not rely on that, and treat the handle as gone after any `fullIfSpooled` conversion.
+Resampling follows the mode: the result is a resampled copy, and the live handle is invalidated only if the mode moves it.
 
 To run several operations on one recording, convert once and copy from the offline buffer:
 

@@ -54,6 +54,19 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
                                           std::string *errorCode,
                                           std::string *errorMessage);
 
+/**
+ * Moves a finished live buffer into a new offline buffer at `targetRate`
+ * (`<= 0`: the live rate): the live id is invalidated and its storage freed,
+ * like `pa_transfer_offline_from_live`. At the live rate the offline buffer is
+ * the transferred one (a spool is adopted, not copied). At another rate the
+ * transferred buffer is only an intermediate: it is resampled into a new
+ * buffer and released. A multi-channel live buffer that needs resampling is
+ * rejected (`AUDIO_INVALID_ARGUMENT`) before anything is moved.
+ */
+bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targetRate,
+                                       std::string *offlineBufferIdOut,
+                                       std::string *errorCode, std::string *errorMessage);
+
 /** Same as `pa_create_offline_from_samples`, resampled to `targetRate` first. */
 bool pa_create_offline_from_samples_resampled(const float *samples, size_t count,
                                               int sampleRate, int targetRate,

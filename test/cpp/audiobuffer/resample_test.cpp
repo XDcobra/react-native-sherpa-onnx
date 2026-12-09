@@ -267,3 +267,44 @@ TEST_F(ResampleTest, FromSamplesResampled) {
   EXPECT_NE(json.find("\"numSamples\":16000"), std::string::npos) << json;
   pa_release_buffer(IdFromJson(json));
 }
+
+// fullIfSpooled with a new rate moves like the same-rate path: the live id is
+// invalidated and the offline copy is the resampled one.
+TEST_F(ResampleTest, MoveLiveResampledInvalidatesLiveAndReleasesIntermediate) {
+  const auto in = Sine(1000, 48000, 48000);
+  std::string id, code, msg;
+  ASSERT_TRUE(pa_create_live(48000, 1, 2.0, "", false, 0, &id, &code, &msg)) << msg;
+  ASSERT_TRUE(pa_append_samples_to_live(id, in.data(), in.size(), 48000, &code, &msg)) << msg;
+  ASSERT_TRUE(pa_finalize_live(id, &code, &msg)) << msg;
+
+  std::string offlineId;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 16000, &offlineId, &code, &msg)) << msg;
+  auto off = pa_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_EQ(off->sampleRate, 16000);
+  EXPECT_EQ(off->numSamples(), 16000);
+
+  EXPECT_EQ(pa_get_live_entry(id), nullptr);
+  std::vector<float> one(1, 0.f);
+  code.clear();
+  EXPECT_FALSE(pa_append_samples_to_live(id, one.data(), one.size(), 48000, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_BUFFER_INVALIDATED");
+  EXPECT_TRUE(pa_release_buffer(offlineId));
+  // Releasing the already moved live id is a harmless no-op.
+  EXPECT_FALSE(pa_release_buffer(id));
+}
+
+TEST_F(ResampleTest, MoveLiveAtSameRateKeepsTransferredBuffer) {
+  const auto in = Sine(1000, 16000, 16000);
+  std::string id, code, msg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &code, &msg)) << msg;
+  ASSERT_TRUE(pa_append_samples_to_live(id, in.data(), in.size(), 16000, &code, &msg)) << msg;
+  ASSERT_TRUE(pa_finalize_live(id, &code, &msg)) << msg;
+  std::string offlineId;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 0, &offlineId, &code, &msg)) << msg;
+  auto off = pa_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_EQ(off->sampleRate, 16000);
+  EXPECT_EQ(pa_get_live_entry(id), nullptr);
+  EXPECT_TRUE(pa_release_buffer(offlineId));
+}
