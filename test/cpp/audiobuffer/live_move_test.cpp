@@ -316,3 +316,50 @@ TEST_F(LiveMoveFixture, TemporaryPathSpoolIsDeletedOnReleaseAndFailedMove) {
   EXPECT_TRUE(pa_release_buffer(empty));
   EXPECT_FALSE(fs::exists(Spool("acc_empty.wav")));
 }
+
+TEST_F(LiveMoveFixture, NegativeTargetRateIsRejectedAndTheLiveBufferStaysValid) {
+  const auto in = Ramp(kSmallSamples);
+  const std::string id = MakeLive(16000, in, "neg_rate.wav", true);
+  std::string off, code, msg;
+  EXPECT_FALSE(pa_move_live_to_offline_resampled(id, -16000, &off, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  EXPECT_NE(pa_get_live_entry(id), nullptr);
+  EXPECT_FALSE(pa_is_live_invalidated(id));
+  EXPECT_TRUE(fs::exists(Spool("neg_rate.wav")));
+  EXPECT_FALSE(pa_create_offline_from_samples_resampled(in.data(), in.size(), 16000, -1, nullptr,
+                                                        &code, &msg));
+  EXPECT_EQ(code, "AUDIO_INVALID_ARGUMENT");
+  EXPECT_TRUE(pa_release_buffer(id));
+}
+
+TEST_F(LiveMoveFixture, MoveHandsOutTheIdOnlyOnSuccess) {
+  const auto in = Ramp(kSmallSamples);
+  const std::string ok = MakeLive(16000, in, "", false);
+  std::string off, code, msg;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(ok, 0, &off, &code, &msg)) << msg;
+  EXPECT_FALSE(off.empty());
+  EXPECT_TRUE(pa_release_buffer(off));
+
+  std::string failedId, rec;
+  PaLiveSpoolOptions spool;
+  ASSERT_TRUE(pa_create_live(16000, 1, 1.0, spool, false, 0, &rec, &code, &msg)) << msg;
+  EXPECT_FALSE(pa_move_live_to_offline_resampled(rec, 0, &failedId, &code, &msg));  // not finalized
+  EXPECT_TRUE(failedId.empty());
+  EXPECT_TRUE(pa_release_buffer(rec));
+}
+
+TEST_F(LiveMoveFixture, FinalizedLiveHasASealedSpoolHeader) {
+  // FINISHED is published after the spool header is written: a reader that sees the state
+  // finds the data size in the header.
+  const auto in = Ramp(kSmallSamples);
+  const std::string id = MakeLive(16000, in, "sealed.wav", false);
+  auto live = pa_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  EXPECT_EQ(live->state, PaLiveEntry::FINISHED);
+  std::ifstream f(Spool("sealed.wav"), std::ios::binary);
+  f.seekg(40);
+  uint32_t dataSize = 0;
+  f.read(reinterpret_cast<char *>(&dataSize), 4);
+  EXPECT_EQ(dataSize, in.size() * sizeof(float));
+  EXPECT_TRUE(pa_release_buffer(id));
+}

@@ -1630,6 +1630,10 @@ static std::string pa_tempDir() {
       // windowSnapshot — keep live registered.
       auto snapshot = live->snapshotRing();
       entry = pa_create_entry_with_threshold(bufferId, live->sampleRate, live->channelCount, snapshot);
+    } else if (live->totalSamplesWritten <= 0) {
+      // An empty ring gives an empty buffer at the new rate (same as the move and Android).
+      std::vector<float> none;
+      entry = pa_create_entry_with_threshold(bufferId, effectiveTarget, 1, none);
     } else {
       if (live->channelCount != 1) {
         reject(kPAErrInvalidArgument, @"Resampling live→offline requires mono (channelCount=1)", nil);

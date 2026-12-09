@@ -358,20 +358,43 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeUpgradeToMmap(JNIEnv 
 JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeMoveLiveToOffline(
     JNIEnv *env, jclass, jstring liveBufferId, jint targetRate) {
-  std::string offlineId, errCode, errMsg;
-  if (!pa_move_live_to_offline_resampled(jstringToUtf8(env, liveBufferId), targetRate,
-                                         &offlineId, &errCode, &errMsg)) {
-    offlineId.clear();
-    if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
-  }
+  // The result array comes first: once the move commits there is no way back, so nothing
+  // after it may fail for want of the array.
   jclass stringClass = env->FindClass("java/lang/String");
   if (!stringClass) return nullptr;
   jobjectArray out = env->NewObjectArray(3, stringClass, nullptr);
   env->DeleteLocalRef(stringClass);
   if (!out) return nullptr;
+
+  const std::string liveId = jstringToUtf8(env, liveBufferId);
+  std::string offlineId, errCode, errMsg;
+  bool moved = false;
+  try {
+    moved = pa_move_live_to_offline_resampled(liveId, targetRate, &offlineId, &errCode, &errMsg);
+  } catch (...) {
+    // The id is assigned before the move commits: a live buffer that is gone with an id
+    // in hand was moved and is reported as such, else the move did not happen.
+    moved = !offlineId.empty() && pa_is_live_invalidated(liveId);
+    if (!moved) {
+      errCode = "AUDIO_INTERNAL_ERROR";
+      errMsg = "Moving the live buffer failed";
+    }
+  }
+  if (!moved) {
+    offlineId.clear();
+    if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
+  } else {
+    errCode.clear();
+    errMsg.clear();
+  }
   const std::string values[3] = {offlineId, errCode, errMsg};
   for (jsize i = 0; i < 3; ++i) {
     jstring value = utf8ToJstring(env, values[i]);
+    if (!value && !values[i].empty()) {
+      // Cannot report a committed move: free the new buffer instead of leaking its id.
+      if (moved) pa_release_buffer(offlineId);
+      return nullptr;
+    }
     env->SetObjectArrayElement(out, i, value);
     if (value) env->DeleteLocalRef(value);
   }

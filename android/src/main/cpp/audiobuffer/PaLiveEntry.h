@@ -722,10 +722,14 @@ struct PaLiveEntry {
   }
 
   void finalize_() {
-    if (state == FINISHED) return;
-    state = FINISHED;
-
-    finalizeSpoolFile_();
+    {
+      // FINISHED is published only once the spool header is written and the file closed (both
+      // under spoolWriteMutex): whoever sees FINISHED, and takes the mutex, finds a sealed file.
+      std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
+      if (state == FINISHED) return;
+      sealSpoolFileLocked_();
+      state = FINISHED;
+    }
 
     flushPendingFramesAppended();
 
@@ -741,6 +745,11 @@ struct PaLiveEntry {
   /** Writes the WAV sizes into the spool header and closes it. */
   void finalizeSpoolFile_() {
     std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
+    sealSpoolFileLocked_();
+  }
+
+  /** Caller holds spoolWriteMutex. */
+  void sealSpoolFileLocked_() {
     if (hasActiveSpool && spoolFile.is_open()) {
       spoolFile.flush();
       int64_t dataSize = spoolSamplesWritten * 4;
@@ -827,6 +836,18 @@ struct PaLiveEntry {
     // newest seconds of a capped one) or the ring's oldest.
     cursors[id] = { id, oldestRetainedPos() };
     return id;
+  }
+
+  /**
+   * Runs `commit` while no cursor can be created or closed; returns false, without running
+   * it, when a cursor is open. Keeps a check for "no cursors" true until the commit is done.
+   */
+  template <typename F>
+  bool commitIfNoCursors(F &&commit) {
+    std::lock_guard<std::mutex> cLock(cursorMutex);
+    if (!cursors.empty()) return false;
+    commit();
+    return true;
   }
 
   int activeCursorCount() {

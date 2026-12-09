@@ -232,6 +232,10 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
              "range lies outside the source audio");
     return false;
   }
+  if (targetRate < 0) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT", "targetSampleRateHz must be >= 0");
+    return false;
+  }
   const int srcRate = view.sampleRate;
   const int rate = targetRate > 0 ? targetRate : srcRate;
   if (rate != srcRate && channels != 1) {
@@ -269,6 +273,10 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
     }
     return false;
   }
+  if (targetRate < 0) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT", "targetSampleRateHz must be >= 0");
+    return false;
+  }
   const int liveRate = live->sampleRate;
   const int channels = std::max(live->channelCount, 1);
   const int rate = targetRate > 0 ? targetRate : liveRate;
@@ -277,7 +285,13 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
              "Resampling live to offline requires mono (channelCount=1)");
     return false;
   }
-  if (live->state != PaLiveEntry::FINISHED) {
+  bool finished = false;
+  {
+    // finalize_() publishes FINISHED under this mutex, after sealing the spool file.
+    std::lock_guard<std::mutex> lock(live->spoolWriteMutex);
+    finished = live->state == PaLiveEntry::FINISHED;
+  }
+  if (!finished) {
     SetError(errorCode, errorMessage, "AUDIO_TRANSFER_INVALID_STATE",
              "Live buffer must be finalized");
     return false;
@@ -300,6 +314,8 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
     const float *in = nullptr;
     size_t frames = 0;
     if (live->hasActiveSpool && !live->spoolPath.empty()) {
+      // finalize_() seals the file under this mutex, so under it the file is complete.
+      std::lock_guard<std::mutex> sealed(live->spoolWriteMutex);
       struct stat st {};
       if (stat(live->spoolPath.c_str(), &st) != 0 || st.st_size < 44 ||
           ((static_cast<int64_t>(st.st_size) - 44) % static_cast<int64_t>(sizeof(float))) != 0) {
@@ -326,7 +342,8 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
 
     std::shared_ptr<PaOfflineEntry> entry;
     if (rate == liveRate) {
-      if (spool && static_cast<long>(spool->length) >= pa_file_origin_threshold_bytes()) {
+      if (spool && static_cast<int64_t>(spool->length) >=
+                   static_cast<int64_t>(pa_file_origin_threshold_bytes())) {
         // Adopt the spool file: the offline buffer maps it, nothing is copied. Only a file the
         // SDK made (a temporary spool) goes away with the buffer; a caller's path is kept.
         entry = std::make_shared<PaOfflineEntry>();
@@ -359,17 +376,39 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
                "Failed to create offline from live");
       return false;
     }
-    // Keep the file while the move can still roll back.
-    if (adoptedFile) entry->mmapRegion->deleteOnRelease = false;
+    // An adopted file stays (deleteOnRelease is false) until the move has committed.
     spool.reset();
 
-    {
+    // The id is handed out before the commit so a caller that loses control after it can
+    // still report the new buffer; failures return false and the id is not used then.
+    if (offlineBufferIdOut) *offlineBufferIdOut = offlineId;
+    // Commit: with no cursor able to appear and the live id still registered (a release
+    // since the checks above would otherwise be moved back to life), swap the ids.
+    bool stillLive = true;
+    const bool noCursors = live->commitIfNoCursors([&] {
       std::lock_guard<std::mutex> lock(g_pa_mutex);
+      auto it = g_pa_live.find(liveBufferId);
+      if (it == g_pa_live.end() || it->second != live) {
+        stillLive = false;
+        return;
+      }
       g_pa_offline[offlineId] = entry;
       offlineRegistered = true;
-      g_pa_live.erase(liveBufferId);
+      g_pa_live.erase(it);
       liveErased = true;
       g_pa_invalidated_live_ids.insert(liveBufferId);
+    });
+    if (!noCursors) {
+      if (offlineBufferIdOut) offlineBufferIdOut->clear();
+      SetError(errorCode, errorMessage, "AUDIO_TRANSFER_CURSORS_ACTIVE",
+               "Release cursors before moving the live buffer");
+      return false;
+    }
+    if (!stillLive) {
+      if (offlineBufferIdOut) offlineBufferIdOut->clear();
+      SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND",
+               "Live buffer was released during the move");
+      return false;
     }
     // Committed: the recording lives in the new buffer. Cleanup below cannot undo the move.
     try {
@@ -377,11 +416,11 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
         entry->mmapRegion->deleteOnRelease = live->isTemporarySpool;
         live->detachSpoolForTransfer();
       }
-      // Frees the ring and, for a temporary spool that was not adopted, deletes the file.
+      // Frees the ring; a temporary spool that was not adopted is deleted with it (an
+      // adopted file was detached above, so it stays for the offline buffer).
       live->release();
     } catch (...) {
     }
-    if (offlineBufferIdOut) *offlineBufferIdOut = offlineId;
     return true;
   } catch (const std::exception &e) {
     // Never leave a registered id behind a failed move: put the live buffer back.
@@ -393,6 +432,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
         g_pa_invalidated_live_ids.erase(liveBufferId);
       }
     }
+    if (offlineBufferIdOut) offlineBufferIdOut->clear();
     SetError(errorCode, errorMessage, "AUDIO_INTERNAL_ERROR", e.what());
     return false;
   }
@@ -406,6 +446,10 @@ bool pa_create_offline_from_samples_resampled(const float *samples, size_t count
   if (samples == nullptr || count == 0 || sampleRate <= 0) {
     SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT",
              "Invalid audio samples or format");
+    return false;
+  }
+  if (targetRate < 0) {
+    SetError(errorCode, errorMessage, "AUDIO_INVALID_ARGUMENT", "targetSampleRateHz must be >= 0");
     return false;
   }
   const int rate = targetRate > 0 ? targetRate : sampleRate;

@@ -114,7 +114,10 @@ object PipelineAudioRegistry {
             "Live buffer was transferred and is invalidated: $liveBufferId",
           )
         } else {
-          throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+          throw PipelineAudioException(
+            PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
+            "Live buffer not found: $liveBufferId",
+          )
         }
 
     val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, live.sampleRate)
@@ -135,18 +138,26 @@ object PipelineAudioRegistry {
         throw PipelineAudioException(code, message)
       }
       liveEntries.remove(liveBufferId)
+      // The move is committed (the live id is gone). A handle that cannot be built must not
+      // leave the new buffer behind unreported: free it and say what happened.
       val moved =
         OfflineEntry.wrap(id)
-          ?: throw PipelineAudioException(
-            PipelineAudioErrorCodes.INTERNAL_ERROR,
-            "Offline buffer missing after the move: $id",
-          )
+          ?: run {
+            AudioBufferNative.nativeRelease(id)
+            throw PipelineAudioException(
+              PipelineAudioErrorCodes.INTERNAL_ERROR,
+              "The live buffer $liveBufferId was moved but its offline buffer $id could not be opened; it was released",
+            )
+          }
       offlineEntries[id] = moved
       return moved
     }
 
-    // windowSnapshot: copy the ring without invalidating the live buffer.
-    val entry = createOfflineFromFloatArray(live.snapshotRing(), live.sampleRate, live.channelCount)
+    // windowSnapshot: copy the ring without invalidating the live buffer. An empty ring
+    // gives an empty buffer (at the new rate), like the move and iOS.
+    val ring = live.snapshotRing()
+    if (ring.isEmpty()) return createEmptyOffline(effectiveTarget, live.channelCount)
+    val entry = createOfflineFromFloatArray(ring, live.sampleRate, live.channelCount)
     offlineEntries[entry.bufferId] = entry
     if (effectiveTarget == entry.sampleRate) return entry
     // The full-rate copy is only an intermediate: release it once resampled.
@@ -266,7 +277,9 @@ object PipelineAudioRegistry {
   }
 
   private fun resolveEffectiveTargetSampleRateHz(target: Int?, sourceRate: Int): Int {
-    if (target == null || target <= 0) return sourceRate
+    // null / 0 keep the source rate; a negative rate is an error (same as iOS).
+    require(target == null || target >= 0) { "targetSampleRateHz must be >= 0" }
+    if (target == null || target == 0) return sourceRate
     return target
   }
 
