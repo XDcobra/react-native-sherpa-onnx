@@ -911,6 +911,7 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
     events,
     frames,
   });
+  cases.push(...(await audioMoveResampleChecks()));
   try {
     await createEmptyLiveAudioBuffer({
       retention: { mode: 'maxDuration', maxMs: Number.NaN },
@@ -923,6 +924,63 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
       code: codeOf(e),
     });
   }
+  return cases;
+}
+
+/**
+ * Moving a live recording to another rate invalidates the live id: it rejects with
+ * `AUDIO_BUFFER_INVALIDATED`, releasing it resolves, and it is still invalidated after.
+ */
+async function audioMoveResampleChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const live = await createEmptyLiveAudioBuffer({
+    sampleRate: 48000,
+    ringMs: 1000,
+    retention: { mode: 'maxDuration', maxMs: 60000 },
+  });
+  // 1.5 s at 48 kHz, longer than the 1 s ring: the move reads the spool.
+  const chunk = 4800;
+  for (let at = 0; at < 72000; at += chunk) {
+    const pcm = new Float32Array(chunk);
+    for (let i = 0; i < chunk; i++) pcm[i] = Math.sin((at + i) / 50) * 0.5;
+    appendSamplesToLiveAudioBuffer(live, pcm, 48000);
+  }
+  await finalizeLiveAudioBuffer(live);
+  const moved = await createOfflineAudioBufferFromLive(live, {
+    mode: 'fullIfSpooled',
+    targetSampleRateHz: 16000,
+  });
+  const infoCode = async () => {
+    try {
+      await getPipelineAudioBufferInfo(live);
+      return 'resolved';
+    } catch (e) {
+      return codeOf(e);
+    }
+  };
+  const afterMove = await infoCode();
+  let released = true;
+  await releasePipelineAudioBuffer(live).catch(() => {
+    released = false;
+  });
+  const afterRelease = await infoCode();
+  await releasePipelineAudioBuffer(moved).catch(() => undefined);
+  cases.push({
+    name: 'audio_move_resampled_gives_the_new_rate',
+    ok: moved.info.sampleRate === 16000 && moved.info.numSamples === 24000,
+    sampleRate: moved.info.sampleRate,
+    numSamples: moved.info.numSamples,
+  });
+  cases.push({
+    name: 'audio_move_invalidates_live_until_after_release',
+    ok:
+      afterMove === 'AUDIO_BUFFER_INVALIDATED' &&
+      released &&
+      afterRelease === 'AUDIO_BUFFER_INVALIDATED',
+    afterMove,
+    released,
+    afterRelease,
+  });
   return cases;
 }
 
