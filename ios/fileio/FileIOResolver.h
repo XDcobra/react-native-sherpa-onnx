@@ -3,6 +3,8 @@
 
 #import <Foundation/Foundation.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 // FILEIO_* error codes matching the JS side
 extern NSString * const kFIOErrInvalidArgument;
 extern NSString * const kFIOErrUnsupportedLocationKind;
@@ -74,9 +76,9 @@ extern NSString * const kFIOErrPathTraversalBlocked;
  * document/ and pdf/: require a seekable filesystem path (no stream copy).
  * Does not cleanup [handle]; caller still owns it.
  */
-+ (nullable NSString *)seekableFilePathFromHandle:(FileIOReadHandle *)handle
-                                   openFailedCode:(NSString *)openFailedCode
-                                           logTag:(NSString *)logTag
++ (nullable NSString *)seekableFilePathFromHandle:(nullable FileIOReadHandle *)handle
+                                   openFailedCode:(nullable NSString *)openFailedCode
+                                           logTag:(nullable NSString *)logTag
                                             error:(NSString * _Nullable * _Nullable)errorCode
                                           message:(NSString * _Nullable * _Nullable)errorMessage;
 
@@ -86,8 +88,8 @@ extern NSString * const kFIOErrPathTraversalBlocked;
  * `Caches/fileio_nofd/<sha256>` with a cache hit on reuse.
  * Does not cleanup [handle]; caller still owns it.
  */
-+ (nullable NSString *)demuxableFilePathFromHandle:(FileIOReadHandle *)handle
-                                            source:(NSDictionary *)source
++ (nullable NSString *)demuxableFilePathFromHandle:(nullable FileIOReadHandle *)handle
+                                            source:(nullable NSDictionary *)source
                                             error:(NSString * _Nullable * _Nullable)errorCode
                                           message:(NSString * _Nullable * _Nullable)errorMessage;
 
@@ -95,11 +97,13 @@ extern NSString * const kFIOErrPathTraversalBlocked;
 + (void)unpinNofdPath:(NSString *)path;
 + (void)retainNofdPinForBuffer:(NSString *)bufferId path:(NSString *)path;
 + (void)releaseNofdPinForBuffer:(NSString *)bufferId;
-+ (void)configureNoFdCacheMaxBytes:(NSNumber *)maxBytes
-                          maxAgeMs:(NSNumber *)maxAgeMs
++ (void)configureNoFdCacheMaxBytes:(nullable NSNumber *)maxBytes
+                          maxAgeMs:(nullable NSNumber *)maxAgeMs
                              error:(NSString * _Nullable * _Nullable)errorCode
                            message:(NSString * _Nullable * _Nullable)errorMessage;
 
 @end
+
+NS_ASSUME_NONNULL_END
 
 #endif /* FileIOResolver_h */

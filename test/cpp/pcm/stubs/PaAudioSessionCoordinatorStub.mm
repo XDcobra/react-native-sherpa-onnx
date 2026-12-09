@@ -15,6 +15,10 @@
   return instance;
 }
 
++ (BOOL)appPlaysAudioInBackground {
+  return NO;
+}
+
 - (void)acquireIntent:(PaAudioSessionIntent *)intent {
 }
 
@@ -23,6 +27,41 @@
 }
 
 - (void)releaseIntent:(NSString *)ownerId {
+}
+
+- (BOOL)reactivateWithError:(NSError **)error {
+  return YES;
+}
+
+- (void)setSessionEventHandler:(PaSessionEventHandler)handler {
+}
+
+- (BOOL)interrupted {
+  return NO;
+}
+
+- (BOOL)configurePolicy:(PaAudioSessionPolicy *)policy error:(NSError **)error {
+  return YES;
+}
+
+- (BOOL)setRoutePreferenceInput:(NSString *)inputId
+                         output:(NSString *)outputId
+                          error:(NSError **)error {
+  return YES;
+}
+
+- (void)clearRoutePreference {
+}
+
+- (NSString *)clearPreferredInput {
+  return nil;
+}
+
+- (NSDictionary *)stateSnapshot {
+  return @{};
+}
+
+- (void)resetAll {
 }
 
 @end
