@@ -41,7 +41,7 @@ void PcmPlayerSession::failPipeline(const std::string &code, const std::string &
     // concurrently. The session stays registered (the app destroys it).
     std::string intent;
     {
-        std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+        std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
         if (destroyed) return;
         stopPositionReporting();
         if (playerNode != nil) [playerNode stop];
@@ -138,7 +138,7 @@ void PcmPlayerSession::markSourceExhausted() {
 }
 
 void PcmPlayerSession::pause() {
-    std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+    std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
     if (destroyed || playerNode == nil) return;
     stopPositionReporting();
     // Capture the playhead before the node stops rendering: while paused
@@ -151,7 +151,7 @@ void PcmPlayerSession::pause() {
 }
 
 bool PcmPlayerSession::resume() {
-    std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+    std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
     if (destroyed || playerNode == nil) return true;
     // A failed pipeline stops the engine; playing a node on a stopped engine raises.
     if (terminalPipeline.load() || terminalOom.load() || !audioEngine.isRunning) return false;
@@ -181,12 +181,19 @@ void PcmPlayerSession::startPositionReporting() {
         (uint64_t)interval * NSEC_PER_MSEC,
         ((uint64_t)interval * NSEC_PER_MSEC) / 5
     );
-    PcmPlayerSession *session = this;
+    // The handler holds the session weakly: it cannot touch one that destroy() and the last
+    // owner already let go of, and it reads the callback under the lock destroy() clears it with.
+    std::weak_ptr<PcmPlayerSession> weak = weak_from_this();
     dispatch_source_set_event_handler(timer, ^{
-        if (session->destroyed || !session->isPlaying.load()) {
+        auto session = weak.lock();
+        if (!session || session->destroyed || !session->isPlaying.load()) {
             return;
         }
-        auto cb = session->onPositionCallback;
+        std::function<void(double)> cb;
+        {
+            std::lock_guard<std::mutex> lock(session->timerMutex);
+            cb = session->onPositionCallback;
+        }
         if (cb) {
             cb(session->getPositionUs());
         }
@@ -207,7 +214,7 @@ void PcmPlayerSession::stopPositionReporting() {
 }
 
 void PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback) {
-    std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+    std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
     // Increment generation to invalidate in-flight completion handlers
     drainGeneration.fetch_add(1);
     stopPositionReporting();
@@ -264,7 +271,7 @@ double PcmPlayerSession::getPositionUs() {
 void PcmPlayerSession::destroy() {
     std::string intent;
     {
-        std::lock_guard<std::recursive_mutex> lifecycle(lifecycleMutex);
+        std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
         if (destroyed) return;
         destroyed = true;
         isPlaying.store(false);
@@ -285,7 +292,10 @@ void PcmPlayerSession::destroy() {
         audioEngine = nil;
         audioFormat = nil;
         onEndedCallback = nullptr;
-        onPositionCallback = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(timerMutex);
+            onPositionCallback = nullptr;
+        }
         intent = audioIntentId;
     }
     // Idempotent: failPipeline may have released it already.

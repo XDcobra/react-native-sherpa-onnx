@@ -14,7 +14,7 @@
 #include <string>
 #include <unordered_map>
 
-struct PcmPlayerSession {
+struct PcmPlayerSession : std::enable_shared_from_this<PcmPlayerSession> {
     std::string playerId;
     std::string bufferId;
     int32_t sampleRate = 0;
@@ -22,17 +22,18 @@ struct PcmPlayerSession {
     __strong AVAudioEngine *audioEngine = nil;
     __strong AVAudioPlayerNode *playerNode = nil;
     __strong AVAudioFormat *audioFormat = nil;
-    bool destroyed = false;
+    /** Set once by destroy(); read from the timer queue and the completion queue too. */
+    std::atomic<bool> destroyed{false};
     /** Audio-session intent owned by this session (unique per session, so a reused player id cannot drop another player's intent). Empty until acquired. */
     std::string audioIntentId;
-    /** Serializes the timer/node/engine start and stop of failPipeline, pause, resume, resetForSeek and destroy. */
-    std::recursive_mutex lifecycleMutex;
-    /** Guards `positionTimer` only (also taken from render completion handlers, never held across node calls). */
+    /** Serializes the timer/node/engine start and stop of failPipeline, pause, resume, resetForSeek and destroy (none of them re-enters another). */
+    std::mutex lifecycleMutex;
+    /** Guards `positionTimer` and `onPositionCallback` (also taken from the audio completion queue, never held across node calls). */
     std::mutex timerMutex;
 
     // ---- onEnded support ----
     std::function<void()> onEndedCallback;
-    /** Native playhead push while playing; invoked on the timer queue. */
+    /** Native playhead push while playing; invoked on the timer queue. Read and cleared under `timerMutex`. */
     std::function<void(double positionUs)> onPositionCallback;
     std::atomic<int32_t> buffersInFlight{0};
     std::atomic<bool> sourceExhausted{false};

@@ -110,3 +110,17 @@ TEST(PcmPlayerSession, RestartWhilePausedPlaysFromTheStart) {
     EXPECT_TRUE(f.session->isPlaying.load());
     EXPECT_LT(f.session->getPositionUs(), 100000.0);
 }
+
+TEST(PcmPlayerSession, ThePositionTimerSurvivesADestroy) {
+    Fixture f;
+    if (!f.ok) GTEST_SKIP() << "no audio engine on this host";
+    std::atomic<int> ticks{0};
+    f.session->onPositionCallback = [&](double) { ticks.fetch_add(1); };
+    f.PlayToTheEnd(3000);
+    f.session->startPositionReporting();
+    ASSERT_TRUE(WaitFor([&] { return ticks.load() > 0; }, 2000));
+    f.session->destroy();
+    const int after = ticks.load();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_LE(ticks.load(), after + 1);
+}
