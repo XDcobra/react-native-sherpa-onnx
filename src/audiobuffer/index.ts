@@ -235,6 +235,21 @@ function getFloat32ArrayBuffer(samples: Float32Array): ArrayBuffer {
   return copy.buffer;
 }
 
+/** An omitted or 0 target keeps the source rate; a negative or non-finite one is an error. */
+function assertTargetSampleRateHz(targetSampleRateHz: unknown): void {
+  if (
+    targetSampleRateHz !== undefined &&
+    (typeof targetSampleRateHz !== 'number' ||
+      !Number.isFinite(targetSampleRateHz) ||
+      targetSampleRateHz < 0)
+  ) {
+    throw sdkError(
+      PipelineAudioErrorCode.INVALID_ARGUMENT,
+      'targetSampleRateHz must be a finite number >= 0'
+    );
+  }
+}
+
 function resolveTargetSampleRateHz(
   targetSampleRateHz: number | undefined,
   defaultValue: number
@@ -984,8 +999,9 @@ export function createOfflineAudioBufferFromSamples(
  * Create an offline audio buffer from a live buffer.
  *
  * - `mode: "fullIfSpooled"` (default): **moves** the recording into the new
- *   offline buffer (a spool is adopted or read in place, no duplication; falls
- *   back to the ring if there is no spool). The live buffer must be finalized
+ *   offline buffer (a spool is adopted or read in place, no duplication; only a
+ *   live buffer created with `retention: 'none'` has no spool, its ring is
+ *   copied). The live buffer must be finalized
  *   and have no open cursors. The live handle is invalid afterwards; any later
  *   use of it rejects with `AUDIO_BUFFER_INVALIDATED`. For several runs,
  *   convert once, then use {@link createOfflineAudioBufferFromOffline} to copy.
@@ -1000,7 +1016,7 @@ export function createOfflineAudioBufferFromSamples(
  * A move builds the offline buffer first and invalidates the live buffer only
  * once it exists, so a rejected call leaves the live buffer valid. A recording
  * with fewer frames than one at the new rate gives an empty buffer.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, unknown `mode`, or a rate change of a multi-channel buffer.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, unknown `mode`, a negative or non-finite `targetSampleRateHz`, or a rate change of a multi-channel buffer.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — the live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live buffer was moved by an earlier `fullIfSpooled` conversion or transfer.
  * @throws {Error} `AUDIO_TRANSFER_INVALID_STATE` — `fullIfSpooled` on a live buffer that is not finalized.
@@ -1013,6 +1029,7 @@ export async function createOfflineAudioBufferFromLive(
   options?: OfflineFromLiveOptions
 ): Promise<OfflineAudioBufferRef> {
   const id = resolveLiveAudioBufferId(liveBufferId);
+  assertTargetSampleRateHz(options?.targetSampleRateHz);
   const result = await getNative().createOfflineAudioBufferFromLive(id, {
     mode: options?.mode,
     targetSampleRateHz: options?.targetSampleRateHz,
@@ -1038,6 +1055,7 @@ export async function createOfflineAudioBufferFromOffline(
   options?: OfflineFromOfflineOptions
 ): Promise<OfflineAudioBufferRef> {
   const id = resolveOfflineAudioBufferId(offlineBufferId);
+  assertTargetSampleRateHz(options?.targetSampleRateHz);
   const fromUs = options?.fromUs;
   const toUs = options?.toUs;
   if (
@@ -1115,11 +1133,12 @@ export async function createOfflineAudioBufferFromDifference(
 }
 
 /**
- * Transfer ownership of a finalized live recording into a new offline buffer without copying.
+ * Transfer ownership of a finalized live recording into a new offline buffer.
  *
  * On success, the source live buffer becomes invalidated and must no longer be used;
- * on failure it stays valid. A spool is adopted, a caller's `retention: { mode: 'path' }`
- * file is kept.
+ * on failure it stays valid. A spool is read in place (a large one is adopted as the
+ * offline buffer's file), a caller's `retention: { mode: 'path' }` file is kept. Only a
+ * live buffer created with `retention: 'none'` has no spool: its ring is copied.
  * This path always preserves the live sample rate — use
  * {@link createOfflineAudioBufferFromLive} with `targetSampleRateHz` to resample.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or unsupported `mode`.

@@ -17,6 +17,8 @@ jest.mock('react-native', () => {
 
 import {
   createEmptyLiveAudioBuffer,
+  createOfflineAudioBufferFromLive,
+  createOfflineAudioBufferFromOffline,
   createSdkSpoolLiveAudioBuffer,
 } from '../index';
 
@@ -89,6 +91,23 @@ describe('createEmptyLiveAudioBuffer retention', () => {
         retention: { mode: 'path', path: '/no/such/dir/a.wav' },
       })
     ).rejects.toMatchObject({ code: 'AUDIO_SPOOL_UNAVAILABLE' });
+  });
+
+  it('rejects a negative or non-finite targetSampleRateHz before native', async () => {
+    const live = 'live_33333333-3333-3333-3333-333333333333';
+    const off = 'off_33333333-3333-3333-3333-333333333333';
+    for (const targetSampleRateHz of [
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      await expect(
+        createOfflineAudioBufferFromLive(live, { targetSampleRateHz })
+      ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);
+      await expect(
+        createOfflineAudioBufferFromOffline(off, { targetSampleRateHz })
+      ).rejects.toThrow(/^AUDIO_INVALID_ARGUMENT/);
+    }
   });
 
   it('rejects a cap that is not a finite number > 0 before native', async () => {
