@@ -95,9 +95,6 @@ internal class PcmPlayerService(
       )
       createdTrack = track
 
-      // Replace an existing player with the same ID to avoid leaking native resources.
-      registry.remove(playerId)?.let { releaseSession(it) }
-
       track.setVolume(clampedVolume)
 
       // One intent per session: a replaced player's late cleanup cannot drop the new player's.
@@ -140,7 +137,9 @@ internal class PcmPlayerService(
         }
       }
 
-      registry.put(session)
+      // Replace an existing player with the same ID so its native resources are not leaked. The
+      // new intent is already held, so releasing the old one does not drop audio focus in between.
+      registry.put(session)?.let { releaseSession(it) }
       // Set the start position before the first tick and the first write, so
       // nothing from 0 is played or reported.
       if (startSample != null) {
@@ -374,9 +373,7 @@ internal class PcmPlayerService(
       return
     }
     try {
-      session.destroy()
-      PaAudioSessionCoordinator.unregisterTrack(session.track)
-      PaAudioSessionCoordinator.releaseIntent(session.intentId)
+      releaseSession(session)
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to destroy PCM player: $playerId", e)
@@ -389,14 +386,7 @@ internal class PcmPlayerService(
     for (session in sessions) {
       val playerId = session.playerId
       val removed = registry.remove(playerId) ?: continue
-      try {
-        removed.destroy()
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to destroy PCM player during shutdown: $playerId", e)
-      } finally {
-        PaAudioSessionCoordinator.unregisterTrack(removed.track)
-        PaAudioSessionCoordinator.releaseIntent(removed.intentId)
-      }
+      releaseSession(removed)
     }
   }
 

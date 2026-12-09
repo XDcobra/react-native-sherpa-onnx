@@ -7,7 +7,8 @@ internal class PcmPlayerRegistry {
 
   operator fun get(playerId: String): PcmPlayerSession? = sessions[playerId]
 
-  fun put(session: PcmPlayerSession) { sessions[session.playerId] = session }
+  /** Registers the session and returns the one it replaced under the same id, if any. */
+  fun put(session: PcmPlayerSession): PcmPlayerSession? = sessions.put(session.playerId, session)
 
   fun remove(playerId: String): PcmPlayerSession? = sessions.remove(playerId)
 
