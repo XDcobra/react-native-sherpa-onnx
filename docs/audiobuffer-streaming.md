@@ -23,7 +23,7 @@ Live audio buffers are the usual **operand** for native workers (STT, enhancemen
 | **[Offline buffer](audiobuffer-offline.md)** | One-shot, **immutable** clip: full PCM decoded on the native side (small clips in memory, large WAVs often **file-backed**). | Batch STT/TTS/alignment, preparing a file once, then feeding it into APIs via a **buffer ref/id** (prefer refs) instead of a huge float array in JS. |
 | **[Live buffer](audiobuffer-streaming.md)** | **Rolling** window (ring) plus optional **spool** for long sessions; lifecycle **`recording` → `finished`**. Mic, file replay, and native pipeline workers all **append** on the native side. | Mic capture, streaming STT/enhancement, waveform UI, any stage that must grow over time while another native consumer **drains** the same buffer. |
 
-**Offline and live work together:** both use **stable buffer ids** and the same TurboModule surface. Use **`appendOfflineToLiveAudioBuffer`** to play an offline clip into a live stream, **`ingestFileToLiveAudioBuffer`** to decode a file directly into a recording buffer, and **`createOfflineAudioBufferFromLive`** (on the [offline](audiobuffer-offline.md) page) to snapshot live audio for batch work. Native pipelines chain **live → live** so PCM **stays in native memory** between stages.
+**Offline and live work together:** both use **stable buffer ids** and the same TurboModule surface. Use **`appendOfflineToLiveAudioBuffer`** to play an offline clip into a live stream, **`ingestFileToLiveAudioBuffer`** to decode a file directly into a recording buffer, and **`createOfflineAudioBufferFromLive`** (on the [offline](audiobuffer-offline.md) page) to convert live audio for batch work. The default `fullIfSpooled` **moves** the recording (the live handle is invalid afterwards); `windowSnapshot` copies the ring and keeps the live buffer. Native pipelines chain **live → live** so PCM **stays in native memory** between stages.
 
 **Why this is fast:** orchestration uses **ids and small control calls**; steady-state streaming does not push PCM through the JS bridge. JS receives **events** (e.g. `pipelineLiveAudioChunk` / `onFramesAppended` for PCM, **`onSegment`** when live speech segmentation commits a slice, …) with metadata: **`appendKind`** (`ingress` | `pipeline` | `mixed`) plus **`ingressSource`** or **`pipelineWriter`** when applicable.
 
@@ -138,7 +138,7 @@ const live = await createEmptyLiveAudioBuffer({
 });
 ```
 
-A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive`, saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
+A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive` (both move the recording), saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
 
 ---
 

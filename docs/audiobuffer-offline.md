@@ -330,6 +330,23 @@ const offline48k = await createOfflineAudioBufferFromLive(live, {
 
 When the target rate differs from the live rate, PCM is materialized and resampled (mono only). Matching rates keep the existing zero-copy / spool path.
 
+**Move or copy:**
+
+| `mode` | Effect on the live buffer |
+| --- | --- |
+| `'fullIfSpooled'` (default) | The recording is **moved** into the offline buffer. The live handle is invalid afterwards; any later use rejects with `AUDIO_BUFFER_INVALIDATED`. |
+| `'windowSnapshot'` | Only the current ring window is **copied**. The live buffer stays valid. |
+
+Resampling follows the mode: the result is a resampled copy, and the live handle is invalidated only if the mode moves it. On iOS a resampled `fullIfSpooled` conversion copies, so the live handle stays valid there; do not rely on that, and treat the handle as gone after any `fullIfSpooled` conversion.
+
+To run several operations on one recording, convert once and copy from the offline buffer:
+
+```ts
+const base = await createOfflineAudioBufferFromLive(live); // moves; `live` is invalid now
+const run1 = await createOfflineAudioBufferFromOffline(base);
+const run2 = await createOfflineAudioBufferFromOffline(base, { targetSampleRateHz: 16000 });
+```
+
 `transferOfflineAudioBufferFromLive` always preserves the live sample rate (ownership handoff). To change rate, use `createOfflineAudioBufferFromLive` with `targetSampleRateHz`.
 
 ### Conversion: Offline buffer <--> Offline buffer
@@ -617,10 +634,12 @@ await releasePipelineAudioBuffer(audio);
 </details>
 
 <details>
-<summary>Snapshot a finalized live session into an offline buffer</summary>
+<summary>Convert a finalized live session into an offline buffer</summary>
 
 ```ts
 // `live` is a finalized live audio buffer from a long recording session.
+// 'fullIfSpooled' moves the recording: `live` is invalid afterwards.
+// Use mode: 'windowSnapshot' to copy the ring and keep `live`.
 const snapshot = await createOfflineAudioBufferFromLive(live, {
   mode: 'fullIfSpooled',
 });

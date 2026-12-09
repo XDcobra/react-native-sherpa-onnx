@@ -438,6 +438,8 @@ await finalizeLiveAudioBuffer(noisyIn);
 await pipeline.completed;
 await finalizeLiveAudioBuffer(cleanOut);
 
+// Default mode moves the recording: `cleanOut` is invalid afterwards.
+// For several runs, convert once, then copy with createOfflineAudioBufferFromOffline.
 const snapshot = await createOfflineAudioBufferFromLive(cleanOut);
 const player = await createPcmPlayer(snapshot);
 await player.play();

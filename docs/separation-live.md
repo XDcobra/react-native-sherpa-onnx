@@ -249,9 +249,9 @@ await vocalsPlayer.stop();
 </details>
 
 <details>
-<summary>Finalize all stems, then snapshot to offline buffers</summary>
+<summary>Finalize all stems, then convert to offline buffers</summary>
 
-After the pipeline settles, finalize each stem and convert to offline buffers for export or A/B comparison.
+After the pipeline settles, finalize each stem and convert it to an offline buffer (this moves the recording out of the live buffer) for export or A/B comparison.
 
 ```ts
 import { createOfflineAudioBufferFromLive, releasePipelineAudioBuffer } from 'react-native-sherpa-onnx/audiobuffer';
@@ -261,6 +261,8 @@ await handle.completed;
 const offlineStems = [];
 for (const live of liveOuts) {
   await finalizeLiveAudioBuffer(live);
+  // Default mode moves the recording: `live` is invalid afterwards.
+  // For several runs, convert once, then copy with createOfflineAudioBufferFromOffline.
   offlineStems.push(await createOfflineAudioBufferFromLive(live));
 }
 // ... export / play offlineStems[0] (vocals), offlineStems[1] (accompaniment)

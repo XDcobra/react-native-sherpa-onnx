@@ -983,16 +983,22 @@ export function createOfflineAudioBufferFromSamples(
 /**
  * Create an offline audio buffer from a live buffer.
  *
- * - `mode: "fullIfSpooled"` (default): uses spool file if available (no RAM
- *   duplication when rates match). Falls back to ring snapshot if no spool.
- * - `mode: "windowSnapshot"`: always snapshots the current ring window.
+ * - `mode: "fullIfSpooled"` (default): **moves** the recording into the new
+ *   offline buffer (spool adopted, no RAM duplication; falls back to the ring
+ *   if there is no spool). The live handle is invalid afterwards; any later
+ *   use of it rejects with `AUDIO_BUFFER_INVALIDATED`. For several runs,
+ *   convert once, then use {@link createOfflineAudioBufferFromOffline} to copy.
+ * - `mode: "windowSnapshot"`: **copies** the current ring window; the live
+ *   buffer stays valid.
  * - `targetSampleRateHz`: omit/`0` keeps the live rate; `> 0` forces that rate
- *   via the native band-limited resampler (materializes PCM; no spool zero-copy).
+ *   via the native band-limited resampler. The result is a resampled copy, and
+ *   whether the live handle is invalidated follows `mode` as above (on iOS a
+ *   resampled `fullIfSpooled` conversion copies and leaves the live handle valid).
  *
  * Rate-changing transfers are not supported — use this API instead of
  * {@link transferOfflineAudioBufferFromLive} when resampling.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or native rejected the options.
- * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live buffer was moved by an earlier `fullIfSpooled` conversion or transfer.
  * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is not in a transferable state.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
