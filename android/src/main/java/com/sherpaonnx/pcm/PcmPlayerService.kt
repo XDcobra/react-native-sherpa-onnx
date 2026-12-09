@@ -168,8 +168,13 @@ internal class PcmPlayerService(
       promise.resolve(null)
     } catch (e: OutOfMemoryError) {
       try {
-        createdSession?.destroy()
-        createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+        val session = createdSession
+        if (session != null && registry.remove(playerId, session)) {
+          releaseSession(session)
+        } else {
+          createdSession?.destroy()
+          createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+        }
       } catch (_: Exception) {
       } finally {
         if (intentAcquired) {
@@ -197,8 +202,13 @@ internal class PcmPlayerService(
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       try {
-        createdSession?.destroy()
-        createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+        val session = createdSession
+        if (session != null && registry.remove(playerId, session)) {
+          releaseSession(session)
+        } else {
+          createdSession?.destroy()
+          createdTrack?.let { PaAudioSessionCoordinator.unregisterTrack(it) }
+        }
       } catch (_: Exception) {
       } finally {
         if (intentAcquired) {

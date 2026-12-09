@@ -12,6 +12,9 @@ internal class PcmPlayerRegistry {
 
   fun remove(playerId: String): PcmPlayerSession? = sessions.remove(playerId)
 
+  /** Removes only if the map currently holds exactly [session]. */
+  fun remove(playerId: String, session: PcmPlayerSession): Boolean = sessions.remove(playerId, session)
+
   fun snapshotSessions(): List<PcmPlayerSession> = sessions.values.toList()
 
   fun destroyAll() {

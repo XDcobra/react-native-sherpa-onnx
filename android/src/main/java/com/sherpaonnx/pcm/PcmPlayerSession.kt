@@ -270,6 +270,9 @@ internal class PcmPlayerSession(
           queueCanProduce.await(DRAIN_WAIT_MS, TimeUnit.MILLISECONDS)
           // A paused player keeps a full queue and never reads the source: look now and then
           // whether the source is still there, so a released buffer does not stay pinned.
+          if (destroyed || writeThreadStop.get() || terminalError != null || drainGeneration.get() != gen) {
+            return null
+          }
           if (checkSource != null && ++fullWaits % SOURCE_CHECK_EVERY_WAITS == 0) {
             checkSource()
           }
@@ -541,7 +544,7 @@ internal class PcmPlayerSession(
         it.start()
       } catch (e: Throwable) {
         // The thread never ran, so it cannot close the pin, cursor and listener itself.
-        handles.close()
+        runCatching { handles.close() }
         throw e
       }
     }
