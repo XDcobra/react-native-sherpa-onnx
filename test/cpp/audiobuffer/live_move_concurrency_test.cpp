@@ -73,15 +73,15 @@ TEST_F(MoveConcurrencyFixture, MovedEntryRefusesCursorsAndIsFreedByItsLastHolder
   ASSERT_NE(holder, nullptr);
 
   ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 8000, &off, &code, &msg)) << msg;
-  // The move is not the last holder: the storage is still there for the worker.
+  // The move is not the last holder: the ring is still there for the worker. The temporary
+  // spool was copied and is unlinked at the commit, not when the last holder lets go.
   EXPECT_FALSE(holder->released_);
-  EXPECT_TRUE(fs::exists(spoolPath)) << "a temporary spool goes with the last holder";
+  EXPECT_FALSE(fs::exists(spoolPath)) << "a copied temporary spool does not wait for the holder";
   EXPECT_EQ(holder->snapshotRing().size(), 16000u);
   EXPECT_EQ(holder->createCursorHandle(), -1) << "a moved entry hands out no cursor";
   EXPECT_EQ(holder->activeCursorCount(), 0);
 
-  holder.reset();  // the destructor frees it now
-  EXPECT_FALSE(fs::exists(spoolPath));
+  holder.reset();  // the destructor frees the ring now
   EXPECT_EQ(pa_get_offline_entry(off)->sampleRate, 8000);
   EXPECT_TRUE(pa_release_buffer(off));
 }

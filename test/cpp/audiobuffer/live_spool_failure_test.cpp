@@ -69,6 +69,7 @@ TEST_F(SpoolFailureFixture, UnwritableHeaderRejectsTheCreation) {
   }
   EXPECT_EQ(code, "AUDIO_SPOOL_UNAVAILABLE");
   EXPECT_TRUE(id.empty());
+  EXPECT_FALSE(fs::exists(spool.path)) << "no empty or partial file stays at the caller's path";
   // The same path works once there is room again.
   EXPECT_TRUE(pa_create_live(16000, 1, 1.0, spool, false, 0, &id, &code, &msg)) << msg;
   EXPECT_TRUE(pa_release_buffer(id));
@@ -120,6 +121,20 @@ TEST_F(SpoolFailureFixture, FailedSpoolWriteKeepsRecordingAndRefusesTheMove) {
     const int64_t counted = live->spoolSamplesWritten.load();
     EXPECT_EQ(live->spoolSamplesWritten.load(), counted) << "nothing is counted after the failure";
     live.reset();
+
+    // The header was sealed with the last good count: the file is a valid WAV of what it holds.
+    {
+      std::ifstream in(spool.path, std::ios::binary);
+      uint32_t riff = 0, data = 0;
+      in.seekg(4);
+      in.read(reinterpret_cast<char *>(&riff), 4);
+      in.seekg(40);
+      in.read(reinterpret_cast<char *>(&data), 4);
+      ASSERT_TRUE(in);
+      EXPECT_EQ(static_cast<int64_t>(data), counted * 4);
+      EXPECT_EQ(riff, data + 36u);
+      EXPECT_GE(static_cast<int64_t>(fs::file_size(spool.path)), 44 + counted * 4);
+    }
 
     std::string off;
     EXPECT_FALSE(pa_move_live_to_offline_resampled(id, 0, &off, &code, &msg));

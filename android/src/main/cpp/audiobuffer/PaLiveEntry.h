@@ -403,6 +403,8 @@ struct PaLiveEntry {
     if (!spoolFile) {
       spoolFile.close();
       spoolFile.clear();
+      // Nothing usable was written: do not leave an empty or partial file at the path.
+      std::remove(spoolPath.c_str());
       return false;
     }
     return true;
@@ -552,13 +554,23 @@ struct PaLiveEntry {
       return;
     }
     spoolFile.close();
+    spoolFile.clear();
     spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out);
     spoolFile.seekp(0, std::ios::end);
+    const bool reopened = spoolFile.is_open() && (bool)spoolFile;
     if (spoolReadFile.is_open()) spoolReadFile.close();
     spoolReadFile.open(spoolPath, std::ios::binary);
     spoolReadFileOpen = spoolReadFile.is_open();
     spoolBaseSample += drop;
     spoolSamplesWritten = cap;
+    if (!reopened) {
+      // The trimmed file is in place but cannot be appended to: stop writing, and seal its
+      // header (the temporary file carried a zero size) so what it holds stays a valid WAV.
+      spoolFailed = true;
+      if (spoolFile.is_open()) spoolFile.close();
+      spoolFile.clear();
+      writeSpoolHeaderSizes_(cap * 4);
+    }
   }
 
   int64_t numSamples() const {
@@ -649,8 +661,10 @@ struct PaLiveEntry {
         spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
         if (!spoolFile) {
           // Stop counting and writing: the file keeps its last good samples. The recording
-          // goes on in the ring; info.spoolFailed tells the caller.
+          // goes on in the ring; info.spoolFailed tells the caller. The header is sealed with
+          // the last good count now, so a file the caller keeps is a valid WAV of what it holds.
           spoolFailed = true;
+          sealSpoolFileLocked_();
         } else {
           spoolSamplesWritten += (int64_t)appendCount;
           trimSpoolIfOverCapLocked_();
@@ -795,28 +809,36 @@ struct PaLiveEntry {
     sealSpoolFileLocked_();
   }
 
-  /** Caller holds spoolWriteMutex. */
+  /**
+   * Closes the spool and writes the WAV sizes into its header. Also after a failed write: the
+   * header then carries the last good byte count (`spoolSamplesWritten` only counts samples
+   * that were written), so the file is a valid WAV of what it holds. Caller holds
+   * spoolWriteMutex.
+   */
   void sealSpoolFileLocked_() {
-    if (hasActiveSpool && spoolFile.is_open()) {
-      spoolFile.flush();
-      if (!spoolFile) spoolFailed = true;
-      int64_t dataSize = spoolSamplesWritten * 4;
+    if (!hasActiveSpool || !spoolFile.is_open()) return;
+    spoolFile.flush();
+    if (!spoolFile) spoolFailed = true;
+    spoolFile.close();
+    if (!spoolFile) spoolFailed = true;
+    if (!writeSpoolHeaderSizes_(spoolSamplesWritten.load() * 4)) spoolFailed = true;
+  }
 
-      if (!spoolFailed) {
-        spoolFile.seekp(4, std::ios::beg);
-        uint32_t riffSize = (uint32_t)(44 + dataSize - 8);
-        spoolFile.write(reinterpret_cast<char*>(&riffSize), 4);
-
-        spoolFile.seekp(40, std::ios::beg);
-        uint32_t dataSz = (uint32_t)dataSize;
-        spoolFile.write(reinterpret_cast<char*>(&dataSz), 4);
-        spoolFile.flush();
-        if (!spoolFile) spoolFailed = true;
-      }
-
-      spoolFile.close();
-      if (!spoolFile) spoolFailed = true;
-    }
+  /**
+   * Writes the RIFF and data sizes into the spool header through a stream of its own: the
+   * recording's stream may be in a failed state with unwritten bytes buffered.
+   */
+  bool writeSpoolHeaderSizes_(int64_t dataSize) {
+    std::fstream header(spoolPath, std::ios::binary | std::ios::in | std::ios::out);
+    if (!header) return false;
+    const uint32_t riffSize = (uint32_t)(44 + dataSize - 8);
+    header.seekp(4, std::ios::beg);
+    header.write(reinterpret_cast<const char*>(&riffSize), 4);
+    const uint32_t dataSz = (uint32_t)dataSize;
+    header.seekp(40, std::ios::beg);
+    header.write(reinterpret_cast<const char*>(&dataSz), 4);
+    header.flush();
+    return (bool)header;
   }
 
   void releaseStorage_() {
