@@ -1,5 +1,6 @@
 import { TurboModuleRegistry } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
+import { sdkError } from '../sdkError';
 
 type SherpaOnnxJSI = {
   getOfflineBufferSamples(
@@ -92,7 +93,8 @@ export function requireJsi(): SherpaOnnxJSI {
     return globalThis.__SherpaOnnxJSI;
   }
 
-  throw new Error(
-    '[AUDIO_JSI_NOT_INSTALLED] SherpaOnnx JSI bindings are not available. Ensure react-native >= 0.73 and module initialization completed.'
+  throw sdkError(
+    'AUDIO_JSI_NOT_INSTALLED',
+    'SherpaOnnx JSI bindings are not available. Ensure react-native >= 0.73 and module initialization completed.'
   );
 }
