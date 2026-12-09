@@ -451,6 +451,11 @@ object PipelineAudioRegistry {
     getLive(bufferId)?.let {
       return it.toWritableMap()
     }
+    // A live id that was moved into an offline buffer stays reported as invalidated, also
+    // after the moved id was released (the native record outlives the release).
+    if (isInvalidatedLiveBuffer(bufferId)) {
+      throw IllegalStateException("Live buffer was transferred and is invalidated: $bufferId")
+    }
     throw IllegalArgumentException("AUDIO_BUFFER_NOT_FOUND: $bufferId")
   }
 
@@ -510,7 +515,11 @@ object PipelineAudioRegistry {
 
   private fun requireLiveEntry(liveBufferId: String): LiveEntry =
     getLive(liveBufferId)
-      ?: throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+      ?: if (isInvalidatedLiveBuffer(liveBufferId)) {
+        throw IllegalStateException("Live buffer was transferred and is invalidated: $liveBufferId")
+      } else {
+        throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+      }
 }
 
 class TransferException(

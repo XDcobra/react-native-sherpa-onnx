@@ -92,6 +92,20 @@ TEST_F(LiveMoveFixture, TempSpoolSameRateSmallIsReadAndDeleted) {
   EXPECT_TRUE(pa_release_buffer(off));
 }
 
+TEST_F(LiveMoveFixture, MovedLiveIdStaysInvalidatedAfterTheOfflineIsReleased) {
+  const auto in = Ramp(kSmallSamples);
+  const std::string id = MakeLive(16000, in, "invalidated_after_release.wav", true);
+  std::string off, code, msg;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 0, &off, &code, &msg)) << msg;
+  EXPECT_TRUE(pa_release_buffer(off));
+  EXPECT_FALSE(pa_release_buffer(id)) << "a moved live id is not in the registry any more";
+  EXPECT_TRUE(pa_is_live_invalidated(id));
+  EXPECT_FALSE(pa_finalize_live(id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_BUFFER_INVALIDATED");
+  EXPECT_FALSE(pa_finalize_live("live_never_existed", &code, &msg));
+  EXPECT_EQ(code, "AUDIO_BUFFER_NOT_FOUND");
+}
+
 TEST_F(LiveMoveFixture, CallerSpoolSameRateSmallIsKept) {
   const auto in = Ramp(kSmallSamples);
   const std::string id = MakeLive(16000, in, "caller_small.wav", false);

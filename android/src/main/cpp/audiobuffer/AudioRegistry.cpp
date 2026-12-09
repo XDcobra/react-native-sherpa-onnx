@@ -1146,8 +1146,13 @@ bool pa_finalize_live(const std::string &liveBufferId, std::string *errorCode,
                       std::string *errorMessage) {
   auto live = pa_get_live_entry(liveBufferId);
   if (!live) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-    if (errorMessage) *errorMessage = "Live buffer not found";
+    if (pa_is_live_invalidated(liveBufferId)) {
+      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
+      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
+    } else {
+      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
+      if (errorMessage) *errorMessage = "Live buffer not found";
+    }
     return false;
   }
   live->finalize_();
