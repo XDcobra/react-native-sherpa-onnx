@@ -91,68 +91,6 @@ static NSString *const kPAErrInternalError    = @"AUDIO_INTERNAL_ERROR";
 
 // ==================== WAV Utilities ====================
 
-struct PaWavHeader {
-  int sampleRate = 0;
-  int channelCount = 0;
-  int bitsPerSample = 0;
-  int audioFormat = 0; // 1=PCM, 3=float
-  long dataOffset = 0;
-  long dataSize = 0;
-  int numSamples = 0;
-};
-
-static bool pa_parseWavHeader(const std::string &filePath, PaWavHeader &hdr) {
-  std::ifstream f(filePath, std::ios::binary);
-  if (!f) return false;
-
-  char buf[4];
-  auto readU32LE = [&]() -> uint32_t {
-    uint32_t v = 0;
-    f.read(reinterpret_cast<char*>(&v), 4);
-    return v;
-  };
-  auto readU16LE = [&]() -> uint16_t {
-    uint16_t v = 0;
-    f.read(reinterpret_cast<char*>(&v), 2);
-    return v;
-  };
-
-  f.read(buf, 4); if (std::string(buf, 4) != "RIFF") return false;
-  readU32LE(); // file size
-  f.read(buf, 4); if (std::string(buf, 4) != "WAVE") return false;
-
-  while (f) {
-    f.read(buf, 4); if (!f) break;
-    std::string chunkId(buf, 4);
-    uint32_t chunkSize = readU32LE();
-    long chunkStart = f.tellg();
-
-    if (chunkId == "fmt ") {
-      if (chunkSize < 16) { f.seekg(chunkStart + chunkSize); continue; }
-      hdr.audioFormat = readU16LE();
-      hdr.channelCount = readU16LE();
-      hdr.sampleRate = readU32LE();
-      readU32LE(); // byteRate
-      readU16LE(); // blockAlign
-      hdr.bitsPerSample = readU16LE();
-      f.seekg(chunkStart + chunkSize);
-    } else if (chunkId == "data") {
-      hdr.dataOffset = f.tellg();
-      hdr.dataSize = chunkSize;
-      break;
-    } else {
-      f.seekg(chunkStart + chunkSize);
-    }
-  }
-
-  if (hdr.dataSize <= 0 || hdr.sampleRate <= 0) return false;
-  bool supported = (hdr.audioFormat == 1 && hdr.bitsPerSample == 16 && hdr.channelCount == 1) ||
-                   (hdr.audioFormat == 3 && hdr.bitsPerSample == 32 && hdr.channelCount == 1);
-  if (!supported) return false;
-  hdr.numSamples = (int)(hdr.dataSize / (hdr.bitsPerSample / 8));
-  return true;
-}
-
 // pa_writeWavHeaderToStream is provided by PaLiveEntry.h
 
 // PaMmapRegion / PaOfflineEntry / registry SoT: android/src/main/cpp/audiobuffer/
@@ -580,10 +518,6 @@ static void pa_pruneFinishedIngestsLocked()
 
 // Threshold / tempDir / pa_* registry helpers: AudioRegistry.cpp
 // Bridge keeps TurboModule methods below.
-
-static std::string pa_tempDir() {
-  return pa_temp_dir();
-}
 
 @implementation SherpaOnnx (PipelineAudio)
 

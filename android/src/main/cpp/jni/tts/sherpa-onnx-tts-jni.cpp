@@ -300,6 +300,8 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
   return AudioResultToMap(env, audio);
 }
 
+}  // extern "C"
+
 namespace {
 
 struct ProgressBridge {
@@ -386,6 +388,8 @@ sherpaonnx::TtsWrapper::AudioResult GenerateCollecting(
 }
 
 }  // namespace
+
+extern "C" {
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithProgress(

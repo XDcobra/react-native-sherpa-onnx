@@ -607,7 +607,8 @@ static std::string convertToFormat(const char* inputPath, const char* outputPath
 
     {
         uint8_t** tailData = nullptr;
-        int tailCap = swr_get_delay(swr, encCtx->sample_rate) + 256;
+        // Resampler delay at audio rates is a small sample count; av_samples_* takes int.
+        int tailCap = static_cast<int>(swr_get_delay(swr, encCtx->sample_rate) + 256);
         if (tailCap > 0 && av_samples_alloc_array_and_samples(&tailData, nullptr, out_ch2, tailCap, encCtx->sample_fmt, 0) >= 0) {
             int tailConverted = swr_convert(swr, tailData, tailCap, nullptr, 0);
             if (tailConverted > 0) {
@@ -991,7 +992,8 @@ static std::string convertPcmToFormatImpl(
     }
 
     { // drain resampler tail
-        int tailCap = swr_get_delay(swr, encCtx->sample_rate) + 256;
+        // Resampler delay at audio rates is a small sample count; av_samples_* takes int.
+        int tailCap = static_cast<int>(swr_get_delay(swr, encCtx->sample_rate) + 256);
         if (tailCap > 0) {
             uint8_t** tailData = nullptr;
             if (av_samples_alloc_array_and_samples(&tailData, nullptr, out_ch, tailCap, encCtx->sample_fmt, 0) >= 0) {
