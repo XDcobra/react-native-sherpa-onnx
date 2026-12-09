@@ -551,6 +551,9 @@ internal class PcmPlayerSession(
       // 2. Wake drain threads and wait for them to finish
       drainLock.withLock { drainDataAvailable.signal() }
       joinDrainThreads()
+      // A drain that failed while the seek waited for it left the player with its code: report
+      // it (the same as a seek that finds the player failed before it starts).
+      throwIfTerminalError()
 
       // 3. Clear queued audio chunks and reset watermark state.
       queueLock.withLock {
@@ -712,6 +715,8 @@ internal class PcmPlayerSession(
     // wasPlaying is false while paused; seek keeps pause, then we play.
     val seeked = seekToSample(sample)
     if (!seeked) {
+      // A player that failed meanwhile carries the code: never play it in place.
+      throwIfTerminalError()
       android.util.Log.w(
         "PcmPlayer",
         "resume seek failed playerId=$playerId sample=$sample; playing in place"
@@ -814,6 +819,12 @@ internal class PcmPlayerSession(
       Thread.currentThread().interrupt()
     }
     offlineDrainThread = null
+  }
+
+  private fun throwIfTerminalError() {
+    val err = terminalError ?: return
+    throw (err.cause as? com.sherpaonnx.audio.pipeline.PipelineAudioException)
+      ?: com.sherpaonnx.audio.pipeline.PipelineAudioException(err.code, err.message)
   }
 
   private fun liveBufferGone(entry: LiveEntry) =

@@ -312,6 +312,7 @@ internal class PcmPlayerService(
       if (offline != null && sampleIndex > offline.numSamples) {
         // Clamp to end rather than reject for offline
         if (!session.seekToSample(offline.numSamples.toLong())) {
+          if (rejectIfTerminalError(session, promise)) return
           promise.reject("PCM_PLAYER_FAILED", "Seek failed for player: $playerId")
           return
         }
@@ -320,6 +321,7 @@ internal class PcmPlayerService(
       }
 
       if (!session.seekToSample(sampleIndex)) {
+        if (rejectIfTerminalError(session, promise)) return
         promise.reject("PCM_PLAYER_FAILED", "Seek failed for player: $playerId")
         return
       }
@@ -345,6 +347,7 @@ internal class PcmPlayerService(
       }
       // restart() plays from the start whatever the state was (playing, paused or ended).
       if (!session.seekToSample(startPos, forcePlay = true)) {
+        if (rejectIfTerminalError(session, promise)) return
         promise.reject("PCM_PLAYER_FAILED", "Restart failed for player: $playerId")
         return
       }
