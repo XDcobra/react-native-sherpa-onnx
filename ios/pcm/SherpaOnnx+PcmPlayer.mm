@@ -100,15 +100,17 @@ class PcmLiveDrainWorker {
                 // e.g. AUDIO_CURSOR_LAG_EXCEEDED: the cursor fell behind the retained data.
                 if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
                     std::string message = e.what();
+                    // "AUDIO_CURSOR_LAG_EXCEEDED: ..." carries its code; any other text is a generic failure.
                     const auto colon = message.find(':');
-                    std::string code = colon == std::string::npos ? "PCM_PLAYER_FAILED" : message.substr(0, colon);
+                    std::string code = colon == std::string::npos ? "" : message.substr(0, colon);
+                    if (code.rfind("AUDIO_", 0) != 0 && code.rfind("PCM_", 0) != 0) code = "PCM_PLAYER_FAILED";
                     session_->failPipeline(code, message);
                 }
                 break;
             }
 
             // Strict contract: releasing the buffer during playback ends with
-            // AUDIO_BUFFER_INVALIDATED, unless the finished recording was already played to its end.
+            // AUDIO_BUFFER_INVALIDATED, unless the finished recording was already read to its end.
             if (gone && !(finishedBefore && chunk.empty())) {
                 if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
                     session_->failPipeline("AUDIO_BUFFER_INVALIDATED",
@@ -481,7 +483,6 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     // only its own intent.
     static std::atomic<uint64_t> s_intentCounter{0};
     NSString *intentId = [NSString stringWithFormat:@"pcm:%@:%llu", playerId, (unsigned long long)(++s_intentCounter)];
-    BOOL intentAcquired = NO;
     BOOL createSucceeded = NO;
     std::shared_ptr<PcmPlayerSession> session;
     @try {
@@ -490,7 +491,6 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                                                                         needsInput:NO
                                                                        needsOutput:YES];
         [[PaAudioSessionCoordinator shared] acquireIntent:pcmIntent];
-        intentAcquired = YES;
 
         session = std::make_shared<PcmPlayerSession>();
         session->audioIntentId = [intentId UTF8String];
@@ -662,10 +662,8 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                 offlineWorker->stop();
             }
             if (session) {
+                // Also releases the session's audio-session intent.
                 session->destroy();
-            }
-            if (intentAcquired) {
-                [[PaAudioSessionCoordinator shared] releaseIntent:intentId];
             }
         }
     }
