@@ -13,6 +13,25 @@ JavaVM *gAudioVm = nullptr;
 jclass gAudioNativeClass = nullptr;
 jmethodID gFramesAppendedMid = nullptr;
 
+constexpr const char *kSourceModifiedCode = "AUDIO_BUFFER_SOURCE_MODIFIED";
+
+/** Throws `PipelineAudioException(code, message)`: the callers map it like any pipeline failure. */
+void ThrowPipelineAudioException(JNIEnv *env, const std::string &code, const std::string &message) {
+  jclass cls = env->FindClass("com/sherpaonnx/audio/pipeline/PipelineAudioException");
+  if (cls == nullptr) return;  // NoClassDefFoundError is pending
+  jmethodID ctor = env->GetMethodID(cls, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
+  if (ctor != nullptr) {
+    jstring jcode = sherpaonnx::NewJStringUtf8(env, code);
+    jstring jmsg = sherpaonnx::NewJStringUtf8(env, message);
+    jobject ex = env->NewObject(cls, ctor, jcode, jmsg);
+    if (ex != nullptr) env->Throw(static_cast<jthrowable>(ex));
+    if (jcode) env->DeleteLocalRef(jcode);
+    if (jmsg) env->DeleteLocalRef(jmsg);
+    if (ex) env->DeleteLocalRef(ex);
+  }
+  env->DeleteLocalRef(cls);
+}
+
 void ForwardFramesAppended(const std::string &bufferId, int sampleRate,
                            const PaLiveFramesAppendedPayload &p) {
   if (gAudioVm == nullptr || gAudioNativeClass == nullptr || gFramesAppendedMid == nullptr) return;
@@ -206,7 +225,15 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadAllOfflineSamples
                                                                                  jstring bufferId) {
   std::vector<float> samples;
   int sr = 0;
-  if (!pa_read_offline_samples(jstringToUtf8(env, bufferId), &samples, &sr)) return nullptr;
+  const std::string id = jstringToUtf8(env, bufferId);
+  if (!pa_read_offline_samples(id, &samples, &sr)) {
+    auto entry = pa_get_offline_entry(id);
+    if (entry && entry->sourceModified()) {
+      ThrowPipelineAudioException(env, kSourceModifiedCode,
+                                  "The file this audio buffer maps was changed after the buffer was created");
+    }
+    return nullptr;
+  }
   return vectorToJfloatArray(env, samples);
 }
 
@@ -217,6 +244,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadOfflineSlice(
   std::string errCode, errMsg;
   if (!pa_get_offline_samples_slice(jstringToUtf8(env, bufferId), start, count, &out, &errCode,
                                     &errMsg)) {
+    if (errCode == kSourceModifiedCode) ThrowPipelineAudioException(env, errCode, errMsg);
     return nullptr;
   }
   return vectorToJfloatArray(env, out);
@@ -242,7 +270,19 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadOfflineInto(
   const bool ok =
       pa_copy_offline_samples(id, start, elems + outOffset, toCopy, &copied, &errCode, &errMsg);
   env->ReleasePrimitiveArrayCritical(out, elems, ok ? 0 : JNI_ABORT);
+  if (!ok && errCode == kSourceModifiedCode) {
+    ThrowPipelineAudioException(env, errCode, errMsg);
+    return 0;
+  }
   return ok ? copied : 0;
+}
+
+/** True when the caller's file this offline buffer maps was changed in place. */
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineSourceModified(
+    JNIEnv *env, jclass, jstring bufferId) {
+  auto entry = pa_get_offline_entry(jstringToUtf8(env, bufferId));
+  return entry && entry->sourceModified() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jfloatArray JNICALL

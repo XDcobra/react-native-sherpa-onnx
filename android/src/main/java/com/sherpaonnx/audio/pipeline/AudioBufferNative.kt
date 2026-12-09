@@ -91,10 +91,17 @@ internal object AudioBufferNative {
   @JvmStatic external fun nativeFinalizeLive(bufferId: String): Boolean
   @JvmStatic external fun nativeRelease(bufferId: String): Boolean
 
+  /**
+   * The three offline reads throw [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` when
+   * the caller's file the buffer maps was changed in place.
+   */
   @JvmStatic external fun nativeReadAllOfflineSamples(bufferId: String): FloatArray?
 
   @JvmStatic
   external fun nativeReadOfflineSlice(bufferId: String, start: Int, count: Int): FloatArray?
+
+  /** True when the caller's file this offline buffer maps was changed in place. */
+  @JvmStatic external fun nativeOfflineSourceModified(bufferId: String): Boolean
 
   /** Copy offline samples into [out] at [outOffset]; returns samples written. */
   @JvmStatic

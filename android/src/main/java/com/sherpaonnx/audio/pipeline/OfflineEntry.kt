@@ -37,6 +37,14 @@ sealed class OfflineEntry : Closeable {
     return map
   }
 
+  /** The caller's file this buffer maps was changed in place: its reads fail until it is released. */
+  val sourceModified: Boolean
+    get() = AudioBufferNative.nativeOfflineSourceModified(bufferId)
+
+  /**
+   * The three reads below throw [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` when
+   * [sourceModified].
+   */
   fun readAllSamples(): FloatArray =
     AudioBufferNative.nativeReadAllOfflineSamples(bufferId) ?: FloatArray(0)
 

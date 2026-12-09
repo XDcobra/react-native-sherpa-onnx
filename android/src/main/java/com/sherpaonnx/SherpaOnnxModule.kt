@@ -1868,6 +1868,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     val spoolPath = live.spoolFilePath
+    if (live.hasActiveSpool && live.spoolFailed) {
+      throw RuntimeException(
+        "AUDIO_TRANSFER_SPOOL_UNAVAILABLE: A write to the recording's spool file failed, so the file does not hold the whole recording"
+      )
+    }
     if (live.hasActiveSpool && !spoolPath.isNullOrBlank()) {
       @Suppress("UNCHECKED_CAST")
       return nativeComputeVisualizationProfileFromFile(
@@ -2031,6 +2036,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: RuntimeException) {
         val msg = e.message ?: "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown visualization error"
         val code = when {
+          e is com.sherpaonnx.audio.pipeline.PipelineAudioException -> e.code
           msg.startsWith("AUDIO_") -> msg.substringBefore(":").trim()
           msg.startsWith("DECODE_") -> msg.substringBefore(":").trim()
           else -> "AUDIO_VISUALIZATION_INTERNAL_ERROR"
@@ -3531,6 +3537,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
     decodeExecutor.execute {
       var dest: ResolvedDestination? = null
+      // False until the encoder is about to open the output: a request that fails its checks
+      // must leave a file that is already at the destination alone.
+      var outputMayExist = false
       try {
         dest = resolveDestinationForSave(destination, fmt)
 
@@ -3548,11 +3557,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             saveOfflineBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
               operationId, cancelFlagAddr, rangesUs, progress,
+              onOutputOpening = { outputMayExist = true },
             )
           } else if (bufferId.startsWith("live_")) {
             saveLiveBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
               operationId, cancelFlagAddr, rangesUs, progress,
+              onOutputOpening = { outputMayExist = true },
             )
           } else {
             throw IllegalArgumentException("Invalid buffer ID prefix: expected off_ or live_")
@@ -3572,10 +3583,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
+        promise.reject(e.code, e.message, e)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         promise.reject(e.code, e.message, e)
       } catch (e: IllegalArgumentException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         val msg = e.message ?: ""
         val code = when {
           msg.startsWith("AUDIO_SAVE_INVALID_RANGE") -> "AUDIO_SAVE_INVALID_RANGE"
@@ -3585,7 +3599,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.reject(code, e.message, e)
       } catch (e: IllegalStateException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         if (e.message?.contains("finalized", ignoreCase = true) == true) {
           promise.reject("AUDIO_SAVE_BUFFER_NOT_FINALIZED", e.message, e)
         } else if (e.message?.contains("invalidated", ignoreCase = true) == true) {
@@ -3596,12 +3610,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
         }
       } catch (e: RuntimeException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         val msg = e.message ?: ""
         val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim() else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
       } catch (e: Exception) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
         saveCancelFlags.remove(operationId)
@@ -3615,11 +3629,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     bitrate: Int, quality: Int, operationId: String, cancelFlagAddr: Long,
     rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange> = emptyList(),
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
+    onOutputOpening: () -> Unit = {},
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getOffline(bufferId)
       ?: throw IllegalArgumentException("Offline buffer not found: $bufferId")
     if (entry.numSamples == 0) throw IllegalArgumentException("Buffer is empty")
+    if (entry.sourceModified) {
+      throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
+        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_SOURCE_MODIFIED,
+        "The file this audio buffer maps was changed after the buffer was created",
+      )
+    }
 
+    onOutputOpening()
     encodeViaOfflineReader(
       entry, outputPath, format, rate, bitrate, quality, operationId, cancelFlagAddr, rangesUs,
       progress,
@@ -3631,6 +3653,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     bitrate: Int, quality: Int, operationId: String, cancelFlagAddr: Long,
     rangesUs: List<com.sherpaonnx.audio.AudioSaveRanges.UsRange> = emptyList(),
     progress: com.sherpaonnx.audio.AudioSaveProgressReporter? = null,
+    onOutputOpening: () -> Unit = {},
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(bufferId)
       ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(bufferId)) {
@@ -3641,7 +3664,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (entry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED)
       throw IllegalStateException("Live buffer must be finalized before conversion")
     if (entry.numSamples == 0L) throw IllegalArgumentException("Buffer is empty")
+    if (entry.hasActiveSpool && entry.spoolFailed) {
+      // The file lacks the end of the recording, and the ring only holds its last window.
+      throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
+        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.TRANSFER_SPOOL_UNAVAILABLE,
+        "A write to the recording's spool file failed, so the file does not hold the whole recording",
+      )
+    }
 
+    onOutputOpening()
     val spoolPath = entry.spoolFilePath
     if (spoolPath != null) {
       encodeViaDecodeFile(
@@ -3707,6 +3738,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     decodeExecutor.execute {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
       var dest: ResolvedDestination? = null
+      // False until the encoder is about to open the output (see saveAudioBufferToFile).
+      var outputMayExist = false
 
       try {
         val resolvedHandle = fileIOHelper.resolveSource(source)
@@ -3739,6 +3772,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val progress = newAudioSaveProgressReporter(operationId)
 
         try {
+          outputMayExist = true
           encodeViaDecodeFile(
             sourcePath, sourceFd, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
             operationId, cancelFlagAddr, rangesUs, progress,
@@ -3758,10 +3792,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         promise.reject(e.code, e.message, e)
       } catch (e: IllegalArgumentException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         val msg = e.message ?: ""
         val code = when {
           msg.startsWith("AUDIO_SAVE_INVALID_RANGE") -> "AUDIO_SAVE_INVALID_RANGE"
@@ -3770,19 +3804,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         promise.reject(code, e.message, e)
       } catch (e: RuntimeException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         val msg = e.message ?: ""
         val code = if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim() else "AUDIO_SAVE_ENCODE_FAILED"
         promise.reject(code, msg, e)
       } catch (e: IllegalStateException) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         if (e.message?.contains("AUDIO_SAVE_DESTINATION_INVALID") == true) {
           promise.reject("AUDIO_SAVE_DESTINATION_INVALID", e.message, e)
         } else {
           promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
         }
       } catch (e: Exception) {
-        cleanupOutputFile(dest?.outputPath)
+        if (outputMayExist) cleanupOutputFile(dest?.outputPath)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
         saveCancelFlags.remove(operationId)
