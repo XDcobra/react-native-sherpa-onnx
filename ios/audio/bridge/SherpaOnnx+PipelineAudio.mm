@@ -2136,9 +2136,9 @@ static bool pa_validateSaveParams(const std::string &fmt, int rate,
 }
 
 /**
- * After a failed encode: removes the output only when the encode created it or replaced it
- * (`before` is what the path named when the encode started). A file that was already at the
- * destination stays.
+ * After a failed encode: removes the output only when the encode created it, replaced it or
+ * rewrote it in place (`before` is what the path named when the encode started). A file that was
+ * already at the destination and is unchanged (refused or early failure) stays.
  */
 static void pa_cleanupOutputFile(NSString *path, const PaOutputSnapshot &before) {
   if (path && pa_output_is_ours(before, std::string([path UTF8String]))) {
@@ -2658,7 +2658,9 @@ static std::string pa_encodeViaDecodeFile(
       }
 
       if (!err.empty()) {
-        [wh cleanup]; pa_cleanupOutputFile(outputPath, outputBefore);
+        // Delete first: cleanup may end the access to a security-scoped destination.
+        pa_cleanupOutputFile(outputPath, outputBefore);
+        [wh cleanup];
         NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
         NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
@@ -2776,7 +2778,9 @@ static std::string pa_encodeViaDecodeFile(
       [rh cleanup];
 
       if (!err.empty()) {
-        [wh cleanup]; pa_cleanupOutputFile(outputPath, outputBefore);
+        // Delete first: cleanup may end the access to a security-scoped destination.
+        pa_cleanupOutputFile(outputPath, outputBefore);
+        [wh cleanup];
         NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
         NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
         if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";

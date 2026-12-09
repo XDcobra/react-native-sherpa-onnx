@@ -18,6 +18,7 @@
 #include <fstream>
 #include <string>
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <vector>
 
@@ -326,8 +327,8 @@ TEST_F(AdoptedFileFixture, FailedOrResampledMoveLeavesNothingRegistered) {
   EXPECT_TRUE(pa_release_buffer(off));
 }
 
-// A failed save or export deletes only a file it created or replaced: a file that was already
-// at the destination (same inode) stays, even when the failed write truncated it.
+// A failed save or export deletes only a file it produced: one it created, replaced, or
+// truncated or rewrote in place. A file at the destination that is untouched stays.
 TEST_F(AdoptedFileFixture, OutputSnapshotNamesOnlyFilesTheWriteCreatedOrReplaced) {
   const std::string path = Path("out.wav");
 
@@ -339,11 +340,24 @@ TEST_F(AdoptedFileFixture, OutputSnapshotNamesOnlyFilesTheWriteCreatedOrReplaced
   { std::ofstream(path) << "partial"; }
   EXPECT_TRUE(pa_output_is_ours(absent, path));
 
-  // Present before and rewritten in place: the same inode is the caller's.
+  // Present before and untouched (refused prepare, failed check): the caller's, kept.
   const PaOutputSnapshot present = pa_snapshot_output(path);
   EXPECT_TRUE(present.existed);
-  { std::ofstream(path, std::ios::trunc) << "x"; }
   EXPECT_FALSE(pa_output_is_ours(present, path));
+
+  // Present before and truncated or rewritten in place by a failed write (same inode, new
+  // size or mtime): the partial file is ours.
+  { std::ofstream(path, std::ios::trunc) << "x"; }
+  EXPECT_TRUE(pa_output_is_ours(present, path));
+  const PaOutputSnapshot rewritten = pa_snapshot_output(path);
+  EXPECT_FALSE(pa_output_is_ours(rewritten, path));
+  { std::ofstream(path, std::ios::trunc); }
+  EXPECT_TRUE(pa_output_is_ours(rewritten, path)) << "truncated to empty";
+  const PaOutputSnapshot sameSize = pa_snapshot_output(path);
+  { std::ofstream(path, std::ios::trunc); }
+  struct timespec ts[2] = {{0, 0}, {1, 0}};
+  ASSERT_EQ(::utimensat(AT_FDCWD, path.c_str(), ts, 0), 0);
+  EXPECT_TRUE(pa_output_is_ours(sameSize, path)) << "same size, new mtime";
 
   // Present before and replaced by a new inode (the new file exists before the old one goes,
   // so the inode number cannot be reused): ours.
@@ -357,4 +371,25 @@ TEST_F(AdoptedFileFixture, OutputSnapshotNamesOnlyFilesTheWriteCreatedOrReplaced
   EXPECT_FALSE(pa_output_is_ours(present, path));
   { std::ofstream(path) << "again"; }
   EXPECT_FALSE(pa_output_is_ours(PaOutputSnapshot{}, path)) << "no snapshot, no delete";
+}
+
+// An adopted spool path: a refused prepare leaves the mapped file untouched (kept after the
+// failed save); a prepare that unlinked it and a write that then failed leaves a partial
+// file at the path (ours), while the buffer keeps reading the old inode.
+TEST_F(AdoptedFileFixture, FailedWriteOverAnAdoptedSpoolPathKeepsOrRemovesAsExpected) {
+  const auto in = Ramp(kLargeSamples);
+  const std::string p = Path("spool.wav");
+  const std::string id = Adopt(p, in, false);
+  const PaOutputSnapshot before = pa_snapshot_output(p);
+
+  // Refused or failed check: nothing happened to the file.
+  EXPECT_FALSE(pa_output_is_ours(before, p));
+
+  // Prepared (unlinked) and the encoder created a partial file before failing.
+  ASSERT_EQ(pa_prepare_path_for_overwrite(p), PaPrepareResult::Unlinked);
+  EXPECT_FALSE(pa_output_is_ours(before, p)) << "nothing at the path yet";
+  { std::ofstream(p) << "partial"; }
+  EXPECT_TRUE(pa_output_is_ours(before, p));
+  ExpectReads(id, in);
+  EXPECT_TRUE(pa_release_buffer(id));
 }

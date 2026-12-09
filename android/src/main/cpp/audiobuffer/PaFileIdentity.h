@@ -27,9 +27,10 @@
  *   keeps the size and happens in the same second as the map is not detected.
  *
  * - `PaOutputSnapshot` records what a destination path named before an encode or export wrote
- *   to it: nothing, or a file's (device, inode). After a failed write `pa_output_is_ours` says
- *   whether the path now names a file the write created or replaced, the only file a failure
- *   may delete. A file that was already there (same inode) is the caller's and stays.
+ *   to it: nothing, or a file's (device, inode, size, mtime). After a failed write
+ *   `pa_output_is_ours` says whether the path now names a file the write created, replaced or
+ *   rewrote in place (truncated), the only file a failure may delete. A file that was already
+ *   there and is unchanged (a refused or early-failed write) is the caller's and stays.
  *
  * Header only, with its own mutex: entries are destroyed (and unregistered) while the
  * registry map lock is held, so this cannot share that lock.
@@ -154,12 +155,18 @@ inline PaPrepareResult pa_prepare_path_for_overwrite(const std::string &path) {
   return ::unlink(resolved) == 0 ? PaPrepareResult::Unlinked : PaPrepareResult::Refused;
 }
 
-/** What a destination path named before a write: nothing, or the file `(dev, ino)`. */
+/**
+ * What a destination path named before a write: nothing, or the file `(dev, ino)` with its size
+ * and modification time (nanoseconds), so a rewrite in place can be told from an untouched file.
+ */
 struct PaOutputSnapshot {
   bool taken = false;
   bool existed = false;
   uint64_t dev = 0;
   uint64_t ino = 0;
+  int64_t size = 0;
+  int64_t mtimeSec = 0;
+  int64_t mtimeNsec = 0;
 };
 
 /** Records what `path` names now (symlinks are followed, as the write's open follows them). */
@@ -171,6 +178,10 @@ inline PaOutputSnapshot pa_snapshot_output(const std::string &path) {
     snap.existed = true;
     snap.dev = static_cast<uint64_t>(st.st_dev);
     snap.ino = static_cast<uint64_t>(st.st_ino);
+    const PaFileStamp stamp = PaFileStamp::fromStat(st);
+    snap.size = stamp.size;
+    snap.mtimeSec = stamp.mtimeSec;
+    snap.mtimeNsec = stamp.mtimeNsec;
     snap.taken = true;
   } else if (errno == ENOENT) {
     snap.taken = true;
@@ -179,15 +190,22 @@ inline PaOutputSnapshot pa_snapshot_output(const std::string &path) {
 }
 
 /**
- * True when `path` now names a file that was not there in `before`: the path was absent, or it
- * names a different inode. False when there is no snapshot, the path names nothing, or it is
- * the same file as before (the caller's own file, even when a failed write truncated it).
+ * True when `path` now names a file the write produced: the path was absent, it names a
+ * different inode, or it names the same inode with a changed size or modification time (the
+ * write truncated or rewrote it, so what is left is a partial file). False when there is no
+ * snapshot, the path names nothing, or the file is untouched (a refused or early-failed write
+ * leaves the caller's file as it was).
  */
 inline bool pa_output_is_ours(const PaOutputSnapshot &before, const std::string &path) {
   if (!before.taken || path.empty()) return false;
   struct stat st {};
   if (::stat(path.c_str(), &st) != 0) return false;
   if (!before.existed) return true;
-  return !(before.dev == static_cast<uint64_t>(st.st_dev) &&
-           before.ino == static_cast<uint64_t>(st.st_ino));
+  if (before.dev != static_cast<uint64_t>(st.st_dev) ||
+      before.ino != static_cast<uint64_t>(st.st_ino)) {
+    return true;
+  }
+  const PaFileStamp now = PaFileStamp::fromStat(st);
+  return now.size != before.size || now.mtimeSec != before.mtimeSec ||
+         now.mtimeNsec != before.mtimeNsec;
 }

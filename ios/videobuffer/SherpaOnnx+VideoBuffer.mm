@@ -1314,10 +1314,11 @@ static dispatch_queue_t VideoWorkQueue() {
     pa_unregister_decode_cancel(opId);
     SherpaVideoExportEnd(opIdNs, st.ok);
     if (!st.ok) {
-      [wh cleanup];
+      // Delete first: cleanup may end the access to a security-scoped destination.
       if (pa_output_is_ours(exportBefore, std::string([wh.filePath UTF8String]))) {
         [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
       }
+      [wh cleanup];
       NSString *code = [NSString stringWithUTF8String:st.errorCode.c_str()];
       NSString *msg = [NSString stringWithUTF8String:st.errorMessage.c_str()];
       dispatch_async(dispatch_get_main_queue(), ^{

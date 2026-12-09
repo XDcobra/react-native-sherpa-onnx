@@ -727,10 +727,11 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     const auto result = sherpa_onnx::image::ExportFrameToFile(
         [bufferId UTF8String], (int)frameIndex, [wh.filePath UTF8String], opts);
     if (!result.ok) {
-      [wh cleanup];
+      // Delete first: cleanup may end the access to a security-scoped destination.
       if (pa_output_is_ours(before, std::string([wh.filePath UTF8String]))) {
         [[NSFileManager defaultManager] removeItemAtPath:wh.filePath error:nil];
       }
+      [wh cleanup];
       reject([NSString stringWithUTF8String:result.errorCode.c_str()],
              [NSString stringWithUTF8String:result.errorMessage.c_str()], nil);
       return;

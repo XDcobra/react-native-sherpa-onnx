@@ -3164,14 +3164,24 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try { dest?.tmpFile?.delete() } catch (_: Exception) {}
   }
 
-  /** What a destination path named before a write: nothing ([existed] false) or the file `(dev, ino)`. */
-  private data class OutputSnapshot(val existed: Boolean, val dev: Long, val ino: Long)
+  /**
+   * What a destination path named before a write: nothing ([existed] false) or the file
+   * `(dev, ino)` with its size and modification time (seconds: the nanosecond field needs API 27),
+   * so an in-place rewrite shows.
+   */
+  private data class OutputSnapshot(
+    val existed: Boolean,
+    val dev: Long,
+    val ino: Long,
+    val size: Long = 0L,
+    val mtimeSec: Long = 0L
+  )
 
   private fun snapshotOutput(path: String?): OutputSnapshot? {
     if (path == null) return null
     return try {
       val st = android.system.Os.stat(path)
-      OutputSnapshot(true, st.st_dev, st.st_ino)
+      OutputSnapshot(true, st.st_dev, st.st_ino, st.st_size, st.st_mtime)
     } catch (e: android.system.ErrnoException) {
       OutputSnapshot(false, 0L, 0L)
     } catch (_: Exception) {
@@ -3180,15 +3190,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Deletes [path] after a failed write only when the write created it or replaced it: the path
-   * named nothing, or a different file, in [before]. A file that was already there (same inode)
-   * is the caller's and stays, even when the encoder truncated it. Does nothing without a snapshot.
+   * Deletes [path] after a failed write only when the write produced it: the path named nothing,
+   * or a different file, in [before], or the same file with a changed size or modification time
+   * (the write truncated or rewrote it). A file that is unchanged (a refused or early-failed
+   * write) is the caller's and stays. Does nothing without a snapshot.
    */
   private fun cleanupOutputFile(path: String?, before: OutputSnapshot?) {
     if (path == null || before == null) return
     val now = snapshotOutput(path) ?: return
     if (!now.existed) return
-    if (before.existed && before.dev == now.dev && before.ino == now.ino) return
+    if (before.existed && before.dev == now.dev && before.ino == now.ino &&
+      before.size == now.size && before.mtimeSec == now.mtimeSec
+    ) return
     try { File(path).delete() } catch (_: Exception) {}
   }
 
