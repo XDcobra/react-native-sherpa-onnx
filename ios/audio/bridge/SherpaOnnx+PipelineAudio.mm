@@ -1181,6 +1181,9 @@ static std::string pa_tempDir() {
             throw std::runtime_error("AUDIO_INVALID_STATE: Live buffer must be finalized before visualization");
           }
 
+          if (liveEntry->hasActiveSpool && liveEntry->spoolFailed) {
+            throw std::runtime_error("AUDIO_TRANSFER_SPOOL_UNAVAILABLE: A write to the recording's spool file failed, so the file does not hold the whole recording");
+          }
           if (liveEntry->hasActiveSpool && !liveEntry->spoolPath.empty()) {
             profile = pa_computeVisualizationFromFile(
               liveEntry->spoolPath,
@@ -2587,6 +2590,10 @@ static std::string pa_encodeViaDecodeFile(
       } else if (it->second->totalSamplesWritten == 0) {
         lookupErrCode = @"AUDIO_SAVE_BUFFER_EMPTY";
         lookupErrMsg = @"Buffer is empty";
+      } else if (it->second->hasActiveSpool && it->second->spoolFailed) {
+        // The file lacks the end of the recording, and the ring only holds its last window.
+        lookupErrCode = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
+        lookupErrMsg = @"A write to the recording's spool file failed, so the file does not hold the whole recording";
       } else if (it->second->hasActiveSpool) {
         spoolPath = it->second->spoolPath;
       } else {
@@ -2599,7 +2606,8 @@ static std::string pa_encodeViaDecodeFile(
     }
   }
   if (lookupErrCode) {
-    [wh cleanup]; pa_cleanupOutputFile(outputPath);
+    // Nothing was written: a file already at the destination stays.
+    [wh cleanup];
     { std::lock_guard<std::mutex> lk(g_pa_saveCancelMutex); g_pa_saveCancelFlags.erase(opId); }
     reject(lookupErrCode, lookupErrMsg, nil);
     return;
