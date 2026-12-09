@@ -94,6 +94,17 @@ class PcmLiveDrainWorker {
                 continue;
             }
 
+            // Moved into an offline buffer or released while it plays: nothing more will come.
+            // Playback ends with AUDIO_BUFFER_INVALIDATED instead of stalling or ending as if
+            // the whole recording had played.
+            if (liveEntry_->moved_ || liveEntry_->released_) {
+                if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
+                    session_->failPipeline("AUDIO_BUFFER_INVALIDATED",
+                                           "AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
+                }
+                break;
+            }
+
             if (liveEntry_->state == PaLiveEntry::FINISHED) {
                 reachedSourceEnd = true;
                 break;

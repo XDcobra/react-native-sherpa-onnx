@@ -1,6 +1,7 @@
 package com.sherpaonnx.pcm
 
 import android.media.AudioTrack
+import com.sherpaonnx.audio.pipeline.AudioBufferNative
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.OfflineEntry
@@ -459,6 +460,15 @@ internal class PcmPlayerSession(
           }
           recycleSlot(slot)
 
+          // The id is gone from the registry (the buffer was moved into an offline buffer or
+          // released): nothing more will come, and the state read below would stay "recording".
+          if (AudioBufferNative.nativeLiveState(entry.bufferId) < 0) {
+            throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
+              com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+              "Live buffer was moved or released: ${entry.bufferId}",
+            )
+          }
+
           if (entry.state == LiveEntry.State.FINISHED) {
             break
           }
@@ -469,6 +479,8 @@ internal class PcmPlayerSession(
         }
       } catch (e: OutOfMemoryError) {
         failOfflineOom("liveDrain", e)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        failPipeline(e)
       } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
       } finally {
