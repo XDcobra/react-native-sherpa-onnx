@@ -614,6 +614,8 @@ import {
 
 ## Error codes
 
+Asynchronous functions reject with an `Error` that has a `code` string property. Synchronous functions (the JSI sample transport such as `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`, `appendSamplesToLiveAudioBuffer`) throw an `Error` with the same `code` property and a message of the form `CODE: message`, so `error.code` works the same on both paths.
+
 | Code | Meaning |
 | --- | --- |
 | `AUDIO_BUFFER_NOT_FOUND` | Referenced pipeline audio buffer id does not exist |
