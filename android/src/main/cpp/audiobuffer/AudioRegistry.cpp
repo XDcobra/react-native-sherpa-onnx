@@ -1059,6 +1059,13 @@ bool pa_create_live(int sampleRate, int channelCount, double windowSec,
   auto entry = std::make_shared<PaLiveEntry>(bufferId, sampleRate, channelCount, windowSec,
                                             spool.path, emitAppendEvents,
                                             appendEventMinIntervalMs, onFrames);
+  if (!spool.path.empty() && !entry->hasActiveSpool) {
+    // A spool was asked for and the file cannot be opened (bad path, full disk, no
+    // permission). Recording without it would lose the "whole session" guarantee.
+    if (errorCode) *errorCode = "AUDIO_SPOOL_UNAVAILABLE";
+    if (errorMessage) *errorMessage = "Cannot open the live spool file: " + spool.path;
+    return false;
+  }
   if (entry->hasActiveSpool) {
     entry->isTemporarySpool = spool.temporary;
     entry->setSpoolMaxSeconds(spool.maxSeconds);

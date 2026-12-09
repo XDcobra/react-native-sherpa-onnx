@@ -220,7 +220,11 @@ void pa_set_live_frames_appended_sink(PaLiveFramesAppendedSink sink);
 /** A spool cap is 0 (none) or a finite number > 0. */
 bool pa_valid_spool_max_seconds(double maxSeconds);
 
-/** `AUDIO_INVALID_ARGUMENT` for a bad rate, channel count, window or cap. */
+/**
+ * `AUDIO_INVALID_ARGUMENT` for a bad rate, channel count, window or cap;
+ * `AUDIO_SPOOL_UNAVAILABLE` when a spool path was given and the file cannot be opened
+ * (nothing is created then).
+ */
 bool pa_create_live(int sampleRate, int channelCount, double windowSec,
                     const PaLiveSpoolOptions &spool, bool emitAppendEvents,
                     int appendEventMinIntervalMs, std::string *bufferIdOut,

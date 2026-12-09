@@ -2975,8 +2975,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
       // Only a spool path the SDK chose is deleted on release; a caller's path is kept
       // ('auto' always uses its own temp file).
+      // The orchestration accumulators mark their own path temporary ('retentionTemporary').
+      val retentionTemporary = options.hasKey("retentionTemporary") && !options.isNull("retentionTemporary") &&
+        options.getBoolean("retentionTemporary")
       val isTemporary = persistence != null &&
-        (retentionModeStr == "auto" || (retentionModeStr != "path" && retentionPath == null))
+        (retentionModeStr == "auto" ||
+          (retentionModeStr != "path" && retentionPath == null) ||
+          (retentionModeStr == "path" && retentionTemporary))
 
       val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createLive(
         sampleRate = sampleRate,
@@ -2995,6 +3000,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(entry.toWritableMap())
     } catch (e: IllegalArgumentException) {
       promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
+    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
     }

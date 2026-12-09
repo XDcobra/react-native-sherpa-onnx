@@ -15,7 +15,10 @@ jest.mock('react-native', () => {
   };
 });
 
-import { createEmptyLiveAudioBuffer } from '../index';
+import {
+  createEmptyLiveAudioBuffer,
+  createSdkSpoolLiveAudioBuffer,
+} from '../index';
 
 describe('createEmptyLiveAudioBuffer retention', () => {
   const mockNative = (
@@ -57,6 +60,35 @@ describe('createEmptyLiveAudioBuffer retention', () => {
         retentionTrimMaxMs: 5_000,
       })
     );
+  });
+
+  it('marks only an SDK-internal path spool temporary', async () => {
+    const retention = { mode: 'path' as const, path: '/tmp/a.wav' };
+    await createEmptyLiveAudioBuffer({ retention });
+    expect(
+      mockNative.createEmptyLiveAudioBuffer.mock.calls[0]![0]
+    ).not.toHaveProperty('retentionTemporary');
+    await createSdkSpoolLiveAudioBuffer({ retention });
+    expect(mockNative.createEmptyLiveAudioBuffer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        retentionMode: 'path',
+        retentionPath: '/tmp/a.wav',
+        retentionTemporary: true,
+      })
+    );
+  });
+
+  it('passes a spool that cannot be opened through as AUDIO_SPOOL_UNAVAILABLE', async () => {
+    mockNative.createEmptyLiveAudioBuffer.mockRejectedValueOnce(
+      Object.assign(new Error('Cannot open the live spool file'), {
+        code: 'AUDIO_SPOOL_UNAVAILABLE',
+      })
+    );
+    await expect(
+      createEmptyLiveAudioBuffer({
+        retention: { mode: 'path', path: '/no/such/dir/a.wav' },
+      })
+    ).rejects.toMatchObject({ code: 'AUDIO_SPOOL_UNAVAILABLE' });
   });
 
   it('rejects a cap that is not a finite number > 0 before native', async () => {

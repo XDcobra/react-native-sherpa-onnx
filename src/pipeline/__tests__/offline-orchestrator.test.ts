@@ -1,7 +1,7 @@
 jest.mock('../../audiobuffer', () => ({
   appendOfflineToLiveAudioBuffer: jest.fn(),
   appendSamplesToLiveAudioBuffer: jest.fn(),
-  createEmptyLiveAudioBuffer: jest.fn(),
+  createSdkSpoolLiveAudioBuffer: jest.fn(),
   createEmptyOfflineAudioBuffer: jest.fn(),
   createOfflineAudioBufferFromSamples: jest.fn(),
   finalizeLiveAudioBuffer: jest.fn(),
@@ -50,7 +50,7 @@ describe('offline orchestrator', () => {
     jest.clearAllMocks();
     native.resolveAppBaseDir.mockResolvedValue('/tmp');
 
-    audio.createEmptyLiveAudioBuffer.mockResolvedValue({
+    audio.createSdkSpoolLiveAudioBuffer.mockResolvedValue({
       bufferId: 'live_acc',
       info: {
         bufferId: 'live_acc',
@@ -407,7 +407,7 @@ describe('offline orchestrator', () => {
       }
     );
 
-    const call = audio.createEmptyLiveAudioBuffer.mock.calls[0]?.[0];
+    const call = audio.createSdkSpoolLiveAudioBuffer.mock.calls[0]?.[0];
     expect(call?.retention?.mode).toBe('path');
     expect(call?.retention?.trim).toBe('session');
     expect(call?.retention?.path).toMatch(
@@ -1260,7 +1260,7 @@ describe('offline orchestrator', () => {
       ]);
 
       let liveAccIndex = 0;
-      audio.createEmptyLiveAudioBuffer.mockImplementation(async () => {
+      audio.createSdkSpoolLiveAudioBuffer.mockImplementation(async () => {
         const bufferId = `live_acc_${liveAccIndex++}`;
         return {
           bufferId,
@@ -1331,12 +1331,12 @@ describe('offline orchestrator', () => {
       expect(consumer).toHaveBeenCalledTimes(1);
       const segOuts = consumer.mock.calls[0]?.[1] as { bufferId: string }[];
       expect(segOuts).toHaveLength(2);
-      expect(audio.createEmptyLiveAudioBuffer).toHaveBeenCalledTimes(2);
+      expect(audio.createSdkSpoolLiveAudioBuffer).toHaveBeenCalledTimes(2);
       expect(
-        audio.createEmptyLiveAudioBuffer.mock.calls[0]?.[0]?.retention?.path
+        audio.createSdkSpoolLiveAudioBuffer.mock.calls[0]?.[0]?.retention?.path
       ).toMatch(/\/tmp\/orch_audio_\d+_\d+_acc_out0\.wav$/);
       expect(
-        audio.createEmptyLiveAudioBuffer.mock.calls[1]?.[0]?.retention?.path
+        audio.createSdkSpoolLiveAudioBuffer.mock.calls[1]?.[0]?.retention?.path
       ).toMatch(/\/tmp\/orch_audio_\d+_\d+_acc_out1\.wav$/);
     });
 
@@ -1440,7 +1440,7 @@ describe('offline orchestrator', () => {
 
       expect(consumer).not.toHaveBeenCalled();
       expect(audio.getPipelineAudioBufferInfo).not.toHaveBeenCalled();
-      expect(audio.createEmptyLiveAudioBuffer).not.toHaveBeenCalled();
+      expect(audio.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
     });
 
     it('rejects before the single call when segmentation is off', async () => {
@@ -1485,7 +1485,7 @@ describe('offline orchestrator', () => {
     it('releases every accumulator of a multi-output run on abort', async () => {
       setupAudioInput();
       let n = 0;
-      audio.createEmptyLiveAudioBuffer.mockImplementation(async () => {
+      audio.createSdkSpoolLiveAudioBuffer.mockImplementation(async () => {
         n += 1;
         return { bufferId: `live_acc_${n}`, unsubscribeEvents: jest.fn() };
       });

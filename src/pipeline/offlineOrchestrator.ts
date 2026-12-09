@@ -1,7 +1,7 @@
 import {
   appendOfflineToLiveAudioBuffer,
   appendSamplesToLiveAudioBuffer,
-  createEmptyLiveAudioBuffer,
+  createSdkSpoolLiveAudioBuffer,
   createEmptyOfflineAudioBuffer,
   createOfflineAudioBufferFromOffline,
   createOfflineAudioBufferFromSamples,
@@ -1022,7 +1022,7 @@ async function runOfflineAudioSegmentLoop(
         outputCount > 1 ? o : undefined
       );
       accumulators.push(
-        await createEmptyLiveAudioBuffer({
+        await createSdkSpoolLiveAudioBuffer({
           sampleRate: inputInfo.sampleRate,
           channelCount: 1,
           retention: {
@@ -1752,7 +1752,7 @@ export async function runOfflineTextToAudioPipeline(
       session.sessionId
     );
 
-    accumulator = await createEmptyLiveAudioBuffer({
+    accumulator = await createSdkSpoolLiveAudioBuffer({
       sampleRate,
       channelCount: monoChannels,
       retention: {

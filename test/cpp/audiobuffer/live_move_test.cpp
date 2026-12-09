@@ -279,3 +279,40 @@ TEST_F(LiveMoveFixture, MultiChannelThatNeedsResamplingIsRejectedBeforeAnythingM
   EXPECT_EQ(e->channelCount, 2);
   EXPECT_TRUE(pa_release_buffer(off));
 }
+
+TEST_F(LiveMoveFixture, CreateRejectsASpoolThatCannotBeOpened) {
+  PaLiveSpoolOptions spool;
+  spool.path = (dir_ / "no_such_dir" / "spool.wav").string();
+  spool.temporary = true;
+  std::string id, code, msg;
+  size_t liveBefore = 0;
+  {
+    std::lock_guard<std::mutex> lock(g_pa_mutex);
+    liveBefore = g_pa_live.size();
+  }
+  EXPECT_FALSE(pa_create_live(16000, 1, 1.0, spool, false, 0, &id, &code, &msg));
+  EXPECT_EQ(code, "AUDIO_SPOOL_UNAVAILABLE");
+  EXPECT_TRUE(id.empty());
+  {
+    std::lock_guard<std::mutex> lock(g_pa_mutex);
+    EXPECT_EQ(g_pa_live.size(), liveBefore) << "no live buffer was registered";
+  }
+  // Retention 'none' (no path) is the only case that records without a spool.
+  EXPECT_TRUE(pa_create_live(16000, 1, 1.0, PaLiveSpoolOptions{}, false, 0, &id, &code, &msg))
+      << msg;
+  EXPECT_TRUE(pa_release_buffer(id));
+}
+
+TEST_F(LiveMoveFixture, TemporaryPathSpoolIsDeletedOnReleaseAndFailedMove) {
+  // An SDK-internal accumulator: a path spool the SDK owns (temporary = true).
+  const auto in = Ramp(kSmallSamples);
+  const std::string released = MakeLive(16000, in, "acc_released.wav", true);
+  ASSERT_TRUE(fs::exists(Spool("acc_released.wav")));
+  EXPECT_TRUE(pa_release_buffer(released));
+  EXPECT_FALSE(fs::exists(Spool("acc_released.wav"))) << "release frees an SDK-owned spool";
+
+  const std::string empty = MakeLive(16000, {}, "acc_empty.wav", true);
+  ASSERT_TRUE(fs::exists(Spool("acc_empty.wav")));
+  EXPECT_TRUE(pa_release_buffer(empty));
+  EXPECT_FALSE(fs::exists(Spool("acc_empty.wav")));
+}

@@ -355,7 +355,17 @@ object PipelineAudioRegistry {
         spoolMaxSeconds,
         appendEventConfig.enabled,
         appendEventConfig.minIntervalMs,
-      ) ?: throw IllegalStateException("Failed to create live buffer")
+      ) ?: throw (
+        if (spoolPath != null) {
+          // The only failure left after the checks above: the spool file cannot be opened.
+          PipelineAudioException(
+            PipelineAudioErrorCodes.SPOOL_UNAVAILABLE,
+            "Cannot open the live spool file: $spoolPath",
+          )
+        } else {
+          IllegalStateException("Failed to create live buffer")
+        }
+      )
 
     val entry =
       LiveEntry(

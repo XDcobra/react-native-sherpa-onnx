@@ -22,7 +22,7 @@ jest.mock('../../audiobuffer', () => ({
   appendSamplesToLiveAudioBuffer: jest.fn((_id: string, s: Float32Array) => {
     mockStore.appended.push(...s);
   }),
-  createEmptyLiveAudioBuffer: jest.fn(async () => ({
+  createSdkSpoolLiveAudioBuffer: jest.fn(async () => ({
     bufferId: 'live_acc',
     info: {
       bufferId: 'live_acc',
@@ -275,16 +275,16 @@ describe('preserveTiming', () => {
     // writer's output twice as long as the input. It is refused up front.
     mockStore.inputChannels = 2;
     const audiobuffer = jest.requireMock('../../audiobuffer') as {
-      createEmptyLiveAudioBuffer: jest.Mock;
+      createSdkSpoolLiveAudioBuffer: jest.Mock;
     };
-    audiobuffer.createEmptyLiveAudioBuffer.mockClear();
+    audiobuffer.createSdkSpoolLiveAudioBuffer.mockClear();
     segmentMock.getSegments.mockClear();
     const result = await run({ preserveTiming: { crossfadeUs: 0 } });
     expect(result.status).toBe('failed');
     expect(result.failedSegment?.segmentId).toBe('audio_input_not_mono');
     expect(result.failedSegment?.error).toMatch(/2 channels/);
     expect(segmentMock.getSegments).not.toHaveBeenCalled();
-    expect(audiobuffer.createEmptyLiveAudioBuffer).not.toHaveBeenCalled();
+    expect(audiobuffer.createSdkSpoolLiveAudioBuffer).not.toHaveBeenCalled();
     expect(mockStore.appended).toHaveLength(0);
   });
 

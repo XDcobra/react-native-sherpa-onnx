@@ -1179,10 +1179,30 @@ function assertRetentionCap(maxMs: unknown, label: string): void {
  * A `maxDuration` retention (or a `path` with `trim: { maxMs }`) keeps at least the
  * newest `maxMs` in the spool and deletes older samples (see {@link LiveBufferRetention}).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — a retention cap that is not a finite number > 0, or native rejected rate, channels, or retention.
+ * @throws {Error} `AUDIO_SPOOL_UNAVAILABLE` — a spool was requested (`auto`, `session`, `maxDuration` or `path`) and its file cannot be opened (bad path, full disk).
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveAudioBuffer(
   options: CreateEmptyLiveAudioBufferOptions
+): Promise<LiveAudioBufferRef> {
+  return createLiveAudioBuffer(options, false);
+}
+
+/**
+ * Same as {@link createEmptyLiveAudioBuffer}, but a `{ mode: 'path' }` spool is a file the
+ * SDK owns: release deletes it, and a move into an offline buffer adopts and later deletes
+ * it. For the SDK's own accumulators (orchestration, ranges); not part of the public API.
+ * @internal
+ */
+export async function createSdkSpoolLiveAudioBuffer(
+  options: CreateEmptyLiveAudioBufferOptions
+): Promise<LiveAudioBufferRef> {
+  return createLiveAudioBuffer(options, true);
+}
+
+async function createLiveAudioBuffer(
+  options: CreateEmptyLiveAudioBufferOptions,
+  temporarySpool: boolean
 ): Promise<LiveAudioBufferRef> {
   const {
     onFramesAppended,
@@ -1252,6 +1272,9 @@ export async function createEmptyLiveAudioBuffer(
     retentionPath,
     retentionTrim,
     retentionTrimMaxMs,
+    ...(temporarySpool && retentionMode === 'path'
+      ? { retentionTemporary: true }
+      : {}),
     emitAppendedEvents: nativeEmitAppendedEvents,
     appendEventMinIntervalMs,
   });

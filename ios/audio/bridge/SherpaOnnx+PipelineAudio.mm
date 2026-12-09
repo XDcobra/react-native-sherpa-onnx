@@ -83,6 +83,7 @@ static NSString *const kPAErrTransferInvalidState = @"AUDIO_TRANSFER_INVALID_STA
 static NSString *const kPAErrTransferSpoolUnavailable = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
 static NSString *const kPAErrTransferCursorsActive = @"AUDIO_TRANSFER_CURSORS_ACTIVE";
 static NSString *const kPAErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
+static NSString *const kPAErrSpoolUnavailable = @"AUDIO_SPOOL_UNAVAILABLE";
 static NSString *const kPAErrInternalError    = @"AUDIO_INTERNAL_ERROR";
 
 // Source constants, pa_resampleLinear, pa_writeWavHeaderToStream, and PaLiveEntry are defined in PaLiveEntry.h (included above).
@@ -1927,6 +1928,8 @@ static std::string pa_tempDir() {
       isTemporary = retentionPath.empty();
     } else if (retentionMode == "path") {
       spoolPath = retentionPath;
+      // An SDK-internal accumulator owns its path: deleted on release, adopted by a move.
+      isTemporary = options.retentionTemporary().has_value() && options.retentionTemporary().value();
       NSString *retentionTrimNS = options.retentionTrim();
       std::string retentionTrim = retentionTrimNS ? [retentionTrimNS UTF8String] : "session";
       if (retentionTrim == "maxDuration") {
@@ -1987,6 +1990,14 @@ static std::string pa_tempDir() {
       appendEventMinIntervalMs,
       onFramesAppended
     );
+    if (!spoolPath.empty() && !entry->hasActiveSpool) {
+      // A spool was asked for and the file cannot be opened (bad path, full disk): fail
+      // instead of recording without the whole-session guarantee.
+      reject(kPAErrSpoolUnavailable,
+             [NSString stringWithFormat:@"Cannot open the live spool file: %s", spoolPath.c_str()],
+             nil);
+      return;
+    }
     if (isTemporary) {
       entry->isTemporarySpool = true;
     }

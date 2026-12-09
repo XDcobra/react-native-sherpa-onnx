@@ -6,12 +6,11 @@
  * into the result buffer.
  */
 
-import { unlink } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import {
   appendSamplesToLiveAudioBuffer,
-  createEmptyLiveAudioBuffer,
+  createSdkSpoolLiveAudioBuffer,
   createOfflineAudioBufferFromOffline,
   finalizeLiveAudioBuffer,
   getOfflineAudioBufferSamplesSlice,
@@ -187,7 +186,7 @@ export async function createOfflineAudioBufferFromRanges(
 
   throwIfOrchestrationAborted(signal);
   const spoolPath = await resolveRangesSpoolPath();
-  const accumulator = await createEmptyLiveAudioBuffer({
+  const accumulator = await createSdkSpoolLiveAudioBuffer({
     sampleRate,
     channelCount: 1,
     retention: { mode: 'path', path: spoolPath, trim: 'session' },
@@ -242,9 +241,8 @@ export async function createOfflineAudioBufferFromRanges(
     await finalizeLiveAudioBuffer(liveId);
     built = await transferOfflineAudioBufferFromLive(liveId, 'fullIfSpooled');
   } catch (err) {
+    // The spool is SDK-owned: release deletes it.
     await releaseQuietly(liveId);
-    // Release keeps a spool file at a caller-chosen path, so remove it here.
-    await unlink(spoolPath).catch(() => {});
     throw err;
   }
 

@@ -848,6 +848,8 @@ export interface Spec extends TurboModule {
    *                                  ('auto' keeps the session; 'maxDuration' keeps the newest retentionMs.)
    * @param options.retentionMs - Retention length in ms for 'maxDuration' mode (a finite number > 0).
    * @param options.retentionPath - Explicit path for spool file.
+   * @param options.retentionTemporary - With mode 'path': the SDK owns the file and deletes it on release
+   *                                     (an SDK-internal accumulator); otherwise the caller's path is kept.
    * @param options.emitAppendedEvents - If true, emit pipelineLiveAudioChunk when new frames are appended (all producers).
    * @param options.appendEventMinIntervalMs - Optional append-event throttle/coalesce interval in ms (default: 0).
    */
@@ -860,6 +862,7 @@ export interface Spec extends TurboModule {
     retentionPath?: string;
     retentionTrim?: string;
     retentionTrimMaxMs?: number;
+    retentionTemporary?: boolean;
     emitAppendedEvents?: boolean;
     appendEventMinIntervalMs?: number;
   }): Promise<{

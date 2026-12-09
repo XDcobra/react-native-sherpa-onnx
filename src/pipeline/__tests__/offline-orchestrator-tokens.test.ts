@@ -1,7 +1,7 @@
 jest.mock('../../audiobuffer', () => ({
   appendOfflineToLiveAudioBuffer: jest.fn(),
   appendSamplesToLiveAudioBuffer: jest.fn(),
-  createEmptyLiveAudioBuffer: jest.fn(),
+  createSdkSpoolLiveAudioBuffer: jest.fn(),
   createEmptyOfflineAudioBuffer: jest.fn(),
   createOfflineAudioBufferFromSamples: jest.fn(),
   finalizeLiveAudioBuffer: jest.fn(),
