@@ -36,7 +36,9 @@ import {
   getOfflineAudioBufferSamplesSlice,
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
+  type OfflineAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
+import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createOfflineTextBufferFromText,
@@ -912,6 +914,7 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
     frames,
   });
   cases.push(...(await audioMoveResampleChecks()));
+  cases.push(...(await audioCallerSpoolChecks()));
   try {
     await createEmptyLiveAudioBuffer({
       retention: { mode: 'maxDuration', maxMs: Number.NaN },
@@ -922,6 +925,99 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
       name: 'audio_retention_bad_cap_rejected',
       ok: codeOf(e) === 'AUDIO_INVALID_ARGUMENT',
       code: codeOf(e),
+    });
+  }
+  return cases;
+}
+
+/**
+ * The caller's spool file of a recording: the offline buffer made from it may map the file
+ * instead of copying it. Recording to the same path again and saving the buffer to its own
+ * path replace the file with a new one (the buffer keeps reading the old one); a change in
+ * place from outside rejects the buffer's reads with `AUDIO_BUFFER_SOURCE_MODIFIED`, or, where
+ * the platform replaces the file instead of rewriting it, leaves the buffer intact.
+ */
+async function audioCallerSpoolChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const path = `${baseDir()}/caller-spool.wav`;
+  const rate = 16000;
+  // 60 s of one constant value, longer than the 1 s ring: the move reads the spool.
+  const record = async (value: number) => {
+    const live = await createEmptyLiveAudioBuffer({
+      sampleRate: rate,
+      ringMs: 1000,
+      retention: { mode: 'path', path },
+    });
+    for (let i = 0; i < 60; i++) {
+      appendSamplesToLiveAudioBuffer(
+        live,
+        new Float32Array(rate).fill(value),
+        rate
+      );
+    }
+    await finalizeLiveAudioBuffer(live);
+    return createOfflineAudioBufferFromLive(live, { mode: 'fullIfSpooled' });
+  };
+  const reads = (buffer: OfflineAudioBufferRef, value: number) => {
+    const part = getOfflineAudioBufferSamplesSlice(buffer, 1000, 100);
+    return part.length === 100 && part.every((v) => v === value);
+  };
+  const release = (buffer: OfflineAudioBufferRef) =>
+    releasePipelineAudioBuffer(buffer).catch(() => undefined);
+
+  try {
+    const first = await record(0.25);
+    const second = await record(0.5); // the same path while `first` lives
+    cases.push({
+      name: 'audio_spool_rerecord_same_path_keeps_both_buffers',
+      ok: reads(first, 0.25) && reads(second, 0.5) && (await exists(path)),
+      storageKind: first.info.storageKind,
+    });
+    await release(first);
+    await release(second);
+
+    const own = await record(0.25);
+    let saveCode = 'saved';
+    try {
+      await saveAudioAsFile(own, { kind: 'fs', path }, 'wav');
+    } catch (e) {
+      saveCode = codeOf(e);
+    }
+    cases.push({
+      name: 'audio_spool_save_to_own_path_keeps_the_buffer',
+      ok: saveCode === 'saved' && reads(own, 0.25) && (await exists(path)),
+      saveCode,
+    });
+    await release(own);
+
+    const edited = await record(0.25);
+    if (edited.info.storageKind !== 'mmap') {
+      cases.push(
+        skippedCase(
+          'audio_spool_external_write_is_detected_or_harmless',
+          'the recording was copied, not mapped'
+        )
+      );
+    } else {
+      await writeFile(path, 'changed from outside', 'utf8');
+      let outcome = 'intact';
+      try {
+        if (!reads(edited, 0.25)) outcome = 'wrong samples';
+      } catch (e) {
+        outcome = codeOf(e);
+      }
+      cases.push({
+        name: 'audio_spool_external_write_is_detected_or_harmless',
+        ok: outcome === 'intact' || outcome === 'AUDIO_BUFFER_SOURCE_MODIFIED',
+        outcome,
+      });
+    }
+    await release(edited);
+  } catch (e) {
+    cases.push({
+      name: 'audio_spool_caller_path_checks',
+      ok: false,
+      error: codeOf(e),
     });
   }
   return cases;
