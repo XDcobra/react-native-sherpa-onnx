@@ -42,16 +42,23 @@ sealed class OfflineEntry : Closeable {
     get() = AudioBufferNative.nativeOfflineSourceModified(bufferId)
 
   /**
-   * The three reads below throw [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` when
-   * [sourceModified].
+   * Throws [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` when [sourceModified];
+   * returns an empty array when [bufferId] is unknown.
    */
   fun readAllSamples(): FloatArray =
     AudioBufferNative.nativeReadAllOfflineSamples(bufferId) ?: FloatArray(0)
 
+  /**
+   * Throws [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` when [sourceModified];
+   * returns an empty array when [bufferId] is unknown.
+   */
   fun readSlice(startSample: Int, count: Int): FloatArray =
     AudioBufferNative.nativeReadOfflineSlice(bufferId, startSample, count) ?: FloatArray(0)
 
-  /** Copy offline samples into [out] at [outOffset]; returns samples written (RAM or mmap). */
+  /**
+   * Copy offline samples into [out] at [outOffset]; returns samples written (RAM or mmap).
+   * Throws [PipelineAudioException] `AUDIO_BUFFER_SOURCE_MODIFIED` or `AUDIO_BUFFER_NOT_FOUND`.
+   */
   fun readInto(startSample: Int, out: FloatArray, outOffset: Int, maxSamples: Int): Int {
     if (maxSamples <= 0 || outOffset < 0 || outOffset >= out.size) return 0
     return AudioBufferNative.nativeReadOfflineInto(
