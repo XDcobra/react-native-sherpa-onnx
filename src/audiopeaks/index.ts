@@ -45,7 +45,11 @@ function wholeUs(v: unknown, what: string, min: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min) {
     throw invalid(`${what} must be a finite number >= ${min}`);
   }
-  return Math.round(v);
+  const n = Math.round(v);
+  if (!Number.isSafeInteger(n)) {
+    throw invalid(`${what} must be a safe integer`);
+  }
+  return n;
 }
 
 function encodeSource(source: AudioPeaksSource): {

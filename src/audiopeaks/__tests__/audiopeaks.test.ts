@@ -139,6 +139,11 @@ describe('computeAudioPeaks request', () => {
       [{ buffer: OFF }, { bucketUs: 0 }, /bucketUs/],
       [{ buffer: OFF }, { bucketUs: 1000, channels: 3 }, /channels/],
       [{ buffer: OFF }, { buckets: 5, fromUs: -1 }, /fromUs/],
+      [
+        { buffer: OFF },
+        { bucketUs: Number.MAX_SAFE_INTEGER + 1 },
+        /safe integer/,
+      ],
       [{ file: null }, { buckets: 5 }, /FileSource/],
       [{}, { buckets: 5 }, /needs file, buffer or video/],
       [{ video: VIDEO, track: 1 }, { buckets: 5 }, /track/],

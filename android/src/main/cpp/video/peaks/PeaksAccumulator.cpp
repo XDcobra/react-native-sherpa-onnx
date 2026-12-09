@@ -27,6 +27,9 @@ Status PeaksAccumulator::Init(const PeaksOptions& options) {
         kErrPeaksInvalid,
         "peaks: a bucket must hold at least one frame (bucketUs * rate >= 1e6)");
   }
+  if (o_.bucketUs > std::numeric_limits<int64_t>::max() / o_.sampleRate) {
+    return Status::Fail(kErrPeaksInvalid, "peaks: bucket length too large");
+  }
   maxBuckets_ = o_.maxBuckets > 0 ? o_.maxBuckets : kDefaultMaxBuckets;
   bucketUs_ = o_.bucketUs;
   stride_ = o_.outChannels * 2;
