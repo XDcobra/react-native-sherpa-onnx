@@ -140,6 +140,8 @@ const live = await createEmptyLiveAudioBuffer({
 
 A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive` (both move the recording), saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
 
+A spool that was asked for (`'auto'`, `'session'`, `maxDuration` or `path`) and cannot be opened (bad path, full disk) rejects the creation with `AUDIO_SPOOL_UNAVAILABLE`; the buffer never records without it. Only `retention: 'none'` has no spool, and only its moves and transfers copy the ring.
+
 ---
 
 ## Quick start

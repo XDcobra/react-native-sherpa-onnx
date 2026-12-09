@@ -35,7 +35,7 @@ When this buffer is used in a playback or mic+playback pipeline, choose input/ou
 
 ### Offline buffer
 
-- `createEmptyOfflineAudioBuffer`, `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromOffline`
+- `createEmptyOfflineAudioBuffer`, `createOfflineAudioBufferFromFile`, `createOfflineAudioBufferFromSamples`, `createOfflineAudioBufferFromLive`, `transferOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromOffline`
 - `createOfflineAudioBufferFromRanges` (copy time ranges into a new buffer, with a time mapping)
 - `createOfflineAudioBufferFromDifference` (`mix − part`, sample by sample, into a new buffer)
 - `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`
@@ -336,7 +336,7 @@ When the target rate differs from the live rate, the recording is resampled (mon
 
 | `mode` | Effect on the live buffer |
 | --- | --- |
-| `'fullIfSpooled'` (default) | The recording is **moved** into the offline buffer. It needs a **finalized** live buffer with **no open cursors**; otherwise the call rejects (`AUDIO_TRANSFER_INVALID_STATE`, `AUDIO_TRANSFER_CURSORS_ACTIVE`) and the live buffer stays valid. After a successful move the live handle is invalid: any later use rejects with `AUDIO_BUFFER_INVALIDATED`, and releasing it is harmless. A spool you set with `retention: { mode: 'path', path }` is never deleted. |
+| `'fullIfSpooled'` (default) | The recording is **moved** into the offline buffer. It needs a **finalized** live buffer with **no open cursors**; otherwise the call rejects (`AUDIO_TRANSFER_INVALID_STATE`, `AUDIO_TRANSFER_CURSORS_ACTIVE`) and the live buffer stays valid. After a successful move the live handle is invalid: any later use rejects with `AUDIO_BUFFER_INVALIDATED`, and releasing it is harmless. A spool you set with `retention: { mode: 'path', path }` or `{ mode: 'maxDuration', maxMs, path }` is never deleted. A live buffer created with `retention: 'none'` has no spool: its ring is copied. |
 | `'windowSnapshot'` | Only the current ring window is **copied**. The live buffer stays valid. |
 
 Resampling follows the mode: the result is a resampled copy, and the live handle is invalidated only if the mode moves it.
@@ -349,7 +349,23 @@ const run1 = await createOfflineAudioBufferFromOffline(base);
 const run2 = await createOfflineAudioBufferFromOffline(base, { targetSampleRateHz: 16000 });
 ```
 
-`transferOfflineAudioBufferFromLive` always preserves the live sample rate (ownership handoff). To change rate, use `createOfflineAudioBufferFromLive` with `targetSampleRateHz`.
+A negative or non-finite `targetSampleRateHz` rejects with `AUDIO_INVALID_ARGUMENT`. `windowSnapshot` of a live buffer that holds no samples gives an empty offline buffer.
+
+#### `transferOfflineAudioBufferFromLive(liveBuffer, mode?)`
+
+```ts
+function transferOfflineAudioBufferFromLive(
+  liveBuffer: LiveAudioBufferIdSource,
+  mode?: 'fullIfSpooled'
+): Promise<OfflineAudioBufferRef>;
+```
+
+```ts
+const finished = await finalizeLiveAudioBuffer(live);
+const offline = await transferOfflineAudioBufferFromLive(finished); // `live` is invalid now
+```
+
+Hands a finalized recording over to a new offline buffer at the live sample rate. It is the same move as `createOfflineAudioBufferFromLive` with `mode: 'fullIfSpooled'` and no `targetSampleRateHz`: the live buffer needs to be finalized with no open cursors, a spool is read in place (a large one becomes the offline buffer's file), a spool you set with `retention: { mode: 'path', path }` is kept, and a failed call leaves the live buffer valid. Only a live buffer created with `retention: 'none'` has no spool; its ring is copied. To change the rate, use `createOfflineAudioBufferFromLive` with `targetSampleRateHz`.
 
 ### Conversion: Offline buffer <--> Offline buffer
 
@@ -597,7 +613,11 @@ import {
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
 | `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
 | `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
-| `AUDIO_SPOOL_UNAVAILABLE` | `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
+| `AUDIO_SPOOL_UNAVAILABLE` | `createEmptyLiveAudioBuffer`: a requested spool file cannot be opened (bad path, full disk); also `createOfflineAudioBufferFromRanges` could not get a spool file for its accumulator |
+| `AUDIO_BUFFER_INVALIDATED` | The live buffer was moved into an offline buffer and its id is no longer valid |
+| `AUDIO_TRANSFER_INVALID_STATE` | A move or transfer of a live buffer that is not finalized |
+| `AUDIO_TRANSFER_CURSORS_ACTIVE` | A move or transfer while consumers still hold cursors on the live buffer |
+| `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | A move or transfer whose live spool file is missing or unreadable |
 | `ORCHESTRATION_CANCELLED` | `createOfflineAudioBufferFromRanges` stopped through `signal` (`name: 'AbortError'`) |
 | `DECODE_NOT_FOUND` | Source file not found or not accessible |
 | `DECODE_OPEN_FAILED` | Input could not be opened/probed by native decode |
