@@ -318,6 +318,18 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       // finalize_() seals the file under this mutex, so under it the file is complete.
       std::lock_guard<std::mutex> sealed(live->spoolWriteMutex);
       struct stat st {};
+      // A move that committed after this call resolved the entry has unlinked or handed on the
+      // spool: the file is gone because the id was moved, not because the spool broke. moved_
+      // is set at the commit, before the file is touched, so seeing the file missing without it
+      // set cannot be that.
+      auto spoolUnavailable = [&](const char *message) {
+        if (live->moved_) {
+          SetError(errorCode, errorMessage, "AUDIO_BUFFER_INVALIDATED",
+                   "Live buffer was moved and is invalidated");
+        } else {
+          SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE", message);
+        }
+      };
       if (live->spoolFailed) {
         SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
                  "A write to the live spool failed; the file does not hold the whole recording");
@@ -325,8 +337,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       }
       if (stat(live->spoolPath.c_str(), &st) != 0 || st.st_size < 44 ||
           ((static_cast<int64_t>(st.st_size) - 44) % static_cast<int64_t>(sizeof(float))) != 0) {
-        SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
-                 "Live spool file is missing or not a float WAV");
+        spoolUnavailable("Live spool file is missing or not a float WAV");
         return false;
       }
       // The file must hold exactly the samples the entry counted: a short file lost writes, a
@@ -341,8 +352,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
         // Read in place; the file is never deleted through this mapping until the move commits.
         spool = PaMmapRegion::mapFile(live->spoolPath, 44, false);
         if (!spool) {
-          SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE",
-                   "Failed to read the live spool");
+          spoolUnavailable("Failed to read the live spool");
           return false;
         }
         in = spool->floatPtr();

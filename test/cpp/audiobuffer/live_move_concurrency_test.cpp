@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -131,6 +132,8 @@ TEST_F(MoveConcurrencyFixture, ConcurrentMovesOfOneBufferMoveItOnce) {
     std::atomic<int> moved{0};
     std::atomic<int> invalidated{0};
     std::atomic<int> other{0};
+    std::mutex otherMutex;
+    std::string otherWhat;
     std::string offA, offB;
     auto run = [&](std::string *off) {
       std::string c, m;
@@ -140,6 +143,8 @@ TEST_F(MoveConcurrencyFixture, ConcurrentMovesOfOneBufferMoveItOnce) {
         ++invalidated;
       } else {
         ++other;
+        std::lock_guard<std::mutex> lock(otherMutex);
+        otherWhat += c + ": " + m + "; ";
       }
     };
     std::thread a(run, &offA);
@@ -148,7 +153,7 @@ TEST_F(MoveConcurrencyFixture, ConcurrentMovesOfOneBufferMoveItOnce) {
     b.join();
     EXPECT_EQ(moved.load(), 1);
     EXPECT_EQ(invalidated.load(), 1);
-    EXPECT_EQ(other.load(), 0);
+    EXPECT_EQ(other.load(), 0) << otherWhat;
     pa_release_buffer(offA);
     pa_release_buffer(offB);
   }
