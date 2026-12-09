@@ -178,6 +178,21 @@ TEST(AudioPeaksRule, AShortLastBucketIsKeptAndABucketNeedsAFrame) {
   EXPECT_FALSE(acc.Init(Opts(1000, 1, 3, 5000)).ok);
 }
 
+TEST(AudioPeaksRule, BucketStartFrameIsExactWithoutInt128) {
+  EXPECT_EQ(BucketStartFrame(0, 20000, 16000), 0);
+  EXPECT_EQ(BucketStartFrame(1, 20000, 16000), 320);
+  // floor(12345 * 33333 * 44100 / 1000000) = 18146968
+  EXPECT_EQ(BucketStartFrame(12345, 33333, 44100), 18146968);
+  // floor(1e9 * 1e9 * 768000 / 1000000) = 768000000000000000
+  EXPECT_EQ(BucketStartFrame(1000000000, 1000000000, 768000),
+            int64_t{768000000000000000});
+  PeaksAccumulator acc;
+  // bucketUs * sampleRate < 1e6 must still be rejected without __int128.
+  EXPECT_FALSE(acc.Init(Opts(48000, 1, 1, 20)).ok);
+  EXPECT_EQ(acc.Init(Opts(48000, 1, 1, 20)).errorCode, std::string(kErrPeaksInvalid));
+  EXPECT_TRUE(acc.Init(Opts(48000, 1, 1, 21)).ok);
+}
+
 TEST(AudioPeaksFit, MergingTwoBucketsEqualsTheDoubledBucketLength) {
   const auto pcm = Noise(44100 * 4, 99);
   // 4 s at 7777 µs would be 515 buckets; 64 are allowed.

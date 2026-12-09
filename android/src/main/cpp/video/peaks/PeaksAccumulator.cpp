@@ -8,8 +8,10 @@ namespace video {
 namespace peaks {
 
 int64_t BucketStartFrame(int64_t index, int64_t bucketUs, int sampleRate) {
-  const __int128 n = static_cast<__int128>(index) * bucketUs * sampleRate;
-  return static_cast<int64_t>(n / 1000000);
+  // floor(index * bucketUs * rate / 1e6) via q = bucketUs * rate, then
+  // index*(q/1e6) + (index*(q%1e6))/1e6, without __int128 (not available on armv7).
+  const int64_t q = bucketUs * static_cast<int64_t>(sampleRate);
+  return index * (q / 1000000) + (index * (q % 1000000)) / 1000000;
 }
 
 Status PeaksAccumulator::Init(const PeaksOptions& options) {
@@ -19,7 +21,8 @@ Status PeaksAccumulator::Init(const PeaksOptions& options) {
     return Status::Fail(kErrPeaksInvalid, "peaks: sample rate or channels");
   }
   if (o_.bucketUs <= 0 ||
-      static_cast<__int128>(o_.bucketUs) * o_.sampleRate < 1000000) {
+      (o_.bucketUs < 1000000 &&
+       o_.bucketUs * static_cast<int64_t>(o_.sampleRate) < 1000000)) {
     return Status::Fail(
         kErrPeaksInvalid,
         "peaks: a bucket must hold at least one frame (bucketUs * rate >= 1e6)");
