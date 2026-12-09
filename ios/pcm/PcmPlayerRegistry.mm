@@ -237,6 +237,7 @@ void PcmPlayerSession::stopPositionReporting() {
 
 bool PcmPlayerSession::resetForSeek(int64_t newSeekPositionSamples, bool resumePlayback) {
     std::lock_guard<std::mutex> lifecycle(lifecycleMutex);
+    if (destroyed) return false;
     // Increment generation to invalidate in-flight completion handlers
     drainGeneration.fetch_add(1);
     stopPositionReporting();

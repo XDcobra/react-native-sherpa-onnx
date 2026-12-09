@@ -920,7 +920,14 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         }
 
         // Reset session for seek (preserve pause)
-        engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
+        @try {
+            engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
+        } @catch (NSException *e) {
+            NSLog(@"Failed to seek PCM player: %@", e.reason);
+            reject(@"PCM_PLAYER_FAILED",
+                   [NSString stringWithFormat:@"Failed to seek PCM player: %@", e.reason], nil);
+            return;
+        }
 
         // Start new drain from seek position
         int32_t gen = session->drainGeneration.load();
@@ -953,7 +960,14 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (sampleIndex > maxSamples) sampleIndex = maxSamples;
 
         // Reset session for seek (preserve pause)
-        engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
+        @try {
+            engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
+        } @catch (NSException *e) {
+            NSLog(@"Failed to seek PCM player: %@", e.reason);
+            reject(@"PCM_PLAYER_FAILED",
+                   [NSString stringWithFormat:@"Failed to seek PCM player: %@", e.reason], nil);
+            return;
+        }
 
         // Restart bounded offline drain from seek position.
         int32_t gen = session->drainGeneration.load();
