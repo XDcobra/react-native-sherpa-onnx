@@ -924,8 +924,16 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
             engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
         } @catch (NSException *e) {
             NSLog(@"Failed to seek PCM player: %@", e.reason);
+            // The old workers are stopped and no new one starts, so the player is stalled.
+            session->isPlaying.store(false);
             reject(@"PCM_PLAYER_FAILED",
                    [NSString stringWithFormat:@"Failed to seek PCM player: %@", e.reason], nil);
+            return;
+        }
+        // The player was destroyed while the seek reset ran: start no new drain worker.
+        if (session->destroyed) {
+            reject(@"PCM_PLAYER_NOT_FOUND",
+                   [NSString stringWithFormat:@"PCM player not found: %@", playerId], nil);
             return;
         }
 
@@ -964,8 +972,16 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
             engineRestarted = session->resetForSeek(sampleIndex, resumePlayback);
         } @catch (NSException *e) {
             NSLog(@"Failed to seek PCM player: %@", e.reason);
+            // The old workers are stopped and no new one starts, so the player is stalled.
+            session->isPlaying.store(false);
             reject(@"PCM_PLAYER_FAILED",
                    [NSString stringWithFormat:@"Failed to seek PCM player: %@", e.reason], nil);
+            return;
+        }
+        // The player was destroyed while the seek reset ran: start no new drain worker.
+        if (session->destroyed) {
+            reject(@"PCM_PLAYER_NOT_FOUND",
+                   [NSString stringWithFormat:@"PCM player not found: %@", playerId], nil);
             return;
         }
 
