@@ -792,12 +792,32 @@ bool pa_clone_offline(const std::string &sourceBufferId, std::string *offlineBuf
     return false;
   }
   std::string bufferId = pa_generate_id("off");
-  std::vector<float> owned;
-  if (n > 0) {
-    owned.assign(ptr, ptr + n);
+  if (!g_pa_threshold_configured) {
+    pa_configure_threshold(6ULL * 1024ULL * 1024ULL * 1024ULL);
   }
-  auto entry =
-      pa_create_entry_with_threshold(bufferId, source->sampleRate, source->channelCount, owned);
+  std::shared_ptr<PaOfflineEntry> entry;
+  if (n > 0 && static_cast<long>(n) * static_cast<long>(sizeof(float)) >=
+                   computeThresholdBytes(PaThresholdPathType::HEAP_ORIGIN)) {
+    // A large clone is written straight from the source into its file: no heap copy of the
+    // whole recording first (that doubled the footprint of the very buffers that are mapped).
+    auto region = PaMmapRegion::createFromSamples(ptr, static_cast<size_t>(n), pa_temp_dir(),
+                                                  bufferId);
+    if (region) {
+      entry = std::make_shared<PaOfflineEntry>();
+      entry->bufferId = bufferId;
+      entry->sampleRate = source->sampleRate;
+      entry->channelCount = source->channelCount;
+      entry->mmapRegion = std::move(region);
+    }
+  }
+  if (!entry) {
+    std::vector<float> owned;
+    if (n > 0) {
+      owned.assign(ptr, ptr + n);
+    }
+    entry = pa_create_entry_with_threshold(bufferId, source->sampleRate, source->channelCount,
+                                           owned);
+  }
   if (!entry) {
     if (errorCode) *errorCode = "AUDIO_INTERNAL_ERROR";
     if (errorMessage) *errorMessage = "Failed to clone offline buffer";

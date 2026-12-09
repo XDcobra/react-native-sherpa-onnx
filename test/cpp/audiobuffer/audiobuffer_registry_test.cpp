@@ -18,10 +18,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <cstdlib>
 #include <mutex>
+#include <new>
 #include <regex>
 #include <string>
 #include <thread>
@@ -29,6 +32,24 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+
+// Counts heap allocations of at least `g_big_alloc_bytes` while armed (0: off), so a test can
+// assert that a large copy never builds a full heap duplicate of its source.
+namespace {
+std::atomic<size_t> g_big_alloc_bytes{0};
+std::atomic<int> g_big_allocs{0};
+}  // namespace
+
+void *operator new(size_t size) {
+  const size_t armed = g_big_alloc_bytes.load(std::memory_order_relaxed);
+  if (armed != 0 && size >= armed) g_big_allocs.fetch_add(1, std::memory_order_relaxed);
+  void *p = std::malloc(size ? size : 1);
+  if (!p) throw std::bad_alloc();
+  return p;
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, size_t) noexcept { std::free(p); }
+
 
 namespace {
 
@@ -1009,6 +1030,42 @@ std::string CreateOfflineForTest(const std::vector<float> &pcm, int sampleRate, 
 // A producer (e.g. a denoiser) returns samples at its model rate. The caller's empty output buffer
 // may carry another rate (the pipeline creates it at the input rate); adopt must label the data with
 // the rate it was produced at, not leave a mislabelled buffer.
+// A large clone is written straight into its file: no heap copy of the whole source first.
+TEST_F(AudioRegistryFixture, CloneOffline_LargeSourceNeverBuildsAFullHeapCopy) {
+  pa_configure_threshold(1ULL * 1024ULL * 1024ULL * 1024ULL);  // LOW → heap ~9 MiB
+  const size_t n = (9ULL * 1024ULL * 1024ULL / sizeof(float)) + 2048;
+  std::vector<float> samples(n);
+  for (size_t i = 0; i < n; ++i) samples[i] = static_cast<float>(i % 97) * 0.001f;
+  std::string json, errCode, errMsg;
+  ASSERT_TRUE(pa_create_offline_from_samples(samples.data(), samples.size(), 16000, 1, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  const std::string srcId = bufferIdFromCreateJson(json);
+  ASSERT_TRUE(pa_get_offline_entry(srcId)->isMmapBacked());
+  samples = std::vector<float>();
+
+  std::string cloneId;
+  g_big_allocs = 0;
+  g_big_alloc_bytes = 4ULL * 1024ULL * 1024ULL;
+  const bool ok = pa_clone_offline(srcId, &cloneId, &errCode, &errMsg);
+  g_big_alloc_bytes = 0;
+  ASSERT_TRUE(ok) << errMsg;
+  EXPECT_EQ(g_big_allocs.load(), 0) << "no heap allocation the size of the recording";
+
+  auto src = pa_get_offline_entry(srcId);
+  auto clone = pa_get_offline_entry(cloneId);
+  ASSERT_NE(clone, nullptr);
+  EXPECT_TRUE(clone->isMmapBacked());
+  EXPECT_NE(clone->floatPtr(), src->floatPtr());
+  ASSERT_EQ(clone->numSamples(), static_cast<int>(n));
+  EXPECT_EQ(0, std::memcmp(clone->floatPtr(), src->floatPtr(), n * sizeof(float)));
+  EXPECT_TRUE(pa_release_buffer(srcId));
+  // The clone owns its file: it outlives the source.
+  EXPECT_FLOAT_EQ(clone->floatPtr()[n - 1], static_cast<float>((n - 1) % 97) * 0.001f);
+  EXPECT_TRUE(pa_release_buffer(cloneId));
+}
+
+
 TEST_F(AudioRegistryFixture, Adopt_RelabelsWithProducerSampleRate) {
   std::string id, errCode, errMsg;
   ASSERT_TRUE(pa_create_empty_offline(44100, 1, &id, &errCode, &errMsg)) << errMsg;

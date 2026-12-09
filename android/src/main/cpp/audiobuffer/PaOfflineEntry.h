@@ -108,8 +108,10 @@ struct PaMmapRegion {
     size_t bytes = count * sizeof(float);
     const uint8_t *src = reinterpret_cast<const uint8_t *>(samples);
     size_t remaining = bytes;
+    // Chunked writes: one huge write() can be refused or cut short on some platforms.
+    constexpr size_t kWriteChunkBytes = 8u * 1024u * 1024u;
     while (remaining > 0) {
-      ssize_t n = write(fd, src, remaining);
+      ssize_t n = write(fd, src, std::min(remaining, kWriteChunkBytes));
       if (n < 0) {
         if (errno == EINTR) continue;
         close(fd);
