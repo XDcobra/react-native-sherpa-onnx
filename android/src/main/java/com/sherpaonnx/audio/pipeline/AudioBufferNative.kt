@@ -197,7 +197,10 @@ internal object AudioBufferNative {
   @JvmStatic
   external fun nativeDrainCursor(liveBufferId: String, cursorId: Int, maxSamples: Int): FloatArray?
 
-  /** Drain live cursor into [out] at [outOffset]; returns samples written. */
+  /**
+   * Drain live cursor into [out] at [outOffset]; returns samples written.
+   * @throws PipelineAudioException `AUDIO_CURSOR_LAG_EXCEEDED` when the cursor fell behind the retained data.
+   */
   @JvmStatic
   external fun nativeDrainCursorInto(
     liveBufferId: String,
@@ -212,6 +215,28 @@ internal object AudioBufferNative {
    * is unknown, 0 when more may come, 1 when the recording is finished and the cursor read all of it.
    */
   @JvmStatic external fun nativeLiveCursorAtEnd(liveBufferId: String, cursorId: Int): Int
+
+  /**
+   * Holds a live buffer's native entry beyond its id: 0 when the buffer is gone, else a handle that
+   * needs exactly one [nativeUnpinLive]. The entry (and its storage) stays valid while pinned, so a
+   * reader can still finish a recording after the app released the id.
+   */
+  @JvmStatic external fun nativePinLive(liveBufferId: String): Long
+  @JvmStatic external fun nativeUnpinLive(handle: Long)
+
+  /** [nativeDrainCursorInto] through a pinned entry. */
+  @JvmStatic
+  external fun nativePinnedDrainCursorInto(
+    handle: Long,
+    cursorId: Int,
+    out: FloatArray,
+    outOffset: Int,
+    maxSamples: Int,
+  ): Int
+
+  /** [nativeLiveCursorAtEnd] through a pinned entry: a finished recording read to its end stays 1 after its id was released. */
+  @JvmStatic
+  external fun nativePinnedCursorAtEnd(handle: Long, liveBufferId: String, cursorId: Int): Int
 
   @JvmStatic
   external fun nativePeekCursor(liveBufferId: String, cursorId: Int, maxSamples: Int): FloatArray?

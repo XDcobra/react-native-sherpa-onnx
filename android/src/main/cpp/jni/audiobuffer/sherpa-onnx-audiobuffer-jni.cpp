@@ -82,6 +82,43 @@ jfloatArray vectorToJfloatArray(JNIEnv *env, const std::vector<float> &v) {
 
 }  // namespace
 
+namespace {
+
+constexpr const char *kCursorLagCode = "AUDIO_CURSOR_LAG_EXCEEDED";
+
+/**
+ * Copies a drain into [out]: the array is pinned for the copy only. A cursor that fell behind the
+ * retained data throws `PipelineAudioException(AUDIO_CURSOR_LAG_EXCEEDED)` (the workers and the
+ * PCM player end their pipeline with that code instead of polling an empty cursor forever); any
+ * other failure (buffer gone, bad arguments) still reads as 0 samples.
+ */
+template <typename Drain>
+jint DrainInto(JNIEnv *env, jfloatArray out, jint outOffset, jint maxSamples, Drain drain) {
+  if (!out || maxSamples <= 0 || outOffset < 0) return 0;
+  const jsize len = env->GetArrayLength(out);
+  if (outOffset >= len) return 0;
+  const int capacity = static_cast<int>(len - outOffset);
+  const int toCopy = maxSamples < capacity ? maxSamples : capacity;
+  if (toCopy <= 0) return 0;
+
+  jfloat *elems = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(out, nullptr));
+  if (!elems) return 0;
+  int copied = 0;
+  std::string errCode, errMsg;
+  const bool ok = drain(elems + outOffset, toCopy, &copied, &errCode, &errMsg);
+  env->ReleasePrimitiveArrayCritical(out, elems, ok ? 0 : JNI_ABORT);
+  if (!ok && errCode == kCursorLagCode) {
+    ThrowPipelineAudioException(env, errCode, errMsg);
+    return 0;
+  }
+  return ok ? copied : 0;
+}
+
+/** A pinned live entry: the entry outlives its id until [nativeUnpinLive]. */
+using PinnedLive = std::shared_ptr<PaLiveEntry>;
+
+}  // namespace
+
 extern "C" {
 
 JNIEXPORT void JNICALL
@@ -550,30 +587,49 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeDrainCursorInto(
     JNIEnv *env, jclass, jstring liveBufferId, jint cursorId, jfloatArray out, jint outOffset,
     jint maxSamples) {
-  if (!out || maxSamples <= 0 || outOffset < 0 || cursorId < 0) return 0;
-  const jsize len = env->GetArrayLength(out);
-  if (outOffset >= len) return 0;
-  const int capacity = static_cast<int>(len - outOffset);
-  const int toCopy = maxSamples < capacity ? maxSamples : capacity;
-  if (toCopy <= 0) return 0;
-
+  if (cursorId < 0) return 0;
   // Resolve id before critical — no other JNI calls while array is pinned.
   const std::string id = jstringToUtf8(env, liveBufferId);
-  jfloat *elems = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(out, nullptr));
-  if (!elems) return 0;
-  int copied = 0;
-  std::string errCode, errMsg;
-  const bool ok =
-      pa_drain_cursor_into(id, cursorId, elems + outOffset, toCopy, &copied, &errCode, &errMsg);
-  env->ReleasePrimitiveArrayCritical(out, elems, ok ? 0 : JNI_ABORT);
-  // A cursor that fell behind the retained data cannot recover: end the pipeline with that code
-  // (the callers catch PipelineAudioException) instead of reading 0 samples forever. Any other
-  // failure (buffer gone, bad arguments) still reads as 0.
-  if (!ok && errCode == "AUDIO_CURSOR_LAG_EXCEEDED") {
-    ThrowPipelineAudioException(env, errCode, errMsg);
-    return 0;
-  }
-  return ok ? copied : 0;
+  return DrainInto(env, out, outOffset, maxSamples,
+                   [&](float *dest, int n, int *copied, std::string *code, std::string *msg) {
+                     return pa_drain_cursor_into(id, cursorId, dest, n, copied, code, msg);
+                   });
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinLive(JNIEnv *env, jclass,
+                                                                   jstring liveBufferId) {
+  // 0: no such live buffer (released or moved). Every non-zero handle needs one nativeUnpinLive.
+  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  if (!live) return 0;
+  return reinterpret_cast<jlong>(new PinnedLive(std::move(live)));
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeUnpinLive(JNIEnv *, jclass,
+                                                                     jlong handle) {
+  delete reinterpret_cast<PinnedLive *>(handle);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedDrainCursorInto(
+    JNIEnv *env, jclass, jlong handle, jint cursorId, jfloatArray out, jint outOffset,
+    jint maxSamples) {
+  if (handle == 0 || cursorId < 0) return 0;
+  const PinnedLive &live = *reinterpret_cast<PinnedLive *>(handle);
+  return DrainInto(env, out, outOffset, maxSamples,
+                   [&](float *dest, int n, int *copied, std::string *code, std::string *msg) {
+                     return pa_drain_entry_cursor_into(live, cursorId, dest, n, copied, code,
+                                                       msg);
+                   });
+}
+
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedCursorAtEnd(
+    JNIEnv *env, jclass, jlong handle, jstring liveBufferId, jint cursorId) {
+  if (handle == 0) return -1;
+  return pa_live_entry_cursor_at_end(*reinterpret_cast<PinnedLive *>(handle),
+                                     jstringToUtf8(env, liveBufferId), cursorId);
 }
 
 JNIEXPORT jint JNICALL

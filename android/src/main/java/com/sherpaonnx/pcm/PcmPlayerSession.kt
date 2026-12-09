@@ -40,6 +40,28 @@ private data class DequeueResult(
   val sourceExhausted: Boolean = false,
 )
 
+/**
+ * What one live drain holds on the buffer: a native reference to the entry (it outlives the buffer
+ * id, so a finished recording can still be read to its end after the app released the id), its
+ * cursor and the append listener. The drain thread frees them when it ends (destroy and seek join
+ * it first), so the native reference is never dropped under a running drain.
+ */
+private class LiveDrainHandles(
+  val entry: LiveEntry,
+  val pin: Long,
+  val cursorId: Int,
+  val listener: (LiveFramesAppendedEvent) -> Unit,
+) {
+  private val closed = AtomicBoolean(false)
+
+  fun close() {
+    if (!closed.compareAndSet(false, true)) return
+    entry.removeAppendListener(listener)
+    entry.releaseCursor(cursorId)
+    AudioBufferNative.nativeUnpinLive(pin)
+  }
+}
+
 internal class PcmPlayerSession(
   val playerId: String,
   val bufferId: String,
@@ -156,8 +178,6 @@ internal class PcmPlayerSession(
   private val drainDataAvailable = drainLock.newCondition()
   @Volatile private var liveDrainThread: Thread? = null
   @Volatile private var offlineDrainThread: Thread? = null
-  private var liveCursorId: Int = -1
-  private var liveAppendListener: ((LiveFramesAppendedEvent) -> Unit)? = null
 
   fun terminalErrorSnapshot(): Pair<String, String>? {
     val err = terminalError ?: return null
@@ -436,26 +456,42 @@ internal class PcmPlayerSession(
     if (destroyed) return
     val gen = drainGeneration.get()
 
-    liveCursorId = entry.createCursorHandle()
-    if (startAbsolutePos >= 0) {
-      entry.seekCursor(liveCursorId, startAbsolutePos)
+    val pin = AudioBufferNative.nativePinLive(entry.bufferId)
+    if (pin == 0L) throw liveBufferGone(entry)
+    val cursorId = try {
+      entry.createCursorHandle().also { cursor ->
+        if (startAbsolutePos >= 0) entry.seekCursor(cursor, startAbsolutePos)
+      }
+    } catch (e: Throwable) {
+      AudioBufferNative.nativeUnpinLive(pin)
+      throw e
     }
-
     val listener: (LiveFramesAppendedEvent) -> Unit = {
       drainLock.withLock { drainDataAvailable.signal() }
     }
-    liveAppendListener = listener
-    entry.addAppendListener(listener)
+    val handles = LiveDrainHandles(entry, pin, cursorId, listener)
+    try {
+      entry.addAppendListener(listener)
+    } catch (e: Throwable) {
+      handles.close()
+      throw e
+    }
 
     liveDrainThread = Thread({
       try {
         while (!destroyed && terminalError == null && drainGeneration.get() == gen) {
           val slot = acquireWritableSlot(gen) ?: break
-          val n = entry.drainCursorInto(liveCursorId, slot.data, 0, slot.data.size)
+          val n = AudioBufferNative.nativePinnedDrainCursorInto(
+            pin, cursorId, slot.data, 0, slot.data.size,
+          )
           // One atomic look under the cursor lock after the drain: 1 means the finished recording
-          // was played to its end (final, whatever happens to the buffer afterwards), -1 that the
+          // was read to its end (final, whatever happens to the buffer id afterwards), -1 that the
           // buffer was released or moved before that.
-          val atEnd = AudioBufferNative.nativeLiveCursorAtEnd(entry.bufferId, liveCursorId)
+          val atEnd = AudioBufferNative.nativePinnedCursorAtEnd(pin, entry.bufferId, cursorId)
+          if (atEnd < 0) {
+            recycleSlot(slot)
+            throw liveBufferGone(entry)
+          }
           if (n > 0) {
             if (!enqueueFilledSlot(slot, n, gen)) {
               break
@@ -466,12 +502,6 @@ internal class PcmPlayerSession(
           recycleSlot(slot)
 
           if (atEnd == 1) break
-          if (atEnd < 0) {
-            throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
-              com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
-              "Live buffer was moved or released: ${entry.bufferId}",
-            )
-          }
 
           drainLock.withLock {
             drainDataAvailable.await(DRAIN_WAIT_MS, TimeUnit.MILLISECONDS)
@@ -484,7 +514,7 @@ internal class PcmPlayerSession(
       } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
       } finally {
-        cleanupLiveHandles(entry)
+        handles.close()
       }
       // If not interrupted by seek/destroy, signal end-of-stream
       if (!destroyed && terminalError == null && drainGeneration.get() == gen) {
@@ -761,8 +791,6 @@ internal class PcmPlayerSession(
       }
     }
 
-    val activeLiveEntry = liveEntry
-    cleanupLiveHandles(activeLiveEntry)
 
     try { track.stop() } catch (_: IllegalStateException) {}
     try { track.flush() } catch (_: IllegalStateException) {}
@@ -788,17 +816,11 @@ internal class PcmPlayerSession(
     offlineDrainThread = null
   }
 
-  private fun cleanupLiveHandles(entry: LiveEntry?) {
-    val appendListener = liveAppendListener
-    if (entry != null && appendListener != null) {
-      entry.removeAppendListener(appendListener)
-      liveAppendListener = null
-    }
-    if (entry != null && liveCursorId >= 0) {
-      entry.releaseCursor(liveCursorId)
-      liveCursorId = -1
-    }
-  }
+  private fun liveBufferGone(entry: LiveEntry) =
+    com.sherpaonnx.audio.pipeline.PipelineAudioException(
+      com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+      "Live buffer was moved or released: ${entry.bufferId}",
+    )
 
   /**
    * Called by the write thread when EOS_MARKER is dequeued. Waits for AudioTrack to

@@ -239,6 +239,52 @@ TEST_F(AudioRegistryFixture, LiveCursorAtEnd_ReportsGoneNotAtEndAndFinishedAtEnd
   EXPECT_EQ(pa_live_cursor_at_end("no-such-buffer", 0), -1);
 }
 
+// A reader that holds the entry (the android drain pins it) outlives the id: a finished recording
+// read to its end stays "at its end" after the release, every other state of a released id is gone.
+TEST_F(AudioRegistryFixture, LiveEntryCursorAtEnd_FinishedReadToTheEndSurvivesTheRelease) {
+  std::string errCode, errMsg;
+  std::vector<float> chunk(320, 0.5f);
+  float out[320];
+  int copied = 0;
+
+  // Finished and read to the end, then released.
+  std::string id;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;
+  ASSERT_TRUE(pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &errCode, &errMsg));
+  ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg));
+  auto live = pa_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  const int cursor = live->createCursorHandle();
+  ASSERT_TRUE(pa_drain_entry_cursor_into(live, cursor, out, 320, &copied, &errCode, &errMsg));
+  EXPECT_EQ(copied, 320);
+  EXPECT_EQ(pa_live_entry_cursor_at_end(live, id, cursor), 1);
+  EXPECT_TRUE(pa_release_buffer(id));
+  EXPECT_EQ(pa_live_entry_cursor_at_end(live, id, cursor), 1);
+  EXPECT_EQ(pa_live_cursor_at_end(id, cursor), -1);  // by id: gone
+
+  // Finished with unread samples, released: the contract is invalidated.
+  std::string id2;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id2, &errCode, &errMsg)) << errMsg;
+  ASSERT_TRUE(pa_append_samples_to_live(id2, chunk.data(), chunk.size(), 16000, &errCode, &errMsg));
+  ASSERT_TRUE(pa_finalize_live(id2, &errCode, &errMsg));
+  auto live2 = pa_get_live_entry(id2);
+  const int cursor2 = live2->createCursorHandle();
+  EXPECT_EQ(pa_live_entry_cursor_at_end(live2, id2, cursor2), 0);
+  EXPECT_TRUE(pa_release_buffer(id2));
+  EXPECT_EQ(pa_live_entry_cursor_at_end(live2, id2, cursor2), -1);
+
+  // Still recording, released: gone too.
+  std::string id3;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id3, &errCode, &errMsg)) << errMsg;
+  auto live3 = pa_get_live_entry(id3);
+  const int cursor3 = live3->createCursorHandle();
+  EXPECT_EQ(pa_live_entry_cursor_at_end(live3, id3, cursor3), 0);
+  EXPECT_TRUE(pa_release_buffer(id3));
+  EXPECT_EQ(pa_live_entry_cursor_at_end(live3, id3, cursor3), -1);
+
+  EXPECT_EQ(pa_live_entry_cursor_at_end(nullptr, "no-such-buffer", 0), -1);
+}
+
 // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — drain-into-dest).
 TEST_F(AudioRegistryFixture, CopyLiveSamplesSlice_ParityWithSlice) {
   std::string id;

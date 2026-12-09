@@ -914,10 +914,43 @@ bool pa_create_offline_from_difference(const std::string &mixBufferId,
   return true;
 }
 
-int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId) {
-  auto live = pa_get_live_entry(liveBufferId);
+int pa_live_entry_cursor_at_end(const std::shared_ptr<PaLiveEntry> &live,
+                                const std::string &liveBufferId, int cursorId) {
   if (!live || cursorId < 0) return -1;
-  return live->cursorAtEnd(cursorId);
+  const int state = live->cursorAtEnd(cursorId);
+  // Read to the end of a finished recording is final: the id may vanish right after.
+  if (state == 1) return 1;
+  if (state < 0) return -1;
+  return pa_get_live_entry(liveBufferId) == live ? 0 : -1;
+}
+
+int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId) {
+  return pa_live_entry_cursor_at_end(pa_get_live_entry(liveBufferId), liveBufferId, cursorId);
+}
+
+bool pa_drain_entry_cursor_into(const std::shared_ptr<PaLiveEntry> &live, int cursorId,
+                                float *dest, int maxSamples, int *outCopied,
+                                std::string *errorCode, std::string *errorMessage) {
+  if (outCopied) *outCopied = 0;
+  if (!live || !dest || maxSamples < 0 || cursorId < 0) {
+    if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
+    if (errorMessage) *errorMessage = "live entry, dest and cursorId/maxSamples must be valid";
+    return false;
+  }
+  if (maxSamples == 0) return true;
+  try {
+    int n = live->drainCursorInto(cursorId, dest, maxSamples);
+    if (outCopied) *outCopied = n;
+    return true;
+  } catch (const std::runtime_error &e) {
+    // The code is the text before the first colon ("AUDIO_CURSOR_LAG_EXCEEDED: ...").
+    const std::string message = e.what();
+    const auto colon = message.find(':');
+    const std::string code = colon == std::string::npos ? "" : message.substr(0, colon);
+    if (errorCode) *errorCode = code.rfind("AUDIO_", 0) == 0 ? code : "AUDIO_INVALID_STATE";
+    if (errorMessage) *errorMessage = message;
+    return false;
+  }
 }
 
 bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *dest,
@@ -948,19 +981,8 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
     }
     return false;
   }
-  try {
-    int n = live->drainCursorInto(cursorId, dest, maxSamples);
-    if (outCopied) *outCopied = n;
-    return true;
-  } catch (const std::runtime_error &e) {
-    // The code is the text before the first colon ("AUDIO_CURSOR_LAG_EXCEEDED: ...").
-    const std::string message = e.what();
-    const auto colon = message.find(':');
-    const std::string code = colon == std::string::npos ? "" : message.substr(0, colon);
-    if (errorCode) *errorCode = code.rfind("AUDIO_", 0) == 0 ? code : "AUDIO_INVALID_STATE";
-    if (errorMessage) *errorMessage = message;
-    return false;
-  }
+  return pa_drain_entry_cursor_into(live, cursorId, dest, maxSamples, outCopied, errorCode,
+                                    errorMessage);
 }
 
 bool pa_get_offline_metadata(const std::string &bufferId, int *sampleRate, int *numSamples,

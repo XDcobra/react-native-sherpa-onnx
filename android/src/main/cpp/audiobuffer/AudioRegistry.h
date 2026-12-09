@@ -160,12 +160,25 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
                           int maxSamples, int *outCopied, std::string *errorCode,
                           std::string *errorMessage);
 
+/** Same drain through an entry the caller holds (it no longer needs the id to be registered). */
+bool pa_drain_entry_cursor_into(const std::shared_ptr<PaLiveEntry> &live, int cursorId,
+                                float *dest, int maxSamples, int *outCopied,
+                                std::string *errorCode, std::string *errorMessage);
+
 /**
- * Atomic state of a live cursor (under the entry's cursor lock): -1 when the buffer is gone from
- * the registry (released or moved) or the cursor is unknown, 1 when the recording is finished and
- * the cursor has read all of it, 0 otherwise.
+ * State of a live cursor (under the entry's cursor lock): 1 when the recording is finished and the
+ * cursor has read all of it (final, whatever happens to the id afterwards), -1 when the cursor is
+ * unknown or the buffer is gone from the registry (released or moved) before that, 0 otherwise.
  */
 int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId);
+
+/**
+ * Same for a caller that holds the entry: the entry outlives its id (storage is only torn down
+ * with the last reference), so a finished recording read to its end still reports 1 after the id
+ * was released; every other state of a released id reports -1.
+ */
+int pa_live_entry_cursor_at_end(const std::shared_ptr<PaLiveEntry> &live,
+                                const std::string &liveBufferId, int cursorId);
 
 bool pa_get_offline_metadata(const std::string &bufferId, int *sampleRate, int *numSamples,
                              std::string *errorCode, std::string *errorMessage);
