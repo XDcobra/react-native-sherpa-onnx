@@ -3027,15 +3027,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       try {
         com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.appendOfflineToLive(liveBufferId, offlineBufferId)
         promise.resolve(null)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
       } catch (e: IllegalArgumentException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
       } catch (e: IllegalStateException) {
-        val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
-        } else {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.ALREADY_FINALIZED
-        }
-        promise.reject(code, e.message, e)
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.ALREADY_FINALIZED, e.message, e)
       } catch (e: Exception) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
       }
@@ -3049,15 +3046,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       try {
         com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.finalizeLive(liveBufferId)
         promise.resolve(null)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
       } catch (e: IllegalArgumentException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND, e.message, e)
       } catch (e: IllegalStateException) {
-        val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
-        } else {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE
-        }
-        promise.reject(code, e.message, e)
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE, e.message, e)
       } catch (e: Exception) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
       }
@@ -3909,9 +3903,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
         val liveEntry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(liveBufferId)
           ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
-            throw IllegalStateException("Live buffer is invalidated after transfer: $liveBufferId")
+            throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
+              com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+              "Live buffer was transferred and is invalidated: $liveBufferId",
+            )
           } else {
-            throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+            throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
+              com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
+              "Live buffer not found: $liveBufferId",
+            )
           }
 
         if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
@@ -3976,15 +3976,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: com.sherpaonnx.audio.pipeline.MicCaptureException) {
         micToLiveSink = null
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
       } catch (e: IllegalArgumentException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
       } catch (e: IllegalStateException) {
-        val code = if ((e.message ?: "").contains("invalidated", ignoreCase = true)) {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED
-        } else {
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE
-        }
-        promise.reject(code, e.message, e)
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE, e.message, e)
       } catch (e: Exception) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.CAPTURE_FAILED, e.message, e)
       }

@@ -105,6 +105,12 @@ Types: [`CreateEmptyLiveAudioBufferOptions`](../src/audiobuffer/types.ts), [`Liv
 
 ---
 
+## Errors
+
+Asynchronous functions reject with an `Error` that has a `code` string property. The synchronous sample functions (`appendSamplesToLiveAudioBuffer`, `getLiveAudioBufferSamplesSlice`) throw an `Error` with the same `code` and a message of the form `CODE: message`. The codes are listed in [Error codes](audiobuffer-offline.md#error-codes).
+
+---
+
 ## Permissions
 
 - **Android:** `RECORD_AUDIO`

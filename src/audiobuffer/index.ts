@@ -1196,6 +1196,7 @@ export async function createEmptyLiveAudioBuffer(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or JSI rejected samples/rate.
  * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
  */
 export function appendSamplesToLiveAudioBuffer(
@@ -1211,6 +1212,7 @@ export function appendSamplesToLiveAudioBuffer(
 /**
  * Append all samples from an offline buffer to a live buffer.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live or offline id.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live or offline buffer does not exist.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_ALREADY_FINALIZED` — live buffer is finished.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native append failed.
@@ -1411,6 +1413,7 @@ export function copyOfflineAudioBufferSamplesInto(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id or invalid slice range.
  * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
  * @throws {Error} `AUDIO_INVALID_STATE` — buffer cannot be sliced.
  */
 export function getLiveAudioBufferSamplesSlice(
@@ -1442,6 +1445,9 @@ export function installJsi(): boolean {
  * Mic audio is resampled and written directly into the live buffer's ring.
  * Append events follow the buffer's `streamEvents.framesAppended` (set at create).
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
+ * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer does not exist.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
+ * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is already finalized.
  * @throws {Error} `AUDIO_CAPTURE_FAILED` — microphone start failed.
  */
 export async function startMicToLiveAudioBuffer(

@@ -425,7 +425,10 @@ object PipelineAudioRegistry {
       throw IllegalStateException("Live buffer is finalized, cannot append")
     }
     getOffline(offlineBufferId)
-      ?: throw IllegalArgumentException("Offline buffer not found: $offlineBufferId")
+      ?: throw PipelineAudioException(
+        PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
+        "Offline buffer not found: $offlineBufferId",
+      )
     // One JNI call; C chunks from floatPtr (no per-chunk FloatArray / Critical).
     // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #16).
     if (!AudioBufferNative.nativeAppendOfflineToLive(liveBufferId, offlineBufferId)) {
@@ -516,9 +519,15 @@ object PipelineAudioRegistry {
   private fun requireLiveEntry(liveBufferId: String): LiveEntry =
     getLive(liveBufferId)
       ?: if (isInvalidatedLiveBuffer(liveBufferId)) {
-        throw IllegalStateException("Live buffer was transferred and is invalidated: $liveBufferId")
+        throw PipelineAudioException(
+          PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+          "Live buffer was transferred and is invalidated: $liveBufferId",
+        )
       } else {
-        throw IllegalArgumentException("Live buffer not found: $liveBufferId")
+        throw PipelineAudioException(
+          PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
+          "Live buffer not found: $liveBufferId",
+        )
       }
 }
 
