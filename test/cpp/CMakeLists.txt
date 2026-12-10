@@ -2197,27 +2197,46 @@ set_tests_properties(compose_shaders_current PROPERTIES
 )
 
 # --- SLID SpokenLanguageIdWrapper host tests (shared C API) ---
+# The sherpa-dependent host tests (slid, audio tagging, punctuation, vad, kws, stt, tts) link a
+# libsherpa-onnx-c-api built from the submodule's commit (third_party/sherpa-onnx) with the patches of
+# third_party/sherpa-onnx-prebuilt/patches; they include the submodule's headers, so a library of
+# another commit skews header and library. There is no default: without the variable these tests are
+# not built. Each test also compares SherpaOnnxGetGitSha1() with the submodule commit and skips on a mismatch.
 set(SHERPA_ONNX_HOST_LIBDIR "" CACHE PATH
-  "Directory with libsherpa-onnx-c-api (dylib/so) for slid_host_test")
+  "Directory with libsherpa-onnx-c-api (dylib/so) built from the third_party/sherpa-onnx commit, for the sherpa-dependent host tests")
+set(SHERPA_ONNX_HOST_ORT_LIBDIR "" CACHE PATH
+  "Directory with the libonnxruntime that libsherpa-onnx-c-api was built against (default: the host ORT of this file)")
 set(_SLID_HOST_LIBDIR "${SHERPA_ONNX_HOST_LIBDIR}")
 if(_SLID_HOST_LIBDIR STREQUAL "" AND DEFINED ENV{SHERPA_ONNX_HOST_LIBDIR})
   set(_SLID_HOST_LIBDIR "$ENV{SHERPA_ONNX_HOST_LIBDIR}")
 endif()
-if(_SLID_HOST_LIBDIR STREQUAL "")
-  if(EXISTS "/Volumes/SSD/dev/sherpa-onnx/build/lib/libsherpa-onnx-c-api.dylib"
-      OR EXISTS "/Volumes/SSD/dev/sherpa-onnx/build/lib/libsherpa-onnx-c-api.so")
-    set(_SLID_HOST_LIBDIR "/Volumes/SSD/dev/sherpa-onnx/build/lib")
-  endif()
-endif()
 
 set(_SLID_ORT_LIBDIR "")
-if(DEFINED _ORT_HOST_LIBDIR AND NOT "${_ORT_HOST_LIBDIR}" STREQUAL "")
+if(NOT "${SHERPA_ONNX_HOST_ORT_LIBDIR}" STREQUAL "")
+  set(_SLID_ORT_LIBDIR "${SHERPA_ONNX_HOST_ORT_LIBDIR}")
+elseif(DEFINED _ORT_HOST_LIBDIR AND NOT "${_ORT_HOST_LIBDIR}" STREQUAL "")
   set(_SLID_ORT_LIBDIR "${_ORT_HOST_LIBDIR}")
-elseif(EXISTS
-    "/Volumes/SSD/dev/sherpa-onnx/build/_deps/onnxruntime-src/lib/libonnxruntime.dylib")
-  set(_SLID_ORT_LIBDIR
-    "/Volumes/SSD/dev/sherpa-onnx/build/_deps/onnxruntime-src/lib")
 endif()
+
+# The commit the submodule is pinned to (the tests' expected SherpaOnnxGetGitSha1()).
+execute_process(
+  COMMAND git rev-parse HEAD:third_party/sherpa-onnx
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  OUTPUT_VARIABLE _SHERPA_SUBMODULE_SHA
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_QUIET
+)
+if(_SHERPA_SUBMODULE_SHA STREQUAL "")
+  message(WARNING "Could not read the third_party/sherpa-onnx commit; the host tests cannot check the library")
+endif()
+
+# Adds the shared guard (sherpa_lib_guard.cpp) that skips every test of the executable when the
+# linked libsherpa-onnx-c-api is not the submodule's commit.
+function(sherpa_host_add_lib_guard target)
+  target_sources(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/common/sherpa_lib_guard.cpp")
+  target_compile_definitions(${target} PRIVATE
+    SHERPA_ONNX_EXPECTED_GIT_SHA1="${_SHERPA_SUBMODULE_SHA}")
+endfunction()
 
 set(_SLID_HAS_C_API FALSE)
 if(EXISTS "${_SLID_HOST_LIBDIR}/libsherpa-onnx-c-api.dylib"
@@ -2256,6 +2275,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(slid_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(slid_host_test NO_LINK)
+  sherpa_host_add_lib_guard(slid_host_test)
   add_test(NAME slid_host_test COMMAND $<TARGET_FILE:slid_host_test>)
   set_tests_properties(slid_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2263,7 +2283,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   message(STATUS "slid_host_test enabled (sherpa C-API: ${_SLID_HOST_LIBDIR})")
 else()
   message(STATUS
-    "slid_host_test skipped (set SHERPA_ONNX_HOST_LIBDIR to libsherpa-onnx-c-api dir)")
+    "sherpa-dependent host tests skipped: set -DSHERPA_ONNX_HOST_LIBDIR=<dir with libsherpa-onnx-c-api built from third_party/sherpa-onnx + patches/> (or the env var)")
 endif()
 
 # --- AudioTaggingWrapper host tests (shared C API) ---
@@ -2300,6 +2320,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(audio_tagging_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(audio_tagging_host_test NO_LINK)
+  sherpa_host_add_lib_guard(audio_tagging_host_test)
   add_test(NAME audio_tagging_host_test
     COMMAND $<TARGET_FILE:audio_tagging_host_test>)
   set_tests_properties(audio_tagging_host_test PROPERTIES
@@ -2345,6 +2366,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(punctuation_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(punctuation_host_test NO_LINK)
+  sherpa_host_add_lib_guard(punctuation_host_test)
   add_test(NAME punctuation_host_test
     COMMAND $<TARGET_FILE:punctuation_host_test>)
   set_tests_properties(punctuation_host_test PROPERTIES
@@ -2389,6 +2411,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(vad_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(vad_host_test NO_LINK)
+  sherpa_host_add_lib_guard(vad_host_test)
   add_test(NAME vad_host_test COMMAND $<TARGET_FILE:vad_host_test>)
   set_tests_properties(vad_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2432,6 +2455,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(kws_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(kws_host_test NO_LINK)
+  sherpa_host_add_lib_guard(kws_host_test)
   add_test(NAME kws_host_test COMMAND $<TARGET_FILE:kws_host_test>)
   set_tests_properties(kws_host_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -2487,6 +2511,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(stt_offline_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(stt_offline_host_test NO_LINK)
+  sherpa_host_add_lib_guard(stt_offline_host_test)
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
   target_compile_definitions(stt_offline_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
   target_compile_options(stt_offline_host_test PRIVATE -UNDEBUG)
@@ -2545,6 +2570,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(stt_online_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(stt_online_host_test NO_LINK)
+  sherpa_host_add_lib_guard(stt_online_host_test)
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
   target_compile_definitions(stt_online_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
   target_compile_options(stt_online_host_test PRIVATE -UNDEBUG)
@@ -2603,6 +2629,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
     target_link_libraries(tts_host_test PRIVATE gtest_main)
   endif()
   sherpa_add_ort_provider(tts_host_test NO_LINK)
+  sherpa_host_add_lib_guard(tts_host_test)
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
   target_compile_definitions(tts_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
   target_compile_options(tts_host_test PRIVATE -UNDEBUG)
