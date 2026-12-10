@@ -423,7 +423,7 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
     if (sherpaLocalPrebuiltsRequired) {
       def buildHint = "Build them (Android NDK required; see third_party/sherpa-onnx-prebuilt/README.md): " +
         "cd third_party/sherpa-onnx-prebuilt && ./build_sherpa_onnx.sh  (add --qnn for QNN). " +
-        "The SDK links only this patched build until the maintainer publishes sherpa-onnx prebuilts built after upstream 2.0.4 " +
+        "The SDK links only this patched build until the maintainer publishes sherpa-onnx prebuilts built from the recorded submodule commit with the patches of patches/ " +
         "and deletes third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED."
       def buildInfo = new File(thirdPartySherpaDir, "BUILD_INFO.txt")
       def missingAbi = requiredAbis.find { abi ->

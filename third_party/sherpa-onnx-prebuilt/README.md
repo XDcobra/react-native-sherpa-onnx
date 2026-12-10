@@ -44,7 +44,7 @@ If `QNN_SDK_ROOT` is not set or invalid, the script exits with a clear error bef
 
 Nothing to copy. While `LOCAL_PREBUILTS_REQUIRED` (next to this README) exists, the SDK links only the prebuilts of these scripts and never the release in `ANDROID_RELEASE_TAG` / `IOS_RELEASE_TAG`: Gradle reads `android/<abi>/lib`, `android/include` and `android/BUILD_INFO.txt` from here, `pod install` installs `sherpa_onnx.xcframework` from here, and both fail with the build command when the output is missing or was built from another sherpa-onnx commit than the one the SDK records (`git rev-parse HEAD:third_party/sherpa-onnx`). Rebuild after every submodule or patch change. The scripts record the commit and the applied patches in `BUILD_INFO.txt` next to the outputs.
 
-When the maintainer has published sherpa-onnx prebuilts built after upstream 2.0.4, the marker file is deleted and the SDK resolves the release again; see `docs/internal/PREBUILT_RESOLUTION.md`.
+When the maintainer has published sherpa-onnx prebuilts built from the recorded submodule commit with the patches of patches/, the marker file is deleted and the SDK resolves the release again; see `docs/internal/PREBUILT_RESOLUTION.md`.
 
 ## iOS
 

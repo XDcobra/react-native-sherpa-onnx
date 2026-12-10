@@ -392,7 +392,7 @@ get_desired_version() {
 install_local_sherpa_onnx() {
   local src="$SHERPA_PREBUILT_DIR/sherpa_onnx.xcframework"
   local dest="$FRAMEWORKS_DIR/sherpa_onnx.xcframework"
-  local hint="Build it: cd third_party/sherpa-onnx-prebuilt && ./build_sherpa_onnx_ios.sh (macOS, Xcode, CMake). The SDK links only this patched build until the maintainer publishes sherpa-onnx prebuilts built after upstream 2.0.4 and deletes third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED."
+  local hint="Build it: cd third_party/sherpa-onnx-prebuilt && ./build_sherpa_onnx_ios.sh (macOS, Xcode, CMake). The SDK links only this patched build until the maintainer publishes sherpa-onnx prebuilts built from the recorded submodule commit with the patches of patches/ and deletes third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED."
   if ! framework_valid sherpa-onnx "$src" || [ ! -f "$src/BUILD_INFO.txt" ]; then
     echo -e "${RED}Error: the locally built sherpa_onnx.xcframework is missing or incomplete: $src${NC}" >&2
     echo "$hint" >&2
