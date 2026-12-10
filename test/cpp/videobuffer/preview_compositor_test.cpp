@@ -105,6 +105,13 @@ struct ViewLog {
   /** The view shows each frame at its present time (iOS), and when each was submitted. */
   bool presentsAtTime = false;
   std::vector<int64_t> submittedNs;
+  /**
+   * Gate (off by default): while `gated`, each present blocks at its start
+   * (`waiting` counts those) until a test lets one pass with `permits`.
+   */
+  std::atomic<bool> gated{false};
+  std::atomic<int> waiting{0};
+  std::atomic<int> permits{0};
 };
 
 class FakePresenter : public PreviewPresenter {
@@ -152,6 +159,16 @@ class FakePresenter : public PreviewPresenter {
     return r;
   }
   Status SubmitAndPresent(int64_t at, compose::FenceValue* fence) override {
+    if (log_->gated.load()) {
+      ++log_->waiting;
+      // Bounded: a test that stops letting presents pass must not hang the close.
+      for (int i = 0; i < 2000 && log_->gated.load(); ++i) {
+        int p = log_->permits.load();
+        if (p > 0 && log_->permits.compare_exchange_weak(p, p - 1)) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      --log_->waiting;
+    }
     if (log_->presentDelayMs.load() > 0) {
       std::this_thread::sleep_for(std::chrono::milliseconds(log_->presentDelayMs.load()));
     }
@@ -628,23 +645,31 @@ TEST(PreviewCompositor, PlaysInOrderFromTheSeekTargetAndEndsAfterTheLastFrame) {
 
 // The end of the stream never overtakes the shown callback of the last frame:
 // the render thread finishes it after Drain collected the frame events but
-// before Drain checks for the end (the gap is held open until the render thread
-// went quiet, so every Drain runs through that interleaving).
+// before Drain checks for the end. Every present is held at the view until the
+// gap inside Drain lets it pass, so each Drain runs through that interleaving
+// (a frame finishing between the event collection and the end check) instead
+// of leaving it to the render thread's timing.
 TEST(PreviewCompositor, TheEndIsNeverReportedBeforeTheLastFramesShownCallback) {
   Harness h("mkv_h264_bf_3s.mkv");
+  h.view->gated = true;
   h.drainGap = [&h] {
-    int last = -1;
-    int stable = 0;
-    for (int i = 0; i < 200 && stable < 6; ++i) {
-      int now;
+    if (h.view->waiting.load() == 0) return;  // no frame is being presented right now
+    int before;
+    {
+      std::lock_guard<std::mutex> l(h.view->mu);
+      before = h.view->frames;
+    }
+    h.view->permits.fetch_add(1);
+    // The frame finishes: wait (bounded) until the view logged it, then a short
+    // moment for its event push and for the render thread to clear busy_.
+    for (int i = 0; i < 100; ++i) {
       {
         std::lock_guard<std::mutex> l(h.view->mu);
-        now = h.view->frames;
+        if (h.view->frames > before) break;
       }
-      stable = now == last ? stable + 1 : 0;
-      last = now;
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
   };
   size_t shownAtEos = 0;
   h.r->onEos = [&h, &shownAtEos](uint64_t) {
