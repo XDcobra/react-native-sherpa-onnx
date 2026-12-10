@@ -75,3 +75,7 @@ For each row, resolution tries **1 --> 2 --> 3 --> 4** in order; **5** applies i
 | `checkJniLibs` | Hard-fails if any required `.so` is missing after `downloadNativeLibsIfNeeded`. Depends on it. |
 
 **Versions** are defined in `android/prebuilt-versions.gradle`; AAR configurations in `android/build.gradle`.
+
+## Host build for the C++ host tests
+
+The sherpa-dependent host tests (`test/cpp`) link a macOS/Linux build of the same sherpa-onnx commit and patches: `third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh <out-dir>` writes `<out-dir>/lib` with the same `BUILD_INFO.txt` record (plus `platform=host` and `onnxruntime=<version>`). Pass `<out-dir>/lib` as `SHERPA_ONNX_HOST_LIBDIR`; without it these tests are not built. `test/cpp/cmake/verify_sherpa_host_lib.cmake` checks the record (submodule checkout and commit, patch sha256s, ONNX Runtime version) at configure time and on every `ctest` run (fixture `sherpa_host_lib_verify`); the test executables compare version, git sha1 and git date of the loaded library with `version.cc`.

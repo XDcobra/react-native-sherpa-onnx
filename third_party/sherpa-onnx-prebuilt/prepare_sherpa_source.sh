@@ -3,7 +3,7 @@
 # submodule commit with every file of patches/ applied on top. The submodule checkout
 # itself is never modified.
 #
-# Usage (sourced by build_sherpa_onnx.sh and build_sherpa_onnx_ios.sh):
+# Usage (sourced by build_sherpa_onnx.sh, build_sherpa_onnx_ios.sh and build_sherpa_onnx_host.sh):
 #   prepare_sherpa_source <submodule-dir> <work-dir>
 #
 # The commit built must be the one this SDK commit records for third_party/sherpa-onnx
@@ -14,7 +14,9 @@
 #
 # After a successful prepare, write_sherpa_build_info <file> [key=value ...] records the
 # commit and the applied patches (name and sha256) in <file>, which the Gradle build and
-# scripts/setup-ios-framework.sh verify before they use the prebuilt.
+# scripts/setup-ios-framework.sh verify before they use the prebuilt. The host build
+# (build_sherpa_onnx_host.sh, for the host tests of test/cpp) writes the same record; it is
+# verified by test/cpp/cmake/verify_sherpa_host_lib.cmake at configure time and as a ctest fixture.
 
 prepare_sherpa_source() {
   local src="$1" work="$2"
