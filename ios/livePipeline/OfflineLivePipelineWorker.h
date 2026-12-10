@@ -8,13 +8,13 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
-#include <vector>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <variant>
+#include <vector>
 
 struct CommittedSegmentSpeech {
   std::string sourceAudioBufferId;
@@ -79,13 +79,9 @@ protected:
   /**
    * The module's code prefix (for example `TTS_`): a failure message that starts with
    * `<PREFIX>CODE: ` keeps CODE as the pipeline error code instead of failureCode().
-   * Defaults to the prefix of failureCode(); empty when there is none.
+   * Empty by default: the failure then reports failureCode().
    */
-  virtual std::string moduleCodePrefix() const {
-    const std::string code = failureCode();
-    const size_t underscore = code.find('_');
-    return underscore == std::string::npos ? "" : code.substr(0, underscore + 1);
-  }
+  virtual std::string moduleCodePrefix() const { return ""; }
   /** Module codes that stop the pipeline: every later segment would fail the same way. */
   virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
 

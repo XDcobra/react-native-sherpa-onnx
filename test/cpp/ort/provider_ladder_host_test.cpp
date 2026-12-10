@@ -832,6 +832,29 @@ TEST_F(ProviderLadderTest, ProviderFailedCodeOnlyOffCpu) {
   EXPECT_EQ(ProviderFailedMessage("Run failed", "coreml"), "Run failed (execution provider coreml)");
 }
 
+TEST_F(ProviderLadderTest, ClassifyPipelineFailureKeepsModuleCodeOnlyWithPrefix) {
+  const std::runtime_error lexicon("TTS_LEXICON_MISSING: model needs a lexicon");
+  const std::vector<std::string> fatal = {"TTS_LEXICON_MISSING"};
+
+  // Module with prefix and fatal codes (the TTS worker).
+  const auto tts = ClassifyPipelineFailure(&lexicon, "TTS_OUT_OF_MEMORY", "TTS_", fatal);
+  EXPECT_EQ(tts.module_code, "TTS_LEXICON_MISSING");
+  EXPECT_TRUE(tts.module_code_fatal);
+  EXPECT_TRUE(tts.fatal());
+
+  // Empty prefix (every other worker): the message code is not picked up.
+  const auto other = ClassifyPipelineFailure(&lexicon, "STT_OUT_OF_MEMORY", "", {});
+  EXPECT_TRUE(other.module_code.empty());
+  EXPECT_FALSE(other.module_code_fatal);
+  EXPECT_FALSE(other.fatal());
+
+  // A prefixed code that is not fatal is kept but does not stop the pipeline.
+  const std::runtime_error generic("TTS_EMPTY_TEXT: nothing to say");
+  const auto kept = ClassifyPipelineFailure(&generic, "TTS_OUT_OF_MEMORY", "TTS_", fatal);
+  EXPECT_EQ(kept.module_code, "TTS_EMPTY_TEXT");
+  EXPECT_FALSE(kept.fatal());
+}
+
 // ---- real Core ML (host ONNX Runtime) ----------------------------------------------
 
 #if defined(__APPLE__)
