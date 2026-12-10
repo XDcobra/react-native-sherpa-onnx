@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "ort/NativeRunGuard.h"
 #include "ort/ProviderLadder.h"
@@ -54,21 +55,47 @@ inline bool IsProviderFailureMessage(const std::string& message) {
  * out-of-memory code at the start of the message) and a run that failed under a provider
  * other than cpu (`<MODULE>_PROVIDER_FAILED: ...`) are FATAL: the pipeline stops at once and
  * completes with that code, because later segments would fail the same way. Any other
- * failure is recorded and the next segment still runs. `e` null is a non-std exception.
+ * failure is recorded and the next segment still runs. A message that starts with a module
+ * code (`module_prefix`, e.g. `TTS_`) keeps that code, and the codes in `fatal_codes`
+ * (e.g. TTS_LEXICON_MISSING) are fatal too. `e` null is a non-std exception.
  */
 struct PipelineFailureKind {
   bool out_of_memory = false;
   bool provider_failed = false;
-  bool fatal() const { return out_of_memory || provider_failed; }
+  /** The module code at the start of the message (`TTS_LEXICON_MISSING: ...`); empty when none. */
+  std::string module_code;
+  /** `module_code` is one of the module's fatal codes (every later segment would fail the same way). */
+  bool module_code_fatal = false;
+  bool fatal() const { return out_of_memory || provider_failed || module_code_fatal; }
 };
 
+/**
+ * The module code a failure message starts with: `<prefix>[A-Z_]+` followed by ':'
+ * (for example `TTS_LEXICON_MISSING: ...` with prefix `TTS_`). Empty when there is none.
+ */
+inline std::string ModuleCodeOfMessage(const std::string& what, const std::string& prefix) {
+  if (prefix.empty() || what.rfind(prefix, 0) != 0) return "";
+  size_t i = prefix.size();
+  while (i < what.size() && ((what[i] >= 'A' && what[i] <= 'Z') || what[i] == '_')) ++i;
+  if (i == prefix.size() || i >= what.size() || what[i] != ':') return "";
+  return what.substr(0, i);
+}
+
 inline PipelineFailureKind ClassifyPipelineFailure(const std::exception* e,
-                                                   const std::string& out_of_memory_code) {
+                                                   const std::string& out_of_memory_code,
+                                                   const std::string& module_prefix = "",
+                                                   const std::vector<std::string>& fatal_codes = {}) {
   PipelineFailureKind kind;
   const std::string what = e != nullptr ? e->what() : "";
   kind.out_of_memory = (e != nullptr && sherpaonnx::IsOutOfMemory(*e)) ||
                        (!out_of_memory_code.empty() && what.rfind(out_of_memory_code, 0) == 0);
   kind.provider_failed = !kind.out_of_memory && IsProviderFailureMessage(what);
+  if (!kind.out_of_memory && !kind.provider_failed) {
+    kind.module_code = ModuleCodeOfMessage(what, module_prefix);
+    for (const auto& code : fatal_codes) {
+      if (!kind.module_code.empty() && kind.module_code == code) kind.module_code_fatal = true;
+    }
+  }
   return kind;
 }
 

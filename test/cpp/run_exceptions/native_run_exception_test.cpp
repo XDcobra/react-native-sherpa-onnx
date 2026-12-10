@@ -1527,6 +1527,28 @@ TEST(PipelineFailureKindTest, OtherFailuresStayNonFatal) {
   EXPECT_EQ(so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_FAILED"), "STT_FAILED");
 }
 
+TEST(PipelineFailureKindTest, AFatalModuleCodeKeepsItsCodeAndStopsThePipeline) {
+  const std::runtime_error e("TTS_LEXICON_MISSING: No lexicon is loaded");
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", "TTS_",
+                                                         {"TTS_LEXICON_MISSING"});
+  EXPECT_EQ(kind.module_code, "TTS_LEXICON_MISSING");
+  EXPECT_TRUE(kind.module_code_fatal);
+  EXPECT_TRUE(kind.fatal());
+  EXPECT_FALSE(kind.out_of_memory);
+  EXPECT_FALSE(kind.provider_failed);
+}
+
+TEST(PipelineFailureKindTest, ANonFatalModuleCodeIsKeptButTheNextSegmentStillRuns) {
+  const std::runtime_error e("TTS_NOT_INITIALIZED: TTS not initialized");
+  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", "TTS_",
+                                                         {"TTS_LEXICON_MISSING"});
+  EXPECT_EQ(kind.module_code, "TTS_NOT_INITIALIZED");
+  EXPECT_FALSE(kind.fatal());
+  const std::runtime_error plain("Decode failed: bad input");
+  EXPECT_TRUE(sherpa_onnx::ClassifyPipelineFailure(&plain, "TTS_OUT_OF_MEMORY", "TTS_",
+                                                   {"TTS_LEXICON_MISSING"}).module_code.empty());
+}
+
 // ---- the attempt report travels with the init result ------------------------------
 // Nothing is kept per thread: an init that fails before its attempt list never reports
 // the attempts of another engine's init that ran earlier on the same thread.

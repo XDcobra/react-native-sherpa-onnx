@@ -29,6 +29,8 @@ protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
   std::string outOfMemoryCode() const override { return "TTS_OUT_OF_MEMORY"; }
   std::string failureCode() const override { return "TTS_GENERATE_FAILED"; }
+  // Without a lexicon every plain-text segment fails the same way.
+  std::vector<std::string> fatalFailureCodes() const override { return {"TTS_LEXICON_MISSING"}; }
 
 private:
   std::shared_ptr<PaLiveEntry> audioOutput_;

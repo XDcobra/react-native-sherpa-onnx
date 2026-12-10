@@ -58,7 +58,8 @@ internal class TtsOfflineLivePipelineWorker(
     throw PipelineFailureException(
       code = code,
       message = message,
-      fatal = code == outOfMemoryCode,
+      // Without a lexicon every plain-text segment fails the same way.
+      fatal = code == outOfMemoryCode || code == "TTS_LEXICON_MISSING",
     )
   }
 

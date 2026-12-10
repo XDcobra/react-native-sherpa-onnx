@@ -8,6 +8,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <vector>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -75,6 +76,18 @@ protected:
   virtual std::string outOfMemoryCode() const { return ""; }
   /** The module's run code for a failed segment (transcribe, generate, tag, ...); empty when it has none. */
   virtual std::string failureCode() const { return ""; }
+  /**
+   * The module's code prefix (for example `TTS_`): a failure message that starts with
+   * `<PREFIX>CODE: ` keeps CODE as the pipeline error code instead of failureCode().
+   * Defaults to the prefix of failureCode(); empty when there is none.
+   */
+  virtual std::string moduleCodePrefix() const {
+    const std::string code = failureCode();
+    const size_t underscore = code.find('_');
+    return underscore == std::string::npos ? "" : code.substr(0, underscore + 1);
+  }
+  /** Module codes that stop the pipeline: every later segment would fail the same way. */
+  virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
 
 private:
   struct PipelineCommand {

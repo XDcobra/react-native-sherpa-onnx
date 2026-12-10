@@ -189,21 +189,24 @@ void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
   const std::string what = e != nullptr ? e->what() : "";
   // sherpa_onnx::ClassifyPipelineFailure (ort/ProviderError.h): out of memory by type or
   // process allocation text, or a run that failed off cpu (`<MODULE>_PROVIDER_FAILED: ...`).
-  const sherpa_onnx::PipelineFailureKind kind = sherpa_onnx::ClassifyPipelineFailure(e, oomCode);
+  const sherpa_onnx::PipelineFailureKind kind = sherpa_onnx::ClassifyPipelineFailure(
+      e, oomCode, moduleCodePrefix(), fatalFailureCodes());
   const bool outOfMemory = kind.out_of_memory;
   const bool providerFailed = kind.provider_failed;
   {
     std::lock_guard<std::mutex> statusLock(statusMtx_);
     errorCode_ = outOfMemory ? oomCode
                : providerFailed ? what.substr(0, what.find(':'))
-                                : failureCode();
+               : !kind.module_code.empty() ? kind.module_code
+                                           : failureCode();
     if (!what.empty()) {
       error_ = what;
     } else {
       error_ = outOfMemory ? "Not enough memory" : "OfflineLivePipelineWorker failed";
     }
   }
-  // Out of memory and a provider failure stop the pipeline: later segments would fail the
+  // Out of memory, a provider failure and a fatal module code (fatalFailureCodes(), for
+  // example TTS_LEXICON_MISSING) stop the pipeline: later segments would fail the
   // same way, and the app learns of it at once (the completion carries the code).
   if (kind.fatal()) {
     failedFatally_.store(true);
