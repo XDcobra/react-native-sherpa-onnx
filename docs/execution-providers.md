@@ -319,7 +319,7 @@ function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<Acc
 const xnn = await getXnnpackSupport(); // { providerCompiled: true, hasAccelerator: true, canInit: true }
 ```
 
-Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). Both engine kinds (the SDK's own sessions and the sherpa-onnx engines) take only `intra_op_num_threads` from an `xnnpack:<file>`; any other key or value is `options_rejected`.
+Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). Both engine kinds (the SDK's own sessions and the sherpa-onnx engines) take only `intra_op_num_threads` from an `xnnpack:<file>`; any other provider key or value is `options_rejected`.
 
 ---
 
