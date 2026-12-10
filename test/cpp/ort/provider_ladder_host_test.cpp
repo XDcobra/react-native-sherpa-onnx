@@ -430,6 +430,50 @@ TEST_F(ProviderLadderTest, ACallerFileThatCannotBeReadIsOptionsRejected) {
   EXPECT_NE(res.attempts[0].message.find("/no/such/provider.config"), std::string::npos);
 }
 
+// The pre-check's scratch append is real ONNX Runtime code and runs only where the host facts are
+// this build's own, so these tests use the real host facts (not the Android ones of SetUp).
+TEST_F(ProviderLadderTest, XnnpackOptionsOtherThanIntraOpNumThreadsAreRejectedForBothEngineKinds) {
+  ClearHostFactsForTesting();
+  TempDir dir;
+  const std::string unknown_key = dir.Write("unknown.config", "foo=1\n");
+  const std::string negative = dir.Write("negative.config", "intra_op_num_threads=-1\n");
+  for (EngineKind kind : {EngineKind::kSherpa, EngineKind::kOwnSession}) {
+    for (const std::string& file : {unknown_key, negative}) {
+      Recorder r;
+      const auto res = r.Run("xnnpack:" + file, kind);
+      EXPECT_FALSE(res.ok) << file;
+      EXPECT_TRUE(r.built.empty()) << file;
+      ASSERT_EQ(res.attempts.size(), 1u) << file;
+      EXPECT_EQ(res.attempts[0].outcome, "failed") << file;
+      EXPECT_EQ(res.attempts[0].reason, "options_rejected") << file;
+      EXPECT_TRUE(res.provider_failed) << file;
+    }
+  }
+}
+
+TEST_F(ProviderLadderTest, XnnpackThreadCountAndSessionKeysPassThePreCheck) {
+  ClearHostFactsForTesting();
+  // The accepted file reaches ONNX Runtime's own XNNPACK append: only a host ONNX Runtime that
+  // lists XNNPACK can say it passes.
+  ClearOrtAvailableProvidersForTesting();
+  const auto available = OrtAvailableProviders();
+  if (std::find(available.begin(), available.end(), "XnnpackExecutionProvider") == available.end()) {
+    GTEST_SKIP() << "this host ONNX Runtime has no XnnpackExecutionProvider, so the append that the "
+                    "pre-check performs cannot succeed here; the rejection paths are covered above";
+  }
+  TempDir dir;
+  const std::string file = dir.Write(
+      "ok.config", "intra_op_num_threads=0\nSessionConfig.session.intra_op.allow_spinning=0\n");
+  for (EngineKind kind : {EngineKind::kSherpa, EngineKind::kOwnSession}) {
+    Recorder r;
+    const auto res = r.Run("xnnpack:" + file, kind);
+    EXPECT_TRUE(res.ok);
+    ASSERT_EQ(res.attempts.size(), 1u);
+    EXPECT_EQ(res.attempts[0].outcome, "created");
+    EXPECT_EQ(r.built, (V{"xnnpack:" + file}));
+  }
+}
+
 TEST_F(ProviderLadderTest, ACpuFileIsCheckedLikeEveryOtherProvidersFile) {
   // sherpa-onnx exits the process on these, so they never reach an engine.
   for (EngineKind kind : {EngineKind::kSherpa, EngineKind::kOwnSession}) {
