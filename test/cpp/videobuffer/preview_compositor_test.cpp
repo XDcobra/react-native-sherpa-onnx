@@ -629,6 +629,9 @@ TEST(PreviewCompositor, ADecoderInDecodeOrderStillPlaysInPresentationOrder) {
   h.Open();
   const int64_t target = 2'500'000;
   h.Seek(target, 1);
+  // The player's clock stands at the target until the first frame is shown
+  // (decoding the GOP up to it takes a host-dependent time); only then it runs.
+  ASSERT_TRUE(h.PumpUntilFirst(target, 3000));
   const int64_t t0 = SteadyNowNs();
   h.Pump([&](int64_t now) { return target + (now - t0) / 1000; }, 3000);
   {
