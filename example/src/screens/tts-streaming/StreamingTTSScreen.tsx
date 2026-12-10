@@ -62,7 +62,7 @@ import {
 } from '../../components/SegmentationPolicyControls';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { getBundledModelFileSource, getFileModelPath } from '../../modelConfig';
-import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
+import { resolveEnUsTtsLexiconOption } from '../../utils/enUsTtsLexicon';
 
 const PAD_PACK_NAME = 'sherpa_models';
 
@@ -92,7 +92,7 @@ type StreamingState = 'idle' | 'starting' | 'running' | 'stopping';
 
 type StreamingSessionController = {
   pipeline: TtsPipelineHandle;
-  pushText: (text: string) => void;
+  pushText: (text: string) => Promise<void>;
   flush: () => Promise<void>;
   cancel: () => Promise<void>;
 };
@@ -109,6 +109,7 @@ type StreamingSessionEngine = {
 async function createStreamingSessionEngine(options: {
   modelSource: FileSource;
   modelType?: TtsModelType;
+  lexicon?: FileSource;
   numThreads: number;
   debug: boolean;
 }): Promise<StreamingSessionEngine> {
@@ -156,9 +157,9 @@ async function createStreamingSessionEngine(options: {
 
       return {
         pipeline,
-        pushText(text: string) {
+        async pushText(text: string) {
           if (!activeTextBufferId || text.length === 0) return;
-          appendLiveTextSegment(activeTextBufferId, text).catch(() => {});
+          await appendLiveTextSegment(activeTextBufferId, text);
         },
         flush: () => pipeline.flush(),
         cancel: async () => {
@@ -390,6 +391,10 @@ export default function StreamingTTSScreen() {
     }
   }, []);
 
+  const reportPushError = useCallback((pushErr: unknown) => {
+    setError(normalizeErrorMessage(pushErr));
+  }, []);
+
   const cleanupStream = useCallback(
     async (options?: { preserveAudioBuffer?: boolean }) => {
       if (cleanupLockRef.current) {
@@ -467,7 +472,10 @@ export default function StreamingTTSScreen() {
 
     try {
       const modelPath = resolveModelPath(selectedModelFolder);
-      await ensureEnUsTtsLexiconForFileSource(modelPath, selectedModelFolder);
+      const lexicon = await resolveEnUsTtsLexiconOption(
+        modelPath,
+        selectedModelFolder
+      );
       const detection = await detectTtsModel(modelPath);
       if (!detection.success) {
         throw new Error(detection.error ?? 'TTS model detection failed');
@@ -476,6 +484,7 @@ export default function StreamingTTSScreen() {
       const engine = await createStreamingSessionEngine({
         modelSource: modelPath,
         modelType: 'auto',
+        ...(lexicon ? { lexicon } : {}),
         numThreads: 2,
         debug: false,
       });
@@ -513,6 +522,15 @@ export default function StreamingTTSScreen() {
       });
       controllerRef.current = controller;
 
+      // A failed pipeline (for example TTS_LEXICON_MISSING) rejects `completed`: show it.
+      controller.pipeline.completed.catch((completionErr: unknown) => {
+        if (controllerRef.current !== controller) return;
+        setError(normalizeErrorMessage(completionErr));
+        setStatus('Streaming TTS failed.');
+        setStreamingState('idle');
+        cleanupStream().catch(() => {});
+      });
+
       setStreamingState('running');
       setStatus(
         'Streaming TTS is running. Segmentation and queueing keep playback moving before the whole prompt finishes.'
@@ -521,7 +539,7 @@ export default function StreamingTTSScreen() {
       lastInputSnapshotRef.current = text;
       pendingDeltaRef.current = '';
       setProgress(100);
-      controller.pushText(text);
+      controller.pushText(text).catch(reportPushError);
       setStatus(
         'Streaming TTS is active. Add more text and press Stop when done.'
       );
@@ -550,6 +568,7 @@ export default function StreamingTTSScreen() {
     engineMode,
     inputText,
     releaseResultBuffer,
+    reportPushError,
     resolveModelPath,
     segConfig,
     selectedModelFolder,
@@ -567,6 +586,7 @@ export default function StreamingTTSScreen() {
 
     const controller = controllerRef.current;
     const audioBuffer = audioBufferRef.current;
+    let producedAudio = false;
 
     try {
       if (!audioBuffer) {
@@ -578,7 +598,7 @@ export default function StreamingTTSScreen() {
         deltaDebounceTimerRef.current = null;
       }
       if (controller && pendingDeltaRef.current.length > 0) {
-        controller.pushText(pendingDeltaRef.current);
+        controller.pushText(pendingDeltaRef.current).catch(reportPushError);
         pendingDeltaRef.current = '';
       }
       if (controller) {
@@ -595,18 +615,28 @@ export default function StreamingTTSScreen() {
         sampleRate: info.sampleRate,
         numSamples: info.numSamples ?? 0,
       };
-      currentResultBufferRef.current = nextResult;
-      setResultBuffer(nextResult);
-
-      setStatus('Streaming TTS stopped. Result is ready for playback.');
+      if (nextResult.numSamples === 0) {
+        // Keep an error that was already reported (failed pipeline, rejected text).
+        setError(
+          (prev) =>
+            prev ??
+            'No audio was generated. The model produced no speech for the streamed text (for example the text had no speakable words, or the model has no lexicon for it).'
+        );
+        setStatus('Streaming TTS stopped without audio.');
+      } else {
+        producedAudio = true;
+        currentResultBufferRef.current = nextResult;
+        setResultBuffer(nextResult);
+        setStatus('Streaming TTS stopped. Result is ready for playback.');
+      }
     } catch (stopErr) {
       setError(normalizeErrorMessage(stopErr));
       setStatus('Streaming stop encountered an error.');
     } finally {
       setStreamingState('idle');
-      await cleanupStream({ preserveAudioBuffer: true });
+      await cleanupStream({ preserveAudioBuffer: producedAudio });
     }
-  }, [cleanupStream, streamingState]);
+  }, [cleanupStream, streamingState, reportPushError]);
 
   useEffect(() => {
     currentResultBufferRef.current = resultBuffer;
@@ -657,10 +687,10 @@ export default function StreamingTTSScreen() {
       const pending = pendingDeltaRef.current;
       if (!pending) return;
       pendingDeltaRef.current = '';
-      activeController.pushText(pending);
+      activeController.pushText(pending).catch(reportPushError);
     }, LIVE_INPUT_PUSH_DEBOUNCE_MS);
     setProgress(null);
-  }, [inputText, streamingState]);
+  }, [inputText, streamingState, reportPushError]);
 
   useEffect(() => {
     return () => {
