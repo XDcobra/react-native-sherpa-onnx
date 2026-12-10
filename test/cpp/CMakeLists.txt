@@ -2200,10 +2200,16 @@ set_tests_properties(compose_shaders_current PROPERTIES
 # The sherpa-dependent host tests (slid, audio tagging, punctuation, vad, kws, stt, tts) link a
 # libsherpa-onnx-c-api built from the submodule's commit (third_party/sherpa-onnx) with the patches of
 # third_party/sherpa-onnx-prebuilt/patches; they include the submodule's headers, so a library of
-# another commit skews header and library. There is no default: without the variable these tests are
-# not built. Each test also compares SherpaOnnxGetGitSha1() with the submodule commit and skips on a mismatch.
+# another commit skews header and library. There is no default: without SHERPA_ONNX_HOST_LIBDIR
+# (cache variable or environment variable) these tests are not built. Build the library with
+# third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh <out-dir> and pass <out-dir>/lib.
+# When the variable is set, configuring fails (never silently skips) unless that directory holds
+# libsherpa-onnx-c-api, a libonnxruntime directory is known, and the BUILD_INFO.txt written by the
+# build script records this submodule commit and the sha256 of every patch file. At run time each
+# executable additionally compares SherpaOnnxGetVersionStr() with the version in the submodule's
+# version.cc (sherpa_lib_guard.cpp) and fails on a mismatch.
 set(SHERPA_ONNX_HOST_LIBDIR "" CACHE PATH
-  "Directory with libsherpa-onnx-c-api (dylib/so) built from the third_party/sherpa-onnx commit, for the sherpa-dependent host tests")
+  "Directory with libsherpa-onnx-c-api (dylib/so) and its BUILD_INFO.txt, from third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh, for the sherpa-dependent host tests")
 set(SHERPA_ONNX_HOST_ORT_LIBDIR "" CACHE PATH
   "Directory with the libonnxruntime that libsherpa-onnx-c-api was built against (default: the host ORT of this file)")
 set(_SLID_HOST_LIBDIR "${SHERPA_ONNX_HOST_LIBDIR}")
@@ -2218,31 +2224,95 @@ elseif(DEFINED _ORT_HOST_LIBDIR AND NOT "${_ORT_HOST_LIBDIR}" STREQUAL "")
   set(_SLID_ORT_LIBDIR "${_ORT_HOST_LIBDIR}")
 endif()
 
-# The commit the submodule is pinned to (the tests' expected SherpaOnnxGetGitSha1()).
-execute_process(
-  COMMAND git rev-parse HEAD:third_party/sherpa-onnx
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
-  OUTPUT_VARIABLE _SHERPA_SUBMODULE_SHA
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-  ERROR_QUIET
-)
-if(_SHERPA_SUBMODULE_SHA STREQUAL "")
-  message(WARNING "Could not read the third_party/sherpa-onnx commit; the host tests cannot check the library")
+set(_SLID_HAS_C_API FALSE)
+set(_SHERPA_EXPECTED_VERSION "")
+if(NOT "${_SLID_HOST_LIBDIR}" STREQUAL "")
+  set(_SHERPA_REBUILD_HINT
+    "Rebuild it: third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh <out-dir> (then SHERPA_ONNX_HOST_LIBDIR=<out-dir>/lib).")
+  if(NOT EXISTS "${_SLID_HOST_LIBDIR}/libsherpa-onnx-c-api.dylib"
+      AND NOT EXISTS "${_SLID_HOST_LIBDIR}/libsherpa-onnx-c-api.so")
+    message(FATAL_ERROR "SHERPA_ONNX_HOST_LIBDIR=${_SLID_HOST_LIBDIR} has no libsherpa-onnx-c-api (.dylib/.so). ${_SHERPA_REBUILD_HINT}")
+  endif()
+  if("${_SLID_ORT_LIBDIR}" STREQUAL "")
+    message(FATAL_ERROR "SHERPA_ONNX_HOST_LIBDIR is set but no ONNX Runtime library directory is known: set SHERPA_ONNX_HOST_ORT_LIBDIR (or SHERPA_ONNX_HOST_ORT_ROOT).")
+  endif()
+  file(GLOB _SLID_ORT_LIBS "${_SLID_ORT_LIBDIR}/libonnxruntime*")
+  if(NOT _SLID_ORT_LIBS)
+    message(FATAL_ERROR "No libonnxruntime in ${_SLID_ORT_LIBDIR} (SHERPA_ONNX_HOST_ORT_LIBDIR / host ORT of this file).")
+  endif()
+
+  # The identity of the library: submodule commit + patches, as in the BUILD_INFO.txt of the prebuilts.
+  execute_process(
+    COMMAND git rev-parse HEAD:third_party/sherpa-onnx
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+    OUTPUT_VARIABLE _SHERPA_SUBMODULE_SHA
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+  )
+  if(_SHERPA_SUBMODULE_SHA STREQUAL "")
+    message(FATAL_ERROR "Cannot read the third_party/sherpa-onnx commit (git rev-parse HEAD:third_party/sherpa-onnx), so the host library cannot be verified.")
+  endif()
+  set(_SHERPA_BUILD_INFO "${_SLID_HOST_LIBDIR}/BUILD_INFO.txt")
+  if(NOT EXISTS "${_SHERPA_BUILD_INFO}")
+    message(FATAL_ERROR "${_SHERPA_BUILD_INFO} is missing: the library was not built by build_sherpa_onnx_host.sh, so its commit and patches are unknown. ${_SHERPA_REBUILD_HINT}")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_SHERPA_BUILD_INFO}")
+  file(STRINGS "${_SHERPA_BUILD_INFO}" _SHERPA_INFO_LINES)
+  set(_SHERPA_INFO_COMMIT "")
+  set(_SHERPA_INFO_ORT "")
+  set(_SHERPA_INFO_PATCHES "")
+  foreach(_ln IN LISTS _SHERPA_INFO_LINES)
+    if(_ln MATCHES "^sherpa_onnx_commit=(.*)$")
+      set(_SHERPA_INFO_COMMIT "${CMAKE_MATCH_1}")
+    elseif(_ln MATCHES "^onnxruntime=(.*)$")
+      set(_SHERPA_INFO_ORT "${CMAKE_MATCH_1}")
+    elseif(_ln MATCHES "^patch=([^ ]+) sha256=([0-9a-f]+)$")
+      list(APPEND _SHERPA_INFO_PATCHES "${CMAKE_MATCH_1}=${CMAKE_MATCH_2}")
+    endif()
+  endforeach()
+  if(NOT _SHERPA_INFO_COMMIT STREQUAL _SHERPA_SUBMODULE_SHA)
+    message(FATAL_ERROR "${_SHERPA_BUILD_INFO}: libsherpa-onnx-c-api was built from commit '${_SHERPA_INFO_COMMIT}' but third_party/sherpa-onnx is at ${_SHERPA_SUBMODULE_SHA}. ${_SHERPA_REBUILD_HINT}")
+  endif()
+  file(GLOB _SHERPA_PATCH_FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx-prebuilt/patches/*.patch")
+  list(SORT _SHERPA_PATCH_FILES)
+  set(_SHERPA_WANT_PATCHES "")
+  foreach(_pf IN LISTS _SHERPA_PATCH_FILES)
+    file(SHA256 "${_pf}" _pf_sha)
+    get_filename_component(_pf_name "${_pf}" NAME)
+    list(APPEND _SHERPA_WANT_PATCHES "${_pf_name}=${_pf_sha}")
+  endforeach()
+  list(SORT _SHERPA_INFO_PATCHES)
+  list(SORT _SHERPA_WANT_PATCHES)
+  if(NOT _SHERPA_INFO_PATCHES STREQUAL _SHERPA_WANT_PATCHES)
+    message(FATAL_ERROR "${_SHERPA_BUILD_INFO}: the library was built with patches [${_SHERPA_INFO_PATCHES}] but third_party/sherpa-onnx-prebuilt/patches has [${_SHERPA_WANT_PATCHES}] (name=sha256). ${_SHERPA_REBUILD_HINT}")
+  endif()
+  if("${SHERPA_ONNX_HOST_ORT_ROOT}" STREQUAL "" AND "${SHERPA_ONNX_HOST_ORT_LIBDIR}" STREQUAL ""
+      AND NOT _SHERPA_INFO_ORT STREQUAL SHERPA_ONNX_HOST_ORT_VERSION)
+    message(FATAL_ERROR "${_SHERPA_BUILD_INFO}: the library was built against ONNX Runtime '${_SHERPA_INFO_ORT}' but the host tests use ${SHERPA_ONNX_HOST_ORT_VERSION} (third_party/onnxruntime_prebuilt/VERSIONS). ${_SHERPA_REBUILD_HINT}")
+  endif()
+
+  # The version the library must report at run time (sherpa_lib_guard.cpp).
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx/sherpa-onnx/csrc/version.cc"
+    _SHERPA_VERSION_LINES REGEX "version = \"[^\"]+\"")
+  foreach(_ln IN LISTS _SHERPA_VERSION_LINES)
+    if(_ln MATCHES "version = \"([^\"]+)\"")
+      set(_SHERPA_EXPECTED_VERSION "${CMAKE_MATCH_1}")
+    endif()
+  endforeach()
+  if(_SHERPA_EXPECTED_VERSION STREQUAL "")
+    message(FATAL_ERROR "Cannot read the version string from third_party/sherpa-onnx/sherpa-onnx/csrc/version.cc.")
+  endif()
+  set(_SLID_HAS_C_API TRUE)
+  message(STATUS "sherpa host library verified: commit ${_SHERPA_SUBMODULE_SHA}, patches [${_SHERPA_INFO_PATCHES}], version ${_SHERPA_EXPECTED_VERSION}")
 endif()
 
-# Adds the shared guard (sherpa_lib_guard.cpp) that skips every test of the executable when the
-# linked libsherpa-onnx-c-api is not the submodule's commit.
+# Adds the shared runtime guard (sherpa_lib_guard.cpp): the executable fails (not skips) when the
+# linked libsherpa-onnx-c-api reports another version than third_party/sherpa-onnx.
 function(sherpa_host_add_lib_guard target)
   target_sources(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/common/sherpa_lib_guard.cpp")
   target_compile_definitions(${target} PRIVATE
-    SHERPA_ONNX_EXPECTED_GIT_SHA1="${_SHERPA_SUBMODULE_SHA}")
+    SHERPA_ONNX_EXPECTED_VERSION="${_SHERPA_EXPECTED_VERSION}")
 endfunction()
-
-set(_SLID_HAS_C_API FALSE)
-if(EXISTS "${_SLID_HOST_LIBDIR}/libsherpa-onnx-c-api.dylib"
-    OR EXISTS "${_SLID_HOST_LIBDIR}/libsherpa-onnx-c-api.so")
-  set(_SLID_HAS_C_API TRUE)
-endif()
 
 if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   set(SLID_CPP_ROOT
@@ -2283,7 +2353,7 @@ if(_SLID_HAS_C_API AND NOT "${_SLID_ORT_LIBDIR}" STREQUAL "")
   message(STATUS "slid_host_test enabled (sherpa C-API: ${_SLID_HOST_LIBDIR})")
 else()
   message(STATUS
-    "sherpa-dependent host tests skipped: set -DSHERPA_ONNX_HOST_LIBDIR=<dir with libsherpa-onnx-c-api built from third_party/sherpa-onnx + patches/> (or the env var)")
+    "sherpa-dependent host tests not built (slid, audio_tagging, punctuation, vad, kws, stt_offline, stt_online, tts): set -DSHERPA_ONNX_HOST_LIBDIR=<out-dir>/lib of third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh (or the env var)")
 endif()
 
 # --- AudioTaggingWrapper host tests (shared C API) ---

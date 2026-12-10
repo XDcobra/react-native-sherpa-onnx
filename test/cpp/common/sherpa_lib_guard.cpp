@@ -1,7 +1,9 @@
-// Skips every test of an executable that links libsherpa-onnx-c-api when that library was built
-// from another commit than third_party/sherpa-onnx (the headers the tests include): a skewed
-// header and library crash or misbehave in ways that look like test failures.
-#include <algorithm>
+// Fails every test of an executable that links libsherpa-onnx-c-api when that library reports a
+// version other than third_party/sherpa-onnx (the headers the tests include): a skewed header and
+// library crash or misbehave in ways that look like test failures. The commit and patches of the
+// library are verified at configure time (BUILD_INFO.txt, test/cpp/CMakeLists.txt); this is the
+// cheap run-time check that the binary in use is the one that was verified. A failure here is a
+// failure (non-zero exit), never a skip: a skipped test must not look like a passing one.
 #include <cstring>
 #include <string>
 
@@ -9,8 +11,8 @@
 
 #include "sherpa-onnx/c-api/c-api.h"
 
-#ifndef SHERPA_ONNX_EXPECTED_GIT_SHA1
-#define SHERPA_ONNX_EXPECTED_GIT_SHA1 ""
+#ifndef SHERPA_ONNX_EXPECTED_VERSION
+#define SHERPA_ONNX_EXPECTED_VERSION ""
 #endif
 
 namespace {
@@ -18,17 +20,19 @@ namespace {
 class SherpaLibGuard : public ::testing::Environment {
  public:
   void SetUp() override {
-    const std::string expected = SHERPA_ONNX_EXPECTED_GIT_SHA1;
-    const char* got = SherpaOnnxGetGitSha1();
+    const std::string expected = SHERPA_ONNX_EXPECTED_VERSION;
+    const char* got = SherpaOnnxGetVersionStr();
     const std::string actual = got != nullptr ? got : "";
-    if (expected.empty() || actual.empty()) return;  // cannot compare
-    // The library may carry an abbreviated hash.
-    const size_t n = std::min(expected.size(), actual.size());
-    if (n >= 7 && expected.compare(0, n, actual, 0, n) == 0) return;
-    GTEST_SKIP() << "libsherpa-onnx-c-api is built from commit " << actual
-                 << " but third_party/sherpa-onnx is at " << expected
-                 << ". Rebuild the library from the submodule (with patches/) and point "
-                    "SHERPA_ONNX_HOST_LIBDIR at it.";
+    if (expected.empty() || actual.empty()) {
+      GTEST_FAIL() << "cannot verify libsherpa-onnx-c-api: expected version '" << expected
+                   << "' (version.cc of third_party/sherpa-onnx), library version '" << actual << "'.";
+    }
+    if (expected != actual) {
+      GTEST_FAIL() << "libsherpa-onnx-c-api reports version " << actual
+                   << " but third_party/sherpa-onnx is " << expected
+                   << ". Rebuild it with third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh "
+                      "and point SHERPA_ONNX_HOST_LIBDIR at <out-dir>/lib.";
+    }
   }
 };
 
