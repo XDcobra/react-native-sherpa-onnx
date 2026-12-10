@@ -30,7 +30,10 @@ import type {
   TtsCustomInitFormState,
 } from '../components/modelInit';
 import { fillTtsCustomConfigFromModelFolder } from '../utils/ttsCustomInitFill';
-import { resolveEnUsTtsLexiconOption } from '../utils/enUsTtsLexicon';
+import {
+  findModelFolderLexicon,
+  resolveEnUsTtsLexiconOption,
+} from '../utils/enUsTtsLexicon';
 
 const PAD_PACK_NAME = 'sherpa_models';
 const TTS_NUM_THREADS = 2;
@@ -380,11 +383,15 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
       if (selectedModelForInit) {
         const catalogSource = resolveTtsModelPath(selectedModelForInit);
         if (customConfigRecord.lexicon == null) {
-          const lexicon = await resolveEnUsTtsLexiconOption(
-            catalogSource,
-            selectedModelForInit,
-            customInitForm.modelType
-          );
+          // The chosen folder's own lexicon first (custom init does not detect it),
+          // then the bundled en-US lexicon for folders without one.
+          const lexicon =
+            (await findModelFolderLexicon(catalogSource)) ??
+            (await resolveEnUsTtsLexiconOption(
+              catalogSource,
+              selectedModelForInit,
+              customInitForm.modelType
+            ));
           if (lexicon) customConfigRecord.lexicon = lexicon;
         }
       }

@@ -189,10 +189,26 @@ tasks.register("downloadSherpaModels", Exec) {
         "--prune", androidAppModelsDir.absolutePath
 }
 
+// The SDK ignores espeak-ng-data (lexicon files replace it): strip it from model folders that
+// earlier downloads already placed in the pack or in the app assets (iOS copies from there).
+def stripEspeakNgData = { File modelsDir ->
+    if (modelsDir.exists() && modelsDir.isDirectory()) {
+        modelsDir.listFiles().each { m ->
+            def espeak = new File(m, "espeak-ng-data")
+            if (m.isDirectory() && espeak.exists()) {
+                println "[SherpaOnnx] Removing unused espeak-ng-data from ${m.name}"
+                delete(espeak)
+            }
+        }
+    }
+}
+
 tasks.register("syncPackModelsToAppAssets") {
     description = "Mirror PAD pack models into main app assets for plain yarn android"
     dependsOn(tasks.named("downloadSherpaModels"))
     doLast {
+        stripEspeakNgData(sherpaModelsOutputDir)
+        stripEspeakNgData(androidAppModelsDir)
         if (sherpaModelsOutputDir.exists() && sherpaModelsOutputDir.isDirectory()) {
             sherpaModelsOutputDir.listFiles().each { f ->
                 if (f.isDirectory() && !f.name.startsWith(".") && f.name != "README.md") {
@@ -229,6 +245,7 @@ tasks.register("syncModelsFromIos") {
                 }
             }
         }
+        stripEspeakNgData(androidAppModelsDir)
     }
 }
 preBuild.dependsOn(tasks.named("syncModelsFromIos"))

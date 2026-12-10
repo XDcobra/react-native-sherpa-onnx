@@ -229,6 +229,9 @@ export default function StreamingTTSScreen() {
     null
   );
   const cleanupLockRef = useRef(false);
+  // While stopStreaming runs it owns the cleanup; a pipeline failure is only recorded here.
+  const stoppingRef = useRef(false);
+  const pipelineErrorRef = useRef<string | null>(null);
   const currentResultBufferRef = useRef<{
     bufferId: string;
     sampleRate: number;
@@ -525,6 +528,10 @@ export default function StreamingTTSScreen() {
       // A failed pipeline (for example TTS_LEXICON_MISSING) rejects `completed`: show it.
       controller.pipeline.completed.catch((completionErr: unknown) => {
         if (controllerRef.current !== controller) return;
+        if (stoppingRef.current) {
+          pipelineErrorRef.current = normalizeErrorMessage(completionErr);
+          return;
+        }
         setError(normalizeErrorMessage(completionErr));
         setStatus('Streaming TTS failed.');
         setStreamingState('idle');
@@ -581,6 +588,8 @@ export default function StreamingTTSScreen() {
     if (streamingState !== 'running') {
       return;
     }
+    stoppingRef.current = true;
+    pipelineErrorRef.current = null;
     setStreamingState('stopping');
     setStatus('Stopping streaming TTS...');
 
@@ -598,8 +607,9 @@ export default function StreamingTTSScreen() {
         deltaDebounceTimerRef.current = null;
       }
       if (controller && pendingDeltaRef.current.length > 0) {
-        controller.pushText(pendingDeltaRef.current).catch(reportPushError);
+        const pending = pendingDeltaRef.current;
         pendingDeltaRef.current = '';
+        await controller.pushText(pending).catch(reportPushError);
       }
       if (controller) {
         await controller.flush();
@@ -620,6 +630,7 @@ export default function StreamingTTSScreen() {
         setError(
           (prev) =>
             prev ??
+            pipelineErrorRef.current ??
             'No audio was generated. The model produced no speech for the streamed text (for example the text had no speakable words, or the model has no lexicon for it).'
         );
         setStatus('Streaming TTS stopped without audio.');
@@ -630,9 +641,11 @@ export default function StreamingTTSScreen() {
         setStatus('Streaming TTS stopped. Result is ready for playback.');
       }
     } catch (stopErr) {
-      setError(normalizeErrorMessage(stopErr));
+      // A failed pipeline (its `completed` rejected) explains a later buffer error better.
+      setError(pipelineErrorRef.current ?? normalizeErrorMessage(stopErr));
       setStatus('Streaming stop encountered an error.');
     } finally {
+      stoppingRef.current = false;
       setStreamingState('idle');
       await cleanupStream({ preserveAudioBuffer: producedAudio });
     }

@@ -117,6 +117,8 @@ async function ensureModel(entry) {
   const targetModelDir = path.join(outputDir, modelId);
   if (hasModelContent(targetModelDir)) {
     console.log(`[SherpaOnnx] ${modelId} already present in output. Skipping.`);
+    // Existing checkouts still hold espeak-ng-data from earlier downloads.
+    removePath(path.join(targetModelDir, 'espeak-ng-data'));
     return;
   }
 

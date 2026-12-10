@@ -42,6 +42,40 @@ async function modelDirHasLexicon(modelDir: string): Promise<boolean> {
   }
 }
 
+/**
+ * The lexicon file of a model folder (`lexicon.txt`, else the first `lexicon-*.txt`) as a
+ * {@link FileSource}, or `undefined` when the folder has none or cannot be listed. Custom
+ * init does not detect lexicons itself, so a folder's own lexicon is passed explicitly.
+ */
+export async function findModelFolderLexicon(
+  source: FileSource
+): Promise<FileSource | undefined> {
+  if (source.kind === 'contentUri' || source.kind === 'securityScoped') {
+    return undefined;
+  }
+  try {
+    const modelDir = (await resolveFileSourceForModelInit(source)).replace(
+      /\/+$/,
+      ''
+    );
+    const names = (await readDir(modelDir))
+      .filter((entry) => entry.isFile() && isLexiconFileName(entry.name))
+      .map((entry) => entry.name)
+      .sort((a, b) =>
+        a.toLowerCase() === 'lexicon.txt'
+          ? -1
+          : b.toLowerCase() === 'lexicon.txt'
+          ? 1
+          : a.localeCompare(b)
+      );
+    return names[0]
+      ? { kind: 'fs', path: `${modelDir}/${names[0]}` }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function shouldEnsureEnUsTtsLexicon(
   modelId: string,
   detectedModelType?: string | null
