@@ -183,14 +183,44 @@ function toNativeOfflineLivePipelineOptions(
   return out;
 }
 
+function hasLexiconOption(options: TtsInitializeOptions): boolean {
+  const o = options as {
+    lexicon?: unknown;
+    customConfig?: { lexicon?: unknown };
+  };
+  const v = o.lexicon ?? o.customConfig?.lexicon;
+  return Array.isArray(v) ? v.length > 0 : v != null;
+}
+
+/**
+ * Plain text needs a text frontend. When the engine reports `acceptsText: false`
+ * and the call carries neither `tokens` nor `phonemeCodepoints`, every word
+ * would be dropped, so the call rejects up front with `TTS_LEXICON_MISSING`
+ * (the same code the native generate path uses).
+ */
+function assertAcceptsTextOrTokens(
+  acceptsText: boolean,
+  options: Pick<TtsSynthesisOptions, 'tokens' | 'phonemeCodepoints'> | undefined
+): void {
+  if (acceptsText) return;
+  if ((options?.tokens?.length ?? 0) > 0) return;
+  if ((options?.phonemeCodepoints?.length ?? 0) > 0) return;
+  throw sdkError(
+    'TTS_LEXICON_MISSING',
+    'No lexicon is loaded, so the words of the text cannot be turned into tokens. Pass a lexicon at init (option lexicon), or synthesize with tokens or phonemeCodepoints.'
+  );
+}
+
 async function synthesizeLiveOverload(
   instanceId: string,
   textIn: LiveTextBufferIdSource,
   audioOut: LiveAudioBufferIdSource,
   options: TtsLivePipelineOptions,
-  effectiveModelType: TtsModelType | undefined
+  effectiveModelType: TtsModelType | undefined,
+  acceptsText: boolean
 ): Promise<TtsPipelineHandle> {
   assertNumStepsOptions(effectiveModelType, options);
+  assertAcceptsTextOrTokens(acceptsText, options);
   const { policy } = validateLiveOfflinePipelineOptions({
     featureName: 'live offline TTS',
     domain: 'text',
@@ -470,6 +500,11 @@ export async function createTts(
 
   // Older native builds do not report it; plain text was never refused there.
   const acceptsText = result.acceptsText !== false;
+  if (!acceptsText && !hasLexiconOption(options)) {
+    console.warn(
+      `[TTS] ${instanceId}: the model has no text frontend and no lexicon was passed, so plain-text synthesis will fail with TTS_LEXICON_MISSING. Pass the lexicon init option, or synthesize with tokens or phonemeCodepoints.`
+    );
+  }
 
   let destroyed = false;
 
@@ -520,13 +555,15 @@ export async function createTts(
           textIn as LiveTextBufferIdSource,
           audioOut as LiveAudioBufferIdSource,
           opts as TtsLivePipelineOptions,
-          effectiveModelType
+          effectiveModelType,
+          acceptsText
         );
       }
 
       // Batch path
       const batchOpts = opts as TtsSynthesisOptions | undefined;
       assertNumStepsOptions(effectiveModelType, batchOpts);
+      assertAcceptsTextOrTokens(acceptsText, batchOpts);
       const startedAtMs = Date.now();
       const textInId = resolvePipelineTextBufferId(
         textIn as OfflineTextBufferRef | OfflineTextBufferHandle
