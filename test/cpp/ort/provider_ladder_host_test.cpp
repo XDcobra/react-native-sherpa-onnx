@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <thread>
 #include <vector>
 
@@ -431,14 +432,19 @@ TEST_F(ProviderLadderTest, ACallerFileThatCannotBeReadIsOptionsRejected) {
 }
 
 // The pre-check's scratch append is real ONNX Runtime code and runs only where the host facts are
-// this build's own, so these tests use the real host facts (not the Android ones of SetUp).
+// this build's own, so these tests use the real host facts (not the Android ones of SetUp). The
+// available-provider list is still the faked one of SetUp. The messages are asserted because a host
+// ONNX Runtime without XNNPACK fails the scratch append anyway: without ParseXnnpackOptions the
+// outcome alone would be the same.
 TEST_F(ProviderLadderTest, XnnpackOptionsOtherThanIntraOpNumThreadsAreRejectedForBothEngineKinds) {
   ClearHostFactsForTesting();
   TempDir dir;
   const std::string unknown_key = dir.Write("unknown.config", "foo=1\n");
   const std::string negative = dir.Write("negative.config", "intra_op_num_threads=-1\n");
+  const std::string valid = dir.Write("valid.config", "intra_op_num_threads=2\n");
   for (EngineKind kind : {EngineKind::kSherpa, EngineKind::kOwnSession}) {
-    for (const std::string& file : {unknown_key, negative}) {
+    for (const auto& [file, expected] : std::vector<std::pair<std::string, std::string>>{
+             {unknown_key, "Unknown XNNPACK option: foo"}, {negative, "Invalid value '-1'"}}) {
       Recorder r;
       const auto res = r.Run("xnnpack:" + file, kind);
       EXPECT_FALSE(res.ok) << file;
@@ -447,7 +453,18 @@ TEST_F(ProviderLadderTest, XnnpackOptionsOtherThanIntraOpNumThreadsAreRejectedFo
       EXPECT_EQ(res.attempts[0].outcome, "failed") << file;
       EXPECT_EQ(res.attempts[0].reason, "options_rejected") << file;
       EXPECT_TRUE(res.provider_failed) << file;
+      EXPECT_NE(res.attempts[0].message.find(expected), std::string::npos)
+          << file << ": " << res.attempts[0].message;
     }
+    // Control: a valid file is not rejected by the option parser (it may still fail the scratch
+    // append on a host ONNX Runtime without XNNPACK, with another message).
+    Recorder r;
+    const auto res = r.Run("xnnpack:" + valid, kind);
+    ASSERT_GE(res.attempts.size(), 1u);
+    EXPECT_EQ(res.attempts[0].message.find("Unknown XNNPACK option"), std::string::npos)
+        << res.attempts[0].message;
+    EXPECT_EQ(res.attempts[0].message.find("Invalid value"), std::string::npos)
+        << res.attempts[0].message;
   }
 }
 
