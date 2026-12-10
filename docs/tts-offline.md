@@ -201,7 +201,7 @@ const run = tts.synthesize(textBuf, audioBuf, {
 
 VITS/Piper, Mimic3, Matcha, Kokoro, Kitten and ZipVoice turn words into tokens only through lexicon files (upstream removed espeak-ng). A word that is in none of the loaded lexicons is skipped without an error; without any lexicon and without `phonemeCodepoints` / `tokens` at synthesize time, init succeeds and raw text is rejected (`TTS_LEXICON_MISSING`, see `acceptsText`). Pocket and Supertonic have no lexicon. `espeak-ng-data` is ignored.
 
-**`acceptsText`.** `createTts` never fails because a lexicon is missing. The engine reports whether it can turn plain text into tokens as `tts.acceptsText`. While it is `false`, `synthesize` rejects plain text (batch, streaming and live pipeline) with `TTS_LEXICON_MISSING` instead of returning empty audio; input given as `tokens` / `phonemeCodepoints` still works. The value is decided once at init:
+**`acceptsText`.** `createTts` never fails because a lexicon is missing. The engine reports whether it can turn plain text into tokens as `tts.acceptsText`. While it is `false`, `synthesize` rejects plain text (batch, streaming and live pipeline) with `TTS_LEXICON_MISSING` instead of returning empty audio; input given as `tokens` / `phonemeCodepoints` still works. In development builds (`__DEV__`) `createTts` logs a warning once per model folder when `acceptsText` is `false`. The value is decided once at init:
 
 `acceptsText` = a lexicon is loaded (the `lexicon` option, or one detected in the model folder) **or** the engine is Pocket or Supertonic **or** the engine is VITS and the model's ONNX metadata has `frontend = "characters"`.
 

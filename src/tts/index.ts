@@ -183,13 +183,16 @@ function toNativeOfflineLivePipelineOptions(
   return out;
 }
 
-function hasLexiconOption(options: TtsInitializeOptions): boolean {
-  const o = options as {
-    lexicon?: unknown;
-    customConfig?: { lexicon?: unknown };
-  };
-  const v = o.lexicon ?? o.customConfig?.lexicon;
-  return Array.isArray(v) ? v.length > 0 : v != null;
+const warnedNoFrontendModelDirs = new Set<string>();
+
+/** Dev-only hint, once per model folder and process. */
+function warnNoTextFrontendOnce(instanceId: string, modelDir: string): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+  if (warnedNoFrontendModelDirs.has(modelDir)) return;
+  warnedNoFrontendModelDirs.add(modelDir);
+  console.warn(
+    `[TTS] ${instanceId}: the model has no text frontend (no lexicon loaded), so plain-text synthesis will fail with TTS_LEXICON_MISSING. Pass the lexicon init option, or synthesize with tokens or phonemeCodepoints.`
+  );
 }
 
 /**
@@ -209,6 +212,19 @@ function assertAcceptsTextOrTokens(
     'TTS_LEXICON_MISSING',
     'No lexicon is loaded, so the words of the text cannot be turned into tokens. Pass a lexicon at init (option lexicon), or synthesize with tokens or phonemeCodepoints.'
   );
+}
+
+async function isOfflineTextBufferEmpty(textIn: unknown): Promise<boolean> {
+  try {
+    const info = await getPipelineTextBufferInfo(
+      resolvePipelineTextBufferId(
+        textIn as OfflineTextBufferRef | OfflineTextBufferHandle
+      )
+    );
+    return info.kind === 'offlineTextBuffer' && info.utf16Length === 0;
+  } catch {
+    return false;
+  }
 }
 
 async function synthesizeLiveOverload(
@@ -500,9 +516,10 @@ export async function createTts(
 
   // Older native builds do not report it; plain text was never refused there.
   const acceptsText = result.acceptsText !== false;
-  if (!acceptsText && !hasLexiconOption(options)) {
-    console.warn(
-      `[TTS] ${instanceId}: the model has no text frontend and no lexicon was passed, so plain-text synthesis will fail with TTS_LEXICON_MISSING. Pass the lexicon init option, or synthesize with tokens or phonemeCodepoints.`
+  if (!acceptsText) {
+    warnNoTextFrontendOnce(
+      instanceId,
+      String(firstDetected?.modelDir ?? instanceId)
     );
   }
 
@@ -563,7 +580,10 @@ export async function createTts(
       // Batch path
       const batchOpts = opts as TtsSynthesisOptions | undefined;
       assertNumStepsOptions(effectiveModelType, batchOpts);
-      assertAcceptsTextOrTokens(acceptsText, batchOpts);
+      // Native order: an empty text is TTS_EMPTY_TEXT before TTS_LEXICON_MISSING.
+      if (!acceptsText && !(await isOfflineTextBufferEmpty(textIn))) {
+        assertAcceptsTextOrTokens(acceptsText, batchOpts);
+      }
       const startedAtMs = Date.now();
       const textInId = resolvePipelineTextBufferId(
         textIn as OfflineTextBufferRef | OfflineTextBufferHandle

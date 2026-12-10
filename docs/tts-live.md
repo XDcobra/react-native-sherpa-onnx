@@ -113,7 +113,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Synthesize **already-committed** text spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | No effect on a running synthesis: the pipeline keeps running and a span in progress is not cancelled. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
+| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_LEXICON_MISSING`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
 
 ### Stop inside a span
 
@@ -230,6 +230,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `TTS_PIPELINE_ALREADY_RUNNING` | A pipeline is already running for this engine. |
 | `TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED` | Voice cloning in pipeline mode is only supported for Pocket TTS. |
 | `TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND` | Reference audio buffer is unknown or empty. |
+| `TTS_LEXICON_MISSING` | The model has no text frontend (`acceptsText` is `false`) and the options carry no `tokens` / `phonemeCodepoints`: `synthesize` rejects at start. If it still reaches the worker, it is a fatal completion code: the pipeline stops at the first segment. |
 | `TTS_OFFLINE_LIVE_PIPELINE_FAILED` | The offline-model live pipeline could not be started. |
 | `TTS_NUM_STEPS_UNSUPPORTED` / `TTS_NUM_STEPS_REQUIRES_VOICE_CLONE` | `numSteps` on a model that ignores it, or on Zipvoice / Pocket without `voiceClone` (checked at start). |
 | `TTS_INTERNAL_ERROR` | The segmentation engine gave no segment buffer for a speech-domain policy (a bug: report it). |

@@ -669,6 +669,7 @@ export interface TtsEngine {
    * @param options - Pipeline options including mandatory segmentation policy
    * @returns Handle to control and inspect the running pipeline
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
+   * @throws {Error} `TTS_LEXICON_MISSING` — the model has no text frontend (`acceptsText` is false) and no `tokens` / `phonemeCodepoints` were given.
    * @throws {Error} `TTS_INTERNAL_ERROR` — live speech-domain segment buffer missing.
    */
   synthesize(
