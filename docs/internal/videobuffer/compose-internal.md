@@ -509,7 +509,7 @@ The decoder runs on the pump thread and its binder on the render thread, as G5's
 | FFmpeg fallback | `HandleCompositorFailure`: a decoder failure reopens the compositor once with software decoders only (FFmpeg through the upload), at the current position |
 | Surface hand-over | `Close` stops the render thread, which destroys the EGL window surface (`ReleaseRenderTarget`), before it returns; the next producer (a platform decoder, the next compositor) connects to the same window |
 | Exact-seek preroll | the feeder's display flags and `SetPrerollUntil`: frames before the target are never shown (`prerollSkipped`) |
-| End after the last frame | EOS fires once every frame fed came out and was shown; `SignalEnd` waits until no frame of the compositor holds a decoder buffer, so the decoder gets an input slot at once |
+| End after the last frame | EOS fires once every frame fed came out and was shown and the shown/presented callbacks of every frame were delivered (a frame the render thread finished after `Drain` collected its events holds the EOS back to the next `Drain`); `SignalEnd` waits until no frame of the compositor holds a decoder buffer, so the decoder gets an input slot at once |
 | Seek past the audio end, silent clip clock | unchanged: they live in the controller and the clocks, which the compositor only reads |
 | Mixer as the sound (`attachToPreview`) | unchanged: the audio feeder's `IPcmProvider` |
 

@@ -538,7 +538,7 @@ Subscribe with `player.addListener(type, listener)` (returns an unsubscribe); `u
 | `liveEdgeResynced` | `lagMs`, `newUs` | a following preview fell more than `live.maxLatencyMs` behind and jumped back | `newUs`: the edge minus `targetLatencyMs` |
 | `audioUnavailable` | `reason`, `code`, `message`, `codec`, `atUs`, `videoContinues` | no track, unsupported codec, decode or output failed | the picture continues; see [Audio](#audio) |
 | `audioInterrupted` | `reason` (`'focusLoss'` \| `'sessionInterruption'`) | Android audio focus loss, iOS session interruption | the preview pauses |
-| `ended` | — | the end is reached with `loop` off | with `loop: true` the preview starts again instead |
+| `ended` | — | the end is reached with `loop` off, after the last frame was shown | with `loop: true` the preview starts again instead |
 | `error` | `code`, `message` | a runtime failure | also `onError` |
 
 Shapes: [Types and constants](#types-and-constants).
