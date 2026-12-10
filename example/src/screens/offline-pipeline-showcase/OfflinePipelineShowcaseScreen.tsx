@@ -41,7 +41,7 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer, type PcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import { getSegments } from 'react-native-sherpa-onnx/segment';
-import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
+import { resolveEnUsTtsLexiconOption } from '../../utils/enUsTtsLexicon';
 import {
   getBundledModelFileSource,
   getFileModelPath,
@@ -393,10 +393,14 @@ export default function OfflinePipelineShowcaseScreen() {
 
       setStatusText('Initializing TTS…');
       const ttsSource = await resolveTtsSource(selectedTtsModel);
-      await ensureEnUsTtsLexiconForFileSource(ttsSource, selectedTtsModel);
+      const ttsLexicon = await resolveEnUsTtsLexiconOption(
+        ttsSource,
+        selectedTtsModel
+      );
       const ttsEngine = await createTts({
         modelSource: ttsSource,
         modelType: 'auto',
+        ...(ttsLexicon ? { lexicon: ttsLexicon } : {}),
         numThreads: NUM_THREADS,
       });
       ttsEngineRef.current = ttsEngine;

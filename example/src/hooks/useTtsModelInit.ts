@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
-import { DocumentDirectoryPath, exists } from '@dr.pogodin/react-native-fs';
-import { resolveFileSourceForModelInit } from 'react-native-sherpa-onnx/detect';
+import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
 import {
   assertTtsCustomConfig,
   createTts,
@@ -31,7 +30,7 @@ import type {
   TtsCustomInitFormState,
 } from '../components/modelInit';
 import { fillTtsCustomConfigFromModelFolder } from '../utils/ttsCustomInitFill';
-import { ensureEnUsTtsLexiconForFileSource } from '../utils/enUsTtsLexicon';
+import { resolveEnUsTtsLexiconOption } from '../utils/enUsTtsLexicon';
 
 const PAD_PACK_NAME = 'sherpa_models';
 const TTS_NUM_THREADS = 2;
@@ -259,7 +258,10 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
         }
 
         const modelPath = resolveTtsModelPath(modelFolder);
-        await ensureEnUsTtsLexiconForFileSource(modelPath, modelFolder);
+        const lexicon = await resolveEnUsTtsLexiconOption(
+          modelPath,
+          modelFolder
+        );
 
         let engine: TtsEngine;
         try {
@@ -267,6 +269,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
             setTimeout(() => {
               createTts({
                 modelSource: modelPath,
+                ...(lexicon ? { lexicon } : {}),
                 numThreads: TTS_NUM_THREADS,
                 debug: false,
               })
@@ -281,6 +284,7 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
           );
           engine = await createTts({
             modelSource: modelPath,
+            ...(lexicon ? { lexicon } : {}),
             numThreads: 1,
             debug: false,
           });
@@ -375,24 +379,13 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
 
       if (selectedModelForInit) {
         const catalogSource = resolveTtsModelPath(selectedModelForInit);
-        await ensureEnUsTtsLexiconForFileSource(
-          catalogSource,
-          selectedModelForInit,
-          customInitForm.modelType
-        );
         if (customConfigRecord.lexicon == null) {
-          try {
-            const modelDir = await resolveFileSourceForModelInit(catalogSource);
-            const lexiconPath = `${modelDir.replace(
-              /\/+$/,
-              ''
-            )}/lexicon-en-us.txt`;
-            if (await exists(lexiconPath)) {
-              customConfigRecord.lexicon = { kind: 'fs', path: lexiconPath };
-            }
-          } catch {
-            // leave lexicon unset
-          }
+          const lexicon = await resolveEnUsTtsLexiconOption(
+            catalogSource,
+            selectedModelForInit,
+            customInitForm.modelType
+          );
+          if (lexicon) customConfigRecord.lexicon = lexicon;
         }
       }
 
@@ -488,10 +481,17 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
     setError(null);
     try {
       const modelPath = resolveTtsModelPath(modelFolder);
-      await ensureEnUsTtsLexiconForFileSource(modelPath, modelFolder);
       const fillResult = await fillTtsCustomConfigFromModelFolder(modelPath, {
         modelTypeOverride: customInitForm.modelType,
       });
+      if (fillResult.customConfig.lexicon == null) {
+        const lexicon = await resolveEnUsTtsLexiconOption(
+          modelPath,
+          modelFolder,
+          fillResult.modelType
+        );
+        if (lexicon) fillResult.customConfig.lexicon = lexicon;
+      }
       setCustomInitForm({
         modelType: fillResult.modelType,
         fileSources: fillResult.customConfig,

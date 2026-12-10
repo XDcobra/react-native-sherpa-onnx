@@ -62,7 +62,7 @@ import {
   toFileSource,
 } from '../../utils/fileSourceFromUri';
 import { getBundledModelFileSource, getFileModelPath } from '../../modelConfig';
-import { ensureEnUsTtsLexiconForFileSource } from '../../utils/enUsTtsLexicon';
+import { resolveEnUsTtsLexiconOption } from '../../utils/enUsTtsLexicon';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import {
   SegmentationPolicyControls,
@@ -765,12 +765,16 @@ export default function LivePipelineShowcaseScreen() {
 
       // ── Init TTS engine ────────────────────────────────────────────────────
       const ttsSource = await resolveTtsSource(selectedTtsModel);
-      await ensureEnUsTtsLexiconForFileSource(ttsSource, selectedTtsModel);
+      const ttsLexicon = await resolveEnUsTtsLexiconOption(
+        ttsSource,
+        selectedTtsModel
+      );
 
       setStatusText('Initializing TTS…');
       const ttsEngine = await createTts({
         modelSource: ttsSource,
         modelType: 'auto',
+        ...(ttsLexicon ? { lexicon: ttsLexicon } : {}),
         numThreads: NUM_THREADS,
       });
       ttsEngineRef.current = ttsEngine;

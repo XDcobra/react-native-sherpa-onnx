@@ -1,13 +1,7 @@
-import { Platform } from 'react-native';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { resolveFileSourceForModelInit } from 'react-native-sherpa-onnx/detect';
-import {
-  MainBundlePath,
-  copyFile,
-  copyFileAssets,
-  exists,
-  readDir,
-} from '@dr.pogodin/react-native-fs';
+import { bundledModelFileSource } from 'react-native-sherpa-onnx/utils';
+import { readDir } from '@dr.pogodin/react-native-fs';
 
 /** Matches `android/app/src/main/assets/tts/lexicon-en-us.txt` and iOS bundle `tts/lexicon-en-us.txt`. */
 const BUNDLED_LEXICON_ASSET = 'tts/lexicon-en-us.txt';
@@ -73,75 +67,52 @@ function fileSourcePathHint(source: FileSource): string {
 }
 
 /**
- * Piper / English VITS packs often omit lexicon after espeak-ng-data was dropped.
- * Copies the app-bundled en-US lexicon into the resolved model directory when missing.
+ * The app-bundled en-US lexicon as a {@link FileSource}, for the SDK's `lexicon` init
+ * option. The app bundle is read-only on a device, so the file is passed by reference and
+ * never copied into the model folder.
  */
-export async function ensureEnUsTtsLexiconInModelDir(
-  modelDir: string
-): Promise<void> {
-  const dir = modelDir.replace(/\/+$/, '');
-  if (await modelDirHasLexicon(dir)) {
-    logFallback('skip: model dir already has lexicon', { modelDir: dir });
-    return;
-  }
-  const dest = `${dir}/lexicon-en-us.txt`;
-  try {
-    if (Platform.OS === 'android') {
-      await copyFileAssets(BUNDLED_LEXICON_ASSET, dest);
-    } else {
-      const src = `${MainBundlePath}/${BUNDLED_LEXICON_ASSET}`;
-      if (!(await exists(src))) {
-        logFallback('skip: bundled lexicon missing in app bundle', { src });
-        console.warn(
-          '[TtsLexiconFallback] Bundled lexicon missing in app bundle; expected at',
-          src
-        );
-        return;
-      }
-      await copyFile(src, dest);
-    }
-    logFallback('copied bundled lexicon-en-us.txt into model dir', {
-      modelDir: dir,
-      dest,
-    });
-  } catch (e) {
-    logFallback('copy failed', {
-      modelDir: dir,
-      error: e instanceof Error ? e.message : String(e),
-    });
-    console.warn(
-      '[TtsLexiconFallback] Could not copy bundled lexicon into model dir:',
-      e instanceof Error ? e.message : e
-    );
-  }
+export function bundledEnUsTtsLexicon(): FileSource {
+  return bundledModelFileSource(BUNDLED_LEXICON_ASSET);
 }
 
 /**
- * Resolve a {@link FileSource} to a local model dir and copy bundled en-US lexicon when needed.
- * Call before native detect / createTts for lexicon-capable TTS folders.
+ * Piper / English VITS packs often omit a lexicon (espeak-ng-data is ignored by the SDK).
+ * Returns the bundled en-US lexicon to pass as the `lexicon` init option when the model
+ * folder has none, otherwise `undefined` (the option would replace the model's own lexicon
+ * files). Call before `createTts` for lexicon-capable TTS folders.
  */
-export async function ensureEnUsTtsLexiconForFileSource(
+export async function resolveEnUsTtsLexiconOption(
   source: FileSource,
   modelId?: string,
   detectedModelType?: string | null
-): Promise<void> {
+): Promise<FileSource | undefined> {
   const hint = (modelId ?? fileSourcePathHint(source)).trim();
   if (!shouldEnsureEnUsTtsLexicon(hint, detectedModelType)) {
     logFallback('skip: model kind does not need en-US lexicon fallback', {
       modelId: hint,
       detectedModelType: detectedModelType ?? null,
     });
-    return;
+    return undefined;
   }
   if (source.kind === 'contentUri' || source.kind === 'securityScoped') {
-    logFallback('skip: source kind cannot materialize lexicon', {
+    logFallback('skip: cannot inspect source kind for a lexicon', {
       kind: source.kind,
     });
-    return;
+    return undefined;
   }
   try {
-    const modelDir = await resolveFileSourceForModelInit(source);
-    await ensureEnUsTtsLexiconInModelDir(modelDir);
+    const modelDir = (await resolveFileSourceForModelInit(source)).replace(
+      /\/+$/,
+      ''
+    );
+    if (await modelDirHasLexicon(modelDir)) {
+      logFallback('skip: model dir already has lexicon', { modelDir });
+      return undefined;
+    }
+    logFallback('passing bundled lexicon-en-us.txt as lexicon option', {
+      modelDir,
+    });
+    return bundledEnUsTtsLexicon();
   } catch (e) {
     logFallback('prepare failed', {
       error: e instanceof Error ? e.message : String(e),
@@ -150,5 +121,6 @@ export async function ensureEnUsTtsLexiconForFileSource(
       '[TtsLexiconFallback] Lexicon prepare failed:',
       e instanceof Error ? e.message : e
     );
+    return undefined;
   }
 }

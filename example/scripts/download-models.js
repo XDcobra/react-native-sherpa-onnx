@@ -133,6 +133,8 @@ async function ensureModel(entry) {
 
   console.log(`[SherpaOnnx] Copying ${modelId} into output.`);
   replaceDir(targetModelDir, cacheModelDir);
+  // The SDK ignores espeak-ng-data (lexicon files replace it), so the bundle skips it.
+  removePath(path.join(targetModelDir, 'espeak-ng-data'));
 }
 
 function collectManagedModelIds(...dirs) {
