@@ -216,7 +216,11 @@ bool AppendOrtProvider(const OrtApi* api, OrtSessionOptions* options,
       api->ReleaseStatus(s);
     }
   }
-  if (name == "xnnpack") return AppendWithKeys(api, options, "XNNPACK", attempt.ep_options, error);
+  if (name == "xnnpack") {
+    OrtOptionMap xnnpack_keys;
+    if (!ParseXnnpackOptions(attempt.ep_options, &xnnpack_keys, error)) return false;
+    return AppendWithKeys(api, options, "XNNPACK", xnnpack_keys, error);
+  }
   if (name == "nnapi") {
 #if defined(__ANDROID__) && defined(SHERPA_ONNX_HAS_NNAPI_FACTORY)
     uint32_t flags = 0;
@@ -307,6 +311,29 @@ bool ParseNnapiFlags(const OrtOptionMap& keys, uint32_t* flags, std::string* err
     return false;
   }
   *flags = result;
+  return true;
+}
+
+bool ParseXnnpackOptions(const OrtOptionMap& keys, OrtOptionMap* out, std::string* error) {
+  OrtOptionMap result;
+  for (const auto& kv : keys) {
+    // Session keys are applied to the session, not to the EP (sherpa-onnx removes them first).
+    if (IsOrtSessionConfigKey(kv.first)) continue;
+    if (kv.first != "intra_op_num_threads") {
+      *error = "Unknown XNNPACK option: " + kv.first;
+      return false;
+    }
+    // ONNX Runtime reads the value with std::stoi, which also accepts "2abc" and negative
+    // numbers; sherpa-onnx takes at most 9 digits so that it fits in an int.
+    const std::string& value = kv.second;
+    if (value.empty() || value.size() > 9 ||
+        value.find_first_not_of("0123456789") != std::string::npos) {
+      *error = "Invalid value '" + value + "' for XNNPACK option " + kv.first + "; use a number >= 0";
+      return false;
+    }
+    result[kv.first] = value;
+  }
+  *out = std::move(result);
   return true;
 }
 

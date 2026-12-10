@@ -129,3 +129,66 @@ TEST(ParseNnapiFlags, RejectsCpuDisabledWithCpuOnly) {
   EXPECT_TRUE(Nnapi({{"NNAPI_FLAG_CPU_DISABLED", "1"}, {"NNAPI_FLAG_CPU_ONLY", "0"}}, &flags, &error));
   EXPECT_EQ(flags, 0x004u);
 }
+
+namespace {
+
+bool Xnnpack(const sherpa_onnx::OrtOptionMap& keys, sherpa_onnx::OrtOptionMap* out,
+             std::string* error) {
+  return sherpa_onnx::ParseXnnpackOptions(keys, out, error);
+}
+
+}  // namespace
+
+TEST(ParseXnnpackOptions, AcceptsIntraOpNumThreadsDigits) {
+  for (const char* v : {"2", "0", "123456789", "01"}) {
+    sherpa_onnx::OrtOptionMap out;
+    std::string error;
+    ASSERT_TRUE(Xnnpack({{"intra_op_num_threads", v}}, &out, &error)) << v << ": " << error;
+    EXPECT_EQ(out.size(), 1u);
+    EXPECT_EQ(out["intra_op_num_threads"], v);
+  }
+  sherpa_onnx::OrtOptionMap out{{"stale", "1"}};
+  std::string error;
+  ASSERT_TRUE(Xnnpack({}, &out, &error));
+  EXPECT_TRUE(out.empty());
+}
+
+TEST(ParseXnnpackOptions, RejectsUnknownKeysAndTypos) {
+  for (const char* k : {"foo", "intra_op_threads", "Intra_op_num_threads", "inter_op_num_threads"}) {
+    sherpa_onnx::OrtOptionMap out{{"keep", "me"}};
+    std::string error;
+    EXPECT_FALSE(Xnnpack({{k, "1"}}, &out, &error)) << k;
+    EXPECT_NE(error.find(k), std::string::npos);
+    EXPECT_EQ(out.count("keep"), 1u);
+  }
+  sherpa_onnx::OrtOptionMap out;
+  std::string error;
+  EXPECT_FALSE(Xnnpack({{"intra_op_num_threads", "2"}, {"foo", "1"}}, &out, &error));
+}
+
+TEST(ParseXnnpackOptions, RejectsOtherValues) {
+  // "-1" and "+2" and "2abc" would be read by std::stoi; 10 digits do not fit in an int
+  for (const char* v : {"", "-1", "+2", "2abc", " 2", "2 ", "1.5", "1234567890"}) {
+    sherpa_onnx::OrtOptionMap out;
+    std::string error;
+    EXPECT_FALSE(Xnnpack({{"intra_op_num_threads", v}}, &out, &error)) << "'" << v << "'";
+    EXPECT_FALSE(error.empty());
+    EXPECT_TRUE(out.empty());
+  }
+}
+
+TEST(ParseXnnpackOptions, SkipsSessionKeys) {
+  sherpa_onnx::OrtOptionMap out;
+  std::string error;
+  ASSERT_TRUE(Xnnpack({{"intra_op_num_threads", "2"},
+                       {"LogSeverityLevel", "3"},
+                       {"EnableMemPattern", "0"},
+                       {"DEBUG", "1"},
+                       {"SessionConfig.session.intra_op.allow_spinning", "0"}},
+                      &out, &error))
+      << error;
+  EXPECT_EQ(out.size(), 1u);
+  EXPECT_EQ(out["intra_op_num_threads"], "2");
+  ASSERT_TRUE(Xnnpack({{"LogSeverityLevel", "3"}}, &out, &error));
+  EXPECT_TRUE(out.empty());
+}

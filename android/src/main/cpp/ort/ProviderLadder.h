@@ -287,7 +287,7 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
 /**
  * The init attempt list of an engine (see the file comment). `engine` has no default:
  * every caller says whose session code builds the engine, because the pre-check
- * (nnapi in sherpa engines) and the provider string handed to the build differ. The
+ * (kind-specific only for qnn) and the provider string handed to the build differ. The
  * engine keeps the result's ReportJson() with its init result (and with the engine in
  * a shared cache), and the bridge reads it from there: nothing is kept per thread.
  */

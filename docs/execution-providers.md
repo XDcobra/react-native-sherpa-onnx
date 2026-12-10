@@ -245,7 +245,7 @@ await createTts({ modelSource, provider: ['coreml:/path/to/mlprogram.config', 'c
 | --- | --- |
 | `coreml:` | `ModelFormat` (`NeuralNetwork` or `MLProgram`), `MLComputeUnits` (`ALL`, `CPUAndGPU`, `CPUOnly`, `CPUAndNeuralEngine`), `ModelCacheDirectory`, and the others of the [ONNX Runtime CoreML Execution Provider](https://onnxruntime.ai/docs/execution-providers/CoreML-ExecutionProvider.html) |
 | `nnapi:` | `NNAPI_FLAG_USE_FP16`, `NNAPI_FLAG_USE_NCHW`, `NNAPI_FLAG_CPU_DISABLED`, `NNAPI_FLAG_CPU_ONLY` (values `0`, `1`, `true` or `false`, where `1` and `true` set the flag; another key, another value, or `NNAPI_FLAG_CPU_DISABLED` together with `NNAPI_FLAG_CPU_ONLY` is `options_rejected`) |
-| `xnnpack:` | `intra_op_num_threads` (a number >= 0) is the only key; sherpa-onnx engines reject another key or value. Add `SessionConfig.session.intra_op.allow_spinning=0` to avoid thread contention between the session's thread pool and the XNNPACK pool |
+| `xnnpack:` | `intra_op_num_threads` (a number >= 0) (1 to 9 digits) is the only key; another key or value is `options_rejected`, for the SDK's own sessions and the sherpa-onnx engines alike. Add `SessionConfig.session.intra_op.allow_spinning=0` to avoid thread contention between the session's thread pool and the XNNPACK pool |
 | `qnn:` | the QNN provider options (`backend_path`, ...); the SDK adds no QNN behaviour |
 | `cpu:` | none; session keys only |
 
@@ -319,7 +319,7 @@ function getXnnpackSupport(modelBase64?: string, provider?: string): Promise<Acc
 const xnn = await getXnnpackSupport(); // { providerCompiled: true, hasAccelerator: true, canInit: true }
 ```
 
-Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). The keys of an `xnnpack:<file>` apply to the SDK's own sessions; the sherpa-onnx engines pass the keys of the file to XNNPACK too.
+Checks the XNNPACK provider, a CPU library with optimized kernels. It is available wherever the ONNX Runtime build lists `XnnpackExecutionProvider`; on a build without it `providerCompiled` is `false` and `reason` is `'not_compiled'`. `hasAccelerator` equals `providerCompiled` (there is no separate hardware). Both engine kinds (the SDK's own sessions and the sherpa-onnx engines) take only `intra_op_num_threads` from an `xnnpack:<file>`; any other key or value is `options_rejected`.
 
 ---
 

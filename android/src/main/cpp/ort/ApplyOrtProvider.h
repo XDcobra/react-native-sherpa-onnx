@@ -83,6 +83,13 @@ bool AppendOrtProvider(const OrtApi* api, OrtSessionOptions* options,
 bool ParseNnapiFlags(const OrtOptionMap& keys, uint32_t* flags, std::string* error);
 
 /**
+ * The EP keys of an `xnnpack:<file>`, as sherpa-onnx's BuildXnnpackProviderOptions reads them:
+ * only intra_op_num_threads, with 1 to 9 digits; session keys (and DEBUG) are skipped. false with
+ * `*error` (an `options_rejected`) for another key or value. `*out` is set only on success.
+ */
+bool ParseXnnpackOptions(const OrtOptionMap& keys, OrtOptionMap* out, std::string* error);
+
+/**
  * Pre-check: a scratch append of the attempt's EP and keys on throw-away session
  * options, so a rejected option is known before an engine is built. true when it
  * is accepted (or cannot be checked here), false with `*error` when ONNX Runtime

@@ -1930,6 +1930,22 @@ async function forcedFailureChecks(): Promise<CaseResult[]> {
     failure: viaUri.failure,
   });
   await viaUri.engine?.destroy();
+
+  // sherpa-onnx takes only intra_op_num_threads for XNNPACK: another key is options_rejected
+  const xnnpackConfig = `${base}/${DIR}/provider-xnnpack-unknown-key.cfg`;
+  await writeFile(xnnpackConfig, 'foo=1\n', 'utf8');
+  const badXnnpack = await tryCreate(create, `xnnpack:${xnnpackConfig}`);
+  cases.push({
+    name: 'provider_xnnpack_unknown_option_key_is_options_rejected',
+    ok:
+      badXnnpack.engine === undefined &&
+      badXnnpack.failure?.code === 'VAD_PROVIDER_FAILED' &&
+      badXnnpack.failure.attempts[0]?.outcome === 'failed' &&
+      badXnnpack.failure.attempts[0]?.reason === 'options_rejected' &&
+      attemptsAreWellFormed(badXnnpack.failure.attempts),
+    failure: badXnnpack.failure,
+  });
+  await badXnnpack.engine?.destroy();
   const missingUri = await tryCreate(create, 'xnnpack:file:///no/such/x.cfg');
   cases.push({
     name: 'provider_missing_options_file_uri_is_options_rejected',
