@@ -518,6 +518,7 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
       }
       events_.clear();
     }
+    if (opts_.afterFrameEventsCollectedForTest) opts_.afterFrameEventsCollectedForTest();
     if (failed_ && !failReported_) {
       failReported_ = true;
       fail = failure_;
@@ -693,8 +694,14 @@ void CompositorRenderer::Drain(int64_t clockUs, int64_t nowNs, int64_t vsyncNs) 
         bool idle = false;
         {
           std::lock_guard<std::mutex> jl(jobsMu_);
-          idle = !busy_ && std::none_of(jobs_.begin(), jobs_.end(),
-                                        [](const Job& j) { return j.kind == JobKind::Frame; });
+          // A frame the render thread finished after this Drain collected its
+          // events has its shown/presented callbacks pending: the end must not
+          // overtake them, it follows in the next Drain.
+          idle = !busy_ &&
+                 std::none_of(jobs_.begin(), jobs_.end(),
+                              [](const Job& j) { return j.kind == JobKind::Frame; }) &&
+                 std::none_of(events_.begin(), events_.end(),
+                              [this](const Event& e) { return e.gen == gen_; });
         }
         if (idle && (displayByPts_.empty() || Now() - lastOutputNs_ > kEosOutputQuietNs)) {
           eosFired_ = true;

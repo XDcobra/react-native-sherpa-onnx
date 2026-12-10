@@ -140,6 +140,12 @@ struct CompositorOptions {
   int64_t silenceTimeoutNs = SilenceWatchdog::kDefaultTimeoutNs;
   /** Monotonic clock in ns (tests replace it). */
   std::function<int64_t()> now;
+  /**
+   * Test hook: called in Drain right after it collected the render thread's
+   * finished-frame events, before it decides on the end of the stream (the
+   * render thread may finish another frame in this gap).
+   */
+  std::function<void()> afterFrameEventsCollectedForTest;
 };
 
 /**

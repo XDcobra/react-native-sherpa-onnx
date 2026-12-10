@@ -426,6 +426,8 @@ struct Harness {
   int64_t firstPts = -1;
   int eos = 0;
   std::vector<Status> failures;
+  /** Runs inside Drain between collecting the frame events and the end-of-stream check. */
+  std::function<void()> drainGap;
 
   explicit Harness(const char* clip, bool silent = false, int64_t silenceNs = 0,
                    bool withVsync = false, bool realGpu = false, bool decodeOrder = false,
@@ -462,6 +464,9 @@ struct Harness {
       return p;
     };
     if (silenceNs > 0) o.silenceTimeoutNs = silenceNs;
+    o.afterFrameEventsCollectedForTest = [this] {
+      if (drainGap) drainGap();
+    };
     if (withVsync) {
       vsync = std::make_shared<VsyncGrid>();
       o.vsync = vsync;
@@ -619,6 +624,50 @@ TEST(PreviewCompositor, PlaysInOrderFromTheSeekTargetAndEndsAfterTheLastFrame) {
   EXPECT_EQ(ro.canvasWidth, h.entry->packets()->track().codedWidth);
   EXPECT_EQ(ro.viewWidth, 301);
   EXPECT_EQ(h.view->closes.load(), 1);
+}
+
+// The end of the stream never overtakes the shown callback of the last frame:
+// the render thread finishes it after Drain collected the frame events but
+// before Drain checks for the end (the gap is held open until the render thread
+// went quiet, so every Drain runs through that interleaving).
+TEST(PreviewCompositor, TheEndIsNeverReportedBeforeTheLastFramesShownCallback) {
+  Harness h("mkv_h264_bf_3s.mkv");
+  h.drainGap = [&h] {
+    int last = -1;
+    int stable = 0;
+    for (int i = 0; i < 200 && stable < 6; ++i) {
+      int now;
+      {
+        std::lock_guard<std::mutex> l(h.view->mu);
+        now = h.view->frames;
+      }
+      stable = now == last ? stable + 1 : 0;
+      last = now;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  };
+  size_t shownAtEos = 0;
+  h.r->onEos = [&h, &shownAtEos](uint64_t) {
+    std::lock_guard<std::mutex> l(h.mu);
+    ++h.eos;
+    shownAtEos = h.shown.size();
+  };
+  h.Open();
+  const int64_t target = 2'500'000;
+  h.Seek(target, 1);
+  ASSERT_TRUE(h.PumpUntilFirst(target, 3000));
+  const int64_t t0 = SteadyNowNs();
+  h.Pump([&](int64_t now) { return target + (now - t0) / 1000; }, 4000);
+  h.r->Close();
+  std::lock_guard<std::mutex> l(h.mu);
+  ASSERT_TRUE(h.failures.empty()) << h.failures[0].errorMessage;
+  EXPECT_EQ(h.eos, 1);
+  const Timeline* tl = h.entry->timeline();
+  SampleEntry last;
+  ASSERT_TRUE(tl->Get(tl->frameCount() - 1, &last).ok);
+  ASSERT_FALSE(h.shown.empty());
+  EXPECT_EQ(h.shown.back(), last.ptsUs) << "the last frame was never shown";
+  EXPECT_EQ(shownAtEos, h.shown.size()) << "the end came before the last frame was shown";
 }
 
 // A decoder in decode order (VideoToolbox, B-frames): the preview still shows
