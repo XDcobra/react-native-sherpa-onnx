@@ -1,27 +1,27 @@
-From 1d5dc7f075b7b203c7610427654f6392edbddbff Mon Sep 17 00:00:00 2001
+From f3624c7bf7076edd17400de1e0605ddfbe368ad0 Mon Sep 17 00:00:00 2001
 From: XDcobra <xdcobra11@gmail.com>
 Date: Mon, 7 Dec 2026 17:26:20 +0700
 Subject: [PATCH] Reject provider qnn without a QNN backend library and check
  QnnBackend initialization
 
 ---
- sherpa-onnx/csrc/CMakeLists.txt               |  2 +
- .../csrc/offline-model-config-qnn-test.cc     | 87 +++++++++++++++++++
- sherpa-onnx/csrc/offline-model-config.cc      | 71 +++++++++++++++
- .../csrc/online-model-config-qnn-test.cc      | 64 ++++++++++++++
- sherpa-onnx/csrc/online-model-config.cc       | 16 ++++
- sherpa-onnx/csrc/qnn/macros.h                 | 13 +++
- .../csrc/qnn/offline-moonshine-model-qnn.cc   |  3 +
- .../csrc/qnn/offline-paraformer-model-qnn.cc  |  3 +
- .../qnn/offline-parakeet-ctc-model-qnn.cc     |  1 +
- .../qnn/offline-parakeet-tdt-model-qnn.cc     |  3 +
- .../csrc/qnn/offline-sense-voice-model-qnn.cc |  1 +
- .../csrc/qnn/offline-whisper-model-qnn.cc     |  2 +
- .../qnn/offline-zipformer-ctc-model-qnn.cc    |  1 +
- .../offline-zipformer-transducer-model-qnn.cc |  3 +
- .../qnn/online-nemo-transducer-model-qnn.cc   |  3 +
- .../online-zipformer-transducer-model-qnn.cc  |  3 +
- 16 files changed, 276 insertions(+)
+ sherpa-onnx/csrc/CMakeLists.txt               |   2 +
+ .../csrc/offline-model-config-qnn-test.cc     | 163 ++++++++++++++++++
+ sherpa-onnx/csrc/offline-model-config.cc      |  71 ++++++++
+ .../csrc/online-model-config-qnn-test.cc      | 140 +++++++++++++++
+ sherpa-onnx/csrc/online-model-config.cc       |  16 ++
+ sherpa-onnx/csrc/qnn/macros.h                 |  13 ++
+ .../csrc/qnn/offline-moonshine-model-qnn.cc   |   3 +
+ .../csrc/qnn/offline-paraformer-model-qnn.cc  |   3 +
+ .../qnn/offline-parakeet-ctc-model-qnn.cc     |   1 +
+ .../qnn/offline-parakeet-tdt-model-qnn.cc     |   3 +
+ .../csrc/qnn/offline-sense-voice-model-qnn.cc |   1 +
+ .../csrc/qnn/offline-whisper-model-qnn.cc     |   2 +
+ .../qnn/offline-zipformer-ctc-model-qnn.cc    |   1 +
+ .../offline-zipformer-transducer-model-qnn.cc |   3 +
+ .../qnn/online-nemo-transducer-model-qnn.cc   |   3 +
+ .../online-zipformer-transducer-model-qnn.cc  |   3 +
+ 16 files changed, 428 insertions(+)
  create mode 100644 sherpa-onnx/csrc/offline-model-config-qnn-test.cc
  create mode 100644 sherpa-onnx/csrc/online-model-config-qnn-test.cc
 
@@ -47,14 +47,22 @@ index 9f4d853..323529e 100755
      online-recognizer-transducer-impl-test.cc
 diff --git a/sherpa-onnx/csrc/offline-model-config-qnn-test.cc b/sherpa-onnx/csrc/offline-model-config-qnn-test.cc
 new file mode 100644
-index 0000000..911adc9
+index 0000000..2742262
 --- /dev/null
 +++ b/sherpa-onnx/csrc/offline-model-config-qnn-test.cc
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,163 @@
 +// sherpa-onnx/csrc/offline-model-config-qnn-test.cc
 +//
 +// Copyright (c)  2026  Xiaomi Corporation
 +
++#ifdef _WIN32
++#include <direct.h>
++#else
++#include <sys/stat.h>
++#include <unistd.h>
++#endif
++
++#include <cstdio>
 +#include <fstream>
 +#include <string>
 +
@@ -78,6 +86,63 @@ index 0000000..911adc9
 +  config.provider = provider;
 +  return config;
 +}
++
++// std::filesystem needs macOS >= 10.15; the build targets older ones.
++void MakeDir(const std::string &dir) {
++#ifdef _WIN32
++  _mkdir(dir.c_str());
++#else
++  mkdir(dir.c_str(), 0755);
++#endif
++}
++
++void RemoveDir(const std::string &dir) {
++#ifdef _WIN32
++  _rmdir(dir.c_str());
++#else
++  rmdir(dir.c_str());
++#endif
++}
++
++const char *kKaldiFiles[] = {
++    "am/final.onnx",
++    "am/transition_model.mdl",
++    "ivector/final.ie",
++    "ivector/final.dubm",
++    "ivector/final.mat",
++    "ivector/global_cmvn.stats",
++    "graph/HCLG.fst",
++};
++
++// A fake Kaldi model dir with empty files: Validate() only checks presence.
++class FakeKaldiDir {
++ public:
++  explicit FakeKaldiDir(const std::string &name)
++      : dir_(::testing::TempDir() + name) {
++    MakeDir(dir_);
++    for (const char *d : {"am", "ivector", "graph"}) {
++      MakeDir(dir_ + "/" + d);
++    }
++    for (const char *f : kKaldiFiles) {
++      std::ofstream(dir_ + "/" + f) << "x";
++    }
++  }
++
++  ~FakeKaldiDir() {
++    for (const char *f : kKaldiFiles) {
++      std::remove((dir_ + "/" + f).c_str());
++    }
++    for (const char *d : {"am", "ivector", "graph"}) {
++      RemoveDir(dir_ + "/" + d);
++    }
++    RemoveDir(dir_);
++  }
++
++  const std::string &path() const { return dir_; }
++
++ private:
++  std::string dir_;
++};
 +
 +}  // namespace
 +
@@ -133,6 +198,17 @@ index 0000000..911adc9
 +TEST(OfflineModelConfigQnn, ModelWithoutQnnSupportIsRejected) {
 +  OfflineModelConfig config;
 +  config.tokens = MakeFile("qnn-test-tokens.txt");
++  config.provider = "qnn";
++  EXPECT_FALSE(config.Validate());
++}
++
++TEST(OfflineModelConfigQnn, KaldiModelIsRejected) {
++  FakeKaldiDir dir("offline-qnn-test-kaldi");
++  OfflineModelConfig config;
++  config.kaldi.model_dir = dir.path();
++  config.provider = "cpu";
++  EXPECT_TRUE(config.Validate());
++
 +  config.provider = "qnn";
 +  EXPECT_FALSE(config.Validate());
 +}
@@ -236,14 +312,22 @@ index 7ff12ea..7489df5 100644
    }
 diff --git a/sherpa-onnx/csrc/online-model-config-qnn-test.cc b/sherpa-onnx/csrc/online-model-config-qnn-test.cc
 new file mode 100644
-index 0000000..d557fed
+index 0000000..abb8580
 --- /dev/null
 +++ b/sherpa-onnx/csrc/online-model-config-qnn-test.cc
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,140 @@
 +// sherpa-onnx/csrc/online-model-config-qnn-test.cc
 +//
 +// Copyright (c)  2026  Xiaomi Corporation
 +
++#ifdef _WIN32
++#include <direct.h>
++#else
++#include <sys/stat.h>
++#include <unistd.h>
++#endif
++
++#include <cstdio>
 +#include <fstream>
 +#include <string>
 +
@@ -268,6 +352,63 @@ index 0000000..d557fed
 +  config.provider_config.provider = "qnn";
 +  return config;
 +}
++
++// std::filesystem needs macOS >= 10.15; the build targets older ones.
++void MakeDir(const std::string &dir) {
++#ifdef _WIN32
++  _mkdir(dir.c_str());
++#else
++  mkdir(dir.c_str(), 0755);
++#endif
++}
++
++void RemoveDir(const std::string &dir) {
++#ifdef _WIN32
++  _rmdir(dir.c_str());
++#else
++  rmdir(dir.c_str());
++#endif
++}
++
++const char *kKaldiFiles[] = {
++    "am/final.onnx",
++    "am/transition_model.mdl",
++    "ivector/final.ie",
++    "ivector/final.dubm",
++    "ivector/final.mat",
++    "ivector/global_cmvn.stats",
++    "graph/HCLG.fst",
++};
++
++// A fake Kaldi model dir with empty files: Validate() only checks presence.
++class FakeKaldiDir {
++ public:
++  explicit FakeKaldiDir(const std::string &name)
++      : dir_(::testing::TempDir() + name) {
++    MakeDir(dir_);
++    for (const char *d : {"am", "ivector", "graph"}) {
++      MakeDir(dir_ + "/" + d);
++    }
++    for (const char *f : kKaldiFiles) {
++      std::ofstream(dir_ + "/" + f) << "x";
++    }
++  }
++
++  ~FakeKaldiDir() {
++    for (const char *f : kKaldiFiles) {
++      std::remove((dir_ + "/" + f).c_str());
++    }
++    for (const char *d : {"am", "ivector", "graph"}) {
++      RemoveDir(dir_ + "/" + d);
++    }
++    RemoveDir(dir_);
++  }
++
++  const std::string &path() const { return dir_; }
++
++ private:
++  std::string dir_;
++};
 +
 +}  // namespace
 +
@@ -299,6 +440,17 @@ index 0000000..d557fed
 +  OnlineModelConfig config;
 +  config.tokens = MakeFile("qnn-test-tokens.txt");
 +  config.zipformer2_ctc.model = MakeFile("qnn-test-ctc.onnx");
++  config.provider_config.provider = "qnn";
++  EXPECT_FALSE(config.Validate());
++}
++
++TEST(OnlineModelConfigQnn, KaldiModelIsRejected) {
++  FakeKaldiDir dir("online-qnn-test-kaldi");
++  OnlineModelConfig config;
++  config.kaldi.model_dir = dir.path();
++  config.provider_config.provider = "cpu";
++  EXPECT_TRUE(config.Validate());
++
 +  config.provider_config.provider = "qnn";
 +  EXPECT_FALSE(config.Validate());
 +}
