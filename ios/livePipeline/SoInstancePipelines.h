@@ -15,6 +15,7 @@
 
 #include "../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,12 @@
 /**
  * Stops `worker`, waits up to `timeout` and, once it stopped, records its final state, drops it
  * from the registry and releases it. False when it still runs (nothing recorded or dropped).
+ *
+ * Same order as Android (ActivePipelineStop / InstancePipelines wait until the registry entry is
+ * gone, which happens after the completion was posted): once the worker stopped, this also waits
+ * for its completion watcher to have sent `streamingPipelineCompleted` (reason `stopped`), so the
+ * replaced pipeline's completion is posted before the replacing start goes on. That second wait
+ * is short (the watcher polls every 20 ms) and bounded; a stopped worker is never refused for it.
  */
 inline bool so_stop_pipeline_for_replace(const std::string &pipelineId,
                                          const std::shared_ptr<StreamingPipelineWorker> &worker,
@@ -36,6 +43,12 @@ inline bool so_stop_pipeline_for_replace(const std::string &pipelineId,
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   if (worker->isRunning()) return false;
+  const auto completionDeadline =
+      std::min(deadline, std::chrono::steady_clock::now() + std::chrono::seconds(2));
+  while (!worker->completionHandled.load() &&
+         std::chrono::steady_clock::now() < completionDeadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
   so_record_stopped_streaming_pipeline(pipelineId, worker);
   so_drop_streaming_pipeline(pipelineId, worker);
   worker->release();
