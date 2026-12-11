@@ -3,6 +3,7 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "jni/offline_pcm_view.h"
+#include "jni/jni_native_guard.h"
 #include "TextRegistry.h"
 
 #include <android/log.h>
@@ -270,6 +271,12 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitializeCustom(
   sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
   sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", result.acceptsText);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+    if (result.errorCode == sherpaonnx::kTtsErrorOom) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
+  }
   return map;
 }
 

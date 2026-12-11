@@ -46,6 +46,8 @@ struct TtsInitializeResult {
     std::vector<DetectedModel> detectedModels;  // List of detected models with type and path
     /** When success is false, optional error message (e.g. from DetectTtsModel or OfflineTts::Create). */
     std::string error;
+    /** When success is false: TTS_OUT_OF_MEMORY when the model did not fit in memory, else empty. */
+    std::string errorCode;
     /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
     /**

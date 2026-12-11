@@ -22,6 +22,7 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../pipeline/SttOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-native-guard.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -391,7 +392,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                 ? [NSString stringWithFormat:@"Failed to initialize sherpa-onnx with model directory: %@", modelDir]
                 : [NSString stringWithUTF8String:result.error.c_str()];
             NSLog(@"%@", errorMsg);
-            if (result.error.rfind("STT_OUT_OF_MEMORY", 0) == 0) {
+            if (result.errorCode == sherpaonnx::kSttErrorOutOfMemory) {
                 SherpaRejectOutOfMemory(reject, kSttErrOfflineOom, errorMsg, providerReport);
             } else {
                 SherpaRejectInit(reject, kSttErrInitFailed, errorMsg, providerReport);

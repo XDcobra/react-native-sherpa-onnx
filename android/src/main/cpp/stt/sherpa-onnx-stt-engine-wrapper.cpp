@@ -568,9 +568,9 @@ SttInitializeResult SttWrapper::initialize(
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
-                    ? std::string(kSttErrorOutOfMemory) +
-                          ": Not enough memory to load the speech-to-text model: " + ladder.error
+                    ? std::string("Not enough memory to load the speech-to-text model: ") + ladder.error
                     : ladder.error;
+                if (ladder.out_of_memory) result.errorCode = kSttErrorOutOfMemory;
                 result.success = false;
                 LOGE("[SherpaOnnx:init] stt Create Get()==null branch=reject");
                 return result;
@@ -581,8 +581,8 @@ SttInitializeResult SttWrapper::initialize(
         } catch (const std::bad_alloc& e) {
             LOGE("Out of memory creating recognizer: %s", e.what());
             result.success = false;
-            result.error = std::string(kSttErrorOutOfMemory) +
-                           ": Not enough memory to load the speech-to-text model: " + e.what();
+            result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
+            result.errorCode = kSttErrorOutOfMemory;
             return result;
         }
 
@@ -901,9 +901,9 @@ SttInitializeResult SttWrapper::initializeCustom(
             if (!ladder.ok) {
                 // Out of memory ends the attempt list and keeps its code.
                 result.error = ladder.out_of_memory
-                    ? std::string(kSttErrorOutOfMemory) +
-                          ": Not enough memory to load the speech-to-text model: " + ladder.error
+                    ? std::string("Not enough memory to load the speech-to-text model: ") + ladder.error
                     : ladder.error;
+                if (ladder.out_of_memory) result.errorCode = kSttErrorOutOfMemory;
                 LOGE("[SherpaOnnx:init] stt custom Create Get()==null branch=reject");
                 return result;
             }
@@ -911,8 +911,8 @@ SttInitializeResult SttWrapper::initializeCustom(
             result.executionProvider = ladder.execution_provider;
             LOGI("[SherpaOnnx:init] stt custom Create Get() ok");
         } catch (const std::bad_alloc& e) {
-            result.error = std::string(kSttErrorOutOfMemory) +
-                           ": Not enough memory to load the speech-to-text model: " + e.what();
+            result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
+            result.errorCode = kSttErrorOutOfMemory;
             return result;
         }
 

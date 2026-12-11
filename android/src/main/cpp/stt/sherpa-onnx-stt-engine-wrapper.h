@@ -19,6 +19,8 @@ struct SttInitializeResult {
     std::vector<DetectedModel> detectedModels;  // List of detected models with type and path
     /** When success is false, optional error message (e.g. HOTWORDS_NOT_SUPPORTED). */
     std::string error;
+    /** When success is false: STT_OUT_OF_MEMORY when the model did not fit in memory, else empty. */
+    std::string errorCode;
     /** Loaded model type (e.g. "whisper", "transducer") for JS modelType in init result. */
     std::string modelType;
     /** Decoding method actually applied (e.g. "greedy_search", "modified_beam_search"). Set when success is true. */

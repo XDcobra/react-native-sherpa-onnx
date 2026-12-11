@@ -1,5 +1,6 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-native-guard.h"
+#include "jni/jni_native_guard.h"
 #include "jni/jni_utf8.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -272,6 +273,12 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+    if (result.errorCode == sherpaonnx::kSttErrorOutOfMemory) {
+      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    }
+  }
   sherpaonnx::PutString(env, map, mapPut, "modelType",
                         result.modelType.empty() ? type : result.modelType);
   sherpaonnx::PutString(env, map, mapPut, "decodingMethod",

@@ -16,6 +16,7 @@ import com.sherpaonnx.tts.core.TtsEngineInstance
 import com.sherpaonnx.tts.core.TtsEngineRepository
 import com.sherpaonnx.tts.core.TtsInitState
 import com.sherpaonnx.tts.nativeapi.TtsNative
+import com.sherpaonnx.errors.NativeFailures
 
 /**
  * TTS init and param update. Both block for the whole model load, so the caller runs them
@@ -281,7 +282,7 @@ internal class TtsInitializationService(
     val err = TtsNative.initError(raw)
     if (err != null) {
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject $err")
-      if (err.startsWith("TTS_OUT_OF_MEMORY")) {
+      if (NativeFailures.isOutOfMemory(raw)) {
         rejectOutOfMemoryOnUiThread(promise, raw, "Failed to create TTS engine: $err")
       } else {
         rejectInitOnUiThread(promise, raw, "Failed to create TTS engine: $err")

@@ -281,7 +281,7 @@ static NSString *TtsTrimmedString(NSString *value) {
                 : [NSString stringWithUTF8String:result.error.c_str()];
             NSLog(@"TTS init failed: %@", errorMsg);
             NSString *oomCode = @(sherpaonnx::kTtsErrorOom);
-            if ([errorMsg hasPrefix:oomCode]) {
+            if (result.errorCode == sherpaonnx::kTtsErrorOom) {
                 SherpaRejectOutOfMemory(reject, oomCode, errorMsg, result.providerReport);
             } else {
                 SherpaRejectInit(reject, @"TTS_INIT_FAILED", errorMsg, result.providerReport);

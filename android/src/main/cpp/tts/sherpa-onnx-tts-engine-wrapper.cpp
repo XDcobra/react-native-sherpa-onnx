@@ -326,8 +326,9 @@ TtsInitializeResult TtsWrapper::initialize(
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory
-                ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + ladder.error
+                ? std::string("Not enough memory to load the TTS model: ") + ladder.error
                 : ladder.error;
+            if (ladder.out_of_memory) result.errorCode = kTtsErrorOom;
             LOGE("[SherpaOnnx:init] tts Create Get()==null branch=reject");
             return result;
         }
@@ -356,8 +357,9 @@ TtsInitializeResult TtsWrapper::initialize(
     } catch (const std::exception& e) {
         const TtsGenerateError oom = TtsErrorFromException(e);
         result.error = oom.code == kTtsErrorOom
-            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            ? std::string("Not enough memory to load the TTS model: ") + e.what()
             : std::string("TTS init exception: ") + e.what();
+        if (oom.code == kTtsErrorOom) result.errorCode = kTtsErrorOom;
         LOGE("TTS: Exception during initialization: %s", e.what());
         return result;
     } catch (...) {
@@ -529,8 +531,9 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory
-                ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + ladder.error
+                ? std::string("Not enough memory to load the TTS model: ") + ladder.error
                 : ladder.error;
+            if (ladder.out_of_memory) result.errorCode = kTtsErrorOom;
             LOGE("[SherpaOnnx:init] tts custom Create Get()==null branch=reject");
             return result;
         }
@@ -556,8 +559,9 @@ TtsInitializeResult TtsWrapper::initializeCustom(
     } catch (const std::exception& e) {
         const TtsGenerateError oom = TtsErrorFromException(e);
         result.error = oom.code == kTtsErrorOom
-            ? std::string(kTtsErrorOom) + ": Not enough memory to load the TTS model: " + e.what()
+            ? std::string("Not enough memory to load the TTS model: ") + e.what()
             : std::string("TTS custom init exception: ") + e.what();
+        if (oom.code == kTtsErrorOom) result.errorCode = kTtsErrorOom;
         LOGE("TTS: Exception during custom initialization: %s", e.what());
         return result;
     } catch (...) {
