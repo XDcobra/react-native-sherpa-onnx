@@ -6,6 +6,7 @@
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "LiveStartCodes.h"
+#include "OfflineAudioViewError.h"
 #include "SoReject.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "ort/NativeRunGuard.h"
@@ -629,7 +630,11 @@ void RejectFinishedVadControl(
   std::string pcmErrMsg;
   if (!pa_acquire_offline_sample_view([audioInBufferId UTF8String], -1, -1, &pcmView, &pcmErrCode,
                                       &pcmErrMsg)) {
-    reject(@"VAD_BUFFER_NOT_FOUND", @"Offline audio buffer not found", nil);
+    // Missing: VAD_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+    SoRejectIfFailed(so_offline_audio_view_error("VAD_BUFFER_NOT_FOUND",
+                                                 [audioInBufferId UTF8String] ?: "", pcmErrCode,
+                                                 pcmErrMsg),
+                     reject);
     return;
   }
   if (pcmView.sampleRate > 0) cfg.sampleRate = pcmView.sampleRate;

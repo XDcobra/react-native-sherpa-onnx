@@ -201,14 +201,16 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint windowSize) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
-  if (!inst) return -1;
+  const std::string id = CopyRequiredJstring(env, instanceId);
+  auto inst = Lookup(id);
+  if (!inst) {
+    sherpaonnx::JniThrowCoded(env, "VAD_INVALID_ARGUMENT", "VAD instance not initialized: " + id);
+    return -1;
+  }
 
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, -1, -1, &view, &errCode, &errMsg)) {
-    LOGE("nativeAcceptOfflineBuffer: %s %s", errCode.c_str(), errMsg.c_str());
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view, "VAD_BUFFER_NOT_FOUND")) {
     return -1;
   }
 

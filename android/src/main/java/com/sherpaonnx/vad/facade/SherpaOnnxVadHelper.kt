@@ -1,5 +1,6 @@
 package com.sherpaonnx.vad.facade
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -618,6 +619,10 @@ class SherpaOnnxVadHelper(
         liveOut = liveOut,
         records = records,
       )
+    } catch (e: NativeCodedException) {
+      // A gone instance, or the input buffer itself (missing, file changed in place, bad range).
+      promise.reject(e.code, e.message, e)
+      return
     } catch (e: NativeOutOfMemoryException) {
       Log.e("SherpaOnnxVad", "runVadOffline", e)
       promise.reject(VadErrorCodes.OUT_OF_MEMORY, offlineOomMessage(e.message), e)
@@ -668,7 +673,8 @@ class SherpaOnnxVadHelper(
     cfg.runtime.reset()
     val chunksProcessed = nativeAcceptOfflineBuffer(cfg.instanceId, sourceAudioBufferId, frameSize)
     if (chunksProcessed < 0) {
-      throw IllegalStateException("Offline audio buffer not found: $sourceAudioBufferId")
+      // The instance and the buffer fail coded (NativeCodedException); only a failed engine run is left.
+      throw IllegalStateException("VAD failed to read the offline audio buffer: $sourceAudioBufferId")
     }
     cfg.runtime.flush()
     val segments = cfg.runtime.popSegments()
