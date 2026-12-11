@@ -1,4 +1,5 @@
 #include <jni.h>
+#include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 
 #include "AudioRegistry.h"
@@ -17,19 +18,8 @@ constexpr const char *kSourceModifiedCode = "AUDIO_BUFFER_SOURCE_MODIFIED";
 
 /** Throws `PipelineAudioException(code, message)`: the callers map it like any pipeline failure. */
 void ThrowPipelineAudioException(JNIEnv *env, const std::string &code, const std::string &message) {
-  jclass cls = env->FindClass("com/sherpaonnx/audio/pipeline/PipelineAudioException");
-  if (cls == nullptr) return;  // NoClassDefFoundError is pending
-  jmethodID ctor = env->GetMethodID(cls, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
-  if (ctor != nullptr) {
-    jstring jcode = sherpaonnx::NewJStringUtf8(env, code);
-    jstring jmsg = sherpaonnx::NewJStringUtf8(env, message);
-    jobject ex = env->NewObject(cls, ctor, jcode, jmsg);
-    if (ex != nullptr) env->Throw(static_cast<jthrowable>(ex));
-    if (jcode) env->DeleteLocalRef(jcode);
-    if (jmsg) env->DeleteLocalRef(jmsg);
-    if (ex) env->DeleteLocalRef(ex);
-  }
-  env->DeleteLocalRef(cls);
+  sherpaonnx::JniThrowCodedAs(env, "com/sherpaonnx/audio/pipeline/PipelineAudioException",
+                              code.c_str(), message);
 }
 
 void ForwardFramesAppended(const std::string &bufferId, int sampleRate,

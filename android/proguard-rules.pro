@@ -10,6 +10,9 @@
 -keep class com.sherpaonnx.SherpaOnnxModule { *; }
 -keep class com.sherpaonnx.audio.pipeline.PipelineAudioRegistry { *; }
 
+# JNI: so_throw_coded (cpp/jni/jni_coded.h) creates NativeCodedException(String, String) by name.
+-keep class com.sherpaonnx.errors.NativeCodedException { *; }
+
 # Android system TTS engine (subclassed by host apps).
 -keep class com.sherpaonnx.tts.system.SherpaOnnxTextToSpeechService { *; }
 -keep class com.sherpaonnx.tts.system.** { *; }

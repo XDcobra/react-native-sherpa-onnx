@@ -6,7 +6,8 @@
  * runtime (no progress, no decoded chunks, no events).
  *
  * This check fails when:
- * - `FindClass("com/sherpaonnx/…")` names a class without a `-keep class` rule;
+ * - a `"com/sherpaonnx/…"` class path (`FindClass` or a helper that calls it) names a class
+ *   without a `-keep class` rule;
  * - `GetMethodID(…, "onX", …)` looks up a callback name that no
  *   `-keepclassmembers class com.sherpaonnx.**` rule keeps.
  *
@@ -66,10 +67,12 @@ const problems = [];
 for (const file of walk(CPP_ROOT, [])) {
   const text = fs.readFileSync(file, 'utf8');
   const rel = path.relative(ROOT, file);
-  for (const m of text.matchAll(/FindClass\(\s*"(com\/sherpaonnx\/[^"]+)"/g)) {
+  // Any "com/sherpaonnx/…" class path: FindClass("…") or a name handed to a helper that calls
+  // FindClass (e.g. JniThrowCodedAs in jni/jni_coded.h).
+  for (const m of text.matchAll(/"(com\/sherpaonnx\/[\w/$]+)"/g)) {
     const fqcn = m[1].replace(/\//g, '.');
     if (!classIsKept(fqcn)) {
-      problems.push(`${rel}: FindClass("${m[1]}") has no -keep class rule`);
+      problems.push(`${rel}: class "${m[1]}" has no -keep class rule`);
     }
   }
   for (const m of text.matchAll(/GetMethodID\([^,]+,\s*"(on[A-Z]\w*)"/g)) {
