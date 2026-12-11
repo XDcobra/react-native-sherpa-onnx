@@ -168,11 +168,11 @@ static dispatch_queue_t TtsSynthesisQueue() {
         return;
     }
     if (textInBufferId == nil || [textInBufferId length] == 0) {
-        reject(@"TTS_TEXT_BUFFER_NOT_FOUND", @"textInBufferId is required", nil);
+        reject(@"TTS_BUFFER_NOT_FOUND", @"textInBufferId is required", nil);
         return;
     }
     if (audioOutBufferId == nil || [audioOutBufferId length] == 0) {
-        reject(@"TTS_AUDIO_OUT_NOT_FOUND", @"audioOutBufferId is required", nil);
+        reject(@"TTS_BUFFER_NOT_FOUND", @"audioOutBufferId is required", nil);
         return;
     }
 
@@ -205,7 +205,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
 
     // 2. Resolve input text buffer
     if (textInIdStr.find("txt_off_") != 0) {
-        reject(@"TTS_TEXT_BUFFER_KIND_MISMATCH",
+        reject(@"TTS_BUFFER_KIND_MISMATCH",
                [NSString stringWithFormat:@"Expected offline text buffer (txt_off_*), got: %@", textInBufferId], nil);
         return;
     }
@@ -217,12 +217,12 @@ static dispatch_queue_t TtsSynthesisQueue() {
         if (!txt_acquire_offline_text_view(textInIdStr, /*allowEmpty=*/true, &textView, &viewCode,
                                            &viewMsg)) {
             NSString *msg = [NSString stringWithUTF8String:viewMsg.c_str()] ?: @"Text buffer read failed";
-            reject(@"TTS_TEXT_BUFFER_NOT_FOUND", msg, nil);
+            reject(@"TTS_BUFFER_NOT_FOUND", msg, nil);
             return;
         }
         if (textView.bytes == 0 || textView.data == nullptr) {
             if (!NSDictionaryHasPhonemeInput(options)) {
-                reject(@"TTS_TEXT_BUFFER_EMPTY",
+                reject(@"TTS_BUFFER_EMPTY",
                        [NSString stringWithFormat:@"Text buffer is empty or not populated: %@", textInBufferId],
                        nil);
                 return;
@@ -235,7 +235,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
 
     // 3. Resolve output audio buffer
     if (audioOutIdStr.find("off_") != 0) {
-        reject(@"TTS_AUDIO_OUT_KIND_MISMATCH",
+        reject(@"TTS_BUFFER_KIND_MISMATCH",
                [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioOutBufferId], nil);
         return;
     }
@@ -244,7 +244,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
     std::string paErrCode;
     std::string paErrMsg;
     if (!pa_get_offline_metadata(audioOutIdStr, &audioOutSampleRate, &audioOutNumSamples, &paErrCode, &paErrMsg)) {
-        reject(@"TTS_AUDIO_OUT_NOT_FOUND",
+        reject(@"TTS_BUFFER_NOT_FOUND",
                [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioOutBufferId], nil);
         return;
     }
@@ -257,7 +257,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
     // 4. Sample rate strict check
     int32_t modelSampleRate = wrapper->getSampleRate();
     if (modelSampleRate > 0 && audioOutSampleRate != modelSampleRate) {
-        reject(@"TTS_OUTPUT_SAMPLE_RATE_MISMATCH",
+        reject(@"TTS_SAMPLE_RATE_MISMATCH",
                [NSString stringWithFormat:@"audioOut.sampleRate (%d) != model sampleRate (%d). Allocate with getTtsSampleRate() or tts.getSampleRate().",
                 audioOutSampleRate, modelSampleRate], nil);
         return;
@@ -304,13 +304,13 @@ static dispatch_queue_t TtsSynthesisQueue() {
             }
             NSString *refBufferIdNS = options[@"referenceAudioBufferId"];
             if (refBufferIdNS == nil || ![refBufferIdNS isKindOfClass:[NSString class]] || [refBufferIdNS length] == 0) {
-                reject(@"TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+                reject(@"TTS_BUFFER_NOT_FOUND",
                        @"referenceAudioBufferId is required for voice cloning", nil);
                 return;
             }
             std::string refBufferId = [refBufferIdNS UTF8String];
             if (refBufferId.find("off_") != 0) {
-                reject(@"TTS_REFERENCE_AUDIO_BUFFER_KIND_MISMATCH",
+                reject(@"TTS_BUFFER_KIND_MISMATCH",
                        [NSString stringWithFormat:@"Expected offline audio buffer for reference, got: %@", refBufferIdNS], nil);
                 return;
             }
@@ -318,15 +318,15 @@ static dispatch_queue_t TtsSynthesisQueue() {
             std::string refErrCode;
             std::string refErrMsg;
             if (!pa_acquire_offline_sample_view(refBufferId, -1, -1, &refView, &refErrCode, &refErrMsg)) {
-                // Missing: TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps
+                // Missing: TTS_BUFFER_NOT_FOUND; a file changed in place keeps
                 // its audio code.
-                SoRejectIfFailed(so_offline_audio_view_error("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+                SoRejectIfFailed(so_offline_audio_view_error("TTS_BUFFER_NOT_FOUND",
                                                              refBufferId, refErrCode, refErrMsg),
                                  reject);
                 return;
             }
             if (refView.count == 0 || refView.data == nullptr) {
-                reject(@"TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+                reject(@"TTS_BUFFER_NOT_FOUND",
                        [NSString stringWithFormat:@"Reference audio buffer is empty: %@", refBufferIdNS], nil);
                 return;
             }

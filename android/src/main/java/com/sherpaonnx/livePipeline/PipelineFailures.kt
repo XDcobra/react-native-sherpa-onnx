@@ -18,7 +18,7 @@ import com.sherpaonnx.text.pipeline.TextPipelineException
  * other than cpu becomes a fatal `<MODULE>_PROVIDER_FAILED`: a segment-based pipeline stops at once and completes
  * with that code (later segments would fail on the same provider), so the app can re-create the engine on cpu.
  * A coded native failure ([NativeCodedException]) keeps its code, as iOS keeps a `SoCodedError`'s
- * code (for example `LANGUAGE_ID_NOT_INITIALIZED`, `TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND`,
+ * code (for example `LANGUAGE_ID_NOT_INITIALIZED`, `TTS_BUFFER_NOT_FOUND`,
  * `AUDIO_BUFFER_SOURCE_MODIFIED`); one that names a buffer is fatal.
  * Any other exception becomes a non-fatal failure with the module's run code; any other [Error] is fatal.
  */

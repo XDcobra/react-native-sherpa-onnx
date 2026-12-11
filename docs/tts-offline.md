@@ -610,15 +610,11 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 
 | Code | Thrown by | Cause |
 | --- | --- | --- |
-| `TTS_TEXT_BUFFER_NOT_FOUND` | `synthesize` | `textInBufferId` not in registry — buffer was released or never created |
-| `TTS_TEXT_BUFFER_KIND_MISMATCH` | `synthesize` | Buffer ID does not start with `txt_off_` — wrong buffer type passed |
-| `TTS_TEXT_BUFFER_EMPTY` | `synthesize` | Text buffer has no text content, and neither `phonemeCodepoints` nor `tokens` was set |
-| `TTS_AUDIO_OUT_NOT_FOUND` | `synthesize` | `audioOutBufferId` not in registry — released too early or never created |
-| `TTS_AUDIO_OUT_KIND_MISMATCH` | `synthesize` | Buffer ID does not start with `off_` or is file-backed (must be in-memory) |
+| `TTS_BUFFER_NOT_FOUND` | `synthesize` | `textInBufferId`, `audioOutBufferId` or `referenceAudioBufferId` (voice clone) not in registry — buffer was released or never created; the reference buffer also when it is empty |
+| `TTS_BUFFER_KIND_MISMATCH` | `synthesize` | Text buffer ID does not start with `txt_off_`, audio output buffer ID does not start with `off_` or is file-backed (must be in-memory), or the reference buffer (voice clone) is not an offline audio buffer — wrong buffer type passed |
+| `TTS_BUFFER_EMPTY` | `synthesize` | Text buffer has no text content, and neither `phonemeCodepoints` nor `tokens` was set |
 | `TTS_AUDIO_OUT_ALREADY_POPULATED` | `synthesize` | `audioOut` already has samples — create a new `createEmptyOfflineAudioBuffer` each call |
-| `TTS_OUTPUT_SAMPLE_RATE_MISMATCH` | `synthesize` | `audioOut.sampleRate` ≠ model output rate — use `tts.getSampleRate()` to allocate |
-| `TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND` | `synthesize` (voice clone) | `referenceAudioBufferId` is unknown, released before synthesis, or empty |
-| `TTS_REFERENCE_AUDIO_BUFFER_KIND_MISMATCH` | `synthesize` (voice clone) | Reference buffer is not an offline audio buffer |
+| `TTS_SAMPLE_RATE_MISMATCH` | `synthesize` | `audioOut.sampleRate` ≠ model output rate — use `tts.getSampleRate()` to allocate |
 | `TTS_GENERATE_FAILED` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
 | `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed), or a generate call on an engine that is not ready (also the code of a live pipeline whose engine was released) |
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
@@ -643,9 +639,9 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `TTS_OUTPUT_SAMPLE_RATE_MISMATCH` | Wrong sample rate on `createEmptyOfflineAudioBuffer` | Call `tts.getSampleRate()` first and pass that value |
+| `TTS_SAMPLE_RATE_MISMATCH` | Wrong sample rate on `createEmptyOfflineAudioBuffer` | Call `tts.getSampleRate()` first and pass that value |
 | `TTS_AUDIO_OUT_ALREADY_POPULATED` | Reusing the same `audioBuf` for a second call | Create a fresh buffer per `synthesize` call |
-| `TTS_TEXT_BUFFER_NOT_FOUND` | Buffer released before `synthesize` | Release **after** synthesis in a `finally` block |
+| `TTS_BUFFER_NOT_FOUND` | Buffer released before `synthesize` | Release **after** synthesis in a `finally` block |
 | `TTS_GENERATE_FAILED` + Zipvoice | `referenceText` empty or missing | `voiceClone.referenceText` must be non-empty for Zipvoice |
 | `TTS_GENERATE_FAILED` + cloning | Non-Zipvoice/Pocket model with `voiceClone` | Only Zipvoice and Pocket support voice cloning |
 | `TTS_EMPTY_OUTPUT` + Zipvoice | No word of the text is in the loaded lexicons (English text without an English lexicon), or the text is very short for the reference clip | Load `lexicon-en-us.txt` too (see [ZipVoice lexicons](#2-voice-cloning-zipvoice--pocket)); use a longer text, a shorter reference clip or a lower `speed` |

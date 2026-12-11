@@ -296,8 +296,8 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
   std::string textErr;
   const std::string resolved = ResolveTtsText(env, text, textBufferId, &textErr);
   if (!textErr.empty() && !CopyJstring(env, textBufferId).empty()) {
-    // The text input buffer itself failed (as on iOS: TTS_TEXT_BUFFER_NOT_FOUND).
-    sherpaonnx::JniThrowCoded(env, "TTS_TEXT_BUFFER_NOT_FOUND", textErr);
+    // The text input buffer itself failed (as on iOS: TTS_BUFFER_NOT_FOUND).
+    sherpaonnx::JniThrowCoded(env, "TTS_BUFFER_NOT_FOUND", textErr);
     return nullptr;
   }
   const auto audio = inst->generate(resolved, sid, speed);
@@ -421,8 +421,8 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithProgress(
   std::string textErr;
   const std::string resolved = ResolveTtsText(env, text, textBufferId, &textErr);
   if (!textErr.empty() && !CopyJstring(env, textBufferId).empty()) {
-    // The text input buffer itself failed (as on iOS: TTS_TEXT_BUFFER_NOT_FOUND).
-    sherpaonnx::JniThrowCoded(env, "TTS_TEXT_BUFFER_NOT_FOUND", textErr);
+    // The text input buffer itself failed (as on iOS: TTS_BUFFER_NOT_FOUND).
+    sherpaonnx::JniThrowCoded(env, "TTS_BUFFER_NOT_FOUND", textErr);
     return nullptr;
   }
   const auto audio = GenerateCollecting(inst, resolved, sid, speed, std::nullopt,
@@ -459,7 +459,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithOptions(
     std::string errMsg;
     if (!pa_acquire_offline_sample_view(refId, -1, -1, &refView, &errCode, &errMsg)) {
       // The coded failure of the reference buffer itself (missing, file changed in place).
-      so_throw_coded(env, so_offline_audio_view_error("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+      so_throw_coded(env, so_offline_audio_view_error("TTS_BUFFER_NOT_FOUND",
                                                       refId, errCode, errMsg));
       return nullptr;
     }
@@ -490,8 +490,8 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithOptions(
   std::string textErr;
   const std::string resolved = ResolveTtsText(env, text, textBufferId, &textErr);
   if (!textErr.empty() && !CopyJstring(env, textBufferId).empty()) {
-    // The text input buffer itself failed (as on iOS: TTS_TEXT_BUFFER_NOT_FOUND).
-    sherpaonnx::JniThrowCoded(env, "TTS_TEXT_BUFFER_NOT_FOUND", textErr);
+    // The text input buffer itself failed (as on iOS: TTS_BUFFER_NOT_FOUND).
+    sherpaonnx::JniThrowCoded(env, "TTS_BUFFER_NOT_FOUND", textErr);
     return nullptr;
   }
   const auto audio = inst->generate(resolved, sid, speed, std::optional(opts));
@@ -538,7 +538,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithOptionsWithProgres
     std::string errMsg;
     if (!pa_acquire_offline_sample_view(refId, -1, -1, &refView, &errCode, &errMsg)) {
       // The coded failure of the reference buffer itself (missing, file changed in place).
-      so_throw_coded(env, so_offline_audio_view_error("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+      so_throw_coded(env, so_offline_audio_view_error("TTS_BUFFER_NOT_FOUND",
                                                       refId, errCode, errMsg));
       return nullptr;
     }
@@ -569,8 +569,8 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithOptionsWithProgres
   std::string textErr;
   const std::string resolved = ResolveTtsText(env, text, textBufferId, &textErr);
   if (!textErr.empty() && !CopyJstring(env, textBufferId).empty()) {
-    // The text input buffer itself failed (as on iOS: TTS_TEXT_BUFFER_NOT_FOUND).
-    sherpaonnx::JniThrowCoded(env, "TTS_TEXT_BUFFER_NOT_FOUND", textErr);
+    // The text input buffer itself failed (as on iOS: TTS_BUFFER_NOT_FOUND).
+    sherpaonnx::JniThrowCoded(env, "TTS_BUFFER_NOT_FOUND", textErr);
     return nullptr;
   }
   const auto audio = GenerateCollecting(inst, resolved, sid, speed,

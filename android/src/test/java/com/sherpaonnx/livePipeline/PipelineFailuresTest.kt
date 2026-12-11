@@ -79,7 +79,7 @@ class PipelineFailuresTest {
   fun aCodedNativeFailureKeepsItsCode() {
     for (code in listOf(
       "LANGUAGE_ID_NOT_INITIALIZED",
-      "TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+      "TTS_BUFFER_NOT_FOUND",
       "AUDIO_BUFFER_SOURCE_MODIFIED",
     )) {
       val failure = classify(NativeCodedException(code, "native failure"))

@@ -108,31 +108,31 @@ internal class TtsBatchGenerationService(
 
       val textEntry = TextPipelineRegistry.getOffline(textInBufferId)
       if (textEntry == null) {
-        promise.reject("TTS_TEXT_BUFFER_NOT_FOUND", "Offline text buffer not found: $textInBufferId")
+        promise.reject("TTS_BUFFER_NOT_FOUND", "Offline text buffer not found: $textInBufferId")
         return
       }
       if (!textInBufferId.startsWith("txt_off_")) {
-        promise.reject("TTS_TEXT_BUFFER_KIND_MISMATCH", "Expected offline text buffer (txt_off_*), got: $textInBufferId")
+        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline text buffer (txt_off_*), got: $textInBufferId")
         return
       }
       if (!textEntry.populated || textEntry.utf16Length <= 0) {
         if (!TtsGenerationOptionsParser.hasPhonemeInput(options)) {
-          promise.reject("TTS_TEXT_BUFFER_EMPTY", "Text buffer is empty or not populated: $textInBufferId")
+          promise.reject("TTS_BUFFER_EMPTY", "Text buffer is empty or not populated: $textInBufferId")
           return
         }
       }
 
       val audioEntry = PipelineAudioRegistry.getOffline(audioOutBufferId)
       if (audioEntry == null) {
-        promise.reject("TTS_AUDIO_OUT_NOT_FOUND", "Offline audio buffer not found: $audioOutBufferId")
+        promise.reject("TTS_BUFFER_NOT_FOUND", "Offline audio buffer not found: $audioOutBufferId")
         return
       }
       if (!audioOutBufferId.startsWith("off_")) {
-        promise.reject("TTS_AUDIO_OUT_KIND_MISMATCH", "Expected offline audio buffer (off_*), got: $audioOutBufferId")
+        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline audio buffer (off_*), got: $audioOutBufferId")
         return
       }
       if (audioEntry !is OfflineEntry.InMemory) {
-        promise.reject("TTS_AUDIO_OUT_KIND_MISMATCH", "Audio output buffer must be an in-memory buffer (created via createEmptyOfflineAudioBuffer)")
+        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Audio output buffer must be an in-memory buffer (created via createEmptyOfflineAudioBuffer)")
         return
       }
       if (audioEntry.numSamples > 0) {
@@ -143,7 +143,7 @@ internal class TtsBatchGenerationService(
       val modelSampleRate = TtsNative.nativeGetSampleRate(instanceId)
       if (modelSampleRate > 0 && audioEntry.sampleRate != modelSampleRate) {
         promise.reject(
-          "TTS_OUTPUT_SAMPLE_RATE_MISMATCH",
+          "TTS_SAMPLE_RATE_MISMATCH",
           "audioOut.sampleRate (${audioEntry.sampleRate}) != model sampleRate ($modelSampleRate). " +
             "Allocate with getTtsSampleRate() or tts.getSampleRate()."
         )
@@ -176,16 +176,16 @@ internal class TtsBatchGenerationService(
           }
           val refBufferId = options?.getString("referenceAudioBufferId")
           if (refBufferId.isNullOrEmpty()) {
-            promise.reject("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND", "referenceAudioBufferId is required for voice cloning")
+            promise.reject("TTS_BUFFER_NOT_FOUND", "referenceAudioBufferId is required for voice cloning")
             return
           }
           val refEntry = PipelineAudioRegistry.getOffline(refBufferId)
           if (refEntry == null) {
-            promise.reject("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
+            promise.reject("TTS_BUFFER_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
             return
           }
           if (!refBufferId.startsWith("off_")) {
-            promise.reject("TTS_REFERENCE_AUDIO_BUFFER_KIND_MISMATCH", "Expected offline audio buffer for reference, got: $refBufferId")
+            promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline audio buffer for reference, got: $refBufferId")
             return
           }
           if (inst.isZipvoice) {
@@ -196,7 +196,7 @@ internal class TtsBatchGenerationService(
             }
           }
           if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
-            promise.reject("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
+            promise.reject("TTS_BUFFER_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
             return
           }
           val silenceScale = TtsGenerationOptionsParser.getSilenceScale(options)
