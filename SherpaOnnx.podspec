@@ -84,6 +84,8 @@ Pod::Spec.new do |s|
     # Shared TextBuffer registry (Txt* offline/live; JNI excluded below).
     "android/src/main/cpp/textbuffer/*.{h,cpp}",
     "android/src/main/cpp/segmentbuffer/*.{h,cpp}",
+    # Shared buffer access + coded errors for pipeline starts (common/BufAccess.h).
+    "android/src/main/cpp/common/*.{h,cpp}",
     # Shared ImageBuffer core (decode + registry; JNI excluded below).
     "android/src/main/cpp/image/**/*.{h,cpp}",
     # Shared VideoBuffer core (platform/android excluded below).
@@ -328,6 +330,7 @@ Pod::Spec.new do |s|
     "\"#{pod_root}/android/src/main/cpp/audiobuffer\"",
     "\"#{pod_root}/android/src/main/cpp/textbuffer\"",
     "\"#{pod_root}/android/src/main/cpp/segmentbuffer\"",
+    "\"#{pod_root}/android/src/main/cpp/common\"",
     "\"#{pod_root}/third_party/onnxruntime/include/onnxruntime/core/session\"",
     "\"#{pod_root}/android/src/main/cpp/jni/model_detect/punctuation\"",
     "\"#{pod_root}/android/src/main/cpp/jni/model_detect/vad\"",
@@ -359,6 +362,7 @@ Pod::Spec.new do |s|
     "\"#{pod_root}/ios/pdf\"",
     "\"#{pod_root}/ios/pdf/bridge\"",
     "\"#{pod_root}/ios\"",
+    "\"#{pod_root}/ios/common\"",
     "\"#{pod_root}/ios/textbuffer\"",
     "\"#{pod_root}/ios/videobuffer\"",
     "\"#{pod_root}/ios/videobuffer/preview\"",

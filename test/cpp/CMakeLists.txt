@@ -1131,9 +1131,11 @@ else()
 endif()
 find_package(ZLIB REQUIRED)
 set(TEXTBUFFER_IOS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/textbuffer")
+set(COMMON_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common")
 set(TEXTBUFFER_HOST_SOURCES
   "${TEXTBUFFER_TEST_DIR}/textbuffer_registry_test.cpp"
   "${TEXTBUFFER_CPP_ROOT}/TextRegistry.cpp"
+  "${COMMON_CPP_ROOT}/CodedSplit.cpp"
 )
 if(APPLE)
   list(APPEND TEXTBUFFER_HOST_SOURCES "${TEXTBUFFER_IOS_ROOT}/TxtJetsamCaps.mm")
@@ -1202,6 +1204,7 @@ add_executable(segengine_host_test
   "${AUDIOBUFFER_CPP_ROOT_SEG}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
   "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
+  "${COMMON_CPP_ROOT}/CodedSplit.cpp"
 )
 target_include_directories(segengine_host_test PRIVATE
   "${SEGMENTBUFFER_CPP_ROOT}"
@@ -1216,6 +1219,49 @@ if(APPLE)
 endif()
 add_test(NAME segengine_host_test COMMAND $<TARGET_FILE:segengine_host_test>)
 set_tests_properties(segengine_host_test PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+)
+
+# Shared buffer access for pipeline starts (common/BufAccess.*, CodedSplit.*): per-kind checks,
+# the atomic check + cursor, the start lease, the code tables. Links all three registries.
+# -DBUFACCESS_SANITIZE=thread runs the move / release / finalize races under TSan.
+# SHERPA_HOST_BUFACCESS_BENCH=1 (Release build) prints the start-time overhead.
+set(BUFACCESS_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bufaccess")
+add_executable(bufaccess_host_test
+  "${BUFACCESS_TEST_DIR}/bufaccess_test.cpp"
+  "${BUFACCESS_TEST_DIR}/bufaccess_concurrency_test.cpp"
+  "${BUFACCESS_TEST_DIR}/coded_split_test.cpp"
+  "${BUFACCESS_TEST_DIR}/bufaccess_bench_test.cpp"
+  "${COMMON_CPP_ROOT}/BufAccess.cpp"
+  "${COMMON_CPP_ROOT}/CodedSplit.cpp"
+  "${AUDIOBUFFER_CPP_ROOT_SEG}/AudioRegistry.cpp"
+  "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
+  "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
+  "${SEGMENTBUFFER_CPP_ROOT}/SegJson.cpp"
+  "${SEGMENTBUFFER_CPP_ROOT}/SegPayloadValidate.cpp"
+  "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
+)
+target_include_directories(bufaccess_host_test PRIVATE
+  "${COMMON_CPP_ROOT}"
+  "${SEGMENTBUFFER_CPP_ROOT}"
+  "${AUDIOBUFFER_CPP_ROOT_SEG}"
+  "${TEXTBUFFER_CPP_ROOT_SEG}"
+)
+target_link_libraries(bufaccess_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS} Threads::Threads ZLIB::ZLIB)
+if(APPLE)
+  target_link_libraries(bufaccess_host_test PRIVATE "-framework Accelerate")
+endif()
+set(BUFACCESS_SANITIZE "" CACHE STRING "address|thread for bufaccess_host_test")
+if(BUFACCESS_SANITIZE STREQUAL "address")
+  target_compile_options(bufaccess_host_test PRIVATE
+    -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(bufaccess_host_test PRIVATE -fsanitize=address,undefined)
+elseif(BUFACCESS_SANITIZE STREQUAL "thread")
+  target_compile_options(bufaccess_host_test PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
+  target_link_options(bufaccess_host_test PRIVATE -fsanitize=thread)
+endif()
+add_test(NAME bufaccess_host_test COMMAND $<TARGET_FILE:bufaccess_host_test>)
+set_tests_properties(bufaccess_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 

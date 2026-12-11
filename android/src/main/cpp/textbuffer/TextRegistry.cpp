@@ -1,5 +1,6 @@
 #include "TextRegistry.h"
 #include "TxtUtf16Codec.h"
+#include "../common/CodedSplit.h"
 
 #include <chrono>
 #include <cstdio>
@@ -121,15 +122,7 @@ bool txt_acquire_offline_text_view(const std::string &bufferId, bool allowEmpty,
 
 // Splits a coded "TEXT_X: message" error into code and message; false when it is not coded.
 static bool txt_split_coded_error(const std::string &raw, std::string *code, std::string *message) {
-  const size_t sep = raw.find(": ");
-  if (sep == std::string::npos || sep < 6 || raw.compare(0, 5, "TEXT_") != 0) return false;
-  for (size_t i = 0; i < sep; ++i) {
-    const char c = raw[i];
-    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
-  }
-  *code = raw.substr(0, sep);
-  *message = raw.substr(sep + 2);
-  return true;
+  return so_coded_split(raw, {"TEXT_"}, code, message);
 }
 
 bool txt_create_live_from_offline(const std::string &offlineBufferId, int windowMaxChars,

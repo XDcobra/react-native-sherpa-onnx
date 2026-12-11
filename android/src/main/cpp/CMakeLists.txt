@@ -259,6 +259,8 @@ set(SOURCES
     segmentbuffer/SegmentRegistry.cpp
     segmentbuffer/SegEngine.cpp
     segmentbuffer/SegmentLinkMapRegistry.cpp
+    common/BufAccess.cpp
+    common/CodedSplit.cpp
     jni/segmentbuffer/sherpa-onnx-segmentbuffer-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segengine-jni.cpp
     jni/audio/audio_f32le_to_format.cpp
@@ -755,6 +757,7 @@ target_include_directories(sherpaonnx PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/audiobuffer
     ${CMAKE_CURRENT_SOURCE_DIR}/textbuffer
     ${CMAKE_CURRENT_SOURCE_DIR}/segmentbuffer
+    ${CMAKE_CURRENT_SOURCE_DIR}/common
     ${ORT_INCLUDE_DIR}
     # Flat ORT C++ API includes (onnxruntime_cxx_api.h) used by diarization + ort_guard_utils
     ${ORT_INCLUDE_DIR}/onnxruntime/core/session

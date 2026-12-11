@@ -1,0 +1,86 @@
+# Host tests of the shared buffer registries and the start-time buffer access
+# (common/BufAccess.*): audio, text and segment registries, the segmentation engine, and
+# bufaccess_host_test, whose move / release / finalize races also run under ThreadSanitizer.
+
+name: Test – Buffer access host (C++)
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'android/src/main/cpp/common/**'
+      - 'android/src/main/cpp/audiobuffer/**'
+      - 'android/src/main/cpp/textbuffer/**'
+      - 'android/src/main/cpp/segmentbuffer/**'
+      - 'test/cpp/bufaccess/**'
+      - 'test/cpp/audiobuffer/**'
+      - 'test/cpp/textbuffer/**'
+      - 'test/cpp/segmentbuffer/**'
+      - 'test/cpp/CMakeLists.txt'
+      - '.github/workflows/test-buffer-access-host.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/src/main/cpp/common/**'
+      - 'android/src/main/cpp/audiobuffer/**'
+      - 'android/src/main/cpp/textbuffer/**'
+      - 'android/src/main/cpp/segmentbuffer/**'
+      - 'test/cpp/bufaccess/**'
+      - 'test/cpp/audiobuffer/**'
+      - 'test/cpp/textbuffer/**'
+      - 'test/cpp/segmentbuffer/**'
+      - 'test/cpp/CMakeLists.txt'
+      - '.github/workflows/test-buffer-access-host.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-buffer-access-host
+  cancel-in-progress: true
+
+jobs:
+  buffer-access-host:
+    name: Buffer access host tests (Linux, ${{ matrix.sanitize || 'plain' }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ['', 'thread']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # test/cpp/CMakeLists.txt always declares document_host_test, which needs pugixml.
+      - name: Init pugixml
+        run: git submodule update --init third_party/pugixml
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libgtest-dev zlib1g-dev pkg-config
+
+      - name: Configure and build
+        run: |
+          mkdir -p test/cpp/build && cd test/cpp/build
+          cmake .. -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF -DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF \
+            -DBUFACCESS_SANITIZE=${{ matrix.sanitize }}
+          if [ -z "${{ matrix.sanitize }}" ]; then
+            cmake --build . --target bufaccess_host_test audiobuffer_host_test \
+              textbuffer_host_test segmentbuffer_host_test segengine_host_test
+          else
+            cmake --build . --target bufaccess_host_test
+          fi
+
+      - name: Run host tests
+        working-directory: ${{ github.workspace }}
+        env:
+          TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+        run: |
+          if [ -z "${{ matrix.sanitize }}" ]; then
+            ctest --test-dir test/cpp/build --output-on-failure \
+              -R '^(bufaccess|audiobuffer|textbuffer|segmentbuffer|segengine)_host_test$'
+          else
+            ctest --test-dir test/cpp/build --output-on-failure -R '^bufaccess_host_test$'
+          fi
