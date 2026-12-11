@@ -129,19 +129,22 @@ bool pa_copy_live_samples_slice(const std::string &bufferId, int startFrame, int
                                 std::string *errorCode, std::string *errorMessage);
 
 bool pa_append_samples_to_live(const std::string &bufferId, const float *samples, size_t count,
-                               int sampleRate, std::string *errorCode, std::string *errorMessage);
+                               int sampleRate, std::string *errorCode, std::string *errorMessage,
+                               size_t *written = nullptr);
 
 /**
  * Append from a producer that waits for room behind the slowest cursor (backpressure 'block',
  * see PaLiveEntry::tryAppendSamples), e.g. a file ingest. Fails like pa_append_samples_to_live
  * when the buffer is (or while waiting becomes) finalized, released or moved. When `abort` is
  * set while waiting, nothing is appended, `*cancelled` is true and the call returns false.
- * It can block: never call it holding a lock or a pinned JNI array.
+ * It can block: never call it holding a lock or a pinned JNI array. `written` (optional) gets
+ * the samples this call put into the buffer, also when it ends early.
  */
 bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float *samples,
                                        size_t count, int sampleRate, PaLiveAppendOrigin origin,
                                        const std::atomic<bool> *abort, bool *cancelled,
-                                       std::string *errorCode, std::string *errorMessage);
+                                       std::string *errorCode, std::string *errorMessage,
+                                       size_t *written = nullptr);
 
 /**
  * Convert Int16 PCM (÷32768) then append to live ring — same semantics as float append.

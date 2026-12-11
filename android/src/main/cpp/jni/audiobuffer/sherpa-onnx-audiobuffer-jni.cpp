@@ -185,41 +185,52 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateLive(
   return utf8ToJstring(env, id);
 }
 
-JNIEXPORT jboolean JNICALL
+// The two float appends answer a jlong: (samples put into the buffer << 1) | (1 when the append
+// went through completely). The count is the exact one of this call, also for an append that
+// ended early (a cancel, a finalize or a release between two ring-sized parts), so concurrent
+// producers never see each other's samples in it.
+static inline jlong packAppendResult(bool ok, size_t written) {
+  return (static_cast<jlong>(written) << 1) | (ok ? 1 : 0);
+}
+
+JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLive(
     JNIEnv *env, jclass, jstring bufferId, jfloatArray samples, jint sampleRate) {
   // Pin float[] like Int16 — no GetFloatArrayRegion + heap vector.
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #3 / D-A1).
-  if (!samples) return JNI_FALSE;
+  if (!samples) return packAppendResult(false, 0);
   const jsize n = env->GetArrayLength(samples);
-  if (n <= 0) return JNI_FALSE;
+  if (n <= 0) return packAppendResult(false, 0);
 
   // Resolve id before critical — no other JNI calls while array is pinned.
   const std::string id = jstringToUtf8(env, bufferId);
   jfloat *elems = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(samples, nullptr));
-  if (!elems) return JNI_FALSE;
+  if (!elems) return packAppendResult(false, 0);
   std::string errCode, errMsg;
   bool ok = false;
+  size_t written = 0;
   {
     CallerSendsAppendEvent callerSends;
-    ok = pa_append_samples_to_live(id, elems, (size_t)n, sampleRate, &errCode, &errMsg);
+    ok = pa_append_samples_to_live(id, elems, (size_t)n, sampleRate, &errCode, &errMsg, &written);
   }
   env->ReleasePrimitiveArrayCritical(samples, elems, JNI_ABORT);
-  return ok ? JNI_TRUE : JNI_FALSE;
+  return packAppendResult(ok, written);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWaiting(
     JNIEnv *env, jclass, jstring bufferId, jfloatArray samples, jint sampleRate,
     jlong abortFlagAddr) {
   // A copy, not a Critical pin: the append can wait for a reader, and a pinned array must not
   // be held across a blocking call.
-  if (!samples) return JNI_FALSE;
+  if (!samples) return packAppendResult(false, 0);
   const jsize n = env->GetArrayLength(samples);
-  if (n <= 0) return JNI_FALSE;
+  if (n <= 0) return packAppendResult(false, 0);
   const std::string id = jstringToUtf8(env, bufferId);
   // One buffer per decode thread, reused chunk after chunk (an ingest appends thousands of
-  // equal-sized chunks): no allocation per call.
+  // equal-sized chunks): no allocation per call. Its capacity stays at the largest chunk this
+  // thread appended (a few dozen KB for the ingest's 8192-sample chunks) until the thread ends;
+  // resize() never shrinks it.
   thread_local std::vector<float> copy;
   copy.resize(static_cast<size_t>(n));
   env->GetFloatArrayRegion(samples, 0, n, copy.data());
@@ -227,15 +238,16 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWa
   std::string errCode, errMsg;
   bool cancelled = false;
   bool ok = false;
+  size_t written = 0;
   {
     // The Kotlin caller sends the frames-appended event with its own origin.
     CallerSendsAppendEvent callerSends;
     ok = pa_append_samples_to_live_waiting(
         id, copy.data(), copy.size(), sampleRate,
         PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), abort, &cancelled, &errCode,
-        &errMsg);
+        &errMsg, &written);
   }
-  return ok ? JNI_TRUE : JNI_FALSE;
+  return packAppendResult(ok, written);
 }
 
 JNIEXPORT jboolean JNICALL

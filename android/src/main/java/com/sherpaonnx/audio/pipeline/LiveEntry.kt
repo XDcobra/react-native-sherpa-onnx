@@ -132,8 +132,10 @@ class LiveEntry(
     abortFlagAddr: Long = 0L,
   ): AppendOutcome {
     if (state != State.RECORDING) return AppendOutcome(AppendResult.BUFFER_FINALIZED, 0)
-    val before = totalSamplesWritten
-    val ok =
+    // bit 0: the append went through; the rest: the samples (at the buffer's rate, after a
+    // resample) this call put in, exact also for an append that ended early and with
+    // concurrent producers.
+    val packed =
       if (backpressure) {
         AudioBufferNative.nativeAppendSamplesToLiveWaiting(
           bufferId, samples, inputSampleRate, abortFlagAddr,
@@ -141,9 +143,8 @@ class LiveEntry(
       } else {
         AudioBufferNative.nativeAppendSamplesToLive(bufferId, samples, inputSampleRate)
       }
-    // The frames the buffer got (after a resample to its rate), as on iOS; also from an
-    // append that ended early.
-    val written = (totalSamplesWritten - before).toInt().coerceAtLeast(0)
+    val ok = (packed and 1L) != 0L
+    val written = (packed ushr 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     if (written > 0) dispatchFramesAppended(written, origin)
     return AppendOutcome(
       if (ok) AppendResult.APPENDED else AppendResult.BUFFER_FINALIZED,

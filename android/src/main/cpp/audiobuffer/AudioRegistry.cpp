@@ -652,7 +652,9 @@ bool pa_copy_live_samples_slice(const std::string &bufferId, int startFrame, int
  * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #11).
  */
 bool pa_append_samples_to_live(const std::string &bufferId, const float *samples, size_t count,
-                               int sampleRate, std::string *errorCode, std::string *errorMessage) {
+                               int sampleRate, std::string *errorCode, std::string *errorMessage,
+                               size_t *written) {
+  if (written) *written = 0;
   if (!samples || count == 0 || sampleRate <= 0) {
     if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
     if (errorMessage) *errorMessage = "Invalid samples or sample rate";
@@ -664,9 +666,15 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
     return false;
   }
   try {
-    live->appendSamples(samples, count, sampleRate,
-                        PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), false);
-    return true;
+    if (live->tryAppendSamples(samples, count, sampleRate,
+                               PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), false,
+                               nullptr, written) == PaLiveEntry::AppendResult::APPENDED) {
+      return true;
+    }
+    pa_set_refused_append_error(
+        bufferId, std::runtime_error("Cannot append to finalized LiveBuffer"), errorCode,
+        errorMessage);
+    return false;
   } catch (const std::runtime_error &e) {
     pa_set_refused_append_error(bufferId, e, errorCode, errorMessage);
     return false;
@@ -676,8 +684,10 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
 bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float *samples,
                                        size_t count, int sampleRate, PaLiveAppendOrigin origin,
                                        const std::atomic<bool> *abort, bool *cancelled,
-                                       std::string *errorCode, std::string *errorMessage) {
+                                       std::string *errorCode, std::string *errorMessage,
+                                       size_t *written) {
   if (cancelled) *cancelled = false;
+  if (written) *written = 0;
   if (!samples || count == 0 || sampleRate <= 0) {
     if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
     if (errorMessage) *errorMessage = "Invalid samples or sample rate";
@@ -690,7 +700,7 @@ bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float 
   }
   try {
     switch (live->tryAppendSamples(samples, count, sampleRate, origin, /*backpressure=*/true,
-                                   abort)) {
+                                   abort, written)) {
       case PaLiveEntry::AppendResult::APPENDED:
         return true;
       case PaLiveEntry::AppendResult::CANCELLED:
