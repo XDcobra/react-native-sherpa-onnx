@@ -1534,6 +1534,7 @@ export async function stopMicToLiveAudioBuffer(): Promise<void> {
  * @throws {Error} `DECODE_CANCELLED` — `signal` already aborted.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — live buffer is finalized.
+ * @throws {Error} `AUDIO_INVALID_STATE` — another file ingest is running into this live buffer.
  * @throws {Error} `DECODE_INTERNAL_ERROR` — native ingest failed to start.
  */
 export async function ingestFileToLiveAudioBuffer(
