@@ -553,7 +553,10 @@ class SherpaOnnxVadHelper(
         emitEvent = { type, payload -> emitVadEvent(instanceId, workerRef?.pipelineId ?: "", type, payload) }
       )
       workerRef = worker
+      // Tracked before it starts: a pipeline that ends (or is stopped) right away finds its entries
+      // and its completion removes them.
       instancePipeline[instanceId] = worker.pipelineId
+      workers[worker.pipelineId] = worker
       val pipelineId =
         try {
           StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
@@ -564,12 +567,9 @@ class SherpaOnnxVadHelper(
         } catch (e: Throwable) {
           // A worker that did not start leaves no pipeline behind for the instance.
           instancePipeline.remove(instanceId, worker.pipelineId)
+          workers.remove(worker.pipelineId, worker)
           throw e
         }
-      workers[pipelineId] = worker
-      if (pipelineId != worker.pipelineId) {
-        instancePipeline[instanceId] = pipelineId
-      }
       val map = Arguments.createMap()
       map.putString("pipelineId", pipelineId)
       promise.resolve(map)
