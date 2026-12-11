@@ -1,9 +1,11 @@
 #import "../../SherpaOnnx.h"
 #import "../../provider/SherpaProviderErrors.h"
 #import <Foundation/Foundation.h>
+#include "CodedSplit.h"
 #include "SegmentRegistry.h"
 #include "SegJson.h"
 #include "SegEngine.h"
+#include "SoReject.h"
 
 #ifdef __cplusplus
 #include <algorithm>
@@ -327,26 +329,14 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
 
 #endif
 
-// Splits a native "SEGMENT_X: message" error (same strict match as android); anything else is
-// SEGMENT_INTERNAL_ERROR with the whole text as message. A nil message (native text that is not
-// valid UTF-8) becomes a generic message instead of raising.
-static NSString *segSplitCodedError(NSString **message) {
-  static NSRegularExpression *re = nil;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    re = [NSRegularExpression regularExpressionWithPattern:@"^(SEGMENT_[A-Z0-9_]+): (.*)$"
-                                                   options:NSRegularExpressionDotMatchesLineSeparators
-                                                     error:nil];
-  });
-  if (*message == nil) {
-    *message = @"Native segment buffer error";
-    return @"SEGMENT_INTERNAL_ERROR";
-  }
-  NSTextCheckingResult *m = [re firstMatchInString:*message options:0 range:NSMakeRange(0, (*message).length)];
-  if (m == nil) return @"SEGMENT_INTERNAL_ERROR";
-  NSString *code = [*message substringWithRange:[m rangeAtIndex:1]];
-  *message = [*message substringWithRange:[m rangeAtIndex:2]];
-  return code;
+/**
+ * Rejects with the SEGMENT_* code of a shared segment registry failure ("SEGMENT_<X>: message",
+ * split once in the shared C++); an uncoded one is SEGMENT_INTERNAL_ERROR. Same codes as Android.
+ */
+static void segRejectError(RCTPromiseRejectBlock reject, const std::string &error,
+                           const char *fallbackMessage) {
+  SoRejectCoded(so_coded_error_of(error, {"SEGMENT_"}, "SEGMENT_INTERNAL_ERROR", fallbackMessage),
+                reject);
 }
 
 @implementation SherpaOnnx (SegmentBuffer)
@@ -392,10 +382,9 @@ static NSString *segSplitCodedError(NSString **message) {
 #ifdef __cplusplus
   std::string error;
   if (!seg_engine_detach(seg_std_from_ns(engineId), flushFinal.boolValue, &error)) {
-    std::string code = "SEGMENTATION_ENGINE_DETACHED";
-    const auto colon = error.find(':');
-    if (colon != std::string::npos && colon > 0) code = error.substr(0, colon);
-    seg_reject_coded(reject, code, error);
+    SoRejectCoded(so_coded_error_of(error, {"SEGMENTATION_", "SEGMENT_"},
+                                    "SEGMENTATION_ENGINE_DETACHED", "Segmentation engine not found"),
+                  reject);
     return;
   }
   resolve(nil);
@@ -487,49 +476,51 @@ static NSString *segSplitCodedError(NSString **message) {
 {
 #ifdef __cplusplus
   try {
-    auto entry = std::make_shared<SegLiveEntry>();
-    entry->bufferId = seg_generate_id("seg_live");
+    // Shared create (same as Android): an unknown spooling mode is SEGMENT_INVALID_ARGUMENT, a
+    // spool that is on opens its writer now (SEGMENT_SPOOL_* on failure).
     NSString *sourceAudioBufferId = options.sourceAudioBufferId();
-    entry->sourceAudioBufferId = sourceAudioBufferId != nil ? [sourceAudioBufferId UTF8String] : "";
     auto maxSegmentsOpt = options.maxSegments();
-    entry->maxSegments = maxSegmentsOpt.has_value() ? std::max(1, static_cast<int>(maxSegmentsOpt.value())) : 4096;
+    const int maxSegments =
+        maxSegmentsOpt.has_value() ? std::max(1, static_cast<int>(maxSegmentsOpt.value())) : 4096;
     NSString *modeRaw = options.spoolingMode();
-    if (modeRaw == nil || modeRaw.length == 0) modeRaw = @"on";
-    if ([modeRaw isEqualToString:@"off"]) entry->spoolingMode = SegLiveEntry::SPOOL_OFF;
-    else if ([modeRaw isEqualToString:@"auto"]) entry->spoolingMode = SegLiveEntry::SPOOL_AUTO;
-    else entry->spoolingMode = SegLiveEntry::SPOOL_ON;
-
     NSString *spoolPath = options.spoolingPath();
-    if (entry->spoolingMode != SegLiveEntry::SPOOL_OFF) {
-      if (spoolPath.length > 0) {
-        entry->spoolPath = spoolPath.UTF8String;
-      } else {
-        NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
-                         [NSString stringWithFormat:@"seg_spool_%@.json", [NSUUID UUID].UUIDString]];
-        entry->spoolPath = tmp.UTF8String;
-      }
-    }
-    if (auto spoolingTemporaryOpt = options.spoolingTemporary()) {
-      entry->spoolTemporary = spoolingTemporaryOpt.value();
+    std::string spoolPathStr;
+    if (spoolPath.length > 0) {
+      spoolPathStr = spoolPath.UTF8String;
     } else {
-      entry->spoolTemporary = (spoolPath.length == 0);
+      // Ignored by the shared create when spooling is off.
+      NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                       [NSString stringWithFormat:@"seg_spool_%@.json", [NSUUID UUID].UUIDString]];
+      spoolPathStr = tmp.UTF8String;
     }
+    bool spoolTemporary = spoolPath.length == 0;
+    if (auto spoolingTemporaryOpt = options.spoolingTemporary()) {
+      spoolTemporary = spoolingTemporaryOpt.value();
+    }
+    int64_t spoolThresholdBytes = 0;
     if (auto spoolingThresholdBytesOpt = options.spoolingThresholdBytes()) {
-      entry->spoolThresholdBytes = static_cast<int64_t>(spoolingThresholdBytesOpt.value());
+      spoolThresholdBytes = static_cast<int64_t>(spoolingThresholdBytesOpt.value());
     }
     auto emitSegmentAppendedOpt = options.emitSegmentAppendedEvents();
-    entry->emitSegmentAppended = emitSegmentAppendedOpt.has_value() && emitSegmentAppendedOpt.value();
+    const bool emitSegmentAppended = emitSegmentAppendedOpt.has_value() && emitSegmentAppendedOpt.value();
+    int64_t segmentEventMinIntervalMs = 0;
     if (auto segmentEventMinIntervalMsOpt = options.segmentEventMinIntervalMs()) {
-      entry->segmentEventMinIntervalMs = static_cast<int64_t>(segmentEventMinIntervalMsOpt.value());
+      segmentEventMinIntervalMs = static_cast<int64_t>(segmentEventMinIntervalMsOpt.value());
+    }
+    std::string bufferId;
+    std::string err;
+    std::shared_ptr<SegLiveEntry> entry;
+    if (seg_create_live(sourceAudioBufferId != nil ? (sourceAudioBufferId.UTF8String ?: "") : "",
+                        maxSegments, modeRaw != nil ? (modeRaw.UTF8String ?: "") : "",
+                        spoolPathStr, spoolTemporary, spoolThresholdBytes, emitSegmentAppended,
+                        segmentEventMinIntervalMs, &bufferId, &err)) {
+      entry = seg_get_live_entry(bufferId);
+    }
+    if (!entry) {
+      segRejectError(reject, err, "Failed to create live segment buffer");
+      return;
     }
     seg_bind_live_appended_emitter(self, entry);
-    if (entry->spoolingMode == SegLiveEntry::SPOOL_ON) {
-      entry->activateSpoolIfNeeded();
-    }
-    {
-      std::lock_guard<std::mutex> lock(g_seg_mutex);
-      g_seg_live[entry->bufferId] = entry;
-    }
     NSMutableDictionary *out = [@{
       @"bufferId": [NSString stringWithUTF8String:entry->bufferId.c_str()],
       @"kind": @"liveSegmentBuffer",
@@ -545,9 +536,7 @@ static NSString *segSplitCodedError(NSString **message) {
     if (!entry->spoolPath.empty()) out[@"spoolPath"] = [NSString stringWithUTF8String:entry->spoolPath.c_str()];
     resolve(out);
   } catch (const std::exception &e) {
-    NSString *msg = [NSString stringWithUTF8String:e.what()];
-    NSString *code = segSplitCodedError(&msg);
-    reject(code, msg, nil);
+    segRejectError(reject, e.what() ? e.what() : "", "Failed to create live segment buffer");
   }
 #else
   reject(@"SEGMENT_INTERNAL_ERROR", @"SegmentBuffer unavailable", nil);
@@ -559,14 +548,17 @@ static NSString *segSplitCodedError(NSString **message) {
                                  reject:(RCTPromiseRejectBlock)reject
 {
 #ifdef __cplusplus
-  auto entry = std::make_shared<SegOfflineEntry>();
-  entry->bufferId = seg_generate_id("seg_off");
-  if (NSString *sourceAudioBufferId = options.sourceAudioBufferId()) {
-    entry->sourceAudioBufferId = [sourceAudioBufferId UTF8String];
+  NSString *sourceAudioBufferId = options.sourceAudioBufferId();
+  std::string bufferId;
+  std::string err;
+  std::shared_ptr<SegOfflineEntry> entry;
+  if (seg_create_empty_offline(sourceAudioBufferId != nil ? (sourceAudioBufferId.UTF8String ?: "") : "",
+                               &bufferId, &err)) {
+    entry = seg_get_offline_entry(bufferId);
   }
-  {
-    std::lock_guard<std::mutex> lock(g_seg_mutex);
-    g_seg_offline[entry->bufferId] = entry;
+  if (!entry) {
+    segRejectError(reject, err, "Failed to create offline segment buffer");
+    return;
   }
   NSMutableDictionary *out = [@{
     @"bufferId": [NSString stringWithUTF8String:entry->bufferId.c_str()],
@@ -613,9 +605,7 @@ static NSString *segSplitCodedError(NSString **message) {
           (int)endSample, (int)sampleRate, duration, confidence != nil,
           confidence != nil ? confidence.doubleValue : 0.0, payloadJson, &segmentId, &segmentIndex,
           &err)) {
-    NSString *msg = err.empty() ? @"appendLiveSegment failed" : [NSString stringWithUTF8String:err.c_str()];
-    NSString *code = segSplitCodedError(&msg);
-    reject(code, msg, nil);
+    segRejectError(reject, err, "appendLiveSegment failed");
     return;
   }
 
@@ -650,24 +640,13 @@ static NSString *segSplitCodedError(NSString **message) {
                            reject:(RCTPromiseRejectBlock)reject
 {
 #ifdef __cplusplus
-  std::shared_ptr<SegLiveEntry> entry;
-  {
-    std::lock_guard<std::mutex> lock(g_seg_mutex);
-    auto it = g_seg_live.find(liveBufferId.UTF8String);
-    if (it == g_seg_live.end()) {
-      reject(@"SEGMENT_BUFFER_NOT_FOUND", [NSString stringWithFormat:@"Live segment buffer not found: %@", liveBufferId], nil);
-      return;
-    }
-    entry = it->second;
+  // Shared finalize (same as Android): SEGMENT_BUFFER_NOT_FOUND, SEGMENT_ALREADY_FINALIZED.
+  std::string err;
+  if (!seg_finalize_live(liveBufferId.UTF8String ?: "", &err)) {
+    segRejectError(reject, err, "Failed to finalize live segment buffer");
+    return;
   }
-  try {
-    entry->finalize_();
-    resolve(nil);
-  } catch (const std::exception &e) {
-    NSString *msg = [NSString stringWithUTF8String:e.what()];
-    NSString *code = segSplitCodedError(&msg);
-    reject(code, msg, nil);
-  }
+  resolve(nil);
 #else
   reject(@"SEGMENT_INTERNAL_ERROR", @"SegmentBuffer unavailable", nil);
 #endif
@@ -683,9 +662,7 @@ static NSString *segSplitCodedError(NSString **message) {
   std::string err;
   const std::string modeStr = mode != nil ? mode.UTF8String : "fullIfSpooled";
   if (!seg_create_offline_from_live(liveBufferId.UTF8String, modeStr, &offlineId, &err)) {
-    NSString *msg = err.empty() ? @"createOfflineFromLive failed" : [NSString stringWithUTF8String:err.c_str()];
-    NSString *code = segSplitCodedError(&msg);
-    reject(code, msg, nil);
+    segRejectError(reject, err, "createOfflineFromLive failed");
     return;
   }
   auto off = seg_get_offline_entry(offlineId);
@@ -719,9 +696,7 @@ static NSString *segSplitCodedError(NSString **message) {
   const std::string modeStr = mode != nil ? mode.UTF8String : "fullIfSpooled";
   if (!seg_populate_offline_from_live_if_empty(targetBufferId.UTF8String, liveBufferId.UTF8String,
                                                modeStr, &err)) {
-    NSString *msg = err.empty() ? @"populateOfflineFromLiveIfEmpty failed" : [NSString stringWithUTF8String:err.c_str()];
-    NSString *code = segSplitCodedError(&msg);
-    reject(code, msg, nil);
+    segRejectError(reject, err, "populateOfflineFromLiveIfEmpty failed");
     return;
   }
   resolve(nil);
@@ -735,10 +710,9 @@ static NSString *segSplitCodedError(NSString **message) {
                               reject:(RCTPromiseRejectBlock)reject
 {
 #ifdef __cplusplus
-  std::lock_guard<std::mutex> lock(g_seg_mutex);
-  auto offIt = g_seg_offline.find(bufferId.UTF8String);
-  if (offIt != g_seg_offline.end()) {
-    auto &off = offIt->second;
+  // Looked up through the registry (no reject under its lock); a live entry is read under its own lock.
+  const std::string bid = bufferId.UTF8String ?: "";
+  if (auto off = seg_get_offline_entry(bid)) {
     NSMutableDictionary *out = [@{
       @"bufferId": [NSString stringWithUTF8String:off->bufferId.c_str()],
       @"kind": @"offlineSegmentBuffer",
@@ -749,9 +723,8 @@ static NSString *segSplitCodedError(NSString **message) {
     resolve(out);
     return;
   }
-  auto liveIt = g_seg_live.find(bufferId.UTF8String);
-  if (liveIt != g_seg_live.end()) {
-    auto &live = liveIt->second;
+  if (auto live = seg_get_live_entry(bid)) {
+    std::lock_guard<std::mutex> entryLock(live->lock);
     NSMutableDictionary *out = [@{
       @"bufferId": [NSString stringWithUTF8String:live->bufferId.c_str()],
       @"kind": @"liveSegmentBuffer",
@@ -929,13 +902,17 @@ static NSString *segSplitCodedError(NSString **message) {
                                   reject:(RCTPromiseRejectBlock)reject
 {
 #ifdef __cplusplus
-  std::lock_guard<std::mutex> lock(g_seg_mutex);
-  auto it = g_seg_live.find(liveBufferId.UTF8String);
-  if (it == g_seg_live.end()) {
+  auto live = seg_get_live_entry(liveBufferId.UTF8String ?: "");
+  if (!live) {
     reject(@"SEGMENT_BUFFER_NOT_FOUND", [NSString stringWithFormat:@"Live segment buffer not found: %@", liveBufferId], nil);
     return;
   }
-  resolve(@((int)it->second->segments.size()));
+  int count = 0;
+  {
+    std::lock_guard<std::mutex> entryLock(live->lock);
+    count = (int)live->segments.size();
+  }
+  resolve(@(count));
 #else
   reject(@"SEGMENT_INTERNAL_ERROR", @"SegmentBuffer unavailable", nil);
 #endif
@@ -946,19 +923,8 @@ static NSString *segSplitCodedError(NSString **message) {
                               reject:(RCTPromiseRejectBlock)reject
 {
 #ifdef __cplusplus
-  std::shared_ptr<SegLiveEntry> live;
-  {
-    std::lock_guard<std::mutex> lock(g_seg_mutex);
-    auto lit = g_seg_live.find(bufferId.UTF8String);
-    if (lit != g_seg_live.end()) {
-      live = lit->second;
-      g_seg_live.erase(lit);
-    }
-    g_seg_offline.erase(bufferId.UTF8String);
-  }
-  if (live) {
-    try { live->release(); } catch (...) {}
-  }
+  // Shared release (same as Android; also tells an attached segmentation engine).
+  seg_release_buffer(bufferId.UTF8String ?: "");
   resolve(nil);
 #else
   reject(@"SEGMENT_INTERNAL_ERROR", @"SegmentBuffer unavailable", nil);

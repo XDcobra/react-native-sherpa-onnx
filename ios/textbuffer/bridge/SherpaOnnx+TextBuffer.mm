@@ -10,6 +10,8 @@
  */
 
 #import "../../SherpaOnnx.h"
+#include "CodedSplit.h"
+#include "SoReject.h"
 #include "TextRegistry.h"
 #include "TxtJetsamCaps.h"
 #include "TxtMetaBridge.h"
@@ -26,65 +28,29 @@
 
 // ==================== Error Codes ====================
 static NSString *const kTxtErrBufferNotFound   = @"TEXT_BUFFER_NOT_FOUND";
-static NSString *const kTxtErrKindMismatch     = @"TEXT_BUFFER_KIND_MISMATCH";
 static NSString *const kTxtErrInvalidArgument  = @"TEXT_INVALID_ARGUMENT";
-static NSString *const kTxtErrInvalidState     = @"TEXT_INVALID_STATE";
-static NSString *const kTxtErrBufferEmpty      = @"TEXT_BUFFER_EMPTY";
-static NSString *const kTxtErrAlreadyFinalized = @"TEXT_ALREADY_FINALIZED";
 static NSString *const kTxtErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
 static NSString *const kTxtErrSliceInvalid     = @"TEXT_SLICE_INVALID";
 static NSString *const kTxtErrSliceTooLarge    = @"TEXT_SLICE_TOO_LARGE";
-static NSString *const kTxtErrSpoolUnavailable = @"TEXT_SPOOL_UNAVAILABLE";
-static NSString *const kTxtErrSpoolWriteFailed = @"TEXT_SPOOL_WRITE_FAILED";
-static NSString *const kTxtErrSpoolReadFailed  = @"TEXT_SPOOL_READ_FAILED";
-static NSString *const kTxtErrSpoolCorrupted   = @"TEXT_SPOOL_CORRUPTED";
 static NSString *const kTxtErrInternalError    = @"TEXT_INTERNAL_ERROR";
 
 static const int kTxtMaxSliceCount = 16384;
 
-static NSDictionary<NSString *, NSString *> *txtCodedErrorsMap() {
-    static NSDictionary<NSString *, NSString *> *map;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        map = @{
-            kTxtErrBufferNotFound: kTxtErrBufferNotFound,
-            kTxtErrKindMismatch: kTxtErrKindMismatch,
-            kTxtErrInvalidArgument: kTxtErrInvalidArgument,
-            kTxtErrInvalidState: kTxtErrInvalidState,
-            kTxtErrBufferEmpty: kTxtErrBufferEmpty,
-            kTxtErrAlreadyFinalized: kTxtErrAlreadyFinalized,
-            kTxtErrAlreadyPopulated: kTxtErrAlreadyPopulated,
-            kTxtErrSliceInvalid: kTxtErrSliceInvalid,
-            kTxtErrSliceTooLarge: kTxtErrSliceTooLarge,
-            kTxtErrSpoolUnavailable: kTxtErrSpoolUnavailable,
-            kTxtErrSpoolWriteFailed: kTxtErrSpoolWriteFailed,
-            kTxtErrSpoolReadFailed: kTxtErrSpoolReadFailed,
-            kTxtErrSpoolCorrupted: kTxtErrSpoolCorrupted,
-            kTxtErrInternalError: kTxtErrInternalError,
-        };
-    });
-    return map;
+/**
+ * Rejects with the TEXT_* code of a shared text registry failure ("TEXT_<X>: message", split once
+ * in the shared C++); an uncoded one is TEXT_INTERNAL_ERROR. Same codes as the Android bridge.
+ */
+static void txtRejectError(RCTPromiseRejectBlock reject, const std::string &error,
+                           const char *fallbackMessage) {
+    SoRejectCoded(so_coded_error_of(error, {"TEXT_"}, "TEXT_INTERNAL_ERROR", fallbackMessage), reject);
 }
 
 static void txtRejectWithStdException(RCTPromiseRejectBlock reject, const std::exception &e) {
-    std::string raw = e.what() ? e.what() : "";
-    size_t sep = raw.find(':');
-    if (sep != std::string::npos) {
-        std::string codeRaw = raw.substr(0, sep);
-        std::string messageRaw = raw.substr(sep + 1);
-        while (!messageRaw.empty() && messageRaw.front() == ' ') {
-            messageRaw.erase(messageRaw.begin());
-        }
-        NSString *code = [NSString stringWithUTF8String:codeRaw.c_str()] ?: kTxtErrInternalError;
-        NSString *message = [NSString stringWithUTF8String:messageRaw.c_str()] ?: @"Unknown text buffer error";
-        if (txtCodedErrorsMap()[code] != nil) {
-            reject(code, message, nil);
-            return;
-        }
-    }
-    reject(kTxtErrInternalError, [NSString stringWithUTF8String:raw.c_str()] ?: @"Unknown text buffer error", nil);
+    txtRejectError(reject, e.what() ? e.what() : "", "Unknown text buffer error");
 }
 
+/** Adds the listener that sends pipelineLiveTextSegmentAppended for each committed segment. */
+static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLiveEntry> &entry);
 
 // ==================== RN helpers (SoT lives in TextRegistry / Txt*) ====================
 
@@ -222,10 +188,6 @@ static void txt_register_partial_emit() {
     txt_set_partial_emit_fn(&txt_ios_partial_emit);
 }
 
-static std::string txt_bridge_generate_id(const char *prefix) {
-    return std::string(prefix) + "_" + [[[NSUUID UUID] UUIDString] UTF8String];
-}
-
 static void txt_emit_live_text_segment_event(
     SherpaOnnx *module,
     NSString *liveBufferId,
@@ -248,18 +210,34 @@ static void txt_emit_live_text_segment_event(
 
 // ==================== TurboModule Methods ====================
 
+static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLiveEntry> &entry) {
+    __weak SherpaOnnx *weakSelf = module;
+    std::weak_ptr<TxtLiveEntry> weakEntry = entry;
+    NSString *liveBufferId = SoNSString(entry->bufferId.c_str(), @"");
+    entry->addCommitListener([weakSelf, weakEntry, liveBufferId](const TextSegment &segment) {
+        SherpaOnnx *strongSelf = weakSelf;
+        if (strongSelf == nil) return;
+        int totalSegments = segment.segmentIndex + 1;
+        if (auto strongEntry = weakEntry.lock()) {
+            totalSegments = strongEntry->segmentCount();
+        }
+        txt_emit_live_text_segment_event(strongSelf, liveBufferId, segment, totalSegments);
+    });
+}
+
 @implementation SherpaOnnx (TextBuffer)
 
 - (void)createEmptyOfflineTextBuffer:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bufferId = txt_bridge_generate_id("txt_off");
-        auto entry = std::make_shared<TxtOfflineEntry>();
-        entry->bufferId = bufferId;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            g_txt_offline[bufferId] = entry;
+        std::string bufferId;
+        std::string err;
+        std::shared_ptr<TxtOfflineEntry> entry;
+        if (txt_create_empty_offline(&bufferId, &err)) entry = txt_get_offline_entry(bufferId);
+        if (!entry) {
+            txtRejectError(reject, err, "Failed to create offline text buffer");
+            return;
         }
         resolve(txtOfflineToDict(*entry));
     } @catch (NSException *exception) {
@@ -275,41 +253,17 @@ static void txt_emit_live_text_segment_event(
     try {
         std::string liveId = [liveBufferId UTF8String] ?: "";
         std::string modeStr = mode ? [mode UTF8String] : "fullIfSpooled";
-
-        std::shared_ptr<TxtLiveEntry> live;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            auto it = g_txt_live.find(liveId);
-            if (it == g_txt_live.end()) {
-                reject(kTxtErrBufferNotFound,
-                       [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
-                return;
-            }
-            live = it->second;
+        // Shared create (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_INVALID_ARGUMENT for an
+        // unknown mode, TEXT_SPOOL_* for a spool that cannot be read.
+        std::string bufferId;
+        std::string err;
+        std::shared_ptr<TxtOfflineEntry> entry;
+        if (txt_create_offline_from_live(liveId, modeStr, &bufferId, &err)) {
+            entry = txt_get_offline_entry(bufferId);
         }
-
-        std::string text;
-        if (modeStr == "windowSnapshot") {
-            text = live->snapshotText();
-        } else if (modeStr == "fullIfSpooled") {
-            text = live->snapshotFullTextIfSpooled();
-        } else {
-            reject(kTxtErrInvalidArgument,
-                   [NSString stringWithFormat:@"Unknown mode: %s. Use 'fullIfSpooled' or 'windowSnapshot'.", modeStr.c_str()],
-                   nil);
+        if (!entry) {
+            txtRejectError(reject, err, "Failed to create offline text buffer from live");
             return;
-        }
-
-        std::string bufferId = txt_bridge_generate_id("txt_off");
-        auto entry = std::make_shared<TxtOfflineEntry>();
-        entry->bufferId = bufferId;
-        if (!text.empty()) {
-            entry->text = text;
-            entry->populated = true;
-        }
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            g_txt_offline[bufferId] = entry;
         }
         resolve(txtOfflineToDict(*entry));
     } catch (const std::exception &e) {
@@ -329,25 +283,29 @@ static void txt_emit_live_text_segment_event(
             reject(kTxtErrInvalidArgument, @"text is required", nil);
             return;
         }
-        std::string bufferId = txt_bridge_generate_id("txt_off");
-        auto entry = std::make_shared<TxtOfflineEntry>();
-        entry->bufferId = bufferId;
-        entry->text = [text UTF8String];
-        entry->populated = true;
+        std::string lang;
+        std::string emotion;
+        std::string event;
         if (options != nil) {
             if ([options[@"lang"] isKindOfClass:[NSString class]]) {
-                entry->lang = [options[@"lang"] UTF8String];
+                lang = [options[@"lang"] UTF8String] ?: "";
             }
             if ([options[@"emotion"] isKindOfClass:[NSString class]]) {
-                entry->emotion = [options[@"emotion"] UTF8String];
+                emotion = [options[@"emotion"] UTF8String] ?: "";
             }
             if ([options[@"event"] isKindOfClass:[NSString class]]) {
-                entry->event = [options[@"event"] UTF8String];
+                event = [options[@"event"] UTF8String] ?: "";
             }
         }
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            g_txt_offline[bufferId] = entry;
+        std::string bufferId;
+        std::string err;
+        std::shared_ptr<TxtOfflineEntry> entry;
+        if (txt_create_offline_from_text([text UTF8String] ?: "", lang, emotion, event, &bufferId, &err)) {
+            entry = txt_get_offline_entry(bufferId);
+        }
+        if (!entry) {
+            txtRejectError(reject, err, "Failed to create offline text buffer");
+            return;
         }
         resolve(txtOfflineToDict(*entry));
     } @catch (NSException *exception) {
@@ -417,16 +375,9 @@ static void txt_emit_live_text_segment_event(
               event,
               &error
             )) {
-            NSString *message = [NSString stringWithUTF8String:error.c_str()] ?: @"Failed to populate offline text buffer";
-            if (error.find("not found") != std::string::npos) {
-                reject(kTxtErrBufferNotFound, message, nil);
-                return;
-            }
-            if (error.find("already populated") != std::string::npos) {
-                reject(kTxtErrAlreadyPopulated, message, nil);
-                return;
-            }
-            reject(kTxtErrInternalError, message, nil);
+            // The populate fails only for a missing or an already populated buffer.
+            NSString *message = SoNSString(error.c_str(), @"Failed to populate offline text buffer");
+            reject(txt_get_offline_entry(bid) ? kTxtErrAlreadyPopulated : kTxtErrBufferNotFound, message, nil);
             return;
         }
 
@@ -445,7 +396,7 @@ static void txt_emit_live_text_segment_event(
         int maxSegments = 4096;
         bool emitPartialEvents = false;
         int64_t partialEventMinIntervalMs = 0;
-        TxtLiveEntry::SpoolingMode spoolingMode = TxtLiveEntry::SPOOL_ON;
+        std::string spoolingModeRaw;
         int64_t spoolingThresholdBytes = 0;
         std::string spoolingPath;
         bool spoolingTemporary = true;
@@ -465,19 +416,9 @@ static void txt_emit_live_text_segment_event(
         if (auto partialEventMinIntervalMsOpt = options.partialEventMinIntervalMs()) {
             partialEventMinIntervalMs = static_cast<int64_t>(partialEventMinIntervalMsOpt.value());
         }
+        // Checked by the shared create (TEXT_INVALID_ARGUMENT for an unknown mode, as on Android).
         if (NSString *rawMode = options.spoolingMode()) {
-            if ([rawMode isEqualToString:@"off"]) {
-                spoolingMode = TxtLiveEntry::SPOOL_OFF;
-            } else if ([rawMode isEqualToString:@"auto"]) {
-                spoolingMode = TxtLiveEntry::SPOOL_AUTO;
-            } else if ([rawMode isEqualToString:@"on"] || rawMode.length == 0) {
-                spoolingMode = TxtLiveEntry::SPOOL_ON;
-            } else {
-                reject(kTxtErrInvalidArgument,
-                       [NSString stringWithFormat:@"Invalid text spooling mode: %@. Use 'off', 'auto', or 'on'.", rawMode],
-                       nil);
-                return;
-            }
+            spoolingModeRaw = [rawMode UTF8String] ?: "";
         }
         if (auto spoolingThresholdBytesOpt = options.spoolingThresholdBytes()) {
             spoolingThresholdBytes = static_cast<int64_t>(spoolingThresholdBytesOpt.value());
@@ -493,7 +434,8 @@ static void txt_emit_live_text_segment_event(
             spoolingTemporary = spoolingPath.empty();
         }
 
-        if (spoolingMode != TxtLiveEntry::SPOOL_OFF && spoolingPath.empty()) {
+        // The shared create ignores the path when spooling is off.
+        if (spoolingPath.empty()) {
             NSString *tmpDir = NSTemporaryDirectory();
             if (tmpDir == nil || tmpDir.length == 0) tmpDir = @"/tmp";
             NSString *fileName = [NSString stringWithFormat:@"txt_spool_%@.bin", [[NSUUID UUID] UUIDString]];
@@ -501,30 +443,21 @@ static void txt_emit_live_text_segment_event(
             spoolingPath = [joined UTF8String] ?: "";
         }
 
-        std::string bufferId = txt_bridge_generate_id("txt_live");
-        auto entry = std::make_shared<TxtLiveEntry>();
-        entry->bufferId = bufferId;
-        entry->windowMaxChars = windowMaxChars;
-        entry->maxSegments = maxSegments;
-        entry->emitPartialEvents = emitPartialEvents;
-        entry->partialEventMinIntervalMs = partialEventMinIntervalMs;
-        entry->configureSpooling(spoolingMode, spoolingPath, spoolingTemporary, spoolingThresholdBytes);
-        __weak SherpaOnnx *weakSelf = self;
-        std::weak_ptr<TxtLiveEntry> weakEntry = entry;
-        NSString *liveBufferId = [NSString stringWithUTF8String:bufferId.c_str()] ?: @"";
-        entry->addCommitListener([weakSelf, weakEntry, liveBufferId](const TextSegment &segment) {
-            SherpaOnnx *strongSelf = weakSelf;
-            if (strongSelf == nil) return;
-            int totalSegments = segment.segmentIndex + 1;
-            if (auto strongEntry = weakEntry.lock()) {
-                totalSegments = strongEntry->segmentCount();
-            }
-            txt_emit_live_text_segment_event(strongSelf, liveBufferId, segment, totalSegments);
-        });
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            g_txt_live[bufferId] = entry;
+        // Shared create (same as Android): window, spool mode, path and threshold in one call;
+        // a spool that is on opens its writer now (TEXT_SPOOL_* on failure).
+        std::string bufferId;
+        std::string err;
+        std::shared_ptr<TxtLiveEntry> entry;
+        if (txt_create_live(windowMaxChars, maxSegments, emitPartialEvents, partialEventMinIntervalMs,
+                            spoolingModeRaw, spoolingPath, spoolingTemporary,
+                            spoolingThresholdBytes, &bufferId, &err)) {
+            entry = txt_get_live_entry(bufferId);
         }
+        if (!entry) {
+            txtRejectError(reject, err, "Failed to create live text buffer");
+            return;
+        }
+        txtBindSegmentEvents(self, entry);
         resolve(txtLiveToDict(*entry));
     } catch (const std::exception &e) {
         txtRejectWithStdException(reject, e);
@@ -551,8 +484,7 @@ static void txt_emit_live_text_segment_event(
         if (!txt_create_live_from_offline(offId, 65536, 4096, false, 0, "on", spoolPath, true,
                                           &bufferId, &errCode, &errMsg)) {
             // Carry the native code (TEXT_BUFFER_NOT_FOUND, TEXT_SPOOL_UNAVAILABLE, ...) through.
-            NSString *code = errCode.empty() ? nil : [NSString stringWithUTF8String:errCode.c_str()];
-            if (code == nil || txtCodedErrorsMap()[code] == nil) code = kTxtErrInternalError;
+            NSString *code = errCode.empty() ? kTxtErrInternalError : SoNSString(errCode.c_str(), kTxtErrInternalError);
             NSString *msg = errMsg.empty()
                 ? [NSString stringWithFormat:@"Failed to create live text buffer from %@", offlineBufferId]
                 : ([NSString stringWithUTF8String:errMsg.c_str()] ?: @"Failed to create live text buffer");
@@ -565,18 +497,7 @@ static void txt_emit_live_text_segment_event(
             reject(kTxtErrInternalError, @"Live text buffer missing after createLiveFromOffline", nil);
             return;
         }
-        __weak SherpaOnnx *weakSelf = self;
-        std::weak_ptr<TxtLiveEntry> weakEntry = entry;
-        NSString *liveBufferId = [NSString stringWithUTF8String:bufferId.c_str()] ?: @"";
-        entry->addCommitListener([weakSelf, weakEntry, liveBufferId](const TextSegment &segment) {
-            SherpaOnnx *strongSelf = weakSelf;
-            if (strongSelf == nil) return;
-            int totalSegments = segment.segmentIndex + 1;
-            if (auto strongEntry = weakEntry.lock()) {
-                totalSegments = strongEntry->segmentCount();
-            }
-            txt_emit_live_text_segment_event(strongSelf, liveBufferId, segment, totalSegments);
-        });
+        txtBindSegmentEvents(self, entry);
         resolve(txtLiveToDict(*entry));
     } catch (const std::exception &e) {
         txtRejectWithStdException(reject, e);
@@ -590,25 +511,12 @@ static void txt_emit_live_text_segment_event(
                          reject:(RCTPromiseRejectBlock)reject
 {
     try {
-        std::string liveId = [liveBufferId UTF8String] ?: "";
-        std::shared_ptr<TxtLiveEntry> entry;
-
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            auto it = g_txt_live.find(liveId);
-            if (it == g_txt_live.end()) {
-                reject(kTxtErrBufferNotFound,
-                       [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
-                return;
-            }
-            entry = it->second;
-        }
-
-        if (entry->state == TxtLiveEntry::FINISHED) {
-            reject(kTxtErrAlreadyFinalized, @"Live text buffer already finalized", nil);
+        // Shared finalize (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED.
+        std::string err;
+        if (!txt_finalize_live([liveBufferId UTF8String] ?: "", &err)) {
+            txtRejectError(reject, err, "Failed to finalize live text buffer");
             return;
         }
-        entry->finalize_();
         resolve(nil);
     } catch (const std::exception &e) {
         txtRejectWithStdException(reject, e);
@@ -624,15 +532,12 @@ static void txt_emit_live_text_segment_event(
     @try {
         std::string bid = [bufferId UTF8String] ?: "";
 
-        std::lock_guard<std::mutex> lock(g_txt_mutex);
-        auto offIt = g_txt_offline.find(bid);
-        if (offIt != g_txt_offline.end()) {
-            resolve(txtOfflineToDict(*offIt->second));
+        if (auto offline = txt_get_offline_entry(bid)) {
+            resolve(txtOfflineToDict(*offline));
             return;
         }
-        auto liveIt = g_txt_live.find(bid);
-        if (liveIt != g_txt_live.end()) {
-            resolve(txtLiveToDict(*liveIt->second));
+        if (auto live = txt_get_live_entry(bid)) {
+            resolve(txtLiveToDict(*live));
             return;
         }
         reject(kTxtErrBufferNotFound,
@@ -648,22 +553,11 @@ static void txt_emit_live_text_segment_event(
 {
     try {
         std::string bid = [bufferId UTF8String] ?: "";
-        std::shared_ptr<TxtLiveEntry> liveToRelease;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            g_txt_offline.erase(bid);
-            auto liveIt = g_txt_live.find(bid);
-            if (liveIt != g_txt_live.end()) {
-                liveToRelease = liveIt->second;
-                g_txt_live.erase(liveIt);
-            }
-        }
+        // Shared release (same as Android); an unknown id is not an error.
+        txt_release_buffer(bid);
         {
             std::lock_guard<std::mutex> emitLock(g_txt_partial_emit_mutex);
             g_txt_partial_last_emit_ms.erase(bid);
-        }
-        if (liveToRelease) {
-            liveToRelease->release();
         }
         resolve(nil);
     } catch (const std::exception &e) {
@@ -985,23 +879,12 @@ static void txt_emit_live_text_segment_event(
 {
     try {
     @try {
-        std::string lid = [liveBufferId UTF8String] ?: "";
-        std::string textStr = [text UTF8String] ?: "";
-
-        std::shared_ptr<TxtLiveEntry> entry;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            auto it = g_txt_live.find(lid);
-            if (it == g_txt_live.end()) {
-                reject(kTxtErrBufferNotFound,
-                       [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
-                return;
-            }
-            entry = it->second;
+        // Shared op (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED, TEXT_SPOOL_*.
+        std::string err;
+        if (!txt_write_partial([liveBufferId UTF8String] ?: "", [text UTF8String] ?: "", &err)) {
+            txtRejectError(reject, err, "writePartial failed");
+            return;
         }
-
-        entry->writePartial(textStr);
-
         resolve(nil);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
@@ -1021,23 +904,12 @@ static void txt_emit_live_text_segment_event(
 {
     try {
     @try {
-        std::string lid = [liveBufferId UTF8String] ?: "";
-        std::string textStr = [text UTF8String] ?: "";
-
-        std::shared_ptr<TxtLiveEntry> entry;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            auto it = g_txt_live.find(lid);
-            if (it == g_txt_live.end()) {
-                reject(kTxtErrBufferNotFound,
-                       [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
-                return;
-            }
-            entry = it->second;
+        // Shared op (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED, TEXT_SPOOL_*.
+        std::string err;
+        if (!txt_append_text([liveBufferId UTF8String] ?: "", [text UTF8String] ?: "", &err)) {
+            txtRejectError(reject, err, "appendText failed");
+            return;
         }
-
-        entry->appendText(textStr);
-
         resolve(nil);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
@@ -1063,18 +935,6 @@ static void txt_emit_live_text_segment_event(
         std::string lid = [liveBufferId UTF8String] ?: "";
         std::string textStr = [text UTF8String] ?: "";
 
-        std::shared_ptr<TxtLiveEntry> entry;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            auto it = g_txt_live.find(lid);
-            if (it == g_txt_live.end()) {
-                reject(kTxtErrBufferNotFound,
-                       [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
-                return;
-            }
-            entry = it->second;
-        }
-
         std::vector<std::string> tokenVec;
         if (tokens != nil) {
             tokenVec.reserve(tokens.count);
@@ -1095,7 +955,14 @@ static void txt_emit_live_text_segment_event(
             }
         }
 
-        int segmentIndex = entry->commitSegment(textStr, tokenVec, timestampVec, "append", txtMetaJsonFromDict(meta));
+        // Shared op (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED, TEXT_SPOOL_*.
+        std::string err;
+        const int segmentIndex = txt_commit_segment(lid, textStr, tokenVec, timestampVec, "append",
+                                                    txtMetaJsonFromDict(meta), -1, &err);
+        if (segmentIndex < 0) {
+            txtRejectError(reject, err, "appendLiveTextSegment failed");
+            return;
+        }
         resolve(@{ @"segmentIndex": @(segmentIndex) });
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
@@ -1131,16 +998,11 @@ static void txt_emit_live_text_segment_event(
             return;
         }
 
-        std::shared_ptr<TxtLiveEntry> entry;
-        {
-            std::lock_guard<std::mutex> lock(g_txt_mutex);
-            auto it = g_txt_live.find(lid);
-            if (it == g_txt_live.end()) {
-                reject(kTxtErrBufferNotFound,
-                       [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
-                return;
-            }
-            entry = it->second;
+        auto entry = txt_get_live_entry(lid);
+        if (!entry) {
+            reject(kTxtErrBufferNotFound,
+                   [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
+            return;
         }
 
         auto includeTokensOpt = options.includeTokens();
@@ -1205,15 +1067,13 @@ static void txt_emit_live_text_segment_event(
                                reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string lid = [liveBufferId UTF8String] ?: "";
-        std::lock_guard<std::mutex> lock(g_txt_mutex);
-        auto it = g_txt_live.find(lid);
-        if (it == g_txt_live.end()) {
+        auto entry = txt_get_live_entry([liveBufferId UTF8String] ?: "");
+        if (!entry) {
             reject(kTxtErrBufferNotFound,
                    [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
             return;
         }
-        resolve(@(it->second->segmentCount()));
+        resolve(@(entry->segmentCount()));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
     }
