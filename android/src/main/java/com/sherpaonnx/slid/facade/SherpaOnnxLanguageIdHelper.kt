@@ -1,5 +1,6 @@
 package com.sherpaonnx.slid.facade
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -174,10 +175,10 @@ internal class SherpaOnnxLanguageIdHelper {
     where: String,
   ): String {
     val inst = instances[instanceId]
-      ?: throw IllegalStateException("SLID instance not found: $instanceId")
+      ?: throw NativeCodedException(LanguageIdErrorCodes.NOT_INITIALIZED, "SLID instance not found: $instanceId")
     val gateKey = inst.gateKey()
     if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw IllegalStateException("SLID instance released: $instanceId")
+      throw NativeCodedException(LanguageIdErrorCodes.NOT_INITIALIZED, "SLID instance released: $instanceId")
     }
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
@@ -299,13 +300,13 @@ internal class SherpaOnnxLanguageIdHelper {
           OfflineOomError.message("spoken-language-identification", e.message),
           e
         )
+      } catch (e: NativeCodedException) {
+        // A gone instance, or the audio buffer itself (missing, file changed in place, bad range).
+        promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Language identification failed", e)
-        val msg = e.message.orEmpty()
         if (ProviderErrors.rejectIfProviderFailure(promise, e)) {
           // rejected with LANGUAGE_ID_PROVIDER_FAILED
-        } else if (msg.contains("released") || msg.contains("not found")) {
-          promise.reject(LanguageIdErrorCodes.NOT_INITIALIZED, msg, e)
         } else {
           promise.reject(
             LanguageIdErrorCodes.IDENTIFY_FAILED,
@@ -512,18 +513,16 @@ internal class SherpaOnnxLanguageIdHelper {
           OfflineOomError.message("spoken-language-identification", e.message),
           e
         )
+      } catch (e: NativeCodedException) {
+        // A gone instance, or the audio buffer itself (missing, file changed in place, bad range).
+        promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Language identification labeling failed", e)
-        val msg = e.message.orEmpty()
-        if (msg.contains("released") || msg.contains("not found")) {
-          promise.reject(LanguageIdErrorCodes.NOT_INITIALIZED, msg, e)
-        } else {
-          promise.reject(
-            LanguageIdErrorCodes.IDENTIFY_FAILED,
-            "Language identification labeling failed: ${e.message}",
-            e
-          )
-        }
+        promise.reject(
+          LanguageIdErrorCodes.IDENTIFY_FAILED,
+          "Language identification labeling failed: ${e.message}",
+          e
+        )
       }
     }
   }

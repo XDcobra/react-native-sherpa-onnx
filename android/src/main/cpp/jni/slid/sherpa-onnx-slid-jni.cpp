@@ -167,14 +167,10 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   }
 
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, startSample, endSampleExclusive, &view,
-                            &errCode, &errMsg)) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", errMsg);
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", errCode);
-    return map;
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
+                                   "LANGUAGE_ID_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
 
   const auto result = inst->compute(
