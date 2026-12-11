@@ -19,6 +19,7 @@ import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.vad.config.VadInitOptionsParser
 import com.sherpaonnx.vad.core.VadErrorCodes
 import com.sherpaonnx.vad.core.VadInstanceConfig
+import com.sherpaonnx.vad.core.toSegmentSample
 import com.sherpaonnx.vad.core.VadRuntime
 import com.sherpaonnx.vad.core.VadRuntimeOptions
 import com.sherpaonnx.vad.core.VadSegment
@@ -167,8 +168,8 @@ class SherpaOnnxVadHelper(
       val raw = nativePopSegments(instanceId) ?: return emptyList()
       val out = ArrayList<VadSegment>(raw.size)
       for (item in raw) {
-        val start = (item["startSample"] as? Number)?.toInt() ?: 0
-        val end = (item["endSample"] as? Number)?.toInt() ?: start
+        val start = (item["startSample"] as? Number)?.toLong() ?: 0L
+        val end = (item["endSample"] as? Number)?.toLong() ?: start
         val durationUs = (item["durationUs"] as? Number)?.toLong() ?: 0L
         out.add(VadSegment(startSample = start, endSample = end, durationUs = durationUs))
       }
@@ -656,8 +657,8 @@ class SherpaOnnxVadHelper(
         liveOut,
         sourceAudioBufferId,
         cfg,
-        segment.startSample,
-        segment.endSample,
+        segment.startSample.toSegmentSample(),
+        segment.endSample.toSegmentSample(),
         1.0,
       )
       speechDurationUs += segment.durationUs

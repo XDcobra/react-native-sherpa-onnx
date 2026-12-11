@@ -315,7 +315,7 @@ TtsInitializeResult TtsWrapper::initialize(
                 SHERPAONNX_INJECT_OOM("tts", kInit);
                 auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
                 if (created.Get() == nullptr) {
-                    *error = "TTS: OfflineTts::Create returned null";
+                    *error = sherpaonnx::NativeCreateNullMessage("OfflineTts::Create");
                     return false;
                 }
                 pImpl->tts = std::move(created);
@@ -518,7 +518,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
                 SHERPAONNX_INJECT_OOM("tts", kInit);
                 auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
                 if (created.Get() == nullptr) {
-                    *error = "TTS: OfflineTts::Create returned null";
+                    *error = sherpaonnx::NativeCreateNullMessage("OfflineTts::Create");
                     return false;
                 }
                 pImpl->tts = std::move(created);

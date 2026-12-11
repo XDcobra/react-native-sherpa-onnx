@@ -165,14 +165,12 @@ void VadPipelineWorker::processChunk(const std::vector<float> &chunk) {
 
 void VadPipelineWorker::flushInternal() {
   if (!pendingVadSamples_.empty()) {
-    const int frameSize = std::max(1, config_.vadFrameSize);
-    std::vector<float> tail(frameSize, 0.0f);
-    std::copy(
-      pendingVadSamples_.begin(),
-      pendingVadSamples_.end(),
-      tail.begin()
+    // The detector keeps a partial window. The flush adds it to an open segment; without one
+    // the engine wrapper scores it in a zero-padded window (positions clamped to the real input).
+    config_.runtime->acceptWaveform(
+      pendingVadSamples_.data(),
+      static_cast<int32_t>(pendingVadSamples_.size())
     );
-    config_.runtime->acceptWaveform(tail.data(), frameSize);
     pendingVadSamples_.clear();
   }
   config_.runtime->flush();
@@ -190,8 +188,8 @@ void VadPipelineWorker::appendDetectedSegments() {
       config_.segmentOutBufferId,
       "speech",
       config_.sourceAudioBufferId,
-      segment.startSample,
-      segment.endSample,
+      sherpaonnx::VadPositionToSegmentSample(segment.startSample),
+      sherpaonnx::VadPositionToSegmentSample(segment.endSample),
       config_.sampleRate,
       segment.durationUs,
       true,

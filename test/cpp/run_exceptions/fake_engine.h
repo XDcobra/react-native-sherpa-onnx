@@ -37,10 +37,18 @@ struct State {
   // Every Create in order, as steps.
   std::vector<std::string> createdSteps;
   std::string currentStep = "cpu";
+  // SetVoiceSample (VoxLock): -1 like the real C API after a caught exception; the optional
+  // allocation failure goes through operator new first (the swallowed bad_alloc).
+  int voiceSampleRc = 0;
+  bool voiceSampleAllocFailure = false;
+  int voiceSampleCalls = 0;
 };
 
 // The step a provider string names (see State::createFailSteps).
 std::string StepOf(const char* provider);
+
+// The result of the fake SetVoiceSample (counts the call, may fail an allocation first).
+int VoiceSampleRc();
 
 State& S();
 void Reset();

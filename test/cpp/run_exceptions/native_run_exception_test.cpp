@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -280,6 +281,136 @@ TEST_F(NativeRunExceptionTest, OfflineEnhancementOutOfMemoryRejects) {
   ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
   S().run = Throw::kBadAlloc;
   EXPECT_FALSE(enh.runSamples(kPcm, 16000).error.empty());
+}
+
+// ---- VoxLock setVoiceSample: the C API returns -1 for a too short sample and after a caught exception
+
+namespace {
+std::vector<float> VoiceSample(size_t samples) { return std::vector<float>(samples, 0.1f); }
+}  // namespace
+
+// Writes the smallest .onnx file the metadata reader accepts: a ModelProto holding one
+// metadata_props entry (field 14) voice_sample_seconds=<seconds>.
+std::string WriteEnrollModelWithVoiceSampleSeconds(int seconds) {
+  const std::string key = "voice_sample_seconds";
+  const std::string value = std::to_string(seconds);
+  std::string entry;
+  entry += '\x0a';
+  entry += static_cast<char>(key.size());
+  entry += key;
+  entry += '\x12';
+  entry += static_cast<char>(value.size());
+  entry += value;
+  std::string proto;
+  proto += '\x72';
+  proto += static_cast<char>(entry.size());
+  proto += entry;
+  const std::string path = ::testing::TempDir() + "voxlock_enroll_meta_test.onnx";
+  FILE* f = std::fopen(path.c_str(), "wb");
+  EXPECT_NE(f, nullptr);
+  if (f != nullptr) {
+    std::fwrite(proto.data(), 1, proto.size(), f);
+    std::fclose(f);
+  }
+  return path;
+}
+
+TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleShorterThanTheModelsLengthIsReportedAsTooShort) {
+  const std::string enrollPath = WriteEnrollModelWithVoiceSampleSeconds(3);
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = enrollPath;
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  S().voiceSampleRc = -1;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 2), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_FALSE(r.engineFailed);
+  EXPECT_TRUE(Contains(r.error, "too short")) << r.error;
+  EXPECT_EQ(S().voiceSampleCalls, 1);
+  std::remove(enrollPath.c_str());
+}
+
+TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleLongEnoughForTheModelIsAnEngineFailure) {
+  const std::string enrollPath = WriteEnrollModelWithVoiceSampleSeconds(3);
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = enrollPath;
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  S().voiceSampleRc = -1;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(r.engineFailed);
+  EXPECT_FALSE(Contains(r.error, "too short")) << r.error;
+  std::remove(enrollPath.c_str());
+}
+
+TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleEngineFailureIsNotReportedAsTooShort) {
+  // The offline engine stores the sample without running ORT: no provider code, whatever the provider.
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = "/m/enroll.onnx";
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  S().voiceSampleRc = -1;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_FALSE(r.outOfMemory);
+  EXPECT_TRUE(r.engineFailed);
+  EXPECT_FALSE(Contains(r.error, "too short")) << r.error;
+  EXPECT_TRUE(r.errorCode.empty()) << r.errorCode;
+}
+
+TEST_F(NativeRunExceptionTest, OnlineVoxLockVoiceSampleEngineFailureUnderAProviderIsProviderFailed) {
+  sherpaonnx::OnlineEnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = "/m/enroll.onnx";
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  S().voiceSampleRc = -1;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(r.engineFailed);
+  EXPECT_EQ(r.errorCode, "ENHANCEMENT_PROVIDER_FAILED");
+  EXPECT_TRUE(Contains(r.error, "execution provider xnnpack")) << r.error;
+}
+
+TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleEngineFailureOnCpuHasNoProviderCode) {
+  sherpaonnx::OnlineEnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = "/m/enroll.onnx";
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  S().voiceSampleRc = -1;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(r.engineFailed);
+  EXPECT_TRUE(r.errorCode.empty()) << r.errorCode;
+  EXPECT_FALSE(Contains(r.error, "too short")) << r.error;
+}
+
+TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleSwallowedAllocationFailureIsOutOfMemory) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = "/m/enroll.onnx";
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  S().voiceSampleRc = -1;
+  S().voiceSampleAllocFailure = true;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(r.outOfMemory);
+  EXPECT_TRUE(r.errorCode.empty());
+}
+
+TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleOfRequiredLengthIsStored) {
+  sherpaonnx::EnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = "/m/enroll.onnx";
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  EXPECT_TRUE(enh.setVoiceSample(VoiceSample(16000 * 3), 16000).success);
 }
 
 TEST_F(NativeRunExceptionTest, OfflineEnhancementCreateErrorRejects) {

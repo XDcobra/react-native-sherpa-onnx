@@ -6,6 +6,7 @@
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
+#include "onnx-model-metadata.h"
 
 #include <vector>
 
@@ -115,11 +116,28 @@ void FillModelConfig(
     }
 }
 
+// voice_sample_seconds of the VoxLock enroll model's metadata (read from the file without ONNX
+// Runtime), 0 when it cannot be read. Only used to classify a failed setVoiceSample.
+int32_t ReadVoxLockVoiceSampleSeconds(const std::string& enrollModelPath) {
+    if (enrollModelPath.empty()) return 0;
+    const int32_t seconds =
+        model_detect::ReadOnnxMetadataInt(enrollModelPath, "voice_sample_seconds", 0);
+    return seconds > 0 ? seconds : 0;
+}
+
+/**
+ * runsOrt: the engine runs ONNX Runtime in setVoiceSample (the online denoiser encodes the sample
+ * with the enroll model); the offline one only stores it, so a failure there is never a provider
+ * failure. voiceSampleSeconds: the model's voice_sample_seconds, 0 when it cannot be read.
+ */
 SetVoiceSampleResult CallSetVoiceSample(
     const char* streamKind,
     const std::string& modelKind,
+    const std::string& executionProvider,
     bool initialized,
     int32_t modelSampleRate,
+    bool runsOrt,
+    const std::function<int32_t()>& voiceSampleSeconds,
     const std::function<int32_t(const float*, int32_t, int32_t)>& nativeCall,
     const float* samples,
     int32_t n,
@@ -136,6 +154,15 @@ SetVoiceSampleResult CallSetVoiceSample(
             ok,
             reason
         );
+    };
+    auto engineFailed = [&](SetVoiceSampleResult* r) {
+        r->engineFailed = true;
+        if (runsOrt) {
+            r->errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+            if (!r->errorCode.empty()) {
+                r->error = sherpa_onnx::ProviderFailedMessage(r->error, executionProvider);
+            }
+        }
     };
 
     SetVoiceSampleResult result;
@@ -156,23 +183,44 @@ SetVoiceSampleResult CallSetVoiceSample(
     }
 
     int32_t rc = 0;
+    (void)sherpa_onnx::TakeAllocationFailure();
     if (!GuardNativeRunResult("setVoiceSample", &result, [&] {
             SHERPAONNX_INJECT_OOM("enhancement", kRun);
             rc = nativeCall(samples, n, sampleRate);
         })) {
         log("false", "exception", 0);
+        if (!result.outOfMemory) engineFailed(&result);
         return result;
     }
     if (rc != 0) {
-        log("false", "too-short", 0);
-        result.error =
-            "VoxLock voice sample is too short after resample (need 3 seconds)";
+        // The C API returns -1 for a too short sample (it logs the reason) and also when the
+        // preparation threw (out of memory, a failed resample).
+        if (sherpa_onnx::TakeAllocationFailure()) {
+            log("false", "out-of-memory", 0);
+            result.outOfMemory = true;
+            result.error = "out of memory while preparing the VoxLock voice sample";
+            return result;
+        }
+        // Too short when it is below the model's voice_sample_seconds at the model rate (up to
+        // the resampler's rounding), else the engine failed.
+        const int32_t seconds = modelSampleRate > 0 ? voiceSampleSeconds() : 0;
+        if (seconds > 0) {
+            const int64_t requiredLength = static_cast<int64_t>(modelSampleRate) * seconds;
+            const int64_t expectedLength = static_cast<int64_t>(n) * modelSampleRate / sampleRate;
+            if (expectedLength <= requiredLength + 16) {
+                log("false", "too-short", 0);
+                result.error = "VoxLock voice sample is too short after resample (need " +
+                               std::to_string(seconds) + " seconds)";
+                return result;
+            }
+        }
+        log("false", "engine-failed", 0);
+        result.error = "The engine could not prepare the VoxLock voice sample (see its log)";
+        engineFailed(&result);
         return result;
     }
 
-    const int32_t preparedLength =
-        modelSampleRate > 0 ? modelSampleRate * 3 : n;
-    log("true", "stored", preparedLength);
+    log("true", "stored", 0);
     result.success = true;
     return result;
 }
@@ -301,7 +349,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -379,7 +427,7 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -442,8 +490,11 @@ SetVoiceSampleResult EnhancementWrapper::setVoiceSample(
     return CallSetVoiceSample(
         "enhancement",
         pImpl->modelKind,
+        pImpl->executionProvider,
         pImpl->initialized && pImpl->denoiser != nullptr,
         getSampleRate(),
+        /*runsOrt=*/false,
+        [this] { return ReadVoxLockVoiceSampleSeconds(pImpl->owned.enrollModel); },
         [this](const float* pcm, int32_t n, int32_t sr) {
             return SherpaOnnxOfflineSpeechDenoiserSetVoiceSample(
                 pImpl->denoiser, pcm, n, sr
@@ -554,7 +605,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOnlineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -634,7 +685,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOnlineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -716,8 +767,11 @@ SetVoiceSampleResult OnlineEnhancementWrapper::setVoiceSample(
     return CallSetVoiceSample(
         "online-enhancement",
         pImpl->modelKind,
+        pImpl->executionProvider,
         pImpl->initialized && pImpl->denoiser != nullptr,
         getSampleRate(),
+        /*runsOrt=*/true,
+        [this] { return ReadVoxLockVoiceSampleSeconds(pImpl->owned.enrollModel); },
         [this](const float* pcm, int32_t n, int32_t sr) {
             return SherpaOnnxOnlineSpeechDenoiserSetVoiceSample(
                 pImpl->denoiser, pcm, n, sr

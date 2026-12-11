@@ -250,9 +250,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
                 return false;
             }
             if (pImpl->separation == nullptr) {
-                *error =
-                    "Failed to create offline source separation engine (Create returned null "
-                    "- check model paths exist and are readable)";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSourceSeparation");
                 return false;
             }
             return true;
@@ -338,9 +336,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
                 return false;
             }
             if (pImpl->separation == nullptr) {
-                *error =
-                    "Failed to create offline source separation engine (Create returned null "
-                    "- check model paths exist and are readable)";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSourceSeparation");
                 return false;
             }
             return true;

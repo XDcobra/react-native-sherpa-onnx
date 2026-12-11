@@ -218,22 +218,15 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
   const float* data = view.data;
   int32_t idx = 0;
   jint chunks = 0;
-  std::vector<float> pad;
   const bool fed = sherpaonnx::JniGuardNativeRun(
       env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
         while (idx < n) {
           const int32_t end = std::min(idx + frame, n);
           const int32_t count = end - idx;
-          if (count == frame && data != nullptr) {
-            inst->acceptWaveform(data + idx, frame);
-          } else {
-            pad.assign(static_cast<size_t>(frame), 0.f);
-            if (count > 0 && data != nullptr) {
-              std::memcpy(pad.data(), data + idx,
-                          sizeof(float) * static_cast<size_t>(count));
-            }
-            inst->acceptWaveform(pad.data(), frame);
-          }
+          // The last window may be partial: the detector keeps the leftover samples. Flush adds
+          // them to an open segment; without one the engine wrapper's flush scores them in a
+          // zero-padded window, so speech starting there is kept.
+          if (data != nullptr) inst->acceptWaveform(data + idx, count);
           chunks += 1;
           idx = end;
         }
@@ -290,8 +283,8 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
     jmethodID mapPut = nullptr;
     jobject map = NewHashMap(env, &mapPut);
     if (!map) continue;
-    PutInt(env, map, mapPut, "startSample", seg.startSample);
-    PutInt(env, map, mapPut, "endSample", seg.endSample);
+    PutLong(env, map, mapPut, "startSample", static_cast<jlong>(seg.startSample));
+    PutLong(env, map, mapPut, "endSample", static_cast<jlong>(seg.endSample));
     PutLong(env, map, mapPut, "durationUs", static_cast<jlong>(seg.durationUs));
     env->CallBooleanMethod(list, listAdd, map);
     env->DeleteLocalRef(map);

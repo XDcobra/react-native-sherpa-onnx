@@ -50,6 +50,8 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 
 **SDK / product angle:** Pocket **voice cloning on iOS** is **higher risk** for consistent QA than on Android in our testing. Apps that need dependable cloning UX on iOS may prefer **Zipvoice** for cloning there; Pocket remains an option especially on Android. See the full write-up for the documented policy and next steps.
 
+**Upstream change, retest needed:** sherpa-onnx v2.0.4 (k2-fsa/sherpa-onnx#4292) capitalizes each Pocket chunk and ends it with a period, which fixes garbled or repeated last words. Part of the garbling described here may have had that cause. The notes above were taken before this change and have not been repeated with it: retest Pocket (EOS length, iOS vs Android) before relying on them.
+
 **Scope:** Behavior is driven by **sherpa-onnx** (model + C++ inference), not by the React Native bridge. There is no single-line SDK fix for the underlying **numerics / parity** problem.
 
 **Full analysis** (diagnostics, what was ruled out, appendices including minor upstream guard notes):

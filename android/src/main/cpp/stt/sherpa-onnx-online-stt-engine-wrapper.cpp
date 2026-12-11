@@ -278,7 +278,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         sherpa_onnx::cxx::OnlineRecognizer rec =
             sherpa_onnx::cxx::OnlineRecognizer::Create(config);
         if (rec.Get() == nullptr) {
-          *error = "OnlineRecognizer::Create returned null";
+          *error = sherpaonnx::NativeCreateNullMessage("OnlineRecognizer::Create");
           return false;
         }
         recognizerOut =

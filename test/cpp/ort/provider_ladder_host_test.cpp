@@ -674,6 +674,18 @@ TEST_F(ProviderLadderTest, ANullCreateWithoutAnAllocationFailureIsCreateFailed) 
   EXPECT_EQ(Outcomes(res), (V{"xnnpack:failed/create_failed", "cpu:created"}));
 }
 
+TEST(NativeCreateNullMessageTest, NamesTheCallAndThePossibleCauses) {
+  const std::string create = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateFake");
+  EXPECT_EQ(create.rfind("SherpaOnnxCreateFake failed: ", 0), 0u);
+  EXPECT_NE(create.find("returned null"), std::string::npos);
+  EXPECT_NE(create.find("out of memory"), std::string::npos);
+  EXPECT_NE(create.find("provider"), std::string::npos);
+  // " failed: " keeps the Kotlin mapping at PUNCTUATION_FAILED (not "not found"/"empty").
+  const std::string run = sherpaonnx::NativeRunNullMessage("SherpaOnnxFakeRun");
+  EXPECT_NE(run.find(" failed: "), std::string::npos);
+  EXPECT_NE(run.find("run returned null"), std::string::npos);
+}
+
 TEST_F(ProviderLadderTest, TheNewHandlerKeepsOperatorNewSemantics) {
   // Without a previous handler, operator new still throws std::bad_alloc.
   EXPECT_THROW({ g_sink = new char[g_huge_allocation]; }, std::bad_alloc);

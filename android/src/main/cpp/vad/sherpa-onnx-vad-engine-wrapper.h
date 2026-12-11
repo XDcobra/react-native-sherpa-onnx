@@ -23,11 +23,33 @@ struct VadEngineInitializeResult {
 };
 
 struct VadEngineSegment {
-  int32_t startSample = 0;
-  int32_t endSample = 0;
+  /** Sample positions in the stream (int64 like sherpa-onnx's SpeechSegment.start). */
+  int64_t startSample = 0;
+  int64_t endSample = 0;
   /** Segment length in µs (int64: long recordings overflow 32 bits). */
   int64_t durationUs = 0;
 };
+
+/**
+ * A segment position as the 32-bit sample index the segment buffer stores. The VAD itself
+ * keeps 64-bit positions; a position beyond INT32_MAX (a live session of about 37 h at
+ * 16 kHz) saturates instead of wrapping to a negative or earlier value.
+ */
+inline int32_t VadPositionToSegmentSample(int64_t position) {
+  if (position < 0) return 0;
+  if (position > INT32_MAX) return INT32_MAX;
+  return static_cast<int32_t>(position);
+}
+
+/**
+ * Whether a flush first scores one zero-padded window: the detector scores whole windows only
+ * and its Flush returns early without an open segment, so input that arrived since the last
+ * flush and is not yet part of a segment would be dropped. With an open segment the detector's
+ * Flush adds those samples itself (no padding).
+ */
+inline bool VadFlushNeedsPadWindow(bool speechOpen, int64_t realSamplesSinceFlush) {
+  return !speechOpen && realSamplesSinceFlush > 0;
+}
 
 struct VadEngineConfig {
   std::string modelType;  // "silero_vad" | "ten_vad"
@@ -59,6 +81,10 @@ class VadEngineWrapper {
   VadEngineInitializeResult initialize(const VadEngineConfig& config);
 
   void acceptWaveform(const float* samples, int32_t n);
+  /**
+   * Ends the input: a speech start in the last partial window is kept only when the zero padded
+   * window completes min_speech_duration (the padding is mapped out of positions).
+   */
   void flush();
   void reset();  // Reset + Clear
   bool isSpeechDetected() const;

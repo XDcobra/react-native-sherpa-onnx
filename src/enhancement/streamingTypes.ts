@@ -53,6 +53,10 @@ export type StreamingEnhancementEngineOf<
         /**
          * Lock a VoxLock online engine to a specific voice from an offline PCM buffer.
          * Same contract as `EnhancementEngine.setVoiceSample`.
+         * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — clip shorter than the model's voice sample length after resample.
+         * @throws {Error} `ENHANCEMENT_OUT_OF_MEMORY` — native ran out of memory preparing the clip.
+         * @throws {Error} `ENHANCEMENT_PROVIDER_FAILED` — the engine failed on a provider other than cpu.
+         * @throws {Error} `ENHANCEMENT_FAILED` — the engine could not prepare the clip for another reason.
          */
         setVoiceSample(buffer: OfflineAudioBufferIdSource): Promise<void>;
       }

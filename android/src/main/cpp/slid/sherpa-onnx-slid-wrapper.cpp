@@ -72,7 +72,7 @@ class SpokenLanguageIdWrapper::Impl {
             return false;
           }
           if (handle_ == nullptr) {
-            *error = "SherpaOnnxCreateSpokenLanguageIdentification returned null";
+            *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateSpokenLanguageIdentification");
             return false;
           }
           return true;
