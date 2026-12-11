@@ -7645,6 +7645,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         metaJson = metaJson,
       )
       promise.resolve(segmentLinkToWritableMap(out))
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: IllegalArgumentException) {
       promise.reject("SEGMENT_LINK_INVALID", e.message, e)
     } catch (e: Exception) {
@@ -7685,6 +7687,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val out = Arguments.createMap()
       out.putArray("links", arr)
       promise.resolve(out)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: IllegalArgumentException) {
       promise.reject("SEGMENT_LINK_INVALID", e.message, e)
     } catch (e: Exception) {
@@ -7696,6 +7700,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try {
       com.sherpaonnx.segment.core.SegmentLinkMapRegistry.removeLink(linkMapId, linkId)
       promise.resolve(null)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }
@@ -7713,6 +7719,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val out = Arguments.createMap()
       out.putArray("links", arr)
       promise.resolve(out)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }
@@ -7730,6 +7738,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val out = Arguments.createMap()
       out.putArray("links", arr)
       promise.resolve(out)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }
@@ -7754,6 +7764,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val out = Arguments.createMap()
       out.putArray("links", arr)
       promise.resolve(out)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }
@@ -7762,6 +7774,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun getSegmentLinkCount(linkMapId: String, promise: Promise) {
     try {
       promise.resolve(com.sherpaonnx.segment.core.SegmentLinkMapRegistry.getCount(linkMapId))
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }
@@ -7776,6 +7790,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (info.textBufferId != null) out.putString("textBufferId", info.textBufferId)
       if (info.audioBufferId != null) out.putString("audioBufferId", info.audioBufferId)
       promise.resolve(out)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }
@@ -7785,6 +7801,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try {
       com.sherpaonnx.segment.core.SegmentLinkMapRegistry.release(linkMapId)
       promise.resolve(null)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject("SEGMENT_LINK_INTERNAL_ERROR", e.message, e)
     }

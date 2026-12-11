@@ -33,6 +33,15 @@ void throwSegmentError(JNIEnv *env, const std::string &error, const char *fallba
 
 }  // namespace
 
+namespace {
+// A failed registry call crosses as the coded error the shared registry reported
+// (SEGMENT_LINK_MAP_NOT_FOUND, SEGMENT_LINK_INVALID), the same code iOS rejects with.
+void throwLinkMapError(JNIEnv *env, const std::string &code, const std::string &message) {
+  sherpaonnx::JniThrowCoded(env, code.empty() ? "SEGMENT_LINK_INTERNAL_ERROR" : code.c_str(),
+                            message);
+}
+}  // namespace
+
 extern "C" {
 
 JNIEXPORT void JNICALL
@@ -270,8 +279,9 @@ JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeCreate(JNIEnv *env, jclass,
                                                                    jstring textBufferId,
                                                                    jstring audioBufferId) {
-  std::string id, err;
-  if (!slm_create(jstringToUtf8(env, textBufferId), jstringToUtf8(env, audioBufferId), &id, &err)) {
+  std::string id, err, errCode;
+  if (!slm_create(jstringToUtf8(env, textBufferId), jstringToUtf8(env, audioBufferId), &id, &err,
+                  &errCode)) {
     return nullptr;
   }
   return utf8ToJstring(env, id);
@@ -281,32 +291,47 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_
     JNIEnv *env, jclass, jstring linkMapId, jstring textSegmentId, jstring speechSegmentId,
     jstring linkType, jboolean hasConfidence, jfloat confidence, jstring metaJson) {
   PaSegmentLink link;
-  std::string err;
+  std::string err, errCode;
   if (!slm_add_link(jstringToUtf8(env, linkMapId), jstringToUtf8(env, textSegmentId),
                     jstringToUtf8(env, speechSegmentId), jstringToUtf8(env, linkType),
                     hasConfidence == JNI_TRUE, confidence, jstringToUtf8(env, metaJson), &link,
-                    &err)) {
+                    &err, &errCode)) {
+    throwLinkMapError(env, errCode, err);
     return nullptr;
   }
   // Return linkId; Kotlin fills the rest from args.
   return utf8ToJstring(env, link.linkId);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeRemoveLink(JNIEnv *env, jclass,
                                                                        jstring linkMapId,
                                                                        jstring linkId) {
-  std::string err;
-  return slm_remove_link(jstringToUtf8(env, linkMapId), jstringToUtf8(env, linkId), &err)
-             ? JNI_TRUE
-             : JNI_FALSE;
+  std::string err, errCode;
+  if (!slm_remove_link(jstringToUtf8(env, linkMapId), jstringToUtf8(env, linkId), &err,
+                       &errCode)) {
+    throwLinkMapError(env, errCode, err);
+  }
+}
+
+/** Throws SEGMENT_LINK_MAP_NOT_FOUND when the map is released or never existed. */
+JNIEXPORT void JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeRequire(
+    JNIEnv *env, jclass, jstring linkMapId) {
+  PaSegmentLinkMapInfo info;
+  std::string err, errCode;
+  if (!slm_get_info(jstringToUtf8(env, linkMapId), &info, &err, &errCode)) {
+    throwLinkMapError(env, errCode, err);
+  }
 }
 
 JNIEXPORT jint JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeGetCount(
     JNIEnv *env, jclass, jstring linkMapId) {
   PaSegmentLinkMapInfo info;
-  std::string err;
-  if (!slm_get_info(jstringToUtf8(env, linkMapId), &info, &err)) return -1;
+  std::string err, errCode;
+  if (!slm_get_info(jstringToUtf8(env, linkMapId), &info, &err, &errCode)) {
+    throwLinkMapError(env, errCode, err);
+    return -1;
+  }
   return info.linkCount;
 }
 

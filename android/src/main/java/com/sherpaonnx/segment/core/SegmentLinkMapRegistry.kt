@@ -1,6 +1,7 @@
 package com.sherpaonnx.segment.core
 
 import com.sherpaonnx.SherpaOnnxNativeLoader
+import com.sherpaonnx.errors.NativeCodedException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -35,9 +36,14 @@ object SegmentLinkMapRegistry {
     }
   }
 
+  /** The map must be registered in the shared C++ registry (else SEGMENT_LINK_MAP_NOT_FOUND). */
   private fun requireMirror(linkMapId: String): Mirror {
+    SegmentLinkMapNative.nativeRequire(linkMapId)
     return mirrors[linkMapId]
-      ?: throw IllegalArgumentException("link map not found: $linkMapId")
+      ?: throw NativeCodedException(
+        "SEGMENT_LINK_MAP_NOT_FOUND",
+        "link map not found: $linkMapId",
+      )
   }
 
   fun createLinkMap(
@@ -70,7 +76,7 @@ object SegmentLinkMapRegistry {
         confidence ?: 0f,
         metaJson,
       )
-        ?: throw IllegalArgumentException("addLink failed")
+        ?: throw IllegalStateException("addLink failed")
     val store = requireMirror(linkMapId)
     val link =
       SegmentLink(
@@ -146,8 +152,7 @@ object SegmentLinkMapRegistry {
 
   @Synchronized
   fun getCount(linkMapId: String): Int {
-    val n = SegmentLinkMapNative.nativeGetCount(linkMapId)
-    return if (n >= 0) n else requireMirror(linkMapId).links.size
+    return SegmentLinkMapNative.nativeGetCount(linkMapId)
   }
 
   @Synchronized
