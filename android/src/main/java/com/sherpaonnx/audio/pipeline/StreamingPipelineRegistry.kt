@@ -22,8 +22,19 @@ class PipelineNotRunningException(
 ) : IllegalStateException(failure ?: "Streaming pipeline '$pipelineId' already finished") {
   /** The code a rejected control promise carries. */
   val code: String
-    get() = if (failure.isNullOrBlank()) "PIPELINE_NOT_RUNNING" else errorCode ?: "PIPELINE_FAILED"
+    get() = if (failure.isNullOrBlank()) "PIPELINE_NOT_RUNNING" else streamingPipelineFailureCode(errorCode, failure)
 }
+
+private val PROVIDER_FAILED_PREFIX = Regex("^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): ")
+
+/**
+ * Module code of a stored failure: [errorCode], else the `<MODULE>_PROVIDER_FAILED` prefix of the
+ * message (as the JS handle extracts it), else `PIPELINE_FAILED`.
+ */
+internal fun streamingPipelineFailureCode(errorCode: String?, failure: String?): String =
+  errorCode?.takeIf { it.isNotBlank() }
+    ?: failure?.let { PROVIDER_FAILED_PREFIX.find(it)?.groupValues?.get(1) }
+    ?: "PIPELINE_FAILED"
 
 /**
  * Tracks live [StreamingPipelineWorker] instances and notifies completion.
@@ -177,6 +188,9 @@ object StreamingPipelineRegistry {
     // A worker that already ended (waiting for its removal) never reads the request again.
     if (before?.isRunning != false) {
       stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode))
+      // The worker may have ended and been removed between the snapshot and the insert; the
+      // completion cleanup already ran then and nothing would remove the request again.
+      if (pipelines[pipelineId] !== worker) stopRequested.remove(pipelineId)
     }
     worker.stop()
   }

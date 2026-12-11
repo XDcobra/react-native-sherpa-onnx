@@ -251,6 +251,85 @@ class StreamingPipelineRegistryCompletionTest {
     assertEquals("stopped", got[0].reason)
   }
 
+  @Test
+  fun endedButNotYetRemoved_flushAndResetAnswerLikeAfterRemoval() {
+    val held = CopyOnWriteArrayList<() -> Unit>()
+    val posted = CountDownLatch(2)
+    StreamingPipelineRegistry.completionPoster = { block -> held.add(block); posted.countDown() }
+    StreamingPipelineRegistry.registerAndStart(ImmediateFinishWorker("pipe_held_ok"))
+    StreamingPipelineRegistry.registerAndStart(
+      ImmediateFinishWorker("pipe_held_failed", error = "out of memory", errorCode = "STT_OUT_OF_MEMORY"),
+    )
+    assertTrue(posted.await(3, TimeUnit.SECONDS))
+    // The completion block is held: both pipelines ended but are still registered.
+    assertNotNull(StreamingPipelineRegistry.get("pipe_held_ok"))
+    assertNotNull(StreamingPipelineRegistry.get("pipe_held_failed"))
+
+    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_held_ok").get(1, TimeUnit.SECONDS))
+    assertEquals(
+      "PIPELINE_NOT_RUNNING",
+      (rejection(StreamingPipelineRegistry.reset("pipe_held_ok")) as PipelineNotRunningException).code,
+    )
+    assertEquals(
+      "STT_OUT_OF_MEMORY",
+      (rejection(StreamingPipelineRegistry.flush("pipe_held_failed")) as PipelineNotRunningException).code,
+    )
+    assertEquals(
+      "STT_OUT_OF_MEMORY",
+      (rejection(StreamingPipelineRegistry.reset("pipe_held_failed")) as PipelineNotRunningException).code,
+    )
+
+    held.forEach { it() }
+    awaitRemoved("pipe_held_ok")
+    awaitRemoved("pipe_held_failed")
+    // Same answers after the removal.
+    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_held_ok").get(1, TimeUnit.SECONDS))
+    assertEquals(
+      "STT_OUT_OF_MEMORY",
+      (rejection(StreamingPipelineRegistry.flush("pipe_held_failed")) as PipelineNotRunningException).code,
+    )
+  }
+
+  @Test
+  fun stopOnEndedWorker_recordsNoRequest() {
+    val held = CopyOnWriteArrayList<() -> Unit>()
+    val posted = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> held.add(block); posted.countDown() }
+    val worker = LatchRunningWorker("pipe_ended_stop")
+    StreamingPipelineRegistry.registerAndStart(worker)
+    worker.allowFinish()
+    assertTrue(posted.await(3, TimeUnit.SECONDS))
+
+    // Ended, removal pending: a stop now must not leave a request that hides a later error.
+    StreamingPipelineRegistry.stop("pipe_ended_stop")
+    worker.error = "late failure"
+    worker.errorCode = "STT_FAILED"
+    assertEquals(
+      "STT_FAILED",
+      (rejection(StreamingPipelineRegistry.flush("pipe_ended_stop")) as PipelineNotRunningException).code,
+    )
+    held.forEach { it() }
+  }
+
+  @Test
+  fun storedFailureCode_usesProviderFailedPrefixThenFallback() {
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    StreamingPipelineRegistry.registerAndStart(
+      ImmediateFinishWorker("pipe_prov", error = "STT_PROVIDER_FAILED: boom (execution provider coreml)"),
+    )
+    awaitRemoved("pipe_prov")
+    assertEquals(
+      "STT_PROVIDER_FAILED",
+      (rejection(StreamingPipelineRegistry.flush("pipe_prov")) as PipelineNotRunningException).code,
+    )
+    StreamingPipelineRegistry.registerAndStart(ImmediateFinishWorker("pipe_blank", error = "boom", errorCode = " "))
+    awaitRemoved("pipe_blank")
+    assertEquals(
+      "PIPELINE_FAILED",
+      (rejection(StreamingPipelineRegistry.reset("pipe_blank")) as PipelineNotRunningException).code,
+    )
+  }
+
   /** Waits until the registry dropped the pipeline (the completion callback runs before that). */
   private fun awaitRemoved(pipelineId: String) {
     val deadline = System.currentTimeMillis() + 3000

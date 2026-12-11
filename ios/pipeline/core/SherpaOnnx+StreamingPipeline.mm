@@ -27,9 +27,49 @@ void so_mark_streaming_pipeline_stop_requested(
 		} catch (...) {
 		}
 	}
+	{
+		std::lock_guard<std::mutex> lock(g_streaming_pipeline_stop_requests_mutex);
+		// A repeated stop must not replace an earlier snapshot with a later one.
+		g_streaming_pipeline_stop_requests.emplace(pipelineId, std::move(request));
+	}
+	// The worker may have ended and left the registry between the snapshot and the insert; its
+	// completion cleanup already ran then and nothing would take the request again.
+	bool stillRegistered = false;
+	{
+		std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+		auto it = g_streaming_pipelines.find(pipelineId);
+		stillRegistered = it != g_streaming_pipelines.end() && (worker == nullptr || it->second == worker);
+	}
+	if (!stillRegistered) {
+		so_take_streaming_pipeline_stop_requested(pipelineId);
+	}
+}
+
+bool so_peek_streaming_pipeline_stop_requested(
+    const std::string &pipelineId,
+    StreamingPipelineStopRequest *request) {
+	if (pipelineId.empty()) {
+		return false;
+	}
 	std::lock_guard<std::mutex> lock(g_streaming_pipeline_stop_requests_mutex);
-	// A repeated stop must not replace an earlier snapshot with a later one.
-	g_streaming_pipeline_stop_requests.emplace(pipelineId, std::move(request));
+	auto it = g_streaming_pipeline_stop_requests.find(pipelineId);
+	if (it == g_streaming_pipeline_stop_requests.end()) {
+		return false;
+	}
+	if (request != nullptr) {
+		*request = it->second;
+	}
+	return true;
+}
+
+void so_drop_streaming_pipeline(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker) {
+	std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+	auto it = g_streaming_pipelines.find(pipelineId);
+	if (it != g_streaming_pipelines.end() && it->second == worker) {
+		g_streaming_pipelines.erase(it);
+	}
 }
 
 bool so_take_streaming_pipeline_stop_requested(
@@ -124,6 +164,31 @@ void so_record_stopped_streaming_pipeline(
 	    pipelineId, so_streaming_pipeline_final_status(pipelineId, worker), true);
 }
 
+std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &status) {
+	if (!status.errorCode.empty()) {
+		return status.errorCode;
+	}
+	// Same extraction as the JS handle: `<MODULE>_PROVIDER_FAILED: <detail>` names its code first.
+	static const std::string suffix = "_PROVIDER_FAILED";
+	const size_t colon = status.error.find(": ");
+	if (colon != std::string::npos && colon > suffix.size() &&
+	    status.error.compare(colon - suffix.size(), suffix.size(), suffix) == 0 &&
+	    status.error[0] >= 'A' && status.error[0] <= 'Z') {
+		bool valid = true;
+		for (size_t i = 0; i < colon; i++) {
+			const char c = status.error[i];
+			if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) {
+				valid = false;
+				break;
+			}
+		}
+		if (valid) {
+			return status.error.substr(0, colon);
+		}
+	}
+	return "PIPELINE_FAILED";
+}
+
 void so_finished_streaming_pipeline_rejection(
     const std::string &pipelineId,
     const StreamingPipelineStatus &finished,
@@ -134,6 +199,6 @@ void so_finished_streaming_pipeline_rejection(
 		*message = "Streaming pipeline '" + pipelineId + "' already finished";
 		return;
 	}
-	*code = finished.errorCode.empty() ? std::string("PIPELINE_FAILED") : finished.errorCode;
+	*code = so_streaming_pipeline_failure_code(finished);
 	*message = finished.error;
 }

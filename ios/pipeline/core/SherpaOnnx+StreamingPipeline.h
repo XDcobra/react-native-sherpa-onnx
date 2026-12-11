@@ -84,11 +84,22 @@ bool so_take_streaming_pipeline_stop_requested(
     const std::string &pipelineId,
     StreamingPipelineStopRequest *request = nullptr);
 
+// Like take, but leaves the request in place (the completion path removes it last, after it
+// recorded the final state, so a control call in between still sees the stop).
+bool so_peek_streaming_pipeline_stop_requested(
+    const std::string &pipelineId,
+    StreamingPipelineStopRequest *request = nullptr);
+// Removes the registry entry when it still holds [worker]. Stop and record the final state first,
+// so a control call never sees an id that is neither live nor finished.
+void so_drop_streaming_pipeline(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+
 // Finished-pipeline tombstones. A pipeline that completed (or was stopped) leaves the registry,
 // but control calls that arrive afterwards (a stop that raced the completion) must still answer
-// the same way: stop and status resolve, flush and reset reject (PIPELINE_NOT_RUNNING, or the
-// stored error code of a failed pipeline). The set is bounded; ids that are not in it and not in
-// the registry are unknown and keep PIPELINE_NOT_FOUND.
+// the same way: stop and status resolve, flush resolves unless the pipeline failed, and reset
+// rejects (PIPELINE_NOT_RUNNING, or the stored error code of a failed pipeline). The set is
+// bounded; ids that are not in it and not in the registry are unknown and keep PIPELINE_NOT_FOUND.
 // With onlyIfAbsent an existing record is kept (the completion path owns the final state).
 void so_record_finished_streaming_pipeline(
     const std::string &pipelineId,
@@ -108,6 +119,9 @@ StreamingPipelineStatus so_streaming_pipeline_final_status(
 void so_record_stopped_streaming_pipeline(
     const std::string &pipelineId,
     const std::shared_ptr<StreamingPipelineWorker> &worker);
+// Module code of a stored failure: its errorCode, else the `<MODULE>_PROVIDER_FAILED` prefix of the
+// message (as the JS handle extracts it), else PIPELINE_FAILED.
+std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &status);
 // Module code and message of a flush or reset that reaches a finished pipeline: the stored
 // error code (PIPELINE_FAILED when it has none) of a failed pipeline, otherwise PIPELINE_NOT_RUNNING.
 void so_finished_streaming_pipeline_rejection(

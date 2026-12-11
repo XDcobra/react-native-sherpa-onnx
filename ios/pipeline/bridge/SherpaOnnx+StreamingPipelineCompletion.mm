@@ -33,7 +33,7 @@ void so_start_streaming_pipeline_completion_watcher(
 
     StreamingPipelineStopRequest stopRequest;
     const bool stopRequested =
-        so_take_streaming_pipeline_stop_requested(pipelineId, &stopRequest);
+        so_peek_streaming_pipeline_stop_requested(pipelineId, &stopRequest);
     std::string reason;
     if (stopRequested && !stopRequest.errorBeforeStop.empty()) {
       // The worker had already failed when the stop arrived: report that
@@ -79,6 +79,7 @@ void so_start_streaming_pipeline_completion_watcher(
     });
 
     // Tombstone before the registry entry goes: a control call in between finds one or the other.
+    // The stop request is only looked up above; it is removed after the entry (below).
     // Only a run that ended in error keeps its error; the completion event above is unchanged.
     {
       StreamingPipelineStatus finalStatus = status;
@@ -95,7 +96,9 @@ void so_start_streaming_pipeline_completion_watcher(
         g_streaming_pipelines.erase(it);
       }
     }
-    // A stop that arrived after the worker ended left a request nobody reads.
+    // Removed last, after the final state is recorded and the entry is gone, so a control call in
+    // between still sees the stop. A stop that arrived after the worker ended left a request
+    // nobody reads; it goes here too.
     so_take_streaming_pipeline_stop_requested(pipelineId);
     worker->release();
   }).detach();

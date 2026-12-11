@@ -19,7 +19,7 @@ static void SherpaOnnxRejectFinishedPipelineControl(
 {
     std::string code, message;
     so_finished_streaming_pipeline_rejection(std::string([pipelineId UTF8String]), finished, &code, &message);
-    reject([NSString stringWithUTF8String:code.c_str()] ?: @"PIPELINE_NOT_RUNNING",
+    reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
            [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished", nil);
 }
 

@@ -39,7 +39,6 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     auto it = g_streaming_pipelines.find(pipelineId);
     if (it != g_streaming_pipelines.end()) {
       worker = it->second;
-      g_streaming_pipelines.erase(it);
     }
   }
   if (!worker) {
@@ -55,6 +54,7 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     std::this_thread::sleep_for(20ms);
   }
   so_record_stopped_streaming_pipeline(pipelineId, worker);
+  so_drop_streaming_pipeline(pipelineId, worker);
   worker->release();
 }
 

@@ -245,7 +245,7 @@ void RejectFinishedVadControl(
   RCTPromiseRejectBlock reject, const std::string &pid, const StreamingPipelineStatus &finished) {
   std::string code, message;
   so_finished_streaming_pipeline_rejection(pid, finished, &code, &message);
-  reject([NSString stringWithUTF8String:code.c_str()] ?: @"PIPELINE_NOT_RUNNING",
+  reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
          [NSString stringWithUTF8String:message.c_str()] ?: @"VAD pipeline already finished", nil);
 }
 } // namespace
@@ -515,6 +515,7 @@ void RejectFinishedVadControl(
   }
   if (staleWorker) {
     staleWorker->stop();
+    so_record_stopped_streaming_pipeline(staleWorker->pipelineId, staleWorker);
   }
 
   auto worker = std::make_shared<VadPipelineWorker>(
@@ -786,6 +787,7 @@ void RejectFinishedVadControl(
   SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::string pid = pipelineId ? [pipelineId UTF8String] : "";
   std::shared_ptr<VadPipelineWorker> worker;
+  bool workerRunning = false;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto it = g_vad_pipelines.find(pid);
@@ -803,7 +805,9 @@ void RejectFinishedVadControl(
       return;
     }
     worker = it->second.worker;
-    if (worker && worker->isRunning()) {
+    // Read once: the same answer decides the flushing flag and the path below.
+    workerRunning = worker && worker->isRunning();
+    if (workerRunning) {
       it->second.flushing = true;
     }
   }
@@ -811,7 +815,7 @@ void RejectFinishedVadControl(
     reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD worker not found", nil);
     return;
   }
-  if (!worker->isRunning()) {
+  if (!workerRunning) {
     // Ended but not stopped yet: the same answer as after the stop, whatever the event timing.
     const StreamingPipelineStatus ended = so_streaming_pipeline_final_status(pid, worker);
     if (ended.error.empty()) {
