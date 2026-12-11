@@ -59,6 +59,22 @@ static dispatch_queue_t SherpaAudioDecodeQueue(void) {
   return queue;
 }
 
+/**
+ * Concurrent queue for file ingests (as Android's decode thread pool): an ingest with
+ * backpressure 'block' waits for the readers of its live buffer (a player feeds it at playback
+ * speed, a paused one not at all), so it must not hold up the serial decode queue.
+ */
+static dispatch_queue_t SherpaAudioIngestQueue(void) {
+  static dispatch_once_t onceToken;
+  static dispatch_queue_t queue;
+  dispatch_once(&onceToken, ^{
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INITIATED, 0);
+    queue = dispatch_queue_create("com.sherpaonnx.audio-ingest", attr);
+  });
+  return queue;
+}
+
 /** Concurrent queue for saveAudioAsFile encodes: off the module thread, several saves can run at once. */
 static dispatch_queue_t SherpaAudioSaveQueue(void) {
   static dispatch_once_t onceToken;
@@ -2984,7 +3000,7 @@ static PaSaveError pa_encodeViaDecodeFile(
   __weak SherpaOnnx *weakSelf = self;
   std::string path = [sourcePath UTF8String];
 
-  dispatch_async(SherpaAudioDecodeQueue(), ^{
+  dispatch_async(SherpaAudioIngestQueue(), ^{
     int srcSampleRate = 0;
     int srcChannels = 0;
 
@@ -3004,13 +3020,16 @@ static PaSaveError pa_encodeViaDecodeFile(
           frameCount * outChannels,
           liveEntry->sampleRate,
           PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest),
-          useBackpressure
+          useBackpressure,
+          // A cancel ends a wait behind a reader that stopped (a paused player).
+          cancelFlag.get()
         );
         if (appendResult == PaLiveEntry::AppendResult::APPENDED) {
           status->framesIngested += frameCount;
           return;
         }
-        // Finalized, or released / moved while the ingest held it: stop decoding into it.
+        // Finalized, or released / moved while the ingest held it, or cancelled while it
+        // waited for room: stop decoding into it.
         cancelFlag->store(true);
       };
 
