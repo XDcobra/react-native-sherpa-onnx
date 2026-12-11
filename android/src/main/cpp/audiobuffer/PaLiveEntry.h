@@ -446,11 +446,15 @@ struct PaLiveEntry {
   /** Caps the spool (0 = keep all). Call before the first append. */
   void setSpoolMaxSeconds(double seconds) { spoolMaxSeconds = seconds > 0 ? seconds : 0; }
 
-  /** The oldest sample a read can still get: from the ring, or from the spool behind it. */
+  /**
+   * The oldest sample a read can still get: from the ring, or from the spool behind it. A
+   * spool that failed stopped taking samples, so what lies behind the ring is not retained
+   * (the spool ends before the ring's start, and a read across the gap would skip samples).
+   */
   int64_t oldestRetainedPos() const {
     const int64_t written = totalSamplesWritten.load();
     const int64_t ringOldest = written > windowCapacity ? written - windowCapacity : 0;
-    if (!hasActiveSpool) return ringOldest;
+    if (!hasActiveSpool || spoolFailed) return ringOldest;
     return std::min(ringOldest, spoolBaseSample.load());
   }
 

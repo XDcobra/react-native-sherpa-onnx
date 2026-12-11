@@ -186,3 +186,36 @@ TEST_F(SpoolFailureFixture, HealthySpoolStillMoves) {
   EXPECT_EQ(pa_get_offline_entry(off)->numSamples(), 3 * 16000);
   EXPECT_TRUE(pa_release_buffer(off));
 }
+
+TEST_F(SpoolFailureFixture, FailedSpoolRetainsOnlyTheRing) {
+  PaLiveSpoolOptions spool;
+  spool.path = Spool("retain.wav");
+  spool.temporary = true;
+  std::string id, code, msg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 1.0, spool, false, 0, &id, &code, &msg)) << msg;
+  auto live = pa_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  std::vector<float> chunk(16000, 0.5f);
+  size_t written = 0;
+  ASSERT_TRUE(
+      pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &code, &msg, &written));
+  EXPECT_EQ(written, chunk.size()) << "the exact count of the call";
+  ASSERT_TRUE(pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &code, &msg));
+  // A healthy spool keeps what the ring evicted.
+  EXPECT_FALSE(live->spoolFailed);
+  EXPECT_EQ(live->oldestRetainedPos(), 0);
+  {
+    FileSizeLimit limit(1);  // every further spool write fails
+    for (int k = 0; k < 3; ++k) {
+      ASSERT_TRUE(pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &code, &msg))
+          << msg;
+    }
+  }
+  ASSERT_TRUE(live->spoolFailed);
+  // What lies behind the ring is no longer retained: the spool ends before the ring starts.
+  const int64_t total = live->totalSamplesWritten.load();
+  EXPECT_EQ(total, 5 * 16000);
+  EXPECT_EQ(live->oldestRetainedPos(), total - live->windowCapacity);
+  live.reset();
+  EXPECT_TRUE(pa_release_buffer(id));
+}
