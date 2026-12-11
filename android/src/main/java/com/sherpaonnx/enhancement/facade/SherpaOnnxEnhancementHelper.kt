@@ -626,17 +626,17 @@ internal class SherpaOnnxEnhancementHelper(
 
     val inputEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
     if (inputEntry == null) {
-      promise.reject(
+      PipelineAudioRegistry.rejectMissingLive(
+        promise, audioInLiveBufferId, "Input live buffer",
         EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
-        "Input live buffer not found: $audioInLiveBufferId",
       )
       return
     }
     val outputEntry = PipelineAudioRegistry.getLive(audioOutLiveBufferId)
     if (outputEntry == null) {
-      promise.reject(
+      PipelineAudioRegistry.rejectMissingLive(
+        promise, audioOutLiveBufferId, "Output live buffer",
         EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
-        "Output live buffer not found: $audioOutLiveBufferId",
       )
       return
     }
@@ -724,12 +724,18 @@ internal class SherpaOnnxEnhancementHelper(
       }
       val liveAudioIn = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (liveAudioIn == null) {
-        promise.reject(EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND, "Input live buffer not found: $audioInLiveBufferId")
+        PipelineAudioRegistry.rejectMissingLive(
+          promise, audioInLiveBufferId, "Input live buffer",
+          EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
+        )
         return
       }
       val liveAudioOut = PipelineAudioRegistry.getLive(audioOutLiveBufferId)
       if (liveAudioOut == null) {
-        promise.reject(EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND, "Output live buffer not found: $audioOutLiveBufferId")
+        PipelineAudioRegistry.rejectMissingLive(
+          promise, audioOutLiveBufferId, "Output live buffer",
+          EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
+        )
         return
       }
 

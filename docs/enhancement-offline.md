@@ -369,6 +369,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement. |
 | `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
+| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`. |

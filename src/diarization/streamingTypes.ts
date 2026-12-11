@@ -141,6 +141,7 @@ export interface StreamingDiarizationEngine {
    * and writing detected speaker segments into `segmentOut`.
    * @throws {Error} `DIARIZATION_FAILED` — native streaming pipeline failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   startPipeline(
     audioIn: LiveAudioBufferIdSource,

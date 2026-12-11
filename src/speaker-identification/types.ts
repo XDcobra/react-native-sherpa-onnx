@@ -268,6 +268,7 @@ export interface SpeakerIdentificationEngine {
    * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `SPEAKER_IDENTIFICATION_LABEL_FAILED` — live labeling pipeline failed.
    * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   labelLiveSegments(
     audioIn: LiveAudioBufferIdSource,

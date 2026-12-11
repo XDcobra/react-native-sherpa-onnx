@@ -160,6 +160,12 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 
   auto inEntry = pa_get_live_entry(audioInIdStr);
   if (!inEntry) {
+    if (pa_is_live_invalidated(audioInIdStr)) {
+      reject(@"AUDIO_BUFFER_INVALIDATED",
+             [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInBufferId],
+             nil);
+      return;
+    }
     reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"Live audio buffer not found", nil);
     return;
   }

@@ -552,6 +552,12 @@ static NSString *const kOfflineSeparationOomMessage =
 
   auto liveAudioIn = pa_get_live_entry(audioInId);
   if (!liveAudioIn) {
+    if (pa_is_live_invalidated(audioInId)) {
+      reject(@"AUDIO_BUFFER_INVALIDATED",
+             [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
+             nil);
+      return;
+    }
     reject(@"SEPARATION_BUFFER_NOT_FOUND", @"Input live buffer not found", nil);
     return;
   }
@@ -572,6 +578,12 @@ static NSString *const kOfflineSeparationOomMessage =
     }
     auto liveAudioOut = pa_get_live_entry(outIdStr);
     if (!liveAudioOut) {
+      if (pa_is_live_invalidated(outIdStr)) {
+        reject(@"AUDIO_BUFFER_INVALIDATED",
+               [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", outId],
+               nil);
+        return;
+      }
       reject(@"SEPARATION_BUFFER_NOT_FOUND", @"Output live buffer not found", nil);
       return;
     }

@@ -308,7 +308,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         if (it == g_pa_live.end() || it->second == nullptr) {
             if (g_pa_invalidated_live_ids.find(inputBufferKey) != g_pa_invalidated_live_ids.end()) {
                 reject(@"AUDIO_BUFFER_INVALIDATED",
-                       [NSString stringWithFormat:@"Input live audio buffer is invalidated after transfer: %@", audioInLiveBufferId], nil);
+                       [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId], nil);
             } else {
                 reject(@"STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
                        [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInLiveBufferId], nil);

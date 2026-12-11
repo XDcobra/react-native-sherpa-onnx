@@ -124,6 +124,11 @@ static std::mutex g_tts_pipeline_mutex;
         std::lock_guard<std::mutex> lock(g_pa_mutex);
         auto it = g_pa_live.find(audioBufferKey);
         if (it == g_pa_live.end() || !it->second) {
+            if (g_pa_invalidated_live_ids.find(audioBufferKey) != g_pa_invalidated_live_ids.end()) {
+                reject(@"AUDIO_BUFFER_INVALIDATED",
+                       [NSString stringWithFormat:@"Output live audio buffer %@ was moved into an offline buffer and is no longer valid", audioOutLiveBufferId], nil);
+                return;
+            }
             reject(@"TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
                    [NSString stringWithFormat:@"Output live audio buffer not found: %@", audioOutLiveBufferId], nil);
             return;

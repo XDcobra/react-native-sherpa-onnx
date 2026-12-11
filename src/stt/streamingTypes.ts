@@ -176,6 +176,7 @@ export interface StreamingSttEngine {
    * - writes partials + committed segments to a live text buffer
    * @throws {Error} `STT_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed.
    * @throws {Error} `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` — live audio buffer is unknown.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` — live text buffer is unknown.
    * @throws {Error} `STT_PIPELINE_BUFFER_KIND_MISMATCH` — buffer is not the required live kind.
    * @throws {Error} `STT_PIPELINE_BUFFER_NOT_RECORDING` — live buffer is not recording.

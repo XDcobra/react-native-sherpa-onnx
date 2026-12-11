@@ -505,8 +505,14 @@ class SherpaOnnxVadHelper(
     }
     val inEntry = PipelineAudioRegistry.getLive(audioInBufferId)
     val outEntry = SegmentPipelineRegistry.getLive(segmentOutBufferId)
-    if (inEntry == null || outEntry == null) {
-      promise.reject(VadErrorCodes.BUFFER_NOT_FOUND, "Input/output buffer not found")
+    if (inEntry == null) {
+      PipelineAudioRegistry.rejectMissingLive(
+        promise, audioInBufferId, "Input live audio buffer", VadErrorCodes.BUFFER_NOT_FOUND,
+      )
+      return
+    }
+    if (outEntry == null) {
+      promise.reject(VadErrorCodes.BUFFER_NOT_FOUND, "Output live segment buffer not found: $segmentOutBufferId")
       return
     }
     val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()

@@ -446,6 +446,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Android, live audio with segmentation: input live audio buffer is unknown |
 | `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: output live text buffer is unknown |
 | `STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: live segment buffer is unknown |
+| `AUDIO_BUFFER_INVALIDATED` | Live audio with segmentation: the input live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (both platforms). |
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released **text** buffer id |
 | `TEXT_ALREADY_POPULATED` | iOS: `textOut` already filled; use a new empty buffer |

@@ -278,7 +278,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
           g_pa_invalidated_live_ids.end()) {
         reject(@"AUDIO_BUFFER_INVALIDATED",
                [NSString stringWithFormat:
-                   @"Input live audio buffer is invalidated after transfer: %@",
+                   @"Input live audio buffer %@ was moved into an offline buffer and is no longer valid",
                    audioInLiveBufferId],
                nil);
       } else {

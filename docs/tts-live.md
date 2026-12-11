@@ -225,6 +225,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `TTS_PIPELINE_INSTANCE_NOT_FOUND` | Unknown or destroyed TTS engine instance. |
 | `TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Input live text buffer id is missing or unknown. |
 | `TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Output live audio buffer id is missing or unknown. |
+| `AUDIO_BUFFER_INVALIDATED` | The output live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs. |
 | `TTS_PIPELINE_BUFFER_NOT_RECORDING` | The input text buffer or the output audio buffer is not recording. |
 | `TTS_PIPELINE_SAMPLE_RATE_MISMATCH` | Output buffer sample rate does not match the model. |
 | `TTS_PIPELINE_ALREADY_RUNNING` | A pipeline is already running for this engine. |

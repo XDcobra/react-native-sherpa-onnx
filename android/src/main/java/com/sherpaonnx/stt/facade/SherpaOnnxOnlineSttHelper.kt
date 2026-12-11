@@ -266,7 +266,9 @@ internal class SherpaOnnxOnlineSttHelper(
 
       val inputEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (inputEntry == null) {
-        promise.reject("STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND", "Input live audio buffer not found: $audioInLiveBufferId")
+        PipelineAudioRegistry.rejectMissingLive(
+          promise, audioInLiveBufferId, "Input live audio buffer", "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
+        )
         return
       }
 

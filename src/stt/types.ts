@@ -442,6 +442,7 @@ export interface SttEngine {
    * Segmentation policy is mandatory for this path.
    * @throws {Error} `STT_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
    * @throws {Error} `STT_TRANSCRIBE_FAILED` — live segment buffer missing or native pipeline failed.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   transcribe(
     audioIn: LiveAudioBufferIdSource,

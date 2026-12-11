@@ -57,7 +57,9 @@ internal class PcmPlayerService(
       val liveEntry = PipelineAudioRegistry.getLive(audioBufferId)
       val offlineEntry = PipelineAudioRegistry.getOffline(audioBufferId)
       if (liveEntry == null && offlineEntry == null) {
-        promise.reject("AUDIO_BUFFER_NOT_FOUND", "Audio buffer not found: $audioBufferId")
+        PipelineAudioRegistry.rejectMissingLive(
+          promise, audioBufferId, "Audio buffer", "AUDIO_BUFFER_NOT_FOUND",
+        )
         return
       }
 

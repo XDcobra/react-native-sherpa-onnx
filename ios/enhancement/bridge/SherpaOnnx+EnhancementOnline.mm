@@ -84,7 +84,7 @@
     if (inIt == g_pa_live.end()) {
       if (g_pa_invalidated_live_ids.find(inputIdStr) != g_pa_invalidated_live_ids.end()) {
         reject(@"AUDIO_BUFFER_INVALIDATED",
-               [NSString stringWithFormat:@"Input live buffer '%@' is invalidated after transfer", inputBufferId],
+               [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", inputBufferId],
                nil);
       } else {
         reject(@"AUDIO_BUFFER_NOT_FOUND",
@@ -99,7 +99,7 @@
     if (outIt == g_pa_live.end()) {
       if (g_pa_invalidated_live_ids.find(outputIdStr) != g_pa_invalidated_live_ids.end()) {
         reject(@"AUDIO_BUFFER_INVALIDATED",
-               [NSString stringWithFormat:@"Output live buffer '%@' is invalidated after transfer", outputBufferId],
+               [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", outputBufferId],
                nil);
       } else {
         reject(@"AUDIO_BUFFER_NOT_FOUND",

@@ -291,6 +291,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — live identify pipeline failed.
    * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   identify(
     audioIn: LiveAudioBufferIdSource,

@@ -157,6 +157,7 @@ export interface SeparationEngine {
    * @throws {Error} `SEPARATION_INVALID_ARGUMENT` — live/offline overload mismatch or bad stem count.
    * @throws {Error} `SEPARATION_FAILED` — live segment buffer missing or native pipeline failed.
    * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   separate(
     audioIn: LiveAudioBufferIdSource,

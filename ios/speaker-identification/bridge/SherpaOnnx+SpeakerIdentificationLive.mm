@@ -87,6 +87,14 @@
 
   auto inputEntry = pa_get_live_entry(audioInIdStr);
   if (!inputEntry) {
+    if (pa_is_live_invalidated(audioInIdStr)) {
+      reject(
+        @"AUDIO_BUFFER_INVALIDATED",
+        [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
+        nil
+      );
+      return;
+    }
     reject(
       @"SPEAKER_IDENTIFICATION_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
       [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInLiveBufferId],

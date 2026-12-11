@@ -45,9 +45,8 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
 
       val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (audioEntry == null) {
-        promise.reject(
-          LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-          "Input live audio buffer not found: $audioInLiveBufferId",
+        PipelineAudioRegistry.rejectMissingLive(
+          promise, audioInLiveBufferId, "Input live audio buffer", LanguageIdErrorCodes.BUFFER_NOT_FOUND,
         )
         return
       }

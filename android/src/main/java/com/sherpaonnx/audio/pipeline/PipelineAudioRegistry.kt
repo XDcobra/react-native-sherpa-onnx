@@ -490,6 +490,21 @@ object PipelineAudioRegistry {
   fun isInvalidatedLiveBuffer(bufferId: String): Boolean =
     AudioBufferNative.nativeIsInvalidatedLive(bufferId)
 
+  /**
+   * Rejects [promise] for a live buffer id that failed to resolve: `AUDIO_BUFFER_INVALIDATED` when the
+   * id was moved into an offline buffer, [notFoundCode] otherwise.
+   */
+  fun rejectMissingLive(
+    promise: com.facebook.react.bridge.Promise,
+    bufferId: String,
+    label: String,
+    notFoundCode: String,
+  ) {
+    val failure =
+      LiveLookupFailure.resolve(isInvalidatedLiveBuffer(bufferId), bufferId, label, notFoundCode)
+    promise.reject(failure.code, failure.message)
+  }
+
   fun isOffline(bufferId: String): Boolean = AudioBufferNative.nativeIsOffline(bufferId)
 
   fun isLive(bufferId: String): Boolean = AudioBufferNative.nativeIsLive(bufferId)

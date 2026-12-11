@@ -671,6 +671,7 @@ export interface TtsEngine {
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
    * @throws {Error} `TTS_LEXICON_MISSING` — the model has no text frontend (`acceptsText` is false) and no `tokens` / `phonemeCodepoints` were given.
    * @throws {Error} `TTS_INTERNAL_ERROR` — live speech-domain segment buffer missing.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   synthesize(
     textIn: LiveTextBufferIdSource,

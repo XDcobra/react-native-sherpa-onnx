@@ -40,9 +40,8 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
 
       val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (audioEntry == null) {
-        promise.reject(
-          ERR_AUDIO_NOT_FOUND,
-          "Input live audio buffer not found: $audioInLiveBufferId",
+        PipelineAudioRegistry.rejectMissingLive(
+          promise, audioInLiveBufferId, "Input live audio buffer", ERR_AUDIO_NOT_FOUND,
         )
         return
       }

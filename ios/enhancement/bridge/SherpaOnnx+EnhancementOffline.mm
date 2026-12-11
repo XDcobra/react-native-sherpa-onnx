@@ -449,11 +449,23 @@ static NSString *const kOfflineEnhancementOomMessage =
 
   auto liveAudioIn = pa_get_live_entry(audioInId);
   if (!liveAudioIn) {
+    if (pa_is_live_invalidated(audioInId)) {
+      reject(@"AUDIO_BUFFER_INVALIDATED",
+             [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
+             nil);
+      return;
+    }
     reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND", @"Input live buffer not found", nil);
     return;
   }
   auto liveAudioOut = pa_get_live_entry(audioOutId);
   if (!liveAudioOut) {
+    if (pa_is_live_invalidated(audioOutId)) {
+      reject(@"AUDIO_BUFFER_INVALIDATED",
+             [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", audioOutLiveBufferId],
+             nil);
+      return;
+    }
     reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND", @"Output live buffer not found", nil);
     return;
   }

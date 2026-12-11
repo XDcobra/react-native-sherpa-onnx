@@ -253,6 +253,7 @@ type EnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * @throws {Error} `ENHANCEMENT_FAILED` — live segment buffer missing or native pipeline failed.
    * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
    * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — live audio buffer is unknown.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */
   enhance(
     audioIn: LiveAudioBufferIdSource,
