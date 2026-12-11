@@ -84,16 +84,32 @@ object SegmentPipelineRegistry {
     return entry
   }
 
+  private val nativeCodedMessage = Regex("^(SEGMENT_[A-Z0-9_]+): (.*)$", RegexOption.DOT_MATCHES_ALL)
+
+  /** Splits a native "CODE: message" error; an uncoded one is a native failure (SEGMENT_INTERNAL_ERROR). */
+  private fun nativeCodedException(raw: String?, fallback: String): SegmentPipelineException {
+    val text = raw?.takeIf { it.isNotBlank() } ?: fallback
+    val coded = nativeCodedMessage.matchEntire(text)
+    return if (coded != null) {
+      SegmentPipelineException(coded.groupValues[1], coded.groupValues[2])
+    } else {
+      SegmentPipelineException(SegmentErrorCodes.INTERNAL_ERROR, text)
+    }
+  }
+
   fun createOfflineFromLive(
     liveBufferId: String,
     mode: String = "fullIfSpooled",
   ): OfflineSegmentEntry {
     val id =
-      SegmentBufferNative.nativeCreateOfflineFromLive(liveBufferId, mode)
-        ?: throw SegmentPipelineException(
-          SegmentErrorCodes.INVALID_ARGUMENT,
-          "createOfflineFromLive failed for $liveBufferId mode=$mode",
-        )
+      try {
+        SegmentBufferNative.nativeCreateOfflineFromLive(liveBufferId, mode)
+      } catch (e: IllegalStateException) {
+        throw nativeCodedException(e.message, "createOfflineFromLive failed for $liveBufferId mode=$mode")
+      } ?: throw SegmentPipelineException(
+        SegmentErrorCodes.INVALID_ARGUMENT,
+        "createOfflineFromLive failed for $liveBufferId mode=$mode",
+      )
     val entry = OfflineSegmentEntry.wrap(id) ?: OfflineSegmentEntry(id, null)
     offlineMap[id] = entry
     return entry
@@ -104,7 +120,13 @@ object SegmentPipelineRegistry {
     liveBufferId: String,
     mode: String = "fullIfSpooled",
   ) {
-    if (!SegmentBufferNative.nativePopulateOfflineFromLive(targetOfflineId, liveBufferId, mode)) {
+    val populated =
+      try {
+        SegmentBufferNative.nativePopulateOfflineFromLive(targetOfflineId, liveBufferId, mode)
+      } catch (e: IllegalStateException) {
+        throw nativeCodedException(e.message, "populateOfflineFromLiveIfEmpty failed target=$targetOfflineId live=$liveBufferId")
+      }
+    if (!populated) {
       throw SegmentPipelineException(
         SegmentErrorCodes.INVALID_ARGUMENT,
         "populateOfflineFromLiveIfEmpty failed target=$targetOfflineId live=$liveBufferId",
