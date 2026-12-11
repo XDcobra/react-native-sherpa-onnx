@@ -51,14 +51,20 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
-        promise.reject(ERR_INVALID, "attachedSegmentationEngineId is required")
+        promise.reject(
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId is required",
+        )
         return
       }
 
       val segmentLiveBufferId =
         options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
-        promise.reject(ERR_INVALID, "segmentLiveBufferId is required")
+        promise.reject(
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId is required",
+        )
         return
       }
 
@@ -76,7 +82,14 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         SPEAKER_IDENTIFICATION_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, segmentsOutLiveBufferId),
       ) { lease ->
-        livePipelines.stopActive(instanceId)
+        if (!livePipelines.stopActive(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING",
+            "Speaker identification pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val pipelineId = "sid_live_" + java.util.UUID.randomUUID().toString()
         val worker = SpeakerIdentificationOfflineLivePipelineWorker(
           pipelineId = pipelineId,

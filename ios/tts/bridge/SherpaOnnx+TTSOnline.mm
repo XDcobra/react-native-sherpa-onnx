@@ -86,10 +86,14 @@ static std::mutex g_tts_pipeline_mutex;
 
     NSString *attachedSegmentationEngineId = attachedSegmentationEngineIdValue;
     if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
-        reject(@"TTS_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
+        reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.attachedSegmentationEngineId is required", nil);
         return;
     }
     NSString *segmentLiveBufferId = segmentLiveBufferIdValue;
+    if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
+        reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.segmentLiveBufferId is required", nil);
+        return;
+    }
 
     std::string instanceKey = [instanceId UTF8String];
     std::string textBufferKey = [textInLiveBufferId UTF8String];

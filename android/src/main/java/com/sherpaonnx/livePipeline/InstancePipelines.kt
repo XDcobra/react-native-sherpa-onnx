@@ -31,13 +31,24 @@ internal class InstancePipelines {
     return StreamingPipelineRegistry.get(pipelineId)?.isRunning == true
   }
 
-  /** Stops the pipeline of [instanceId] and waits until the registry dropped it. */
-  fun stopActive(instanceId: String) {
-    ActivePipelineStop.stopForInstance(instanceId = instanceId, activeByInstance = active)
-  }
+  /**
+   * Stops the pipeline of [instanceId] and waits until the registry dropped it. False when it
+   * still runs after the wait: the start that replaces it is rejected with the module's
+   * `<MODULE>_PIPELINE_ALREADY_RUNNING` instead of running next to it on the same engine.
+   */
+  fun stopActive(instanceId: String, timeoutMs: Long = STOP_TIMEOUT_MS): Boolean =
+    ActivePipelineStop.stopForReplace(
+      instanceId = instanceId,
+      activeByInstance = active,
+      timeoutMs = timeoutMs,
+    )
 
   /** Stops every tracked pipeline (module shutdown). */
   fun stopAll() {
     for (id in active.keys.toList()) stopActive(id)
+  }
+
+  private companion object {
+    const val STOP_TIMEOUT_MS = 120_000L
   }
 }

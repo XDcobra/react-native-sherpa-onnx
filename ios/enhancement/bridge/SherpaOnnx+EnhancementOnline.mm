@@ -106,7 +106,13 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
     return;
   }
 
-  EnhancementOnlinePipelines().stopActive(instanceIdStr);
+  if (!EnhancementOnlinePipelines().stopActive(instanceIdStr)) {
+    // The old pipeline still runs after the wait: do not run a second one on the same engine.
+    reject(@"ENHANCEMENT_PIPELINE_ALREADY_RUNNING",
+           [NSString stringWithFormat:@"Enhancement pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
+           nil);
+    return;
+  }
   auto worker = std::make_shared<EnhancementPipelineWorker>(
       wrapper, lease.liveAudio(0), lease.cursor(0), lease.liveAudio(1));
   // The worker owns the cursor from here on (it releases it even if it never runs).

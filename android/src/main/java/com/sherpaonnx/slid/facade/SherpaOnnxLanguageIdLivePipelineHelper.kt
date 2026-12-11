@@ -48,8 +48,8 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
-          LanguageIdErrorCodes.INVALID_ARGUMENT,
-          "attachedSegmentationEngineId is required",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId is required",
         )
         return
       }
@@ -58,8 +58,8 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
         promise.reject(
-          LanguageIdErrorCodes.INVALID_ARGUMENT,
-          "segmentLiveBufferId is required",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId is required",
         )
         return
       }
@@ -84,7 +84,14 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         LANGUAGE_ID_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId, targetSegmentLiveBufferId),
       ) { lease ->
-        livePipelines.stopActive(instanceId)
+        if (!livePipelines.stopActive(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "LANGUAGE_ID_PIPELINE_ALREADY_RUNNING",
+            "Language ID pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val pipelineId = "slid_live_" + java.util.UUID.randomUUID().toString()
         val worker = SlidOfflineLivePipelineWorker(
           pipelineId = pipelineId,

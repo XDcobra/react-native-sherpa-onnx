@@ -45,8 +45,8 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
-          AudioTaggingErrorCodes.INVALID_ARGUMENT,
-          "attachedSegmentationEngineId is required",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId is required",
         )
         return
       }
@@ -55,8 +55,8 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
         options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
         promise.reject(
-          AudioTaggingErrorCodes.INVALID_ARGUMENT,
-          "segmentLiveBufferId is required",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId is required",
         )
         return
       }
@@ -89,7 +89,14 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
           }
         val effectiveTopK = (topKOverride ?: instance.defaultTopK).coerceAtLeast(1)
 
-        audioTaggingHelper.stopActiveLivePipeline(instanceId)
+        if (!audioTaggingHelper.stopActiveLivePipeline(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "AUDIO_TAGGING_PIPELINE_ALREADY_RUNNING",
+            "Audio tagging pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
 
         val pipelineId = "at_live_" + java.util.UUID.randomUUID().toString()
         val worker = AudioTaggingOfflineLivePipelineWorker(

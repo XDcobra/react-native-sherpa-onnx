@@ -49,13 +49,15 @@ internal class SherpaOnnxSeparationHelper(
 
   private fun separationGateKey(instanceId: String): String = "sep:$instanceId"
 
-  private fun stopActiveLivePipeline(instanceId: String) {
-    ActivePipelineStop.stopForInstance(
+  /**
+   * Stops the live pipeline of the instance and waits for it. False when it still runs after the
+   * wait: a start that replaces it is rejected, never run next to it on the same engine.
+   */
+  private fun stopActiveLivePipeline(instanceId: String): Boolean =
+    ActivePipelineStop.stopForReplace(
       instanceId = instanceId,
       activeByInstance = activeLivePipelineByInstance,
-      removeFromRegistry = false,
     )
-  }
 
   private fun processSeparationGated(
     instanceId: String,
@@ -561,7 +563,14 @@ internal class SherpaOnnxSeparationHelper(
       val ids = arrayOf(audioInLiveBufferId, segmentLiveBufferId, *audioOutIds.toTypedArray())
       promise.withLiveStart(spec, ids) { lease ->
         val pipelineId = "live_offline_sep_${UUID.randomUUID()}"
-        stopActiveLivePipeline(instanceId)
+        if (!stopActiveLivePipeline(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "SEPARATION_PIPELINE_ALREADY_RUNNING",
+            "Separation pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val worker = SeparationOfflineLivePipelineWorker(
           pipelineId = pipelineId,
           attachedSegmentationEngineId = attachedSegmentationEngineId,

@@ -238,7 +238,13 @@ SoInstancePipelines &DiarizationLivePipelines() {
       [strongSelf sendEventWithName:@"SherpaOnnxDiarizationEvent" body:event];
     };
 
-    DiarizationLivePipelines().stopActive(instId);
+    if (!DiarizationLivePipelines().stopActive(instId)) {
+      // The old pipeline still runs after the wait: do not run a second one on the same engine.
+      reject(@"DIARIZATION_PIPELINE_ALREADY_RUNNING",
+             [NSString stringWithFormat:@"Diarization pipeline already running for instance: %@ (the previous one did not stop in time)", [NSString stringWithUTF8String:instId.c_str()]],
+             nil);
+      return;
+    }
     auto worker = std::make_shared<DiarizationStreamingPipelineWorker>(
         instId, lease.liveAudio(0), lease.cursor(0), config, emitEvent);
     // The worker owns the cursor from here on (it releases it even if it never runs).

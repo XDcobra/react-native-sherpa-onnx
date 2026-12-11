@@ -22,6 +22,26 @@
 #include <thread>
 #include <unordered_map>
 
+/**
+ * Stops `worker`, waits up to `timeout` and, once it stopped, records its final state, drops it
+ * from the registry and releases it. False when it still runs (nothing recorded or dropped).
+ */
+inline bool so_stop_pipeline_for_replace(const std::string &pipelineId,
+                                         const std::shared_ptr<StreamingPipelineWorker> &worker,
+                                         std::chrono::milliseconds timeout = std::chrono::seconds(120)) {
+  so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
+  worker->stop();
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (worker->isRunning() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  if (worker->isRunning()) return false;
+  so_record_stopped_streaming_pipeline(pipelineId, worker);
+  so_drop_streaming_pipeline(pipelineId, worker);
+  worker->release();
+  return true;
+}
+
 class SoInstancePipelines {
  public:
   /** Remembers `pipelineId` as the live pipeline of `instanceId` (after it started). */
@@ -42,15 +62,17 @@ class SoInstancePipelines {
   /**
    * Stops the pipeline of `instanceId` (if one is registered), records its final state and drops
    * it from the registry: the same stop -> record -> drop as a replaced pipeline elsewhere.
+   * False when it still runs after `timeout` (it stays tracked and registered): the start that
+   * replaces it is rejected with `<MODULE>_PIPELINE_ALREADY_RUNNING`, never run next to it.
    */
-  void stopActive(const std::string &instanceId) {
+  bool stopActive(const std::string &instanceId,
+                  std::chrono::milliseconds timeout = std::chrono::seconds(120)) {
     std::string pipelineId;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       auto it = active_.find(instanceId);
-      if (it == active_.end()) return;
+      if (it == active_.end()) return true;
       pipelineId = it->second;
-      active_.erase(it);
     }
     std::shared_ptr<StreamingPipelineWorker> worker;
     {
@@ -58,17 +80,13 @@ class SoInstancePipelines {
       auto it = g_streaming_pipelines.find(pipelineId);
       if (it != g_streaming_pipelines.end()) worker = it->second;
     }
-    if (!worker) return;  // finished and dropped already
-    so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
-    worker->stop();
-    using namespace std::chrono_literals;
-    const auto deadline = std::chrono::steady_clock::now() + 120s;
-    while (worker->isRunning() && std::chrono::steady_clock::now() < deadline) {
-      std::this_thread::sleep_for(20ms);
+    if (worker && !so_stop_pipeline_for_replace(pipelineId, worker, timeout)) {
+      return false;  // still running: stays tracked
     }
-    so_record_stopped_streaming_pipeline(pipelineId, worker);
-    so_drop_streaming_pipeline(pipelineId, worker);
-    worker->release();
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = active_.find(instanceId);
+    if (it != active_.end() && it->second == pipelineId) active_.erase(it);
+    return true;
   }
 
  private:

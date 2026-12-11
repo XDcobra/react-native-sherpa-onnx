@@ -50,13 +50,15 @@ internal class SherpaOnnxAudioTaggingHelper(
     activeLivePipelineByInstance.remove(instanceId, pipelineId)
   }
 
-  fun stopActiveLivePipeline(instanceId: String) {
-    ActivePipelineStop.stopForInstance(
+  /**
+   * Stops the live pipeline of the instance and waits for it. False when it still runs after the
+   * wait: a start that replaces it is rejected, never run next to it on the same engine.
+   */
+  fun stopActiveLivePipeline(instanceId: String): Boolean =
+    ActivePipelineStop.stopForReplace(
       instanceId = instanceId,
       activeByInstance = activeLivePipelineByInstance,
-      removeFromRegistry = false,
     )
-  }
 
   fun shutdown() {
     for (id in activeLivePipelineByInstance.keys.toList()) {

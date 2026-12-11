@@ -378,7 +378,14 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
     promise.withLiveStart(PUNCTUATION_ONLINE_START, arrayOf(inputBufferId, outputBufferId)) { lease ->
       try {
-        livePipelines.stopActive(instanceId)
+        if (!livePipelines.stopActive(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "PUNCTUATION_PIPELINE_ALREADY_RUNNING",
+            "Punctuation pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val worker = PunctuationPipelineWorker(
           pipelineId = "punct_pipeline_${UUID.randomUUID()}",
           instanceId = instanceId,

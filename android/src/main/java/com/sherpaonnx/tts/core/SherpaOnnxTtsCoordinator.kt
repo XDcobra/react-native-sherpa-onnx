@@ -109,10 +109,20 @@ internal class SherpaOnnxTtsCoordinator(
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
-        promise.reject("TTS_INVALID_ARGUMENT", "attachedSegmentationEngineId is required")
+        promise.reject(
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId is required",
+        )
         return
       }
       val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
+      if (segmentLiveBufferId.isEmpty()) {
+        promise.reject(
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId is required",
+        )
+        return
+      }
 
       val inst = repository.get(instanceId)
       if (inst == null || !inst.hasEngine()) {

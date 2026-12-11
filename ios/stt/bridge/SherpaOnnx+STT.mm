@@ -570,28 +570,20 @@ SoInstancePipelines &SttOfflineLivePipelines() {
         reject(kSttErrInstanceNotFound, @"instanceId is required", nil);
         return;
     }
-    if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
-        reject(kSttErrInvalidArgument, @"audioInLiveBufferId is required", nil);
-        return;
-    }
-    if (textOutLiveBufferId == nil || [textOutLiveBufferId length] == 0) {
-        reject(kSttErrInvalidArgument, @"textOutLiveBufferId is required", nil);
-        return;
-    }
 
     if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
-        reject(kSttErrInvalidArgument, @"options.attachedSegmentationEngineId is required", nil);
+        reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.attachedSegmentationEngineId is required", nil);
         return;
     }
 
     if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
-        reject(kSttErrInvalidArgument, @"options.segmentLiveBufferId is required", nil);
+        reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.segmentLiveBufferId is required", nil);
         return;
     }
 
     std::string instanceIdStr = [instanceId UTF8String];
-    std::string audioInIdStr = [audioInLiveBufferId UTF8String];
-    std::string textOutIdStr = [textOutLiveBufferId UTF8String];
+    std::string audioInIdStr = (audioInLiveBufferId ? [audioInLiveBufferId UTF8String] : "");
+    std::string textOutIdStr = (textOutLiveBufferId ? [textOutLiveBufferId UTF8String] : "");
     std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
     std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 

@@ -186,6 +186,6 @@ describe('busy policy of the pipeline starters', () => {
       /so_mark_streaming_pipeline_stop_requested[\s\S]*worker->stop\(\)[\s\S]*so_record_stopped_streaming_pipeline[\s\S]*so_drop_streaming_pipeline/
     );
     const android = read(J + 'livePipeline/InstancePipelines.kt');
-    expect(android).toContain('ActivePipelineStop.stopForInstance(');
+    expect(android).toContain('ActivePipelineStop.stopForReplace(');
   });
 });

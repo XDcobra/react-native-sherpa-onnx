@@ -52,13 +52,15 @@ internal class SherpaOnnxEnhancementHelper(
   private val activeLivePipelineByInstance = ConcurrentHashMap<String, String>()
   private val activeOnlinePipelineByInstance = ConcurrentHashMap<String, String>()
 
-  private fun stopActiveLivePipeline(instanceId: String) {
-    ActivePipelineStop.stopForInstance(
+  /**
+   * Stops the live pipeline of the instance and waits for it. False when it still runs after the
+   * wait: a start that replaces it is rejected, never run next to it on the same engine.
+   */
+  private fun stopActiveLivePipeline(instanceId: String): Boolean =
+    ActivePipelineStop.stopForReplace(
       instanceId = instanceId,
       activeByInstance = activeLivePipelineByInstance,
-      removeFromRegistry = false,
     )
-  }
 
   private fun stopActiveOnlinePipeline(instanceId: String) {
     ActivePipelineStop.stopForInstance(
@@ -730,7 +732,14 @@ internal class SherpaOnnxEnhancementHelper(
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, audioOutLiveBufferId),
       ) { lease ->
         val pipelineId = "live_offline_enh_${UUID.randomUUID()}"
-        stopActiveLivePipeline(instanceId)
+        if (!stopActiveLivePipeline(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "ENHANCEMENT_PIPELINE_ALREADY_RUNNING",
+            "Enhancement pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val worker = EnhancementOfflineLivePipelineWorker(
           pipelineId = pipelineId,
           attachedSegmentationEngineId = attachedSegmentationEngineId,

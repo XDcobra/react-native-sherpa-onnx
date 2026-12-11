@@ -223,7 +223,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
         }
       }
     } catch (const std::exception &e) {
-      if (so_output_finished(output_)) {
+      if (so_is_output_write_error(e) && so_output_finished(output_)) {
         // A write into a finalized output: the pipeline ends normally.
         outputFinalized_.store(true);
       } else {
@@ -285,7 +285,11 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     if (srcMeta != nil) {
       [meta addEntriesFromDictionary:srcMeta];
     }
-    output_->commitSegment(outText, {}, {}, "punctuation_stream", txtMetaJsonFromDict(meta));
+    try {
+      output_->commitSegment(outText, {}, {}, "punctuation_stream", txtMetaJsonFromDict(meta));
+    } catch (const std::runtime_error &e) {
+      throw SoOutputWriteError(e.what());
+    }
     unitsWritten_ += (int64_t)outText.size();
   }
 
@@ -629,7 +633,13 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   }
 
   const std::string instanceIdStr = instanceId.UTF8String ?: "";
-  StreamingPunctuationPipelines().stopActive(instanceIdStr);
+  if (!StreamingPunctuationPipelines().stopActive(instanceIdStr)) {
+    // The old pipeline still runs after the wait: do not run a second one on the same engine.
+    reject(@"PUNCTUATION_PIPELINE_ALREADY_RUNNING",
+           [NSString stringWithFormat:@"Punctuation pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
+           nil);
+    return;
+  }
   const std::string normalization =
       punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
   auto worker = std::make_shared<PunctuationPipelineWorker>(

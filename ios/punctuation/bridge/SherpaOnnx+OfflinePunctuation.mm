@@ -498,28 +498,20 @@ SoInstancePipelines &PunctuationLivePipelines() {
     reject(kInvalidArg, @"instanceId is required", nil);
     return;
   }
-  if (textInLiveBufferId == nil || [textInLiveBufferId length] == 0) {
-    reject(kInvalidArg, @"textInLiveBufferId is required", nil);
-    return;
-  }
-  if (textOutLiveBufferId == nil || [textOutLiveBufferId length] == 0) {
-    reject(kInvalidArg, @"textOutLiveBufferId is required", nil);
-    return;
-  }
 
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
-    reject(kInvalidArg, @"options.attachedSegmentationEngineId is required", nil);
+    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
-    reject(kInvalidArg, @"options.segmentLiveBufferId is required", nil);
+    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.segmentLiveBufferId is required", nil);
     return;
   }
 
   std::string instanceIdStr = [instanceId UTF8String];
-  std::string textInIdStr = [textInLiveBufferId UTF8String];
-  std::string textOutIdStr = [textOutLiveBufferId UTF8String];
+  std::string textInIdStr = (textInLiveBufferId ? [textInLiveBufferId UTF8String] : "");
+  std::string textOutIdStr = (textOutLiveBufferId ? [textOutLiveBufferId UTF8String] : "");
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
   const std::string textInputNormalizationMode =
@@ -552,7 +544,13 @@ SoInstancePipelines &PunctuationLivePipelines() {
   }
 
   try {
-    PunctuationLivePipelines().stopActive(instanceIdStr);
+    if (!PunctuationLivePipelines().stopActive(instanceIdStr)) {
+      // The old pipeline still runs after the wait: do not run a second one on the same engine.
+      reject(@"PUNCTUATION_PIPELINE_ALREADY_RUNNING",
+             [NSString stringWithFormat:@"Punctuation pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
+             nil);
+      return;
+    }
     std::string pipelineId = std::string("punct_offline_live_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 

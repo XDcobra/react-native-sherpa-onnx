@@ -708,9 +708,13 @@ internal class SherpaOnnxDiarizationHelper(
         val map = Arguments.createMap()
         map.putBoolean("success", true)
         ProviderErrors.putExecutionProvider(map, result)
-        (result["sampleRate"] as? Number)?.toInt()?.let {
-          map.putInt("sampleRate", it)
-          if (it > 0) streamingSampleRates[instanceId] = it else streamingSampleRates.remove(instanceId)
+        val initRate = (result["sampleRate"] as? Number)?.toInt()
+        initRate?.let { map.putInt("sampleRate", it) }
+        // A re-init that reports no rate must not keep the rate of the previous model.
+        if (initRate != null && initRate > 0) {
+          streamingSampleRates[instanceId] = initRate
+        } else {
+          streamingSampleRates.remove(instanceId)
         }
         (result["maxSpeakers"] as? Number)?.toInt()?.let { map.putInt("maxSpeakers", it) }
         (result["feedSamples"] as? Number)?.toInt()?.let { map.putInt("feedSamples", it) }
@@ -782,7 +786,14 @@ internal class SherpaOnnxDiarizationHelper(
         ?.getDouble("chunkSize")?.toInt() ?: 4096
 
       try {
-        livePipelines.stopActive(instanceId)
+        if (!livePipelines.stopActive(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "DIARIZATION_PIPELINE_ALREADY_RUNNING",
+            "Diarization pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         var workerRef: DiarizationStreamingPipelineWorker? = null
         val worker = DiarizationStreamingPipelineWorker(
           instanceId = instanceId,

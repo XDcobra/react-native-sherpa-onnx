@@ -7,6 +7,7 @@
 #include "SoReject.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
 #include "../core/AudioTaggingBridgeState.h"
@@ -20,19 +21,24 @@
 
 namespace {
 
-void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
+/**
+ * Stops the live pipeline of the instance, waits and drops it. False when it still runs after the
+ * wait (it stays registered and tracked): a start that replaces it is rejected, never run next to
+ * it on the same engine.
+ */
+bool StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   std::string pipelineId;
   {
     std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
     auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
     if (it == sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end()) {
-      return;
+      return true;
     }
     pipelineId = it->second->activeLivePipelineId;
     it->second->activeLivePipelineId.clear();
   }
   if (pipelineId.empty()) {
-    return;
+    return true;
   }
 
   std::shared_ptr<StreamingPipelineWorker> worker;
@@ -44,20 +50,19 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     }
   }
   if (!worker) {
-    return;
+    return true;
   }
 
-  so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
-  worker->stop();
-
-  using namespace std::chrono_literals;
-  const auto deadline = std::chrono::steady_clock::now() + 120s;
-  while (worker->isRunning() && std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::sleep_for(20ms);
+  if (!so_stop_pipeline_for_replace(pipelineId, worker)) {
+    // Still running: keep it tracked so a later stop or release finds it.
+    {
+      std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
+      auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
+      if (it != sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end()) it->second->activeLivePipelineId = pipelineId;
+    }
+    return false;
   }
-  so_record_stopped_streaming_pipeline(pipelineId, worker);
-  so_drop_streaming_pipeline(pipelineId, worker);
-  worker->release();
+  return true;
 }
 
 }  // namespace
@@ -83,28 +88,20 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
-  if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"audioInLiveBufferId is required", nil);
-    return;
-  }
-  if (textOutLiveBufferId == nil || [textOutLiveBufferId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"textOutLiveBufferId is required", nil);
-    return;
-  }
 
   if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"options.attachedSegmentationEngineId is required", nil);
+    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.attachedSegmentationEngineId is required", nil);
     return;
   }
 
   if (segmentLiveBufferId == nil || [segmentLiveBufferId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"options.segmentLiveBufferId is required", nil);
+    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.segmentLiveBufferId is required", nil);
     return;
   }
 
   std::string instanceIdStr = [instanceId UTF8String];
-  std::string audioInIdStr = [audioInLiveBufferId UTF8String];
-  std::string textOutIdStr = [textOutLiveBufferId UTF8String];
+  std::string audioInIdStr = (audioInLiveBufferId ? [audioInLiveBufferId UTF8String] : "");
+  std::string textOutIdStr = (textOutLiveBufferId ? [textOutLiveBufferId UTF8String] : "");
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
@@ -142,7 +139,13 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   }
 
   try {
-    StopActiveAudioTaggingLivePipeline(instanceIdStr);
+    if (!StopActiveAudioTaggingLivePipeline(instanceIdStr)) {
+      // The old pipeline still runs after the wait: do not run a second one on the same engine.
+      reject(@"AUDIO_TAGGING_PIPELINE_ALREADY_RUNNING",
+             [NSString stringWithFormat:@"Audio tagging pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
+             nil);
+      return;
+    }
 
     std::string pipelineId =
       std::string("at_live_") +

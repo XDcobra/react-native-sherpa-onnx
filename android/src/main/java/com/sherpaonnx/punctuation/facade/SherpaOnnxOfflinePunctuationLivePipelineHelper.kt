@@ -41,8 +41,8 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
-          "PUNCTUATION_INVALID_ARGUMENT",
-          "attachedSegmentationEngineId is required"
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId is required",
         )
         return
       }
@@ -50,8 +50,8 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
       val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
         promise.reject(
-          "PUNCTUATION_INVALID_ARGUMENT",
-          "segmentLiveBufferId is required"
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
+          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId is required",
         )
         return
       }
@@ -68,7 +68,14 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         PUNCTUATION_OFFLINE_LIVE_START,
         arrayOf(textInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
       ) { _ ->
-        livePipelines.stopActive(instanceId)
+        if (!livePipelines.stopActive(instanceId)) {
+          // The old pipeline still runs after the wait: do not run a second one on the same engine.
+          promise.reject(
+            "PUNCTUATION_PIPELINE_ALREADY_RUNNING",
+            "Punctuation pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val textInputNormalization =
           if (options.hasKey("textInputNormalization")) {
             options.getString("textInputNormalization")
