@@ -25,6 +25,12 @@ EnhancementPipelineWorker::~EnhancementPipelineWorker() {
     inputEntry_->releaseCursor(cursorId_);
     cursorId_ = -1;
   }
+  // A worker whose run loop never ended (start failed after it registered) still has its
+  // listener, which would call into a destroyed worker.
+  if (appendListenerToken_ >= 0 && inputEntry_) {
+    inputEntry_->removeAppendListener(appendListenerToken_);
+    appendListenerToken_ = -1;
+  }
 }
 
 void EnhancementPipelineWorker::start() {

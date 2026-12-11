@@ -177,6 +177,38 @@ describe('cursor starters acquire their buffers through the shared C++', () => {
     }
   });
 
+  it.each([
+    [iosStarters[0]![0], iosStarters[0]![1]],
+    [iosStarters[1]![0], iosStarters[1]![1]],
+  ])('iOS %s %s rejects under no pipeline lock', (file, method) => {
+    const body = objcMethod(read(file), method);
+    const lockRe = /std::lock_guard<std::mutex>\s+\w+\(\s*\w+_mutex\s*\)/g;
+    let found = 0;
+    for (const m of body.matchAll(lockRe)) {
+      found++;
+      // The scope the guard lives in: from the guard to its closing brace.
+      let depth = 0;
+      let end = body.length;
+      for (let i = m.index! + m[0].length; i < body.length; i++) {
+        const c = body[i];
+        if (c === '{') depth++;
+        else if (c === '}') {
+          if (depth === 0) {
+            end = i;
+            break;
+          }
+          depth--;
+        }
+      }
+      const scope = body.slice(m.index!, end);
+      expect({ lock: m[0], rejects: /\breject\s*\(/.test(scope) }).toEqual({
+        lock: m[0],
+        rejects: false,
+      });
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+
   const androidWorkers = [
     'stt/pipeline/SttPipelineWorker.kt',
     'kws/pipeline/KwsStreamingPipelineWorker.kt',

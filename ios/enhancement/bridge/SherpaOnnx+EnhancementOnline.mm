@@ -76,12 +76,18 @@
     }
     wrapper = enhIt->second->wrapper;
   }
+  // A rate of 0 must not turn into "any rate" in the check below.
+  const int denoiserSampleRate = wrapper->getSampleRate();
+  if (denoiserSampleRate <= 0) {
+    reject(@"ENHANCEMENT_FAILED", @"Online enhancement instance not found", nil);
+    return;
+  }
 
   // Buffers, in one shared check (lookup, moved, state, input rate) that also opens the input
   // cursor. It holds no lock when it returns, so the reject below runs under none.
   const BufSpec specs[] = {
     {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
-     {wrapper->getSampleRate(), 0}, /*openCursor=*/true},
+     {denoiserSampleRate, 0}, /*openCursor=*/true},
     {sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording},
   };
   const std::string ids[] = {inputIdStr, outputIdStr};

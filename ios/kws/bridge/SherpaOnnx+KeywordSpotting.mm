@@ -237,11 +237,19 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
+  // A rate of 0 must not turn into "any rate" in the check below.
+  const int modelSampleRate = wrapper->getSampleRate();
+  if (modelSampleRate <= 0) {
+    reject(@"KWS_PIPELINE_INSTANCE_NOT_FOUND",
+           @"Keyword spotting instance not found", nil);
+    return;
+  }
+
   // Buffers, in one shared check (lookup, moved, kind, state, rate) that also opens the input
   // cursor. It holds no lock when it returns, so the reject below runs under none.
   const BufSpec specs[] = {
       {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
-       {wrapper->getSampleRate(), 0}, /*openCursor=*/true},
+       {modelSampleRate, 0}, /*openCursor=*/true},
       {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
        &so_start_codes::kKwsTextOut},
   };
@@ -263,21 +271,27 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
 
   if (!existingPipelineId.empty()) {
     std::shared_ptr<StreamingPipelineWorker> staleWorker;
+    bool alreadyRunning = false;
     {
       std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
       auto it = g_streaming_pipelines.find(existingPipelineId);
       if (it != g_streaming_pipelines.end()) {
         if (it->second && it->second->isRunning()) {
-          reject(@"KWS_PIPELINE_ALREADY_RUNNING",
-                 [NSString stringWithFormat:
-                     @"Keyword spotting pipeline already running for instance %@",
-                     instanceId],
-                 nil);
-          return;
+          alreadyRunning = true;
+        } else {
+          staleWorker = it->second;
+          g_streaming_pipelines.erase(it);
         }
-        staleWorker = it->second;
-        g_streaming_pipelines.erase(it);
       }
+    }
+    // The reject runs after the lock is gone: its callback may re-enter the module.
+    if (alreadyRunning) {
+      reject(@"KWS_PIPELINE_ALREADY_RUNNING",
+             [NSString stringWithFormat:
+                 @"Keyword spotting pipeline already running for instance %@",
+                 instanceId],
+             nil);
+      return;
     }
     if (staleWorker) {
       staleWorker->release();
