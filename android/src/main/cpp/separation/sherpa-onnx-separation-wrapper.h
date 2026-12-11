@@ -4,6 +4,7 @@
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,6 +34,14 @@ struct SeparationStemAudio {
     std::vector<float> samples;
     int32_t sampleRate = 0;
 };
+
+/**
+ * Progress of one separation pass: `done` of `total` upstream steps (UVR: chunks, Spleeter:
+ * 512-frame chunks). Called on the thread that runs the pass, at most about once per percent and
+ * always for the last step. The pass cannot be cancelled from here: upstream ignores the
+ * callback's return value.
+ */
+using SeparationProgressFn = std::function<void(int32_t done, int32_t total)>;
 
 struct SeparationProcessResult {
     /** SEPARATION_PROVIDER_FAILED when the run failed under a provider other than cpu, else "". */
@@ -68,12 +77,14 @@ public:
     SeparationProcessResult processMonoSamples(
         const float* monoSamples,
         int32_t numSamples,
-        int32_t sampleRate
+        int32_t sampleRate,
+        const SeparationProgressFn& onProgress = nullptr
     );
 
     SeparationProcessResult processMonoSamples(
         const std::vector<float>& monoSamples,
-        int32_t sampleRate
+        int32_t sampleRate,
+        const SeparationProgressFn& onProgress = nullptr
     );
 
     int32_t getSampleRate() const;

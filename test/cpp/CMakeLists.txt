@@ -455,6 +455,20 @@ set_tests_properties(diarization_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# --- Separation progress throttle (header-only; no sherpa C-API) ---
+add_executable(separation_progress_throttle_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/separation/separation_progress_throttle_test.cpp"
+)
+target_include_directories(separation_progress_throttle_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+)
+if(GTest_FOUND)
+  target_link_libraries(separation_progress_throttle_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(separation_progress_throttle_test PRIVATE gtest_main)
+endif()
+add_test(NAME separation_progress_throttle_test COMMAND $<TARGET_FILE:separation_progress_throttle_test>)
+
 # --- Speaker-embedding core (registry key; no sherpa C-API) ---
 # Full Acquire/Compute/Manager coverage needs a host sherpa C-API build (future);
 # until then device logcat verifies sharing (docs/internal/speaker-embedding-sharing-verification.md).
