@@ -80,6 +80,8 @@ internal class SherpaOnnxLanguageIdHelper {
       ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
       NativeFailures.throwIfOutOfMemory(raw, err)
+      // The native code (LANGUAGE_ID_NOT_INITIALIZED for an instance that is gone) crosses as it is.
+      (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
       throw IllegalStateException(err)
     }
     return (raw["lang"] as? String)?.trim().orEmpty()
@@ -197,6 +199,8 @@ internal class SherpaOnnxLanguageIdHelper {
         ProviderErrors.throwIfProviderFailure(raw)
         val err = raw["error"] as? String ?: "compute failed"
         NativeFailures.throwIfOutOfMemory(raw, err)
+        // The native code (LANGUAGE_ID_NOT_INITIALIZED for an instance that is gone) crosses as it is.
+        (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
         throw IllegalStateException(err)
       }
       return (raw["lang"] as? String)?.trim().orEmpty()
