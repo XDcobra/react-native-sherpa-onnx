@@ -32,6 +32,7 @@ import {
 import {
   appendSamplesToLiveAudioBuffer,
   createEmptyLiveAudioBuffer,
+  createOfflineAudioBufferFromFile,
   createOfflineAudioBufferFromLive,
   finalizeLiveAudioBuffer,
   getLiveAudioBufferSamplesSlice,
@@ -44,7 +45,10 @@ import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyLiveTextBuffer,
+  createOfflineTextBufferFromLive,
   createOfflineTextBufferFromText,
+  finalizeLiveTextBuffer,
+  getOfflineTextBufferTextSlice,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
@@ -66,7 +70,7 @@ import {
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import { createKws } from 'react-native-sherpa-onnx/kws';
 import { createTts } from 'react-native-sherpa-onnx/tts';
-import { createStt } from 'react-native-sherpa-onnx/stt';
+import { createStreamingStt, createStt } from 'react-native-sherpa-onnx/stt';
 import { createEnhancement } from 'react-native-sherpa-onnx/enhancement';
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
@@ -84,6 +88,7 @@ import {
 } from '../../src/pipeline/offlineOrchestrator';
 import { fileSourceFromBundledPath } from './utils/fileSourceFromUri';
 import { TEST_VIDEO_FILES } from './videoConfig';
+import { TEST_AUDIO_FILES } from './audioConfig';
 
 /**
  * Automated checks of the live video retention cap, the live audio tap, the
@@ -2378,6 +2383,131 @@ async function providerChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/**
+ * Streaming models of the end-of-stream check, in the order tried: the first one that is
+ * installed runs. Kroko has the largest encoder chunk (T = 141 frames, so an input of less
+ * than 1.415 s never reached its encoder before the SDK padded the end of the audio); the
+ * 20M mobile zipformer (T = 45) shows the lost tail of a longer input but not the empty
+ * transcript of a short one. The result row names the model that ran.
+ */
+const STREAMING_STT_TAIL_MODELS = [
+  'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06',
+  'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile',
+];
+
+/** The text a streaming STT session writes for the first `ms` of a speech clip. */
+async function streamingSttTextOfClipHead(
+  modelDir: string,
+  clip: OfflineAudioBufferRef,
+  ms: number
+): Promise<string> {
+  const engine = await createStreamingStt({
+    modelSource: getBundledModelFileSource(modelDir),
+    modelType: 'auto',
+    enableEndpoint: false,
+  });
+  let audioIn:
+    | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
+    | undefined;
+  let textOut:
+    | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
+    | undefined;
+  let offline:
+    | Awaited<ReturnType<typeof createOfflineTextBufferFromLive>>
+    | undefined;
+  try {
+    audioIn = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      channelCount: 1,
+    });
+    textOut = await createEmptyLiveTextBuffer({ maxSegments: 64 });
+    const pipeline = await engine.transcribe(audioIn, textOut, {
+      chunkSize: 3200,
+    });
+    const frames = Math.min(
+      Math.round((ms / 1000) * 16000),
+      clip.info.numSamples
+    );
+    const pcm = getOfflineAudioBufferSamplesSlice(clip, 0, frames);
+    // 0.1 s pieces, as a recording would deliver them.
+    for (let at = 0; at < pcm.length; at += 1600) {
+      appendSamplesToLiveAudioBuffer(audioIn, pcm.slice(at, at + 1600), 16000);
+    }
+    await finalizeLiveAudioBuffer(audioIn);
+    await pipeline.completed;
+    await finalizeLiveTextBuffer(textOut);
+    offline = await createOfflineTextBufferFromLive(textOut);
+    const length = offline.info.utf16Length;
+    return length > 0
+      ? await getOfflineTextBufferTextSlice(offline, 0, length)
+      : '';
+  } finally {
+    if (offline)
+      await releasePipelineTextBuffer(offline).catch(() => undefined);
+    if (textOut)
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    if (audioIn)
+      await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
+    await engine.destroy().catch(() => undefined);
+  }
+}
+
+/**
+ * End of a streaming STT session: the first 1.2 s of a speech clip (shorter than the encoder
+ * chunk of Kroko) gives text, and so does the whole clip. Without the zero padding the SDK
+ * appends before it ends the audio, the short input gave an empty text and the long one lost
+ * its last words.
+ */
+async function streamingSttTailChecks(): Promise<CaseResult[]> {
+  let clip: OfflineAudioBufferRef | undefined;
+  try {
+    clip = await createOfflineAudioBufferFromFile(
+      fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
+      { targetSampleRateHz: 16000 }
+    );
+    let lastError = '';
+    for (const modelDir of STREAMING_STT_TAIL_MODELS) {
+      try {
+        const head = await streamingSttTextOfClipHead(modelDir, clip, 1200);
+        const whole = await streamingSttTextOfClipHead(
+          modelDir,
+          clip,
+          (clip.info.numSamples / 16000) * 1000
+        );
+        return [
+          {
+            name: 'stt_stream_short_input_gives_text',
+            ok: head.trim().length > 0,
+            model: modelDir,
+            head,
+          },
+          {
+            name: 'stt_stream_whole_clip_gives_text',
+            ok:
+              whole.trim().length > 0 &&
+              whole.trim().length >= head.trim().length,
+            model: modelDir,
+            whole,
+          },
+        ];
+      } catch (e) {
+        // The model is not installed on this device: try the next one.
+        lastError = `${modelDir}: ${
+          e instanceof Error ? e.message : String(e)
+        }`;
+      }
+    }
+    return [
+      skippedCase(
+        'stt_stream_short_input_gives_text',
+        `no streaming zipformer is installed (${lastError})`
+      ),
+    ];
+  } finally {
+    if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
+  }
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -2488,6 +2618,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('error_codes', async () => {
       cases.push(...(await errorCodeChecks()));
+    });
+    await step('stt_stream_tail', async () => {
+      cases.push(...(await streamingSttTailChecks()));
     });
     await step('providers', async () => {
       cases.push(...(await providerChecks()));

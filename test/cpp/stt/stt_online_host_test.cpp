@@ -1,4 +1,5 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-online-guard.h"
 
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
@@ -238,6 +239,37 @@ TEST(SttOnlineHost, InitCustomTransducerWithIncompleteEncoderMetadataIsCodedErro
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("not compatible"), std::string::npos) << r.error;
   EXPECT_FALSE(stt.isInitialized());
+}
+
+TEST(SttOnlineHost, TransducerGuardReportsTheEncoderChunkSize) {
+  // The tail padding of a streaming session is sized from T in the encoder metadata.
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_guard_chunk";
+  std::filesystem::create_directories(dir);
+  const auto onnx = (dir / "m.onnx").string();
+  {
+    std::ofstream f(onnx, std::ios::binary);
+    f << MetadataOnlyOnnx({{"model_type", "zipformer2"},
+                           {"encoder_dims", "192,256"},
+                           {"query_head_dims", "32,32"},
+                           {"value_head_dims", "12,12"},
+                           {"num_heads", "4,4"},
+                           {"num_encoder_layers", "2,2"},
+                           {"cnn_module_kernels", "31,31"},
+                           {"left_context_len", "128,64"},
+                           {"T", "141"},
+                           {"decode_chunk_len", "128"},
+                           {"vocab_size", "500"},
+                           {"context_size", "2"}});
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = onnx;
+  paths.decoder = onnx;
+  paths.joiner = onnx;
+  const auto r =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+  std::filesystem::remove_all(dir);
+  ASSERT_TRUE(r.passed) << r.error;
+  EXPECT_EQ(r.encoderChunkFrames, 141);
 }
 
 TEST(SttOnlineHost, UnloadSafeWhenUninitialized) {

@@ -9,6 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
+#include "sherpa-onnx-online-stt-tail-padding.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-validate-online-stt.h"
 
@@ -140,6 +141,13 @@ public:
     void releaseStream(const std::string& streamId);
     void unload();
     int32_t getSampleRate() const;
+    /** Encoder chunk size T (frames) read from the encoder metadata at init; 0 when the family has none. */
+    int32_t encoderChunkFrames() const;
+    /**
+     * Zero samples to append at the end of the audio, before inputFinished:
+     * max(0.8 s, (T + 2) frames). See OnlineSttTailPadSamples.
+     */
+    size_t tailPadSamples() const;
 
     bool isInitialized() const;
     /** The execution provider that runs (the attempt that created the engine). */

@@ -252,6 +252,8 @@ stop(): Promise<void>;
 flush(): Promise<void>;
 ```
 
+**End of audio vs. `flush()`:** when the live input buffer is **finalized** (and its remaining audio drained), the worker ends the recognizer stream. It first appends **silence (zero samples)** to the stream, then signals end of input, then decodes what is left. The recognizer decodes only whole encoder chunks, and signalling end of input alone does not fill the last one: without the padding, an input shorter than one chunk would give an **empty** transcript and a longer one would lose its last words. The padding is `max(0.8 s, (T + 2) × 10 ms)`, where `T` is the chunk size (in feature frames) the model declares in its encoder metadata (for example about 1.43 s for a model with `T = 141`); models that declare none get 0.8 s. The padding is not counted in the audio read, and it adds no audio to your buffers. A mid-stream `flush()` does **not** pad, because more audio may still arrive.
+
 ### `pipeline.reset()`
 
 Clears **online recognizer stream state** and the current **partial** text view; the pipeline **keeps running**. Use for "new session / same buffers" only when you understand the UX implications.

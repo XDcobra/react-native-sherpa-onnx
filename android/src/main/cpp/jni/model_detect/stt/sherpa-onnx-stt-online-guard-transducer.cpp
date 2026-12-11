@@ -59,6 +59,7 @@ OnlineGuardResult GuardConformerEncoder(
         out.error = "conformer encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -88,6 +89,7 @@ OnlineGuardResult GuardEbranchformerEncoder(
         out.error = "ebranchformer encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -111,6 +113,7 @@ OnlineGuardResult GuardLstmEncoder(
         out.error = "lstm encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -137,6 +140,7 @@ OnlineGuardResult GuardZipformerEncoder(
         out.error = "zipformer encoder: invalid metadata (empty vectors or non-positive scalars)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -166,6 +170,7 @@ OnlineGuardResult GuardZipformer2Encoder(
         out.error = "zipformer2 encoder: invalid metadata (empty vectors or non-positive scalars)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }

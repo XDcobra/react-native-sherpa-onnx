@@ -15,6 +15,7 @@
 
 #include "sherpa-onnx-model-detect.h"
 
+#include <cstdint>
 #include <string>
 
 namespace sherpaonnx::stt::online_guard {
@@ -22,6 +23,11 @@ namespace sherpaonnx::stt::online_guard {
 struct OnlineGuardResult {
     bool passed = true;
     std::string error;
+    /**
+     * Encoder chunk size T (frames) from the encoder metadata of an Icefall
+     * transducer; 0 when the family has none. Streaming STT sizes its tail padding with it.
+     */
+    int32_t encoderChunkFrames = 0;
 };
 
 /**
