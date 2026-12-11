@@ -3,7 +3,9 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "OfflineAudioViewError.h"
 #include "SegmentRegistry.h"
+#include "SoReject.h"
 #include "../core/SpeakerEmbeddingBridgeState.h"
 #include "../core/SpeakerEmbeddingBridgeUtils.h"
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
@@ -294,12 +296,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
                                         &sliceErrMsg) ||
         pcmView.count == 0 || pcmView.data == nullptr) {
-      if (!sliceErrCode.empty() && sliceErrCode != "AUDIO_BUFFER_NOT_FOUND") {
-        reject([NSString stringWithUTF8String:sliceErrCode.c_str()],
-               sliceErrMsg.empty()
-                   ? @"Failed to read offline audio slice"
-                   : [NSString stringWithUTF8String:sliceErrMsg.c_str()],
-               nil);
+      // A view that failed is the buffer's coded error (missing: the module's not-found code; a
+      // file changed in place or a bad range keep their audio code); a good view without samples
+      // is an empty buffer.
+      if (!sliceErrCode.empty()) {
+        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
+                                                     sliceErrCode, sliceErrMsg),
+                         reject);
         return;
       }
       reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
@@ -441,12 +444,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
                                         &sliceErrMsg) ||
         pcmView.count == 0 || pcmView.data == nullptr) {
-      if (!sliceErrCode.empty() && sliceErrCode != "AUDIO_BUFFER_NOT_FOUND") {
-        reject([NSString stringWithUTF8String:sliceErrCode.c_str()],
-               sliceErrMsg.empty()
-                   ? @"Failed to read offline audio slice"
-                   : [NSString stringWithUTF8String:sliceErrMsg.c_str()],
-               nil);
+      // A view that failed is the buffer's coded error (missing: the module's not-found code; a
+      // file changed in place or a bad range keep their audio code); a good view without samples
+      // is an empty buffer.
+      if (!sliceErrCode.empty()) {
+        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
+                                                     sliceErrCode, sliceErrMsg),
+                         reject);
         return;
       }
       reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
@@ -592,12 +596,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
                                         &sliceErrMsg) ||
         pcmView.count == 0 || pcmView.data == nullptr) {
-      if (!sliceErrCode.empty() && sliceErrCode != "AUDIO_BUFFER_NOT_FOUND") {
-        reject([NSString stringWithUTF8String:sliceErrCode.c_str()],
-               sliceErrMsg.empty()
-                   ? @"Failed to read offline audio slice"
-                   : [NSString stringWithUTF8String:sliceErrMsg.c_str()],
-               nil);
+      // A view that failed is the buffer's coded error (missing: the module's not-found code; a
+      // file changed in place or a bad range keep their audio code); a good view without samples
+      // is an empty buffer.
+      if (!sliceErrCode.empty()) {
+        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
+                                                     sliceErrCode, sliceErrMsg),
+                         reject);
         return;
       }
       reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
@@ -805,13 +810,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       std::string sliceErrMsg;
       if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
                                           &sliceErrMsg)) {
-        NSString *code = sliceErrCode.empty()
-            ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
-            : [NSString stringWithUTF8String:sliceErrCode.c_str()];
-        NSString *msg = sliceErrMsg.empty()
-            ? @"Failed to read offline audio slice"
-            : [NSString stringWithUTF8String:sliceErrMsg.c_str()];
-        reject(code, msg, nil);
+        // The shared coded error of a failed view (OfflineAudioViewError.h).
+        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
+                                                     sliceErrCode, sliceErrMsg),
+                         reject);
         return;
       }
       if (pcmView.count == 0 || pcmView.data == nullptr) {
@@ -1029,13 +1031,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
         if (frameCount > 0) {
           if (!pa_acquire_offline_sample_view(audioInIdStr, start, end, &pcmView, &sliceErrCode,
                                               &sliceErrMsg)) {
-            NSString *code = sliceErrCode.empty()
-                ? @"SPEAKER_EMBEDDING_COMPUTE_FAILED"
-                : [NSString stringWithUTF8String:sliceErrCode.c_str()];
-            NSString *msg = sliceErrMsg.empty()
-                ? @"Failed to read offline audio slice"
-                : [NSString stringWithUTF8String:sliceErrMsg.c_str()];
-            reject(code, msg, nil);
+            // The shared coded error of a failed view (OfflineAudioViewError.h).
+            SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInIdStr,
+                                                         sliceErrCode, sliceErrMsg),
+                             reject);
             return;
           }
           havePcm = pcmView.count > 0 && pcmView.data != nullptr;

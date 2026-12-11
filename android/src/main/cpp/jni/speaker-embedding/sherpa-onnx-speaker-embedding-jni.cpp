@@ -282,16 +282,12 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   if (!map) return nullptr;
 
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, startSample, endSampleExclusive, &view,
-                            &errCode, &errMsg)) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", errMsg);
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          errCode.empty() ? "SPEAKER_EMBEDDING_INVALID_ARGUMENT"
-                                          : errCode);
-    return map;
+  // A failed view throws the shared coded error (OfflineAudioViewError.h): a missing buffer is
+  // SPEAKER_EMBEDDING_BUFFER_NOT_FOUND, a changed mapped file AUDIO_BUFFER_SOURCE_MODIFIED.
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
+                                   "SPEAKER_EMBEDDING_BUFFER_NOT_FOUND")) {
+    env->DeleteLocalRef(map);
+    return nullptr;
   }
   if (view.sampleRate <= 0) {
     sherpaonnx::PutBoolean(env, map, mapPut, "success", false);

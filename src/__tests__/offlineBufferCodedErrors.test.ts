@@ -22,6 +22,7 @@ describe('coded failures of offline feature buffers', () => {
     'diarization/sherpa-onnx-diarization-jni.cpp',
     'vad/sherpa-onnx-vad-jni.cpp',
     'separation/sherpa-onnx-separation-jni.cpp',
+    'speaker-embedding/sherpa-onnx-speaker-embedding-jni.cpp',
   ];
   it.each(jniThrowing)('%s throws the coded view failure', (file) => {
     const src = read(C + file);
@@ -65,6 +66,17 @@ describe('coded failures of offline feature buffers', () => {
     expect(src).not.toMatch(/contains\("released"\)/);
   });
 
+  it('the speaker embedding helper rejects a coded failure by its code, no "CODE: message" text', () => {
+    const src = read(
+      J + 'speakerembedding/facade/SherpaOnnxSpeakerEmbeddingHelper.kt'
+    );
+    expect(src).toContain('(e as? NativeCodedException)?.code');
+    expect(src).toContain('throw NativeCodedException(code, error)');
+    expect(src).not.toMatch(/startsWith\("SPEAKER_EMBEDDING_/);
+    expect(src).not.toMatch(/substring(Before|After)\(':'\)/);
+    expect(src).not.toMatch(/Exception\("\$[A-Z_]+: /);
+  });
+
   const ios = [
     'ios/stt/bridge/SherpaOnnx+STT.mm',
     'ios/audio-tagging/bridge/SherpaOnnx+AudioTagging.mm',
@@ -76,6 +88,7 @@ describe('coded failures of offline feature buffers', () => {
     'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm',
     'ios/tts/bridge/SherpaOnnx+TTSBatch.mm',
     'ios/alignment/bridge/SherpaOnnx+Alignment.mm',
+    'ios/speaker-embedding/bridge/SherpaOnnx+SpeakerEmbeddingInference.mm',
   ];
   it.each(ios)(
     '%s rejects every failed offline view with the shared coded error',
