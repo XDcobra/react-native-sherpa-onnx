@@ -3,6 +3,8 @@ package com.sherpaonnx.livePipeline
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.StartCodesId
 import org.junit.After
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.WritableMap
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -153,5 +155,119 @@ class LiveStartTest {
     assertEquals(2, spec.buffers.size)
     assertEquals(LiveBufKind.LIVE_AUDIO, spec.buffers[0].kind)
     assertEquals(StartCodesId.SttOnlineTextOut, spec.buffers[1].codesId)
+  }
+
+  /** Records what a start answers its caller. */
+  private class RecordingPromise : Promise {
+    val rejectCodes = ArrayList<String?>()
+    var resolved = false
+
+    override fun resolve(value: Any?) {
+      resolved = true
+    }
+
+    override fun reject(code: String, message: String?) {
+      rejectCodes.add(code)
+    }
+
+    override fun reject(code: String, throwable: Throwable?) {
+      rejectCodes.add(code)
+    }
+
+    override fun reject(code: String, message: String?, throwable: Throwable?) {
+      rejectCodes.add(code)
+    }
+
+    override fun reject(throwable: Throwable) {
+      rejectCodes.add(null)
+    }
+
+    override fun reject(throwable: Throwable, userInfo: WritableMap) {
+      rejectCodes.add(null)
+    }
+
+    override fun reject(code: String, userInfo: WritableMap) {
+      rejectCodes.add(code)
+    }
+
+    override fun reject(code: String, throwable: Throwable?, userInfo: WritableMap) {
+      rejectCodes.add(code)
+    }
+
+    override fun reject(code: String, message: String?, userInfo: WritableMap) {
+      rejectCodes.add(code)
+    }
+
+    override fun reject(code: String?, message: String?, throwable: Throwable?, userInfo: WritableMap?) {
+      rejectCodes.add(code)
+    }
+
+    @Deprecated("Prefer passing a module-specific error code to JS.")
+    override fun reject(message: String) {
+      rejectCodes.add(null)
+    }
+  }
+
+  @Test
+  fun withLiveStartRejectsOnACodedFailureAndRunsNothing() {
+    LiveStart.native = FakeNative(null, failCode = "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND")
+    val promise = RecordingPromise()
+    var ran = false
+    promise.withLiveStart(spec, arrayOf("live_x", "txt_b")) { ran = true }
+    assertEquals(listOf<String?>("STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND"), promise.rejectCodes)
+    assertTrue(!ran)
+  }
+
+  @Test
+  fun withLiveStartClosesTheLeaseAfterANormalBlock() {
+    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    LiveStart.native = fake
+    RecordingPromise().withLiveStart(spec, arrayOf("live_a", "txt_b")) { lease ->
+      lease.claimCursor(0)
+    }
+    assertTrue(fake.releasedAudio.isEmpty())
+    assertEquals(listOf("txt_b" to 3), fake.releasedText)
+  }
+
+  @Test
+  fun withLiveStartClosesTheLeaseOnANonLocalReturn() {
+    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    LiveStart.native = fake
+    fun start() {
+      RecordingPromise().withLiveStart(spec, arrayOf("live_a", "txt_b")) { return }
+    }
+    start()
+    assertEquals(listOf("live_a" to 7), fake.releasedAudio)
+    assertEquals(listOf("txt_b" to 3), fake.releasedText)
+  }
+
+  @Test
+  fun withLiveStartClosesTheLeaseWhenTheBlockThrows() {
+    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    LiveStart.native = fake
+    try {
+      RecordingPromise().withLiveStart(spec, arrayOf("live_a", "txt_b")) {
+        throw IllegalStateException("worker did not start")
+      }
+      fail("expected the block's exception")
+    } catch (e: IllegalStateException) {
+      assertEquals("worker did not start", e.message)
+    }
+    assertEquals(listOf("live_a" to 7), fake.releasedAudio)
+    assertEquals(listOf("txt_b" to 3), fake.releasedText)
+  }
+
+  @Test
+  fun aRefusedMalformedResultStillGivesBackTheCursorsItCarries() {
+    val fake = FakeNative(intArrayOf(5, 16000))
+    LiveStart.native = fake
+    try {
+      LiveStart.acquire(spec, arrayOf("live_a", "txt_b"))
+      fail("expected a refused result")
+    } catch (e: IllegalStateException) {
+      assertTrue(e.message!!.contains("malformed"))
+    }
+    assertEquals(listOf("live_a" to 5), fake.releasedAudio)
+    assertTrue(fake.releasedText.isEmpty())
   }
 }

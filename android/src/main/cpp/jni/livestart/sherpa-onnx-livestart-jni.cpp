@@ -53,6 +53,7 @@ Java_com_sherpaonnx_livePipeline_LiveStartNative_nativeAcquire(JNIEnv *env, jcla
       if (env->ExceptionCheck()) return nullptr;
       idStrings[i] = sherpaonnx::JStringToUtf8(env, jid);
       if (jid != nullptr) env->DeleteLocalRef(jid);
+      if (env->ExceptionCheck()) return nullptr;
     }
 
     std::array<int32_t, StartLease::kMaxSpecs * so_live_start::kSpecStride> packed{};

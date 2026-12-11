@@ -111,7 +111,7 @@ internal class LiveStartLease internal constructor(
   private val claimed = BooleanArray(spec.buffers.size)
 
   /** The cursor of buffer [index] (-1 when none), still owned by the lease. */
-  fun cursor(index: Int): Int = result[index * LiveStartSpec.RESULT_STRIDE]
+  fun cursor(index: Int): Int = result.getOrElse(index * LiveStartSpec.RESULT_STRIDE) { -1 }
 
   /** The sample rate of audio buffer [index] (0 for other kinds). */
   fun sampleRate(index: Int): Int = result[index * LiveStartSpec.RESULT_STRIDE + 1]
@@ -174,8 +174,14 @@ internal object LiveStart {
     require(ids.size == spec.buffers.size) { "one id per buffer" }
     val impl = native
     val result = impl.acquire(spec.codesId, spec.pack(sampleRates), ids)
-    check(result.size == ids.size * LiveStartSpec.RESULT_STRIDE) { "malformed start result" }
-    return LiveStartLease(spec, ids, result, impl)
+    // The lease exists before any check that can throw: a refused result still gives back
+    // every cursor it carries.
+    val lease = LiveStartLease(spec, ids, result, impl)
+    if (result.size != ids.size * LiveStartSpec.RESULT_STRIDE) {
+      lease.close()
+      throw IllegalStateException("malformed start result")
+    }
+    return lease
   }
 }
 
