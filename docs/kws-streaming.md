@@ -403,9 +403,13 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `KWS_DESTROYED` | A method was called after `destroy()`. |
 | `KWS_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, creating the keyword stream or running the pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `KWS_PIPELINE_INSTANCE_NOT_FOUND` | The instance is not known, or it was released before the pipeline started (`getStatus()` carries it as `errorCode` in that case) |
-| `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
+| `KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is unknown or released |
+| `KWS_PIPELINE_BUFFER_KIND_MISMATCH` | The input id is a buffer of another kind (not a live audio buffer) |
+| `KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is unknown, released or not a live text buffer |
+| `KWS_PIPELINE_BUFFER_NOT_RECORDING` | The input or output live buffer is already finalized |
+| `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` | The input live audio buffer's sample rate differs from the spotter's |
+| `KWS_PIPELINE_ALREADY_RUNNING` | A pipeline already runs on this instance; stop it first |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
-| `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |
 | `PIPELINE_NOT_FOUND` | Invalid or already-stopped pipeline handle id |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
 | `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
