@@ -44,7 +44,10 @@ private:
   };
 
   void runLoop();
-  /** @param endOfAudio if true, call InputFinished() before final decode (live buffer finalized). */
+  /**
+   * @param endOfAudio if true, append the tail padding (silence, see OnlineSttTailPadSamples), then
+   *   call InputFinished() before the final decode (live buffer finalized). A false flush never pads.
+   */
   void autoFlushAndCommit(bool endOfAudio);
   void processCommands();
   void drainRemainingCommands();

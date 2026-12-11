@@ -209,6 +209,16 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
 
   auto result = wrapper_->getResult(streamId_);
   if (endOfAudio) {
+    // The padding is silence: a token timestamp past the real input end is clamped to it.
+    int64_t unitsForClamp = 0;
+    {
+      std::lock_guard<std::mutex> sLock(statusMtx_);
+      unitsForClamp = unitsRead_;
+    }
+    sherpaonnx::ClampTimestampsToInputEnd(result.timestampsUs, unitsForClamp,
+                                          wrapper_->getSampleRate());
+  }
+  if (endOfAudio) {
     const std::string &ft = dbgFirstHypothesis_;
     const std::string &rt = result.text;
     const std::string ftTrim = TrimCopy(ft);

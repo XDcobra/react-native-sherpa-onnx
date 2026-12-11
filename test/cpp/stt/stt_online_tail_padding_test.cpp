@@ -37,4 +37,18 @@ TEST(OnlineSttTailPadSamples, PaddedInputAlwaysFillsOneEncoderChunk) {
   }
 }
 
+TEST(ClampTimestampsToInputEnd, TokensInsideThePaddingEndAtTheInputEnd) {
+  // 1.0 s of real input at 16 kHz; the recognizer placed the last tokens in the padding.
+  std::vector<int64_t> ts = {0, 400000, 990000, 1000000, 1200000, 1900000};
+  sherpaonnx::ClampTimestampsToInputEnd(ts, 16000, 16000);
+  const std::vector<int64_t> expected = {0, 400000, 990000, 1000000, 1000000, 1000000};
+  EXPECT_EQ(ts, expected);
+}
+
+TEST(ClampTimestampsToInputEnd, InvalidSampleRateLeavesTheTimestamps) {
+  std::vector<int64_t> ts = {5, 2000000};
+  sherpaonnx::ClampTimestampsToInputEnd(ts, 16000, 0);
+  EXPECT_EQ(ts[1], 2000000);
+}
+
 }  // namespace

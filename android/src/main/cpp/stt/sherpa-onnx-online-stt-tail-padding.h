@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace sherpaonnx {
 
@@ -36,6 +37,20 @@ inline size_t OnlineSttTailPadSamples(int32_t sampleRate, int32_t encoderChunkFr
           ? (static_cast<double>(encoderChunkFrames) + 2.0) * kOnlineSttFrameShiftSeconds * sampleRate
           : 0.0;
   return static_cast<size_t>(std::max(minSamples, chunkSamples) + 0.5);
+}
+
+/**
+ * Clamps token timestamps (microseconds) to the end of the real input: the tail padding is
+ * silence, so a token the recognizer places inside it ends at the input end.
+ * `samplesRead` counts the real input only (not the padding).
+ */
+inline void ClampTimestampsToInputEnd(std::vector<int64_t>& timestampsUs, int64_t samplesRead,
+                                      int32_t sampleRate) {
+  if (sampleRate <= 0) return;
+  const int64_t inputEndUs = samplesRead * 1000000LL / sampleRate;
+  for (auto& ts : timestampsUs) {
+    if (ts > inputEndUs) ts = inputEndUs;
+  }
 }
 
 }  // namespace sherpaonnx

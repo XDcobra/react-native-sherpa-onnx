@@ -278,7 +278,17 @@ class SttPipelineWorker(
       SherpaOnnxOnlineSttHelper.nativeDecode(instanceId, streamId)
       tailDecodePasses++
     }
-    val result = readResult()
+    val rawResult = readResult()
+    // The padding is silence: a token timestamp past the real input end is clamped to it.
+    val result =
+      if (endOfAudio && sampleRate > 0) {
+        val inputEndUs = unitsRead * 1_000_000L / sampleRate
+        rawResult.copy(timestampsUs = LongArray(rawResult.timestampsUs.size) {
+          minOf(rawResult.timestampsUs[it], inputEndUs)
+        })
+      } else {
+        rawResult
+      }
     if (endOfAudio) {
       val firstLen = dbgFirstHypothesis?.length ?: 0
       val finalLen = result.text.length
@@ -290,7 +300,7 @@ class SttPipelineWorker(
         LOG_TAG,
         "sessionEnd {pipelineId=$pipelineId, unitsRead=$unitsRead, chunks=$chunksProcessed, " +
           "endpointCommits=$dbgEndpointCommits, tailPadSamples=$tailPadSamples, " +
-        "tailDecodePasses=$tailDecodePasses, " +
+          "tailDecodePasses=$tailDecodePasses, " +
           "firstHypLen=$firstLen, finalLen=$finalLen, finalExtendsFirst=$finalExtendsFirstOpening, " +
           "preview=\"${previewForLog(result.text, 80)}\"}",
       )
