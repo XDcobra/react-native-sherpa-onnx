@@ -685,7 +685,6 @@ export async function attachSegmentationEngine(
     bufferId = resolvePipelineTextBufferId(
       buffer as PipelineTextBufferIdSource
     );
-    registerLiveTextSegmentation(bufferId, 'auto');
   } else {
     bufferId = resolvePipelineAudioBufferId(
       buffer as PipelineAudioBufferIdSource
@@ -697,7 +696,6 @@ export async function attachSegmentationEngine(
       );
     }
     domain = 'speech';
-    registerLiveAudioSegmentation(bufferId, 'auto');
   }
 
   const policy = config.policy ?? resolveDefaultPolicy(domain);
@@ -714,6 +712,12 @@ export async function attachSegmentationEngine(
     nativePolicy
   );
 
+  // Registered only once the native attach succeeded, so a rejected attach leaves no state.
+  if (domain === 'text') {
+    registerLiveTextSegmentation(bufferId, 'auto');
+  } else {
+    registerLiveAudioSegmentation(bufferId, 'auto');
+  }
   registerAttachedSegmentationEngine(bufferId, attached.engineId, domain, {
     associatedSegmentBufferId: attached.segmentBufferId,
   });

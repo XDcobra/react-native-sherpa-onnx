@@ -64,7 +64,10 @@ jest.mock('../../segmentbuffer', () => ({
 }));
 
 import { attachSegmentationEngine, segmentOfflineBuffer } from '../index';
-import { releaseSegmentationStateForBuffer } from '../runtime-state';
+import {
+  getLiveTextSegmentation,
+  releaseSegmentationStateForBuffer,
+} from '../runtime-state';
 
 describe('segmentation engine punctuation-assisted policy', () => {
   const LIVE_TEXT_ID = 'txt_live_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -92,6 +95,23 @@ describe('segmentation engine punctuation-assisted policy', () => {
       segmentCount: 2,
       segments: [],
     });
+  });
+
+  it('leaves no segmentation state behind when the native attach rejects', async () => {
+    native.attachSegmentationEngine.mockRejectedValueOnce(
+      Object.assign(new Error('invalid state'), {
+        code: 'SEGMENTATION_BUFFER_STATE_INVALID',
+      })
+    );
+    await expect(
+      attachSegmentationEngine(LIVE_TEXT_ID, {
+        policy: {
+          evaluator: 'text_punctuation_assisted',
+          punctuationInstanceId: 'punc_on_1',
+        },
+      })
+    ).rejects.toMatchObject({ code: 'SEGMENTATION_BUFFER_STATE_INVALID' });
+    expect(getLiveTextSegmentation(LIVE_TEXT_ID)).toBeUndefined();
   });
 
   it('forwards punctuationInstanceId for live text attach', async () => {
