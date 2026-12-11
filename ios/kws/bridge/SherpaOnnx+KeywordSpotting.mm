@@ -332,6 +332,25 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
+  // Set once the worker's thread runs: from then on the worker owns the stream and the cursor.
+  std::shared_ptr<StreamingPipelineWorker> startedWorker;
+  auto stopStartedWorker = [&]() {
+    // A worker that runs but cannot be watched: stop it and let its own cleanup free the stream
+    // and the cursor (releasing the stream here would free it under a running thread).
+    if (!startedWorker) return;
+    try {
+      startedWorker->stop();
+      so_record_stopped_streaming_pipeline(startedWorker->pipelineId, startedWorker);
+    } catch (...) {
+    }
+    so_drop_streaming_pipeline(startedWorker->pipelineId, startedWorker);
+    std::lock_guard<std::mutex> lock(g_kws_mutex);
+    auto it = g_kws_instance_to_pipeline.find(instanceKey);
+    if (it != g_kws_instance_to_pipeline.end() && it->second == startedWorker->pipelineId) {
+      g_kws_instance_to_pipeline.erase(it);
+    }
+  };
+
   try {
     auto worker = std::make_shared<KwsStreamingPipelineWorker>(
         wrapper, streamId, lease.liveAudio(0), lease.cursor(0), lease.liveText(1),
@@ -351,6 +370,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       g_streaming_pipelines.erase(worker->pipelineId);
       throw;
     }
+    startedWorker = worker;
     so_start_streaming_pipeline_completion_watcher(
         self, worker->pipelineId, worker);
 
@@ -383,11 +403,11 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
           [NSString stringWithUTF8String:worker->pipelineId.c_str()]
     });
   } catch (const std::exception &e) {
-    wrapper->releaseStream(streamId);
+    if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
     reject(@"PIPELINE_FAILED",
            [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    wrapper->releaseStream(streamId);
+    if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
     reject(@"PIPELINE_FAILED",
            @"Failed to start keyword spotting pipeline", nil);
   }

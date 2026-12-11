@@ -345,6 +345,20 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         return;
     }
 
+    // Set once the worker's thread runs: from then on the worker owns the stream and the cursor.
+    std::shared_ptr<StreamingPipelineWorker> startedWorker;
+    auto stopStartedWorker = [&]() {
+        // A worker that runs but cannot be watched: stop it and let its own cleanup free the
+        // stream and the cursor (releasing the stream here would free it under a running thread).
+        if (!startedWorker) return;
+        try {
+            startedWorker->stop();
+            so_record_stopped_streaming_pipeline(startedWorker->pipelineId, startedWorker);
+        } catch (...) {
+        }
+        so_drop_streaming_pipeline(startedWorker->pipelineId, startedWorker);
+    };
+
     try {
         auto worker = std::make_shared<SttPipelineWorker>(
             wrapper,
@@ -369,6 +383,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             g_streaming_pipelines.erase(worker->pipelineId);
             throw;
         }
+        startedWorker = worker;
         so_start_streaming_pipeline_completion_watcher(self, worker->pipelineId, worker);
 
         {
@@ -378,10 +393,10 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
     } catch (const std::exception &e) {
-        wrapper->releaseStream(streamId);
+        if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
         reject(@"PIPELINE_FAILED", [NSString stringWithUTF8String:e.what()], nil);
     } catch (...) {
-        wrapper->releaseStream(streamId);
+        if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
         reject(@"PIPELINE_FAILED", @"Failed to start STT pipeline", nil);
     }
   });

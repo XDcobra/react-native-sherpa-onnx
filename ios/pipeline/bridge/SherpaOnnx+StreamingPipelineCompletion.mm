@@ -121,5 +121,17 @@ void so_register_and_start_streaming_pipeline(
     so_drop_streaming_pipeline(pipelineId, worker);
     throw;
   }
-  so_start_streaming_pipeline_completion_watcher(module, pipelineId, worker);
+  try {
+    so_start_streaming_pipeline_completion_watcher(module, pipelineId, worker);
+  } catch (...) {
+    // The worker runs but nothing would watch it: stop it, free what it owns and drop the entry.
+    try {
+      worker->stop();
+      so_record_stopped_streaming_pipeline(pipelineId, worker);
+      worker->release();
+    } catch (...) {
+    }
+    so_drop_streaming_pipeline(pipelineId, worker);
+    throw;
+  }
 }
