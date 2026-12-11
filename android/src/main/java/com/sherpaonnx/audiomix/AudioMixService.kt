@@ -27,8 +27,8 @@ internal object AudioMixService {
   private class Wire(val numbers: DoubleArray, val strings: Array<String>, val cleanups: List<() -> Unit>)
 
   private fun readPlan(plan: ReadableMap, resolveFile: (ReadableMap) -> ResolvedFile): Wire {
-    val nums = plan.getArray("numbers") ?: throw IllegalArgumentException("AUDIO_MIX_INVALID_PLAN: numbers")
-    val strs = plan.getArray("strings") ?: throw IllegalArgumentException("AUDIO_MIX_INVALID_PLAN: strings")
+    val nums = plan.getArray("numbers") ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_MIX_INVALID_PLAN", "numbers")
+    val strs = plan.getArray("strings") ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_MIX_INVALID_PLAN", "strings")
     val numbers = DoubleArray(nums.size()) { nums.getDouble(it) }
     val strings = Array(strs.size()) { strs.getString(it) ?: "" }
     val cleanups = ArrayList<() -> Unit>()
@@ -70,7 +70,16 @@ internal object AudioMixService {
 
   private fun fail(promise: Promise, e: Throwable) {
     val msg = e.message ?: e.toString()
-    val code = if (msg.matches(Regex("^[A-Z_]+:.*"))) msg.substringBefore(":") else "AUDIO_MIX_SOURCE_FAILED"
+    val code = when (e) {
+      is com.sherpaonnx.errors.NativeCodedException -> e.code
+      is com.sherpaonnx.fileio.FileIOException ->
+        if (e.code == com.sherpaonnx.fileio.FileIOErrorCodes.WRITE_FAILED && e.refusedByAudioBuffer) {
+          "AUDIO_FILE_WRITE_FAILED"
+        } else {
+          "AUDIO_MIX_SOURCE_FAILED"
+        }
+      else -> "AUDIO_MIX_SOURCE_FAILED"
+    }
     promise.reject(code, msg, e)
   }
 

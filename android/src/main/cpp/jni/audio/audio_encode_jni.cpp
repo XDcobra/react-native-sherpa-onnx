@@ -10,9 +10,12 @@
 #include <atomic>
 
 #include "AudioEncodeSession.h"
+#include "../../common/SoError.h"
+#include "../jni_coded.h"
 
 /** Last error from AudioEncodeSession::create (for diagnostics when create returns 0). */
 static thread_local std::string g_lastEncodeSessionCreateError;
+static thread_local std::string g_lastEncodeSessionCreateErrorCode;
 
 #define LOG_TAG "AudioEncodeJNI"
 #include <android/log.h>
@@ -39,10 +42,12 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
     jlong cancelFlagPtr)
 {
     g_lastEncodeSessionCreateError.clear();
+    g_lastEncodeSessionCreateErrorCode.clear();
 
     if (!outputPath || !format) {
         LOGE("nativeEncodeSessionCreate: null outputPath or format");
         g_lastEncodeSessionCreateError = "null outputPath or format";
+        g_lastEncodeSessionCreateErrorCode = "AUDIO_SAVE_ENCODE_FAILED";
         return 0;
     }
 
@@ -50,6 +55,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
     const char* fmtC = env->GetStringUTFChars(format, nullptr);
     if (!outPathC || !fmtC) {
         g_lastEncodeSessionCreateError = "GetStringUTFChars failed";
+        g_lastEncodeSessionCreateErrorCode = "AUDIO_SAVE_ENCODE_FAILED";
         if (outPathC) env->ReleaseStringUTFChars(outputPath, outPathC);
         if (fmtC) env->ReleaseStringUTFChars(format, fmtC);
         return 0;
@@ -67,12 +73,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
     auto* cancelFlag = reinterpret_cast<std::atomic<bool>*>(cancelFlagPtr);
 
     std::string errorOut;
+    std::string errorCode;
     auto session = sherpa::AudioEncodeSession::create(
         config,
         (int64_t)totalFramesEstimate,
         nullptr, // progress callback managed at Kotlin level
         *cancelFlag,
-        errorOut
+        errorOut,
+        errorCode
     );
 
     env->ReleaseStringUTFChars(outputPath, outPathC);
@@ -80,6 +88,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
 
     if (!session) {
         g_lastEncodeSessionCreateError = errorOut;
+        g_lastEncodeSessionCreateErrorCode = errorCode;
         LOGE("nativeEncodeSessionCreate failed: %s", errorOut.c_str());
         return 0;
     }
@@ -95,10 +104,19 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionLastCreateError(
     return sherpaonnx::NewJStringUtf8(env, g_lastEncodeSessionCreateError);
 }
 
-/**
- * Feed a chunk of float32 samples. Returns empty string on success.
- */
 JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionLastCreateErrorCode(
+    JNIEnv* env,
+    jclass /* clazz */)
+{
+    return sherpaonnx::NewJStringUtf8(env, g_lastEncodeSessionCreateErrorCode);
+}
+
+/**
+ * Feed a chunk of float32 samples. A failure throws a coded NativeCodedException
+ * (AUDIO_SAVE_CANCELLED or AUDIO_SAVE_ENCODE_FAILED).
+ */
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionFeedChunk(
     JNIEnv* env,
     jclass /* clazz */,
@@ -107,37 +125,47 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionFeedChunk(
     jint frameCount)
 {
     if (!sessionPtr || !samples) {
-        return env->NewStringUTF("ENCODE_INVALID_SESSION: null session or samples");
+        sherpaonnx::JniThrowCoded(env, "AUDIO_SAVE_ENCODE_FAILED", "null session or samples");
+        return;
     }
 
     auto* session = reinterpret_cast<sherpa::AudioEncodeSession*>(sessionPtr);
     jfloat* ptr = env->GetFloatArrayElements(samples, nullptr);
     if (!ptr) {
-        return env->NewStringUTF("ENCODE_INTERNAL_ERROR: Failed to get float array");
+        sherpaonnx::JniThrowCoded(env, "AUDIO_SAVE_ENCODE_FAILED", "Failed to get float array");
+        return;
     }
 
     std::string err = session->feedChunk(ptr, (int)frameCount);
+    std::string code = session->lastErrorCode();
 
     env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
-    return sherpaonnx::NewJStringUtf8(env, err);
+    if (!err.empty()) {
+        // A cancelled feed is AUDIO_SAVE_CANCELLED; other feed failures are AUDIO_SAVE_ENCODE_FAILED.
+        const char* pub = (code == "ENCODE_CANCELLED") ? "AUDIO_SAVE_CANCELLED" : "AUDIO_SAVE_ENCODE_FAILED";
+        sherpaonnx::JniThrowCoded(env, pub, err);
+    }
 }
 
 /**
- * Flush encoder and close output file.
+ * Flush encoder and close output file. A failure throws AUDIO_SAVE_ENCODE_FAILED.
  */
-JNIEXPORT jstring JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionFinish(
     JNIEnv* env,
     jclass /* clazz */,
     jlong sessionPtr)
 {
     if (!sessionPtr) {
-        return env->NewStringUTF("ENCODE_INVALID_SESSION: null session");
+        sherpaonnx::JniThrowCoded(env, "AUDIO_SAVE_ENCODE_FAILED", "null session");
+        return;
     }
 
     auto* session = reinterpret_cast<sherpa::AudioEncodeSession*>(sessionPtr);
     std::string err = session->finish();
-    return sherpaonnx::NewJStringUtf8(env, err);
+    if (!err.empty()) {
+        sherpaonnx::JniThrowCoded(env, "AUDIO_SAVE_ENCODE_FAILED", err);
+    }
 }
 
 /**

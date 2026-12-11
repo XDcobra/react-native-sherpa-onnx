@@ -111,8 +111,15 @@ bool slm_parse_link_type(const std::string &raw, PaSegmentLinkType *out) {
   return false;
 }
 
+static void slmSetError(std::string *error, std::string *errorCode, const char *code,
+                        const std::string &message) {
+  if (errorCode) *errorCode = code;
+  if (error) *error = message;
+}
+
 bool slm_create(const std::string &textBufferIdOrEmpty, const std::string &audioBufferIdOrEmpty,
-                std::string *linkMapIdOut, std::string *error) {
+                std::string *linkMapIdOut, std::string *error, std::string *errorCode) {
+  (void)errorCode;
   PaSegmentLinkMapStore store;
   store.linkMapId = makeId("lnkmap");
   if (!textBufferIdOrEmpty.empty()) store.textBufferId = textBufferIdOrEmpty;
@@ -130,29 +137,28 @@ bool slm_create(const std::string &textBufferIdOrEmpty, const std::string &audio
 bool slm_add_link(const std::string &linkMapId, const std::string &textSegmentId,
                   const std::string &speechSegmentId, const std::string &linkTypeRaw,
                   bool hasConfidence, float confidence, const std::string &metaJsonOrEmpty,
-                  PaSegmentLink *out, std::string *error) {
+                  PaSegmentLink *out, std::string *error, std::string *errorCode) {
   if (textSegmentId.empty() || speechSegmentId.empty()) {
-    if (error) *error = "SEGMENT_LINK_INVALID: textSegmentId/speechSegmentId must be non-empty";
+    slmSetError(error, errorCode, "SEGMENT_LINK_INVALID",
+                "textSegmentId/speechSegmentId must be non-empty");
     return false;
   }
   PaSegmentLinkType type;
   if (!slm_parse_link_type(linkTypeRaw, &type)) {
-    if (error) *error = "SEGMENT_LINK_INVALID: invalid linkType '" + linkTypeRaw + "'";
+    slmSetError(error, errorCode, "SEGMENT_LINK_INVALID", "invalid linkType '" + linkTypeRaw + "'");
     return false;
   }
   std::lock_guard<std::mutex> lock(g_segment_link_maps_mutex);
   auto it = g_segment_link_maps.find(linkMapId);
   if (it == g_segment_link_maps.end()) {
-    if (error) *error = "SEGMENT_LINK_MAP_NOT_FOUND: link map not found: " + linkMapId;
+    slmSetError(error, errorCode, "SEGMENT_LINK_MAP_NOT_FOUND", "link map not found: " + linkMapId);
     return false;
   }
   auto &store = it->second;
   const std::string dup = pairTypeKey(textSegmentId, speechSegmentId, type);
   if (store.pairTypeIndex.count(dup)) {
-    if (error)
-      *error =
-          "SEGMENT_LINK_INVALID: duplicate (textSegmentId, speechSegmentId, linkType) is not "
-          "allowed";
+    slmSetError(error, errorCode, "SEGMENT_LINK_INVALID",
+                "duplicate (textSegmentId, speechSegmentId, linkType) is not allowed");
     return false;
   }
   PaSegmentLink link;
@@ -171,11 +177,12 @@ bool slm_add_link(const std::string &linkMapId, const std::string &textSegmentId
   return true;
 }
 
-bool slm_remove_link(const std::string &linkMapId, const std::string &linkId, std::string *error) {
+bool slm_remove_link(const std::string &linkMapId, const std::string &linkId, std::string *error,
+                     std::string *errorCode) {
   std::lock_guard<std::mutex> lock(g_segment_link_maps_mutex);
   auto it = g_segment_link_maps.find(linkMapId);
   if (it == g_segment_link_maps.end()) {
-    if (error) *error = "SEGMENT_LINK_MAP_NOT_FOUND: link map not found: " + linkMapId;
+    slmSetError(error, errorCode, "SEGMENT_LINK_MAP_NOT_FOUND", "link map not found: " + linkMapId);
     return false;
   }
   auto &store = it->second;
@@ -195,11 +202,11 @@ bool slm_remove_link(const std::string &linkMapId, const std::string &linkId, st
 
 std::vector<PaSegmentLink> slm_get_speech_for_text(const std::string &linkMapId,
                                                    const std::string &textSegmentId,
-                                                   std::string *error) {
+                                                   std::string *error, std::string *errorCode) {
   std::lock_guard<std::mutex> lock(g_segment_link_maps_mutex);
   auto it = g_segment_link_maps.find(linkMapId);
   if (it == g_segment_link_maps.end()) {
-    if (error) *error = "SEGMENT_LINK_MAP_NOT_FOUND: link map not found: " + linkMapId;
+    slmSetError(error, errorCode, "SEGMENT_LINK_MAP_NOT_FOUND", "link map not found: " + linkMapId);
     return {};
   }
   std::vector<PaSegmentLink> out;
@@ -213,11 +220,11 @@ std::vector<PaSegmentLink> slm_get_speech_for_text(const std::string &linkMapId,
 
 std::vector<PaSegmentLink> slm_get_text_for_speech(const std::string &linkMapId,
                                                    const std::string &speechSegmentId,
-                                                   std::string *error) {
+                                                   std::string *error, std::string *errorCode) {
   std::lock_guard<std::mutex> lock(g_segment_link_maps_mutex);
   auto it = g_segment_link_maps.find(linkMapId);
   if (it == g_segment_link_maps.end()) {
-    if (error) *error = "SEGMENT_LINK_MAP_NOT_FOUND: link map not found: " + linkMapId;
+    slmSetError(error, errorCode, "SEGMENT_LINK_MAP_NOT_FOUND", "link map not found: " + linkMapId);
     return {};
   }
   std::vector<PaSegmentLink> out;
@@ -230,11 +237,11 @@ std::vector<PaSegmentLink> slm_get_text_for_speech(const std::string &linkMapId,
 }
 
 std::vector<PaSegmentLink> slm_get_all(const std::string &linkMapId, int startIndex, int maxCount,
-                                       std::string *error) {
+                                       std::string *error, std::string *errorCode) {
   std::lock_guard<std::mutex> lock(g_segment_link_maps_mutex);
   auto it = g_segment_link_maps.find(linkMapId);
   if (it == g_segment_link_maps.end()) {
-    if (error) *error = "SEGMENT_LINK_MAP_NOT_FOUND: link map not found: " + linkMapId;
+    slmSetError(error, errorCode, "SEGMENT_LINK_MAP_NOT_FOUND", "link map not found: " + linkMapId);
     return {};
   }
   if (maxCount <= 0 || startIndex < 0) return {};
@@ -249,11 +256,12 @@ std::vector<PaSegmentLink> slm_get_all(const std::string &linkMapId, int startIn
   return out;
 }
 
-bool slm_get_info(const std::string &linkMapId, PaSegmentLinkMapInfo *out, std::string *error) {
+bool slm_get_info(const std::string &linkMapId, PaSegmentLinkMapInfo *out, std::string *error,
+                  std::string *errorCode) {
   std::lock_guard<std::mutex> lock(g_segment_link_maps_mutex);
   auto it = g_segment_link_maps.find(linkMapId);
   if (it == g_segment_link_maps.end()) {
-    if (error) *error = "SEGMENT_LINK_MAP_NOT_FOUND: link map not found: " + linkMapId;
+    slmSetError(error, errorCode, "SEGMENT_LINK_MAP_NOT_FOUND", "link map not found: " + linkMapId);
     return false;
   }
   if (out) {

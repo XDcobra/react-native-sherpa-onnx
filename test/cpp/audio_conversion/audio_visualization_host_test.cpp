@@ -60,10 +60,11 @@ TEST(AudioVisualizationUnits, SidecarKeepsMicroseconds) {
   profile.frameDurationUs = 1350000015.375;
   profile.frames.assign(32, 0.5F);
   std::string err;
-  auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, {}, &err);
+  std::string code;
+  auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, {}, &err, &code);
   ASSERT_FALSE(bytes.empty()) << err;
   sherpa::AudioVisualizationProfile back;
-  ASSERT_TRUE(sherpa::decodeAudioVisualizationSidecar(bytes.data(), bytes.size(), true, &back, &err))
+  ASSERT_TRUE(sherpa::decodeAudioVisualizationSidecar(bytes.data(), bytes.size(), true, &back, &err, &code))
       << err;
   EXPECT_EQ(back.durationUs, 10800000123);
   EXPECT_DOUBLE_EQ(back.frameDurationUs, 1350000015.375);
@@ -74,8 +75,8 @@ TEST(AudioVisualizationUnits, SidecarKeepsMicroseconds) {
   for (uint8_t v : {0, 2, 255}) {
     mutated[4] = v;
     mutated[5] = 0;
-    EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(mutated.data(), mutated.size(), false, &back, &err));
-    EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED"), std::string::npos) << err;
+    EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(mutated.data(), mutated.size(), false, &back, &err, &code));
+    EXPECT_EQ(code, "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED") << err;
   }
 }
 
@@ -89,42 +90,43 @@ TEST(AudioVisualizationSidecar, RejectsMalformedAndTruncatedFiles) {
   profile.frameDurationUs = 100000.0;
   profile.frames.assign(32, 0.5F);
   std::string err;
-  const auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, {}, &err);
+  std::string code;
+  const auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, {}, &err, &code);
   ASSERT_FALSE(bytes.empty()) << err;
   sherpa::AudioVisualizationProfile back;
 
   // Every strict prefix is rejected cleanly (no crash, no out-of-bounds read).
   for (size_t n = 0; n < bytes.size(); ++n) {
     for (bool strict : {true, false}) {
-      EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bytes.data(), n, strict, &back, &err))
+      EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bytes.data(), n, strict, &back, &err, &code))
           << "prefix " << n;
-      EXPECT_NE(err.find("AUDIO_VISUALIZATION_"), std::string::npos) << err;
+      EXPECT_EQ(code.rfind("AUDIO_VISUALIZATION_", 0), 0u) << code << ": " << err;
     }
   }
-  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(nullptr, 100, true, &back, &err));
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(nullptr, 100, true, &back, &err, &code));
 
   // Bad magic.
   auto bad = bytes;
   bad[0] = 'X';
-  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
-  EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_INVALID"), std::string::npos) << err;
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err, &code));
+  EXPECT_EQ(code, "AUDIO_VISUALIZATION_SIDECAR_INVALID") << err;
 
   // Implausible counts: bar count 0 and a huge frame count claim more data than the file holds.
   bad = bytes;
   bad[12] = bad[13] = bad[14] = bad[15] = 0;  // barCount at offset 12
-  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err, &code));
   bad = bytes;
   bad[12] = 0xff;
   bad[13] = 0xff;
   bad[14] = 0xff;
   bad[15] = 0x7f;
-  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err, &code));
 
   // Non-finite duration (NaN at offset 20) is rejected instead of converted.
   bad = bytes;
   for (int i = 0; i < 6; ++i) bad[20 + i] = 0;
   bad[26] = 0xf8;
   bad[27] = 0x7f;
-  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err));
-  EXPECT_NE(err.find("AUDIO_VISUALIZATION_SIDECAR_INVALID"), std::string::npos) << err;
+  EXPECT_FALSE(sherpa::decodeAudioVisualizationSidecar(bad.data(), bad.size(), true, &back, &err, &code));
+  EXPECT_EQ(code, "AUDIO_VISUALIZATION_SIDECAR_INVALID") << err;
 }

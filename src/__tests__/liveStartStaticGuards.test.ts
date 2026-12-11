@@ -77,7 +77,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': {
     'pa_get_live_entry(': 1,
     'g_pa_live.find(': 6,
-    '_BUFFER_NOT_FOUND"': 4,
+    '_BUFFER_NOT_FOUND"': 6,
   },
   'ios/audio/bridge/SherpaOnnx+PipelineAudioMic.mm': {
     'g_pa_live.find(': 1,
@@ -143,12 +143,8 @@ const PARSERS = [
 ];
 /** Today's parsers outside CodedSplit, per file (the buffer API and offline sites, P6). */
 const PARSERS_ALLOWED: Record<string, number> = {
-  [`${J}/SherpaOnnxModule.kt`]: 17,
   [`${J}/audio/pipeline/StreamingPipelineRegistry.kt`]: 1,
-  [`${J}/audiomix/AudioMixService.kt`]: 1,
-  [`${J}/audiopeaks/AudioPeaksService.kt`]: 1,
   [`${J}/errors/ProviderErrors.kt`]: 1,
-  'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': 7,
   'ios/livePipeline/OfflineLivePipelineWorker.mm': 1,
   'ios/pcm/SherpaOnnx+PcmPlayer.mm': 1,
   'ios/pipeline/core/SherpaOnnx+StreamingPipeline.h': 1,

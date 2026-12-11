@@ -1597,9 +1597,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
     val value = options.getDouble(key)
     if (!value.isFinite()) {
-      throw IllegalArgumentException(
-        "AUDIO_VISUALIZATION_INVALID_OPTIONS: $key must be a finite number"
-      )
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "$key must be a finite number")
     }
     return value
   }
@@ -1607,9 +1605,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private fun parseVisualizationOptions(options: ReadableMap): VisualizationOptions {
     val kind = options.getString("kind") ?: "spectrum_bars"
     if (kind != "spectrum_bars") {
-      throw IllegalArgumentException(
-        "AUDIO_VISUALIZATION_INVALID_OPTIONS: kind must be 'spectrum_bars'"
-      )
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "kind must be 'spectrum_bars'")
     }
 
     val timeAggregate = options.getString("timeAggregate") ?: "max_hold"
@@ -1619,9 +1615,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       else -> -1
     }
     if (aggregateCode < 0) {
-      throw IllegalArgumentException(
-        "AUDIO_VISUALIZATION_INVALID_OPTIONS: timeAggregate must be 'max_hold' or 'mean'"
-      )
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "timeAggregate must be 'max_hold' or 'mean'")
     }
 
     val requestedBars = if (options.hasKey("barCount") && !options.isNull("barCount")) {
@@ -1660,9 +1654,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (hasFrameCount) {
       frameCount = frameCountRaw.toInt()
       if (frameCount < 8 || frameCount > 512) {
-        throw IllegalArgumentException(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameCount must be between 8 and 512"
-        )
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512")
       }
     }
 
@@ -1671,9 +1663,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val raw = parseOptionalNumber(options, "frameDurationUs") ?: 0.0
       frameDurationUs = raw
       if (frameDurationUs < 50_000.0 || frameDurationUs > 10_000_000.0) {
-        throw IllegalArgumentException(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationUs must be between 50000 and 10000000"
-        )
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameDurationUs must be between 50000 and 10000000")
       }
     }
 
@@ -1704,9 +1694,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           raw == 0.0 -> 0.0
           raw in 4000.0..96000.0 -> raw
           else ->
-            throw IllegalArgumentException(
-              "AUDIO_VISUALIZATION_INVALID_OPTIONS: analysisSampleRateHz must be 0 or between 4000 and 96000"
-            )
+            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "analysisSampleRateHz must be 0 or between 4000 and 96000")
         }
       } else {
         0.0
@@ -1797,7 +1785,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     progressCallback: VisualizationProgressCallback? = null,
   ): HashMap<String, Any> {
     val entry = PipelineAudioRegistry.getOffline(bufferId)
-      ?: throw IllegalArgumentException("AUDIO_BUFFER_NOT_FOUND: Offline buffer not found: $bufferId")
+      ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_BUFFER_NOT_FOUND", "Offline buffer not found: $bufferId")
 
     val accumulatorPtr = nativeCreateVisualizationAccumulator(
       entry.sampleRate,
@@ -1815,7 +1803,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
 
     if (accumulatorPtr == 0L) {
-      throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to create accumulator")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Failed to create accumulator")
     }
 
     try {
@@ -1842,7 +1830,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       @Suppress("UNCHECKED_CAST")
       return nativeFinishVisualizationAccumulator(accumulatorPtr)
         as? HashMap<String, Any>
-        ?: throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Null visualization result")
+        ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Null visualization result")
     } finally {
       nativeReleaseVisualizationAccumulator(accumulatorPtr)
     }
@@ -1856,24 +1844,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val live = PipelineAudioRegistry.getLive(liveBufferId)
     if (live == null) {
       if (PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
-        throw IllegalArgumentException(
-          "AUDIO_BUFFER_INVALIDATED: Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid"
-        )
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_BUFFER_INVALIDATED", "Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid")
       }
-      throw IllegalArgumentException("AUDIO_BUFFER_NOT_FOUND: Live buffer not found: $liveBufferId")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_BUFFER_NOT_FOUND", "Live buffer not found: $liveBufferId")
     }
 
     if (live.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED) {
-      throw IllegalStateException(
-        "AUDIO_INVALID_STATE: Live buffer must be finalized before visualization"
-      )
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_STATE", "Live buffer must be finalized before visualization")
     }
 
     val spoolPath = live.spoolFilePath
     if (live.hasActiveSpool && live.spoolFailed) {
-      throw RuntimeException(
-        "AUDIO_TRANSFER_SPOOL_UNAVAILABLE: A write to the recording's spool file failed, so the file does not hold the whole recording"
-      )
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_TRANSFER_SPOOL_UNAVAILABLE", "A write to the recording's spool file failed, so the file does not hold the whole recording")
     }
     if (live.hasActiveSpool && !spoolPath.isNullOrBlank()) {
       @Suppress("UNCHECKED_CAST")
@@ -1897,7 +1879,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         options.levelsMaxStftFrames,
         progressCallback,
       ) as? HashMap<String, Any>
-        ?: throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Null visualization result")
+        ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Null visualization result")
     }
 
     val accumulatorPtr = nativeCreateVisualizationAccumulator(
@@ -1915,7 +1897,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       options.levelsMaxStftFrames,
     )
     if (accumulatorPtr == 0L) {
-      throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to create accumulator")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Failed to create accumulator")
     }
 
     try {
@@ -1946,7 +1928,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       @Suppress("UNCHECKED_CAST")
       return nativeFinishVisualizationAccumulator(accumulatorPtr)
         as? HashMap<String, Any>
-        ?: throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Null visualization result")
+        ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Null visualization result")
     } finally {
       nativeReleaseVisualizationAccumulator(accumulatorPtr)
     }
@@ -1963,7 +1945,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
       try {
         val kind = input.getString("kind")
-          ?: throw IllegalArgumentException("AUDIO_VISUALIZATION_INVALID_INPUT: input.kind is required")
+          ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_INPUT", "input.kind is required")
 
         val normalizedOptions = parseVisualizationOptions(options)
         val progressCallback =
@@ -1972,25 +1954,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val nativeResult = when (kind) {
           "offline" -> {
             val bufferId = input.getString("bufferId")
-              ?: throw IllegalArgumentException(
-                "AUDIO_VISUALIZATION_INVALID_INPUT: offline input requires bufferId"
-              )
+              ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_INPUT", "offline input requires bufferId")
             computeVisualizationFromOffline(bufferId, normalizedOptions, progressCallback)
           }
 
           "live" -> {
             val handle = input.getString("handle")
-              ?: throw IllegalArgumentException(
-                "AUDIO_VISUALIZATION_INVALID_INPUT: live input requires handle"
-              )
+              ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_INPUT", "live input requires handle")
             computeVisualizationFromLive(handle, normalizedOptions, progressCallback)
           }
 
           "file" -> {
             val source = input.getMap("source")
-              ?: throw IllegalArgumentException(
-                "AUDIO_VISUALIZATION_INVALID_INPUT: file input requires source"
-              )
+              ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_INPUT", "file input requires source")
 
             readHandle = fileIOHelper.resolveSource(source)
             val decodableSource = resolveDecodableSource(
@@ -2020,13 +1996,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               normalizedOptions.levelsMaxStftFrames,
               progressCallback,
             ) as? HashMap<String, Any>
-              ?: throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Null visualization result")
+              ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Null visualization result")
           }
 
           else -> {
-            throw IllegalArgumentException(
-              "AUDIO_VISUALIZATION_INVALID_INPUT: unsupported input kind '$kind'"
-            )
+            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_INPUT", "unsupported input kind '$kind'")
           }
         }
 
@@ -2035,15 +2009,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         )
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
-      } catch (e: RuntimeException) {
-        val msg = e.message ?: "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown visualization error"
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
         val code = when {
-          e is com.sherpaonnx.audio.pipeline.PipelineAudioException -> e.code
-          msg.startsWith("AUDIO_") -> msg.substringBefore(":").trim()
-          msg.startsWith("DECODE_") -> msg.substringBefore(":").trim()
+          e.code.regionMatches(0, "AUDIO_", 0, 6) -> e.code
+          e.code.regionMatches(0, "DECODE_", 0, 7) -> e.code
           else -> "AUDIO_VISUALIZATION_INTERNAL_ERROR"
         }
-        promise.reject(code, msg, e)
+        promise.reject(code, e.message, e)
+      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
+        promise.reject(e.code, e.message, e)
+      } catch (e: RuntimeException) {
+        promise.reject("AUDIO_VISUALIZATION_INTERNAL_ERROR", e.message, e)
       } catch (e: Exception) {
         promise.reject("AUDIO_VISUALIZATION_INTERNAL_ERROR", e.message, e)
       } finally {
@@ -2061,8 +2037,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     decodeExecutor.execute {
       try {
         val destination = persist.getMap("destination")
-          ?: throw IllegalArgumentException(
-            "AUDIO_VISUALIZATION_INVALID_OPTIONS: persist.destination is required",
+          ?: throw com.sherpaonnx.errors.NativeCodedException(
+            "AUDIO_VISUALIZATION_INVALID_OPTIONS", "persist.destination is required",
           )
         val includeFramesExplicit =
           persist.hasKey("includeFrames") && !persist.isNull("includeFrames")
@@ -2081,8 +2057,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           else -> 0
         }
         if (barCount <= 0) {
-          throw IllegalArgumentException(
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: barCount required",
+          throw com.sherpaonnx.errors.NativeCodedException(
+            "AUDIO_VISUALIZATION_INVALID_PROFILE", "barCount required",
           )
         }
         val sampleRate =
@@ -2111,8 +2087,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
 
         val levelsArray = profile.getArray("levels")
-          ?: throw IllegalArgumentException(
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: levels required",
+          ?: throw com.sherpaonnx.errors.NativeCodedException(
+            "AUDIO_VISUALIZATION_INVALID_PROFILE", "levels required",
           )
         val levels = FloatArray(barCount) { i ->
           if (i < levelsArray.size()) {
@@ -2127,8 +2103,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           val framesArray = profile.getArray("frames")
           val expected = frameCount * barCount
           if (framesArray == null || framesArray.size() < expected) {
-            throw IllegalArgumentException(
-              "AUDIO_VISUALIZATION_INVALID_PROFILE: frames required when includeFrames",
+            throw com.sherpaonnx.errors.NativeCodedException(
+              "AUDIO_VISUALIZATION_INVALID_PROFILE", "frames required when includeFrames",
             )
           }
           FloatArray(expected) { i ->
@@ -2161,14 +2137,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(result)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
-      } catch (e: RuntimeException) {
-        val msg = e.message ?: "AUDIO_VISUALIZATION_INTERNAL_ERROR: sidecar save failed"
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
         val code = when {
-          msg.startsWith("AUDIO_VISUALIZATION_") -> msg.substringBefore(":").trim()
-          msg.startsWith("FILEIO_") -> msg.substringBefore(":").trim()
+          e.code.regionMatches(0, "AUDIO_VISUALIZATION_", 0, 20) -> e.code
+          e.code.regionMatches(0, "FILEIO_", 0, 7) -> e.code
           else -> "AUDIO_VISUALIZATION_INTERNAL_ERROR"
         }
-        promise.reject(code, msg, e)
+        promise.reject(code, e.message, e)
+      } catch (e: RuntimeException) {
+        promise.reject("AUDIO_VISUALIZATION_INTERNAL_ERROR", e.message, e)
       } catch (e: Exception) {
         promise.reject("AUDIO_VISUALIZATION_INTERNAL_ERROR", e.message, e)
       }
@@ -2192,8 +2169,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val resolvedSource =
           if (source.hasKey("kind") && source.getString("kind") == "file" && source.hasKey("source")) {
             source.getMap("source")
-              ?: throw IllegalArgumentException(
-                "AUDIO_VISUALIZATION_INVALID_INPUT: file wrapper requires source",
+              ?: throw com.sherpaonnx.errors.NativeCodedException(
+                "AUDIO_VISUALIZATION_INVALID_INPUT", "file wrapper requires source",
               )
           } else {
             source
@@ -2203,19 +2180,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         @Suppress("UNCHECKED_CAST")
         val nativeResult = nativeDecodeVisualizationSidecar(bytes, strict)
           as? HashMap<String, Any>
-          ?: throw RuntimeException("AUDIO_VISUALIZATION_INTERNAL_ERROR: Null sidecar decode result")
+          ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INTERNAL_ERROR", "Null sidecar decode result")
 
         promise.resolve(normalizeVisualizationNativeResult(nativeResult, 0))
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
-      } catch (e: RuntimeException) {
-        val msg = e.message ?: "AUDIO_VISUALIZATION_INTERNAL_ERROR: sidecar load failed"
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
         val code = when {
-          msg.startsWith("AUDIO_VISUALIZATION_") -> msg.substringBefore(":").trim()
-          msg.startsWith("FILEIO_") -> msg.substringBefore(":").trim()
+          e.code.regionMatches(0, "AUDIO_VISUALIZATION_", 0, 20) -> e.code
+          e.code.regionMatches(0, "FILEIO_", 0, 7) -> e.code
           else -> "AUDIO_VISUALIZATION_INTERNAL_ERROR"
         }
-        promise.reject(code, msg, e)
+        promise.reject(code, e.message, e)
+      } catch (e: RuntimeException) {
+        promise.reject("AUDIO_VISUALIZATION_INTERNAL_ERROR", e.message, e)
       } catch (e: Exception) {
         promise.reject("AUDIO_VISUALIZATION_INTERNAL_ERROR", e.message, e)
       }
@@ -2259,7 +2237,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val cancelFlagAddr = nativeAllocateCancelFlag()
         if (cancelFlag.get()) {
           nativeFreeCancelFlag(cancelFlagAddr)
-          throw RuntimeException("DECODE_CANCELLED: Operation cancelled")
+          throw com.sherpaonnx.errors.NativeCodedException("DECODE_CANCELLED", "Operation cancelled")
         }
         // Link our AtomicBoolean to the native flag
         val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
@@ -2302,7 +2280,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             cancelFlagAddr,
             tmpF32.absolutePath,
             progressCallback,
-          ) as? HashMap<String, Any> ?: throw RuntimeException("DECODE_INTERNAL_ERROR: Null result from native decode")
+          ) as? HashMap<String, Any> ?: throw com.sherpaonnx.errors.NativeCodedException("DECODE_INTERNAL_ERROR", "Null result from native decode")
 
           val numSamples = (result["numSamples"] as? Long)?.toInt() ?: 0
           val srcSampleRate = (result["sourceSampleRate"] as? Int) ?: 0
@@ -2311,7 +2289,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
           if (numSamples <= 0) {
             tmpF32.delete()
-            throw RuntimeException("DECODE_EMPTY: No samples decoded")
+            throw com.sherpaonnx.errors.NativeCodedException("DECODE_EMPTY", "No samples decoded")
           }
 
           val rawSize = numSamples.toLong() * 4
@@ -2345,10 +2323,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+        val code = when {
+          e.code == "AUDIO_FILE_WRITE_FAILED" -> "DECODE_INTERNAL_ERROR"
+          e.code.regionMatches(0, "DECODE_", 0, 7) -> e.code
+          else -> "DECODE_INTERNAL_ERROR"
+        }
+        promise.reject(code, e.message, e)
       } catch (e: RuntimeException) {
-        val msg = e.message ?: ""
-        val code = if (msg.startsWith("DECODE_")) msg.substringBefore(":").trim() else "DECODE_INTERNAL_ERROR"
-        promise.reject(code, msg, e)
+        promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
       } catch (e: Exception) {
         promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
       } finally {
@@ -2377,12 +2360,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         @Suppress("UNCHECKED_CAST")
         val result = nativeProbeFileContainer(nativePathArg(decodableSource), sourceFd)
           as? HashMap<String, String>
-          ?: throw RuntimeException("PROBE_INTERNAL_ERROR: Native container probe returned null")
+          ?: throw com.sherpaonnx.errors.NativeCodedException("PROBE_INTERNAL_ERROR", "Native container probe returned null")
 
         val inputFormatName = result["inputFormatName"]
         val codecName = result["codecName"]
         if (inputFormatName.isNullOrBlank() || codecName.isNullOrBlank()) {
-          throw RuntimeException("PROBE_INTERNAL_ERROR: Invalid native container probe result")
+          throw com.sherpaonnx.errors.NativeCodedException("PROBE_INTERNAL_ERROR", "Invalid native container probe result")
         }
 
         val map = Arguments.createMap()
@@ -2391,10 +2374,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(map)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+        val code = if (e.code.regionMatches(0, "PROBE_", 0, 6)) e.code else "PROBE_INTERNAL_ERROR"
+        promise.reject(code, e.message, e)
       } catch (e: RuntimeException) {
-        val msg = e.message ?: ""
-        val code = if (msg.startsWith("PROBE_")) msg.substringBefore(":").trim() else "PROBE_INTERNAL_ERROR"
-        promise.reject(code, msg, e)
+        promise.reject("PROBE_INTERNAL_ERROR", e.message, e)
       } catch (e: Exception) {
         promise.reject("PROBE_INTERNAL_ERROR", e.message, e)
       } finally {
@@ -2420,15 +2404,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         tempSourceFile = decodableSource.tempFile
 
         val result = nativeProbeFileDuration(nativePathArg(decodableSource), sourceFd)
-          ?: throw RuntimeException("PROBE_INTERNAL_ERROR: Native probe returned null")
+          ?: throw com.sherpaonnx.errors.NativeCodedException("PROBE_INTERNAL_ERROR", "Native probe returned null")
 
         if (result.size < 2) {
-          throw RuntimeException("PROBE_INTERNAL_ERROR: Invalid native probe result")
+          throw com.sherpaonnx.errors.NativeCodedException("PROBE_INTERNAL_ERROR", "Invalid native probe result")
         }
 
         val durationUs = result[0]
         if (durationUs < 0) {
-          throw RuntimeException("PROBE_DURATION_UNKNOWN: Could not determine duration")
+          throw com.sherpaonnx.errors.NativeCodedException("PROBE_DURATION_UNKNOWN", "Could not determine duration")
         }
 
         val map = Arguments.createMap()
@@ -2437,10 +2421,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(map)
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+        val code = if (e.code.regionMatches(0, "PROBE_", 0, 6)) e.code else "PROBE_INTERNAL_ERROR"
+        promise.reject(code, e.message, e)
       } catch (e: RuntimeException) {
-        val msg = e.message ?: ""
-        val code = if (msg.startsWith("PROBE_")) msg.substringBefore(":").trim() else "PROBE_INTERNAL_ERROR"
-        promise.reject(code, msg, e)
+        promise.reject("PROBE_INTERNAL_ERROR", e.message, e)
       } catch (e: Exception) {
         promise.reject("PROBE_INTERNAL_ERROR", e.message, e)
       } finally {
@@ -2643,9 +2628,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           sourceChannels = srcChannels,
           autoFinalized = autoFinalize,
         )
-      } catch (e: RuntimeException) {
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
         val msg = e.message ?: "Unknown error"
-        val code = if (msg.startsWith("DECODE_")) msg.substringBefore(":").trim() else "DECODE_INTERNAL_ERROR"
+        val code = if (e.code.regionMatches(0, "DECODE_", 0, 7)) e.code else "DECODE_INTERNAL_ERROR"
         status.isRunning = false
         status.error = msg
 
@@ -2654,6 +2639,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           success = false,
           error = msg,
           errorCode = code,
+        )
+      } catch (e: RuntimeException) {
+        val msg = e.message ?: "Unknown error"
+        status.isRunning = false
+        status.error = msg
+
+        emitDecodeComplete(
+          operationId = operationId,
+          success = false,
+          error = msg,
+          errorCode = "DECODE_INTERNAL_ERROR",
         )
       } catch (e: Exception) {
         status.isRunning = false
@@ -3210,9 +3206,25 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         "AUDIO_SAVE_BUFFER_NOT_FOUND"
       code == com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.FILE_WRITE_FAILED ||
         code == com.sherpaonnx.fileio.FileIOErrorCodes.WRITE_FAILED ||
-        message?.startsWith("AUDIO_FILE_WRITE_FAILED") == true ->
+        code == "AUDIO_FILE_WRITE_FAILED" ->
         "AUDIO_SAVE_FILE_WRITE_FAILED"
       else -> code
+    }
+
+  private fun audioSavePublicCode(e: com.sherpaonnx.errors.NativeCodedException): String =
+    when (e.code) {
+      "AUDIO_FILE_WRITE_FAILED" -> "AUDIO_SAVE_FILE_WRITE_FAILED"
+      "ENCODE_CANCELLED", "AUDIO_SAVE_CANCELLED" -> "AUDIO_SAVE_CANCELLED"
+      "AUDIO_SAVE_ENCODE_FAILED",
+      "AUDIO_SAVE_SOURCE_NOT_FOUND",
+      "AUDIO_SAVE_FILE_WRITE_FAILED",
+      "AUDIO_SAVE_INVALID_RANGE",
+      "AUDIO_SAVE_BUFFER_EMPTY",
+      "AUDIO_SAVE_BUFFER_NOT_FOUND",
+      "AUDIO_SAVE_DESTINATION_INVALID",
+      "AUDIO_SAVE_BUFFER_NOT_FINALIZED",
+      "AUDIO_SAVE_BUFFER_INVALIDATED" -> e.code
+      else -> "AUDIO_SAVE_ENCODE_FAILED"
     }
 
   private fun sanitizeResolvedOutputPath(dest: ResolvedDestination?): String {
@@ -3220,7 +3232,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (resolved.isNotEmpty()) return resolved
     val output = dest?.outputPath?.trim().orEmpty()
     if (output.isNotEmpty()) return output
-    throw IllegalStateException("AUDIO_SAVE_DESTINATION_INVALID: Empty resolved output path")
+    throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_DESTINATION_INVALID", "Empty resolved output path")
   }
 
   private fun sanitizeOutputKind(dest: ResolvedDestination?): String {
@@ -3241,7 +3253,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       samples.size.toLong() / channelCount,
       cancelFlagAddr
     )
-    if (sessionPtr == 0L) throw RuntimeException(SherpaOnnxModule.encodeSessionCreateFailureMessage())
+    if (sessionPtr == 0L) throw SherpaOnnxModule.encodeSessionCreateFailure()
 
     try {
       val chunkFrames = 4096
@@ -3252,16 +3264,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val chunkSampleCount = (end - offset) * channelCount
         val chunk = FloatArray(chunkSampleCount)
         System.arraycopy(samples, offset * channelCount, chunk, 0, chunkSampleCount)
-        val err = nativeEncodeSessionFeedChunk(sessionPtr, chunk, end - offset)
-        if (err.isNotEmpty()) {
-          if (err.contains("CANCELLED")) throw RuntimeException("AUDIO_SAVE_CANCELLED: $err")
-          throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $err")
-        }
+        nativeEncodeSessionFeedChunk(sessionPtr, chunk, end - offset)
         offset = end
         progress?.report(offset.toLong(), totalFrames.toLong())
       }
-      val finishErr = nativeEncodeSessionFinish(sessionPtr)
-      if (finishErr.isNotEmpty()) throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $finishErr")
+      nativeEncodeSessionFinish(sessionPtr)
     } finally {
       nativeEncodeSessionRelease(sessionPtr)
     }
@@ -3277,7 +3284,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     val channelCount = entry.channelCount
     if (channelCount <= 0 || (entry.numSamples % channelCount) != 0) {
-      throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Invalid channel/sample alignment")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_ENCODE_FAILED", "Invalid channel/sample alignment")
     }
     val totalFrames = (entry.numSamples / channelCount).toLong()
     val spans = if (rangesUs.isEmpty()) {
@@ -3291,7 +3298,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
     val selectedFrames = com.sherpaonnx.audio.AudioSaveRanges.totalFrames(spans)
     if (selectedFrames <= 0L) {
-      throw IllegalArgumentException("Buffer is empty")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty")
     }
     val sessionPtr = nativeEncodeSessionCreate(
       outputPath, format, entry.sampleRate, channelCount,
@@ -3299,7 +3306,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       selectedFrames,
       cancelFlagAddr
     )
-    if (sessionPtr == 0L) throw RuntimeException(SherpaOnnxModule.encodeSessionCreateFailureMessage())
+    if (sessionPtr == 0L) throw SherpaOnnxModule.encodeSessionCreateFailure()
 
     try {
       val chunkFrames = 4096
@@ -3317,26 +3324,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             val samplesRead = reader.readSamples(scratch, 0, wantSamples)
             if (samplesRead <= 0) {
               // A read inside the clamped span makes progress; zero would loop forever.
-              throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Short read at frame $at")
+              throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_ENCODE_FAILED", "Short read at frame $at")
             }
             if ((samplesRead % channelCount) != 0) {
-              throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Invalid read alignment")
+              throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_ENCODE_FAILED", "Invalid read alignment")
             }
             val framesRead = samplesRead / channelCount
             val chunk = if (samplesRead == scratch.size) scratch else scratch.copyOf(samplesRead)
-            val err = nativeEncodeSessionFeedChunk(sessionPtr, chunk, framesRead)
-            if (err.isNotEmpty()) {
-              if (err.contains("CANCELLED")) throw RuntimeException("AUDIO_SAVE_CANCELLED: $err")
-              throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $err")
-            }
+            nativeEncodeSessionFeedChunk(sessionPtr, chunk, framesRead)
             at += framesRead.toLong()
             framesFed += framesRead.toLong()
             progress?.report(framesFed, selectedFrames)
           }
         }
       }
-      val finishErr = nativeEncodeSessionFinish(sessionPtr)
-      if (finishErr.isNotEmpty()) throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $finishErr")
+      nativeEncodeSessionFinish(sessionPtr)
     } finally {
       nativeEncodeSessionRelease(sessionPtr)
     }
@@ -3379,11 +3381,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         true,
         8192,
         cancelFlagAddr
-      ) as? HashMap<String, Any> ?: throw RuntimeException("AUDIO_SAVE_SOURCE_NOT_FOUND: Decode failed")
+      ) as? HashMap<String, Any> ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_SOURCE_NOT_FOUND", "Decode failed")
 
       val samples = batchResult["samples"] as? FloatArray ?: FloatArray(0)
       val srcRate = (batchResult["sourceSampleRate"] as? Int) ?: 16000
-      if (samples.isEmpty()) throw RuntimeException("AUDIO_SAVE_SOURCE_NOT_FOUND: Decoded file is empty")
+      if (samples.isEmpty()) throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_SOURCE_NOT_FOUND", "Decoded file is empty")
 
       encodeSessionPtr = nativeEncodeSessionCreate(
         outputPath, format, srcRate, 1,
@@ -3391,7 +3393,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         samples.size.toLong(),
         cancelFlagAddr
       )
-      if (encodeSessionPtr == 0L) throw RuntimeException(SherpaOnnxModule.encodeSessionCreateFailureMessage())
+      if (encodeSessionPtr == 0L) throw SherpaOnnxModule.encodeSessionCreateFailure()
 
       val chunkFrames = 4096
       var offset = 0
@@ -3399,16 +3401,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val end = minOf(offset + chunkFrames, samples.size)
         val chunk = FloatArray(end - offset)
         System.arraycopy(samples, offset, chunk, 0, end - offset)
-        val err = nativeEncodeSessionFeedChunk(encodeSessionPtr, chunk, end - offset)
-        if (err.isNotEmpty()) {
-          if (err.contains("CANCELLED")) throw RuntimeException("AUDIO_SAVE_CANCELLED: $err")
-          throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $err")
-        }
+        nativeEncodeSessionFeedChunk(encodeSessionPtr, chunk, end - offset)
         offset = end
         progress?.report(offset.toLong(), samples.size.toLong())
       }
-      val finishErr = nativeEncodeSessionFinish(encodeSessionPtr)
-      if (finishErr.isNotEmpty()) throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $finishErr")
+      nativeEncodeSessionFinish(encodeSessionPtr)
     } finally {
       if (encodeSessionPtr != 0L) nativeEncodeSessionRelease(encodeSessionPtr)
     }
@@ -3440,7 +3437,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       spans = com.sherpaonnx.audio.AudioSaveRanges.toFrameSpans(rangesUs, srcRate, totalFrames)
       selectedFramesEstimate = com.sherpaonnx.audio.AudioSaveRanges.totalFrames(spans)
       if (selectedFramesEstimate <= 0L) {
-        throw IllegalArgumentException("Buffer is empty")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty")
       }
     }
 
@@ -3454,7 +3451,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         cancelFlagAddr
       )
       if (encodeSessionPtr == 0L) {
-        throw RuntimeException(SherpaOnnxModule.encodeSessionCreateFailureMessage())
+        throw SherpaOnnxModule.encodeSessionCreateFailure()
       }
     }
 
@@ -3474,11 +3471,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val chunk =
           if (localStart == 0 && take == frameCount) samples
           else samples.copyOfRange(localStart, localStart + take)
-        val err = nativeEncodeSessionFeedChunk(encodeSessionPtr, chunk, take)
-        if (err.isNotEmpty()) {
-          if (err.contains("CANCELLED")) throw RuntimeException("AUDIO_SAVE_CANCELLED: $err")
-          throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $err")
-        }
+        nativeEncodeSessionFeedChunk(encodeSessionPtr, chunk, take)
         fedFrames += take.toLong()
         progress?.report(fedFrames, selectedFramesEstimate)
       }
@@ -3522,7 +3515,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
         }
       ) as? HashMap<String, Any>
-        ?: throw RuntimeException("AUDIO_SAVE_SOURCE_NOT_FOUND: Null result from native decode")
+        ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_SOURCE_NOT_FOUND", "Null result from native decode")
 
       val resultRate = (decodeResult["sourceSampleRate"] as? Int) ?: 0
       val totalDecoded = (decodeResult["totalFramesDecoded"] as? Long) ?: absoluteFrame
@@ -3540,13 +3533,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
 
       if (fedFrames <= 0L) {
-        throw IllegalArgumentException("Buffer is empty")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty")
       }
       if (encodeSessionPtr == 0L) {
-        throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: Encode session was not created")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_ENCODE_FAILED", "Encode session was not created")
       }
-      val finishErr = nativeEncodeSessionFinish(encodeSessionPtr)
-      if (finishErr.isNotEmpty()) throw RuntimeException("AUDIO_SAVE_ENCODE_FAILED: $finishErr")
+      nativeEncodeSessionFinish(encodeSessionPtr)
     } finally {
       if (encodeSessionPtr != 0L) nativeEncodeSessionRelease(encodeSessionPtr)
     }
@@ -3568,6 +3560,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
     val rangesUs = try {
       com.sherpaonnx.audio.AudioSaveRanges.parseUsRanges(ranges)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject("AUDIO_SAVE_INVALID_RANGE", e.message, e)
+      return
     } catch (e: IllegalArgumentException) {
       promise.reject("AUDIO_SAVE_INVALID_RANGE", e.message, e)
       return
@@ -3590,7 +3585,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val cancelFlagAddr = nativeAllocateCancelFlag()
         if (cancelFlag.get()) {
           nativeFreeCancelFlag(cancelFlagAddr)
-          throw RuntimeException("AUDIO_SAVE_CANCELLED: Operation cancelled")
+          throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_CANCELLED", "Operation cancelled")
         }
         val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
         val progress = newAudioSaveProgressReporter(operationId)
@@ -3609,7 +3604,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               onOutputOpening = { before = snapshotOutput(dest?.outputPath) },
             )
           } else {
-            throw IllegalArgumentException("Invalid buffer ID prefix: expected off_ or live_")
+            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_SOURCE_NOT_FOUND", "Invalid buffer ID prefix: expected off_ or live_")
           }
         } finally {
           stopNativeCancelBridge(cancelChecker, operationId)
@@ -3633,33 +3628,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(saveFailureCode(e.code, e.message), e.message, e)
       } catch (e: IllegalArgumentException) {
         cleanupOutputFile(dest?.outputPath, before)
-        val msg = e.message ?: ""
-        val code = when {
-          msg.startsWith("AUDIO_SAVE_INVALID_RANGE") -> "AUDIO_SAVE_INVALID_RANGE"
-          msg.contains("empty", ignoreCase = true) -> "AUDIO_SAVE_BUFFER_EMPTY"
-          msg.contains("buffer not found", ignoreCase = true) -> "AUDIO_SAVE_BUFFER_NOT_FOUND"
-          else -> "AUDIO_SAVE_SOURCE_NOT_FOUND"
-        }
-        promise.reject(code, e.message, e)
+        promise.reject("AUDIO_SAVE_SOURCE_NOT_FOUND", e.message, e)
       } catch (e: IllegalStateException) {
         cleanupOutputFile(dest?.outputPath, before)
-        if (e.message?.contains("finalized", ignoreCase = true) == true) {
-          promise.reject("AUDIO_SAVE_BUFFER_NOT_FINALIZED", e.message, e)
-        } else if (e.message?.contains("invalidated", ignoreCase = true) == true) {
-          promise.reject("AUDIO_SAVE_BUFFER_INVALIDATED", e.message, e)
-        } else if (e.message?.contains("AUDIO_SAVE_DESTINATION_INVALID") == true) {
-          promise.reject("AUDIO_SAVE_DESTINATION_INVALID", e.message, e)
-        } else {
-          promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
-        }
+        promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject(audioSavePublicCode(e), e.message, e)
       } catch (e: RuntimeException) {
         cleanupOutputFile(dest?.outputPath, before)
-        val msg = e.message ?: ""
-        val code = if (msg.removePrefix("AUDIO_SAVE_ENCODE_FAILED: ").startsWith("AUDIO_FILE_WRITE_FAILED"))
-          "AUDIO_SAVE_FILE_WRITE_FAILED"
-        else if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
-        else "AUDIO_SAVE_ENCODE_FAILED"
-        promise.reject(code, msg, e)
+        promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } catch (e: Exception) {
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
@@ -3678,8 +3656,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     onOutputOpening: () -> Unit = {},
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getOffline(bufferId)
-      ?: throw IllegalArgumentException("Offline buffer not found: $bufferId")
-    if (entry.numSamples == 0) throw IllegalArgumentException("Buffer is empty")
+      ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_NOT_FOUND", "Offline buffer not found: $bufferId")
+    if (entry.numSamples == 0) throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty")
     if (entry.sourceModified) {
       throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
         com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_SOURCE_MODIFIED,
@@ -3703,13 +3681,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(bufferId)
       ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(bufferId)) {
-        throw IllegalStateException("AUDIO_SAVE_BUFFER_INVALIDATED: Live audio buffer $bufferId was moved into an offline buffer and is no longer valid")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_INVALIDATED", "Live audio buffer $bufferId was moved into an offline buffer and is no longer valid")
       } else {
-        throw IllegalArgumentException("Live buffer not found: $bufferId")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_NOT_FOUND", "Live buffer not found: $bufferId")
       }
     if (entry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED)
-      throw IllegalStateException("Live buffer must be finalized before conversion")
-    if (entry.numSamples == 0L) throw IllegalArgumentException("Buffer is empty")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_NOT_FINALIZED", "Live buffer must be finalized before conversion")
+    if (entry.numSamples == 0L) throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty")
     if (entry.hasActiveSpool && entry.spoolFailed) {
       // The file lacks the end of the recording, and the ring only holds its last window.
       throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
@@ -3741,7 +3719,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         totalFrames,
       )
       val selected = com.sherpaonnx.audio.AudioSaveRanges.totalFrames(spans)
-      if (selected <= 0L) throw IllegalArgumentException("Buffer is empty")
+      if (selected <= 0L) throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty")
       val merged = FloatArray(selected.toInt())
       var out = 0
       for (span in spans) {
@@ -3772,6 +3750,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
     val rangesUs = try {
       com.sherpaonnx.audio.AudioSaveRanges.parseUsRanges(ranges)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      promise.reject("AUDIO_SAVE_INVALID_RANGE", e.message, e)
+      return
     } catch (e: IllegalArgumentException) {
       promise.reject("AUDIO_SAVE_INVALID_RANGE", e.message, e)
       return
@@ -3812,7 +3793,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val cancelFlagAddr = nativeAllocateCancelFlag()
         if (cancelFlag.get()) {
           nativeFreeCancelFlag(cancelFlagAddr)
-          throw RuntimeException("AUDIO_SAVE_CANCELLED: Operation cancelled")
+          throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_CANCELLED", "Operation cancelled")
         }
         val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
         val progress = newAudioSaveProgressReporter(operationId)
@@ -3842,21 +3823,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(saveFailureCode(e.code, e.message), e.message, e)
       } catch (e: IllegalArgumentException) {
         cleanupOutputFile(dest?.outputPath, before)
-        val msg = e.message ?: ""
-        val code = when {
-          msg.startsWith("AUDIO_SAVE_INVALID_RANGE") -> "AUDIO_SAVE_INVALID_RANGE"
-          msg.contains("empty", ignoreCase = true) -> "AUDIO_SAVE_BUFFER_EMPTY"
-          else -> "AUDIO_SAVE_ENCODE_FAILED"
-        }
-        promise.reject(code, e.message, e)
+        promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
+      } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject(audioSavePublicCode(e), e.message, e)
       } catch (e: RuntimeException) {
         cleanupOutputFile(dest?.outputPath, before)
-        val msg = e.message ?: ""
-        val code = if (msg.removePrefix("AUDIO_SAVE_ENCODE_FAILED: ").startsWith("AUDIO_FILE_WRITE_FAILED"))
-          "AUDIO_SAVE_FILE_WRITE_FAILED"
-        else if (msg.startsWith("AUDIO_SAVE_")) msg.substringBefore(":").trim()
-        else "AUDIO_SAVE_ENCODE_FAILED"
-        promise.reject(code, msg, e)
+        promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } catch (e: Exception) {
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
@@ -4563,10 +4536,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val session = retention != "none"
       val info = com.sherpaonnx.image.ImageBufferService.createLive(ring, session)
       promise.resolve(imageInfoToWritableMap(info))
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INTERNAL_ERROR"
+      promise.reject(code, e.message, e)
     } catch (e: Exception) {
-      val msg = e.message ?: "createEmptyLiveImageBuffer failed"
-      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INTERNAL_ERROR"
-      promise.reject(code, msg, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "createEmptyLiveImageBuffer failed", e)
     }
   }
 
@@ -4581,13 +4555,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val before = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
       com.sherpaonnx.image.ImageBufferService.appendLive(bufferId, bytes)
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
-        ?: throw RuntimeException("IMAGE_BUFFER_NOT_FOUND: $bufferId")
+        ?: throw com.sherpaonnx.errors.NativeCodedException("IMAGE_BUFFER_NOT_FOUND", "$bufferId")
       emitLiveImageAppendEvents(bufferId, before, info)
       promise.resolve(imageInfoToWritableMap(info))
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INTERNAL_ERROR"
+      promise.reject(code, e.message, e)
     } catch (e: Exception) {
-      val msg = e.message ?: "appendLiveImageFrame failed"
-      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INTERNAL_ERROR"
-      promise.reject(code, msg, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "appendLiveImageFrame failed", e)
     }
   }
 
@@ -4620,15 +4595,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val before = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
       com.sherpaonnx.image.ImageBufferService.appendLive(bufferId, bytes)
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
-        ?: throw RuntimeException("IMAGE_BUFFER_NOT_FOUND: $bufferId")
+        ?: throw com.sherpaonnx.errors.NativeCodedException("IMAGE_BUFFER_NOT_FOUND", "$bufferId")
       emitLiveImageAppendEvents(bufferId, before, info)
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       promise.reject(e.code, e.message, e)
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INTERNAL_ERROR"
+      promise.reject(code, e.message, e)
     } catch (e: Exception) {
-      val msg = e.message ?: "ingestFileToLiveImageBuffer failed"
-      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INTERNAL_ERROR"
-      promise.reject(code, msg, e)
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "ingestFileToLiveImageBuffer failed", e)
     }
   }
 
@@ -4643,10 +4619,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val info = com.sherpaonnx.image.ImageBufferService.finishLive(bufferId)
       emitImageLiveEvent("finished", bufferId, info)
       promise.resolve(imageInfoToWritableMap(info))
+    } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+      val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INVALID_STATE"
+      promise.reject(code, e.message, e)
     } catch (e: Exception) {
-      val msg = e.message ?: "finalizeLiveImageBuffer failed"
-      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_INVALID_STATE"
-      promise.reject(code, msg, e)
+      promise.reject("IMAGE_INVALID_STATE", e.message ?: "finalizeLiveImageBuffer failed", e)
     }
   }
 
@@ -5144,7 +5121,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(map)
       } catch (e: Exception) {
         val msg = e.message ?: "extract failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
+        val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         pendingTmp?.delete()
@@ -5355,7 +5332,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
       } catch (e: Exception) {
         val msg = e.message ?: "render failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
+        val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         overlaySources.forEach { runCatching { it.close() } }
@@ -5430,7 +5407,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
       } catch (e: Exception) {
         val msg = e.message ?: "thumbnails failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
+        val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         opened.forEach { runCatching { it.close() } }
@@ -5734,7 +5711,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: Exception) {
         cleanupOutputFile(dest.outputPath, before)
         val msg = e.message ?: "export failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
+        val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         android.util.Log.w("SherpaOnnx:video", "exportVideo fail op=$operationId: $msg")
         promise.reject(code, msg, e)
       } finally {
@@ -6101,7 +6078,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(videoInfoToWritableMap(raw))
       } catch (e: Exception) {
         val msg = e.message ?: "image from video failed"
-        val code = if (msg.startsWith("VIDEO_")) msg.substringBefore(":").trim() else "VIDEO_INTERNAL_ERROR"
+        val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
         stopNativeCancelBridge(cancelChecker, operationId)
@@ -6156,7 +6133,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: Exception) {
       val msg = e.message ?: "probeImageFileContainer failed"
       val code =
-        if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_DECODE_FAILED"
+        if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_DECODE_FAILED"
       promise.reject(code, msg, e)
     }
   }
@@ -6186,7 +6163,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       var allFiles = true
       for (i in 0 until sources.size()) {
         val source = sources.getMap(i)
-          ?: throw RuntimeException("IMAGE_INVALID_ARGUMENT: source[$i] must be a FileSource map")
+          ?: throw com.sherpaonnx.errors.NativeCodedException("IMAGE_INVALID_ARGUMENT", "source[$i] must be a FileSource map")
         val handle = fileIOHelper.resolveSource(source)
         try {
           when (handle) {
@@ -6226,7 +6203,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         blobs.clear()
         for (i in 0 until sources.size()) {
           val source = sources.getMap(i)
-            ?: throw RuntimeException("IMAGE_INVALID_ARGUMENT: source[$i] must be a FileSource map")
+            ?: throw com.sherpaonnx.errors.NativeCodedException("IMAGE_INVALID_ARGUMENT", "source[$i] must be a FileSource map")
           val handle = fileIOHelper.resolveSource(source)
           try {
             blobs.add(readImageSourceBytes(handle))
@@ -6252,7 +6229,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       val msg = e.message ?: "createFromFiles failed"
-      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_DECODE_FAILED"
+      val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_DECODE_FAILED"
       promise.reject(code, msg, e)
     }
   }
@@ -6300,7 +6277,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(imageInfoToWritableMap(info))
     } catch (e: Exception) {
       val msg = e.message ?: "createFromBase64 failed"
-      val code = if (msg.startsWith("IMAGE_")) msg.substringBefore(':').trim() else "IMAGE_DECODE_FAILED"
+      val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_DECODE_FAILED"
       promise.reject(code, msg, e)
     }
   }
@@ -7651,7 +7628,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val input = ArrayList<com.sherpaonnx.segment.core.SegmentLinkInput>(links.size())
       for (i in 0 until links.size()) {
         val link = links.getMap(i)
-          ?: throw IllegalArgumentException("SEGMENT_LINK_INVALID: links[$i] must be an object")
+          ?: throw IllegalArgumentException("links[$i] must be an object")
         val metaJson =
           if (link.hasKey("meta") && !link.isNull("meta")) {
             link.getMap("meta")?.toHashMap()?.let { JSONObject(it).toString() }
@@ -9980,21 +9957,27 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     private external fun nativeEncodeSessionLastCreateError(): String
 
     @JvmStatic
-    internal fun encodeSessionCreateFailureMessage(): String {
+    private external fun nativeEncodeSessionLastCreateErrorCode(): String
+
+    @JvmStatic
+    internal fun encodeSessionCreateFailure(): com.sherpaonnx.errors.NativeCodedException {
       val detail = nativeEncodeSessionLastCreateError().trim()
-      return if (detail.isNotEmpty()) "AUDIO_SAVE_ENCODE_FAILED: $detail"
-      else "AUDIO_SAVE_ENCODE_FAILED: Failed to create encode session"
+      val nativeCode = nativeEncodeSessionLastCreateErrorCode().trim()
+      val message = if (detail.isNotEmpty()) detail else "Failed to create encode session"
+      val code = if (nativeCode == "AUDIO_FILE_WRITE_FAILED") "AUDIO_SAVE_FILE_WRITE_FAILED"
+      else "AUDIO_SAVE_ENCODE_FAILED"
+      return com.sherpaonnx.errors.NativeCodedException(code, message)
     }
 
     @JvmStatic
     private external fun nativeEncodeSessionFeedChunk(
       sessionPtr: Long, samples: FloatArray, frameCount: Int
-    ): String
+    )
 
     @JvmStatic
     private external fun nativeEncodeSessionFinish(
       sessionPtr: Long
-    ): String
+    )
 
     @JvmStatic
     private external fun nativeEncodeSessionRelease(

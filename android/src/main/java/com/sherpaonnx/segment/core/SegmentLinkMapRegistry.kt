@@ -31,13 +31,13 @@ object SegmentLinkMapRegistry {
       "tts_produced" -> SegmentLinkType.TTS_PRODUCED
       "stt_produced" -> SegmentLinkType.STT_PRODUCED
       "user_defined" -> SegmentLinkType.USER_DEFINED
-      else -> throw IllegalArgumentException("SEGMENT_LINK_INVALID: invalid linkType '$raw'")
+      else -> throw IllegalArgumentException("invalid linkType '$raw'")
     }
   }
 
   private fun requireMirror(linkMapId: String): Mirror {
     return mirrors[linkMapId]
-      ?: throw IllegalArgumentException("SEGMENT_LINK_MAP_NOT_FOUND: link map not found: $linkMapId")
+      ?: throw IllegalArgumentException("link map not found: $linkMapId")
   }
 
   fun createLinkMap(
@@ -70,7 +70,7 @@ object SegmentLinkMapRegistry {
         confidence ?: 0f,
         metaJson,
       )
-        ?: throw IllegalArgumentException("SEGMENT_LINK_INVALID: addLink failed")
+        ?: throw IllegalArgumentException("addLink failed")
     val store = requireMirror(linkMapId)
     val link =
       SegmentLink(

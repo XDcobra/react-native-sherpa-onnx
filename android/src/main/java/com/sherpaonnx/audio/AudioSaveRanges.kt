@@ -18,21 +18,23 @@ object AudioSaveRanges {
   /**
    * Parse ReadableArray of `{fromUs,toUs}` maps.
    * Empty / null → empty list (caller treats as full input).
-   * @throws IllegalArgumentException with AUDIO_SAVE_INVALID_RANGE prefix on bad bounds
+   * @throws NativeCodedException with code AUDIO_SAVE_INVALID_RANGE on bad bounds
    */
   fun parseUsRanges(ranges: ReadableArray?): List<UsRange> {
     if (ranges == null || ranges.size() == 0) return emptyList()
     val out = ArrayList<UsRange>(ranges.size())
     for (i in 0 until ranges.size()) {
       val map = ranges.getMap(i)
-        ?: throw IllegalArgumentException(
-          "AUDIO_SAVE_INVALID_RANGE: ranges[$i] must be an object with fromUs/toUs"
+        ?: throw com.sherpaonnx.errors.NativeCodedException(
+          "AUDIO_SAVE_INVALID_RANGE",
+          "ranges[$i] must be an object with fromUs/toUs",
         )
       val fromUs = map.getDouble("fromUs")
       val toUs = map.getDouble("toUs")
       if (!fromUs.isFinite() || !toUs.isFinite() || toUs <= fromUs) {
-        throw IllegalArgumentException(
-          "AUDIO_SAVE_INVALID_RANGE: each range requires finite fromUs < toUs (exclusive end)"
+        throw com.sherpaonnx.errors.NativeCodedException(
+          "AUDIO_SAVE_INVALID_RANGE",
+          "each range requires finite fromUs < toUs (exclusive end)",
         )
       }
       out.add(UsRange(fromUs, toUs))

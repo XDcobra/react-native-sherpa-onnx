@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "AudioDecodeSession.h"
+#include "../../common/SoError.h"
+#include "../jni_coded.h"
 #include "PaFileIdentity.h"
 
 #define LOG_TAG "AudioDecodeJNI"
@@ -45,8 +47,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToBuffer(
     if (jPath) {
         path = env->GetStringUTFChars(jPath, nullptr);
         if (!path) {
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "DECODE_INTERNAL_ERROR: Failed to get path string");
+            sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Failed to get path string");
             return nullptr;
         }
     }
@@ -55,8 +56,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToBuffer(
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "DECODE_NOT_FOUND: Empty file path and invalid fd");
+        sherpaonnx::JniThrowCoded(env, "DECODE_NOT_FOUND", "Empty file path and invalid fd");
         return nullptr;
     }
 
@@ -151,18 +151,23 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToBuffer(
         }
 
         return map;
+    } catch (const SoCodedError& e) {
+        if (path && jPath) {
+            env->ReleaseStringUTFChars(jPath, path);
+        }
+        so_throw_coded(env, e);
+        return nullptr;
     } catch (const std::runtime_error& e) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", e.what());
         return nullptr;
     } catch (...) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                       "DECODE_INTERNAL_ERROR: Unknown error during decode");
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Unknown error during decode");
         return nullptr;
     }
 }
@@ -198,8 +203,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
     if (jPath) {
         path = env->GetStringUTFChars(jPath, nullptr);
         if (!path) {
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "DECODE_INTERNAL_ERROR: Failed to get path string");
+            sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Failed to get path string");
             return nullptr;
         }
     }
@@ -210,16 +214,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
     if (!outputPath || outputPath[0] == '\0') {
         if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
         if (outputPath && jOutputPath) env->ReleaseStringUTFChars(jOutputPath, outputPath);
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "DECODE_INTERNAL_ERROR: Missing output path for mmap decode");
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Missing output path for mmap decode");
         return nullptr;
     }
 
     if ((!path || path[0] == '\0') && inputFd < 0) {
         if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
         env->ReleaseStringUTFChars(jOutputPath, outputPath);
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "DECODE_NOT_FOUND: Empty file path and invalid fd");
+        sherpaonnx::JniThrowCoded(env, "DECODE_NOT_FOUND", "Empty file path and invalid fd");
         return nullptr;
     }
 
@@ -242,8 +244,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
         if (!onProgressMethod) {
             if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
             env->ReleaseStringUTFChars(jOutputPath, outputPath);
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "DECODE_INTERNAL_ERROR: Progress callback missing onProgress(JJIII)V");
+            sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Progress callback missing onProgress(JJIII)V");
             return nullptr;
         }
         progressCbGlobal = env->NewGlobalRef(jProgressCallback);
@@ -283,10 +284,12 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
         }
         if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
         env->ReleaseStringUTFChars(jOutputPath, outputPath);
-        std::string msg = overwriteRefused
-            ? std::string(pa_prepare_refused_message())
-            : "DECODE_INTERNAL_ERROR: Cannot open output file: " + std::string(strerror(err));
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"), msg.c_str());
+        if (overwriteRefused) {
+            sherpaonnx::JniThrowCoded(env, "AUDIO_FILE_WRITE_FAILED", pa_prepare_refused_message());
+        } else {
+            sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR",
+                "Cannot open output file: " + std::string(strerror(err)));
+        }
         return nullptr;
     }
 
@@ -330,8 +333,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
 
         if (writeError) {
             remove(outPathStr.c_str());
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "DECODE_INTERNAL_ERROR: Write error during streaming decode");
+            sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Write error during streaming decode");
             return nullptr;
         }
 
@@ -374,6 +376,16 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
         env->DeleteLocalRef(hashMapClass);
 
         return map;
+    } catch (const SoCodedError& e) {
+        if (progressCbGlobal) {
+            env->DeleteGlobalRef(progressCbGlobal);
+        }
+        if (outFile) fclose(outFile);
+        remove(outPathStr.c_str());
+        if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
+        env->ReleaseStringUTFChars(jOutputPath, outputPath);
+        so_throw_coded(env, e);
+        return nullptr;
     } catch (const std::runtime_error& e) {
         if (progressCbGlobal) {
             env->DeleteGlobalRef(progressCbGlobal);
@@ -382,7 +394,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
         remove(outPathStr.c_str());
         if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
         env->ReleaseStringUTFChars(jOutputPath, outputPath);
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", e.what());
         return nullptr;
     } catch (...) {
         if (progressCbGlobal) {
@@ -392,8 +404,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileToMmapFile(
         remove(outPathStr.c_str());
         if (path && jPath) env->ReleaseStringUTFChars(jPath, path);
         env->ReleaseStringUTFChars(jOutputPath, outputPath);
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                       "DECODE_INTERNAL_ERROR: Unknown error during streaming mmap decode");
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Unknown error during streaming mmap decode");
         return nullptr;
     }
 }
@@ -424,8 +435,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
     jobject jProgressCallback
 ) {
     if (!jChunkCallback) {
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                       "DECODE_INTERNAL_ERROR: Null chunk callback");
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Null chunk callback");
         return nullptr;
     }
 
@@ -433,8 +443,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
     if (jPath) {
                 path = env->GetStringUTFChars(jPath, nullptr);
                 if (!path) {
-                        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                                                    "DECODE_INTERNAL_ERROR: Failed to get path string");
+                        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Failed to get path string");
                         return nullptr;
                 }
     }
@@ -443,8 +452,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
                 if (path && jPath) {
                         env->ReleaseStringUTFChars(jPath, path);
                 }
-                env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                                            "DECODE_NOT_FOUND: Empty file path and invalid fd");
+                sherpaonnx::JniThrowCoded(env, "DECODE_NOT_FOUND", "Empty file path and invalid fd");
                 return nullptr;
     }
 
@@ -463,8 +471,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                       "DECODE_INTERNAL_ERROR: Chunk callback missing onChunk method");
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Chunk callback missing onChunk method");
         return nullptr;
     }
 
@@ -580,13 +587,21 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
         }
 
         return map;
+    } catch (const SoCodedError& e) {
+        if (path && jPath) {
+            env->ReleaseStringUTFChars(jPath, path);
+        }
+        env->DeleteGlobalRef(chunkCbGlobal);
+        if (progressCbGlobal) env->DeleteGlobalRef(progressCbGlobal);
+        so_throw_coded(env, e);
+        return nullptr;
     } catch (const std::runtime_error& e) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
         env->DeleteGlobalRef(chunkCbGlobal);
         if (progressCbGlobal) env->DeleteGlobalRef(progressCbGlobal);
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", e.what());
         return nullptr;
     } catch (...) {
         if (path && jPath) {
@@ -594,8 +609,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeFileStreaming(
         }
         env->DeleteGlobalRef(chunkCbGlobal);
         if (progressCbGlobal) env->DeleteGlobalRef(progressCbGlobal);
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                       "DECODE_INTERNAL_ERROR: Unknown error during streaming decode");
+        sherpaonnx::JniThrowCoded(env, "DECODE_INTERNAL_ERROR", "Unknown error during streaming decode");
         return nullptr;
     }
 }
@@ -615,8 +629,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileDuration(
     if (jPath) {
         path = env->GetStringUTFChars(jPath, nullptr);
         if (!path) {
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "PROBE_INTERNAL_ERROR: Failed to get path string");
+            sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", "Failed to get path string");
             return nullptr;
         }
     }
@@ -625,8 +638,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileDuration(
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "PROBE_NOT_FOUND: Empty file path and invalid fd");
+        sherpaonnx::JniThrowCoded(env, "PROBE_NOT_FOUND", "Empty file path and invalid fd");
         return nullptr;
     }
 
@@ -638,25 +650,29 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileDuration(
 
         jlongArray arr = env->NewLongArray(2);
         if (!arr) {
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "PROBE_INTERNAL_ERROR: Failed to allocate result array");
+            sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", "Failed to allocate result array");
             return nullptr;
         }
         jlong values[2] = {result.durationUs, result.isExact ? 1L : 0L};
         env->SetLongArrayRegion(arr, 0, 2, values);
         return arr;
+    } catch (const SoCodedError& e) {
+        if (path && jPath) {
+            env->ReleaseStringUTFChars(jPath, path);
+        }
+        so_throw_coded(env, e);
+        return nullptr;
     } catch (const std::exception& e) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+        sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", e.what());
         return nullptr;
     } catch (...) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "PROBE_INTERNAL_ERROR: Unknown error during duration probe");
+        sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", "Unknown error during duration probe");
         return nullptr;
     }
 }
@@ -676,8 +692,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileContainer(
     if (jPath) {
         path = env->GetStringUTFChars(jPath, nullptr);
         if (!path) {
-            env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                          "PROBE_INTERNAL_ERROR: Failed to get path string");
+            sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", "Failed to get path string");
             return nullptr;
         }
     }
@@ -686,8 +701,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileContainer(
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "PROBE_NOT_FOUND: Empty file path and invalid fd");
+        sherpaonnx::JniThrowCoded(env, "PROBE_NOT_FOUND", "Empty file path and invalid fd");
         return nullptr;
     }
 
@@ -713,18 +727,23 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileContainer(
         putString("inputFormatName", result.inputFormatName);
         putString("codecName", result.codecName);
         return map;
+    } catch (const SoCodedError& e) {
+        if (path && jPath) {
+            env->ReleaseStringUTFChars(jPath, path);
+        }
+        so_throw_coded(env, e);
+        return nullptr;
     } catch (const std::exception& e) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+        sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", e.what());
         return nullptr;
     } catch (...) {
         if (path && jPath) {
             env->ReleaseStringUTFChars(jPath, path);
         }
-        env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
-                      "PROBE_INTERNAL_ERROR: Unknown error during container probe");
+        sherpaonnx::JniThrowCoded(env, "PROBE_INTERNAL_ERROR", "Unknown error during container probe");
         return nullptr;
     }
 }

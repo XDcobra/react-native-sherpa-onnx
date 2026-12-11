@@ -30,14 +30,17 @@ std::vector<std::string> StdStrings(JNIEnv* env, jobjectArray arr) {
   return out;
 }
 
-/** [ok ? json : code, ok ? "" : message] */
+/** Success: [json, "", "ok"]. Failure: [code, message, "err"]. Empty code is not used. */
 jobjectArray Result(JNIEnv* env, bool ok, const std::string& json,
                     const sherpa_onnx::reader::ReaderError& err) {
   jclass strCls = env->FindClass("java/lang/String");
-  jobjectArray out = env->NewObjectArray(2, strCls, nullptr);
+  jobjectArray out = env->NewObjectArray(3, strCls, nullptr);
   env->DeleteLocalRef(strCls);
   jstring a = sherpaonnx::NewJStringUtf8(env, ok ? json : (err.code.empty() ? "READER_INVALID_ARGUMENT" : err.code));
   jstring b = sherpaonnx::NewJStringUtf8(env, ok ? std::string() : err.message);
+  jstring c = sherpaonnx::NewJStringUtf8(env, ok ? "ok" : "err");
+  env->SetObjectArrayElement(out, 2, c);
+  env->DeleteLocalRef(c);
   env->SetObjectArrayElement(out, 0, a);
   env->SetObjectArrayElement(out, 1, b);
   env->DeleteLocalRef(a);

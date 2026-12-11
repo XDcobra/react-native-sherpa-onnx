@@ -51,7 +51,16 @@ internal object AudioPeaksService {
 
   private fun fail(promise: Promise, e: Throwable) {
     val msg = e.message ?: e.toString()
-    val code = if (msg.matches(Regex("^[A-Z_]+:.*"))) msg.substringBefore(":") else "AUDIO_PEAKS_SOURCE_FAILED"
+    val code = when (e) {
+      is com.sherpaonnx.errors.NativeCodedException -> e.code
+      is com.sherpaonnx.fileio.FileIOException ->
+        if (e.code == com.sherpaonnx.fileio.FileIOErrorCodes.WRITE_FAILED && e.refusedByAudioBuffer) {
+          "AUDIO_FILE_WRITE_FAILED"
+        } else {
+          "AUDIO_PEAKS_SOURCE_FAILED"
+        }
+      else -> "AUDIO_PEAKS_SOURCE_FAILED"
+    }
     promise.reject(code, msg, e)
   }
 
@@ -80,7 +89,7 @@ internal object AudioPeaksService {
       try {
         var path = ref
         if (kind == 1) {
-          val src = file ?: throw IllegalArgumentException("AUDIO_PEAKS_INVALID_ARGUMENT: file source missing")
+          val src = file ?: throw com.sherpaonnx.errors.NativeCodedException("AUDIO_PEAKS_INVALID_ARGUMENT", "file source missing")
           val resolved = resolveFile(src)
           cleanup = resolved.cleanup
           path = resolved.path

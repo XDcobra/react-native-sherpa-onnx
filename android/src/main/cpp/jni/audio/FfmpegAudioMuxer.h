@@ -51,22 +51,25 @@ namespace sherpa {
 
 /**
  * Allocates the output context for `fmt` at `path`. Returns an empty string on
- * success, else an error message (`*out` stays null):
- * - `ENCODE_FORMAT_UNSUPPORTED: …` when this FFmpeg build lacks the muxer;
- * - `ENCODE_FORMAT_INIT_FAILED: …` when FFmpeg cannot allocate the context.
+ * success, else the error message (`*out` stays null) and, when `codeOut` is given, its code:
+ * - `ENCODE_FORMAT_UNSUPPORTED` when this FFmpeg build lacks the muxer;
+ * - `ENCODE_FORMAT_INIT_FAILED` when FFmpeg cannot allocate the context.
  */
 inline std::string AllocAudioOutputContext(AVFormatContext** out,
                                            const std::string& fmt,
-                                           const char* path) {
+                                           const char* path,
+                                           std::string* codeOut = nullptr) {
   *out = nullptr;
   const AudioMuxer m = AudioMuxerForFormat(fmt);
   if (m.muxer != nullptr && av_guess_format(m.muxer, nullptr, nullptr) == nullptr) {
-    return std::string("ENCODE_FORMAT_UNSUPPORTED: this FFmpeg build has no ") + m.muxer +
+    if (codeOut) *codeOut = "ENCODE_FORMAT_UNSUPPORTED";
+    return std::string("this FFmpeg build has no ") + m.muxer +
            " muxer (needed for '" + fmt + "')";
   }
   if (avformat_alloc_output_context2(out, nullptr, m.muxer, path) < 0 || *out == nullptr) {
     *out = nullptr;
-    return "ENCODE_FORMAT_INIT_FAILED: Failed to allocate output context";
+    if (codeOut) *codeOut = "ENCODE_FORMAT_INIT_FAILED";
+    return "Failed to allocate output context";
   }
   if (m.majorBrand != nullptr && (*out)->priv_data != nullptr) {
     av_opt_set((*out)->priv_data, "brand", m.majorBrand, 0);

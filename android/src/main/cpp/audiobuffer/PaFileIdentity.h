@@ -130,9 +130,12 @@ enum class PaPrepareResult {
   Refused = 2,
 };
 
-/** Message for a write that was refused because the path's file is adopted and cannot be replaced. */
+/**
+ * Message for a write that was refused because the path's file is adopted and cannot be replaced.
+ * The public code of such a refusal is `AUDIO_FILE_WRITE_FAILED`; the callers pass it separately.
+ */
 inline const char *pa_prepare_refused_message() {
-  return "AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced";
+  return "the file is mapped by an audio buffer and cannot be replaced";
 }
 
 /**

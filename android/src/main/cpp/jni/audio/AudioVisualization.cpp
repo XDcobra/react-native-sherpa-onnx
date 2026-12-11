@@ -1,4 +1,5 @@
 #include "AudioVisualization.h"
+#include "../../common/SoError.h"
 
 #include <algorithm>
 #include <atomic>
@@ -181,14 +182,14 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
   if (timelineFrameCountHint_ > 0) {
     if (timelineFrameCountHint_ < kMinFrameCount ||
         timelineFrameCountHint_ > kMaxFrameCount) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameCount must be between 8 and 512");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512");
     }
     if (static_cast<int64_t>(timelineFrameCountHint_) *
             static_cast<int64_t>(barCount_) >
         kMaxFramePayloadFloats) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE: frameCount * barCount exceeds 131072");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE", "frameCount * barCount exceeds 131072");
     }
     timelineFrameDurationUsHint_ = 0.0;
   } else {
@@ -197,8 +198,8 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
     }
     if (timelineFrameDurationUsHint_ < kMinFrameDurationUs ||
         timelineFrameDurationUsHint_ > kMaxFrameDurationUs) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameDurationUs must be between 50000 and 10000000");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameDurationUs must be between 50000 and 10000000");
     }
   }
 }
@@ -360,19 +361,19 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
   if (explicitFrameCount) {
     if (resolvedFrameCount < kMinFrameCount ||
         resolvedFrameCount > kMaxFrameCount) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS: frameCount must be between 8 and 512");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512");
     }
   } else if (resolvedFrameCount > kMaxFrameCount) {
-    throw std::runtime_error(
-        "AUDIO_VISUALIZATION_INVALID_OPTIONS: resolved frameCount exceeds 512");
+    throw SoCodedError(
+        "AUDIO_VISUALIZATION_INVALID_OPTIONS", "resolved frameCount exceeds 512");
   }
 
   if (static_cast<int64_t>(resolvedFrameCount) *
           static_cast<int64_t>(barCount_) >
       kMaxFramePayloadFloats) {
-    throw std::runtime_error(
-        "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE: frameCount * barCount exceeds 131072");
+    throw SoCodedError(
+        "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE", "frameCount * barCount exceeds 131072");
   }
 
   profile.frameCount = resolvedFrameCount;

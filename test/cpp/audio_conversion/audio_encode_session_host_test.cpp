@@ -29,8 +29,11 @@ std::string TempPath(const std::string& name) {
   return std::string(::testing::TempDir()) + "/" + name;
 }
 
-/** Encodes 1 s of a 440 Hz tone; returns the session error ("" on success). */
-std::string EncodeTone(const std::string& path, const char* format) {
+/**
+ * Encodes 1 s of a 440 Hz tone; returns the session error message ("" on success). `code`
+ * receives the code of a failed create (`AudioEncodeSession::create` reports it apart).
+ */
+std::string EncodeTone(const std::string& path, const char* format, std::string* code = nullptr) {
   unlink(path.c_str());
   sherpa::AudioEncodeConfig config{};
   config.outputPath = path.c_str();
@@ -39,8 +42,12 @@ std::string EncodeTone(const std::string& path, const char* format) {
   config.inputChannelCount = 1;
   std::atomic<bool> cancel{false};
   std::string error;
-  auto session = sherpa::AudioEncodeSession::create(config, 48000, nullptr, cancel, error);
-  if (!session) return error.empty() ? "create failed" : error;
+  std::string errorCode;
+  auto session = sherpa::AudioEncodeSession::create(config, 48000, nullptr, cancel, error, errorCode);
+  if (!session) {
+    if (code) *code = errorCode;
+    return error.empty() ? "create failed" : error;
+  }
   std::vector<float> tone(48000);
   for (size_t i = 0; i < tone.size(); ++i) {
     tone[i] = 0.3f * static_cast<float>(std::sin(2.0 * M_PI * 440.0 * i / 48000.0));
@@ -121,7 +128,8 @@ TEST(AudioEncodeSessionHost, M4aIsAnMp4WithTheM4aBrand) {
 
 TEST(AudioEncodeSessionHost, AacIsAdtsOrAClearError) {
   const std::string path = TempPath("enc_session.aac");
-  const std::string err = EncodeTone(path, "aac");
+  std::string code;
+  const std::string err = EncodeTone(path, "aac", &code);
   if (HasMuxer("adts")) {
     ASSERT_EQ(err, "");
     const Probed p = Probe(path);
@@ -129,7 +137,7 @@ TEST(AudioEncodeSessionHost, AacIsAdtsOrAClearError) {
     EXPECT_EQ(p.format, "aac");
     EXPECT_EQ(p.codec, "aac");
   } else {
-    EXPECT_EQ(err.rfind("ENCODE_FORMAT_UNSUPPORTED: ", 0), 0u) << err;
+    EXPECT_EQ(code, "ENCODE_FORMAT_UNSUPPORTED") << err;
     EXPECT_NE(err.find("adts"), std::string::npos) << err;
   }
   unlink(path.c_str());
@@ -189,8 +197,9 @@ TEST(AudioEncodeSessionHost, SavingABufferOverTheFileItMapsKeepsTheBufferReadabl
     config.inputChannelCount = 1;
     std::atomic<bool> cancel{false};
     std::string error;
-    auto session = sherpa::AudioEncodeSession::create(config, 48000, nullptr, cancel, error);
-    ASSERT_NE(session, nullptr) << error;
+    std::string errorCode;
+    auto session = sherpa::AudioEncodeSession::create(config, 48000, nullptr, cancel, error, errorCode);
+    ASSERT_NE(session, nullptr) << errorCode << ": " << error;
     // The encoder reads straight from the mapping while it writes to the same path.
     ASSERT_EQ(session->feedChunk(region->floatPtr(), region->numSamples()), "");
     ASSERT_EQ(session->finish(), "");

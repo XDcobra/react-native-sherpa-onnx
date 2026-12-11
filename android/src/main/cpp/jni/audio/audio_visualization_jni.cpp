@@ -12,6 +12,8 @@
 #include "AudioDecodeSession.h"
 #include "AudioVisualization.h"
 #include "AudioVisualizationSidecar.h"
+#include "../../common/SoError.h"
+#include "../jni_coded.h"
 
 namespace {
 
@@ -25,8 +27,9 @@ class VisualizationProgressBridge {
         "(Ljava/lang/String;DJJJJ)V");
     env->DeleteLocalRef(cls);
     if (!method_) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INTERNAL_ERROR: Progress callback missing "
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INTERNAL_ERROR",
+          "Progress callback missing "
           "onVisualizationProgress(String,double,long,long,long,long)");
     }
     global_ = env->NewGlobalRef(callback);
@@ -288,7 +291,7 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeCreateVisualizationAccumulator(
-    JNIEnv * /* env */,
+    JNIEnv *env,
     jclass /* clazz */,
     jint sampleRate,
     jint barCount,
@@ -316,8 +319,16 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeCreateVisualizationAccumulator(
       static_cast<double>(maxAnalysisDurationUs),
       static_cast<int>(levelsMaxStftFrames));
 
-  auto *handle = new JniVisualizationAccumulator(cfg);
-  return reinterpret_cast<jlong>(handle);
+  try {
+    auto *handle = new JniVisualizationAccumulator(cfg);
+    return reinterpret_cast<jlong>(handle);
+  } catch (const SoCodedError &e) {
+    so_throw_coded(env, e);
+    return 0;
+  } catch (const std::exception &e) {
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
+    return 0;
+  }
 }
 
 JNIEXPORT void JNICALL
@@ -343,7 +354,15 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeAttachVisualizationProgressCallback(
   if (!handle) {
     return;
   }
-  handle->progress = makeProgressBridge(env, progressCallback);
+  try {
+    handle->progress = makeProgressBridge(env, progressCallback);
+  } catch (const SoCodedError &e) {
+    so_throw_coded(env, e);
+    return;
+  } catch (const std::exception &e) {
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
+    return;
+  }
   attachAnalysisProgress(handle);
 }
 
@@ -356,9 +375,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeFeedVisualizationAccumulator(
     jint sampleCount) {
   auto *handle = fromPtr(accumulatorPtr);
   if (!handle) {
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Invalid accumulator pointer");
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Invalid accumulator pointer");
     return;
   }
 
@@ -375,9 +392,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeFeedVisualizationAccumulator(
   jboolean isCopy = JNI_FALSE;
   jfloat *values = env->GetFloatArrayElements(samples, &isCopy);
   if (!values) {
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to access sample array");
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Failed to access sample array");
     return;
   }
 
@@ -404,14 +419,20 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeFinishVisualizationAccumulator(
     jlong accumulatorPtr) {
   auto *handle = fromPtr(accumulatorPtr);
   if (!handle) {
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Invalid accumulator pointer");
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Invalid accumulator pointer");
     return nullptr;
   }
 
-  auto profile = handle->accumulator.finish();
-  return profileToHashMap(env, profile);
+  try {
+    auto profile = handle->accumulator.finish();
+    return profileToHashMap(env, profile);
+  } catch (const SoCodedError &e) {
+    so_throw_coded(env, e);
+    return nullptr;
+  } catch (const std::exception &e) {
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
+    return nullptr;
+  }
 }
 
 JNIEXPORT void JNICALL
@@ -449,9 +470,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
   if (jPath) {
     path = env->GetStringUTFChars(jPath, nullptr);
     if (!path) {
-      env->ThrowNew(
-          env->FindClass("java/lang/RuntimeException"),
-          "AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to access path");
+      sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Failed to access path");
       return nullptr;
     }
   }
@@ -460,9 +479,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     if (path && jPath) {
       env->ReleaseStringUTFChars(jPath, path);
     }
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INVALID_INPUT: Empty file path and invalid fd");
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INVALID_INPUT", "Empty file path and invalid fd");
     return nullptr;
   }
 
@@ -595,19 +612,24 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     }
 
     return profileToHashMap(env, profile);
+  } catch (const SoCodedError &e) {
+    if (path && jPath) {
+      env->ReleaseStringUTFChars(jPath, path);
+    }
+    so_throw_coded(env, e);
+    return nullptr;
   } catch (const std::runtime_error &e) {
     if (path && jPath) {
       env->ReleaseStringUTFChars(jPath, path);
     }
-    env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
     return nullptr;
   } catch (...) {
     if (path && jPath) {
       env->ReleaseStringUTFChars(jPath, path);
     }
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown error during file visualization");
+    sherpaonnx::JniThrowCoded(
+        env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Unknown error during file visualization");
     return nullptr;
   }
 }
@@ -633,13 +655,13 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
     profile.frameDurationUs = static_cast<double>(frameDurationUs);
 
     if (!levels) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: levels required");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INVALID_PROFILE", "levels required");
     }
     const jsize levelsLen = env->GetArrayLength(levels);
     if (levelsLen < barCount) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: levels shorter than barCount");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INVALID_PROFILE", "levels shorter than barCount");
     }
     profile.levels.resize(static_cast<size_t>(barCount));
     env->GetFloatArrayRegion(
@@ -648,15 +670,15 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
     const bool wantFrames = includeFrames == JNI_TRUE && frameCount > 0;
     if (wantFrames) {
       if (!frames) {
-        throw std::runtime_error(
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: frames required when includeFrames");
+        throw SoCodedError(
+            "AUDIO_VISUALIZATION_INVALID_PROFILE", "frames required when includeFrames");
       }
       const size_t expected =
           static_cast<size_t>(frameCount) * static_cast<size_t>(barCount);
       const jsize framesLen = env->GetArrayLength(frames);
       if (static_cast<size_t>(framesLen) < expected) {
-        throw std::runtime_error(
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: frames shorter than frameCount * barCount");
+        throw SoCodedError(
+            "AUDIO_VISUALIZATION_INVALID_PROFILE", "frames shorter than frameCount * barCount");
       }
       profile.frames.resize(expected);
       env->GetFloatArrayRegion(
@@ -673,18 +695,18 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
     sherpa::AudioVisualizationSidecarEncodeOptions options;
     options.includeFrames = wantFrames;
     std::string error;
-    auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, options, &error);
+    std::string errorCode;
+    auto bytes = sherpa::encodeAudioVisualizationSidecar(profile, options, &error, &errorCode);
     if (bytes.empty()) {
-      throw std::runtime_error(
-          error.empty()
-              ? "AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED"
-              : error);
+      throw SoCodedError(
+          errorCode.empty() ? "AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED" : errorCode,
+          error.empty() ? "AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED" : error);
     }
 
     jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
     if (!out) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_INTERNAL_ERROR: Failed to allocate sidecar bytes");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Failed to allocate sidecar bytes");
     }
     env->SetByteArrayRegion(
         out,
@@ -692,13 +714,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeVisualizationSidecar(
         static_cast<jsize>(bytes.size()),
         reinterpret_cast<const jbyte *>(bytes.data()));
     return out;
+  } catch (const SoCodedError &e) {
+    so_throw_coded(env, e);
+    return nullptr;
   } catch (const std::runtime_error &e) {
-    env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
     return nullptr;
   } catch (...) {
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown sidecar encode error");
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Unknown sidecar encode error");
     return nullptr;
   }
 }
@@ -711,13 +734,13 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeVisualizationSidecar(
     jboolean strict) {
   try {
     if (!bytes) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_SIDECAR_INVALID: empty payload");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_SIDECAR_INVALID", "empty payload");
     }
     const jsize len = env->GetArrayLength(bytes);
     if (len <= 0) {
-      throw std::runtime_error(
-          "AUDIO_VISUALIZATION_SIDECAR_INVALID: empty payload");
+      throw SoCodedError(
+          "AUDIO_VISUALIZATION_SIDECAR_INVALID", "empty payload");
     }
     std::vector<uint8_t> buffer(static_cast<size_t>(len));
     env->GetByteArrayRegion(
@@ -728,25 +751,27 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDecodeVisualizationSidecar(
 
     sherpa::AudioVisualizationProfile profile;
     std::string error;
+    std::string errorCode;
     if (!sherpa::decodeAudioVisualizationSidecar(
             buffer.data(),
             buffer.size(),
             strict == JNI_TRUE,
             &profile,
-            &error)) {
-      throw std::runtime_error(
-          error.empty()
-              ? "AUDIO_VISUALIZATION_SIDECAR_INVALID"
-              : error);
+            &error,
+            &errorCode)) {
+      throw SoCodedError(
+          errorCode.empty() ? "AUDIO_VISUALIZATION_SIDECAR_INVALID" : errorCode,
+          error.empty() ? "AUDIO_VISUALIZATION_SIDECAR_INVALID" : error);
     }
     return profileToHashMap(env, std::move(profile));
+  } catch (const SoCodedError &e) {
+    so_throw_coded(env, e);
+    return nullptr;
   } catch (const std::runtime_error &e) {
-    env->ThrowNew(env->FindClass("java/lang/RuntimeException"), e.what());
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
     return nullptr;
   } catch (...) {
-    env->ThrowNew(
-        env->FindClass("java/lang/RuntimeException"),
-        "AUDIO_VISUALIZATION_INTERNAL_ERROR: Unknown sidecar decode error");
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Unknown sidecar decode error");
     return nullptr;
   }
 }

@@ -11,10 +11,11 @@ namespace sherpa {
 
 /**
  * Result of a format-support check or guarded avformat_open_input.
- * errorMessage is ready to pass to std::runtime_error (includes PROBE_* / DECODE_* prefix).
+ * errorCode and errorMessage are separate (PROBE_* / DECODE_* codes).
  */
 struct FfmpegFormatGuardResult {
   bool ok = false;
+  std::string errorCode;
   std::string errorMessage;
 };
 

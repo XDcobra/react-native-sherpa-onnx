@@ -12,6 +12,8 @@
  */
 
 #import "../../SherpaOnnx.h"
+#include "SoError.h"
+#include "SoReject.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 #import "fileio/FileIOResolver.h"
@@ -789,6 +791,25 @@ static void pa_pruneFinishedIngestsLocked()
         dispatch_async(dispatch_get_main_queue(), ^{
           resolve(dict);
         });
+      } catch (const SoCodedError &e) {
+        if (outFile) {
+          fclose(outFile);
+        }
+        unlink(outPathStr.c_str());
+        [readHandle cleanup];
+        if (tmpPathCleanup) {
+          [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
+        }
+        {
+          std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
+          g_pa_decodeCancelFlags.erase(opId);
+        }
+        std::string code = e.code().compare(0, 7, "DECODE_") == 0 ? e.code() : "DECODE_INTERNAL_ERROR";
+        std::string message = e.message();
+        dispatch_async(dispatch_get_main_queue(), ^{
+          reject(SoNSString(code.c_str(), @"DECODE_INTERNAL_ERROR"),
+                 SoNSString(message.c_str(), @"Native error"), nil);
+        });
       } catch (const std::runtime_error &e) {
         if (outFile) {
           fclose(outFile);
@@ -804,15 +825,8 @@ static void pa_pruneFinishedIngestsLocked()
         }
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"DECODE_INTERNAL_ERROR";
-        if (msg.find("DECODE_") == 0) {
-          auto colonPos = msg.find(':');
-          if (colonPos != std::string::npos) {
-            nsCode = [NSString stringWithUTF8String:msg.substr(0, colonPos).c_str()];
-          }
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(nsCode, nsMsg, nil);
+          reject(@"DECODE_INTERNAL_ERROR", nsMsg, nil);
         });
       } catch (...) {
         if (outFile) {
@@ -897,6 +911,17 @@ static void pa_pruneFinishedIngestsLocked()
             @"isExact": @(result.isExact),
           });
         });
+      } catch (const SoCodedError &e) {
+        [readHandle cleanup];
+        if (tmpPathCleanup) {
+          [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
+        }
+        std::string code = e.code().compare(0, 6, "PROBE_") == 0 ? e.code() : "PROBE_INTERNAL_ERROR";
+        std::string message = e.message();
+        dispatch_async(dispatch_get_main_queue(), ^{
+          reject(SoNSString(code.c_str(), @"PROBE_INTERNAL_ERROR"),
+                 SoNSString(message.c_str(), @"Native error"), nil);
+        });
       } catch (const std::runtime_error &e) {
         [readHandle cleanup];
         if (tmpPathCleanup) {
@@ -904,15 +929,8 @@ static void pa_pruneFinishedIngestsLocked()
         }
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"PROBE_INTERNAL_ERROR";
-        if (msg.find("PROBE_") == 0) {
-          auto colonPos = msg.find(':');
-          if (colonPos != std::string::npos) {
-            nsCode = [NSString stringWithUTF8String:msg.substr(0, colonPos).c_str()];
-          }
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(nsCode, nsMsg, nil);
+          reject(@"PROBE_INTERNAL_ERROR", nsMsg, nil);
         });
       } catch (...) {
         [readHandle cleanup];
@@ -996,6 +1014,17 @@ static void pa_pruneFinishedIngestsLocked()
             @"codecName": [NSString stringWithUTF8String:result.codecName.c_str()],
           });
         });
+      } catch (const SoCodedError &e) {
+        [readHandle cleanup];
+        if (tmpPathCleanup) {
+          [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
+        }
+        std::string code = e.code().compare(0, 6, "PROBE_") == 0 ? e.code() : "PROBE_INTERNAL_ERROR";
+        std::string message = e.message();
+        dispatch_async(dispatch_get_main_queue(), ^{
+          reject(SoNSString(code.c_str(), @"PROBE_INTERNAL_ERROR"),
+                 SoNSString(message.c_str(), @"Native error"), nil);
+        });
       } catch (const std::runtime_error &e) {
         [readHandle cleanup];
         if (tmpPathCleanup) {
@@ -1003,15 +1032,8 @@ static void pa_pruneFinishedIngestsLocked()
         }
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"PROBE_INTERNAL_ERROR";
-        if (msg.find("PROBE_") == 0) {
-          auto colonPos = msg.find(':');
-          if (colonPos != std::string::npos) {
-            nsCode = [NSString stringWithUTF8String:msg.substr(0, colonPos).c_str()];
-          }
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(nsCode, nsMsg, nil);
+          reject(@"PROBE_INTERNAL_ERROR", nsMsg, nil);
         });
       } catch (...) {
         [readHandle cleanup];
@@ -1067,7 +1089,7 @@ static void pa_pruneFinishedIngestsLocked()
         if ([kindCopy isEqualToString:@"offline"]) {
           NSString *bufferId = inputCopy[@"bufferId"];
           if (![bufferId isKindOfClass:[NSString class]] || bufferId.length == 0) {
-            throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: offline input requires bufferId");
+            throw SoCodedError("AUDIO_VISUALIZATION_INVALID_INPUT", "offline input requires bufferId");
           }
 
           std::shared_ptr<PaOfflineEntry> entry;
@@ -1075,13 +1097,13 @@ static void pa_pruneFinishedIngestsLocked()
             std::lock_guard<std::mutex> lock(g_pa_mutex);
             auto it = g_pa_offline.find([bufferId UTF8String]);
             if (it == g_pa_offline.end()) {
-              throw std::runtime_error("AUDIO_BUFFER_NOT_FOUND: Offline buffer not found");
+              throw SoCodedError("AUDIO_BUFFER_NOT_FOUND", "Offline buffer not found");
             }
             entry = it->second;
           }
 
           if (entry->sourceModified()) {
-            throw std::runtime_error("AUDIO_BUFFER_SOURCE_MODIFIED: The file this audio buffer maps was changed after the buffer was created");
+            throw SoCodedError("AUDIO_BUFFER_SOURCE_MODIFIED", "The file this audio buffer maps was changed after the buffer was created");
           }
           const float *samples = entry->floatPtr();
           int sampleCount = entry->numSamples();
@@ -1095,7 +1117,7 @@ static void pa_pruneFinishedIngestsLocked()
         } else if ([kindCopy isEqualToString:@"live"]) {
           NSString *handle = inputCopy[@"handle"];
           if (![handle isKindOfClass:[NSString class]] || handle.length == 0) {
-            throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: live input requires handle");
+            throw SoCodedError("AUDIO_VISUALIZATION_INVALID_INPUT", "live input requires handle");
           }
 
           std::shared_ptr<PaLiveEntry> liveEntry;
@@ -1104,19 +1126,19 @@ static void pa_pruneFinishedIngestsLocked()
             auto it = g_pa_live.find([handle UTF8String]);
             if (it == g_pa_live.end()) {
               if (g_pa_invalidated_live_ids.find([handle UTF8String]) != g_pa_invalidated_live_ids.end()) {
-                throw std::runtime_error(std::string("AUDIO_BUFFER_INVALIDATED: Live audio buffer ") + [handle UTF8String] + " was moved into an offline buffer and is no longer valid");
+                throw SoCodedError("AUDIO_BUFFER_INVALIDATED", std::string("Live audio buffer ") + [handle UTF8String] + " was moved into an offline buffer and is no longer valid");
               }
-              throw std::runtime_error("AUDIO_BUFFER_NOT_FOUND: Live buffer not found");
+              throw SoCodedError("AUDIO_BUFFER_NOT_FOUND", "Live buffer not found");
             }
             liveEntry = it->second;
           }
 
           if (liveEntry->state != PaLiveEntry::FINISHED) {
-            throw std::runtime_error("AUDIO_INVALID_STATE: Live buffer must be finalized before visualization");
+            throw SoCodedError("AUDIO_INVALID_STATE", "Live buffer must be finalized before visualization");
           }
 
           if (liveEntry->hasActiveSpool && liveEntry->spoolFailed) {
-            throw std::runtime_error("AUDIO_TRANSFER_SPOOL_UNAVAILABLE: A write to the recording's spool file failed, so the file does not hold the whole recording");
+            throw SoCodedError("AUDIO_TRANSFER_SPOOL_UNAVAILABLE", "A write to the recording's spool file failed, so the file does not hold the whole recording");
           }
           if (liveEntry->hasActiveSpool && !liveEntry->spoolPath.empty()) {
             profile = pa_computeVisualizationFromFile(
@@ -1136,7 +1158,7 @@ static void pa_pruneFinishedIngestsLocked()
         } else if ([kindCopy isEqualToString:@"file"]) {
           NSDictionary *source = inputCopy[@"source"];
           if (![source isKindOfClass:[NSDictionary class]] || source.count == 0) {
-            throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: file input requires source");
+            throw SoCodedError("AUDIO_VISUALIZATION_INVALID_INPUT", "file input requires source");
           }
 
           NSString *errCode = nil;
@@ -1149,7 +1171,7 @@ static void pa_pruneFinishedIngestsLocked()
             if (!readHandle) {
               std::string code = errCode ? [errCode UTF8String] : "AUDIO_FILE_NOT_FOUND";
               std::string message = errMsg ? [errMsg UTF8String] : "Failed to resolve audio source";
-              throw std::runtime_error(code + ": " + message);
+              throw SoCodedError(code, message);
             }
 
             NSString *sourcePath = nil;
@@ -1190,29 +1212,27 @@ static void pa_pruneFinishedIngestsLocked()
             [[NSFileManager defaultManager] removeItemAtPath:tmpPath error:nil];
           }
         } else {
-          throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_INPUT: unsupported input kind");
+          throw SoCodedError("AUDIO_VISUALIZATION_INVALID_INPUT", "unsupported input kind");
         }
 
         NSDictionary *result = pa_visualizationProfileToDict(profile);
         dispatch_async(dispatch_get_main_queue(), ^{
           resolve(result);
         });
+      } catch (const SoCodedError &e) {
+        std::string code = e.code();
+        std::string message = e.message();
+        bool keep = code.compare(0, 6, "AUDIO_") == 0 || code.compare(0, 7, "DECODE_") == 0;
+        std::string nsCode = keep ? code : "AUDIO_VISUALIZATION_INTERNAL_ERROR";
+        dispatch_async(dispatch_get_main_queue(), ^{
+          reject(SoNSString(nsCode.c_str(), @"AUDIO_VISUALIZATION_INTERNAL_ERROR"),
+                 SoNSString(message.c_str(), @"Native error"), nil);
+        });
       } catch (const std::runtime_error &e) {
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"AUDIO_VISUALIZATION_INTERNAL_ERROR";
-
-        if (
-          msg.rfind("AUDIO_", 0) == 0 ||
-          msg.rfind("DECODE_", 0) == 0
-        ) {
-          auto colonPos = msg.find(':');
-          std::string code = colonPos == std::string::npos ? msg : msg.substr(0, colonPos);
-          nsCode = [NSString stringWithUTF8String:code.c_str()];
-        }
-
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(nsCode, nsMsg, nil);
+          reject(@"AUDIO_VISUALIZATION_INTERNAL_ERROR", nsMsg, nil);
         });
       } catch (...) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1271,12 +1291,12 @@ static void pa_pruneFinishedIngestsLocked()
           : 0.0;
 
         if (nativeProfile.barCount <= 0) {
-          throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_PROFILE: barCount required");
+          throw SoCodedError("AUDIO_VISUALIZATION_INVALID_PROFILE", "barCount required");
         }
 
         NSArray *levels = profile[@"levels"];
         if (![levels isKindOfClass:[NSArray class]] || (int)levels.count < nativeProfile.barCount) {
-          throw std::runtime_error("AUDIO_VISUALIZATION_INVALID_PROFILE: levels required");
+          throw SoCodedError("AUDIO_VISUALIZATION_INVALID_PROFILE", "levels required");
         }
         nativeProfile.levels.resize(static_cast<size_t>(nativeProfile.barCount));
         for (int i = 0; i < nativeProfile.barCount; ++i) {
@@ -1294,8 +1314,7 @@ static void pa_pruneFinishedIngestsLocked()
             static_cast<size_t>(nativeProfile.frameCount) *
             static_cast<size_t>(nativeProfile.barCount);
           if (![frames isKindOfClass:[NSArray class]] || frames.count < expected) {
-            throw std::runtime_error(
-              "AUDIO_VISUALIZATION_INVALID_PROFILE: frames required when includeFrames");
+            throw SoCodedError("AUDIO_VISUALIZATION_INVALID_PROFILE", "frames required when includeFrames");
           }
           nativeProfile.frames.resize(expected);
           for (size_t i = 0; i < expected; ++i) {
@@ -1314,13 +1333,13 @@ static void pa_pruneFinishedIngestsLocked()
         sherpa::AudioVisualizationSidecarEncodeOptions encodeOptions;
         encodeOptions.includeFrames = wantFrames;
         std::string encodeError;
+        std::string encodeErrorCode;
         auto bytes = sherpa::encodeAudioVisualizationSidecar(
-          nativeProfile, encodeOptions, &encodeError);
+          nativeProfile, encodeOptions, &encodeError, &encodeErrorCode);
         if (bytes.empty()) {
-          throw std::runtime_error(
-            encodeError.empty()
-              ? "AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED"
-              : encodeError);
+          throw SoCodedError(
+            encodeErrorCode.empty() ? "AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED" : encodeErrorCode,
+            encodeError.empty() ? "AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED" : encodeError);
         }
 
         NSString *errCode = nil, *errMsg = nil;
@@ -1376,17 +1395,20 @@ static void pa_pruneFinishedIngestsLocked()
         dispatch_async(dispatch_get_main_queue(), ^{
           resolve(result);
         });
+      } catch (const SoCodedError &e) {
+        std::string code = e.code();
+        std::string message = e.message();
+        bool keep = code.compare(0, 20, "AUDIO_VISUALIZATION_") == 0 || code.compare(0, 7, "FILEIO_") == 0;
+        std::string nsCode = keep ? code : "AUDIO_VISUALIZATION_INTERNAL_ERROR";
+        dispatch_async(dispatch_get_main_queue(), ^{
+          reject(SoNSString(nsCode.c_str(), @"AUDIO_VISUALIZATION_INTERNAL_ERROR"),
+                 SoNSString(message.c_str(), @"Native error"), nil);
+        });
       } catch (const std::runtime_error &e) {
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"AUDIO_VISUALIZATION_INTERNAL_ERROR";
-        if (msg.rfind("AUDIO_VISUALIZATION_", 0) == 0 || msg.rfind("FILEIO_", 0) == 0) {
-          auto colonPos = msg.find(':');
-          std::string code = colonPos == std::string::npos ? msg : msg.substr(0, colonPos);
-          nsCode = [NSString stringWithUTF8String:code.c_str()];
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(nsCode, nsMsg, nil);
+          reject(@"AUDIO_VISUALIZATION_INTERNAL_ERROR", nsMsg, nil);
         });
       } catch (...) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1461,33 +1483,37 @@ static void pa_pruneFinishedIngestsLocked()
       try {
         sherpa::AudioVisualizationProfile profile;
         std::string decodeError;
+        std::string decodeErrorCode;
         if (!sherpa::decodeAudioVisualizationSidecar(
               static_cast<const uint8_t *>(data.bytes),
               static_cast<size_t>(data.length),
               strict,
               &profile,
-              &decodeError)) {
-          throw std::runtime_error(
-            decodeError.empty()
-              ? "AUDIO_VISUALIZATION_SIDECAR_INVALID"
-              : decodeError);
+              &decodeError,
+              &decodeErrorCode)) {
+          throw SoCodedError(
+            decodeErrorCode.empty() ? "AUDIO_VISUALIZATION_SIDECAR_INVALID" : decodeErrorCode,
+            decodeError.empty() ? "AUDIO_VISUALIZATION_SIDECAR_INVALID" : decodeError);
         }
 
         NSDictionary *result = pa_visualizationProfileToDict(profile);
         dispatch_async(dispatch_get_main_queue(), ^{
           resolve(result);
         });
+      } catch (const SoCodedError &e) {
+        std::string code = e.code();
+        std::string message = e.message();
+        bool keep = code.compare(0, 20, "AUDIO_VISUALIZATION_") == 0 || code.compare(0, 7, "FILEIO_") == 0;
+        std::string nsCode = keep ? code : "AUDIO_VISUALIZATION_INTERNAL_ERROR";
+        dispatch_async(dispatch_get_main_queue(), ^{
+          reject(SoNSString(nsCode.c_str(), @"AUDIO_VISUALIZATION_INTERNAL_ERROR"),
+                 SoNSString(message.c_str(), @"Native error"), nil);
+        });
       } catch (const std::runtime_error &e) {
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
-        NSString *nsCode = @"AUDIO_VISUALIZATION_INTERNAL_ERROR";
-        if (msg.rfind("AUDIO_VISUALIZATION_", 0) == 0 || msg.rfind("FILEIO_", 0) == 0) {
-          auto colonPos = msg.find(':');
-          std::string code = colonPos == std::string::npos ? msg : msg.substr(0, colonPos);
-          nsCode = [NSString stringWithUTF8String:code.c_str()];
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-          reject(nsCode, nsMsg, nil);
+          reject(@"AUDIO_VISUALIZATION_INTERNAL_ERROR", nsMsg, nil);
         });
       } catch (...) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -2098,7 +2124,7 @@ static bool pa_parseUsRanges(NSArray *ranges, std::vector<PaUsRange> *out, NSStr
     id item = ranges[i];
     if (![item isKindOfClass:[NSDictionary class]]) {
       if (errMsg) {
-        *errMsg = @"AUDIO_SAVE_INVALID_RANGE: ranges must be objects with fromUs/toUs";
+        *errMsg = @"ranges must be objects with fromUs/toUs";
       }
       return false;
     }
@@ -2111,7 +2137,7 @@ static bool pa_parseUsRanges(NSArray *ranges, std::vector<PaUsRange> *out, NSStr
                       : NAN;
     if (!std::isfinite(fromUs) || !std::isfinite(toUs) || toUs <= fromUs) {
       if (errMsg) {
-        *errMsg = @"AUDIO_SAVE_INVALID_RANGE: each range requires finite fromUs < toUs (exclusive end)";
+        *errMsg = @"each range requires finite fromUs < toUs (exclusive end)";
       }
       return false;
     }
@@ -2241,7 +2267,41 @@ static PaSaveProgressThrottle::EmitFn pa_makeSaveProgressEmitter(SherpaOnnx *mod
   };
 }
 
-static std::string pa_encodeViaPcm(
+struct PaSaveError {
+  std::string code;
+  std::string message;
+  std::string sourceCode;
+};
+
+static PaSaveError pa_saveFail(std::string code, std::string message) {
+  PaSaveError err;
+  err.code = std::move(code);
+  err.message = std::move(message);
+  return err;
+}
+
+static PaSaveError pa_encodeSessionFail(const sherpa::AudioEncodeSession &session, const std::string &message) {
+  const std::string &code = session.lastErrorCode();
+  return pa_saveFail(code.empty() ? "AUDIO_SAVE_ENCODE_FAILED" : code, message);
+}
+
+static bool pa_isCancelCode(const std::string &code) {
+  return code == "AUDIO_SAVE_CANCELLED" || code == "ENCODE_CANCELLED" || code == "DECODE_CANCELLED";
+}
+
+static NSString *pa_publicSaveCode(const PaSaveError &err, bool fileSave) {
+  const std::string &code = err.code;
+  if (pa_isCancelCode(code) || pa_isCancelCode(err.sourceCode)) {
+    return @"AUDIO_SAVE_CANCELLED";
+  }
+  if (code == "AUDIO_SAVE_BUFFER_EMPTY") return @"AUDIO_SAVE_BUFFER_EMPTY";
+  if (code == "AUDIO_SAVE_INVALID_RANGE") return @"AUDIO_SAVE_INVALID_RANGE";
+  if (code == "AUDIO_FILE_WRITE_FAILED") return @"AUDIO_SAVE_FILE_WRITE_FAILED";
+  if (fileSave && code == "AUDIO_SAVE_SOURCE_NOT_FOUND") return @"AUDIO_SAVE_SOURCE_NOT_FOUND";
+  return @"AUDIO_SAVE_ENCODE_FAILED";
+}
+
+static PaSaveError pa_encodeViaPcm(
     const float *samples, int numSamples, int sampleRate, int channelCount,
     const char *outputPath, const char *format, int outputSampleRateHz,
     int bitrate, int quality, std::atomic<bool> &cancelFlag,
@@ -2257,6 +2317,7 @@ static std::string pa_encodeViaPcm(
   config.quality = quality;
 
   std::string errorOut;
+  std::string errorCode;
   int64_t totalFrames = channelCount > 0 ? (numSamples / channelCount) : 0;
   std::vector<PaFrameSpan> spans;
   if (rangesUs.empty()) {
@@ -2266,11 +2327,13 @@ static std::string pa_encodeViaPcm(
   }
   int64_t selectedFrames = 0;
   for (const auto &s : spans) selectedFrames += s.length();
-  if (selectedFrames <= 0) return "AUDIO_SAVE_BUFFER_EMPTY: Buffer is empty";
+  if (selectedFrames <= 0) return pa_saveFail("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
 
   auto session = sherpa::AudioEncodeSession::create(
-      config, (int)selectedFrames, nullptr, cancelFlag, errorOut);
-  if (!session) return errorOut;
+      config, (int)selectedFrames, nullptr, cancelFlag, errorOut, errorCode);
+  if (!session) {
+    return pa_saveFail(errorCode.empty() ? "AUDIO_SAVE_ENCODE_FAILED" : errorCode, errorOut);
+  }
 
   const int chunkFrames = 4096;
   int64_t framesFed = 0;
@@ -2279,16 +2342,18 @@ static std::string pa_encodeViaPcm(
     while (at < span.endFrame) {
       int chunk = (int)std::min<int64_t>(chunkFrames, span.endFrame - at);
       std::string err = session->feedChunk(samples + at * channelCount, chunk);
-      if (!err.empty()) return err;
+      if (!err.empty()) return pa_encodeSessionFail(*session, err);
       at += chunk;
       framesFed += chunk;
       if (progress) progress->report(framesFed, selectedFrames);
     }
   }
-  return session->finish();
+  std::string finishErr = session->finish();
+  if (!finishErr.empty()) return pa_encodeSessionFail(*session, finishErr);
+  return {};
 }
 
-static std::string pa_encodeViaDecodeFile(
+static PaSaveError pa_encodeViaDecodeFile(
     const char *inputPath, const char *outputPath, const char *format,
     int outputSampleRateHz, int bitrate, int quality,
     std::atomic<bool> &cancelFlag,
@@ -2309,6 +2374,7 @@ static std::string pa_encodeViaDecodeFile(
   std::vector<PaFrameSpan> spans;
   int64_t selectedFramesEstimate = 0;  // progress total for the ranges path
   std::string encodeCreateError;
+  std::string encodeCreateErrorCode;
   auto sumSpans = [](const std::vector<PaFrameSpan> &v) {
     int64_t n = 0;
     for (const auto &s : v) n += s.length();
@@ -2327,7 +2393,7 @@ static std::string pa_encodeViaDecodeFile(
     config.bitrate = bitrate;
     config.quality = quality;
     session = sherpa::AudioEncodeSession::create(
-        config, (int)selectedEstimate, nullptr, cancelFlag, encodeCreateError);
+        config, (int)selectedEstimate, nullptr, cancelFlag, encodeCreateError, encodeCreateErrorCode);
     return (bool)session;
   };
 
@@ -2351,13 +2417,17 @@ static std::string pa_encodeViaDecodeFile(
       const int take = (int)(to - from);
       if (take <= 0) continue;
       if (!ensureSession(srcRate, std::max<int64_t>(1, fedFrames + take))) {
-        throw std::runtime_error(encodeCreateError.empty()
-                                     ? "AUDIO_SAVE_ENCODE_FAILED: Failed to create encode session"
-                                     : encodeCreateError);
+        throw SoCodedError(
+            encodeCreateErrorCode.empty() ? "AUDIO_SAVE_ENCODE_FAILED" : encodeCreateErrorCode,
+            encodeCreateError.empty() ? "Failed to create encode session" : encodeCreateError);
       }
       const int localStart = (int)(from - chunkStart);
       std::string err = session->feedChunk(samples + localStart, take);
-      if (!err.empty()) throw std::runtime_error(err);
+      if (!err.empty()) {
+        throw SoCodedError(
+            session->lastErrorCode().empty() ? "AUDIO_SAVE_ENCODE_FAILED" : session->lastErrorCode(),
+            err);
+      }
       fedFrames += take;
       if (progress) progress->report(fedFrames, selectedFramesEstimate);
     }
@@ -2370,7 +2440,7 @@ static std::string pa_encodeViaDecodeFile(
     // Clamp with a large upper bound until decode finishes; EOF stops feed early.
     spans = pa_toFrameSpans(normalized, srcRate, (int64_t)1e15);
     if (spans.empty()) {
-      throw std::runtime_error("AUDIO_SAVE_BUFFER_EMPTY: Buffer is empty");
+      throw SoCodedError("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
     }
     selectedFramesEstimate = sumSpans(spans);
     if (!allSamples.empty()) {
@@ -2387,15 +2457,22 @@ static std::string pa_encodeViaDecodeFile(
         inputPath, decConfig, onChunk, nullptr,
         useRanges ? onStreamInfo : sherpa::DecodeStreamInfoCallback{},
         cancelFlag);
+  } catch (const SoCodedError &e) {
+    PaSaveError fail;
+    if (e.code().compare(0, 11, "AUDIO_SAVE_") == 0) {
+      fail = pa_saveFail(e.code(), e.message());
+    } else {
+      fail = pa_saveFail("AUDIO_SAVE_SOURCE_NOT_FOUND", e.message());
+    }
+    fail.sourceCode = e.code();
+    return fail;
   } catch (const std::exception &e) {
-    std::string msg = e.what();
-    if (msg.find("AUDIO_SAVE_") == 0) return msg;
-    return std::string("AUDIO_SAVE_SOURCE_NOT_FOUND: ") + msg;
+    return pa_saveFail("AUDIO_SAVE_SOURCE_NOT_FOUND", e.what());
   }
 
   if (!useRanges) {
     if (allSamples.empty()) {
-      return "AUDIO_SAVE_SOURCE_NOT_FOUND: Decoded file is empty";
+      return pa_saveFail("AUDIO_SAVE_SOURCE_NOT_FOUND", "Decoded file is empty");
     }
     int rate = decResult.sourceSampleRate > 0 ? decResult.sourceSampleRate : 16000;
     return pa_encodeViaPcm(allSamples.data(), (int)allSamples.size(), rate, 1,
@@ -2405,13 +2482,13 @@ static std::string pa_encodeViaDecodeFile(
 
   if (srcRate <= 0) {
     int rate = decResult.sourceSampleRate > 0 ? decResult.sourceSampleRate : 0;
-    if (rate <= 0) return "AUDIO_SAVE_SOURCE_NOT_FOUND: Missing source sample rate";
+    if (rate <= 0) return pa_saveFail("AUDIO_SAVE_SOURCE_NOT_FOUND", "Missing source sample rate");
     srcRate = rate;
     int64_t totalFrames = decResult.totalFramesDecoded > 0
                               ? decResult.totalFramesDecoded
                               : (int64_t)allSamples.size();
     spans = pa_toFrameSpans(normalized, srcRate, totalFrames);
-    if (spans.empty()) return "AUDIO_SAVE_BUFFER_EMPTY: Buffer is empty";
+    if (spans.empty()) return pa_saveFail("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
     selectedFramesEstimate = sumSpans(spans);
     if (!allSamples.empty()) {
       std::vector<float> pending = std::move(allSamples);
@@ -2419,15 +2496,21 @@ static std::string pa_encodeViaDecodeFile(
       absoluteFrame = 0;
       try {
         onChunk(pending.data(), (int)pending.size());
+      } catch (const SoCodedError &e) {
+        PaSaveError fail = pa_saveFail(e.code(), e.message());
+        fail.sourceCode = e.code();
+        return fail;
       } catch (const std::exception &e) {
-        return e.what();
+        return pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", e.what());
       }
     }
   }
 
-  if (fedFrames <= 0) return "AUDIO_SAVE_BUFFER_EMPTY: Buffer is empty";
-  if (!session) return "AUDIO_SAVE_ENCODE_FAILED: Encode session was not created";
-  return session->finish();
+  if (fedFrames <= 0) return pa_saveFail("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
+  if (!session) return pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", "Encode session was not created");
+  std::string finishErr = session->finish();
+  if (!finishErr.empty()) return pa_encodeSessionFail(*session, finishErr);
+  return {};
 }
 
 // ---- Save audio buffer to file ----
@@ -2563,7 +2646,7 @@ static std::string pa_encodeViaDecodeFile(
       PaSaveProgressThrottle progress(pa_makeSaveProgressEmitter(weakSelf, opIdNs));
       // What the destination names before the encoder opens it (see pa_cleanupOutputFile).
       const PaOutputSnapshot outputBefore = pa_snapshot_output(outputPathStr);
-      std::string err;
+      PaSaveError err;
       try {
         if (offline) {
           err = pa_encodeViaPcm(offline->floatPtr(), offline->numSamples(),
@@ -2581,8 +2664,11 @@ static std::string pa_encodeViaDecodeFile(
                                 outputPathStr.c_str(), fmt.c_str(), rate,
                                 bitrateKbps, qualityLevel, *cancelFlag, rangesUs, &progress);
         }
+      } catch (const SoCodedError &e) {
+        err = pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", e.message());
+        err.sourceCode = e.code();
       } catch (const std::exception &e) {
-        err = std::string("AUDIO_SAVE_ENCODE_FAILED: ") + e.what();
+        err = pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", e.what());
       }
       liveHold.reset();
 
@@ -2591,16 +2677,12 @@ static std::string pa_encodeViaDecodeFile(
         g_pa_saveCancelFlags.erase(opId);
       }
 
-      if (!err.empty()) {
+      if (!err.code.empty()) {
         // Delete first: cleanup may end the access to a security-scoped destination.
         pa_cleanupOutputFile(outputPath, outputBefore);
         [wh cleanup];
-        NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
-        NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
-        if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
-        else if ([nsErr hasPrefix:@"AUDIO_SAVE_BUFFER_EMPTY"]) code = @"AUDIO_SAVE_BUFFER_EMPTY";
-        else if ([nsErr hasPrefix:@"AUDIO_SAVE_INVALID_RANGE"]) code = @"AUDIO_SAVE_INVALID_RANGE";
-        else if ([nsErr hasPrefix:@"AUDIO_FILE_WRITE_FAILED"]) code = @"AUDIO_SAVE_FILE_WRITE_FAILED";
+        NSString *nsErr = SoNSString(err.message.c_str(), @"");
+        NSString *code = pa_publicSaveCode(err, false);
         dispatch_async(dispatch_get_main_queue(), ^{
           reject(code, nsErr, nil);
         });
@@ -2695,13 +2777,16 @@ static std::string pa_encodeViaDecodeFile(
       PaSaveProgressThrottle progress(pa_makeSaveProgressEmitter(weakSelf, opIdNs));
       // What the destination names before the encoder opens it (see pa_cleanupOutputFile).
       const PaOutputSnapshot outputBefore = pa_snapshot_output(outputPathStr);
-      std::string err;
+      PaSaveError err;
       try {
         err = pa_encodeViaDecodeFile(inputPathStr.c_str(), outputPathStr.c_str(), fmt.c_str(),
                                      rate, bitrateKbps, qualityLevel, *cancelFlag, rangesUs,
                                      &progress);
+      } catch (const SoCodedError &e) {
+        err = pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", e.message());
+        err.sourceCode = e.code();
       } catch (const std::exception &e) {
-        err = std::string("AUDIO_SAVE_ENCODE_FAILED: ") + e.what();
+        err = pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", e.what());
       }
 
       {
@@ -2711,17 +2796,12 @@ static std::string pa_encodeViaDecodeFile(
 
       [rh cleanup];
 
-      if (!err.empty()) {
+      if (!err.code.empty()) {
         // Delete first: cleanup may end the access to a security-scoped destination.
         pa_cleanupOutputFile(outputPath, outputBefore);
         [wh cleanup];
-        NSString *nsErr = [NSString stringWithUTF8String:err.c_str()];
-        NSString *code = @"AUDIO_SAVE_ENCODE_FAILED";
-        if ([nsErr containsString:@"CANCELLED"]) code = @"AUDIO_SAVE_CANCELLED";
-        else if ([nsErr hasPrefix:@"AUDIO_SAVE_BUFFER_EMPTY"]) code = @"AUDIO_SAVE_BUFFER_EMPTY";
-        else if ([nsErr hasPrefix:@"AUDIO_SAVE_INVALID_RANGE"]) code = @"AUDIO_SAVE_INVALID_RANGE";
-        else if ([nsErr hasPrefix:@"AUDIO_FILE_WRITE_FAILED"]) code = @"AUDIO_SAVE_FILE_WRITE_FAILED";
-        else if ([nsErr hasPrefix:@"AUDIO_SAVE_SOURCE_NOT_FOUND"]) code = @"AUDIO_SAVE_SOURCE_NOT_FOUND";
+        NSString *nsErr = SoNSString(err.message.c_str(), @"");
+        NSString *code = pa_publicSaveCode(err, true);
         dispatch_async(dispatch_get_main_queue(), ^{
           reject(code, nsErr, nil);
         });
@@ -2981,6 +3061,27 @@ static std::string pa_encodeViaDecodeFile(
           }];
         });
       }
+    } catch (const SoCodedError &e) {
+      std::string msg = e.message();
+      status->isRunning = false;
+      status->error = msg;
+
+      NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
+      NSString *nsCode = e.code().compare(0, 7, "DECODE_") == 0
+        ? SoNSString(e.code().c_str(), @"DECODE_INTERNAL_ERROR")
+        : @"DECODE_INTERNAL_ERROR";
+
+      SherpaOnnx *strongSelf = weakSelf;
+      if (strongSelf) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [strongSelf sendEventWithName:@"decodeComplete" body:@{
+            @"operationId": operationId,
+            @"success": @NO,
+            @"error": nsMsg,
+            @"errorCode": nsCode,
+          }];
+        });
+      }
     } catch (const std::runtime_error &e) {
       std::string msg = e.what();
       status->isRunning = false;
@@ -2988,12 +3089,6 @@ static std::string pa_encodeViaDecodeFile(
 
       NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
       NSString *nsCode = @"DECODE_INTERNAL_ERROR";
-      if (msg.find("DECODE_") == 0) {
-        auto colonPos = msg.find(':');
-        if (colonPos != std::string::npos) {
-          nsCode = [NSString stringWithUTF8String:msg.substr(0, colonPos).c_str()];
-        }
-      }
 
       SherpaOnnx *strongSelf = weakSelf;
       if (strongSelf) {

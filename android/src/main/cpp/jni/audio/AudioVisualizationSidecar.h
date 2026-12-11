@@ -29,23 +29,25 @@ struct AudioVisualizationSidecarEncodeOptions {
 
 /**
  * Encode a visualization profile to the `sherpa_viz_v1` binary sidecar.
- * Returns empty vector and sets `errorOut` on failure.
+ * Returns empty vector and sets `errorOut` (message) and `errorCodeOut` (code) on failure.
  */
 std::vector<uint8_t> encodeAudioVisualizationSidecar(
     const AudioVisualizationProfile &profile,
     const AudioVisualizationSidecarEncodeOptions &options,
-    std::string *errorOut);
+    std::string *errorOut,
+    std::string *errorCodeOut);
 
 /**
  * Decode a `sherpa_viz_v1` sidecar into a profile.
  * When `strict` is true, reject unknown magic/version/kind.
- * Returns false and sets `errorOut` on failure.
+ * Returns false and sets `errorOut` (message) and `errorCodeOut` (code) on failure.
  */
 bool decodeAudioVisualizationSidecar(
     const uint8_t *data,
     size_t size,
     bool strict,
     AudioVisualizationProfile *outProfile,
-    std::string *errorOut);
+    std::string *errorOut,
+    std::string *errorCodeOut);
 
 }  // namespace sherpa

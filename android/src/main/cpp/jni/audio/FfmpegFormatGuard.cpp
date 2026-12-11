@@ -129,7 +129,8 @@ FfmpegFormatGuardResult makeFormatUnsupported(
     const ExtensionDemuxerEntry& entry) {
   FfmpegFormatGuardResult result;
   result.ok = false;
-  result.errorMessage = std::string(errorPrefix) + "_FORMAT_UNSUPPORTED: ." + entry.extension +
+  result.errorCode = std::string(errorPrefix) + "_FORMAT_UNSUPPORTED";
+  result.errorMessage = std::string(".") + entry.extension +
                         " requires FFmpeg demuxer \"" + entry.demuxerShortName +
                         "\" (not in this build). Rebuild prebuilts with --enable-demuxer=...,"
       + entry.demuxerShortName;
@@ -137,7 +138,7 @@ FfmpegFormatGuardResult makeFormatUnsupported(
     result.errorMessage += " path=";
     result.errorMessage += path;
   }
-  LOGW("%s", result.errorMessage.c_str());
+  LOGW("%s: %s", result.errorCode.c_str(), result.errorMessage.c_str());
   return result;
 }
 
@@ -151,7 +152,8 @@ FfmpegFormatGuardResult makeOpenFailed(
   const std::string ext = extractExtensionLower(path);
   const bool hasExt = !ext.empty();
 
-  result.errorMessage = std::string(errorPrefix) + "_OPEN_FAILED: Cannot open";
+  result.errorCode = std::string(errorPrefix) + "_OPEN_FAILED";
+  result.errorMessage = "Cannot open";
   if (path && path[0] != '\0') {
     if (hasExt) {
       result.errorMessage += " file: ";
@@ -178,7 +180,7 @@ FfmpegFormatGuardResult makeOpenFailed(
   }
 
   appendFfmpegError(result.errorMessage, err);
-  LOGW("%s", result.errorMessage.c_str());
+  LOGW("%s: %s", result.errorCode.c_str(), result.errorMessage.c_str());
 
   char detail[96];
   std::snprintf(
@@ -216,8 +218,8 @@ FfmpegFormatGuardResult checkPathFormatSupported(
 
 #ifndef HAVE_FFMPEG
   result.ok = false;
-  result.errorMessage = std::string(errorPrefix ? errorPrefix : "FFMPEG") +
-                        "_UNSUPPORTED: FFmpeg not available in this build";
+  result.errorCode = std::string(errorPrefix ? errorPrefix : "FFMPEG") + "_UNSUPPORTED";
+  result.errorMessage = "FFmpeg not available in this build";
   return result;
 #else
   if (!errorPrefix || errorPrefix[0] == '\0') {
@@ -247,8 +249,8 @@ FfmpegFormatGuardResult openGuardedFormatInput(
 #ifndef HAVE_FFMPEG
   FfmpegFormatGuardResult result;
   result.ok = false;
-  result.errorMessage = std::string(errorPrefix ? errorPrefix : "FFMPEG") +
-                        "_UNSUPPORTED: FFmpeg not available in this build";
+  result.errorCode = std::string(errorPrefix ? errorPrefix : "FFMPEG") + "_UNSUPPORTED";
+  result.errorMessage = "FFmpeg not available in this build";
   return result;
 #else
   if (!errorPrefix || errorPrefix[0] == '\0') {
@@ -257,7 +259,8 @@ FfmpegFormatGuardResult openGuardedFormatInput(
   if (!fmtCtx || !path || path[0] == '\0') {
     FfmpegFormatGuardResult result;
     result.ok = false;
-    result.errorMessage = std::string(errorPrefix) + "_NOT_FOUND: Empty file path";
+    result.errorCode = std::string(errorPrefix) + "_NOT_FOUND";
+    result.errorMessage = "Empty file path";
     return result;
   }
 
@@ -308,8 +311,8 @@ FfmpegFormatGuardResult openGuardedFdFormatInput(
 #ifndef HAVE_FFMPEG
   FfmpegFormatGuardResult result;
   result.ok = false;
-  result.errorMessage = std::string(errorPrefix ? errorPrefix : "FFMPEG") +
-                        "_UNSUPPORTED: FFmpeg not available in this build";
+  result.errorCode = std::string(errorPrefix ? errorPrefix : "FFMPEG") + "_UNSUPPORTED";
+  result.errorMessage = "FFmpeg not available in this build";
   return result;
 #else
   if (!errorPrefix || errorPrefix[0] == '\0') {
@@ -318,7 +321,8 @@ FfmpegFormatGuardResult openGuardedFdFormatInput(
   if (!fmtCtx || !*fmtCtx) {
     FfmpegFormatGuardResult result;
     result.ok = false;
-    result.errorMessage = std::string(errorPrefix) + "_INTERNAL_ERROR: Missing format context";
+    result.errorCode = std::string(errorPrefix) + "_INTERNAL_ERROR";
+    result.errorMessage = "Missing format context";
     return result;
   }
 

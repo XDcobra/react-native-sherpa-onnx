@@ -26,11 +26,12 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
   }
 
   private fun settle(result: Array<String>, promise: Promise) {
-    if (result.size >= 2 && result[1].isEmpty() && !result[0].startsWith("READER_")) {
+    // JNI contract: third element is "ok" on success (payload in [0]) or "err" on failure.
+    if (result.size >= 3 && result[2] == "ok") {
       promise.resolve(result[0])
     } else {
-      val code = result.getOrNull(0) ?: ERR_INVALID
-      promise.reject(code, "$code: ${result.getOrNull(1) ?: ""}")
+      val code = result.getOrNull(0)?.takeIf { it.isNotEmpty() } ?: ERR_INVALID
+      promise.reject(code, result.getOrNull(1) ?: "")
     }
   }
 
@@ -136,7 +137,7 @@ internal class SherpaOnnxReaderHelper(reactContext: ReactApplicationContext) {
         val bytes = out.getOrNull(0) as? ByteArray
         if (bytes == null) {
           val code = out.getOrNull(2) as? String ?: ERR_INVALID
-          promise.reject(code, "$code: ${out.getOrNull(3) as? String ?: ""}")
+          promise.reject(code, out.getOrNull(3) as? String ?: "")
           return@execute
         }
         val written = fileIO.saveBytes(bytes, destination, overwrite, createParentDirectories)

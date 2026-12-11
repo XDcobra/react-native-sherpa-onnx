@@ -35,7 +35,7 @@ void Finish(bool ok, const std::string &json, const sherpa_onnx::reader::ReaderE
     resolve(NS(json));
   } else {
     NSString *code = err.code.empty() ? @"READER_INVALID_ARGUMENT" : NS(err.code);
-    reject(code, [NSString stringWithFormat:@"%@: %@", code, NS(err.message)], nil);
+    reject(code, NS(err.message), nil);
   }
 }
 

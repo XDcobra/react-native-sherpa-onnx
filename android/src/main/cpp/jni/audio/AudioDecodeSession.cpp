@@ -11,6 +11,7 @@
  */
 
 #include "AudioDecodeSession.h"
+#include "../../common/SoError.h"
 #include "FfmpegFormatGuard.h"
 #include "../diagnostic/NativeDiagnostic.h"
 
@@ -190,17 +191,17 @@ AudioFileProbeResult probeWavDuration(const char* pathOrFd, int inputFd) {
   if (inputFd >= 0) {
     int probeFd = dup(inputFd);
     if (probeFd < 0) {
-      throw std::runtime_error("PROBE_NOT_FOUND: Cannot duplicate input fd");
+      throw SoCodedError("PROBE_NOT_FOUND", "Cannot duplicate input fd");
     }
     f = fdopen(probeFd, "rb");
     if (!f) {
       close(probeFd);
-      throw std::runtime_error("PROBE_NOT_FOUND: Cannot open input fd");
+      throw SoCodedError("PROBE_NOT_FOUND", "Cannot open input fd");
     }
   } else {
     f = fopen(pathOrFd, "rb");
     if (!f) {
-      throw std::runtime_error(std::string("PROBE_NOT_FOUND: Cannot open file: ") + pathOrFd);
+      throw SoCodedError("PROBE_NOT_FOUND", std::string("Cannot open file: ") + pathOrFd);
     }
   }
 
@@ -218,17 +219,17 @@ AudioContainerProbeResult probeWavContainer(const char* pathOrFd, int inputFd) {
   if (inputFd >= 0) {
     int probeFd = dup(inputFd);
     if (probeFd < 0) {
-      throw std::runtime_error("PROBE_NOT_FOUND: Cannot duplicate input fd");
+      throw SoCodedError("PROBE_NOT_FOUND", "Cannot duplicate input fd");
     }
     f = fdopen(probeFd, "rb");
     if (!f) {
       close(probeFd);
-      throw std::runtime_error("PROBE_NOT_FOUND: Cannot open input fd");
+      throw SoCodedError("PROBE_NOT_FOUND", "Cannot open input fd");
     }
   } else {
     f = fopen(pathOrFd, "rb");
     if (!f) {
-      throw std::runtime_error(std::string("PROBE_NOT_FOUND: Cannot open file: ") + pathOrFd);
+      throw SoCodedError("PROBE_NOT_FOUND", std::string("Cannot open file: ") + pathOrFd);
     }
   }
 
@@ -277,7 +278,7 @@ AudioDecodeResult decodeWavFastPath(
     // Float32 — direct read
     while (framesDecoded < totalSamples) {
       if (cancelFlag.load(std::memory_order_relaxed)) {
-        throw std::runtime_error("DECODE_CANCELLED: Operation cancelled");
+        throw SoCodedError("DECODE_CANCELLED", "Operation cancelled");
       }
       int toRead = (int)std::min((int64_t)chunkSize, totalSamples - framesDecoded);
       size_t read = fread(chunkBuf.data(), sizeof(float), toRead, f);
@@ -295,7 +296,7 @@ AudioDecodeResult decodeWavFastPath(
     std::vector<int16_t> s16Buf(chunkSize);
     while (framesDecoded < totalSamples) {
       if (cancelFlag.load(std::memory_order_relaxed)) {
-        throw std::runtime_error("DECODE_CANCELLED: Operation cancelled");
+        throw SoCodedError("DECODE_CANCELLED", "Operation cancelled");
       }
       int toRead = (int)std::min((int64_t)chunkSize, totalSamples - framesDecoded);
       size_t read = fread(s16Buf.data(), sizeof(int16_t), toRead, f);
@@ -945,13 +946,13 @@ AudioDecodeResult decodeFileFFmpeg(
   if (inputFd >= 0) {
     ownedFd = dup(inputFd);
     if (ownedFd < 0) {
-      throw std::runtime_error("DECODE_NOT_FOUND: Cannot duplicate input fd");
+      throw SoCodedError("DECODE_NOT_FOUND", "Cannot duplicate input fd");
     }
 
     constexpr int kAvioBufferSize = 64 * 1024;
     auto* avioBuffer = static_cast<unsigned char*>(av_malloc(kAvioBufferSize));
     if (!avioBuffer) {
-      throw std::runtime_error("DECODE_INTERNAL_ERROR: Failed to allocate AVIO buffer");
+      throw SoCodedError("DECODE_INTERNAL_ERROR", "Failed to allocate AVIO buffer");
     }
 
     fdAvioContext.fd = ownedFd;
@@ -965,12 +966,12 @@ AudioDecodeResult decodeFileFFmpeg(
         avioSeekFd);
     if (!avioCtx) {
       av_free(avioBuffer);
-      throw std::runtime_error("DECODE_INTERNAL_ERROR: Failed to allocate AVIO context");
+      throw SoCodedError("DECODE_INTERNAL_ERROR", "Failed to allocate AVIO context");
     }
 
     fmtCtx = avformat_alloc_context();
     if (!fmtCtx) {
-      throw std::runtime_error("DECODE_INTERNAL_ERROR: Failed to allocate format context");
+      throw SoCodedError("DECODE_INTERNAL_ERROR", "Failed to allocate format context");
     }
     fmtCtx->pb = avioCtx;
     fmtCtx->flags |= AVFMT_FLAG_CUSTOM_IO;
@@ -979,18 +980,18 @@ AudioDecodeResult decodeFileFFmpeg(
         &fmtCtx, path, "DECODE", config.allowDemuxerAutoProbe);
     if (!openResult.ok) {
       SHERPA_DIAG_D("audio.decode", "open_fail", diagDetail);
-      throw std::runtime_error(openResult.errorMessage);
+      throw SoCodedError(openResult.errorCode, openResult.errorMessage);
     }
   } else {
     if (!path || path[0] == '\0') {
-      throw std::runtime_error("DECODE_NOT_FOUND: Empty file path");
+      throw SoCodedError("DECODE_NOT_FOUND", "Empty file path");
     }
 
     const auto openResult = openGuardedFormatInput(
         &fmtCtx, path, "DECODE", config.allowDemuxerAutoProbe);
     if (!openResult.ok) {
       SHERPA_DIAG_D("audio.decode", "open_fail", diagDetail);
-      throw std::runtime_error(openResult.errorMessage);
+      throw SoCodedError(openResult.errorCode, openResult.errorMessage);
     }
   }
 
@@ -1021,7 +1022,7 @@ AudioDecodeResult decodeFileFFmpeg(
   if (!isRawAdtsDemuxer) {
     logInputIoState(fmtCtx, ownedFd, inputFd, "before_find_stream_info");
     if (avformat_find_stream_info(fmtCtx, nullptr) < 0) {
-      throw std::runtime_error("DECODE_OPEN_FAILED: Failed to find stream info");
+      throw SoCodedError("DECODE_OPEN_FAILED", "Failed to find stream info");
     }
     logInputIoState(fmtCtx, ownedFd, inputFd, "after_find_stream_info");
     logFormatContextSummary(fmtCtx, -1, "after_find_stream_info");
@@ -1058,7 +1059,7 @@ AudioDecodeResult decodeFileFFmpeg(
     }
   }
   if (audioIdx < 0) {
-    throw std::runtime_error("DECODE_NO_AUDIO_STREAM: No audio stream found");
+    throw SoCodedError("DECODE_NO_AUDIO_STREAM", "No audio stream found");
   }
   logFormatContextSummary(fmtCtx, audioIdx, "stream_selected");
 
@@ -1104,8 +1105,7 @@ AudioDecodeResult decodeFileFFmpeg(
           static_cast<long long>(avioPosBeforeSeek),
           fmtCtx->pb ? static_cast<long long>(avio_tell(fmtCtx->pb)) : -1LL);
       if (streamSeekRet < 0) {
-        throw std::runtime_error(
-            "DECODE_OPEN_FAILED: Failed to seek ISO media stream to start on custom input");
+        throw SoCodedError("DECODE_OPEN_FAILED", "Failed to seek ISO media stream to start on custom input");
       }
       logInputIoState(fmtCtx, ownedFd, inputFd, "after_iso_stream_seek");
       if (audioIdx >= 0 && fmtCtx->streams[audioIdx]) {
@@ -1146,12 +1146,10 @@ AudioDecodeResult decodeFileFFmpeg(
           streamSeekRet,
           audioIdx);
       if (avioSeekRet < 0) {
-        throw std::runtime_error(
-            "DECODE_OPEN_FAILED: Failed to rewind custom input after stream probe");
+        throw SoCodedError("DECODE_OPEN_FAILED", "Failed to rewind custom input after stream probe");
       }
       if (byteSeekRet < 0 && streamSeekRet < 0) {
-        throw std::runtime_error(
-            "DECODE_OPEN_FAILED: Failed to seek custom input after stream probe");
+        throw SoCodedError("DECODE_OPEN_FAILED", "Failed to seek custom input after stream probe");
       }
       if (audioIdx >= 0 && fmtCtx->streams[audioIdx]) {
         logStreamTimingState(fmtCtx->streams[audioIdx], "after_rewind_after_probe");
@@ -1170,18 +1168,18 @@ AudioDecodeResult decodeFileFFmpeg(
   AVStream* stream = fmtCtx->streams[audioIdx];
   const AVCodec* decoder = avcodec_find_decoder(stream->codecpar->codec_id);
   if (!decoder) {
-    throw std::runtime_error("DECODE_CODEC_UNSUPPORTED: Unsupported audio codec");
+    throw SoCodedError("DECODE_CODEC_UNSUPPORTED", "Unsupported audio codec");
   }
 
   decCtx = avcodec_alloc_context3(decoder);
   if (!decCtx) {
-    throw std::runtime_error("DECODE_INTERNAL_ERROR: Failed to allocate decoder context");
+    throw SoCodedError("DECODE_INTERNAL_ERROR", "Failed to allocate decoder context");
   }
   if (avcodec_parameters_to_context(decCtx, stream->codecpar) < 0) {
-    throw std::runtime_error("DECODE_INTERNAL_ERROR: Failed to copy codec parameters");
+    throw SoCodedError("DECODE_INTERNAL_ERROR", "Failed to copy codec parameters");
   }
   if (avcodec_open2(decCtx, decoder, nullptr) < 0) {
-    throw std::runtime_error("DECODE_CODEC_UNSUPPORTED: Failed to open decoder");
+    throw SoCodedError("DECODE_CODEC_UNSUPPORTED", "Failed to open decoder");
   }
 
   // Source info — raw ADTS leaves codecpar empty until packets are parsed.
@@ -1241,7 +1239,7 @@ AudioDecodeResult decodeFileFFmpeg(
         srcSampleRate,
         isRawAdtsDemuxer ? "adts_peek" : "codecpar");
     if (!swrReady) {
-      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Failed to initialize resampler");
+      throw SoCodedError("DECODE_RESAMPLE_FAILED", "Failed to initialize resampler");
     }
   } else {
     AUDIO_DECODE_DBG(
@@ -1255,7 +1253,7 @@ AudioDecodeResult decodeFileFFmpeg(
     }
     int frameSampleRate = decodedFrame->sample_rate > 0 ? decodedFrame->sample_rate : decCtx->sample_rate;
     if (frameSampleRate <= 0) {
-      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Unknown source sample rate after first frame");
+      throw SoCodedError("DECODE_RESAMPLE_FAILED", "Unknown source sample rate after first frame");
     }
     if (decodedFrame->ch_layout.nb_channels > 0) {
       srcChannels = decodedFrame->ch_layout.nb_channels;
@@ -1283,7 +1281,7 @@ AudioDecodeResult decodeFileFFmpeg(
             outChannels,
             srcSampleRate,
             reason)) {
-      throw std::runtime_error("DECODE_RESAMPLE_FAILED: Failed to initialize resampler");
+      throw SoCodedError("DECODE_RESAMPLE_FAILED", "Failed to initialize resampler");
     }
     swrReady = true;
   };
@@ -1311,7 +1309,7 @@ AudioDecodeResult decodeFileFFmpeg(
   frame = av_frame_alloc();
   pkt = av_packet_alloc();
   if (!frame || !pkt) {
-    throw std::runtime_error("DECODE_INTERNAL_ERROR: Failed to allocate frame/packet");
+    throw SoCodedError("DECODE_INTERNAL_ERROR", "Failed to allocate frame/packet");
   }
 
   int chunkSize = config.chunkSize > 0 ? config.chunkSize : 8192;
@@ -1357,7 +1355,7 @@ AudioDecodeResult decodeFileFFmpeg(
 
     if (cancelFlag.load(std::memory_order_relaxed)) {
       av_packet_unref(pkt);
-      throw std::runtime_error("DECODE_CANCELLED: Operation cancelled");
+      throw SoCodedError("DECODE_CANCELLED", "Operation cancelled");
     }
 
     if (pkt->stream_index != audioIdx) {
@@ -1421,7 +1419,7 @@ AudioDecodeResult decodeFileFFmpeg(
           inputFd);
 #endif
       av_packet_unref(pkt);
-      throw std::runtime_error("DECODE_FAILED: Error sending packet to decoder");
+      throw SoCodedError("DECODE_FAILED", "Error sending packet to decoder");
     }
     av_packet_unref(pkt);
 
@@ -1429,7 +1427,7 @@ AudioDecodeResult decodeFileFFmpeg(
       int recvRet = avcodec_receive_frame(decCtx, frame);
       if (recvRet == AVERROR(EAGAIN) || recvRet == AVERROR_EOF) break;
       if (recvRet < 0) {
-        throw std::runtime_error("DECODE_FAILED: Error receiving frame from decoder");
+        throw SoCodedError("DECODE_FAILED", "Error receiving frame from decoder");
       }
 
       ensureSwrFromFrame(frame, "decode_loop");
@@ -1457,7 +1455,7 @@ AudioDecodeResult decodeFileFFmpeg(
 
       int converted = swr_convert(swr, outBuf, maxOutSamples, inBuf, frame->nb_samples);
       if (converted < 0) {
-        throw std::runtime_error("DECODE_RESAMPLE_FAILED: Resampling failed");
+        throw SoCodedError("DECODE_RESAMPLE_FAILED", "Resampling failed");
       }
 
       // Accumulate into chunk buffer
@@ -1608,37 +1606,37 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
   if (inputFd >= 0) {
     ownedFd = dup(inputFd);
     if (ownedFd < 0) {
-      throw std::runtime_error("PROBE_NOT_FOUND: Cannot duplicate input fd");
+      throw SoCodedError("PROBE_NOT_FOUND", "Cannot duplicate input fd");
     }
     fdAvioContext.fd = ownedFd;
 
     const int avioBufferSize = 32768;
     uint8_t* avioBuffer = static_cast<uint8_t*>(av_malloc(avioBufferSize));
     if (!avioBuffer) {
-      throw std::runtime_error("PROBE_INTERNAL_ERROR: Failed to allocate AVIO buffer");
+      throw SoCodedError("PROBE_INTERNAL_ERROR", "Failed to allocate AVIO buffer");
     }
 
     avioCtx = avio_alloc_context(
         avioBuffer, avioBufferSize, 0, &fdAvioContext, avioReadFromFd, nullptr, avioSeekFd);
     if (!avioCtx) {
       av_free(avioBuffer);
-      throw std::runtime_error("PROBE_INTERNAL_ERROR: Failed to create AVIO context");
+      throw SoCodedError("PROBE_INTERNAL_ERROR", "Failed to create AVIO context");
     }
 
     fmtCtx = avformat_alloc_context();
     if (!fmtCtx) {
-      throw std::runtime_error("PROBE_INTERNAL_ERROR: Failed to allocate format context");
+      throw SoCodedError("PROBE_INTERNAL_ERROR", "Failed to allocate format context");
     }
     fmtCtx->pb = avioCtx;
 
     const auto openResult = openGuardedFdFormatInput(&fmtCtx, path, "PROBE");
     if (!openResult.ok) {
-      throw std::runtime_error(openResult.errorMessage);
+      throw SoCodedError(openResult.errorCode, openResult.errorMessage);
     }
   } else {
     const auto openResult = openGuardedFormatInput(&fmtCtx, path, "PROBE");
     if (!openResult.ok) {
-      throw std::runtime_error(openResult.errorMessage);
+      throw SoCodedError(openResult.errorCode, openResult.errorMessage);
     }
   }
 
@@ -1661,7 +1659,7 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
   // (e.g. every video). The analyzeduration/probesize entries never applied to
   // the format either, so FFmpeg's defaults stay in effect.
   if (avformat_find_stream_info(fmtCtx, nullptr) < 0) {
-    throw std::runtime_error("PROBE_STREAM_INFO_FAILED: Cannot read stream info");
+    throw SoCodedError("PROBE_STREAM_INFO_FAILED", "Cannot read stream info");
   }
   logInputIoState(fmtCtx, ownedFd, inputFd, "probe_duration_after_find_stream_info");
   logFormatContextSummary(fmtCtx, -1, "probe_duration_after_find_stream_info");
@@ -1674,7 +1672,7 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
     }
   }
   if (audioStreamIdx < 0) {
-    throw std::runtime_error("PROBE_NO_AUDIO_STREAM: No audio stream found");
+    throw SoCodedError("PROBE_NO_AUDIO_STREAM", "No audio stream found");
   }
   logFormatContextSummary(fmtCtx, audioStreamIdx, "probe_duration_stream_selected");
 
@@ -1733,7 +1731,7 @@ AudioFileProbeResult probeFileDurationFFmpeg(const char* path, int inputFd) {
     }
   }
 
-  throw std::runtime_error("PROBE_DURATION_UNKNOWN: Could not determine duration");
+  throw SoCodedError("PROBE_DURATION_UNKNOWN", "Could not determine duration");
 }
 
 AudioContainerProbeResult probeFileContainerFFmpeg(const char* path, int inputFd) {
@@ -1771,39 +1769,39 @@ AudioContainerProbeResult probeFileContainerFFmpeg(const char* path, int inputFd
   if (inputFd >= 0) {
     ownedFd = dup(inputFd);
     if (ownedFd < 0) {
-      throw std::runtime_error("PROBE_NOT_FOUND: Cannot duplicate input fd");
+      throw SoCodedError("PROBE_NOT_FOUND", "Cannot duplicate input fd");
     }
     fdAvioContext.fd = ownedFd;
 
     const int avioBufferSize = 32768;
     uint8_t* avioBuffer = static_cast<uint8_t*>(av_malloc(avioBufferSize));
     if (!avioBuffer) {
-      throw std::runtime_error("PROBE_INTERNAL_ERROR: Failed to allocate AVIO buffer");
+      throw SoCodedError("PROBE_INTERNAL_ERROR", "Failed to allocate AVIO buffer");
     }
 
     avioCtx = avio_alloc_context(
         avioBuffer, avioBufferSize, 0, &fdAvioContext, avioReadFromFd, nullptr, avioSeekFd);
     if (!avioCtx) {
       av_free(avioBuffer);
-      throw std::runtime_error("PROBE_INTERNAL_ERROR: Failed to create AVIO context");
+      throw SoCodedError("PROBE_INTERNAL_ERROR", "Failed to create AVIO context");
     }
 
     fmtCtx = avformat_alloc_context();
     if (!fmtCtx) {
-      throw std::runtime_error("PROBE_INTERNAL_ERROR: Failed to allocate format context");
+      throw SoCodedError("PROBE_INTERNAL_ERROR", "Failed to allocate format context");
     }
     fmtCtx->pb = avioCtx;
 
     const auto openResult = openGuardedFdFormatInput(
         &fmtCtx, path, "PROBE", kAllowDemuxerAutoProbe, kTryExtensionDemuxerFirst);
     if (!openResult.ok) {
-      throw std::runtime_error(openResult.errorMessage);
+      throw SoCodedError(openResult.errorCode, openResult.errorMessage);
     }
   } else {
     const auto openResult = openGuardedFormatInput(
         &fmtCtx, path, "PROBE", kAllowDemuxerAutoProbe, kTryExtensionDemuxerFirst);
     if (!openResult.ok) {
-      throw std::runtime_error(openResult.errorMessage);
+      throw SoCodedError(openResult.errorCode, openResult.errorMessage);
     }
   }
 
@@ -1827,7 +1825,7 @@ AudioContainerProbeResult probeFileContainerFFmpeg(const char* path, int inputFd
   // (e.g. every video). The analyzeduration/probesize entries never applied to
   // the format either, so FFmpeg's defaults stay in effect.
   if (avformat_find_stream_info(fmtCtx, nullptr) < 0) {
-    throw std::runtime_error("PROBE_STREAM_INFO_FAILED: Cannot read stream info");
+    throw SoCodedError("PROBE_STREAM_INFO_FAILED", "Cannot read stream info");
   }
   logInputIoState(fmtCtx, ownedFd, inputFd, "probe_container_after_find_stream_info");
   logFormatContextSummary(fmtCtx, -1, "probe_container_after_find_stream_info");
@@ -1840,7 +1838,7 @@ AudioContainerProbeResult probeFileContainerFFmpeg(const char* path, int inputFd
     }
   }
   if (audioStreamIdx < 0) {
-    throw std::runtime_error("PROBE_NO_AUDIO_STREAM: No audio stream found");
+    throw SoCodedError("PROBE_NO_AUDIO_STREAM", "No audio stream found");
   }
   logFormatContextSummary(fmtCtx, audioStreamIdx, "probe_container_stream_selected");
 
@@ -1891,7 +1889,7 @@ AudioDecodeResult decodeFile(
     std::atomic<bool>& cancelFlag
 ) {
   if ((!pathOrFd || pathOrFd[0] == '\0') && inputFd < 0) {
-    throw std::runtime_error("DECODE_NOT_FOUND: Empty file path and invalid fd");
+    throw SoCodedError("DECODE_NOT_FOUND", "Empty file path and invalid fd");
   }
 
   // Try WAV fast path first
@@ -1899,17 +1897,17 @@ AudioDecodeResult decodeFile(
   if (inputFd >= 0) {
     int probeFd = dup(inputFd);
     if (probeFd < 0) {
-      throw std::runtime_error("DECODE_NOT_FOUND: Cannot duplicate input fd");
+      throw SoCodedError("DECODE_NOT_FOUND", "Cannot duplicate input fd");
     }
     f = fdopen(probeFd, "rb");
     if (!f) {
       close(probeFd);
-      throw std::runtime_error("DECODE_NOT_FOUND: Cannot open input fd");
+      throw SoCodedError("DECODE_NOT_FOUND", "Cannot open input fd");
     }
   } else {
     f = fopen(pathOrFd, "rb");
     if (!f) {
-      throw std::runtime_error(std::string("DECODE_NOT_FOUND: Cannot open file: ") + pathOrFd);
+      throw SoCodedError("DECODE_NOT_FOUND", std::string("Cannot open file: ") + pathOrFd);
     }
   }
 
@@ -1923,7 +1921,7 @@ AudioDecodeResult decodeFile(
   fclose(f);
 
   if (inputFd >= 0 && lseek(inputFd, 0, SEEK_SET) < 0) {
-    throw std::runtime_error("DECODE_INVALID_SOURCE: Input fd is not seekable");
+    throw SoCodedError("DECODE_INVALID_SOURCE", "Input fd is not seekable");
   }
 
   // FFmpeg path
@@ -1931,13 +1929,13 @@ AudioDecodeResult decodeFile(
   AUDIO_DECODE_DBG("Using FFmpeg decode path: %s targetRate=%d forceMono=%d", pathOrFd ? pathOrFd : "<fd>", config.targetSampleRate, config.forceMono);
   return decodeFileFFmpeg(pathOrFd, inputFd, config, onChunk, onProgress, onStreamInfo, cancelFlag);
 #else
-  throw std::runtime_error("DECODE_INTERNAL_ERROR: FFmpeg not available in this build");
+  throw SoCodedError("DECODE_INTERNAL_ERROR", "FFmpeg not available in this build");
 #endif
 }
 
 AudioFileProbeResult probeFileDuration(const char* pathOrFd, int inputFd) {
   if ((!pathOrFd || pathOrFd[0] == '\0') && inputFd < 0) {
-    throw std::runtime_error("PROBE_NOT_FOUND: Empty file path and invalid fd");
+    throw SoCodedError("PROBE_NOT_FOUND", "Empty file path and invalid fd");
   }
 
   auto wavResult = probeWavDuration(pathOrFd, inputFd);
@@ -1946,19 +1944,19 @@ AudioFileProbeResult probeFileDuration(const char* pathOrFd, int inputFd) {
   }
 
   if (inputFd >= 0 && lseek(inputFd, 0, SEEK_SET) < 0) {
-    throw std::runtime_error("PROBE_INVALID_SOURCE: Input fd is not seekable");
+    throw SoCodedError("PROBE_INVALID_SOURCE", "Input fd is not seekable");
   }
 
 #ifdef HAVE_FFMPEG
   return probeFileDurationFFmpeg(pathOrFd, inputFd);
 #else
-  throw std::runtime_error("PROBE_UNSUPPORTED: FFmpeg not available in this build");
+  throw SoCodedError("PROBE_UNSUPPORTED", "FFmpeg not available in this build");
 #endif
 }
 
 AudioContainerProbeResult probeFileContainer(const char* pathOrFd, int inputFd) {
   if ((!pathOrFd || pathOrFd[0] == '\0') && inputFd < 0) {
-    throw std::runtime_error("PROBE_NOT_FOUND: Empty file path and invalid fd");
+    throw SoCodedError("PROBE_NOT_FOUND", "Empty file path and invalid fd");
   }
 
   auto wavResult = probeWavContainer(pathOrFd, inputFd);
@@ -1967,13 +1965,13 @@ AudioContainerProbeResult probeFileContainer(const char* pathOrFd, int inputFd) 
   }
 
   if (inputFd >= 0 && lseek(inputFd, 0, SEEK_SET) < 0) {
-    throw std::runtime_error("PROBE_INVALID_SOURCE: Input fd is not seekable");
+    throw SoCodedError("PROBE_INVALID_SOURCE", "Input fd is not seekable");
   }
 
 #ifdef HAVE_FFMPEG
   return probeFileContainerFFmpeg(pathOrFd, inputFd);
 #else
-  throw std::runtime_error("PROBE_UNSUPPORTED: FFmpeg not available in this build");
+  throw SoCodedError("PROBE_UNSUPPORTED", "FFmpeg not available in this build");
 #endif
 }
 

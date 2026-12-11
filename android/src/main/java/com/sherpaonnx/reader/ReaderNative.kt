@@ -1,6 +1,6 @@
 package com.sherpaonnx.reader
 
-/** JNI for the shared reader core. Each call returns [jsonOrCode, message]. */
+/** JNI for the shared reader core. Each call returns [jsonOrCode, message, "ok"|"err"]. */
 internal object ReaderNative {
   init {
     System.loadLibrary("sherpaonnx")

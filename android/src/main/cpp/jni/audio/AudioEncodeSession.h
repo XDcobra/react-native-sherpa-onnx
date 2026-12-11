@@ -25,7 +25,7 @@ using EncodeProgressCallback =
  * Streaming audio encoder backed by FFmpeg (with WAV fast-path).
  *
  * Usage:
- *   auto session = AudioEncodeSession::create(config, totalFramesEstimate, onProgress, cancelFlag, errorOut);
+ *   auto session = AudioEncodeSession::create(config, totalFramesEstimate, onProgress, cancelFlag, errorOut, errorCodeOut);
  *   session->feedChunk(samples, frameCount);  // repeat
  *   session->finish();  // flush + close
  *
@@ -39,13 +39,17 @@ public:
       int64_t totalFramesEstimate,
       EncodeProgressCallback onProgress,
       std::atomic<bool>& cancelFlag,
-      std::string& errorOut
+      std::string& errorOut,
+      std::string& errorCodeOut
   );
 
   ~AudioEncodeSession();
 
+  /** Empty string on success; otherwise the failure message. Code is in lastErrorCode(). */
   std::string feedChunk(const float* samples, int frameCount);
   std::string finish();
+
+  const std::string& lastErrorCode() const { return lastErrorCode_; }
 
   int64_t framesEncoded() const;
 
@@ -53,6 +57,7 @@ private:
   AudioEncodeSession();
   struct Impl;
   std::unique_ptr<Impl> impl_;
+  std::string lastErrorCode_;
 };
 
 } // namespace sherpa

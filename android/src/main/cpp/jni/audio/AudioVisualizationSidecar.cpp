@@ -86,6 +86,17 @@ bool readF64(const uint8_t *data, size_t size, size_t *offset, double *out) {
   return true;
 }
 
+/** Code and message are reported apart (either pointer may be null). */
+void sidecarSetError(std::string *errorOut, std::string *errorCodeOut, const char *code,
+                     const char *message) {
+  if (errorCodeOut) {
+    *errorCodeOut = code;
+  }
+  if (errorOut) {
+    *errorOut = message;
+  }
+}
+
 float clampUnit(float value) {
   if (!(value > 0.0F)) {
     return 0.0F;
@@ -101,37 +112,29 @@ float clampUnit(float value) {
 std::vector<uint8_t> encodeAudioVisualizationSidecar(
     const AudioVisualizationProfile &profile,
     const AudioVisualizationSidecarEncodeOptions &options,
-    std::string *errorOut) {
+    std::string *errorOut,
+    std::string *errorCodeOut) {
   if (errorOut) {
     errorOut->clear();
   }
+  if (errorCodeOut) {
+    errorCodeOut->clear();
+  }
 
   if (profile.barCount <= 0 || profile.barCount > kMaxBarCount) {
-    if (errorOut) {
-      *errorOut =
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: barCount out of range";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "barCount out of range");
     return {};
   }
   if (static_cast<int>(profile.levels.size()) < profile.barCount) {
-    if (errorOut) {
-      *errorOut =
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: levels shorter than barCount";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "levels shorter than barCount");
     return {};
   }
   if (profile.sampleRate < 0) {
-    if (errorOut) {
-      *errorOut =
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: sampleRate must be >= 0";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "sampleRate must be >= 0");
     return {};
   }
   if (profile.durationUs < 0) {
-    if (errorOut) {
-      *errorOut =
-          "AUDIO_VISUALIZATION_INVALID_PROFILE: durationUs must be >= 0";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "durationUs must be >= 0");
     return {};
   }
 
@@ -142,35 +145,23 @@ std::vector<uint8_t> encodeAudioVisualizationSidecar(
   if (writeFrames) {
     frameCount = profile.frameCount;
     if (frameCount <= 0 || frameCount > kMaxFrameCount) {
-      if (errorOut) {
-        *errorOut =
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: frameCount out of range";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "frameCount out of range");
       return {};
     }
     const size_t expected =
         static_cast<size_t>(frameCount) * static_cast<size_t>(profile.barCount);
     if (expected > kMaxFloatPayload) {
-      if (errorOut) {
-        *errorOut =
-            "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE: frameCount * barCount exceeds 131072";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE", "frameCount * barCount exceeds 131072");
       return {};
     }
     if (profile.frames.size() < expected) {
-      if (errorOut) {
-        *errorOut =
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: frames shorter than frameCount * barCount";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "frames shorter than frameCount * barCount");
       return {};
     }
     frameDurationUs = profile.frameDurationUs;
     if (!(frameDurationUs >= 0.0) ||
         frameDurationUs > static_cast<double>(std::numeric_limits<float>::max())) {
-      if (errorOut) {
-        *errorOut =
-            "AUDIO_VISUALIZATION_INVALID_PROFILE: frameDurationUs invalid";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "frameDurationUs invalid");
       return {};
     }
   }
@@ -221,27 +212,25 @@ bool decodeAudioVisualizationSidecar(
     size_t size,
     bool strict,
     AudioVisualizationProfile *outProfile,
-    std::string *errorOut) {
+    std::string *errorOut,
+    std::string *errorCodeOut) {
   if (errorOut) {
     errorOut->clear();
   }
+  if (errorCodeOut) {
+    errorCodeOut->clear();
+  }
   if (!outProfile) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_INVALID_PROFILE: null output";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_INVALID_PROFILE", "null output");
     return false;
   }
   if (!data || size < kHeaderSize) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: truncated header";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "truncated header");
     return false;
   }
 
   if (std::memcmp(data, kMagic, 4) != 0) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: bad magic";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "bad magic");
     return false;
   }
 
@@ -267,41 +256,31 @@ bool decodeAudioVisualizationSidecar(
       !readF64(data, size, &offset, &frameDurationUs) ||
       !readU32(data, size, &offset, &reserved0) ||
       !readU32(data, size, &offset, &reserved1)) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: truncated header fields";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "truncated header fields");
     return false;
   }
 
   if (version != kAudioVisualizationSidecarVersion) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED: version";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED", "version");
     return false;
   }
 
   // Non-finite or out-of-range times would make the int64 conversion below undefined.
   if (!std::isfinite(durationUs) || durationUs < 0.0 || durationUs > 9.0e18 ||
       !std::isfinite(frameDurationUs) || frameDurationUs < 0.0) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: duration";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "duration");
     return false;
   }
 
   if (kind != static_cast<uint16_t>(AudioVisualizationSidecarKind::SPECTRUM_BARS)) {
     if (strict) {
-      if (errorOut) {
-        *errorOut = "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED: kind";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED", "kind");
       return false;
     }
   }
 
   if (barCountU == 0 || barCountU > static_cast<uint32_t>(kMaxBarCount)) {
-    if (errorOut) {
-      *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: barCount";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "barCount");
     return false;
   }
 
@@ -309,25 +288,17 @@ bool decodeAudioVisualizationSidecar(
       (flags & kAudioVisualizationSidecarFlagHasFrames) != 0;
   if (hasFrames) {
     if (frameCountU == 0 || frameCountU > static_cast<uint32_t>(kMaxFrameCount)) {
-      if (errorOut) {
-        *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: frameCount";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "frameCount");
       return false;
     }
     const size_t expected =
         static_cast<size_t>(frameCountU) * static_cast<size_t>(barCountU);
     if (expected > kMaxFloatPayload) {
-      if (errorOut) {
-        *errorOut =
-            "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE: frameCount * barCount exceeds 131072";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE", "frameCount * barCount exceeds 131072");
       return false;
     }
   } else if (frameCountU != 0 && strict) {
-    if (errorOut) {
-      *errorOut =
-          "AUDIO_VISUALIZATION_SIDECAR_INVALID: frameCount set without HAS_FRAMES";
-    }
+    sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "frameCount set without HAS_FRAMES");
     return false;
   }
 
@@ -340,9 +311,7 @@ bool decodeAudioVisualizationSidecar(
   for (uint32_t i = 0; i < barCountU; ++i) {
     float value = 0.0F;
     if (!readF32(data, size, &offset, &value)) {
-      if (errorOut) {
-        *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: truncated levels";
-      }
+      sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "truncated levels");
       return false;
     }
     profile.levels[static_cast<size_t>(i)] = clampUnit(value);
@@ -357,9 +326,7 @@ bool decodeAudioVisualizationSidecar(
     for (size_t i = 0; i < expected; ++i) {
       float value = 0.0F;
       if (!readF32(data, size, &offset, &value)) {
-        if (errorOut) {
-          *errorOut = "AUDIO_VISUALIZATION_SIDECAR_INVALID: truncated frames";
-        }
+        sidecarSetError(errorOut, errorCodeOut, "AUDIO_VISUALIZATION_SIDECAR_INVALID", "truncated frames");
         return false;
       }
       profile.frames[i] = clampUnit(value);

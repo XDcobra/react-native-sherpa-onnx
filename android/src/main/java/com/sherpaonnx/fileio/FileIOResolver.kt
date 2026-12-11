@@ -288,6 +288,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         throw FileIOException(
           FileIOErrorCodes.WRITE_FAILED,
           "AUDIO_FILE_WRITE_FAILED: the file is mapped by an audio buffer and cannot be replaced: ${file.absolutePath}",
+          refusedByAudioBuffer = true,
         )
       }
     }

@@ -246,18 +246,23 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
     int64_t totalFramesEstimate,
     EncodeProgressCallback onProgress,
     std::atomic<bool>& cancelFlag,
-    std::string& errorOut)
+    std::string& errorOut,
+    std::string& errorCodeOut)
 {
+    auto setCreateError = [&](const char* code, const std::string& message) {
+        errorCodeOut = code;
+        errorOut = message;
+    };
     if (!config.outputPath || !config.outputPath[0]) {
-        errorOut = "ENCODE_NO_OUTPUT_PATH: No output path";
+        setCreateError("ENCODE_NO_OUTPUT_PATH", "No output path");
         return nullptr;
     }
     if (config.inputSampleRate <= 0) {
-        errorOut = "ENCODE_INVALID_SAMPLE_RATE: Invalid input sample rate";
+        setCreateError("ENCODE_INVALID_SAMPLE_RATE", "Invalid input sample rate");
         return nullptr;
     }
     if (config.inputChannelCount <= 0) {
-        errorOut = "ENCODE_INVALID_CHANNEL_COUNT: Invalid input channel count";
+        setCreateError("ENCODE_INVALID_CHANNEL_COUNT", "Invalid input channel count");
         return nullptr;
     }
 
@@ -289,12 +294,12 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
 
         // An offline buffer may map the file at this path (a buffer saved over its own file).
         if (pa_prepare_path_for_overwrite(config.outputPath) == PaPrepareResult::Refused) {
-            errorOut = pa_prepare_refused_message();
+            setCreateError("AUDIO_FILE_WRITE_FAILED", pa_prepare_refused_message());
             return nullptr;
         }
         d->wavFile = fopen(config.outputPath, "wb");
         if (!d->wavFile) {
-            errorOut = "ENCODE_FILE_OPEN_FAILED: Cannot open output file for writing";
+            setCreateError("ENCODE_FILE_OPEN_FAILED", "Cannot open output file for writing");
             return nullptr;
         }
 
@@ -319,7 +324,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
         if (fwrite(header, 1, 44, d->wavFile) != 44) {
             fclose(d->wavFile);
             d->wavFile = nullptr;
-            errorOut = "ENCODE_FILE_WRITE_FAILED: Failed to write WAV header";
+            setCreateError("ENCODE_FILE_WRITE_FAILED", "Failed to write WAV header");
             return nullptr;
         }
 
@@ -338,7 +343,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
                 av_channel_layout_uninit(&outLayout);
                 fclose(d->wavFile);
                 d->wavFile = nullptr;
-                errorOut = "ENCODE_RESAMPLE_INIT_FAILED: Failed to initialize WAV resampler";
+                setCreateError("ENCODE_RESAMPLE_INIT_FAILED", "Failed to initialize WAV resampler");
                 return nullptr;
             }
             av_channel_layout_uninit(&inLayout);
@@ -348,7 +353,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
                 d->wavSwr = nullptr;
                 fclose(d->wavFile);
                 d->wavFile = nullptr;
-                errorOut = "ENCODE_RESAMPLE_INIT_FAILED: swr_init failed for WAV";
+                setCreateError("ENCODE_RESAMPLE_INIT_FAILED", "swr_init failed for WAV");
                 return nullptr;
             }
         }
@@ -356,7 +361,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
         if (d->wavNeedsResample) {
             fclose(d->wavFile);
             d->wavFile = nullptr;
-            errorOut = "ENCODE_RESAMPLE_UNAVAILABLE: FFmpeg required for WAV resampling";
+            setCreateError("ENCODE_RESAMPLE_UNAVAILABLE", "FFmpeg required for WAV resampling");
             return nullptr;
         }
 #endif
@@ -378,9 +383,10 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
 
     // Output context: muxer by name (see FfmpegAudioMuxer.h), not guessed from the path.
     {
-        std::string muxErr = AllocAudioOutputContext(&d->outFmt, fmt, config.outputPath);
+        std::string muxCode;
+        std::string muxErr = AllocAudioOutputContext(&d->outFmt, fmt, config.outputPath, &muxCode);
         if (!muxErr.empty()) {
-            errorOut = muxErr;
+            setCreateError(muxCode.c_str(), muxErr);
             return nullptr;
         }
     }
@@ -389,20 +395,20 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
     const AVCodec* encoder = nullptr;
     if (codec_id == AV_CODEC_ID_MP3) {
         encoder = avcodec_find_encoder_by_name("libshine");
-        if (!encoder) { errorOut = "ENCODE_CODEC_NOT_FOUND: libshine encoder not available"; d->cleanup(); return nullptr; }
+        if (!encoder) { setCreateError("ENCODE_CODEC_NOT_FOUND", "libshine encoder not available"); d->cleanup(); return nullptr; }
     } else if (codec_id == AV_CODEC_ID_OPUS) {
         encoder = avcodec_find_encoder_by_name("libopus");
-        if (!encoder) { errorOut = "ENCODE_CODEC_NOT_FOUND: libopus encoder not available"; d->cleanup(); return nullptr; }
+        if (!encoder) { setCreateError("ENCODE_CODEC_NOT_FOUND", "libopus encoder not available"); d->cleanup(); return nullptr; }
     } else {
         encoder = avcodec_find_encoder(codec_id);
-        if (!encoder) { errorOut = "ENCODE_CODEC_NOT_FOUND: Requested encoder not available"; d->cleanup(); return nullptr; }
+        if (!encoder) { setCreateError("ENCODE_CODEC_NOT_FOUND", "Requested encoder not available"); d->cleanup(); return nullptr; }
     }
 
     d->outStream = avformat_new_stream(d->outFmt, nullptr);
-    if (!d->outStream) { errorOut = "ENCODE_FORMAT_INIT_FAILED: Failed to create output stream"; d->cleanup(); return nullptr; }
+    if (!d->outStream) { setCreateError("ENCODE_FORMAT_INIT_FAILED", "Failed to create output stream"); d->cleanup(); return nullptr; }
 
     d->encCtx = avcodec_alloc_context3(encoder);
-    if (!d->encCtx) { errorOut = "ENCODE_CODEC_INIT_FAILED: Failed to allocate encoder context"; d->cleanup(); return nullptr; }
+    if (!d->encCtx) { setCreateError("ENCODE_CODEC_INIT_FAILED", "Failed to allocate encoder context"); d->cleanup(); return nullptr; }
 
     // Channel layout
     av_channel_layout_default(&d->encCtx->ch_layout, config.inputChannelCount);
@@ -538,7 +544,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
         if (codec_id == AV_CODEC_ID_MP3) {
             char errbuf[256];
             av_strerror(ret, errbuf, sizeof(errbuf));
-            errorOut = std::string("ENCODE_CODEC_INIT_FAILED: ") + errbuf;
+            setCreateError("ENCODE_CODEC_INIT_FAILED", errbuf);
             d->cleanup();
             return nullptr;
         }
@@ -583,7 +589,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
         if (ret < 0) {
             char eb[256];
             av_strerror(ret, eb, sizeof(eb));
-            errorOut = std::string("ENCODE_CODEC_INIT_FAILED: ") + eb;
+            setCreateError("ENCODE_CODEC_INIT_FAILED", eb);
             d->cleanup();
             return nullptr;
         }
@@ -591,7 +597,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
     if (enc_opts) av_dict_free(&enc_opts);
 
     if (avcodec_parameters_from_context(d->outStream->codecpar, d->encCtx) < 0) {
-        errorOut = "ENCODE_FORMAT_INIT_FAILED: Failed to set output stream parameters";
+        setCreateError("ENCODE_FORMAT_INIT_FAILED", "Failed to set output stream parameters");
         d->cleanup();
         return nullptr;
     }
@@ -599,18 +605,18 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
     // Open output file + write header
     if (!(d->outFmt->oformat->flags & AVFMT_NOFILE)) {
         if (pa_prepare_path_for_overwrite(config.outputPath) == PaPrepareResult::Refused) {
-            errorOut = pa_prepare_refused_message();
+            setCreateError("AUDIO_FILE_WRITE_FAILED", pa_prepare_refused_message());
             d->cleanup();
             return nullptr;
         }
         if (avio_open(&d->outFmt->pb, config.outputPath, AVIO_FLAG_WRITE) < 0) {
-            errorOut = "ENCODE_FILE_OPEN_FAILED: Failed to open output file for writing";
+            setCreateError("ENCODE_FILE_OPEN_FAILED", "Failed to open output file for writing");
             d->cleanup();
             return nullptr;
         }
     }
     if (avformat_write_header(d->outFmt, nullptr) < 0) {
-        errorOut = "ENCODE_FORMAT_INIT_FAILED: Failed to write output header";
+        setCreateError("ENCODE_FORMAT_INIT_FAILED", "Failed to write output header");
         d->cleanup();
         return nullptr;
     }
@@ -624,13 +630,13 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
             &in_ch_layout, AV_SAMPLE_FMT_FLT, config.inputSampleRate,
             0, nullptr) < 0 || !d->swr) {
         av_channel_layout_uninit(&in_ch_layout);
-        errorOut = "ENCODE_RESAMPLE_INIT_FAILED: Failed to initialize resampler";
+        setCreateError("ENCODE_RESAMPLE_INIT_FAILED", "Failed to initialize resampler");
         d->cleanup();
         return nullptr;
     }
     if (swr_init(d->swr) < 0) {
         av_channel_layout_uninit(&in_ch_layout);
-        errorOut = "ENCODE_RESAMPLE_INIT_FAILED: swr_init failed";
+        setCreateError("ENCODE_RESAMPLE_INIT_FAILED", "swr_init failed");
         d->cleanup();
         return nullptr;
     }
@@ -649,7 +655,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
     return session;
 
 #else
-    errorOut = "ENCODE_FFMPEG_UNAVAILABLE: FFmpeg not available in this build";
+    setCreateError("ENCODE_FFMPEG_UNAVAILABLE", "FFmpeg not available in this build");
     return nullptr;
 #endif
 }
@@ -658,14 +664,14 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
 // feedChunk()
 // ---------------------------------------------------------------------------
 std::string AudioEncodeSession::feedChunk(const float* samples, int frameCount) {
-    if (!impl_) return "ENCODE_INVALID_SESSION: Session not initialized";
-    if (impl_->finished) return "ENCODE_ALREADY_FINISHED: Session already finished";
+    if (!impl_) { lastErrorCode_ = "ENCODE_INVALID_SESSION"; return "Session not initialized"; }
+    if (impl_->finished) { lastErrorCode_ = "ENCODE_ALREADY_FINISHED"; return "Session already finished"; }
     if (!samples || frameCount <= 0) return "";
 
     auto* d = impl_.get();
 
     if (d->cancelFlag_.load(std::memory_order_relaxed)) {
-        return "ENCODE_CANCELLED: Operation cancelled";
+        { lastErrorCode_ = "ENCODE_CANCELLED"; return "Operation cancelled"; }
     }
 
     // ----- WAV fast-path -----
@@ -685,7 +691,7 @@ std::string AudioEncodeSession::feedChunk(const float* samples, int frameCount) 
             if (converted > 0) {
                 size_t bytes = (size_t)converted * d->inputChannelCount * sizeof(int16_t);
                 if (fwrite(d->wavConvertBuf.data(), 1, bytes, d->wavFile) != bytes) {
-                    return "ENCODE_FILE_WRITE_FAILED: WAV write error";
+                    { lastErrorCode_ = "ENCODE_FILE_WRITE_FAILED"; return "WAV write error"; }
                 }
                 d->wavDataBytesWritten += (int64_t)bytes;
             }
@@ -700,7 +706,7 @@ std::string AudioEncodeSession::feedChunk(const float* samples, int frameCount) 
             }
             size_t bytes = (size_t)totalSamples * sizeof(int16_t);
             if (fwrite(d->wavConvertBuf.data(), 1, bytes, d->wavFile) != bytes) {
-                return "ENCODE_FILE_WRITE_FAILED: WAV write error";
+                { lastErrorCode_ = "ENCODE_FILE_WRITE_FAILED"; return "WAV write error"; }
             }
             d->wavDataBytesWritten += (int64_t)bytes;
         }
@@ -716,7 +722,7 @@ std::string AudioEncodeSession::feedChunk(const float* samples, int frameCount) 
     int offset = 0;
     while (offset < frameCount) {
         if (d->cancelFlag_.load(std::memory_order_relaxed)) {
-            return "ENCODE_CANCELLED: Operation cancelled";
+            { lastErrorCode_ = "ENCODE_CANCELLED"; return "Operation cancelled"; }
         }
 
         int chunk = std::min(CHUNK_FRAMES, frameCount - offset);
@@ -755,7 +761,7 @@ std::string AudioEncodeSession::feedChunk(const float* samples, int frameCount) 
     d->emitProgress();
     return "";
 #else
-    return "ENCODE_FFMPEG_UNAVAILABLE: FFmpeg not available";
+    { lastErrorCode_ = "ENCODE_FFMPEG_UNAVAILABLE"; return "FFmpeg not available"; }
 #endif
 }
 
@@ -763,7 +769,7 @@ std::string AudioEncodeSession::feedChunk(const float* samples, int frameCount) 
 // finish()
 // ---------------------------------------------------------------------------
 std::string AudioEncodeSession::finish() {
-    if (!impl_) return "ENCODE_INVALID_SESSION: Session not initialized";
+    if (!impl_) { lastErrorCode_ = "ENCODE_INVALID_SESSION"; return "Session not initialized"; }
     if (impl_->finished) return "";
     impl_->finished = true;
 
@@ -876,7 +882,7 @@ std::string AudioEncodeSession::finish() {
 
     return "";
 #else
-    return "ENCODE_FFMPEG_UNAVAILABLE: FFmpeg not available";
+    { lastErrorCode_ = "ENCODE_FFMPEG_UNAVAILABLE"; return "FFmpeg not available"; }
 #endif
 }
 

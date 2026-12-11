@@ -19,9 +19,13 @@ object FileIOErrorCodes {
 
 /**
  * Exception carrying a FILEIO_* error code.
+ *
+ * [refusedByAudioBuffer] is set when a write was refused because an offline audio buffer maps the
+ * target file; the audio APIs then report `AUDIO_FILE_WRITE_FAILED` instead of their own code.
  */
 internal class FileIOException(
   val code: String,
   override val message: String,
   override val cause: Throwable? = null,
+  val refusedByAudioBuffer: Boolean = false,
 ) : RuntimeException(message, cause)

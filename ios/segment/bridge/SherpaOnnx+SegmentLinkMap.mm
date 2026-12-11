@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "SegmentLinkMapRegistry.h"
+#include "SoReject.h"
 
 static NSString *slmMetaJsonFromObject(id metaObj) {
   if (metaObj == nil || metaObj == [NSNull null]) {
@@ -62,13 +63,13 @@ static NSDictionary *slmLinkToDict(const PaSegmentLink &link) {
   return dict;
 }
 
-static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &err) {
-  if (err.find("SEGMENT_LINK_MAP_NOT_FOUND") == 0) {
-    reject(@"SEGMENT_LINK_MAP_NOT_FOUND", [NSString stringWithUTF8String:err.c_str()], nil);
-  } else if (err.find("SEGMENT_LINK_INVALID") == 0) {
-    reject(@"SEGMENT_LINK_INVALID", [NSString stringWithUTF8String:err.c_str()], nil);
+static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &code,
+                               const std::string &err) {
+  if (code == "SEGMENT_LINK_MAP_NOT_FOUND" || code == "SEGMENT_LINK_INVALID") {
+    reject(SoNSString(code.c_str(), @"SEGMENT_LINK_INTERNAL_ERROR"),
+           SoNSString(err.c_str(), @"Segment link map error"), nil);
   } else {
-    reject(@"SEGMENT_LINK_INTERNAL_ERROR", [NSString stringWithUTF8String:err.c_str()], nil);
+    reject(@"SEGMENT_LINK_INTERNAL_ERROR", SoNSString(err.c_str(), @"Segment link map error"), nil);
   }
 }
 
@@ -86,9 +87,10 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
     NSString *audioBufferId = options.audioBufferId();
     std::string id;
     std::string err;
+    std::string errCode;
     if (!slm_create(textBufferId.length > 0 ? textBufferId.UTF8String : "",
-                    audioBufferId.length > 0 ? audioBufferId.UTF8String : "", &id, &err)) {
-      slmRejectFromError(reject, err);
+                    audioBufferId.length > 0 ? audioBufferId.UTF8String : "", &id, &err, &errCode)) {
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     resolve(@{ @"linkMapId": [NSString stringWithUTF8String:id.c_str()] ?: @"" });
@@ -127,9 +129,10 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 
     PaSegmentLink created;
     std::string err;
+    std::string errCode;
     if (!slm_add_link(mapId, textSegmentId, speechSegmentId, link.linkType().UTF8String ?: "",
-                      hasConfidence, confidence, meta, &created, &err)) {
-      slmRejectFromError(reject, err);
+                      hasConfidence, confidence, meta, &created, &err, &errCode)) {
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     resolve(slmLinkToDict(created));
@@ -176,9 +179,10 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 
       PaSegmentLink createdLink;
       std::string err;
+      std::string errCode;
       if (!slm_add_link(mapId, textSegmentId, speechSegmentId, linkType.UTF8String ?: "",
-                        hasConfidence, confidence, meta, &createdLink, &err)) {
-        slmRejectFromError(reject, err);
+                        hasConfidence, confidence, meta, &createdLink, &err, &errCode)) {
+        slmRejectFromError(reject, errCode, err);
         return;
       }
       [created addObject:slmLinkToDict(createdLink)];
@@ -200,8 +204,9 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 #ifdef __cplusplus
   @try {
     std::string err;
-    if (!slm_remove_link(linkMapId.UTF8String ?: "", linkId.UTF8String ?: "", &err)) {
-      slmRejectFromError(reject, err);
+    std::string errCode;
+    if (!slm_remove_link(linkMapId.UTF8String ?: "", linkId.UTF8String ?: "", &err, &errCode)) {
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     resolve(nil);
@@ -221,10 +226,11 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 #ifdef __cplusplus
   @try {
     std::string err;
+    std::string errCode;
     auto links = slm_get_speech_for_text(linkMapId.UTF8String ?: "", textSegmentId.UTF8String ?: "",
-                                         &err);
+                                         &err, &errCode);
     if (!err.empty() && links.empty()) {
-      slmRejectFromError(reject, err);
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:links.size()];
@@ -248,10 +254,11 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
 #ifdef __cplusplus
   @try {
     std::string err;
+    std::string errCode;
     auto links = slm_get_text_for_speech(linkMapId.UTF8String ?: "",
-                                         speechSegmentId.UTF8String ?: "", &err);
+                                         speechSegmentId.UTF8String ?: "", &err, &errCode);
     if (!err.empty() && links.empty()) {
-      slmRejectFromError(reject, err);
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:links.size()];
@@ -281,9 +288,10 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
     const int start = startIndex != nil ? (int)startIndex.doubleValue : 0;
     const int count = maxCount != nil ? (int)maxCount.doubleValue : 4096;
     std::string err;
-    auto links = slm_get_all(linkMapId.UTF8String ?: "", start, count, &err);
+    std::string errCode;
+    auto links = slm_get_all(linkMapId.UTF8String ?: "", start, count, &err, &errCode);
     if (!err.empty() && links.empty() && start == 0) {
-      slmRejectFromError(reject, err);
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     NSMutableArray *arr = [NSMutableArray arrayWithCapacity:links.size()];
@@ -307,8 +315,9 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
   @try {
     PaSegmentLinkMapInfo info;
     std::string err;
-    if (!slm_get_info(linkMapId.UTF8String ?: "", &info, &err)) {
-      slmRejectFromError(reject, err);
+    std::string errCode;
+    if (!slm_get_info(linkMapId.UTF8String ?: "", &info, &err, &errCode)) {
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     resolve(@(info.linkCount));
@@ -328,8 +337,9 @@ static void slmRejectFromError(RCTPromiseRejectBlock reject, const std::string &
   @try {
     PaSegmentLinkMapInfo info;
     std::string err;
-    if (!slm_get_info(linkMapId.UTF8String ?: "", &info, &err)) {
-      slmRejectFromError(reject, err);
+    std::string errCode;
+    if (!slm_get_info(linkMapId.UTF8String ?: "", &info, &err, &errCode)) {
+      slmRejectFromError(reject, errCode, err);
       return;
     }
     NSMutableDictionary *dict = [@{
