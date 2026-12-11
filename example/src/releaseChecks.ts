@@ -2469,18 +2469,16 @@ async function pcmLiveReleaseChecks(): Promise<CaseResult[]> {
       // Release only while the ingest provably runs: it has reported progress and not settled.
       await waitFor(() => ingestProgress > 0 || ingestSettled, 3000);
       await sleep(300);
-      const before = ingestSettled;
-      if (before) {
-        // Last-resort guard: the ingest finished before the release, so there is no running
-        // ingest to stop. A finished-then-released buffer plays to its end (see
-        // pcm_finished_then_released_plays_to_end), which is a different case.
+      if (ingestSettled) {
+        // With backpressure 'block' the ingest cannot get more than the ring ahead of the
+        // player, so a ~57 s file cannot be done after a few hundred ms: it ignored the backpressure.
         await releasePipelineAudioBuffer(live).catch(() => undefined);
-        cases.push(
-          skippedCase(
-            'ingest_fed_buffer_released_ends_player_and_ingest',
-            'the ingest finished before the release'
-          )
-        );
+        cases.push({
+          name: 'ingest_fed_buffer_released_ends_player_and_ingest',
+          ok: false,
+          why: 'the ingest finished before the release (backpressure block not honoured)',
+          ingestProgress,
+        });
         return cases;
       }
       await releasePipelineAudioBuffer(live);
