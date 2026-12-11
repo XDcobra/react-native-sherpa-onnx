@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -496,6 +497,57 @@ TEST_F(TextRegistryFixture, LiveMaxSegmentsEvictionAdjustsCursor) {
   ASSERT_EQ(after.size(), 2u);
   EXPECT_EQ(after[0].text, "b");
   EXPECT_EQ(after[1].text, "c");
+  live->releaseSegmentCursor(cursor);
+}
+
+// Regression: eviction in commitSegment (segmentMutex -> cursorMutex) against drainSegments used to
+// take the two locks in the opposite order and could deadlock. The watchdog turns a hang into a
+// test failure (the deadlocked threads cannot be joined, so the process exits).
+TEST_F(TextRegistryFixture, LiveEvictionWhileDrainingDoesNotDeadlock) {
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 4, false, 0, "off", "", true, 0, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  int cursor = live->createSegmentCursor();
+  constexpr int kCommits = 20000;
+  std::atomic<bool> writerDone{false};
+  std::atomic<int> drained{0};
+  std::atomic<int> finished{0};
+  std::mutex doneMu;
+  std::condition_variable doneCv;
+  auto markFinished = [&]() {
+    std::lock_guard<std::mutex> lock(doneMu);
+    finished.fetch_add(1);
+    doneCv.notify_all();
+  };
+  std::thread writer([&]() {
+    std::string e;
+    for (int i = 0; i < kCommits; ++i) {
+      txt_live_commit_segment(live, "s", {}, {}, "t", "", &e);
+    }
+    writerDone.store(true);
+    markFinished();
+  });
+  std::thread reader([&]() {
+    while (!writerDone.load()) {
+      drained.fetch_add((int)live->drainSegments(cursor, 3).size());
+    }
+    drained.fetch_add((int)live->drainSegments(cursor, 100).size());
+    markFinished();
+  });
+  {
+    std::unique_lock<std::mutex> lock(doneMu);
+    if (!doneCv.wait_for(lock, std::chrono::seconds(30), [&]() { return finished.load() == 2; })) {
+      ADD_FAILURE() << "deadlock: writer/reader did not finish (eviction vs drainSegments lock order)";
+      std::fflush(stdout);
+      std::_Exit(1);
+    }
+  }
+  writer.join();
+  reader.join();
+  EXPECT_GT(drained.load(), 0);
+  EXPECT_EQ(live->segmentCount(), 4);
   live->releaseSegmentCursor(cursor);
 }
 

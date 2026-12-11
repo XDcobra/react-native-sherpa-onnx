@@ -72,6 +72,15 @@ struct TextSegment {
 	std::string metaJson;
 };
 
+/**
+ * Lock order (outermost first). Take locks only in this order and never hold a later one while
+ * acquiring an earlier one:
+ *   stateMutex -> segmentMutex -> cursorMutex
+ * spoolMutex, appendListenerMutex and commitListenerMutex are leaf locks: nothing else is acquired
+ * while one of them is held, and they are never taken while holding stateMutex, segmentMutex or
+ * cursorMutex (spool I/O and listener notification run after those are released).
+ * Readers that need segments and a cursor (drainSegments) therefore take segmentMutex first.
+ */
 struct TxtLiveEntry {
 	enum State { RECORDING, FINISHED };
 	enum SpoolingMode { SPOOL_OFF, SPOOL_AUTO, SPOOL_ON };
@@ -170,10 +179,11 @@ struct TxtLiveEntry {
 	}
 
 	std::vector<TextSegment> drainSegments(int cursorId, int maxCount) {
+		// Lock order segmentMutex -> cursorMutex, same as the eviction in commitSegment.
+		std::lock_guard<std::mutex> sLock(segmentMutex);
 		std::lock_guard<std::mutex> cLock(cursorMutex);
 		auto it = segmentCursors.find(cursorId);
 		if (it == segmentCursors.end()) return {};
-		std::lock_guard<std::mutex> sLock(segmentMutex);
 		int pos = it->second->readPos.load();
 		if (pos >= (int)segments.size()) return {};
 		int end = std::min(pos + maxCount, (int)segments.size());
