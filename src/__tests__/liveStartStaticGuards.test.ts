@@ -100,15 +100,15 @@ const ALLOWED: Record<string, Record<string, number>> = {
   },
   'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm': { '_BUFFER_NOT_FOUND"': 2 },
   'ios/pcm/SherpaOnnx+PcmPlayer.mm': {
-    'pa_get_live_entry(': 1,
     '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm': {
     '_BUFFER_NOT_FOUND"': 2,
   },
+  // The buffer API itself: the entry a shared create made, and the info / count getters.
   'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': {
-    'seg_get_live_entry(': 2,
-    '_BUFFER_NOT_FOUND"': 5,
+    'seg_get_live_entry(': 5,
+    '_BUFFER_NOT_FOUND"': 4,
   },
   'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm': {
     '_BUFFER_NOT_FOUND"': 7,
@@ -124,8 +124,9 @@ const ALLOWED: Record<string, Record<string, number>> = {
     'pa_get_live_entry(': 1,
     '_BUFFER_NOT_FOUND"': 2,
   },
+  // The buffer API itself: the entry a shared create made, and the info / segment getters.
   'ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm': {
-    'txt_get_live_entry(': 1,
+    'txt_get_live_entry(': 5,
     '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 5 },
@@ -147,15 +148,11 @@ const PARSERS_ALLOWED: Record<string, number> = {
   [`${J}/audiomix/AudioMixService.kt`]: 1,
   [`${J}/audiopeaks/AudioPeaksService.kt`]: 1,
   [`${J}/errors/ProviderErrors.kt`]: 1,
-  [`${J}/segment/pipeline/SegmentPipelineRegistry.kt`]: 1,
-  [`${J}/text/pipeline/TextPipelineRegistry.kt`]: 1,
   'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': 7,
   'ios/livePipeline/OfflineLivePipelineWorker.mm': 1,
   'ios/pcm/SherpaOnnx+PcmPlayer.mm': 1,
   'ios/pipeline/core/SherpaOnnx+StreamingPipeline.h': 1,
   'ios/provider/SherpaProviderErrors.h': 1,
-  'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': 4,
-  'ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm': 1,
 };
 
 const count = (src: string, needle: string) => src.split(needle).length - 1;
