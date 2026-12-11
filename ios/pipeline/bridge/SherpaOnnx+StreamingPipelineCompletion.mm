@@ -52,9 +52,35 @@ void so_start_streaming_pipeline_completion_watcher(
       reason = "completed";
     }
 
+    // Tombstone before the registry entry goes: a control call in between finds one or the other.
+    // The stop request is only looked up above; it is removed after the entry (below).
+    // Only a run that ended in error keeps its error; the completion event below is unchanged.
+    {
+      StreamingPipelineStatus finalStatus = status;
+      if (reason != "error") {
+        finalStatus.error.clear();
+        finalStatus.errorCode.clear();
+        finalStatus.errorBuffer = StreamingPipelineErrorBuffer{};
+      }
+      so_record_finished_streaming_pipeline(pipelineId, finalStatus, true);
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+      auto it = g_streaming_pipelines.find(pipelineId);
+      if (it != g_streaming_pipelines.end() && it->second.get() == worker.get()) {
+        g_streaming_pipelines.erase(it);
+      }
+    }
+    // Posted after the tombstone and the registry removal above. The event goes out first, then
+    // completionHandled is set (a replacing start waits for it, so the replaced pipeline's
+    // completion is sent before the new start goes on, as on Android) and the stop request is
+    // removed last (a stop that inserts after this take sees the flag and removes its own).
+    std::shared_ptr<StreamingPipelineWorker> handled = worker;
     dispatch_async(dispatch_get_main_queue(), ^{
       SherpaOnnx *strongModule = weakModule;
       if (strongModule == nil) {
+        handled->completionHandled.store(true);
+        so_take_streaming_pipeline_stop_requested(pipelineId);
         return;
       }
 
@@ -83,34 +109,12 @@ void so_start_streaming_pipeline_completion_watcher(
       }
 
       [strongModule sendEventWithName:@"streamingPipelineCompleted" body:payload];
+      handled->completionHandled.store(true);
+      so_take_streaming_pipeline_stop_requested(pipelineId);
     });
-
-    // Tombstone before the registry entry goes: a control call in between finds one or the other.
-    // The stop request is only looked up above; it is removed after the entry (below).
-    // Only a run that ended in error keeps its error; the completion event above is unchanged.
-    {
-      StreamingPipelineStatus finalStatus = status;
-      if (reason != "error") {
-        finalStatus.error.clear();
-        finalStatus.errorCode.clear();
-        finalStatus.errorBuffer = StreamingPipelineErrorBuffer{};
-      }
-      so_record_finished_streaming_pipeline(pipelineId, finalStatus, true);
-    }
-    {
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      auto it = g_streaming_pipelines.find(pipelineId);
-      if (it != g_streaming_pipelines.end() && it->second.get() == worker.get()) {
-        g_streaming_pipelines.erase(it);
-      }
-    }
-    // Removed last, after the final state is recorded and the entry is gone, so a control call in
-    // between still sees the stop. A stop that arrived after the worker ended left a request
-    // nobody reads; it goes here too.
-    // Set before the take: a stop that inserts after the take sees the flag and removes its own
-    // request, one that inserted before is taken here.
-    worker->completionHandled.store(true);
-    so_take_streaming_pipeline_stop_requested(pipelineId);
+    // The stop request is removed in the main-queue block, after the event was sent and
+    // completionHandled was set: after the final state is recorded and the entry is gone, so a
+    // control call in between still sees the stop.
     worker->release();
   }).detach();
 }
