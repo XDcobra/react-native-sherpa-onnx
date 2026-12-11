@@ -2578,6 +2578,7 @@ if(_SLID_HAS_C_API)
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
     "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
     "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"
+    "${STT_ONLINE_DETECT_ROOT}/common/onnx-model-metadata.cpp"
   )
   target_include_directories(stt_online_host_test PRIVATE
     "${STT_ONLINE_CPP_ROOT}"

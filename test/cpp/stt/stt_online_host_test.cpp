@@ -42,8 +42,9 @@ void PutBytes(std::string& out, int field, const std::string& data) {
   out += data;
 }
 
+// `pairs` Identity nodes (x, y / x1, y1 ...): a model with that many inputs and outputs.
 std::string MetadataOnlyOnnx(
-    const std::vector<std::pair<std::string, std::string>>& meta) {
+    const std::vector<std::pair<std::string, std::string>>& meta, int pairs = 1) {
   std::string m;
   PutVarint(m, (1u << 3) | 0);  // ir_version
   PutVarint(m, 8);
@@ -62,15 +63,24 @@ std::string MetadataOnlyOnnx(
     PutBytes(vi, 2, type);
     return vi;
   };
-  std::string node;
-  PutBytes(node, 1, "x");
-  PutBytes(node, 2, "y");
-  PutBytes(node, 4, "Identity");
   std::string graph;
-  PutBytes(graph, 1, node);
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    std::string node;
+    PutBytes(node, 1, "x" + suffix);
+    PutBytes(node, 2, "y" + suffix);
+    PutBytes(node, 4, "Identity");
+    PutBytes(graph, 1, node);
+  }
   PutBytes(graph, 2, "g");
-  PutBytes(graph, 11, value_info("x"));
-  PutBytes(graph, 12, value_info("y"));
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    PutBytes(graph, 11, value_info("x" + suffix));
+  }
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    PutBytes(graph, 12, value_info("y" + suffix));
+  }
   PutBytes(m, 7, graph);
   for (const auto& kv : meta) {
     std::string e;
@@ -270,6 +280,39 @@ TEST(SttOnlineHost, TransducerGuardReportsTheEncoderChunkSize) {
   std::filesystem::remove_all(dir);
   ASSERT_TRUE(r.passed) << r.error;
   EXPECT_EQ(r.encoderChunkFrames, 141);
+}
+
+TEST(SttOnlineHost, NemoTransducerGuardReportsWindowSizeAsTheEncoderChunkSize) {
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_guard_nemo_chunk";
+  std::filesystem::create_directories(dir);
+  const auto encoder = (dir / "encoder.onnx").string();
+  const auto decoder = (dir / "decoder.onnx").string();
+  {
+    std::ofstream f(encoder, std::ios::binary);
+    f << MetadataOnlyOnnx({{"vocab_size", "1025"},
+                           {"window_size", "17"},
+                           {"chunk_shift", "16"},
+                           {"subsampling_factor", "8"},
+                           {"pred_rnn_layers", "1"},
+                           {"pred_hidden", "640"},
+                           {"cache_last_channel_dim1", "24"},
+                           {"cache_last_channel_dim2", "70"},
+                           {"cache_last_channel_dim3", "1024"},
+                           {"cache_last_time_dim1", "24"},
+                           {"cache_last_time_dim2", "1024"},
+                           {"cache_last_time_dim3", "8"}});
+    std::ofstream d(decoder, std::ios::binary);
+    d << MetadataOnlyOnnx({}, 2);  // a NeMo decoder has more than one output
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = encoder;
+  paths.decoder = decoder;
+  paths.joiner = encoder;
+  const auto r =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+  std::filesystem::remove_all(dir);
+  ASSERT_TRUE(r.passed) << r.error;
+  EXPECT_EQ(r.encoderChunkFrames, 17);
 }
 
 TEST(SttOnlineHost, UnloadSafeWhenUninitialized) {

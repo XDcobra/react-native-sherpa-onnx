@@ -24,8 +24,8 @@ struct OnlineGuardResult {
     bool passed = true;
     std::string error;
     /**
-     * Encoder chunk size T (frames) from the encoder metadata of an Icefall
-     * transducer; 0 when the family has none. Streaming STT sizes its tail padding with it.
+     * Encoder chunk size (frames) from the encoder metadata of a transducer
+     * (T for Icefall, window_size for NeMo); 0 when the family has none. Streaming STT sizes its tail padding with it.
      */
     int32_t encoderChunkFrames = 0;
 };

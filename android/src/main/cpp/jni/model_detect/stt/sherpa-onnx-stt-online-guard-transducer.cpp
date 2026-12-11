@@ -208,6 +208,8 @@ OnlineGuardResult GuardNemoTransducerEncoder(
         out.error = "NeMo transducer encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    // The NeMo recognizer decodes in chunks of window_size frames (ChunkSize()).
+    out.encoderChunkFrames = windowSize;
     out.passed = true;
     return out;
 }

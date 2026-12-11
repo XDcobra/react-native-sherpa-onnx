@@ -15,6 +15,7 @@
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "onnx-model-metadata.h"
 #include "sherpa-onnx-validate-online-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
 
@@ -270,6 +271,12 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
       !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
     LOGE("%s", result.error.c_str());
     return result;
+  }
+  // The CTC families pass no guard: their chunk size is a metadata integer read from the model
+  // file without ONNX Runtime (zipformer2 CTC: T, NeMo CTC: window_size). T-One has none.
+  if (modelType == "zipformer2_ctc" || modelType == "nemo_ctc") {
+    encoderChunkFrames = sherpaonnx::model_detect::ReadOnnxMetadataInt(
+        paths.at("model"), modelType == "zipformer2_ctc" ? "T" : "window_size", 0);
   }
 
   const auto ladder = sherpa_onnx::RunProviderLadder(
