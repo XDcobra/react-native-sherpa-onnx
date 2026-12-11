@@ -208,7 +208,9 @@ struct PaLiveEntry {
   // feeding it (tryAppendSamples answers BUFFER_FINALIZED, as an append by id does), and a
   // worker's look at its input (pa_live_entry_input_*) needs no registry lookup.
   std::atomic<bool> unregistered_{false};
-  enum class AppendResult { APPENDED, BUFFER_FINALIZED };
+  // CANCELLED only for an append that waited for room (backpressure) and was given an abort
+  // flag that was set meanwhile: nothing of it was written.
+  enum class AppendResult { APPENDED, BUFFER_FINALIZED, CANCELLED };
 
   std::string bufferId;
   int sampleRate;
@@ -604,9 +606,18 @@ struct PaLiveEntry {
   }
 #endif
 
+  /**
+   * `backpressure`: wait until the slowest cursor leaves room for the append in the ring (a
+   * producer that must not outrun its readers, e.g. a file ingest with backpressure 'block').
+   * Without cursors there is no wait. An append longer than the ring goes in ring-sized parts,
+   * each waiting for its room (one part at once could never fit behind a reader). `abort`
+   * (optional) ends the wait: what was not yet written is dropped and CANCELLED returned, so a
+   * cancelled producer never hangs behind a reader that stopped.
+   */
   AppendResult tryAppendSamples(const float *data, size_t count, int inputRate,
                                 PaLiveAppendOrigin origin,
-                                bool backpressure = false) {
+                                bool backpressure = false,
+                                const std::atomic<bool> *abort = nullptr) {
     // A released (or moved) id takes no more samples, whoever still holds the entry.
     if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
     std::vector<float> resampled;
@@ -620,22 +631,22 @@ struct PaLiveEntry {
       appendCount = resampled.size();
     }
 
-    // Backpressure: wait until slowest cursor has room
+    if (backpressure && appendCount > (size_t)windowCapacity) {
+      for (size_t off = 0; off < appendCount; off += (size_t)windowCapacity) {
+        const size_t n = std::min((size_t)windowCapacity, appendCount - off);
+        const AppendResult part =
+            tryAppendSamples(toAppend + off, n, sampleRate, origin, true, abort);
+        if (part != AppendResult::APPENDED) return part;
+      }
+      return AppendResult::APPENDED;
+    }
+
+    // Backpressure: wait until the slowest cursor has room for this append in the ring.
     if (backpressure) {
       std::unique_lock<std::mutex> bpLock(backpressureMutex);
       while (state == RECORDING && !unregistered_) {
-        bool hasRoom = true;
-        {
-          std::lock_guard<std::mutex> cLock(cursorMutex);
-          if (!cursors.empty()) {
-            int64_t slowest = INT64_MAX;
-            for (auto &kv : cursors) {
-              slowest = std::min(slowest, kv.second.absoluteReadPos);
-            }
-            hasRoom = (totalSamplesWritten + (int64_t)appendCount - slowest) <= windowCapacity;
-          }
-        }
-        if (hasRoom) break;
+        if (abort && abort->load()) return AppendResult::CANCELLED;
+        if (hasBackpressureRoom_(appendCount)) break;
         backpressureCV.wait_for(bpLock, std::chrono::milliseconds(20));
       }
       if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
@@ -682,6 +693,22 @@ struct PaLiveEntry {
     seg_engine_on_audio_append(bufferId, toAppend, appendCount, sampleRate,
                                totalSamplesWritten.load());
     return AppendResult::APPENDED;
+  }
+
+  /**
+   * True when appending `appendCount` (at most the ring) samples evicts nothing a cursor has
+   * still to read from the ring. A cursor counts from where its next read starts (never before
+   * the oldest sample kept).
+   */
+  bool hasBackpressureRoom_(size_t appendCount) {
+    std::lock_guard<std::mutex> cLock(cursorMutex);
+    if (cursors.empty()) return true;
+    const int64_t oldest = oldestRetainedPos();
+    int64_t slowest = INT64_MAX;
+    for (auto &kv : cursors) {
+      slowest = std::min(slowest, std::max(kv.second.absoluteReadPos, oldest));
+    }
+    return totalSamplesWritten.load() - slowest + (int64_t)appendCount <= windowCapacity;
   }
 
   void appendSamples(const float *data, size_t count, int inputRate,
@@ -1085,16 +1112,23 @@ struct PaLiveEntry {
   }
 
   void releaseCursor(int cursorId) {
-    std::lock_guard<std::mutex> cLock(cursorMutex);
-    cursors.erase(cursorId);
+    {
+      std::lock_guard<std::mutex> cLock(cursorMutex);
+      cursors.erase(cursorId);
+    }
+    // A reader less (or one moved on) can make room for a producer waiting on backpressure.
+    notifyCursorAdvanced();
   }
 
   void seekCursor(int cursorId, int64_t absolutePos) {
-    std::lock_guard<std::mutex> cLock(cursorMutex);
-    auto it = cursors.find(cursorId);
-    if (it != cursors.end()) {
-      it->second.absoluteReadPos = absolutePos;
+    {
+      std::lock_guard<std::mutex> cLock(cursorMutex);
+      auto it = cursors.find(cursorId);
+      if (it != cursors.end()) {
+        it->second.absoluteReadPos = absolutePos;
+      }
     }
+    notifyCursorAdvanced();
   }
 
   int64_t oldestAvailablePos() {

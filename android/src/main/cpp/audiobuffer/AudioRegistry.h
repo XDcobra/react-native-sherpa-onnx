@@ -132,6 +132,18 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
                                int sampleRate, std::string *errorCode, std::string *errorMessage);
 
 /**
+ * Append from a producer that waits for room behind the slowest cursor (backpressure 'block',
+ * see PaLiveEntry::tryAppendSamples), e.g. a file ingest. Fails like pa_append_samples_to_live
+ * when the buffer is (or while waiting becomes) finalized, released or moved. When `abort` is
+ * set while waiting, nothing is appended, `*cancelled` is true and the call returns false.
+ * It can block: never call it holding a lock or a pinned JNI array.
+ */
+bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float *samples,
+                                       size_t count, int sampleRate, PaLiveAppendOrigin origin,
+                                       const std::atomic<bool> *abort, bool *cancelled,
+                                       std::string *errorCode, std::string *errorMessage);
+
+/**
  * Convert Int16 PCM (÷32768) then append to live ring — same semantics as float append.
  * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #4).
  */

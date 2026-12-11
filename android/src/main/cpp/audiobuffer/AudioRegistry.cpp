@@ -673,6 +673,44 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
   }
 }
 
+bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float *samples,
+                                       size_t count, int sampleRate, PaLiveAppendOrigin origin,
+                                       const std::atomic<bool> *abort, bool *cancelled,
+                                       std::string *errorCode, std::string *errorMessage) {
+  if (cancelled) *cancelled = false;
+  if (!samples || count == 0 || sampleRate <= 0) {
+    if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
+    if (errorMessage) *errorMessage = "Invalid samples or sample rate";
+    return false;
+  }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(bufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
+    return false;
+  }
+  try {
+    switch (live->tryAppendSamples(samples, count, sampleRate, origin, /*backpressure=*/true,
+                                   abort)) {
+      case PaLiveEntry::AppendResult::APPENDED:
+        return true;
+      case PaLiveEntry::AppendResult::CANCELLED:
+        if (cancelled) *cancelled = true;
+        if (errorCode) *errorCode = "AUDIO_APPEND_CANCELLED";
+        if (errorMessage) *errorMessage = "The append was cancelled while it waited for room";
+        return false;
+      case PaLiveEntry::AppendResult::BUFFER_FINALIZED:
+        break;
+    }
+    pa_set_refused_append_error(
+        bufferId, std::runtime_error("Cannot append to finalized LiveBuffer"), errorCode,
+        errorMessage);
+    return false;
+  } catch (const std::runtime_error &e) {
+    pa_set_refused_append_error(bufferId, e, errorCode, errorMessage);
+    return false;
+  }
+}
+
 /**
  * Int16→f32 in stack chunks; resolve live once (no full-length float temp).
  * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #4).
