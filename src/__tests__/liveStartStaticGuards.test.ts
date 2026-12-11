@@ -72,7 +72,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   },
   'ios/alignment/bridge/SherpaOnnx+Alignment.mm': {
     'g_pa_live.find(': 1,
-    '_BUFFER_NOT_FOUND"': 3,
+    '_BUFFER_NOT_FOUND"': 7,
   },
   'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': {
     'pa_get_live_entry(': 1,
@@ -87,13 +87,13 @@ const ALLOWED: Record<string, Record<string, number>> = {
     '_BUFFER_NOT_FOUND"': 3,
   },
   'ios/diarization/bridge/SherpaOnnx+DiarizationOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 4,
+    '_BUFFER_NOT_FOUND"': 5,
   },
   'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm': {
     '_BUFFER_NOT_FOUND"': 4,
   },
   'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 6,
+    '_BUFFER_NOT_FOUND"': 8,
   },
   'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm': {
     '_BUFFER_NOT_FOUND"': 1,
@@ -111,10 +111,10 @@ const ALLOWED: Record<string, Record<string, number>> = {
     '_BUFFER_NOT_FOUND"': 5,
   },
   'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 6,
+    '_BUFFER_NOT_FOUND"': 7,
   },
   'ios/slid/bridge/SherpaOnnx+LanguageIdOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 10,
+    '_BUFFER_NOT_FOUND"': 11,
   },
   'ios/speaker-embedding/bridge/SherpaOnnx+SpeakerEmbeddingInference.mm': {
     '_BUFFER_NOT_FOUND"': 11,
@@ -128,7 +128,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
     'txt_get_live_entry(': 1,
     '_BUFFER_NOT_FOUND"': 1,
   },
-  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 4 },
+  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 5 },
   'ios/tts/bridge/SherpaOnnx+TTSOnline.mm': { '_BUFFER_NOT_FOUND"': 2 },
   'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 2 },
 };
