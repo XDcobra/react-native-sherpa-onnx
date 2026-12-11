@@ -106,6 +106,14 @@ internal class SherpaOnnxTtsCoordinator(
     promise: Promise
   ) {
     try {
+      val attachedSegmentationEngineId =
+        options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
+      if (attachedSegmentationEngineId.isEmpty()) {
+        promise.reject("TTS_INVALID_ARGUMENT", "attachedSegmentationEngineId is required")
+        return
+      }
+      val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
+
       val inst = repository.get(instanceId)
       if (inst == null || !inst.hasEngine()) {
         promise.reject("TTS_PIPELINE_INSTANCE_NOT_FOUND", "TTS engine instance not found: $instanceId")
@@ -118,14 +126,6 @@ internal class SherpaOnnxTtsCoordinator(
         promise.reject("TTS_PIPELINE_INSTANCE_NOT_FOUND", "TTS engine instance not found: $instanceId")
         return
       }
-
-      val attachedSegmentationEngineId =
-        options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
-      if (attachedSegmentationEngineId.isEmpty()) {
-        promise.reject("TTS_INVALID_ARGUMENT", "attachedSegmentationEngineId is required")
-        return
-      }
-      val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
 
       promise.withLiveStart(
         TTS_LIVE_START,

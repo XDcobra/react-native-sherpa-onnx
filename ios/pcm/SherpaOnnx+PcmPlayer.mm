@@ -572,10 +572,12 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                 g_pcm_live_entries[playerIdStr] = liveEntry;
             }
             int32_t gen = session->drainGeneration.load();
-            // The worker owns the create's cursor from here (it releases it even if it never runs).
             auto worker = std::make_shared<PcmLiveDrainWorker>(
                 playerIdStr, session, liveEntry, gen, hasStartPosition ? startSample : -1,
-                lease.claimCursor(0));
+                lease.cursor(0));
+            // The worker owns the create's cursor from here (it releases it even if it never runs);
+            // claimed only once it exists, so a failed construction leaves the lease its cursor.
+            lease.claimCursor(0);
             // The cursor exists already (a move or release can no longer refuse it here).
             worker->start();
             std::lock_guard<std::mutex> lock(g_pcm_live_workers_mutex);

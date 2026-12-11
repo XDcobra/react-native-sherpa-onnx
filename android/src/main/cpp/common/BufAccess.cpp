@@ -1,6 +1,7 @@
 #include "BufAccess.h"
 
 #include <algorithm>
+#include <limits>
 #include <mutex>
 #include <utility>
 
@@ -346,9 +347,13 @@ std::string FailureMessage(const BufSpec &spec, const std::string &id, BufFail f
   return what + " " + id + " could not be acquired";
 }
 
-/** The sample of a start time: truncated, never negative. */
+/** The sample of a start time: truncated, clamped to [0, INT64_MAX] (a huge time never overflows the cast). */
 int64_t StartSampleOf(double startUs, int sampleRate) {
-  return std::max<int64_t>(0, static_cast<int64_t>((startUs / 1e6) * static_cast<double>(sampleRate)));
+  const double samples = (startUs / 1e6) * static_cast<double>(sampleRate);
+  if (!(samples > 0.0)) return 0;  // negative, zero or NaN
+  // 2^63 is the first double above INT64_MAX.
+  if (samples >= 9223372036854775808.0) return std::numeric_limits<int64_t>::max();
+  return static_cast<int64_t>(samples);
 }
 
 SoError SpecError(size_t index, const char *why) {

@@ -440,8 +440,31 @@ describe('a worker that started is not cleaned up by its starter', () => {
     'ios/livePipeline/OfflineLivePipelineWorker.mm',
   ])('%s undoes its setup and clears running when start() fails', (file) => {
     const src = read(file);
+    // running is cleared first; each undo step is guarded so the original failure is rethrown.
     expect(src).toMatch(
-      /releaseCursors\(\)[;]?\s*running\.(set\(false\)|store\(false\);)/
+      /running\.(set\(false\)|store\(false\));?[\s\S]*?detachCommitListeners?\(\)[\s\S]*?releaseCursors\(\)/
+    );
+  });
+  it.each([
+    'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm',
+    'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm',
+  ])('%s stops a started worker instead of releasing its stream', (file) => {
+    const src = read(file);
+    expect(src).toMatch(/startedWorker = worker;/);
+    expect(src).toMatch(
+      /if \(startedWorker\) stopStartedWorker\(\); else wrapper->releaseStream\(streamId\);/
+    );
+  });
+
+  it('the ios register helper stops a worker whose watcher cannot be created', () => {
+    const src = read(
+      'ios/pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.mm'
+    );
+    const fn = src.slice(
+      src.indexOf('void so_register_and_start_streaming_pipeline(')
+    );
+    expect(fn).toMatch(
+      /so_start_streaming_pipeline_completion_watcher\(module, pipelineId, worker\);\s*\} catch \(\.\.\.\) \{[\s\S]*?worker->stop\(\)[\s\S]*?worker->release\(\)[\s\S]*?so_drop_streaming_pipeline/
     );
   });
 });

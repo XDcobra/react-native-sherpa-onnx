@@ -70,7 +70,8 @@ internal class PcmPlayerService(
           if (lease.kind(0) == LiveBufKind.LIVE_AUDIO) PipelineAudioRegistry.liveHandle(audioBufferId, sr) else null
         val offlineEntry = if (liveEntry == null) PipelineAudioRegistry.getOffline(audioBufferId) else null
         if (liveEntry == null && offlineEntry == null) {
-          // Released right after the check.
+          // Only an offline buffer can be missing here (released right after the check): a live one is
+          // pinned by the lease and its handle is always found.
           promise.reject(PipelineAudioErrorCodes.BUFFER_NOT_FOUND, "Audio buffer not found: $audioBufferId")
           return
         }

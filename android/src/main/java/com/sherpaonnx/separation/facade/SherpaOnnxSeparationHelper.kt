@@ -511,6 +511,14 @@ internal class SherpaOnnxSeparationHelper(
         return
       }
 
+      if (expectedStems > MAX_LIVE_STEMS) {
+        promise.reject(
+          SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
+          "too many output stems: $expectedStems (at most $MAX_LIVE_STEMS)",
+        )
+        return
+      }
+
       val audioOutIds = ArrayList<String>(expectedStems)
       for (i in 0 until audioOutLiveBufferIds.size()) {
         val outId = audioOutLiveBufferIds.getString(i)
@@ -731,6 +739,9 @@ internal class SherpaOnnxSeparationHelper(
 
   private companion object {
     const val SEGMENTATION_REQUIRED = "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
+
+    /** The shared start check takes at most 16 buffers: the input audio, the segment buffer and the stems. */
+    const val MAX_LIVE_STEMS = 14
 
     /** Live audio in, the live segment buffer, then [stems] live audio outs. */
     fun separationStart(stems: Int): LiveStartSpec =

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -462,6 +463,16 @@ TEST_F(LiveStartWireFixture, ALiveIdGetsCursorPinAndAClampedStart) {
   // Past the written end: clamped to it.
   {
     const auto far = Pack({PcmRow(10e6)});
+    StartLease lease;
+    ASSERT_FALSE(Acquire(Id(StartCodesId::PcmPlayer), far.data(), far.size(), &in, 1, &lease,
+                         result, &TestPin, &TestUnpin));
+    EXPECT_EQ(result[kResStartSample], 16000);
+    TestUnpin(result[kResPin]);
+  }
+
+  // A time far beyond int64 samples never overflows the cast: it clamps like any later time.
+  for (const double huge : {1e30, std::numeric_limits<double>::infinity()}) {
+    const auto far = Pack({PcmRow(huge)});
     StartLease lease;
     ASSERT_FALSE(Acquire(Id(StartCodesId::PcmPlayer), far.data(), far.size(), &in, 1, &lease,
                          result, &TestPin, &TestUnpin));

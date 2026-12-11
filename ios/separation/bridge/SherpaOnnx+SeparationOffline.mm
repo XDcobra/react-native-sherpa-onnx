@@ -575,6 +575,16 @@ static NSString *const kOfflineSeparationOomMessage =
     return;
   }
 
+  // The shared start check takes at most StartLease::kMaxSpecs buffers: input audio, the segment
+  // buffer and the stems.
+  const int maxLiveStems = static_cast<int>(StartLease::kMaxSpecs) - 2;
+  if (expectedStems > maxLiveStems) {
+    reject(@"SEPARATION_INVALID_ARGUMENT",
+           [NSString stringWithFormat:@"too many output stems: %d (at most %d)", expectedStems, maxLiveStems],
+           nil);
+    return;
+  }
+
   std::string audioInId = [audioInLiveBufferId UTF8String];
   if (audioInId.find("live_") != 0) {
     reject(@"SEPARATION_BUFFER_KIND_MISMATCH",
