@@ -43,6 +43,7 @@ import {
   getLiveAudioBufferSamplesSlice,
   getOfflineAudioBufferSamplesSlice,
   getPipelineAudioBufferInfo,
+  ingestFileToLiveAudioBuffer,
   releasePipelineAudioBuffer,
   type OfflineAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
@@ -2356,6 +2357,120 @@ async function pcmPauseChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * A live buffer that goes away under a reader (P6), both platforms:
+ * - a finished recording is played to its end although its id is released right after the
+ *   player started (the player holds the samples);
+ * - a recording released while it still records ends the player with AUDIO_BUFFER_INVALIDATED;
+ * - a buffer fed by a file ingest (blocked behind the player's cursor) that is released: the
+ *   player ends with AUDIO_BUFFER_INVALIDATED and the ingest stops feeding it (its `done`
+ *   settles), without a microphone.
+ */
+async function pcmLiveReleaseChecks(clip: FileSource): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const waitFor = async (cond: () => boolean, maxMs: number) => {
+    for (let t = 0; t < maxMs && !cond(); t += 50) await sleep(50);
+    return cond();
+  };
+  type Player = Awaited<ReturnType<typeof createPcmPlayer>>;
+  // The code the failed player answers with (getStatus rejects until destroy()), else null.
+  const failureCode = async (player: Player, maxMs: number) => {
+    for (let t = 0; t < maxMs; t += 50) {
+      try {
+        await player.getStatus();
+      } catch (e) {
+        return (e as { code?: string }).code ?? 'NO_CODE';
+      }
+      await sleep(50);
+    }
+    return null;
+  };
+
+  {
+    const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000 });
+    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000 * 2), 16000);
+    await finalizeLiveAudioBuffer(live);
+    let ended = false;
+    const player = await createPcmPlayer(live, {
+      volume: 0,
+      onEnded: () => {
+        ended = true;
+      },
+    });
+    try {
+      await releasePipelineAudioBuffer(live);
+      const done = await waitFor(() => ended, 8000);
+      const code = await failureCode(player, 100);
+      cases.push({
+        name: 'pcm_finished_then_released_plays_to_end',
+        ok: done && code === null,
+        ended: done,
+        failure: code,
+      });
+    } finally {
+      await player.destroy().catch(() => undefined);
+    }
+  }
+
+  {
+    const live = await createEmptyLiveAudioBuffer({ sampleRate: 16000 });
+    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+    const player = await createPcmPlayer(live, { volume: 0 });
+    try {
+      await sleep(200);
+      await releasePipelineAudioBuffer(live);
+      const code = await failureCode(player, 3000);
+      cases.push({
+        name: 'pcm_released_while_recording_fails_invalidated',
+        ok: code === 'AUDIO_BUFFER_INVALIDATED',
+        code,
+      });
+    } finally {
+      await player.destroy().catch(() => undefined);
+    }
+  }
+
+  {
+    const live = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 1000,
+    });
+    // The player's cursor first, so the ingest blocks behind it (ring of 1 s).
+    const player = await createPcmPlayer(live, { volume: 0 });
+    let ingestSettled = false;
+    const ingest = await ingestFileToLiveAudioBuffer(live, clip, {
+      backpressure: 'block',
+    });
+    ingest.done.then(
+      () => {
+        ingestSettled = true;
+      },
+      () => {
+        ingestSettled = true;
+      }
+    );
+    try {
+      await sleep(500);
+      const before = ingestSettled;
+      await releasePipelineAudioBuffer(live);
+      const code = await failureCode(player, 3000);
+      const stopped = await waitFor(() => ingestSettled, 3000);
+      cases.push({
+        name: 'ingest_fed_buffer_released_ends_player_and_ingest',
+        // `before`: the ingest was still blocked behind the player when the id went.
+        ok: !before && code === 'AUDIO_BUFFER_INVALIDATED' && stopped,
+        ingestDoneBeforeRelease: before,
+        code,
+        ingestStopped: stopped,
+      });
+    } finally {
+      ingest.cancel();
+      await player.destroy().catch(() => undefined);
+    }
+  }
+  return cases;
+}
+
+/**
  * `restart()` plays from the start whatever the state was: after the end, while playing and
  * while paused. Short silent buffers with volume 0.
  */
@@ -3651,6 +3766,9 @@ export async function runReleaseChecks(): Promise<void> {
       await step('pcm_restart', async () => {
         cases.push(...(await pcmRestartChecks()));
       });
+      await step('pcm_live_release', async () => {
+        cases.push(...(await pcmLiveReleaseChecks(clip)));
+      });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
         () => undefined
@@ -3686,6 +3804,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('pcm_restart', async () => {
       cases.push(...(await pcmRestartChecks()));
+    });
+    await step('pcm_live_release', async () => {
+      cases.push(...(await pcmLiveReleaseChecks(clip)));
     });
     await step('text_progress', async () => {
       cases.push(await textProgressCheck());
