@@ -362,13 +362,13 @@ class SegAssistedCommitTest : public SegEngineFixture {
   }
 
   // Writes `partial` into a live text buffer with the assisted policy; returns committed text.
-  std::string commitFor(const std::string &partial, std::string *remainder) {
+  std::string commitFor(const std::string &partial, std::string *remainder, int maxLength = 1000) {
     const std::string bufferId = makeLiveText();
     SegEnginePolicy policy;
     policy.evaluator = "text_punctuation_assisted";
     policy.punctuationInstanceId = "fake-punct";
     policy.sentenceBoundary = true;
-    policy.maxLengthChars = 1000;
+    policy.maxLengthChars = maxLength;
     SegEngineInfoSnapshot info;
     std::string code;
     std::string error;
@@ -394,12 +394,122 @@ TEST_F(SegAssistedCommitTest, MultipleInsertedMarksAndCapitalisation) {
   EXPECT_EQ(rest, " and more");
 }
 
-TEST_F(SegAssistedCommitTest, MultibyteWordsAreNeverSplit) {
+// Non-ASCII letters match as whole characters and full-width marks inserted by the model are skipped.
+TEST_F(SegAssistedCommitTest, NonAsciiLettersAndInsertedFullWidthMarksKeepCharactersWhole) {
   const std::string in = "gr\xC3\xBC\xC3\x9F" "e f\xC3\xBCr \xC3\xBC" "ber na";
-  script(in, "gr\xC3\xBC\xC3\x9F" "e, f\xC3\xBCr \xC3\xBC" "ber. na");
+  script(in, "gr\xC3\xBC\xC3\x9F" "e\xEF\xBC\x8C" "f\xC3\xBCr \xC3\xBC" "ber\xE3\x80\x82" "na");
   std::string rest;
   EXPECT_EQ(commitFor(in, &rest), "gr\xC3\xBC\xC3\x9F" "e f\xC3\xBCr \xC3\xBC" "ber");
   EXPECT_EQ(rest, " na");
+}
+
+TEST_F(SegAssistedCommitTest, ChineseWithSpacesWhereModelDropsWhitespace) {
+  const std::string in = "你好 我是 小明 今天 天气 很好";
+  script(in, "你好，我是小明。今天天气很好。");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "你好 我是 小明");
+  EXPECT_EQ(rest, " 今天 天气 很好");
+}
+
+TEST_F(SegAssistedCommitTest, ChineseEnglishCodeSwitch) {
+  const std::string in = "我们 meeting 明天 开始 好吗 对";
+  script(in, "我们meeting明天开始，好吗？对。");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "我们 meeting 明天 开始 好吗");
+  EXPECT_EQ(rest, " 对");
+}
+
+TEST_F(SegAssistedCommitTest, FullWidthCjkWithoutSpaces) {
+  const std::string in = "你好我是小明今天天气很好";
+  script(in, "你好，我是小明。今天天气很好。");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "你好我是小明");
+  EXPECT_EQ(rest, "今天天气很好");
+}
+
+TEST_F(SegAssistedCommitTest, FullWidthTrailingStopIsCommitted) {
+  const std::string in = "你好我是小明。";
+  script(in, "你好，我是小明。");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), in);
+  EXPECT_TRUE(rest.empty());
+}
+
+TEST_F(SegAssistedCommitTest, FullWidthStopAddedAfterLastCharacterCommitsEverything) {
+  const std::string in = "你好我是小明";
+  script(in, "你好，我是小明。");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), in);
+  EXPECT_TRUE(rest.empty());
+}
+
+TEST_F(SegAssistedCommitTest, ExistingSourcePunctuationIsMatched) {
+  script("hello. world how", "Hello. World, how");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello. world how", &rest), "hello.");
+  EXPECT_EQ(rest, " world how");
+}
+
+TEST_F(SegAssistedCommitTest, SourceMarkReplacedByModelStaysInCommittedPart) {
+  script("hello, world how", "hello. world how");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello, world how", &rest), "hello,");
+  EXPECT_EQ(rest, " world how");
+}
+
+TEST_F(SegAssistedCommitTest, EmojiKeptByModelIsMatched) {
+  const std::string in = "ok \xF0\x9F\x98\x80 great fine";
+  script(in, "Ok \xF0\x9F\x98\x80 great. Fine");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "ok \xF0\x9F\x98\x80 great");
+  EXPECT_EQ(rest, " fine");
+}
+
+TEST_F(SegAssistedCommitTest, LowercaseIBecomesUppercase) {
+  script("i went home and slept", "I went home. And slept");
+  std::string rest;
+  EXPECT_EQ(commitFor("i went home and slept", &rest), "i went home");
+  EXPECT_EQ(rest, " and slept");
+}
+
+TEST_F(SegAssistedCommitTest, NewlineInSourceIsDroppedByModel) {
+  script("hello\nworld how", "hello world. how");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello\nworld how", &rest), "hello\nworld");
+  EXPECT_EQ(rest, " how");
+}
+
+TEST_F(SegAssistedCommitTest, UnexplainedRewriteCommitsNothing) {
+  script("hello world how", "Hi there. how");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello world how", &rest), "");
+  EXPECT_EQ(rest, "hello world how");
+}
+
+TEST_F(SegAssistedCommitTest, NonAsciiCaseChangeCommitsNothing) {
+  const std::string in = "\xC3\x9C" "ber alles gut";
+  script(in, "\xC3\xBC" "ber, alles. gut");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "");
+  EXPECT_EQ(rest, in);
+}
+
+TEST_F(SegAssistedCommitTest, NormalisedAccentCommitsNothing) {
+  const std::string in = "cafe\xCC\x81 ouvert ici";  // decomposed e + combining acute
+  script(in, "caf\xC3\xA9 ouvert. ici");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "");
+  EXPECT_EQ(rest, in);
+}
+
+// Length-limit fallback without a space must not split a UTF-8 character.
+TEST_F(SegAssistedCommitTest, LengthLimitCutsCjkOnCharacterBoundary) {
+  const std::string in = "你好我是小明";
+  script(in, in);
+  std::string rest;
+  const std::string committed = commitFor(in, &rest, 4);
+  EXPECT_EQ(committed, "你好我是小");
+  EXPECT_EQ(rest, "明");
 }
 
 TEST_F(SegAssistedCommitTest, BoundaryAtEndCommitsEverything) {

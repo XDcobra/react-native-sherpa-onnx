@@ -415,39 +415,71 @@ size_t seg_first_delimiter_end_exclusive(const std::string &text, const SegEngin
   return seg_utf8_custom_delimiter_prefix_len_first(text, policy.sentenceBoundaryChars);
 }
 
+// Punctuation or whitespace as a punctuation model inserts or drops it (ASCII, general and CJK
+// punctuation blocks, full-width forms, and a few Latin/Arabic/Devanagari marks).
+bool seg_is_punct_or_space_cp(uint32_t cp) {
+  if (cp < 0x80) return !std::isalnum(static_cast<int>(cp));
+  return (cp >= 0x2000 && cp <= 0x206F) || (cp >= 0x3000 && cp <= 0x303F) ||
+         (cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) ||
+         (cp >= 0xFF3B && cp <= 0xFF40) || (cp >= 0xFF5B && cp <= 0xFF65) || cp == 0x00A1 ||
+         cp == 0x00BF || cp == 0x00AB || cp == 0x00BB || cp == 0x060C || cp == 0x061F ||
+         cp == 0x0964 || cp == 0x0965;
+}
+
 // Maps a byte offset in the punctuated text back to a byte length in the source text the model was
-// fed. The model inserts punctuation and spaces (and may change ASCII case), so the offsets drift
-// apart; walk both strings in lockstep, one UTF-8 character at a time, skipping inserted characters.
+// fed. The model inserts punctuation and spaces, may drop source whitespace/punctuation (a CT
+// model drops all whitespace) and may change ASCII case, so the offsets drift apart. Both strings
+// are walked in lockstep, one UTF-8 character at a time: equal characters (ASCII case folded)
+// advance both sides, source whitespace/punctuation the model dropped advances the source, and
+// punctuation/whitespace the model inserted advances the punctuated text. Any other difference is a
+// rewrite the walk cannot explain, which yields 0 (no commit; the length limit handles the text).
 size_t seg_source_length_for_punctuated_offset(const std::string &source,
                                                const std::string &punctuated, size_t endInPunctuated) {
-  const auto isAsciiSpaceOrPunct = [](unsigned char c) {
-    return c < 0x80 && !std::isalnum(c);
+  const auto lower = [](uint32_t cp) {
+    return (cp >= 'A' && cp <= 'Z') ? cp + ('a' - 'A') : cp;
   };
   size_t i = 0;
   size_t j = 0;
+  size_t lastMatchEnd = 0;  // source offset after the last matched pair, 0 while unknown
   const size_t limit = std::min(endInPunctuated, punctuated.size());
-  while (j < limit && i < source.size()) {
-    uint32_t cpS = 0;
+  while (j < limit) {
     uint32_t cpP = 0;
-    const size_t nS = std::max<size_t>(1, seg_utf8_decode(source, i, &cpS));
     const size_t nP = std::max<size_t>(1, seg_utf8_decode(punctuated, j, &cpP));
-    const auto lower = [](uint32_t cp) {
-      return (cp >= 'A' && cp <= 'Z') ? cp + ('a' - 'A') : cp;
-    };
+    if (i >= source.size()) {
+      // Source exhausted: the rest of the punctuated text up to the boundary must be inserted marks.
+      if (seg_is_punct_or_space_cp(cpP)) {
+        j += nP;
+        continue;
+      }
+      return lastMatchEnd;
+    }
+    uint32_t cpS = 0;
+    const size_t nS = std::max<size_t>(1, seg_utf8_decode(source, i, &cpS));
     if (lower(cpS) == lower(cpP)) {
       i += nS;
       j += nP;
-    } else if (cpP >= 0x80 || isAsciiSpaceOrPunct(static_cast<unsigned char>(cpP))) {
-      j += nP;  // inserted by the model (comma, full stop, space, CJK punctuation)
-    } else if (cpS < 0x80 && isAsciiSpaceOrPunct(static_cast<unsigned char>(cpS))) {
-      i += nS;  // dropped by the model (e.g. a collapsed double space)
+      lastMatchEnd = i;
+    } else if (cpS < 0x80 && seg_is_punct_or_space_cp(cpS)) {
+      i += nS;  // dropped by the model
+    } else if (seg_is_punct_or_space_cp(cpP)) {
+      j += nP;  // inserted by the model
     } else {
-      i += nS;  // rewritten letter: stay in sync
-      j += nP;
+      return 0;
     }
   }
-  if (j < limit) return source.size();  // source exhausted before the boundary
-  return std::min(i, source.size());
+  if (i >= source.size()) return source.size();
+  if (lastMatchEnd == 0) return 0;
+  // A mark the model replaced (e.g. "," -> ".") belongs to the committed part, not the remainder.
+  size_t end = lastMatchEnd;
+  while (end < source.size()) {
+    const auto c = static_cast<unsigned char>(source[end]);
+    if (c < 0x80 && c != ' ' && !std::isalnum(c) && !std::isspace(c)) {
+      ++end;
+    } else {
+      break;
+    }
+  }
+  return end;
 }
 
 [[maybe_unused]] int seg_assisted_commit_length(const std::string &partial,
@@ -701,7 +733,20 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
       const int maxLen = std::max(1, engine->policy.maxLengthChars);
       const std::string prefix = partial.substr(0, static_cast<size_t>(maxLen));
       const size_t space = prefix.find_last_of(' ');
-      commitLength = static_cast<int>(space == std::string::npos ? maxLen : space + 1);
+      size_t cut = space == std::string::npos ? static_cast<size_t>(maxLen) : space + 1;
+      if (space == std::string::npos) {
+        // Never split a UTF-8 character: back off to a boundary, or move forward past a
+        // character longer than the limit.
+        const auto isCont = [&](size_t k) {
+          return k < partial.size() && (static_cast<unsigned char>(partial[k]) & 0xC0) == 0x80;
+        };
+        while (cut > 0 && isCont(cut)) --cut;
+        if (cut == 0) {
+          cut = static_cast<size_t>(maxLen);
+          while (isCont(cut)) ++cut;
+        }
+      }
+      commitLength = static_cast<int>(cut);
       reason = "length_limit";
     }
     if (commitLength <= 0) break;
