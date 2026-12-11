@@ -1,6 +1,7 @@
 #include "SegmentRegistry.h"
 
 #include "SegPayloadValidate.h"
+#include "../common/SpoolMode.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,9 +29,15 @@ std::string makeUuidLike() {
   return std::string(buf);
 }
 
-SegLiveEntry::SpoolingMode parseSpoolMode(const std::string &mode) {
-  if (mode == "off") return SegLiveEntry::SPOOL_OFF;
-  if (mode == "auto") return SegLiveEntry::SPOOL_AUTO;
+SegLiveEntry::SpoolingMode toSegSpoolMode(SoSpoolMode mode) {
+  switch (mode) {
+    case SoSpoolMode::Off:
+      return SegLiveEntry::SPOOL_OFF;
+    case SoSpoolMode::Auto:
+      return SegLiveEntry::SPOOL_AUTO;
+    case SoSpoolMode::On:
+      break;
+  }
   return SegLiveEntry::SPOOL_ON;
 }
 
@@ -307,12 +314,20 @@ bool seg_create_live(const std::string &sourceAudioBufferIdOrEmpty, int maxSegme
                      bool spoolTemporary, int64_t spoolThresholdBytes, bool emitSegmentAppended,
                      int64_t segmentEventMinIntervalMs, std::string *bufferIdOut,
                      std::string *error) {
+  SoSpoolMode parsedMode = SoSpoolMode::On;
+  if (!so_parse_spool_mode(spoolMode, &parsedMode)) {
+    if (error) {
+      *error = "SEGMENT_INVALID_ARGUMENT: Invalid segment spooling mode: " + spoolMode +
+               ". Use 'off', 'auto', or 'on'.";
+    }
+    return false;
+  }
   try {
     auto entry = std::make_shared<SegLiveEntry>();
     entry->bufferId = seg_generate_id("seg_live");
     entry->sourceAudioBufferId = sourceAudioBufferIdOrEmpty;
     entry->maxSegments = std::max(1, maxSegments);
-    entry->spoolingMode = parseSpoolMode(spoolMode);
+    entry->spoolingMode = toSegSpoolMode(parsedMode);
     entry->spoolTemporary = spoolTemporary;
     entry->spoolThresholdBytes = spoolThresholdBytes;
     entry->emitSegmentAppended = emitSegmentAppended;

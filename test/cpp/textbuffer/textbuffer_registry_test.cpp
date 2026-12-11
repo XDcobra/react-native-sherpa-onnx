@@ -563,6 +563,66 @@ TEST_F(TextRegistryFixture, LiveFinalizeRejectsFurtherWrite) {
   EXPECT_FALSE(txt_live_commit_segment(live, "nope", {}, {}, "t", "", &err));
 }
 
+// The buffer API ops by id carry a TEXT_* code in their error (split once by the bridges).
+TEST_F(TextRegistryFixture, BufferApiOpsReportCodedErrors) {
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
+  EXPECT_TRUE(txt_write_partial(id, "a", &err)) << err;
+  EXPECT_TRUE(txt_append_text(id, "b", &err)) << err;
+  EXPECT_EQ(txt_commit_segment(id, "ab", {}, {}, "append", "", -1, &err), 0) << err;
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+
+  const auto codeOf = [](const std::string &e) { return e.substr(0, e.find(':')); };
+  err.clear();
+  EXPECT_FALSE(txt_write_partial(id, "x", &err));
+  EXPECT_EQ(codeOf(err), "TEXT_ALREADY_FINALIZED") << err;
+  err.clear();
+  EXPECT_FALSE(txt_append_text(id, "x", &err));
+  EXPECT_EQ(codeOf(err), "TEXT_ALREADY_FINALIZED") << err;
+  err.clear();
+  EXPECT_EQ(txt_commit_segment(id, "x", {}, {}, "append", "", -1, &err), -1);
+  EXPECT_EQ(codeOf(err), "TEXT_ALREADY_FINALIZED") << err;
+  err.clear();
+  EXPECT_FALSE(txt_finalize_live(id, &err));
+  EXPECT_EQ(codeOf(err), "TEXT_ALREADY_FINALIZED") << err;
+
+  ASSERT_TRUE(txt_release_buffer(id));
+  for (int op = 0; op < 4; ++op) {
+    err.clear();
+    bool ok = true;
+    if (op == 0) ok = txt_write_partial(id, "x", &err);
+    if (op == 1) ok = txt_append_text(id, "x", &err);
+    if (op == 2) ok = txt_commit_segment(id, "x", {}, {}, "append", "", -1, &err) >= 0;
+    if (op == 3) ok = txt_finalize_live(id, &err);
+    EXPECT_FALSE(ok);
+    EXPECT_EQ(err, "TEXT_BUFFER_NOT_FOUND: Live text buffer not found: " + id) << op;
+  }
+  std::string offlineId;
+  err.clear();
+  EXPECT_FALSE(txt_create_offline_from_live(id, "windowSnapshot", &offlineId, &err));
+  EXPECT_EQ(codeOf(err), "TEXT_BUFFER_NOT_FOUND") << err;
+}
+
+TEST_F(TextRegistryFixture, CreateRefusesUnknownSpoolModeAndBadSnapshotMode) {
+  std::string id;
+  std::string err;
+  EXPECT_FALSE(txt_create_live(1024, 100, false, 0, "disk", "", true, 0, &id, &err));
+  EXPECT_EQ(err, "TEXT_INVALID_ARGUMENT: Invalid text spooling mode: disk. Use 'off', 'auto', or 'on'.");
+  EXPECT_TRUE(id.empty());
+  err.clear();
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, " OFF ", "", true, 0, &id, &err)) << err;
+  std::string offlineId;
+  EXPECT_FALSE(txt_create_offline_from_live(id, "everything", &offlineId, &err));
+  EXPECT_EQ(err.rfind("TEXT_INVALID_ARGUMENT: Unknown mode: everything", 0), 0u) << err;
+  // A snapshot of an empty buffer is a populated (empty) offline buffer, on both platforms.
+  ASSERT_TRUE(txt_create_offline_from_live(id, "windowSnapshot", &offlineId, &err)) << err;
+  auto off = txt_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_TRUE(off->populated);
+  EXPECT_FALSE(txt_populate_offline_if_empty(offlineId, "x", {}, {}, {}, "", "", "", &err));
+}
+
 TEST_F(TextRegistryFixture, LiveCommitTokensTimestampsRoundTrip) {
   std::string id;
   std::string err;

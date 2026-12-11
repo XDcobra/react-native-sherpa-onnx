@@ -10,6 +10,8 @@
 #include <initializer_list>
 #include <string>
 
+#include "SoError.h"
+
 /**
  * Splits `raw` into code and message when it is exactly `<PREFIX><[A-Z0-9_]+>: <message>`
  * with PREFIX one of `allowedPrefixes` (e.g. "TEXT_"): at least one code character follows
@@ -24,4 +26,21 @@ inline bool so_coded_split(const std::string &raw,
                            std::initializer_list<const char *> allowedPrefixes, std::string *code,
                            std::string *message) {
   return so_coded_split(raw, allowedPrefixes.begin(), allowedPrefixes.size(), code, message);
+}
+
+/**
+ * The coded error of an inner API that reports a failure as "CODE: message" text (the text and
+ * segment buffer registries): code and message apart when `raw` is coded with one of
+ * `allowedPrefixes`, else `fallbackCode` with `raw` (or `fallbackMessage` when `raw` is empty)
+ * as the message. The bridges hand it on with `so_throw_coded` (Android) / `SoRejectCoded` (iOS).
+ */
+SoCodedError so_coded_error_of(const std::string &raw, const char *const *allowedPrefixes,
+                               size_t prefixCount, const char *fallbackCode,
+                               const char *fallbackMessage);
+
+inline SoCodedError so_coded_error_of(const std::string &raw,
+                                      std::initializer_list<const char *> allowedPrefixes,
+                                      const char *fallbackCode, const char *fallbackMessage) {
+  return so_coded_error_of(raw, allowedPrefixes.begin(), allowedPrefixes.size(), fallbackCode,
+                           fallbackMessage);
 }

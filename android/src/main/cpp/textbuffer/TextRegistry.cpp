@@ -1,6 +1,7 @@
 #include "TextRegistry.h"
 #include "TxtUtf16Codec.h"
 #include "../common/CodedSplit.h"
+#include "../common/SpoolMode.h"
 
 #include <chrono>
 #include <cstdio>
@@ -27,10 +28,20 @@ std::string makeUuidLike() {
   return std::string(buf);
 }
 
-TxtLiveEntry::SpoolingMode parseSpoolMode(const std::string &mode) {
-  if (mode == "off") return TxtLiveEntry::SPOOL_OFF;
-  if (mode == "auto") return TxtLiveEntry::SPOOL_AUTO;
+TxtLiveEntry::SpoolingMode toTxtSpoolMode(SoSpoolMode mode) {
+  switch (mode) {
+    case SoSpoolMode::Off:
+      return TxtLiveEntry::SPOOL_OFF;
+    case SoSpoolMode::Auto:
+      return TxtLiveEntry::SPOOL_AUTO;
+    case SoSpoolMode::On:
+      break;
+  }
   return TxtLiveEntry::SPOOL_ON;
+}
+
+std::string liveNotFound(const std::string &bufferId) {
+  return "TEXT_BUFFER_NOT_FOUND: Live text buffer not found: " + bufferId;
 }
 
 }  // namespace
@@ -189,7 +200,7 @@ int txt_live_entry_input_state(const std::shared_ptr<TxtLiveEntry> &entry,
 bool txt_live_write_partial(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                             std::string *error) {
   if (!entry) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "TEXT_BUFFER_NOT_FOUND: Live text buffer not found";
     return false;
   }
   try {
@@ -207,7 +218,7 @@ bool txt_live_write_partial(const std::shared_ptr<TxtLiveEntry> &entry, const st
 bool txt_live_append_text(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                           std::string *error) {
   if (!entry) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "TEXT_BUFFER_NOT_FOUND: Live text buffer not found";
     return false;
   }
   try {
@@ -228,7 +239,7 @@ bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const s
                              const std::string &metaJson, std::string *error,
                              int64_t startTimeUs) {
   if (!entry) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "TEXT_BUFFER_NOT_FOUND: Live text buffer not found";
     return false;
   }
   try {
@@ -243,10 +254,50 @@ bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const s
   }
 }
 
+bool txt_write_partial(const std::string &liveBufferId, const std::string &text,
+                       std::string *error) {
+  auto entry = txt_get_live_entry(liveBufferId);
+  if (!entry) {
+    if (error) *error = liveNotFound(liveBufferId);
+    return false;
+  }
+  return txt_live_write_partial(entry, text, error);
+}
+
+bool txt_append_text(const std::string &liveBufferId, const std::string &text,
+                     std::string *error) {
+  auto entry = txt_get_live_entry(liveBufferId);
+  if (!entry) {
+    if (error) *error = liveNotFound(liveBufferId);
+    return false;
+  }
+  return txt_live_append_text(entry, text, error);
+}
+
+int txt_commit_segment(const std::string &liveBufferId, const std::string &text,
+                       const std::vector<std::string> &tokens,
+                       const std::vector<int64_t> &timestamps, const std::string &source,
+                       const std::string &metaJson, int64_t startTimeUs, std::string *error) {
+  auto entry = txt_get_live_entry(liveBufferId);
+  if (!entry) {
+    if (error) *error = liveNotFound(liveBufferId);
+    return -1;
+  }
+  try {
+    return entry->commitSegment(text, tokens, timestamps, source, metaJson, startTimeUs);
+  } catch (const std::exception &e) {
+    if (error) *error = e.what();
+    return -1;
+  } catch (...) {
+    if (error) *error = "Unknown live text commitSegment error";
+    return -1;
+  }
+}
+
 bool txt_live_snapshot_text(const std::shared_ptr<TxtLiveEntry> &entry, std::string *textOut,
                             std::string *error) {
   if (!entry || !textOut) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "TEXT_BUFFER_NOT_FOUND: Live text buffer not found";
     return false;
   }
   try {
@@ -323,7 +374,7 @@ bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int utf
   }
   auto live = txt_get_live_entry(liveBufferId);
   if (!live) {
-    if (error) *error = "Live text buffer not found: " + liveBufferId;
+    if (error) *error = liveNotFound(liveBufferId);
     return false;
   }
   try {
@@ -362,7 +413,7 @@ bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int utf
   }
   auto live = txt_get_live_entry(liveBufferId);
   if (!live) {
-    if (error) *error = "Live text buffer not found: " + liveBufferId;
+    if (error) *error = liveNotFound(liveBufferId);
     return false;
   }
   try {
@@ -491,7 +542,15 @@ bool txt_create_live(int windowMaxChars, int maxSegments, bool emitPartialEvents
     entry->maxSegments = maxSegments > 0 ? maxSegments : 1000;
     entry->emitPartialEvents = emitPartialEvents;
     entry->partialEventMinIntervalMs = partialEventMinIntervalMs;
-    const TxtLiveEntry::SpoolingMode mode = parseSpoolMode(spoolMode);
+    SoSpoolMode parsedMode = SoSpoolMode::On;
+    if (!so_parse_spool_mode(spoolMode, &parsedMode)) {
+      if (error) {
+        *error = "TEXT_INVALID_ARGUMENT: Invalid text spooling mode: " + spoolMode +
+                 ". Use 'off', 'auto', or 'on'.";
+      }
+      return false;
+    }
+    const TxtLiveEntry::SpoolingMode mode = toTxtSpoolMode(parsedMode);
     std::string spoolPath;
     if (mode != TxtLiveEntry::SPOOL_OFF) {
       spoolPath = spoolPathOrEmpty.empty()
@@ -516,7 +575,7 @@ bool txt_create_live(int windowMaxChars, int maxSegments, bool emitPartialEvents
 bool txt_finalize_live(const std::string &liveBufferId, std::string *error) {
   auto entry = txt_get_live_entry(liveBufferId);
   if (!entry) {
-    if (error) *error = "Live text buffer not found: " + liveBufferId;
+    if (error) *error = liveNotFound(liveBufferId);
     return false;
   }
   try {
@@ -558,7 +617,7 @@ bool txt_create_offline_from_live(const std::string &liveBufferId, const std::st
                                   std::string *bufferIdOut, std::string *error) {
   auto live = txt_get_live_entry(liveBufferId);
   if (!live) {
-    if (error) *error = "Live text buffer not found: " + liveBufferId;
+    if (error) *error = liveNotFound(liveBufferId);
     return false;
   }
   std::string text;
@@ -568,7 +627,10 @@ bool txt_create_offline_from_live(const std::string &liveBufferId, const std::st
     } else if (mode == "fullIfSpooled") {
       text = live->snapshotFullTextIfSpooled();
     } else {
-      if (error) *error = "Unknown mode: " + mode;
+      if (error) {
+        *error = "TEXT_INVALID_ARGUMENT: Unknown mode: " + mode +
+                 ". Use 'fullIfSpooled' or 'windowSnapshot'.";
+      }
       return false;
     }
   } catch (const std::exception &e) {

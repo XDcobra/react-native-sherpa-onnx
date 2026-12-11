@@ -657,7 +657,7 @@ struct TxtLiveEntry {
 		{
 			std::lock_guard<std::mutex> lock(stateMutex);
 			if (state == FINISHED) {
-				throw std::runtime_error("Live text buffer is finalized: " + bufferId);
+				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
 			}
 			const int len = txt_utf16_length(text);
 			if (len > windowMaxChars) {
@@ -702,7 +702,7 @@ struct TxtLiveEntry {
 		{
 			std::lock_guard<std::mutex> lock(stateMutex);
 			if (state == FINISHED) {
-				throw std::runtime_error("Live text buffer is finalized: " + bufferId);
+				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
 			}
 			const int appendLen = txt_utf16_length(text);
 			const int combinedLen = currentUtf16Len_ + appendLen;
@@ -749,7 +749,7 @@ struct TxtLiveEntry {
 		{
 			std::lock_guard<std::mutex> stateLock(stateMutex);
 			if (state == FINISHED) {
-				throw std::runtime_error("Live text buffer is finalized: " + bufferId);
+				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
 			}
 			{
 				std::lock_guard<std::mutex> segmentLock(segmentMutex);
@@ -811,7 +811,7 @@ struct TxtLiveEntry {
 		{
 			std::lock_guard<std::mutex> lock(stateMutex);
 			if (state == FINISHED) {
-				throw std::runtime_error("Already finalized: " + bufferId);
+				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is already finalized: " + bufferId);
 			}
 			state = FINISHED;
 		}

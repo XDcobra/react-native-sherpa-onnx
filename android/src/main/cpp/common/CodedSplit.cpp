@@ -1,6 +1,7 @@
 #include "CodedSplit.h"
 
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -29,4 +30,16 @@ bool so_coded_split(const std::string &raw, const char *const *allowedPrefixes,
   if (code) *code = raw.substr(0, colon);
   if (message) *message = raw.substr(colon + 2);
   return true;
+}
+
+SoCodedError so_coded_error_of(const std::string &raw, const char *const *allowedPrefixes,
+                               size_t prefixCount, const char *fallbackCode,
+                               const char *fallbackMessage) {
+  std::string code;
+  std::string message;
+  if (so_coded_split(raw, allowedPrefixes, prefixCount, &code, &message)) {
+    return SoCodedError(std::move(code), message);
+  }
+  return SoCodedError(fallbackCode != nullptr ? fallbackCode : "",
+                      raw.empty() && fallbackMessage != nullptr ? std::string(fallbackMessage) : raw);
 }

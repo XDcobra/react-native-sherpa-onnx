@@ -69,6 +69,19 @@ bool txt_live_commit_segment(const std::shared_ptr<TxtLiveEntry> &entry, const s
                              const std::vector<int64_t> &timestamps, const std::string &source,
                              const std::string &metaJson = {}, std::string *error = nullptr,
                              int64_t startTimeUs = -1);
+/**
+ * The live text buffer API by id, for both bridges. A failure is reported in `error` as coded
+ * text, "TEXT_<X>: message" (TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED, TEXT_SPOOL_*, ...);
+ * the bridges hand it on through `so_coded_error_of(error, {"TEXT_"}, "TEXT_INTERNAL_ERROR", ...)`.
+ * The same holds for every `txt_*` create, finalize and live-to-offline call below.
+ */
+bool txt_write_partial(const std::string &liveBufferId, const std::string &text, std::string *error);
+bool txt_append_text(const std::string &liveBufferId, const std::string &text, std::string *error);
+/** Commits a segment; returns its index, or -1 with `error` set. */
+int txt_commit_segment(const std::string &liveBufferId, const std::string &text,
+                       const std::vector<std::string> &tokens,
+                       const std::vector<int64_t> &timestamps, const std::string &source,
+                       const std::string &metaJson, int64_t startTimeUs, std::string *error);
 bool txt_live_snapshot_text(const std::shared_ptr<TxtLiveEntry> &entry, std::string *textOut,
                             std::string *error = nullptr);
 /** UTF-16 length of the current live partial window (no string materialize). */

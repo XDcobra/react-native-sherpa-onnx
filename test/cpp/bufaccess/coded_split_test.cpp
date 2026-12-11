@@ -5,6 +5,7 @@
  * whitelist) is not reproduced: an unknown TEXT_ code stays coded instead of becoming internal.
  */
 #include "CodedSplit.h"
+#include "SpoolMode.h"
 
 #include <gtest/gtest.h>
 
@@ -70,4 +71,46 @@ TEST(CodedSplitTest, AcceptsAnyAllowedPrefix) {
                              &message));
   EXPECT_FALSE(so_coded_split("TEXT_X: m", {}, &code, &message));
   EXPECT_TRUE(so_coded_split("TEXT_X: m", {"TEXT_"}, nullptr, nullptr));
+}
+
+TEST(CodedSplitTest, CodedErrorOfKeepsTheCodeOrFallsBack) {
+  const SoCodedError coded =
+      so_coded_error_of("TEXT_ALREADY_FINALIZED: Live text buffer is finalized: t1", {"TEXT_"},
+                        "TEXT_INTERNAL_ERROR", "fallback");
+  EXPECT_EQ(coded.code(), "TEXT_ALREADY_FINALIZED");
+  EXPECT_STREQ(coded.message(), "Live text buffer is finalized: t1");
+
+  // Another family's code is not taken over: the whole text stays the message.
+  const SoCodedError foreign = so_coded_error_of("SEGMENT_INVALID_ARGUMENT: x", {"TEXT_"},
+                                                 "TEXT_INTERNAL_ERROR", "fallback");
+  EXPECT_EQ(foreign.code(), "TEXT_INTERNAL_ERROR");
+  EXPECT_STREQ(foreign.message(), "SEGMENT_INVALID_ARGUMENT: x");
+
+  const SoCodedError empty =
+      so_coded_error_of("", {"SEGMENT_"}, "SEGMENT_INTERNAL_ERROR", "Failed to create");
+  EXPECT_EQ(empty.code(), "SEGMENT_INTERNAL_ERROR");
+  EXPECT_STREQ(empty.message(), "Failed to create");
+
+  const SoCodedError detached = so_coded_error_of(
+      "SEGMENTATION_ENGINE_DETACHED: Segmentation engine not found: e1",
+      {"SEGMENTATION_", "SEGMENT_"}, "SEGMENTATION_ENGINE_DETACHED", "fallback");
+  EXPECT_EQ(detached.code(), "SEGMENTATION_ENGINE_DETACHED");
+  EXPECT_STREQ(detached.message(), "Segmentation engine not found: e1");
+}
+
+TEST(SpoolModeTest, OneParserForEveryLiveBuffer) {
+  SoSpoolMode mode = SoSpoolMode::Off;
+  EXPECT_TRUE(so_parse_spool_mode("off", &mode));
+  EXPECT_EQ(mode, SoSpoolMode::Off);
+  EXPECT_TRUE(so_parse_spool_mode(" AUTO ", &mode));
+  EXPECT_EQ(mode, SoSpoolMode::Auto);
+  EXPECT_TRUE(so_parse_spool_mode("On", &mode));
+  EXPECT_EQ(mode, SoSpoolMode::On);
+  mode = SoSpoolMode::Off;
+  EXPECT_TRUE(so_parse_spool_mode("", &mode));
+  EXPECT_EQ(mode, SoSpoolMode::On);
+  mode = SoSpoolMode::Off;
+  EXPECT_FALSE(so_parse_spool_mode("disk", &mode));
+  EXPECT_FALSE(so_parse_spool_mode("o n", &mode));
+  EXPECT_EQ(mode, SoSpoolMode::Off);  // untouched on a refusal
 }

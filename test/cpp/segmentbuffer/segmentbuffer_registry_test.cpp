@@ -240,6 +240,29 @@ TEST_F(SegmentRegistryFixture, LiveFinalize_RejectsFurtherAppend) {
   EXPECT_TRUE(seg_release_buffer(id));
 }
 
+// The create refuses an unknown spooling mode (one parser for both platforms), and the buffer
+// API errors carry a SEGMENT_* code.
+TEST_F(SegmentRegistryFixture, CreateRefusesUnknownSpoolModeAndOpsAreCoded) {
+  std::string id;
+  std::string err;
+  EXPECT_FALSE(seg_create_live("", 100, "disk", "", true, 0, false, 0, &id, &err));
+  EXPECT_EQ(err,
+            "SEGMENT_INVALID_ARGUMENT: Invalid segment spooling mode: disk. Use 'off', 'auto', or "
+            "'on'.");
+  EXPECT_TRUE(id.empty());
+  ASSERT_TRUE(seg_create_live("", 100, " Off ", "", true, 0, false, 0, &id, &err)) << err;
+  ASSERT_TRUE(seg_finalize_live(id, &err)) << err;
+  err.clear();
+  EXPECT_FALSE(seg_finalize_live(id, &err));
+  EXPECT_EQ(err.rfind("SEGMENT_ALREADY_FINALIZED: ", 0), 0u) << err;
+  EXPECT_EQ(seg_live_input_state(id), 1);
+  ASSERT_TRUE(seg_release_buffer(id));
+  EXPECT_EQ(seg_live_input_state(id), -1);
+  err.clear();
+  EXPECT_FALSE(seg_finalize_live(id, &err));
+  EXPECT_EQ(err, "SEGMENT_BUFFER_NOT_FOUND: Live segment buffer not found: " + id);
+}
+
 TEST_F(SegmentRegistryFixture, TmPageClamp) {
   EXPECT_EQ(seg_clamp_tm_page_count(-1), 0);
   EXPECT_EQ(seg_clamp_tm_page_count(0), 0);
