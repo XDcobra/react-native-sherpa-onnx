@@ -405,6 +405,33 @@ TEST(SttOnlineHost, ZapformerUnparsableNormListIsCodedError) {
   EXPECT_NE(r.error.find("invalid norm_init_stats"), std::string::npos) << r.error;
 }
 
+TEST(SttOnlineHost, ZapformerWhitespaceOnlyNormListIsCodedErrorLikeUpstream) {
+  // Upstream only accepts an empty value as an empty list; "  " and "1, ,2" end in exit(-1).
+  auto r = InitMetadataOnlyTransducer("rnso_zap_blank", ZapMetaWith({{"norm_init_stats", "  "}}),
+                                      {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("invalid norm_init_stats"), std::string::npos) << r.error;
+  r = InitMetadataOnlyTransducer("rnso_zap_blankitem", ZapMetaWith({{"norm_init_len", "1, ,2"}}),
+                                 {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("invalid norm_init_len"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerNormListWithOnlyDelimitersIsAnEmptyListLikeUpstream) {
+  const auto r = InitMetadataOnlyTransducer("rnso_zap_commas",
+                                            ZapMetaWith({{"norm_init_stats", ",,"}}),
+                                            {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_EQ(r.error.find("invalid norm_init_stats"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerStateIndexBeyondNineDigitsIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_zap_bigidx", kZapMeta,
+      {ZapX(), ZapState("cached_norm_stats_12345678901"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("index that is too large"), std::string::npos) << r.error;
+}
+
 TEST(SttOnlineHost, ZapformerStateWithoutOrWithTwoDynamicAxesIsCodedError) {
   auto r = InitMetadataOnlyTransducer("rnso_zap_static", kZapMeta,
                                       {ZapX(), ZapState("a", 1, {1, 4}), ZapState("b")});

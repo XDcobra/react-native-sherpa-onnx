@@ -214,18 +214,23 @@ OnlineGuardResult GuardNemoTransducerEncoder(
 // a state without exactly one dynamic (batch) axis, a state that is neither float nor int64,
 // an unparsable norm_init_stats/norm_init_len list, and a cached_norm_stats_<i> /
 // cached_norm_len_<i> state whose list has no entry i. All of these are checked here.
-// Returns i when name is prefix + "<digits>", else -1 (upstream LayerIndex).
+// Returns i when name is prefix + "<digits>", else -1 (upstream LayerIndex). More than 9 digits
+// return kZapformerLayerIndexTooLarge: upstream's std::stoi would throw out_of_range there.
+constexpr int32_t kZapformerLayerIndexTooLarge = -2;
 int32_t ZapformerLayerIndex(const std::string& name, const std::string& prefix) {
     if (name.compare(0, prefix.size(), prefix) != 0) return -1;
     const std::string rest = name.substr(prefix.size());
-    if (rest.empty() || rest.size() > 9) return -1;
+    if (rest.empty()) return -1;
     for (char c : rest) {
         if (c < '0' || c > '9') return -1;
     }
+    if (rest.size() > 9) return kZapformerLayerIndexTooLarge;
     return std::stoi(rest);
 }
 
-// An absent/empty key is an empty list; a non-empty value must be a float list.
+// Mirrors upstream (SplitStringToFloats, omit_empty_strings): only an absent/empty value is an
+// empty list; it is split at ',' and zero length entries are dropped, but every other entry,
+// a whitespace-only one included, must be a float (else upstream exits).
 bool ReadZapformerNormList(
     const Ort::ModelMetadata& meta,
     OrtAllocator* alloc,
@@ -235,15 +240,24 @@ bool ReadZapformerNormList(
 ) {
     out->clear();
     std::string text;
-    if (!ReadOptionalMetadataString(meta, alloc, key, &text)) return true;
-    bool hasContent = false;
-    for (char c : text) {
-        if (c != ',' && c != ' ' && c != '\t' && c != '\n' && c != '\r') hasContent = true;
-    }
-    if (text.empty() || !hasContent) return true;
-    if (!ParseCsvFloat(text, out)) {
-        *error = std::string("zapformer encoder: invalid ") + key + " (not a comma separated float list)";
-        return false;
+    if (!ReadOptionalMetadataString(meta, alloc, key, &text) || text.empty()) return true;
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t comma = text.find(',', start);
+        const std::string token =
+            text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        if (!token.empty()) {
+            float value = 0.f;
+            if (!ParseFloatStrict(token, &value)) {
+                out->clear();
+                *error = std::string("zapformer encoder: invalid ") + key +
+                         " (not a comma separated float list)";
+                return false;
+            }
+            out->push_back(value);
+        }
+        if (comma == std::string::npos) break;
+        start = comma + 1;
     }
     return true;
 }
@@ -285,6 +299,10 @@ OnlineGuardResult GuardZapformerEncoder(
         Ort::AllocatedStringPtr namePtr = encoderSession.GetInputNameAllocated(i, alloc);
         const std::string name = namePtr ? namePtr.get() : "";
         Ort::TypeInfo typeInfo = encoderSession.GetInputTypeInfo(i);
+        if (typeInfo.GetONNXType() != ONNX_TYPE_TENSOR) {
+            out.error = "zapformer encoder: input " + name + " is not a tensor";
+            return out;
+        }
         auto info = typeInfo.GetTensorTypeAndShapeInfo();
         const std::vector<int64_t> shape = info.GetShape();
         size_t dynamicAxes = 0;
@@ -305,11 +323,19 @@ OnlineGuardResult GuardZapformerEncoder(
         const std::vector<float>* list = nullptr;
         const char* key = nullptr;
         int32_t idx = ZapformerLayerIndex(name, "cached_norm_stats_");
+        if (idx == kZapformerLayerIndexTooLarge) {
+            out.error = "zapformer encoder: state " + name + " has an index that is too large";
+            return out;
+        }
         if (idx >= 0) {
             list = &normInitStats;
             key = "norm_init_stats";
         } else {
             idx = ZapformerLayerIndex(name, "cached_norm_len_");
+            if (idx == kZapformerLayerIndexTooLarge) {
+                out.error = "zapformer encoder: state " + name + " has an index that is too large";
+                return out;
+            }
             if (idx >= 0) {
                 list = &normInitLen;
                 key = "norm_init_len";
