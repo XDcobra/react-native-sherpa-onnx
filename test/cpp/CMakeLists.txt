@@ -408,6 +408,7 @@ endif()
 
 add_executable(diarization_core_test
   "${DIARIZATION_TEST_DIR}/diarization_core_test.cpp"
+  "${DIARIZATION_TEST_DIR}/clean_speech_clustering_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_fbank_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_post_processing_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_cache_test.cpp"
@@ -416,6 +417,7 @@ add_executable(diarization_core_test
   "${DIARIZATION_CORE_DIR}/pyannote-segmentation-model.cpp"
   "${DIARIZATION_CORE_DIR}/powerset.cpp"
   "${DIARIZATION_CORE_DIR}/agglomerative-clustering.cpp"
+  "${DIARIZATION_CORE_DIR}/clean-speech-clustering.cpp"
   "${DIARIZATION_CORE_DIR}/speaker-timeline.cpp"
   "${DIARIZATION_CORE_DIR}/sortformer-fbank.cpp"
   "${DIARIZATION_CORE_DIR}/sortformer-post-processor.cpp"

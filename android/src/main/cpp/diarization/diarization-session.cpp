@@ -1,5 +1,7 @@
 #include "diarization-session.h"
 
+#include "clean-speech-clustering.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -363,8 +365,12 @@ ProcessResult DiarizationSession::FinishFromCache(
   FloatMatrix features = embedding_matrix_;
   std::vector<float> silhouettes;
   const bool want_confidence = clusterer_.config().compute_confidence;
-  last_cluster_labels_ = clusterer_.Cluster(
-      features.data.data(), features.rows, features.cols,
+  // Like upstream: cluster only embeddings with enough clean speech, assign the rest to the
+  // nearest centroid.
+  last_cluster_labels_ = ClusterWithCleanSpeechFilter(
+      clusterer_, features.data.data(), features.rows, features.cols,
+      embedding_sample_ranges_, last_num_samples_,
+      timeline_config_.meta.window_size,
       want_confidence ? &silhouettes : nullptr);
   if (last_cluster_labels_.empty()) {
     result.status = Status::Ok();

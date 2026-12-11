@@ -137,6 +137,8 @@ const result = await diar.diarize(audioIn, segmentOut, {
 console.log(result.numSpeakers, result.segmentCount);
 ```
 
+**Clustering.** Only speaker embeddings whose chunk has at least 20% of the segmentation window as clean (single-speaker) speech are clustered; the others are assigned to the nearest cluster centroid, so short noisy chunks cannot take over a cluster. If every embedding qualifies, or no more than `max(2, numClusters)` do, all embeddings are clustered together. `recluster` applies the same rule to the cached embeddings.
+
 **Progress.** `onProgress` gets `DiarizationProgress` events while native code runs: `phase` is `'segmentation'` (one step per analysis window), then `'embedding'` (one step per speaker embedding), then `'clustering'`. `currentSegment` / `totalSegments` count the steps of the current phase and `fraction` covers the whole run. Events come at most about once per percent, plus one at each phase end; a final event with `fraction: 1` and no `phase` follows when the call finishes.
 
 **Out of memory.** When native code runs out of memory, the call rejects with `code: 'DIARIZATION_OUT_OF_MEMORY'`. Running the same call again needs the same memory. Before a retry, lower the cost of the run, for example with a larger `segmentation.windowShiftRatio` (fewer windows, fewer embeddings) or by diarizing shorter parts of the audio, or stop.
