@@ -136,17 +136,21 @@ StreamingPipelineStatus OfflineLivePipelineWorker::getStatus() {
 }
 
 void OfflineLivePipelineWorker::release() {
-  stop();
-  waitCv_.notify_all();
+  // StopActive and the completion watcher can both release the same worker: run the teardown
+  // once; a second concurrent caller waits here until the first finished.
+  std::call_once(releaseOnce_, [this]() {
+    stop();
+    waitCv_.notify_all();
 
-  if (workerThread_.joinable() && workerThread_.get_id() != std::this_thread::get_id()) {
-    workerThread_.join();
-  }
+    if (workerThread_.joinable() && workerThread_.get_id() != std::this_thread::get_id()) {
+      workerThread_.join();
+    }
 
-  detachCommitListener();
-  releaseCursors();
-  detachSegmentationEngineSafe(false);
-  onRelease();
+    detachCommitListener();
+    releaseCursors();
+    detachSegmentationEngineSafe(false);
+    onRelease();
+  });
 }
 
 void OfflineLivePipelineWorker::runLoop() {

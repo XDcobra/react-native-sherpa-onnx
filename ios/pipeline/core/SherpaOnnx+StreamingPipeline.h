@@ -48,6 +48,8 @@ class StreamingPipelineWorker {
 public:
   std::string pipelineId;
   std::atomic<bool> running{false};
+  /** Set by the completion watcher once its cleanup is done (see so_mark_streaming_pipeline_stop_requested). */
+  std::atomic<bool> completionHandled{false};
 
   virtual ~StreamingPipelineWorker() = default;
   virtual void start() = 0;
@@ -75,7 +77,8 @@ struct StreamingPipelineStopRequest {
 extern std::unordered_map<std::string, StreamingPipelineStopRequest> g_streaming_pipeline_stop_requests;
 extern std::mutex g_streaming_pipeline_stop_requests_mutex;
 
-// Call BEFORE worker->stop(); snapshots the worker's current error (if any).
+// Call BEFORE worker->stop(); snapshots the worker's current error (if any). The request is dropped
+// again only when the completion watcher of that worker already finished its cleanup.
 void so_mark_streaming_pipeline_stop_requested(
     const std::string &pipelineId,
     const std::shared_ptr<StreamingPipelineWorker> &worker);

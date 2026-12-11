@@ -42,6 +42,8 @@ void DiarizationStreamingPipelineWorker::start() {
 }
 
 void DiarizationStreamingPipelineWorker::stop() {
+  // Concurrent stop/release callers must not join the same thread twice: the second waits here.
+  std::lock_guard<std::mutex> stopLock(stopMutex_);
   running.store(false);
   cv_.notify_all();
   if (workerThread_.joinable()) {

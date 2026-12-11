@@ -32,15 +32,10 @@ void so_mark_streaming_pipeline_stop_requested(
 		// A repeated stop must not replace an earlier snapshot with a later one.
 		g_streaming_pipeline_stop_requests.emplace(pipelineId, std::move(request));
 	}
-	// The worker may have ended and left the registry between the snapshot and the insert; its
-	// completion cleanup already ran then and nothing would take the request again.
-	bool stillRegistered = false;
-	{
-		std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-		auto it = g_streaming_pipelines.find(pipelineId);
-		stillRegistered = it != g_streaming_pipelines.end() && (worker == nullptr || it->second == worker);
-	}
-	if (!stillRegistered) {
+	// The completion watcher may have finished its cleanup between the snapshot and the insert;
+	// nothing would take the request again then. Only that case drops it: a worker that left the
+	// registry (destroy, replace) but is still running still reads the request when it ends.
+	if (worker != nullptr && worker->completionHandled.load()) {
 		so_take_streaming_pipeline_stop_requested(pipelineId);
 	}
 }
@@ -165,10 +160,17 @@ void so_record_stopped_streaming_pipeline(
 }
 
 std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &status) {
-	if (!status.errorCode.empty()) {
+	// Same order as the JS handle (pipelineFailureError): an out-of-memory code, then the
+	// `<MODULE>_PROVIDER_FAILED` prefix of the message, then the stored code, then PIPELINE_FAILED.
+	// A whitespace-only code counts as unset.
+	std::string code = status.errorCode;
+	const size_t first = code.find_first_not_of(" \t\r\n\f\v");
+	code = first == std::string::npos ? std::string() : code;
+	static const std::string oomSuffix = "_OUT_OF_MEMORY";
+	if (!code.empty() && code.size() >= oomSuffix.size() &&
+	    code.compare(code.size() - oomSuffix.size(), oomSuffix.size(), oomSuffix) == 0) {
 		return status.errorCode;
 	}
-	// Same extraction as the JS handle: `<MODULE>_PROVIDER_FAILED: <detail>` names its code first.
 	static const std::string suffix = "_PROVIDER_FAILED";
 	const size_t colon = status.error.find(": ");
 	if (colon != std::string::npos && colon > suffix.size() &&
@@ -185,6 +187,9 @@ std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &st
 		if (valid) {
 			return status.error.substr(0, colon);
 		}
+	}
+	if (!code.empty()) {
+		return status.errorCode;
 	}
 	return "PIPELINE_FAILED";
 }

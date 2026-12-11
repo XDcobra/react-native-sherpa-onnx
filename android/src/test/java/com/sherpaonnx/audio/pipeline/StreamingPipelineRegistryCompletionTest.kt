@@ -330,6 +330,55 @@ class StreamingPipelineRegistryCompletionTest {
     )
   }
 
+  @Test
+  fun stopRequest_isKeptWhenEntryWasRemovedWhileWorkerStillRuns() {
+    val done = CountDownLatch(1)
+    val reason = CopyOnWriteArrayList<String>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_removed_running")
+    StreamingPipelineRegistry.registerAndStart(worker) { c ->
+      reason.add(c.reason)
+      done.countDown()
+    }
+    // The entry goes between stop's status snapshot and its request insert; the worker still runs.
+    worker.onFirstStatus = { StreamingPipelineRegistry.remove("pipe_removed_running") }
+    StreamingPipelineRegistry.stop("pipe_removed_running")
+    assertNull(StreamingPipelineRegistry.get("pipe_removed_running"))
+    assertEquals(false, StreamingPipelineRegistry.isCompletionHandled(worker))
+    worker.allowFinish()
+
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals(listOf("stopped"), reason.toList())
+  }
+
+  @Test
+  fun stopRequest_isDroppedOnceCompletionCleanupFinished() {
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_cleanup_done")
+    StreamingPipelineRegistry.registerAndStart(worker) { done.countDown() }
+    worker.allowFinish()
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    awaitRemoved("pipe_cleanup_done")
+    val deadline = System.currentTimeMillis() + 3000
+    while (!StreamingPipelineRegistry.isCompletionHandled(worker) && System.currentTimeMillis() < deadline) {
+      Thread.sleep(5)
+    }
+    assertTrue(StreamingPipelineRegistry.isCompletionHandled(worker))
+  }
+
+  @Test
+  fun failureCode_followsTheJsOrder() {
+    val provider = "STT_PROVIDER_FAILED: boom (execution provider coreml)"
+    // An out-of-memory code wins over the provider prefix.
+    assertEquals("STT_OUT_OF_MEMORY", streamingPipelineFailureCode("STT_OUT_OF_MEMORY", provider))
+    // The provider prefix wins over a stored non-oom code.
+    assertEquals("STT_PROVIDER_FAILED", streamingPipelineFailureCode("STT_FAILED", provider))
+    assertEquals("STT_FAILED", streamingPipelineFailureCode("STT_FAILED", "boom"))
+    assertEquals("PIPELINE_FAILED", streamingPipelineFailureCode("  ", "boom"))
+    assertEquals("PIPELINE_FAILED", streamingPipelineFailureCode(null, null))
+  }
+
   /** Waits until the registry dropped the pipeline (the completion callback runs before that). */
   private fun awaitRemoved(pipelineId: String) {
     val deadline = System.currentTimeMillis() + 3000
@@ -400,6 +449,8 @@ class StreamingPipelineRegistryCompletionTest {
 
     @Volatile var error: String? = null
     @Volatile var errorCode: String? = null
+    /** Runs once, on the next [getStatus] call. */
+    @Volatile var onFirstStatus: (() -> Unit)? = null
 
     override val isRunning: Boolean
       get() = running.get()
@@ -424,7 +475,15 @@ class StreamingPipelineRegistryCompletionTest {
 
     override fun reset(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
 
-    override fun getStatus(): StreamingPipelineStatus = StreamingPipelineStatus(
+    override fun getStatus(): StreamingPipelineStatus {
+      onFirstStatus?.let {
+        onFirstStatus = null
+        it()
+      }
+      return currentStatus()
+    }
+
+    private fun currentStatus(): StreamingPipelineStatus = StreamingPipelineStatus(
       isRunning = running.get(),
       chunksProcessed = 0,
       unitsRead = 0,

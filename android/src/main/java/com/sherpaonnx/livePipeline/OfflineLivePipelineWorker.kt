@@ -70,6 +70,8 @@ internal abstract class OfflineLivePipelineWorker(
   private val running = AtomicBoolean(false)
   private val stopRequested = AtomicBoolean(false)
   private val segmentationDetached = AtomicBoolean(false)
+  private val releaseLock = Any()
+  private var released = false
 
   private val workerThreadLock = ReentrantLock()
   private val dataAvailable = workerThreadLock.newCondition()
@@ -213,6 +215,16 @@ internal abstract class OfflineLivePipelineWorker(
   )
 
   override fun release() {
+    // The stop path and the completion watcher can both release the same worker: tear down once;
+    // a second concurrent caller waits here until the first one finished.
+    synchronized(releaseLock) {
+      if (released) return
+      released = true
+      releaseOnce()
+    }
+  }
+
+  private fun releaseOnce() {
     android.util.Log.i(
       "SherpaOnnx:slid-dbg",
       "lifecycle.worker.release.enter pipelineId=$pipelineId " +

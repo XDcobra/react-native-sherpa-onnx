@@ -122,6 +122,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   void stop() override {
     // Join even when the loop already ended by itself (running is false then);
     // a joinable std::thread in the destructor terminates the app.
+    // Concurrent stop/release callers must not join the same thread twice: the second waits.
+    std::lock_guard<std::mutex> stopLock(stopMutex_);
     running.store(false);
     cv_.notify_all();
     if (thread_.joinable()) {
@@ -170,6 +172,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
 
   void release() override {
     stop();
+    std::lock_guard<std::mutex> releaseLock(releaseMutex_);
     if (cursorId_ >= 0 && input_) {
       input_->releaseSegmentCursor(cursorId_);
       cursorId_ = -1;
@@ -310,6 +313,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   std::shared_ptr<TxtLiveEntry> output_;
   std::string textInputNormalization_;
   std::thread thread_;
+  std::mutex stopMutex_;
+  std::mutex releaseMutex_;
   int cursorId_ = -1;
   int appendListenerToken_ = -1;
   std::mutex mutex_;

@@ -99,6 +99,9 @@ void so_start_streaming_pipeline_completion_watcher(
     // Removed last, after the final state is recorded and the entry is gone, so a control call in
     // between still sees the stop. A stop that arrived after the worker ended left a request
     // nobody reads; it goes here too.
+    // Set before the take: a stop that inserts after the take sees the flag and removes its own
+    // request, one that inserted before is taken here.
+    worker->completionHandled.store(true);
     so_take_streaming_pipeline_stop_requested(pipelineId);
     worker->release();
   }).detach();

@@ -28,13 +28,16 @@ class PipelineNotRunningException(
 private val PROVIDER_FAILED_PREFIX = Regex("^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): ")
 
 /**
- * Module code of a stored failure: [errorCode], else the `<MODULE>_PROVIDER_FAILED` prefix of the
- * message (as the JS handle extracts it), else `PIPELINE_FAILED`.
+ * Module code of a stored failure, in the order of the JS handle (pipelineFailureError): an
+ * out-of-memory [errorCode], the `<MODULE>_PROVIDER_FAILED` prefix of the message, [errorCode],
+ * else `PIPELINE_FAILED`. A blank [errorCode] counts as unset.
  */
-internal fun streamingPipelineFailureCode(errorCode: String?, failure: String?): String =
-  errorCode?.takeIf { it.isNotBlank() }
-    ?: failure?.let { PROVIDER_FAILED_PREFIX.find(it)?.groupValues?.get(1) }
-    ?: "PIPELINE_FAILED"
+internal fun streamingPipelineFailureCode(errorCode: String?, failure: String?): String {
+  val code = errorCode?.takeIf { it.isNotBlank() }
+  if (code != null && code.endsWith("_OUT_OF_MEMORY")) return code
+  failure?.let { PROVIDER_FAILED_PREFIX.find(it)?.groupValues?.get(1) }?.let { return it }
+  return code ?: "PIPELINE_FAILED"
+}
 
 /**
  * Tracks live [StreamingPipelineWorker] instances and notifies completion.
@@ -67,6 +70,17 @@ object StreamingPipelineRegistry {
   }
 
   private val stopRequested = ConcurrentHashMap<String, StopRequest>()
+  /**
+   * Workers whose completion cleanup (the stop request removal) is done. Weak: a worker that is
+   * gone leaves no entry behind.
+   */
+  private val completionHandled: MutableSet<StreamingPipelineWorker> =
+    java.util.Collections.synchronizedSet(
+      java.util.Collections.newSetFromMap(java.util.WeakHashMap<StreamingPipelineWorker, Boolean>()),
+    )
+
+  internal fun isCompletionHandled(worker: StreamingPipelineWorker): Boolean =
+    completionHandled.contains(worker)
   // Lazy: JVM unit tests replace [completionPoster] and must not touch Looper at class init.
   private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -165,6 +179,9 @@ object StreamingPipelineRegistry {
           callback?.invoke(completion)
         } finally {
           remove(worker.pipelineId, finalStatus)
+          // Flag first, then remove: a stop that inserts after the removal sees the flag and
+          // removes its own request, one that inserted before is removed here.
+          completionHandled.add(worker)
           stopRequested.remove(worker.pipelineId)
         }
       }
@@ -188,9 +205,10 @@ object StreamingPipelineRegistry {
     // A worker that already ended (waiting for its removal) never reads the request again.
     if (before?.isRunning != false) {
       stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode))
-      // The worker may have ended and been removed between the snapshot and the insert; the
-      // completion cleanup already ran then and nothing would remove the request again.
-      if (pipelines[pipelineId] !== worker) stopRequested.remove(pipelineId)
+      // The completion cleanup may have finished between the snapshot and the insert; nothing
+      // would remove the request again then. Only that case drops it: a worker that left the
+      // registry (release, clear) but still runs still reads the request when it ends.
+      if (isCompletionHandled(worker)) stopRequested.remove(pipelineId)
     }
     worker.stop()
   }

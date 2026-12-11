@@ -72,6 +72,7 @@ private:
   EventEmitter emitEvent_;
 
   std::thread workerThread_;
+  std::mutex stopMutex_;
   int cursorId_ = -1;
   int appendListenerToken_ = -1;
 
