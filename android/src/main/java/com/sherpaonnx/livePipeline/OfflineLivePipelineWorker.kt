@@ -144,10 +144,17 @@ internal abstract class OfflineLivePipelineWorker(
       attachCommitListeners()
       startWorkerThread()
     } catch (e: Throwable) {
-      // A start that failed leaves nothing running: no cursor, no listener, not running.
-      detachCommitListeners()
-      releaseCursors()
+      // A start that failed leaves nothing running: not running, no listener, no cursor. A failing
+      // undo step never replaces the original failure.
       running.set(false)
+      try {
+        detachCommitListeners()
+      } catch (_: Throwable) {
+      }
+      try {
+        releaseCursors()
+      } catch (_: Throwable) {
+      }
       throw e
     }
   }

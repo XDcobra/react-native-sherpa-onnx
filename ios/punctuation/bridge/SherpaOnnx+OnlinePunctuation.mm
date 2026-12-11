@@ -118,7 +118,18 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
       cv_.notify_one();
     });
-    thread_ = std::thread([this]() { runLoop(); });
+    try {
+      thread_ = std::thread([this]() { runLoop(); });
+    } catch (...) {
+      // The loop never ran: not running, no listener left behind; the original failure wins.
+      running.store(false);
+      try {
+        input_->removeAppendListener(appendListenerToken_);
+      } catch (...) {
+      }
+      appendListenerToken_ = -1;
+      throw;
+    }
   }
 
   void stop() override {

@@ -64,7 +64,18 @@ internal class PunctuationPipelineWorker(
     appendListenerToken = inputEntry.addAppendListener {
       lock.withLock { dataAvailable.signal() }
     }
-    executor.submit { runLoop() }
+    try {
+      executor.submit { runLoop() }
+    } catch (e: Throwable) {
+      // The loop never ran: not running, no listener left behind; the original failure wins.
+      isRunning = false
+      try {
+        if (appendListenerToken >= 0) inputEntry.removeAppendListener(appendListenerToken)
+      } catch (_: Throwable) {
+      }
+      appendListenerToken = -1
+      throw e
+    }
   }
 
   private fun runLoop() {

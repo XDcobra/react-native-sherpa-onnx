@@ -92,7 +92,18 @@ class KwsStreamingPipelineWorker(
     inputEntry.addAppendListener(appendListener!!)
 
     Log.i(LOG_TAG, "$PREFIX worker start pipelineId=$pipelineId chunkSize=$chunkSize")
-    executor.submit { runLoop() }
+    try {
+      executor.submit { runLoop() }
+    } catch (e: Throwable) {
+      // The loop never ran: not running, no listener left behind; the original failure wins.
+      isRunning = false
+      try {
+        appendListener?.let { inputEntry.removeAppendListener(it) }
+      } catch (_: Throwable) {
+      }
+      appendListener = null
+      throw e
+    }
   }
 
   private fun runLoop() {

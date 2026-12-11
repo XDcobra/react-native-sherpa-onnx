@@ -66,7 +66,18 @@ class DiarizationStreamingPipelineWorker(
     emitEvent("pipeline.started", emptyMap())
     appendListener = { lock.withLock { dataAvailable.signal() } }
     inputEntry.addAppendListener(appendListener!!)
-    executor.submit { runLoop() }
+    try {
+      executor.submit { runLoop() }
+    } catch (e: Throwable) {
+      // The loop never ran: not running, no listener left behind; the original failure wins.
+      isRunning = false
+      try {
+        appendListener?.let { inputEntry.removeAppendListener(it) }
+      } catch (_: Throwable) {
+      }
+      appendListener = null
+      throw e
+    }
   }
 
   private fun runLoop() {

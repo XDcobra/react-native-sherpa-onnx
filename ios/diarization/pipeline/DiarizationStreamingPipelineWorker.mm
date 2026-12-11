@@ -47,7 +47,18 @@ void DiarizationStreamingPipelineWorker::start() {
   });
 
   emit("pipeline.started");
-  workerThread_ = std::thread([this]() { runLoop(); });
+  try {
+    workerThread_ = std::thread([this]() { runLoop(); });
+  } catch (...) {
+    // The loop never ran: not running, no listener left behind; the original failure wins.
+    running.store(false);
+    try {
+      inputEntry_->removeAppendListener(appendListenerToken_);
+    } catch (...) {
+    }
+    appendListenerToken_ = -1;
+    throw;
+  }
 }
 
 void DiarizationStreamingPipelineWorker::stop() {

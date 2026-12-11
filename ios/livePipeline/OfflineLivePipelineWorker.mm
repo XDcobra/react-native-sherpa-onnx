@@ -50,10 +50,17 @@ void OfflineLivePipelineWorker::start() {
     attachCommitListener();
     startWorkerThread();
   } catch (...) {
-    // A start that failed leaves nothing running: no cursor, no listener, not running.
-    detachCommitListener();
-    releaseCursors();
+    // A start that failed leaves nothing running: not running, no listener, no cursor. A failing
+    // undo step never replaces the original failure.
     running.store(false);
+    try {
+      detachCommitListener();
+    } catch (...) {
+    }
+    try {
+      releaseCursors();
+    } catch (...) {
+    }
     throw;
   }
 }
