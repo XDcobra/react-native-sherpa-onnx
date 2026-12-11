@@ -1,4 +1,5 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-online-guard.h"
 
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
@@ -41,8 +42,9 @@ void PutBytes(std::string& out, int field, const std::string& data) {
   out += data;
 }
 
+// `pairs` Identity nodes (x, y / x1, y1 ...): a model with that many inputs and outputs.
 std::string MetadataOnlyOnnx(
-    const std::vector<std::pair<std::string, std::string>>& meta) {
+    const std::vector<std::pair<std::string, std::string>>& meta, int pairs = 1) {
   std::string m;
   PutVarint(m, (1u << 3) | 0);  // ir_version
   PutVarint(m, 8);
@@ -61,15 +63,24 @@ std::string MetadataOnlyOnnx(
     PutBytes(vi, 2, type);
     return vi;
   };
-  std::string node;
-  PutBytes(node, 1, "x");
-  PutBytes(node, 2, "y");
-  PutBytes(node, 4, "Identity");
   std::string graph;
-  PutBytes(graph, 1, node);
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    std::string node;
+    PutBytes(node, 1, "x" + suffix);
+    PutBytes(node, 2, "y" + suffix);
+    PutBytes(node, 4, "Identity");
+    PutBytes(graph, 1, node);
+  }
   PutBytes(graph, 2, "g");
-  PutBytes(graph, 11, value_info("x"));
-  PutBytes(graph, 12, value_info("y"));
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    PutBytes(graph, 11, value_info("x" + suffix));
+  }
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    PutBytes(graph, 12, value_info("y" + suffix));
+  }
   PutBytes(m, 7, graph);
   for (const auto& kv : meta) {
     std::string e;
@@ -376,6 +387,29 @@ TEST(SttOnlineHost, ZapformerValidStatesPassTheGuard) {
       "rnso_zap_ok", ZapMetaWith({{"norm_init_stats", "0.5,1.5"}, {"norm_init_len", "2"}}),
       {ZapX(), ZapState("cached_norm_stats_0"), ZapState("cached_norm_len_0", 7)});
   EXPECT_EQ(r.error.find("zapformer encoder"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerGuardReportsTAsTheEncoderChunkSize) {
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_zap_chunk";
+  std::filesystem::create_directories(dir);
+  const auto encoder = (dir / "encoder.onnx").string();
+  const auto plain = (dir / "plain.onnx").string();
+  {
+    std::ofstream f(encoder, std::ios::binary);
+    f << StatesOnnx(ZapMetaWith({{"norm_init_stats", "0.5,1.5"}, {"norm_init_len", "2"}}),
+                    {ZapX(), ZapState("cached_norm_stats_0"), ZapState("cached_norm_len_0", 7)});
+    std::ofstream p(plain, std::ios::binary);
+    p << MetadataOnlyOnnx({{"vocab_size", "500"}, {"context_size", "2"}});
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = encoder;
+  paths.decoder = plain;
+  paths.joiner = plain;
+  const auto r =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+  std::filesystem::remove_all(dir);
+  ASSERT_TRUE(r.passed) << r.error;
+  EXPECT_EQ(r.encoderChunkFrames, 45);
 }
 
 TEST(SttOnlineHost, ZapformerNormStateWithoutNormInitMetadataIsCodedError) {

@@ -355,6 +355,8 @@ OnlineGuardResult GuardZapformerEncoder(
             return out;
         }
     }
+    // Upstream zapformer ChunkSize() is T.
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
