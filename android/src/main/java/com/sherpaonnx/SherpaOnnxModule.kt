@@ -429,6 +429,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun invalidate() {
     super.invalidate()
+    // A JS reload ends every running decode / ingest: an ingest blocked behind a reader that
+    // stopped would otherwise keep its decode thread (and the buffer) for good.
+    decodeCancelFlags.values.forEach { it.set(true) }
     memoryPressureMonitor.uninstall()
     inputDevicesListenerRemove?.invoke()
     inputDevicesListenerRemove = null
@@ -1136,6 +1139,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
   // Map of ingestId → ingest status for active file ingest operations
   private val fileIngestStatuses = java.util.concurrent.ConcurrentHashMap<String, FileIngestStatus>()
+  // Live buffers with a file ingest running: one ingest per buffer at a time (two would
+  // interleave their chunks into one stream).
+  private val ingestingLiveBuffers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
   private val decodeExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "sherpa-audio-decode").apply { isDaemon = true }
   }
@@ -2520,6 +2526,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
 
+    if (!ingestingLiveBuffers.add(liveBufferId)) {
+      promise.reject(
+        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE,
+        "A file ingest is already running into live buffer $liveBufferId"
+      )
+      return
+    }
+
     // Registered after validation, so a rejected start leaves nothing behind.
     val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     decodeCancelFlags[operationId] = cancelFlag
@@ -2543,11 +2557,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       decodeCancelFlags.remove(operationId)
       fileIngestStatuses.remove(ingestId)
+      ingestingLiveBuffers.remove(liveBufferId)
       promise.reject(e.code, e.message, e)
       return
     } catch (e: Exception) {
       decodeCancelFlags.remove(operationId)
       fileIngestStatuses.remove(ingestId)
+      ingestingLiveBuffers.remove(liveBufferId)
       promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
       return
     }
@@ -2573,24 +2589,22 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           fun onChunk(samples: FloatArray, frameCount: Int) {
             if (cancelFlag.get()) return
             try {
-              when (
-                liveEntry.tryAppendSamples(
-                  samples,
-                  liveEntry.sampleRate,
-                  com.sherpaonnx.audio.pipeline.LiveAppendOrigin.Ingress(
-                    com.sherpaonnx.audio.pipeline.LiveAudioIngressSource.FILE_INGEST,
-                  ),
-                  backpressure = useBackpressure,
-                  // A cancel ends a wait behind a reader that stopped (a paused player).
-                  abortFlagAddr = cancelFlagAddr,
-                )
+              val outcome = liveEntry.tryAppendSamplesCounted(
+                samples,
+                liveEntry.sampleRate,
+                com.sherpaonnx.audio.pipeline.LiveAppendOrigin.Ingress(
+                  com.sherpaonnx.audio.pipeline.LiveAudioIngressSource.FILE_INGEST,
+                ),
+                backpressure = useBackpressure,
+                // A cancel ends a wait behind a reader that stopped (a paused player).
+                abortFlagAddr = cancelFlagAddr,
+              )
+              // What went in before an abort, a finalize or a release counts too.
+              status.framesIngested += outcome.written
+              if (outcome.result !=
+                com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED
               ) {
-                com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED -> {
-                  status.framesIngested += frameCount
-                }
-                com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.BUFFER_FINALIZED -> {
-                  cancelFlag.set(true)
-                }
+                cancelFlag.set(true)
               }
             } catch (_: Throwable) {
               // Listener/spool/segmentation hooks must not crash native decode thread / JNI.
@@ -2679,6 +2693,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         stopNativeCancelBridge(cancelChecker, operationId)
         nativeFreeCancelFlag(cancelFlagAddr)
         decodeCancelFlags.remove(operationId)
+        ingestingLiveBuffers.remove(liveBufferId)
         try { readHandle.close() } catch (_: Exception) {}
         try { tempSourceFile?.delete() } catch (_: Exception) {}
       }

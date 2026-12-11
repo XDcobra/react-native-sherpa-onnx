@@ -139,6 +139,13 @@ static std::mutex g_pa_saveCancelMutex;
 static std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> g_pa_decodeCancelFlags;
 static std::mutex g_pa_decodeCancelMutex;
 
+// Module teardown (JS reload): ends every running decode and ingest, so none stays blocked
+// behind a reader that stopped. See SherpaOnnx.mm invalidate.
+extern "C" void paCancelAllDecodes(void) {
+  std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
+  for (auto &kv : g_pa_decodeCancelFlags) kv.second->store(true);
+}
+
 struct PaFileIngestStatus {
   bool isRunning = true;
   int64_t framesIngested = 0;
@@ -508,6 +515,9 @@ static NSDictionary *pa_visualizationProfileToDict(
 
 static std::unordered_map<std::string, std::shared_ptr<PaFileIngestStatus>> g_pa_fileIngestStatuses;
 static std::mutex g_pa_fileIngestMutex;
+// Live buffers with a file ingest running (under g_pa_fileIngestMutex): one ingest per buffer at
+// a time, two would interleave their chunks into one stream.
+static std::unordered_set<std::string> g_pa_ingestingLiveBuffers;
 
 /** A finished ingest's status stays readable this long, then it is dropped. */
 static constexpr int64_t kPaFinishedIngestRetentionMs = 10 * 60 * 1000;
@@ -2955,6 +2965,16 @@ static PaSaveError pa_encodeViaDecodeFile(
     }
   }
 
+  {
+    std::lock_guard<std::mutex> lock(g_pa_fileIngestMutex);
+    if (!g_pa_ingestingLiveBuffers.insert(liveBufId).second) {
+      reject(kPAErrInvalidState,
+             [NSString stringWithFormat:@"A file ingest is already running into live buffer %@", liveBufferId],
+             nil);
+      return;
+    }
+  }
+
   // Register cancel flag + ingest status
   auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
   std::string ingestId = pa_generate_id("ingest");
@@ -2980,6 +3000,7 @@ static PaSaveError pa_encodeViaDecodeFile(
     {
       std::lock_guard<std::mutex> lock(g_pa_fileIngestMutex);
       g_pa_fileIngestStatuses.erase(ingestId);
+      g_pa_ingestingLiveBuffers.erase(liveBufId);
     }
     reject(errCode, errMsg, nil);
     return;
@@ -3025,6 +3046,7 @@ static PaSaveError pa_encodeViaDecodeFile(
       int outChannels = 1;
       auto onChunk = [&liveEntry, &status, useBackpressure, cancelFlag, &outChannels](const float *samples, int frameCount) {
         if (cancelFlag->load()) return;
+        size_t written = 0;
         auto appendResult = liveEntry->tryAppendSamples(
           samples,
           frameCount * outChannels,
@@ -3032,12 +3054,12 @@ static PaSaveError pa_encodeViaDecodeFile(
           PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest),
           useBackpressure,
           // A cancel ends a wait behind a reader that stopped (a paused player).
-          cancelFlag.get()
+          cancelFlag.get(),
+          &written
         );
-        if (appendResult == PaLiveEntry::AppendResult::APPENDED) {
-          status->framesIngested += frameCount;
-          return;
-        }
+        // What went in before an abort, a finalize or a release counts too.
+        status->framesIngested += (int64_t)written;
+        if (appendResult == PaLiveEntry::AppendResult::APPENDED) return;
         // Finalized, or released / moved while the ingest held it, or cancelled while it
         // waited for room: stop decoding into it.
         cancelFlag->store(true);
@@ -3156,6 +3178,10 @@ static PaSaveError pa_encodeViaDecodeFile(
     {
       std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
       g_pa_decodeCancelFlags.erase(opId);
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_pa_fileIngestMutex);
+      g_pa_ingestingLiveBuffers.erase(liveBufId);
     }
     [readHandle cleanup];
     if (tmpPath) [[NSFileManager defaultManager] removeItemAtPath:tmpPath error:nil];

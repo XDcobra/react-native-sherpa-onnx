@@ -100,11 +100,15 @@ class LiveEntry(
     return map
   }
 
+  /** The result of an append and the samples (at the buffer's rate) it put into the buffer. */
+  class AppendOutcome(val result: AppendResult, val written: Int)
+
   /**
    * [backpressure]: wait until the slowest cursor (a player, a pipeline) has room for the
    * samples in the ring, as the C++ entry does for every producer that asks for it (file ingest
    * with backpressure 'block'). [abortFlagAddr] (a native cancel flag, or 0) ends that wait;
-   * a cancelled append writes nothing and answers BUFFER_FINALIZED, so the caller stops feeding.
+   * a cancelled append answers BUFFER_FINALIZED, so the caller stops feeding. Use
+   * [tryAppendSamplesCounted] to learn how much of an append that ended early still went in.
    */
   fun tryAppendSamples(
     samples: FloatArray,
@@ -112,8 +116,22 @@ class LiveEntry(
     origin: LiveAppendOrigin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.APPEND),
     backpressure: Boolean = false,
     abortFlagAddr: Long = 0L,
-  ): AppendResult {
-    if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
+  ): AppendResult =
+    tryAppendSamplesCounted(samples, inputSampleRate, origin, backpressure, abortFlagAddr).result
+
+  /**
+   * As [tryAppendSamples], with the samples that went in. An append longer than the ring is
+   * written in ring-sized parts: one that ends early (cancel, finalize, release between two
+   * parts) keeps the parts already written, and they get their frames-appended event too.
+   */
+  fun tryAppendSamplesCounted(
+    samples: FloatArray,
+    inputSampleRate: Int = sampleRate,
+    origin: LiveAppendOrigin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.APPEND),
+    backpressure: Boolean = false,
+    abortFlagAddr: Long = 0L,
+  ): AppendOutcome {
+    if (state != State.RECORDING) return AppendOutcome(AppendResult.BUFFER_FINALIZED, 0)
     val before = totalSamplesWritten
     val ok =
       if (backpressure) {
@@ -123,12 +141,14 @@ class LiveEntry(
       } else {
         AudioBufferNative.nativeAppendSamplesToLive(bufferId, samples, inputSampleRate)
       }
-    if (!ok) {
-      return AppendResult.BUFFER_FINALIZED
-    }
-    // The frames the buffer got (after a resample to its rate), as on iOS.
-    dispatchFramesAppended((totalSamplesWritten - before).toInt(), origin)
-    return AppendResult.APPENDED
+    // The frames the buffer got (after a resample to its rate), as on iOS; also from an
+    // append that ended early.
+    val written = (totalSamplesWritten - before).toInt().coerceAtLeast(0)
+    if (written > 0) dispatchFramesAppended(written, origin)
+    return AppendOutcome(
+      if (ok) AppendResult.APPENDED else AppendResult.BUFFER_FINALIZED,
+      written,
+    )
   }
 
   /** Append Int16 PCM without a Kotlin FloatArray convert (C ÷32768). */
