@@ -1,4 +1,5 @@
 #include "sherpa_onnx_alignment_engine.hpp"
+#include "../common/SoError.h"
 #include "ort/OomInjection.h"
 
 #include <algorithm>
@@ -921,7 +922,7 @@ static std::string LoadVocabJsonIfPresent(const std::string& vocab_path) {
   if (content.empty()) {
     // A vocabulary that was named is the one to use. An empty content would read as "no
     // vocabulary" further down and silently switch to the sidecar or the English defaults.
-    throw std::runtime_error("ALIGNMENT_INIT_FAILED: vocabPath is empty: " + vocab_path);
+    throw SoCodedError("ALIGNMENT_INIT_FAILED", std::string("vocabPath is empty: ") + vocab_path);
   }
   return content;
 }
@@ -985,7 +986,7 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
     const std::string& granularity,
     const std::string& /*language*/) {
   if (window_text.empty()) {
-    throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: windowText is required");
+    throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "windowText is required");
   }
 
   const AlignmentResult aligned = AlignAccurateFromPcm(

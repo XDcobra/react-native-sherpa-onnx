@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include "common/SoError.h"
+
 #include <cstdlib>
 #include <cmath>
 #include <cstdint>
@@ -890,8 +892,10 @@ TEST(CtcAlignmentSessionObject, InvalidThreadCountIsRejectedAtCreate) {
   try {
     CtcAlignmentSession::Create(in.model, in.vocab, "cpu", -1, &info);
     FAIL() << "numThreads -1 must be rejected";
+  } catch (const SoCodedError& e) {
+    EXPECT_EQ(e.code(), "ALIGNMENT_OPTIONS_INVALID") << e.what();
   } catch (const std::exception& e) {
-    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_OPTIONS_INVALID:", 0), 0u) << e.what();
+    ADD_FAILURE() << "expected a coded ALIGNMENT_OPTIONS_INVALID: " << e.what();
   }
   EXPECT_TRUE(info.report.empty()) << info.report;
   // A good create right after is unaffected.
@@ -907,8 +911,10 @@ TEST(CtcAlignmentSessionObject, FailedBuildIsAnInitFailureAndLeavesNothingBehind
   try {
     CtcAlignmentSession::Create("/no/such/model.onnx", in.vocab, "cpu", 0, &info);
     FAIL() << "a missing model must not create a session";
+  } catch (const SoCodedError& e) {
+    EXPECT_EQ(e.code(), "ALIGNMENT_INIT_FAILED") << e.what();
   } catch (const std::exception& e) {
-    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_INIT_FAILED:", 0), 0u) << e.what();
+    ADD_FAILURE() << "expected a coded ALIGNMENT_INIT_FAILED: " << e.what();
   }
   EXPECT_NE(info.report.find("\"kind\":\"init_failed\""), std::string::npos) << info.report;
 
@@ -1036,8 +1042,10 @@ TEST(CtcAlignmentSessionObject, AnExplicitVocabularyThatIsNotUsableIsAnInitFailu
     try {
       CtcAlignmentSession::Create(in.model, bad, "cpu", 0, &info);
       FAIL() << "vocabulary '" << bad << "' must not create a session";
+    } catch (const SoCodedError& e) {
+      EXPECT_EQ(e.code(), "ALIGNMENT_INIT_FAILED") << e.what();
     } catch (const std::exception& e) {
-      EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_INIT_FAILED:", 0), 0u) << e.what();
+      ADD_FAILURE() << "expected a coded ALIGNMENT_INIT_FAILED: " << e.what();
     }
     // Rejected before the attempt list: no attempts to report.
     EXPECT_TRUE(info.report.empty()) << info.report;
@@ -1056,8 +1064,10 @@ TEST(CtcAlignmentSessionObject, AnEmptyVocabularyFileIsAnInitFailure) {
   try {
     sherpa_onnx::alignment::CreateAlignmentSession(in.model, empty, "cpu", 0, nullptr);
     FAIL() << "an empty vocabulary file must not create a session";
+  } catch (const SoCodedError& e) {
+    EXPECT_EQ(e.code(), "ALIGNMENT_INIT_FAILED") << e.what();
   } catch (const std::exception& e) {
-    EXPECT_EQ(std::string(e.what()).rfind("ALIGNMENT_INIT_FAILED:", 0), 0u) << e.what();
+    ADD_FAILURE() << "expected a coded ALIGNMENT_INIT_FAILED: " << e.what();
   }
   // A file that is not there keeps its own message; a vocabulary with content still works.
   EXPECT_THROW(sherpa_onnx::alignment::CreateAlignmentSession(in.model, (dir / "none.json").string(), "cpu", 0, nullptr),

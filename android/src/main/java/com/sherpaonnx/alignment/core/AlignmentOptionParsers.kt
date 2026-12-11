@@ -1,5 +1,6 @@
 package com.sherpaonnx.alignment.core
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 
@@ -45,8 +46,9 @@ internal object AlignmentOptionParsers {
     val raw = options.getDouble("numThreads")
     val intValue = raw.toInt()
     if (!raw.isFinite() || raw != intValue.toDouble() || intValue < 1) {
-      throw IllegalArgumentException(
-        "ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.",
+      throw NativeCodedException(
+        "ALIGNMENT_OPTIONS_INVALID",
+        "numThreads must be an integer >= 1.",
       )
     }
     return intValue
@@ -64,8 +66,9 @@ internal object AlignmentOptionParsers {
       return readableArrayToIntArray(nested)
     }
 
-    throw IllegalArgumentException(
-      "ALIGNMENT_CHUNKS_MISSING: Provide options.segmentSampleCounts (or options.chunks.segmentSampleCounts) for estimated mode.",
+    throw NativeCodedException(
+      "ALIGNMENT_CHUNKS_MISSING",
+      "Provide options.segmentSampleCounts (or options.chunks.segmentSampleCounts) for estimated mode.",
     )
   }
 
@@ -98,21 +101,24 @@ internal object AlignmentOptionParsers {
     if (direct.isNotEmpty()) {
       return direct
     }
-    throw IllegalArgumentException(
-      "ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.",
+    throw NativeCodedException(
+      "ALIGNMENT_FAILED",
+      "options.segmentationBufferId is required for mode=vad.",
     )
   }
 
   fun parsePcmSliceDescriptor(pcm: ReadableMap?): PcmSliceDescriptor {
     val descriptor = pcm
-      ?: throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: pcm slice descriptor is required.",
+      ?: throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "pcm slice descriptor is required.",
       )
 
     val audioBufferId = descriptor.getString("audioBufferId")?.trim().orEmpty()
     if (audioBufferId.isEmpty()) {
-      throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: pcm.audioBufferId is required.",
+      throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "pcm.audioBufferId is required.",
       )
     }
 
@@ -128,21 +134,24 @@ internal object AlignmentOptionParsers {
     }
 
     if (!startRaw.isFinite() || !countRaw.isFinite()) {
-      throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: pcm.startSample and pcm.sampleCount must be finite numbers.",
+      throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "pcm.startSample and pcm.sampleCount must be finite numbers.",
       )
     }
 
     val startSample = startRaw.toInt()
     val sampleCount = countRaw.toInt()
     if (startRaw != startSample.toDouble() || countRaw != sampleCount.toDouble()) {
-      throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: pcm.startSample and pcm.sampleCount must be integers.",
+      throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "pcm.startSample and pcm.sampleCount must be integers.",
       )
     }
     if (startSample < 0 || sampleCount <= 0) {
-      throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: pcm slice must be within offline buffer bounds.",
+      throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "pcm slice must be within offline buffer bounds.",
       )
     }
 

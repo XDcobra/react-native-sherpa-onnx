@@ -2,7 +2,6 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #include "AudioRegistry.h"
-#include "CodedSplit.h"
 #include "OfflineAudioViewError.h"
 #include "SoReject.h"
 #include "SegmentRegistry.h"
@@ -147,16 +146,15 @@ static NSString *const kSegmentErrBufferNotFound = @"SEGMENT_BUFFER_NOT_FOUND";
 static NSString *const kSegmentErrBufferKindMismatch = @"SEGMENT_BUFFER_KIND_MISMATCH";
 static NSString *const kSegmentErrInvalidArgument = @"SEGMENT_INVALID_ARGUMENT";
 static NSString *const kSegmentErrInvalidState = @"SEGMENT_INVALID_STATE";
-// The code of an engine failure text ("ALIGNMENT_<WHAT>: message", the shared parser), else
-// ALIGNMENT_FAILED.
-static NSString *extractAlignmentCodeFromMessage(NSString *message) {
-  if (message == nil) return kAlignmentErrCode;
-  std::string code;
-  std::string rest;
-  if (!so_coded_split(std::string([message UTF8String] ?: ""), {"ALIGNMENT_"}, &code, &rest)) {
-    return kAlignmentErrCode;
+// The code of a failed run: a coded failure keeps its code, a run that failed off cpu its
+// `ALIGNMENT_PROVIDER_FAILED` (shared sherpaonnx::ProviderFailureCode), anything else `fallback`.
+static NSString *alignmentCodeOf(const std::exception &e, NSString *fallback) {
+  if (const auto *coded = dynamic_cast<const SoCodedError *>(&e)) {
+    return [NSString stringWithUTF8String:coded->code().c_str()] ?: fallback;
   }
-  return [NSString stringWithUTF8String:code.c_str()] ?: kAlignmentErrCode;
+  const std::string provider = sherpaonnx::ProviderFailureCode(e.what());
+  if (!provider.empty()) return [NSString stringWithUTF8String:provider.c_str()] ?: fallback;
+  return fallback;
 }
 
 // The engine's session for a call that starts to run: false (the call is rejected) when the engine
@@ -169,14 +167,13 @@ static bool AcquireAlignmentSession(
   if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
           instanceId != nil ? std::string([instanceId UTF8String]) : std::string(), session)) {
     reject(kAlignmentErrDestroyed,
-           [NSString stringWithFormat:@"%@: the alignment engine has been destroyed: %@",
-                                      kAlignmentErrDestroyed, instanceId],
+           [NSString stringWithFormat:@"the alignment engine has been destroyed: %@", instanceId],
            nil);
     return false;
   }
   if (requireModel && !*session) {
     reject(kAlignmentErrModelMissing,
-           @"ALIGNMENT_MODEL_MISSING: this alignment engine was created without a model.",
+           @"this alignment engine was created without a model.",
            nil);
     return false;
   }
@@ -345,8 +342,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       const std::string provider = sherpaonnx::alignment::bridge::ParseAlignmentProvider(options);
       const int32_t numThreads = sherpaonnx::alignment::bridge::ParseAlignmentNumThreads(options);
       const auto invalidatedError = [] {
-        return std::runtime_error(
-            "ALIGNMENT_INIT_FAILED: the module was invalidated while the engine was created.");
+        return SoCodedError(
+            "ALIGNMENT_INIT_FAILED", "the module was invalidated while the engine was created.");
       };
       {
         std::lock_guard<std::mutex> lock(state->mutex);
@@ -381,7 +378,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       NSString *message = [NSString stringWithUTF8String:e.what()] ?: @"Alignment engine init failed";
       if (sherpaonnx::IsOutOfMemory(e)) {
         SherpaRejectOutOfMemory(reject, kAlignmentErrOfflineOom, message, providerInfo.report);
-      } else if ([message hasPrefix:kAlignmentErrOptionsInvalid]) {
+      } else if ([alignmentCodeOf(e, kAlignmentErrInitFailed) isEqualToString:kAlignmentErrOptionsInvalid]) {
         // A rejected option is not an init attempt: no attempts, no provider.
         SherpaRejectInit(reject, kAlignmentErrOptionsInvalid, message, std::string());
       } else {
@@ -576,7 +573,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       } else if (modeStr == "accurate") {
         if (!session) {
           reject(kAlignmentErrModelMissing,
-                 @"ALIGNMENT_MODEL_MISSING: this alignment engine was created without a model.",
+                 @"this alignment engine was created without a model.",
                  nil);
           return;
         }
@@ -750,7 +747,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     } catch (const std::exception &e) {
       NSString *errorMsg = [NSString stringWithUTF8String:e.what()] ?: @"Alignment failed";
       SherpaRejectRun(reject, kAlignmentErrCode,
-                      std::string([extractAlignmentCodeFromMessage(errorMsg) UTF8String]), errorMsg,
+                      std::string([alignmentCodeOf(e, kAlignmentErrCode) UTF8String]), errorMsg,
                       session ? session->ExecutionProvider() : std::string());
     } catch (...) {
       reject(kAlignmentErrCode, @"Alignment failed", nil);
@@ -787,20 +784,20 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 
       if (textStr.empty()) {
         reject(kAlignmentErrNativeAccurateFailed,
-               @"ALIGNMENT_NATIVE_ACCURATE_FAILED: text must not be empty.",
+               @"text must not be empty.",
                nil);
         return;
       }
       if (!std::isfinite(sampleRate) || sampleRate <= 0.0) {
         reject(kAlignmentErrNativeAccurateFailed,
-               @"ALIGNMENT_NATIVE_ACCURATE_FAILED: sampleRate must be positive.",
+               @"sampleRate must be positive.",
                nil);
         return;
       }
 
       if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId must reference an offline audio buffer.",
+               @"pcm.audioBufferId must reference an offline audio buffer.",
                nil);
         return;
       }
@@ -816,7 +813,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
               &metaErrCode,
               &metaErrMsg)) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId was not found.",
+               @"pcm.audioBufferId was not found.",
                nil);
         return;
       }
@@ -824,7 +821,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       const int requestedSampleRate = static_cast<int>(sampleRate);
       if (bufferSampleRate != requestedSampleRate) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: sampleRate mismatch for pcm slice.",
+               @"sampleRate mismatch for pcm slice.",
                nil);
         return;
       }
@@ -835,7 +832,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       if (descriptor.startSample < 0 || descriptor.sampleCount <= 0 ||
           endExclusive > static_cast<int64_t>(bufferNumSamples)) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm slice must be within offline buffer bounds.",
+               @"pcm slice must be within offline buffer bounds.",
                nil);
         return;
       }
@@ -856,7 +853,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       }
       if (pcmView.count == 0 || pcmView.data == nullptr) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: failed to resolve pcm slice from offline buffer.",
+               @"failed to resolve pcm slice from offline buffer.",
                nil);
         return;
       }
@@ -875,8 +872,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       } catch (const std::exception &e) {
         // A run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED.
         if (sherpaonnx::IsProviderFailureMessage(e.what())) throw;
-        throw std::runtime_error(
-            std::string("ALIGNMENT_NATIVE_ACCURATE_FAILED: ") + e.what());
+        throw SoCodedError("ALIGNMENT_NATIVE_ACCURATE_FAILED", e.what());
       }
 
       NSMutableArray *subtitles =
@@ -899,16 +895,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
     } catch (const std::exception &e) {
       NSString *errorMsg = [NSString stringWithUTF8String:e.what()]
-          ?: @"ALIGNMENT_NATIVE_UNKNOWN: native accurate alignment failed";
-      NSString *code = extractAlignmentCodeFromMessage(errorMsg);
-      if ([code isEqualToString:kAlignmentErrCode]) {
-        code = kAlignmentErrNativeUnknown;
-      }
+          ?: @"Native accurate alignment failed";
+      NSString *code = alignmentCodeOf(e, kAlignmentErrNativeUnknown);
       SherpaRejectRun(reject, code, std::string([code UTF8String]), errorMsg,
                       session->ExecutionProvider());
     } catch (...) {
       reject(kAlignmentErrNativeUnknown,
-             @"ALIGNMENT_NATIVE_UNKNOWN: native accurate alignment failed",
+             @"Native accurate alignment failed",
              nil);
     }
   });
@@ -942,20 +935,20 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 
       if (windowTextStr.empty()) {
         reject(kAlignmentErrForcedCtcFailed,
-               @"ALIGNMENT_FORCED_CTC_FAILED: windowText is required.",
+               @"windowText is required.",
                nil);
         return;
       }
       if (!std::isfinite(sampleRate) || sampleRate <= 0.0) {
         reject(kAlignmentErrForcedCtcFailed,
-               @"ALIGNMENT_FORCED_CTC_FAILED: sampleRate must be positive.",
+               @"sampleRate must be positive.",
                nil);
         return;
       }
 
       if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId must reference an offline audio buffer.",
+               @"pcm.audioBufferId must reference an offline audio buffer.",
                nil);
         return;
       }
@@ -971,7 +964,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
               &metaErrCode,
               &metaErrMsg)) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId was not found.",
+               @"pcm.audioBufferId was not found.",
                nil);
         return;
       }
@@ -979,7 +972,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       const int requestedSampleRate = static_cast<int>(sampleRate);
       if (bufferSampleRate != requestedSampleRate) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: sampleRate mismatch for pcm slice.",
+               @"sampleRate mismatch for pcm slice.",
                nil);
         return;
       }
@@ -990,7 +983,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       if (descriptor.startSample < 0 || descriptor.sampleCount <= 0 ||
           endExclusive > static_cast<int64_t>(bufferNumSamples)) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm slice must be within offline buffer bounds.",
+               @"pcm slice must be within offline buffer bounds.",
                nil);
         return;
       }
@@ -1011,7 +1004,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       }
       if (pcmView.count == 0 || pcmView.data == nullptr) {
         reject(kAlignmentErrAnchorOutOfRange,
-               @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: failed to resolve pcm slice from offline buffer.",
+               @"failed to resolve pcm slice from offline buffer.",
                nil);
         return;
       }
@@ -1034,8 +1027,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       } catch (const std::exception &e) {
         // A run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED.
         if (sherpaonnx::IsProviderFailureMessage(e.what())) throw;
-        throw std::runtime_error(
-            std::string("ALIGNMENT_FORCED_CTC_FAILED: ") + e.what());
+        throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", e.what());
       }
 
       NSMutableArray *tokens = [NSMutableArray arrayWithCapacity:result.tokens.size()];
@@ -1059,16 +1051,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
     } catch (const std::exception &e) {
       NSString *errorMsg = [NSString stringWithUTF8String:e.what()]
-          ?: @"ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed";
-      NSString *code = extractAlignmentCodeFromMessage(errorMsg);
-      if ([code isEqualToString:kAlignmentErrCode]) {
-        code = kAlignmentErrNativeUnknown;
-      }
+          ?: @"Forced CTC alignment failed";
+      NSString *code = alignmentCodeOf(e, kAlignmentErrNativeUnknown);
       SherpaRejectRun(reject, code, std::string([code UTF8String]), errorMsg,
                       session->ExecutionProvider());
     } catch (...) {
       reject(kAlignmentErrNativeUnknown,
-             @"ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed",
+             @"Forced CTC alignment failed",
              nil);
     }
   });

@@ -7,7 +7,6 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.alignment.core.AlignmentErrorCodes
 import com.sherpaonnx.alignment.core.AlignmentOptionParsers
-import com.sherpaonnx.alignment.core.AlignmentPromiseUtils
 import com.sherpaonnx.alignment.core.AlignmentResultMapper
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeOutOfMemoryException
@@ -183,7 +182,7 @@ internal class SherpaOnnxAlignmentHelper {
     } catch (e: Exception) {
       Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_INIT_FAILED: ${e.message}", e)
       val message = (e.message ?: "Alignment engine init failed").trim()
-      if (message.startsWith(AlignmentErrorCodes.ERR_OPTIONS_INVALID)) {
+      if ((e as? NativeCodedException)?.code == AlignmentErrorCodes.ERR_OPTIONS_INVALID) {
         // A rejected option is not an init attempt: no attempts, no provider.
         ProviderErrors.rejectInitFromReport(
           promise, null, AlignmentErrorCodes.ERR_OPTIONS_INVALID, message, e,
@@ -234,7 +233,7 @@ internal class SherpaOnnxAlignmentHelper {
   private fun rejectDestroyed(promise: Promise, instanceId: String) {
     promise.reject(
       AlignmentErrorCodes.ERR_DESTROYED,
-      "${AlignmentErrorCodes.ERR_DESTROYED}: the alignment engine has been destroyed: $instanceId",
+      "the alignment engine has been destroyed: $instanceId",
     )
   }
 
@@ -589,32 +588,10 @@ internal class SherpaOnnxAlignmentHelper {
         )
       } catch (e: Exception) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_FAILED: ${e.message}", e)
-        AlignmentPromiseUtils.rejectWithEmbeddedCode(
-          promise,
-          AlignmentErrorCodes.ERR_ALIGNMENT,
-          e.message ?: "Alignment failed",
-          e,
-        )
+        // A provider failure keeps ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@runOnInstance
+        promise.reject(AlignmentErrorCodes.ERR_ALIGNMENT, e.message ?: "Alignment failed", e)
       }
-    }
-  }
-
-  private fun parseKnownAlignmentCode(message: String?): String? {
-    val source = message?.trim().orEmpty()
-    if (source.isEmpty()) {
-      return null
-    }
-    val prefix = source.substringBefore(':').trim()
-    return when (prefix) {
-      AlignmentErrorCodes.ERR_MODEL_MISSING,
-      AlignmentErrorCodes.ERR_DESTROYED,
-      AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
-      AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
-      AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
-      AlignmentErrorCodes.ERR_NATIVE_UNKNOWN,
-      AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY,
-      AlignmentErrorCodes.ERR_ALIGNMENT -> prefix
-      else -> null
     }
   }
 
@@ -630,20 +607,23 @@ internal class SherpaOnnxAlignmentHelper {
   ): OfflinePcmSpan {
     val descriptor = AlignmentOptionParsers.parsePcmSliceDescriptor(pcm)
     val entry = PipelineAudioRegistry.getOffline(descriptor.audioBufferId)
-      ?: throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: offline audio buffer not found: ${descriptor.audioBufferId}",
+      ?: throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "offline audio buffer not found: ${descriptor.audioBufferId}",
       )
 
     if (entry.sampleRate != sampleRate) {
-      throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: sampleRate mismatch for pcm slice.",
+      throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "sampleRate mismatch for pcm slice.",
       )
     }
 
     val endExclusive = descriptor.startSample + descriptor.sampleCount
     if (descriptor.startSample < 0 || descriptor.sampleCount <= 0 || endExclusive > entry.numSamples) {
-      throw IllegalArgumentException(
-        "${AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE}: pcm slice must be within offline buffer bounds.",
+      throw NativeCodedException(
+        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
+        "pcm slice must be within offline buffer bounds.",
       )
     }
     return OfflinePcmSpan(descriptor.audioBufferId, descriptor.startSample, endExclusive)
@@ -664,7 +644,7 @@ internal class SherpaOnnxAlignmentHelper {
         if (normalizedText.isEmpty()) {
           promise.reject(
             AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
-            "${AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED}: text must not be empty.",
+            "text must not be empty.",
           )
           return@runOnInstance
         }
@@ -673,7 +653,7 @@ internal class SherpaOnnxAlignmentHelper {
         if (!sampleRate.isFinite() || normalizedSampleRate <= 0) {
           promise.reject(
             AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
-            "${AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED}: sampleRate must be positive.",
+            "sampleRate must be positive.",
           )
           return@runOnInstance
         }
@@ -705,8 +685,9 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
         if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@runOnInstance
-        val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
-        val message = (e.message ?: "$code: Native accurate alignment failed").trim()
+        // Coded failures were rejected above with their own code.
+        val code = AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
+        val message = (e.message ?: "Native accurate alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
         promise.reject(code, message, e)
       }
@@ -728,7 +709,7 @@ internal class SherpaOnnxAlignmentHelper {
         if (normalizedWindowText.isEmpty()) {
           promise.reject(
             AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
-            "${AlignmentErrorCodes.ERR_FORCED_CTC_FAILED}: windowText must not be empty.",
+            "windowText must not be empty.",
           )
           return@runOnInstance
         }
@@ -737,7 +718,7 @@ internal class SherpaOnnxAlignmentHelper {
         if (!sampleRate.isFinite() || normalizedSampleRate <= 0) {
           promise.reject(
             AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
-            "${AlignmentErrorCodes.ERR_FORCED_CTC_FAILED}: sampleRate must be positive.",
+            "sampleRate must be positive.",
           )
           return@runOnInstance
         }
@@ -772,8 +753,9 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: Exception) {
         // A run that failed off cpu: ALIGNMENT_PROVIDER_FAILED with userInfo.provider.
         if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@runOnInstance
-        val code = parseKnownAlignmentCode(e.message) ?: AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
-        val message = (e.message ?: "$code: forced CTC alignment failed").trim()
+        // Coded failures were rejected above with their own code.
+        val code = AlignmentErrorCodes.ERR_NATIVE_UNKNOWN
+        val message = (e.message ?: "Forced CTC alignment failed").trim()
         Log.e(AlignmentErrorCodes.TAG, message, e)
         promise.reject(code, message, e)
       }

@@ -19,7 +19,7 @@
 #include "jni/jni_utf8.h"
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
-#include "common/CodedSplit.h"
+#include "ort/NativeRunGuard.h"
 
 namespace {
 
@@ -305,22 +305,14 @@ jobject ForcedCtcResultToJavaHashMap(
   return map;
 }
 
-void ThrowRuntimeException(JNIEnv* env, const char* message) {
-  jclass ex = env->FindClass("java/lang/RuntimeException");
-  if (ex) {
-    env->ThrowNew(ex, message != nullptr ? message : "Alignment JNI error");
-    env->DeleteLocalRef(ex);
-  }
-}
-
 // The one crossing of a failed alignment run: NativeCodedException with code and message apart.
-// The engine reports its own failures as "ALIGNMENT_<WHAT>: message" text (provider failures
-// too), which keeps its code; any other text gets `fallbackCode`.
+// The engine throws its own failures as SoCodedError (caught before this); a run that failed off
+// cpu keeps ALIGNMENT_PROVIDER_FAILED (the shared provider look); any other text gets
+// `fallbackCode`.
 void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::string& raw) {
-  std::string code;
-  std::string message;
-  if (so_coded_split(raw, {"ALIGNMENT_"}, &code, &message)) {
-    sherpaonnx::JniThrowCoded(env, code.c_str(), message);
+  const std::string provider = sherpaonnx::ProviderFailureCode(raw);
+  if (!provider.empty()) {
+    sherpaonnx::JniThrowCoded(env, provider.c_str(), raw);
     return;
   }
   sherpaonnx::JniThrowCoded(env, fallbackCode, raw);
@@ -434,8 +426,8 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
 
 // Registers the engine `instanceId`. With a model path it builds the engine's session (the
 // model, under the provider attempt list) and throws when that fails: NativeOutOfMemoryException
-// when out of memory, else a RuntimeException whose message starts with its code
-// (ALIGNMENT_OPTIONS_INVALID, ALIGNMENT_PROVIDER_FAILED, ALIGNMENT_INIT_FAILED). `providerOut`
+// when out of memory, else NativeCodedException with its code (ALIGNMENT_OPTIONS_INVALID,
+// ALIGNMENT_PROVIDER_FAILED, ALIGNMENT_INIT_FAILED) and the message apart. `providerOut`
 // ([0] execution provider, [1] attempt report) is filled on success and on failure. Without a
 // model path the engine runs the modes that need none.
 extern "C" JNIEXPORT void JNICALL
@@ -450,6 +442,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeCreateAlign
     jobjectArray jProviderOut) {
   sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
   std::string failure;
+  std::string failureCode;
   bool outOfMemory = false;
   try {
     const std::string instanceId = JStringToUtf8(env, jInstanceId);
@@ -467,17 +460,24 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeCreateAlign
         instanceId, std::move(session));
   } catch (const std::bad_alloc&) {
     outOfMemory = true;
+  } catch (const SoCodedError& e) {
+    failureCode = e.code();
+    failure = e.what();
   } catch (const std::exception& e) {
     failure = e.what();
+    failureCode = sherpaonnx::ProviderFailureCode(failure);
+    if (failureCode.empty()) failureCode = "ALIGNMENT_INIT_FAILED";
   } catch (...) {
-    failure = "ALIGNMENT_INIT_FAILED: alignment model creation failed";
+    failureCode = "ALIGNMENT_INIT_FAILED";
+    failure = "alignment model creation failed";
   }
   // The catch has unwound: the buffers it held are free, so the report can go out.
   StoreProviderOut(env, jProviderOut, providerInfo);
   if (outOfMemory) {
-    sherpaonnx::JniThrowOutOfMemory(env, "ALIGNMENT_OUT_OF_MEMORY: alignment model out of memory");
-  } else if (!failure.empty()) {
-    ThrowRuntimeException(env, failure.c_str());
+    sherpaonnx::JniThrowOutOfMemory(env, "alignment model out of memory");
+  } else if (!failureCode.empty()) {
+    // ALIGNMENT_OPTIONS_INVALID, ALIGNMENT_INIT_FAILED or a provider code: code and message apart.
+    sherpaonnx::JniThrowCoded(env, failureCode.c_str(), failure);
   }
 }
 

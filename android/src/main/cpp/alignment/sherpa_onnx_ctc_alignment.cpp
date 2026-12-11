@@ -8,6 +8,7 @@
 #endif
 
 #include "sherpa_onnx_ctc_alignment.hpp"
+#include "../common/SoError.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
@@ -553,7 +554,7 @@ AlignmentVocabProfile ResolveVocabProfile(
     } catch (const std::bad_alloc&) {
       throw;
     } catch (const std::exception& e) {
-      throw std::runtime_error(std::string("ALIGNMENT_INIT_FAILED: the explicit vocabulary is not usable: ") +
+      throw SoCodedError("ALIGNMENT_INIT_FAILED", std::string("the explicit vocabulary is not usable: ") +
                                e.what());
     }
     source = "explicit";
@@ -1122,14 +1123,14 @@ std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
 #else
   // Invalid options are rejected before anything is built.
   if (model_path.empty()) {
-    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: modelPath is required.");
+    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "modelPath is required.");
   }
   if (num_threads < 0) {
-    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
+    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "numThreads must be an integer >= 1.");
   }
   OrtEnvHolder& env = ProcessOrtEnv();
   if (num_threads >= 1 && env.api->SetIntraOpNumThreads == nullptr) {
-    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: SetIntraOpNumThreads is unavailable.");
+    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "SetIntraOpNumThreads is unavailable.");
   }
 
   auto impl = std::make_unique<Impl>();
@@ -1163,7 +1164,7 @@ std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
       throw std::runtime_error(ProviderFailedCode("ALIGNMENT", ladder.last_provider) + ": " +
                                ladder.error + " (execution provider " + ladder.last_provider + ")");
     }
-    throw std::runtime_error("ALIGNMENT_INIT_FAILED: " + ladder.error);
+    throw SoCodedError("ALIGNMENT_INIT_FAILED", ladder.error);
   }
   impl->execution_provider = ladder.execution_provider;
   if (info != nullptr) info->execution_provider = impl->execution_provider;

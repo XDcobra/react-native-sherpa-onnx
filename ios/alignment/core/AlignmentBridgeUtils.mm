@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 #include "AlignmentBridgeUtils.h"
+#include "SoError.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,7 @@ namespace bridge {
 
 std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options) {
   if (options == nil) {
-    throw std::runtime_error("ALIGNMENT_CHUNKS_MISSING: Provide options.segmentSampleCounts for estimated mode.");
+    throw SoCodedError("ALIGNMENT_CHUNKS_MISSING", "Provide options.segmentSampleCounts for estimated mode.");
   }
 
   id raw = options[@"segmentSampleCounts"];
@@ -24,7 +25,7 @@ std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options) {
   }
 
   if (![raw isKindOfClass:[NSArray class]]) {
-    throw std::runtime_error("ALIGNMENT_CHUNKS_MISSING: Provide options.segmentSampleCounts for estimated mode.");
+    throw SoCodedError("ALIGNMENT_CHUNKS_MISSING", "Provide options.segmentSampleCounts for estimated mode.");
   }
 
   NSArray *arr = (NSArray *)raw;
@@ -48,7 +49,7 @@ std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options) {
 
 std::vector<float> ParseFloatSamples(NSArray *samples) {
   if (![samples isKindOfClass:[NSArray class]]) {
-    throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: samples must be an array of numbers.");
+    throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "samples must be an array of numbers.");
   }
 
   NSArray *arr = (NSArray *)samples;
@@ -140,19 +141,19 @@ int32_t ParseAlignmentNumThreads(NSDictionary *options) {
     return 0;
   }
   if (![raw isKindOfClass:[NSNumber class]]) {
-    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
+    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "numThreads must be an integer >= 1.");
   }
   const double value = [raw doubleValue];
   const int32_t intValue = static_cast<int32_t>(value);
   if (!std::isfinite(value) || value != static_cast<double>(intValue) || intValue < 1) {
-    throw std::runtime_error("ALIGNMENT_OPTIONS_INVALID: numThreads must be an integer >= 1.");
+    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "numThreads must be an integer >= 1.");
   }
   return intValue;
 }
 
 PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm) {
   if (pcm == nil) {
-    throw std::runtime_error("ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm slice descriptor is required.");
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm slice descriptor is required.");
   }
 
   NSString *audioBufferId = [pcm[@"audioBufferId"] isKindOfClass:[NSString class]]
@@ -162,30 +163,30 @@ PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm) {
       ? [audioBufferId stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
       : @"";
   if (trimmedId.length == 0) {
-    throw std::runtime_error("ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.audioBufferId is required.");
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.audioBufferId is required.");
   }
 
   id startRaw = pcm[@"startSample"];
   id countRaw = pcm[@"sampleCount"];
   if (![startRaw isKindOfClass:[NSNumber class]] || ![countRaw isKindOfClass:[NSNumber class]]) {
-    throw std::runtime_error("ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.startSample and pcm.sampleCount are required.");
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.startSample and pcm.sampleCount are required.");
   }
 
   const double startValue = [(NSNumber *)startRaw doubleValue];
   const double countValue = [(NSNumber *)countRaw doubleValue];
   if (!std::isfinite(startValue) || !std::isfinite(countValue)) {
-    throw std::runtime_error("ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.startSample and pcm.sampleCount must be finite numbers.");
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.startSample and pcm.sampleCount must be finite numbers.");
   }
 
   const int32_t startSample = static_cast<int32_t>(startValue);
   const int32_t sampleCount = static_cast<int32_t>(countValue);
   if (startValue != static_cast<double>(startSample) ||
       countValue != static_cast<double>(sampleCount)) {
-    throw std::runtime_error("ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm.startSample and pcm.sampleCount must be integers.");
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.startSample and pcm.sampleCount must be integers.");
   }
 
   if (startSample < 0 || sampleCount <= 0) {
-    throw std::runtime_error("ALIGNMENT_ANCHOR_OUT_OF_RANGE: pcm slice must be within offline buffer bounds.");
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm slice must be within offline buffer bounds.");
   }
 
   return PcmSliceDescriptor{
@@ -197,7 +198,7 @@ PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm) {
 
 std::string ParseSegmentationBufferId(NSDictionary *options) {
   if (options == nil) {
-    throw std::runtime_error("ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.");
+    throw SoCodedError("ALIGNMENT_FAILED", "options.segmentationBufferId is required for mode=vad.");
   }
   NSString *value = [options[@"segmentationBufferId"] isKindOfClass:[NSString class]]
       ? options[@"segmentationBufferId"]
@@ -208,7 +209,7 @@ std::string ParseSegmentationBufferId(NSDictionary *options) {
   if (trimmed.length > 0) {
     return std::string([trimmed UTF8String]);
   }
-  throw std::runtime_error("ALIGNMENT_FAILED: options.segmentationBufferId is required for mode=vad.");
+  throw SoCodedError("ALIGNMENT_FAILED", "options.segmentationBufferId is required for mode=vad.");
 }
 
 std::string NormalizeMode(NSString *mode) {
