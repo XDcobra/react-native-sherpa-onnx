@@ -23,6 +23,7 @@ export type DiarizationEngineInitParams = {
   clusteringThreshold: number;
   numClusters: number;
   computeConfidence: boolean;
+  minActiveRatio: number;
   minDurationOn: number;
   minDurationOff: number;
   windowShiftRatio: number;
@@ -35,6 +36,7 @@ export const DEFAULT_DIARIZATION_TUNING: DiarizationEngineInitParams = {
   clusteringThreshold: 0.5,
   numClusters: 4,
   computeConfidence: false,
+  minActiveRatio: 0.2,
   minDurationOn: 0.3,
   minDurationOff: 0.5,
   windowShiftRatio: 0.25,
@@ -65,6 +67,7 @@ export function diarizationNeedsReinit(
     engineInfo.numThreads !== params.numThreads ||
     engineInfo.threshold !== params.clusteringThreshold ||
     engineInfo.computeConfidence !== params.computeConfidence ||
+    engineInfo.minActiveRatio !== params.minActiveRatio ||
     engineInfo.windowShiftRatio !== params.windowShiftRatio ||
     engineInfo.minDurationOn !== params.minDurationOn ||
     engineInfo.minDurationOff !== params.minDurationOff
@@ -157,6 +160,7 @@ export function useDiarizationModelInit(
         clusteringThreshold: cached.engineInfo.threshold,
         numClusters: cached.engineInfo.numClusters,
         computeConfidence: cached.engineInfo.computeConfidence,
+        minActiveRatio: cached.engineInfo.minActiveRatio,
         minDurationOn: cached.engineInfo.minDurationOn,
         minDurationOff: cached.engineInfo.minDurationOff,
         windowShiftRatio: cached.engineInfo.windowShiftRatio,
@@ -258,6 +262,7 @@ export function useDiarizationModelInit(
             initParams.numClusters > 0 ? initParams.numClusters : undefined,
           threshold: initParams.clusteringThreshold,
           computeConfidence: initParams.computeConfidence,
+          minActiveRatio: initParams.minActiveRatio,
         },
         minDurationOnMs: Math.round(initParams.minDurationOn * 1000),
         minDurationOffMs: Math.round(initParams.minDurationOff * 1000),
@@ -276,6 +281,7 @@ export function useDiarizationModelInit(
         numClusters: initParams.numClusters,
         threshold: initParams.clusteringThreshold,
         computeConfidence: initParams.computeConfidence,
+        minActiveRatio: initParams.minActiveRatio,
         numThreads: initParams.numThreads,
         windowShiftRatio: initParams.windowShiftRatio,
         minDurationOn: initParams.minDurationOn,

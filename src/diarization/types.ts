@@ -79,6 +79,12 @@ export interface DiarizationClusteringOptions {
    * Default **false** (upstream `compute_confidence` parity).
    */
   computeConfidence?: boolean;
+  /**
+   * Minimum share of the segmentation window an embedding must have as clean (single-speaker)
+   * speech to take part in the clustering, in [0, 1]. Embeddings below it are assigned to the
+   * nearest cluster instead. Default 0.2 (upstream); 0 clusters every embedding.
+   */
+  minActiveRatio?: number;
 }
 
 export interface DiarizationInitializeOptions {

@@ -71,7 +71,7 @@ class DiarizationWrapper {
       const std::string& segmentationModel, const std::string& embeddingModel,
       float windowShiftRatio, int32_t numClusters, float threshold,
       bool computeConfidence, float minDurationOn, float minDurationOff,
-      int32_t numThreads, const std::optional<std::string>& provider,
+      float minActiveRatio, int32_t numThreads, const std::optional<std::string>& provider,
       bool debug);
 
   DiarizationProcessResult processMonoSamples(

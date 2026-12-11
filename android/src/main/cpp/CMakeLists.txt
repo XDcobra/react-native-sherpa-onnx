@@ -191,6 +191,7 @@ set(SOURCES
     diarization/pyannote-segmentation-model.cpp
     diarization/speaker-timeline.cpp
     diarization/agglomerative-clustering.cpp
+    diarization/clean-speech-clustering.cpp
     diarization/diarization-session.cpp
     diarization/pyannote-segmentation-session.cpp
     diarization/sherpa-onnx-diarization-wrapper.cpp

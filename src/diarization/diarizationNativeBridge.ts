@@ -72,6 +72,9 @@ export async function buildDiarizationInitBridgeOptions(
     ...(options.minDurationOffMs !== undefined
       ? { minDurationOffMs: options.minDurationOffMs }
       : {}),
+    ...(options.clustering?.minActiveRatio !== undefined
+      ? { minActiveRatio: options.clustering.minActiveRatio }
+      : {}),
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),

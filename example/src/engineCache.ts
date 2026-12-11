@@ -635,6 +635,7 @@ export type DiarizationCachedEngineInfo = {
   numClusters: number;
   threshold: number;
   computeConfidence: boolean;
+  minActiveRatio: number;
   numThreads: number;
   windowShiftRatio: number;
   minDurationOn: number;
