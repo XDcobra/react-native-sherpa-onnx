@@ -717,7 +717,7 @@ class SherpaOnnxVadHelper(
     if (err != null) rejectControl(promise, err) else promise.resolve(null)
   }
 
-  /** Unknown id: VAD_PIPELINE_NOT_FOUND. Finished pipeline: its stored error code, else PIPELINE_NOT_RUNNING. */
+  /** Unknown id: VAD_PIPELINE_NOT_FOUND. Finished pipeline: its stored error code, else PIPELINE_NOT_RUNNING (flush never gets that far, the registry resolves it). */
   private fun rejectControl(promise: Promise, err: Throwable) {
     val code = when (err) {
       is PipelineNotFoundException -> VadErrorCodes.PIPELINE_NOT_FOUND

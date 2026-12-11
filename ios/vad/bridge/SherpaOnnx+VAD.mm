@@ -239,8 +239,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   return worker;
 }
 
-// A flush or reset on a finished VAD pipeline rejects with its stored error code, otherwise
-// PIPELINE_NOT_RUNNING (the same rule as every other streaming pipeline).
+// A reset on a finished VAD pipeline rejects with its stored error code, otherwise
+// PIPELINE_NOT_RUNNING; a flush does the same only when the pipeline failed (resolves otherwise).
 void RejectFinishedVadControl(
   RCTPromiseRejectBlock reject, const std::string &pid, const StreamingPipelineStatus &finished) {
   std::string code, message;
@@ -792,7 +792,11 @@ void RejectFinishedVadControl(
     if (it == g_vad_pipelines.end()) {
       StreamingPipelineStatus finished;
       if (so_find_finished_streaming_pipeline(pid, &finished)) {
-        RejectFinishedVadControl(reject, pid, finished);
+        if (finished.error.empty()) {
+          resolve(nil); // finished well: nothing left to flush
+        } else {
+          RejectFinishedVadControl(reject, pid, finished);
+        }
         return;
       }
       reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
@@ -809,7 +813,12 @@ void RejectFinishedVadControl(
   }
   if (!worker->isRunning()) {
     // Ended but not stopped yet: the same answer as after the stop, whatever the event timing.
-    RejectFinishedVadControl(reject, pid, so_streaming_pipeline_final_status(pid, worker));
+    const StreamingPipelineStatus ended = so_streaming_pipeline_final_status(pid, worker);
+    if (ended.error.empty()) {
+      resolve(nil);
+    } else {
+      RejectFinishedVadControl(reject, pid, ended);
+    }
     return;
   }
   try {

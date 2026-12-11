@@ -55,7 +55,7 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
-  fun controlCallsAfterCompletion_stopAndStatusResolve_flushAndResetReject() {
+  fun controlCallsAfterCompletion_stopStatusAndFlushResolve_resetRejects() {
     val done = CountDownLatch(1)
     StreamingPipelineRegistry.completionPoster = { block -> block() }
     StreamingPipelineRegistry.registerAndStart(ImmediateFinishWorker("pipe_done")) { done.countDown() }
@@ -67,9 +67,8 @@ class StreamingPipelineRegistryCompletionTest {
     assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_done")?.isRunning)
     assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_done")?.isRunning)
 
-    val flushError = rejection(StreamingPipelineRegistry.flush("pipe_done"))
-    assertTrue(flushError is PipelineNotRunningException)
-    assertEquals("PIPELINE_NOT_RUNNING", (flushError as PipelineNotRunningException).code)
+    // Finished well: nothing left to flush.
+    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_done").get(1, TimeUnit.SECONDS))
     val resetError = rejection(StreamingPipelineRegistry.reset("pipe_done"))
     assertEquals("PIPELINE_NOT_RUNNING", (resetError as PipelineNotRunningException).code)
 
@@ -106,9 +105,10 @@ class StreamingPipelineRegistryCompletionTest {
 
     assertNull(StreamingPipelineRegistry.get("pipe_stop_path"))
     assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_stop_path")?.isRunning)
+    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_stop_path").get(1, TimeUnit.SECONDS))
     assertEquals(
       "PIPELINE_NOT_RUNNING",
-      (rejection(StreamingPipelineRegistry.flush("pipe_stop_path")) as PipelineNotRunningException).code,
+      (rejection(StreamingPipelineRegistry.reset("pipe_stop_path")) as PipelineNotRunningException).code,
     )
     worker.allowFinish()
   }
@@ -166,9 +166,10 @@ class StreamingPipelineRegistryCompletionTest {
     awaitRemoved("pipe_stop_err_status")
 
     assertNull(StreamingPipelineRegistry.getStatus("pipe_stop_err_status")?.error)
+    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_stop_err_status").get(1, TimeUnit.SECONDS))
     assertEquals(
       "PIPELINE_NOT_RUNNING",
-      (rejection(StreamingPipelineRegistry.flush("pipe_stop_err_status")) as PipelineNotRunningException).code,
+      (rejection(StreamingPipelineRegistry.reset("pipe_stop_err_status")) as PipelineNotRunningException).code,
     )
   }
 

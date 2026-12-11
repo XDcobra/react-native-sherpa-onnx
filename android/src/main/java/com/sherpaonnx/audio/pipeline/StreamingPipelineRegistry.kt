@@ -46,7 +46,7 @@ object StreamingPipelineRegistry {
   /**
    * Final status of pipelines that left the registry (completed, stopped or removed), newest
    * last, bounded. A stop or status call that arrives after the pipeline finished (a stop that
-   * raced the completion) resolves instead of "not found"; flush and reset reject like the JS
+   * raced the completion) resolves instead of "not found"; flush resolves too unless the pipeline failed; reset rejects like the JS
    * handle ([PipelineNotRunningException]); unknown ids stay unknown.
    */
   private const val MAX_FINISHED_PIPELINES = 256
@@ -183,9 +183,9 @@ object StreamingPipelineRegistry {
 
   fun flush(pipelineId: String): CompletableFuture<Unit> {
     val worker = pipelines[pipelineId]
-      ?: return notFoundOrFinished(pipelineId)
+      ?: return notFoundOrFinished(pipelineId, forFlush = true)
     // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
-    if (!worker.isRunning) return rejectFinished(pipelineId, finalStatusOf(pipelineId, worker))
+    if (!worker.isRunning) return finishedFlush(pipelineId, finalStatusOf(pipelineId, worker))
     return worker.flush()
   }
 
@@ -196,12 +196,16 @@ object StreamingPipelineRegistry {
     return worker.reset()
   }
 
-  private fun notFoundOrFinished(pipelineId: String): CompletableFuture<Unit> {
+  /** Flush on a finished pipeline: nothing left to flush when it ended well, the failure when it did not. */
+  private fun finishedFlush(pipelineId: String, finished: StreamingPipelineStatus): CompletableFuture<Unit> =
+    if (finished.error.isNullOrBlank()) CompletableFuture.completedFuture(Unit) else rejectFinished(pipelineId, finished)
+
+  private fun notFoundOrFinished(pipelineId: String, forFlush: Boolean = false): CompletableFuture<Unit> {
     val finished = getFinishedStatus(pipelineId)
       ?: return CompletableFuture<Unit>().also {
         it.completeExceptionally(PipelineNotFoundException(pipelineId))
       }
-    return rejectFinished(pipelineId, finished)
+    return if (forFlush) finishedFlush(pipelineId, finished) else rejectFinished(pipelineId, finished)
   }
 
   private fun rejectFinished(pipelineId: String, finished: StreamingPipelineStatus): CompletableFuture<Unit> =

@@ -12,8 +12,8 @@
 #include "../core/SherpaOnnx+StreamingPipeline.h"
 #include <string>
 
-// A flush or reset on a pipeline that already finished rejects like the JS handle: with the
-// stored error code when it failed, otherwise PIPELINE_NOT_RUNNING.
+// A reset on a pipeline that already finished rejects like the JS handle: with the stored error
+// code when it failed, otherwise PIPELINE_NOT_RUNNING. A flush resolves unless it failed.
 static void SherpaOnnxRejectFinishedPipelineControl(
     RCTPromiseRejectBlock reject, NSString *pipelineId, const StreamingPipelineStatus &finished)
 {
@@ -75,7 +75,11 @@ static void SherpaOnnxRejectFinishedPipelineControl(
         if (it == g_streaming_pipelines.end()) {
             StreamingPipelineStatus finished;
             if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
-                SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
+                if (finished.error.empty()) {
+                    resolve(nil); // finished well: nothing left to flush
+                } else {
+                    SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
+                }
                 return;
             }
             reject(@"PIPELINE_NOT_FOUND",
@@ -87,9 +91,13 @@ static void SherpaOnnxRejectFinishedPipelineControl(
 
     if (!worker->isRunning()) {
         // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
-        SherpaOnnxRejectFinishedPipelineControl(
-            reject, pipelineId,
-            so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker));
+        const StreamingPipelineStatus ended =
+            so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker);
+        if (ended.error.empty()) {
+            resolve(nil);
+        } else {
+            SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, ended);
+        }
         return;
     }
 
