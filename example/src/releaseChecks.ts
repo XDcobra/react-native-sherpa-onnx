@@ -2372,7 +2372,7 @@ async function pcmPauseChecks(): Promise<CaseResult[]> {
  *   player ends with AUDIO_BUFFER_INVALIDATED and the ingest stops feeding it (its `done`
  *   settles), without a microphone.
  */
-async function pcmLiveReleaseChecks(clip: FileSource): Promise<CaseResult[]> {
+async function pcmLiveReleaseChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const waitFor = async (cond: () => boolean, maxMs: number) => {
     for (let t = 0; t < maxMs && !cond(); t += 50) await sleep(50);
@@ -2439,14 +2439,24 @@ async function pcmLiveReleaseChecks(clip: FileSource): Promise<CaseResult[]> {
   {
     const live = await createEmptyLiveAudioBuffer({
       sampleRate: 16000,
-      ringMs: 1000,
+      ringMs: 500,
     });
-    // The player's cursor first, so the ingest blocks behind it (ring of 1 s).
+    // The player's cursor first, so the ingest blocks behind it (ring of 0.5 s). The source is
+    // the ~57 s four-speaker wav, far longer than the ring, so the ingest cannot finish before
+    // the player has consumed most of it.
     const player = await createPcmPlayer(live, { volume: 0 });
     let ingestSettled = false;
-    const ingest = await ingestFileToLiveAudioBuffer(live, clip, {
-      backpressure: 'block',
-    });
+    let ingestProgress = 0;
+    const ingest = await ingestFileToLiveAudioBuffer(
+      live,
+      fileSourceFromBundledPath(TEST_AUDIO_FILES.FOUR_SPEAKERS_ZH),
+      {
+        backpressure: 'block',
+        onProgress: (event) => {
+          ingestProgress = event.framesDecoded;
+        },
+      }
+    );
     ingest.done.then(
       () => {
         ingestSettled = true;
@@ -2456,11 +2466,13 @@ async function pcmLiveReleaseChecks(clip: FileSource): Promise<CaseResult[]> {
       }
     );
     try {
-      await sleep(200);
+      // Release only while the ingest provably runs: it has reported progress and not settled.
+      await waitFor(() => ingestProgress > 0 || ingestSettled, 3000);
+      await sleep(300);
       const before = ingestSettled;
       if (before) {
-        // The clip fits into the ring: the ingest finished before the release, so there is no
-        // running ingest to stop. A finished-then-released buffer plays to its end (see
+        // Last-resort guard: the ingest finished before the release, so there is no running
+        // ingest to stop. A finished-then-released buffer plays to its end (see
         // pcm_finished_then_released_plays_to_end), which is a different case.
         await releasePipelineAudioBuffer(live).catch(() => undefined);
         cases.push(
@@ -3786,7 +3798,7 @@ export async function runReleaseChecks(): Promise<void> {
         cases.push(...(await pcmRestartChecks()));
       });
       await step('pcm_live_release', async () => {
-        cases.push(...(await pcmLiveReleaseChecks(clip)));
+        cases.push(...(await pcmLiveReleaseChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -3825,7 +3837,7 @@ export async function runReleaseChecks(): Promise<void> {
       cases.push(...(await pcmRestartChecks()));
     });
     await step('pcm_live_release', async () => {
-      cases.push(...(await pcmLiveReleaseChecks(clip)));
+      cases.push(...(await pcmLiveReleaseChecks()));
     });
     await step('text_progress', async () => {
       cases.push(await textProgressCheck());
