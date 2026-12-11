@@ -33,7 +33,6 @@ protected:
   }
 
 private:
-  std::shared_ptr<PaLiveEntry> audioInput_;
   std::vector<std::shared_ptr<PaLiveEntry>> audioOutputs_;
   std::string separationInstanceId_;
 };

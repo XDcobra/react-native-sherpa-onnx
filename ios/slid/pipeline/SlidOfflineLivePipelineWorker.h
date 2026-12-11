@@ -28,7 +28,6 @@ protected:
   bool isOutputFinalized() const override { return isFinished(textOutput_) || isSegmentBufferFinished(targetSegmentsOutBufferId_); }
 
 private:
-  std::shared_ptr<PaLiveEntry> audioInput_;
   std::string audioInBufferId_;
   std::shared_ptr<TxtLiveEntry> textOutput_;
   std::string targetSegmentsOutBufferId_;

@@ -236,6 +236,21 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       error_ = "Unknown error in punctuation pipeline";
       errorCode_ = "PUNCTUATION_PIPELINE_FAILED";
     }
+    // The run is over: cursor and listener off and the input dropped, so a released buffer's
+    // storage is freed now, not when the worker object goes (release() repeats it under the
+    // same lock and finds nothing left).
+    {
+      std::lock_guard<std::mutex> releaseLock(releaseMutex_);
+      if (cursorId_ >= 0 && input_) {
+        input_->releaseSegmentCursor(cursorId_);
+        cursorId_ = -1;
+      }
+      if (appendListenerToken_ >= 0 && input_) {
+        input_->removeAppendListener(appendListenerToken_);
+        appendListenerToken_ = -1;
+      }
+      input_.reset();
+    }
     running.store(false);
     failPendingCommands();
   }

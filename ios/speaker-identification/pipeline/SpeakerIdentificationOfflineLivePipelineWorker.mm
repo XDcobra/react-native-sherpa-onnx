@@ -41,11 +41,10 @@ SpeakerIdentificationOfflineLivePipelineWorker::SpeakerIdentificationOfflineLive
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
-      audioInput,
+      std::move(audioInput),
       std::move(audioSegmentInputBufferId),
       nullptr
     ),
-    audioInput_(std::move(audioInput)),
     audioInBufferId_(std::move(audioInBufferId)),
     segmentsOutBufferId_(std::move(segmentsOutBufferId)),
     extractor_(std::move(extractor)),
@@ -57,7 +56,7 @@ void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput_ || !extractor_ || !manager_) {
+  if (!audioInput() || !extractor_ || !manager_) {
     throw std::runtime_error("Invalid SID live pipeline worker state");
   }
 
@@ -65,7 +64,7 @@ void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(
   const int frameCount = std::max(0, speech.endSample - speech.startSample);
   if (frameCount <= 0) return;
 
-  auto samples = audioInput_->getSamplesSlice(speech.startSample, frameCount);
+  auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
   auto embedding = extractor_->computeFromSamples(

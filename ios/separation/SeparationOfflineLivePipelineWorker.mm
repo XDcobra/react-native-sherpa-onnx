@@ -18,11 +18,10 @@ SeparationOfflineLivePipelineWorker::SeparationOfflineLivePipelineWorker(
 ) : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
-      audioInput,
+      std::move(audioInput),
       std::move(audioSegmentInputBufferId),
       nullptr
     ),
-    audioInput_(std::move(audioInput)),
     audioOutputs_(std::move(audioOutputs)),
     separationInstanceId_(std::move(separationInstanceId))
 {}
@@ -40,7 +39,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
   std::vector<float> samples;
   sherpaonnx::SeparationProcessResult processResult;
   try {
-    samples = audioInput_->getSamplesSlice(speech.startSample, frameCount);
+    samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
     if (samples.empty()) return;
 
     {

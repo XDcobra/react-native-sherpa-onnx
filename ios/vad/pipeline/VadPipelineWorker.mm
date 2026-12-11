@@ -131,6 +131,9 @@ void VadPipelineWorker::runLoop() {
     inputEntry_->removeAppendListener(appendListenerToken_);
     appendListenerToken_ = -1;
   }
+  // The run is over: drop the input so a released buffer's storage is freed now, not when the
+  // worker object goes (only this thread used it; the destructor runs after the join).
+  inputEntry_.reset();
 
   // Drain leftovers under the same lock as flush/reset enqueue, then clear running.
   {

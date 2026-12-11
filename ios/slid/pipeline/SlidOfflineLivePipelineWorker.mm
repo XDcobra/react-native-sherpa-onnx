@@ -41,11 +41,10 @@ SlidOfflineLivePipelineWorker::SlidOfflineLivePipelineWorker(
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
-      audioInput,
+      std::move(audioInput),
       std::move(audioSegmentInputBufferId),
       nullptr
     ),
-    audioInput_(std::move(audioInput)),
     audioInBufferId_(std::move(audioInBufferId)),
     textOutput_(std::move(textOutput)),
     targetSegmentsOutBufferId_(std::move(targetSegmentsOutBufferId)),
@@ -56,7 +55,7 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput_ || !textOutput_ || !slidState_ || !slidState_->isReady()) {
+  if (!audioInput() || !textOutput_ || !slidState_ || !slidState_->isReady()) {
     throw std::runtime_error("Invalid SLID live pipeline worker state");
   }
 
@@ -71,7 +70,7 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
     return;
   }
 
-  auto samples = audioInput_->getSamplesSlice(speech.startSample, frameCount);
+  auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
   const auto computed =

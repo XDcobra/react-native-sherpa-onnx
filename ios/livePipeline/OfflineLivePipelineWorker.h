@@ -64,6 +64,13 @@ public:
   void release() override;
 
 protected:
+  /**
+   * The live audio input the segments are read from (null without one, and after the run ended:
+   * the worker thread drops its inputs when the run ends, so a released buffer's storage is
+   * freed then, not when the worker object goes). Only the worker thread reads it.
+   */
+  const std::shared_ptr<PaLiveEntry> &audioInput() const { return audioInput_; }
+
   virtual void onSegmentCommitted(const CommittedSegmentRef &segment) = 0;
   void addUnitsWritten(int64_t units);
   virtual void onRelease() {}
@@ -149,6 +156,8 @@ private:
   void startWorkerThread();
   void detachCommitListener();
   void releaseCursors();
+  /** On the worker thread at the end of the run: listeners and cursors off, inputs dropped. */
+  void releaseInputs();
   void drainRemainingCommands();
   void detachSegmentationEngineSafe(bool flushFinal);
   void flushSegmentationEngineIfActive();

@@ -142,6 +142,9 @@ void KwsStreamingPipelineWorker::runLoop() {
     inputEntry_->removeAppendListener(appendListenerToken_);
     appendListenerToken_ = -1;
   }
+  // The run is over: drop the input so a released buffer's storage is freed now, not when the
+  // worker object goes (only this thread used it; the destructor runs after the join).
+  inputEntry_.reset();
   if (wrapper_) {
     wrapper_->releaseStream(streamId_);
   }

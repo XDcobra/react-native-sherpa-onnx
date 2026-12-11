@@ -76,6 +76,9 @@ void OfflineLivePipelineWorker::startWorkerThread() {
     } catch (...) {
       recordFailure(nullptr);
     }
+    // The run is over: free what the inputs hold now (a released input's storage), before the
+    // pipeline reports that it stopped.
+    releaseInputs();
     // Complete commands queued after runLoop drained but before running=false.
     {
       std::lock_guard<std::mutex> cmdLock(cmdMtx_);
@@ -436,6 +439,20 @@ void OfflineLivePipelineWorker::releaseCursors() {
     textInput_->releaseSegmentCursor(textCursorId_);
     textCursorId_ = -1;
   }
+}
+
+void OfflineLivePipelineWorker::releaseInputs() {
+  // release() repeats both after the join: each step runs once (tokens and cursors reset).
+  try {
+    detachCommitListener();
+  } catch (...) {
+  }
+  try {
+    releaseCursors();
+  } catch (...) {
+  }
+  audioInput_.reset();
+  textInput_.reset();
 }
 
 void OfflineLivePipelineWorker::drainRemainingCommands() {

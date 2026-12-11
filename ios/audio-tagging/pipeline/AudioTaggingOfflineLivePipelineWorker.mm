@@ -80,11 +80,10 @@ AudioTaggingOfflineLivePipelineWorker::AudioTaggingOfflineLivePipelineWorker(
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
-      audioInput,
+      std::move(audioInput),
       std::move(audioSegmentInputBufferId),
       nullptr
     ),
-    audioInput_(std::move(audioInput)),
     audioInBufferId_(std::move(audioInBufferId)),
     textOutput_(std::move(textOutput)),
     targetSegmentsOutBufferId_(std::move(targetSegmentsOutBufferId)),
@@ -96,7 +95,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput_ || !textOutput_ || !taggingState_ || !taggingState_->isReady()) {
+  if (!audioInput() || !textOutput_ || !taggingState_ || !taggingState_->isReady()) {
     throw std::runtime_error("Invalid audio tagging live pipeline worker state");
   }
 
@@ -111,7 +110,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
     return;
   }
 
-  auto samples = audioInput_->getSamplesSlice(speech.startSample, frameCount);
+  auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
   const auto computed = taggingState_->wrapper->compute(

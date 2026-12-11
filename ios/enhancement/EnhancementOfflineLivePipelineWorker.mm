@@ -17,11 +17,10 @@ EnhancementOfflineLivePipelineWorker::EnhancementOfflineLivePipelineWorker(
 ) : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
-      audioInput,
+      std::move(audioInput),
       std::move(audioSegmentInputBufferId),
       nullptr
     ),
-    audioInput_(std::move(audioInput)),
     audioOutput_(std::move(audioOutput)),
     enhancementInstanceId_(std::move(enhancementInstanceId))
 {}
@@ -43,7 +42,7 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
   const int frameCount = std::max(0, speech.endSample - speech.startSample);
   if (frameCount <= 0) return;
 
-  auto samples = audioInput_->getSamplesSlice(speech.startSample, frameCount);
+  auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
   sherpaonnx::EnhancedAudioResult result;

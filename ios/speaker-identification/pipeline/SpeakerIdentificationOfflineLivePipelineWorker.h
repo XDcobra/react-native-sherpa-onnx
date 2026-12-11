@@ -29,7 +29,6 @@ protected:
   bool isOutputFinalized() const override { return isSegmentBufferFinished(segmentsOutBufferId_); }
 
 private:
-  std::shared_ptr<PaLiveEntry> audioInput_;
   std::string audioInBufferId_;
   std::string segmentsOutBufferId_;
   std::shared_ptr<sherpaonnx::SpeakerEmbeddingExtractorWrapper> extractor_;

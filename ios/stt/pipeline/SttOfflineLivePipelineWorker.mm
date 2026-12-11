@@ -15,11 +15,10 @@ SttOfflineLivePipelineWorker::SttOfflineLivePipelineWorker(
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
-      audioInput,
+      std::move(audioInput),
       std::move(audioSegmentInputBufferId),
       nullptr
     ),
-    audioInput_(std::move(audioInput)),
     textOutput_(std::move(textOutput)),
     wrapper_(std::move(wrapper))
 {}
@@ -28,7 +27,7 @@ void SttOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput_ || !textOutput_ || !wrapper_) {
+  if (!audioInput() || !textOutput_ || !wrapper_) {
     throw std::runtime_error("Invalid STT live pipeline worker state");
   }
 
@@ -36,7 +35,7 @@ void SttOfflineLivePipelineWorker::onSegmentCommitted(
   const int frameCount = std::max(0, speech.endSample - speech.startSample);
   if (frameCount <= 0) return;
 
-  auto samples = audioInput_->getSamplesSlice(speech.startSample, frameCount);
+  auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
   auto result = wrapper_->transcribeSamples(
