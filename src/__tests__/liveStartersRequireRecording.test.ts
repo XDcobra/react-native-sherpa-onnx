@@ -18,74 +18,81 @@ describe('live pipeline starters require recording buffers', () => {
     );
   });
 
-  it('Android VAD rejects a finalized input and output', () => {
-    const codes = read(
-      'android/src/main/java/com/sherpaonnx/vad/core/VadErrorCodes.kt'
+  // The streaming starters check their buffers through the shared C++ (LiveStartCodes.h):
+  // both buffers need RECORDING, and the start's table carries the module code.
+  const startCodes = read('android/src/main/cpp/common/LiveStartCodes.h');
+  const tableOf = (name: string) => {
+    const m = new RegExp(
+      `inline constexpr StartCodes ${name}(?: = SO_START_CODES\\("(\\w+)"\\)|\\{([^}]*)\\})`
+    ).exec(startCodes);
+    if (!m) throw new Error(`table ${name} not found`);
+    if (m[1]) return `${m[1]}_BUFFER_NOT_RECORDING`;
+    // Field order: notFound, kindMismatch, notRecording, sampleRate, channels.
+    return [...m[2]!.matchAll(/"(\w+)"/g)].map((x) => x[1])[2];
+  };
+  /** Number of RECORDING needs in the spec `name` of a Kotlin starter. */
+  const kotlinNeeds = (src: string, name: string) => {
+    const spec = new RegExp(
+      `val ${name} =\\s+LiveStartSpec\\(([\\s\\S]*?)\\n\\s{6}\\)`
+    ).exec(src)?.[1];
+    if (!spec) throw new Error(`spec ${name} not found`);
+    return (spec.match(/LiveBufNeed\.RECORDING/g) ?? []).length;
+  };
+  /** Number of RECORDING needs in the BufSpec array before `buf_acquire_start(<table>`. */
+  const iosNeeds = (src: string, table: string) => {
+    const at = src.indexOf(`buf_acquire_start(so_start_codes::${table},`);
+    if (at < 0) throw new Error(`${table} start not found`);
+    const specs = src.slice(src.lastIndexOf('const BufSpec specs[]', at), at);
+    return (specs.match(/sobuf::Need::Recording/g) ?? []).length;
+  };
+
+  it('the start tables carry the module codes', () => {
+    expect(tableOf('kVad')).toBe('VAD_BUFFER_NOT_RECORDING');
+    expect(tableOf('kDiarization')).toBe('DIARIZATION_BUFFER_NOT_RECORDING');
+    expect(tableOf('kEnhancementOnline')).toBe(
+      'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING'
     );
-    expect(codes).toContain(
-      'BUFFER_NOT_RECORDING = "VAD_BUFFER_NOT_RECORDING"'
-    );
-    const src = read(
-      'android/src/main/java/com/sherpaonnx/vad/facade/SherpaOnnxVadHelper.kt'
-    );
-    expect(src).toContain('inEntry.state != ');
-    expect(src).toContain('outEntry.state != ');
-    expect(src.match(/VadErrorCodes\.BUFFER_NOT_RECORDING/g)).toHaveLength(2);
   });
 
-  it('Android streaming diarization rejects a finalized input and output', () => {
-    const codes = read(
-      'android/src/main/java/com/sherpaonnx/diarization/core/DiarizationErrorCodes.kt'
-    );
-    expect(codes).toContain(
-      'DIARIZATION_BUFFER_NOT_RECORDING = "DIARIZATION_BUFFER_NOT_RECORDING"'
-    );
-    const src = read(
-      'android/src/main/java/com/sherpaonnx/diarization/facade/SherpaOnnxDiarizationHelper.kt'
-    );
-    expect(src.match(/DIARIZATION_BUFFER_NOT_RECORDING/g)).toHaveLength(2);
-  });
-
-  it('iOS VAD and streaming diarization reject a finalized input and output', () => {
-    const vad = read('ios/vad/bridge/SherpaOnnx+VAD.mm');
-    expect(vad.match(/@"VAD_BUFFER_NOT_RECORDING"/g)).toHaveLength(2);
-    expect(vad).toContain('liveAudio->state != PaLiveEntry::RECORDING');
-    expect(vad).toContain('segEntry->state == SegLiveEntry::RECORDING');
-    const diar = read(
-      'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm'
-    );
-    expect(diar.match(/@"DIARIZATION_BUFFER_NOT_RECORDING"/g)).toHaveLength(2);
-    expect(diar).toContain('inEntry->state != PaLiveEntry::RECORDING');
-    expect(diar).toContain('segEntry->state == SegLiveEntry::RECORDING');
-    // The segment state is read under the entry lock, outside g_seg_mutex.
-    for (const src of [vad, diar]) {
-      expect(src).toContain(
-        'std::lock_guard<std::mutex> entryLock(segEntry->lock)'
-      );
-      expect(src).not.toContain('segIt->second->state');
-    }
-  });
-
-  it('streaming enhancement rejects a finalized input and output with the same code on both platforms', () => {
-    const android = read(
-      'android/src/main/java/com/sherpaonnx/enhancement/facade/SherpaOnnxEnhancementHelper.kt'
-    );
-    expect(android).toContain('inputEntry.state != LiveEntry.State.RECORDING');
-    expect(android).toContain('outputEntry.state != LiveEntry.State.RECORDING');
+  it('Android VAD, streaming diarization and enhancement need a recording input and output', () => {
+    const J = 'android/src/main/java/com/sherpaonnx/';
     expect(
-      android.match(
-        /ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING,\s+"(Input|Output) buffer is not in recording state"/g
-      )
-    ).toHaveLength(2);
-    const ios = read('ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm');
-    expect(ios).toContain('inputEntry->state != PaLiveEntry::RECORDING');
-    expect(ios).toContain('outputEntry->state != PaLiveEntry::RECORDING');
+      kotlinNeeds(read(`${J}vad/facade/SherpaOnnxVadHelper.kt`), 'VAD_START')
+    ).toBe(2);
     expect(
-      ios.match(
-        /@"ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING", @"(Input|Output) buffer is not in recording state"/g
+      kotlinNeeds(
+        read(`${J}diarization/facade/SherpaOnnxDiarizationHelper.kt`),
+        'DIARIZATION_START'
       )
-    ).toHaveLength(2);
-    expect(ios).not.toContain('Input buffer is already finalized');
+    ).toBe(2);
+    expect(
+      kotlinNeeds(
+        read(`${J}enhancement/facade/SherpaOnnxEnhancementHelper.kt`),
+        'ENHANCEMENT_ONLINE_START'
+      )
+    ).toBe(2);
+  });
+
+  it('iOS VAD, streaming diarization and enhancement need a recording input and output', () => {
+    expect(iosNeeds(read('ios/vad/bridge/SherpaOnnx+VAD.mm'), 'kVad')).toBe(2);
+    expect(
+      iosNeeds(
+        read('ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm'),
+        'kDiarization'
+      )
+    ).toBe(2);
+    expect(
+      iosNeeds(
+        read('ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm'),
+        'kEnhancementOnline'
+      )
+    ).toBe(2);
+    // The shared check reads a segment buffer's state under the entry lock.
+    const access = read('android/src/main/cpp/common/BufAccess.cpp');
+    expect(access).toContain('std::lock_guard<std::mutex> lock(live->lock);');
+  });
+
+  it('streaming enhancement documents its not-recording code', () => {
     expect(read('src/enhancement/streamingTypes.ts')).toContain(
       'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING'
     );
@@ -98,13 +105,15 @@ describe('live pipeline starters require recording buffers', () => {
     const android = read(
       'android/src/main/java/com/sherpaonnx/vad/facade/SherpaOnnxVadHelper.kt'
     );
+    const androidCheck = android.indexOf('promise.withLiveStart(VAD_START');
+    expect(androidCheck).toBeGreaterThan(0);
     expect(
       android.indexOf('stopAndRemovePipelineInternal(oldPid)')
-    ).toBeGreaterThan(android.indexOf('VadErrorCodes.BUFFER_NOT_RECORDING'));
+    ).toBeGreaterThan(androidCheck);
     const ios = read('ios/vad/bridge/SherpaOnnx+VAD.mm');
-    expect(ios.indexOf('staleWorker->stop()')).toBeGreaterThan(
-      ios.indexOf('@"VAD_BUFFER_NOT_RECORDING"')
-    );
+    const iosCheck = ios.indexOf('buf_acquire_start(so_start_codes::kVad');
+    expect(iosCheck).toBeGreaterThan(0);
+    expect(ios.indexOf('staleWorker->stop()')).toBeGreaterThan(iosCheck);
   });
 
   it('Android offline STT and punctuation live overloads reject like iOS', () => {

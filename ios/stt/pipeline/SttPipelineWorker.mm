@@ -29,6 +29,7 @@ SttPipelineWorker::SttPipelineWorker(
   sherpaonnx::OnlineSttWrapper *wrapper,
   const std::string &streamId,
   std::shared_ptr<PaLiveEntry> inputEntry,
+  int inputCursorId,
   std::shared_ptr<TxtLiveEntry> outputEntry,
   int chunkSize
 )
@@ -38,21 +39,22 @@ SttPipelineWorker::SttPipelineWorker(
     outputEntry_(std::move(outputEntry)),
     chunkSize_(std::max(1, chunkSize))
 {
+  cursorId_ = inputCursorId;
   pipelineId = std::string("stt_") +
     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 }
 
 SttPipelineWorker::~SttPipelineWorker() {
   release();
+  // A worker that never ran still owns the cursor the start handed it.
+  if (cursorId_ >= 0 && inputEntry_) {
+    inputEntry_->releaseCursor(cursorId_);
+    cursorId_ = -1;
+  }
 }
 
 void SttPipelineWorker::start() {
   running.store(true);
-  cursorId_ = inputEntry_->createCursorHandle();
-  if (cursorId_ < 0) {
-    running.store(false);
-    throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the input live buffer was moved or released");
-  }
 
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {
     cv_.notify_one();

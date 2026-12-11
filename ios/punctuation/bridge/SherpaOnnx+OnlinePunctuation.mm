@@ -9,6 +9,8 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "TextRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "TxtMetaBridge.h"
 #include "../../punctuation/core/PunctuationBridgeState.h"
 #include "../../punctuation/core/PunctuationTextInputNormalization.hpp"
@@ -34,8 +36,6 @@ static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
 static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
-static NSString *kTxtKind = @"TEXT_BUFFER_KIND_MISMATCH";
-static NSString *kTxtState = @"TEXT_INVALID_STATE";
 
 static void FillPunctuationModelPathsFromDict(
     NSDictionary *dict,
@@ -96,12 +96,15 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   PunctuationPipelineWorker(
       std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper> engine,
       std::shared_ptr<TxtLiveEntry> input,
+      int inputCursorId,
       std::shared_ptr<TxtLiveEntry> output,
       std::string textInputNormalization)
       : engine_(std::move(engine)),
         input_(std::move(input)),
         output_(std::move(output)),
         textInputNormalization_(std::move(textInputNormalization)) {
+    // The input segment cursor the start opened (StartLease); release() gives it back.
+    cursorId_ = inputCursorId;
     pipelineId = "punct_pipeline_" + punct_uuid();
   }
 
@@ -109,7 +112,6 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
 
   void start() override {
     running.store(true);
-    cursorId_ = input_->createSegmentCursor();
     appendListenerToken_ = input_->addAppendListener([this]() {
       {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -579,27 +581,38 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   }
   auto engine = state->wrapper;
 
-  auto input = txt_get_live_entry(inputBufferId.UTF8String ?: "");
-  auto output = txt_get_live_entry(outputBufferId.UTF8String ?: "");
-  if (!input || !output) {
-    reject(kTxtKind, @"Streaming punctuation requires live text input and output buffers", nil);
-    return;
-  }
-  if (input->state != TxtLiveEntry::RECORDING || output->state != TxtLiveEntry::RECORDING) {
-    reject(kTxtState, @"Streaming punctuation buffers must be recording live text buffers", nil);
+  // Buffers, in one shared check (lookup, state) that also opens the input segment cursor. It
+  // holds no lock when it returns.
+  const BufSpec specs[] = {
+      {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
+      {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
+  };
+  const std::string ids[] = {inputBufferId.UTF8String ?: "", outputBufferId.UTF8String ?: ""};
+  StartLease lease;
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kPunctuationOnline, specs, ids, 2, &lease),
+                       reject)) {
     return;
   }
 
   const std::string normalization =
       punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
   auto worker = std::make_shared<PunctuationPipelineWorker>(
-      engine, input, output, normalization);
+      engine, lease.liveText(0), lease.cursor(0), lease.liveText(1), normalization);
+  // The worker owns the cursor from here on (it releases it even if it never runs).
+  lease.claimCursor(0);
   std::string pid = worker->pipelineId;
   {
     std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
     g_streaming_pipelines[pid] = worker;
   }
-  worker->start();
+  try {
+    worker->start();
+  } catch (...) {
+    // A worker that did not start leaves no pipeline behind.
+    std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
+    g_streaming_pipelines.erase(pid);
+    throw;
+  }
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
   resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
   });

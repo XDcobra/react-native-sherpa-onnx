@@ -5,6 +5,8 @@
 
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "ort/NativeRunGuard.h"
 #include "../pipeline/VadPipelineWorker.h"
@@ -433,11 +435,6 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     reject(@"VAD_INVALID_ARGUMENT", @"audioInBufferId and segmentOutBufferId are required", nil);
     return;
   }
-  if (![audioInBufferId hasPrefix:@"live_"] || ![segmentOutBufferId hasPrefix:@"seg_live_"]) {
-    reject(@"VAD_BUFFER_KIND_MISMATCH", @"VAD live pipeline requires live audio + live segment buffers", nil);
-    return;
-  }
-
   std::string iid = [instanceId UTF8String];
   std::string aid = [audioInBufferId UTF8String];
   std::string sid = [segmentOutBufferId UTF8String];
@@ -453,49 +450,28 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     cfg = it->second;
   }
 
-  auto liveAudio = pa_get_live_entry(aid);
-  if (!liveAudio) {
-    if (pa_is_live_invalidated(aid)) {
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInBufferId],
-             nil);
-    } else {
-      reject(@"VAD_BUFFER_NOT_FOUND",
-             [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInBufferId], nil);
-    }
-    return;
-  }
-  std::shared_ptr<SegLiveEntry> segEntry;
-  {
-    std::lock_guard<std::mutex> segLock(g_seg_mutex);
-    auto segIt = g_seg_live.find(sid);
-    if (segIt == g_seg_live.end()) {
-      reject(@"VAD_BUFFER_NOT_FOUND",
-             [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentOutBufferId], nil);
-      return;
-    }
-    segEntry = segIt->second;
-  }
-  if (liveAudio->state != PaLiveEntry::RECORDING) {
-    reject(@"VAD_BUFFER_NOT_RECORDING",
-           [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
-    return;
-  }
-  bool segRecording;
-  {
-    std::lock_guard<std::mutex> entryLock(segEntry->lock);
-    segRecording = segEntry->state == SegLiveEntry::RECORDING;
-  }
-  if (!segRecording) {
-    reject(@"VAD_BUFFER_NOT_RECORDING",
-           [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentOutBufferId], nil);
-    return;
-  }
-  const int chunkSize = ([options[@"chunkSize"] respondsToSelector:@selector(intValue)] ? MAX(1, [options[@"chunkSize"] intValue]) : 512);
   if (!cfg.runtime) {
     reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
     return;
   }
+
+  if (![audioInBufferId hasPrefix:@"live_"] || ![segmentOutBufferId hasPrefix:@"seg_live_"]) {
+    reject(@"VAD_BUFFER_KIND_MISMATCH", @"VAD live pipeline requires live audio + live segment buffers", nil);
+    return;
+  }
+  // Buffers, in one shared check (lookup, moved, state) that also opens the input cursor. It
+  // holds no lock when it returns.
+  const BufSpec specs[] = {
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording},
+  };
+  const std::string ids[] = {aid, sid};
+  StartLease lease;
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kVad, specs, ids, 2, &lease), reject)) {
+    return;
+  }
+  const int chunkSize = ([options[@"chunkSize"] respondsToSelector:@selector(intValue)] ? MAX(1, [options[@"chunkSize"] intValue]) : 512);
+  // Busy, after the buffers: the old pipeline of the instance stops.
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
     auto pit = g_vad_instance_to_pipeline.find(iid);
@@ -509,7 +485,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
 
   auto worker = std::make_shared<VadPipelineWorker>(
     iid,
-    liveAudio,
+    lease.liveAudio(0),
+    lease.cursor(0),
     VadPipelineWorker::Config{
       cfg.sampleRate,
       chunkSize,
@@ -553,6 +530,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       });
     }
   );
+  // The worker owns the cursor from here on (it releases it even if it never runs).
+  lease.claimCursor(0);
 
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
@@ -566,16 +545,15 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
 
   try {
     worker->start();
-  } catch (const PaBufferInvalidatedError &e) {
-    // Moved or released between the lookup above and the worker's cursor.
-    {
-      std::lock_guard<std::mutex> lock(g_vad_mutex);
-      g_vad_pipelines.erase(worker->pipelineId);
-      g_vad_instance_to_pipeline.erase(iid);
+  } catch (...) {
+    // A worker that did not start leaves no pipeline behind for the instance.
+    std::lock_guard<std::mutex> lock(g_vad_mutex);
+    g_vad_pipelines.erase(worker->pipelineId);
+    auto pit = g_vad_instance_to_pipeline.find(iid);
+    if (pit != g_vad_instance_to_pipeline.end() && pit->second == worker->pipelineId) {
+      g_vad_instance_to_pipeline.erase(pit);
     }
-    reject(@"AUDIO_BUFFER_INVALIDATED",
-           [NSString stringWithUTF8String:e.what()] ?: @"Input live buffer is invalidated", nil);
-    return;
+    throw;
   }
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
   });

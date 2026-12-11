@@ -9,7 +9,6 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -18,6 +17,13 @@ import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.kws.core.KwsErrorCodes
 import com.sherpaonnx.kws.pipeline.KwsStreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -64,7 +70,6 @@ internal class SherpaOnnxKwsHelper(
     }
 
     try {
-      val sampleRate = 16000
       val keywordsScore = optionFloat(options, "keywordsScore", 1.5f)
       val keywordsThreshold = optionFloat(options, "keywordsThreshold", 0.25f)
       val maxActivePaths = optionInt(options, "maxActivePaths", 4)
@@ -100,6 +105,13 @@ internal class SherpaOnnxKwsHelper(
         return
       }
 
+      // The spotter's own input rate, as iOS reads it from the same engine wrapper.
+      val sampleRate = (raw?.get("sampleRate") as? Number)?.toInt() ?: 0
+      if (sampleRate <= 0) {
+        nativeUnload(instanceId)
+        promise.reject(ERROR_INIT, "Keyword spotting init gave no sample rate")
+        return
+      }
       val inst = KwsInstance(
         sampleRate = sampleRate,
         keywordsFile = paths.getValue("keywords"),
@@ -161,141 +173,108 @@ internal class SherpaOnnxKwsHelper(
         return
       }
 
-      val inputEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (inputEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live audio buffer", "KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-        )
-        return
-      }
-
-      val outputEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
-      if (outputEntry == null) {
-        promise.reject(
-          "KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND",
-          "Output live text buffer not found: $textOutLiveBufferId",
-        )
-        return
-      }
-
-      if (inputEntry.kind != "livePcmBuffer") {
-        promise.reject("KWS_PIPELINE_BUFFER_KIND_MISMATCH", "Input buffer must be a live audio buffer")
-        return
-      }
-
-      if (inputEntry.state != LiveEntry.State.RECORDING) {
-        promise.reject("KWS_PIPELINE_BUFFER_NOT_RECORDING", "Input audio buffer is not in recording state")
-        return
-      }
-
-      if (outputEntry.state != com.sherpaonnx.text.pipeline.LiveTextEntry.State.RECORDING) {
-        promise.reject("KWS_PIPELINE_BUFFER_NOT_RECORDING", "Output text buffer is not in recording state")
-        return
-      }
-
-      if (inputEntry.sampleRate != inst.sampleRate) {
-        promise.reject(
-          "KWS_PIPELINE_SAMPLE_RATE_MISMATCH",
-          "Input buffer sample rate (${inputEntry.sampleRate}) does not match spotter sample rate (${inst.sampleRate})",
-        )
-        return
-      }
-
-      synchronized(inst) {
-        val existingPipelineId = inst.activePipelineId
-        if (!existingPipelineId.isNullOrBlank()) {
-          val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
-          if (existingWorker != null && existingWorker.isRunning) {
-            promise.reject(
-              "KWS_PIPELINE_ALREADY_RUNNING",
-              "Keyword spotting pipeline already running for instance: $instanceId",
-            )
-            return
+      promise.withLiveStart(
+        KWS_START,
+        arrayOf(audioInLiveBufferId, textOutLiveBufferId),
+        intArrayOf(inst.sampleRate, 0),
+      ) { lease ->
+        synchronized(inst) {
+          val existingPipelineId = inst.activePipelineId
+          if (!existingPipelineId.isNullOrBlank()) {
+            val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
+            if (existingWorker != null && existingWorker.isRunning) {
+              promise.reject(
+                "KWS_PIPELINE_ALREADY_RUNNING",
+                "Keyword spotting pipeline already running for instance: $instanceId",
+              )
+              return
+            }
+            StreamingPipelineRegistry.remove(existingPipelineId)
+            inst.activePipelineId = null
           }
-          StreamingPipelineRegistry.remove(existingPipelineId)
-          inst.activePipelineId = null
         }
-      }
 
-      val pipelineId = UUID.randomUUID().toString()
-      val streamId = "kws_stream_$pipelineId"
-      val keywordsOverride = normalizeCreateStreamKeywords(keywords?.trim().orEmpty())
-      val overrideLines = if (keywordsOverride.isEmpty()) {
-        0
-      } else {
-        keywordsOverride.count { it == '/' } + 1
-      }
-      Log.i(
-        TAG,
-        "$PREFIX createStream begin instanceId=$instanceId streamId=$streamId " +
-          "keywordsOverrideChars=${keywordsOverride.length} " +
-          "keywordsOverrideLines=$overrideLines " +
-          "keywordsOverridePreview=${keywordsOverride.take(160).ifEmpty { "(empty→keywordsFile)" }} " +
-          "keywordsFile=${inst.keywordsFile}",
-      )
-
-      val created = nativeCreateStream(instanceId, streamId, keywordsOverride)
-      if (!created) {
-        Log.e(
+        val pipelineId = UUID.randomUUID().toString()
+        val streamId = "kws_stream_$pipelineId"
+        val keywordsOverride = normalizeCreateStreamKeywords(keywords?.trim().orEmpty())
+        val overrideLines = if (keywordsOverride.isEmpty()) {
+          0
+        } else {
+          keywordsOverride.count { it == '/' } + 1
+        }
+        Log.i(
           TAG,
-          "$PREFIX createStream failed instanceId=$instanceId " +
-            "preview=${keywordsOverride.take(160)}",
+          "$PREFIX createStream begin instanceId=$instanceId streamId=$streamId " +
+            "keywordsOverrideChars=${keywordsOverride.length} " +
+            "keywordsOverrideLines=$overrideLines " +
+            "keywordsOverridePreview=${keywordsOverride.take(160).ifEmpty { "(empty→keywordsFile)" }} " +
+            "keywordsFile=${inst.keywordsFile}",
         )
-        promise.reject(
-          "PIPELINE_FAILED",
-          "Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. " +
-            "Omit keywords to use the engine keywords file, or pass only in-vocabulary tokens.",
+
+        val created = nativeCreateStream(instanceId, streamId, keywordsOverride)
+        if (!created) {
+          Log.e(
+            TAG,
+            "$PREFIX createStream failed instanceId=$instanceId " +
+              "preview=${keywordsOverride.take(160)}",
+          )
+          promise.reject(
+            "PIPELINE_FAILED",
+            "Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. " +
+              "Omit keywords to use the engine keywords file, or pass only in-vocabulary tokens.",
+          )
+          return
+        }
+        val labels = extractKeywordLabels(keywordsOverride)
+
+        val worker = KwsStreamingPipelineWorker(
+          pipelineId = pipelineId,
+          instanceId = instanceId,
+          streamId = streamId,
+          inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+          inputCursorId = lease.cursor(0),
+          outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
+          sampleRate = inst.sampleRate,
+          chunkSize = chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE,
         )
-        return
-      }
-      val labels = extractKeywordLabels(keywordsOverride)
 
-      val worker = KwsStreamingPipelineWorker(
-        pipelineId = pipelineId,
-        instanceId = instanceId,
-        streamId = streamId,
-        inputEntry = inputEntry,
-        outputEntry = outputEntry,
-        sampleRate = inst.sampleRate,
-        chunkSize = chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE,
-      )
-
-      try {
-        StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-          emitPipelineCompletedEvent(completion)
-          synchronized(inst) {
-            if (inst.activePipelineId == pipelineId) {
-              inst.activePipelineId = null
+        try {
+          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+            emitPipelineCompletedEvent(completion)
+            synchronized(inst) {
+              if (inst.activePipelineId == pipelineId) {
+                inst.activePipelineId = null
+              }
             }
           }
+        } catch (e: Throwable) {
+          // The worker never ran, so nothing else releases the stream created above.
+          try {
+            nativeReleaseStream(instanceId, streamId)
+          } catch (_: Throwable) {
+          }
+          throw e
         }
-      } catch (e: Throwable) {
-        // The worker never ran (its input buffer was moved or released, or the start failed
-        // for any other reason), so nothing else releases the stream created above.
-        try {
-          nativeReleaseStream(instanceId, streamId)
-        } catch (_: Throwable) {
+        lease.claimCursor(0)
+
+        synchronized(inst) {
+          inst.activePipelineId = pipelineId
         }
-        throw e
-      }
 
-      synchronized(inst) {
-        inst.activePipelineId = pipelineId
+        Log.i(
+          TAG,
+          "$PREFIX pipeline start instanceId=$instanceId pipelineId=$pipelineId " +
+            "chunkSize=${chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE} " +
+            "streamId=$streamId " +
+            "keywordsOverrideChars=${keywordsOverride.length} " +
+            "keywordsOverrideLines=$overrideLines " +
+            "keywordLabels=${labels.joinToString("|").ifEmpty { "(none/file)" }} " +
+            "keywordsFile=${inst.keywordsFile}",
+        )
+        promise.resolve(
+          Arguments.createMap().apply { putString("pipelineId", pipelineId) },
+        )
       }
-
-      Log.i(
-        TAG,
-        "$PREFIX pipeline start instanceId=$instanceId pipelineId=$pipelineId " +
-          "chunkSize=${chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE} " +
-          "streamId=$streamId " +
-          "keywordsOverrideChars=${keywordsOverride.length} " +
-          "keywordsOverrideLines=$overrideLines " +
-          "keywordLabels=${labels.joinToString("|").ifEmpty { "(none/file)" }} " +
-          "keywordsFile=${inst.keywordsFile}",
-      )
-      promise.resolve(
-        Arguments.createMap().apply { putString("pipelineId", pipelineId) },
-      )
     } catch (e: NativeOutOfMemoryException) {
       Log.e(TAG, "$PREFIX startKwsPipeline out of memory: ${e.message}", e)
       promise.reject(
@@ -303,8 +282,6 @@ internal class SherpaOnnxKwsHelper(
         "Not enough memory to start keyword spotting pipeline (${e.message})",
         e,
       )
-    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX startKwsPipeline failed: ${e.message}", e)
       promise.reject(
@@ -431,6 +408,19 @@ internal class SherpaOnnxKwsHelper(
     if (options.hasKey(key) && !options.isNull(key)) options.getBoolean(key) else fallback
 
   companion object {
+    /** Live audio in (cursor, spotter rate) and live text out, both recording. */
+    private val KWS_START =
+      LiveStartSpec(
+        StartCodesId.Kws,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_TEXT,
+          LiveBufRole.OUT,
+          LiveBufNeed.RECORDING,
+          codesId = StartCodesId.KwsTextOut,
+        ),
+      )
+
     private const val TAG = "SherpaOnnxKws"
     private const val PREFIX = "[SherpaOnnx:kws]"
     private const val ERROR_INIT = "KWS_INIT_FAILED"

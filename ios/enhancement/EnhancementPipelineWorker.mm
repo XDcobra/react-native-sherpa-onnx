@@ -6,27 +6,29 @@
 EnhancementPipelineWorker::EnhancementPipelineWorker(
   std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper,
   std::shared_ptr<PaLiveEntry> inputEntry,
+  int inputCursorId,
   std::shared_ptr<PaLiveEntry> outputEntry
 )
   : wrapper_(wrapper),
     inputEntry_(std::move(inputEntry)),
     outputEntry_(std::move(outputEntry))
 {
+  cursorId_ = inputCursorId;
   pipelineId = std::string("enhancement_") +
     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 }
 
 EnhancementPipelineWorker::~EnhancementPipelineWorker() {
   release();
+  // A worker that never ran still owns the cursor the start handed it.
+  if (cursorId_ >= 0 && inputEntry_) {
+    inputEntry_->releaseCursor(cursorId_);
+    cursorId_ = -1;
+  }
 }
 
 void EnhancementPipelineWorker::start() {
   running.store(true);
-  cursorId_ = inputEntry_->createCursorHandle();
-  if (cursorId_ < 0) {
-    running.store(false);
-    throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the input live buffer was moved or released");
-  }
 
   // Register append listener for zero-latency wakeup (token-based)
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {

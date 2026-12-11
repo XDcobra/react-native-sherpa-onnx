@@ -16,6 +16,7 @@ std::string MakePipelineId() {
 VadPipelineWorker::VadPipelineWorker(
   const std::string &instanceId,
   std::shared_ptr<PaLiveEntry> inputEntry,
+  int inputCursorId,
   Config config,
   EventEmitter emitEvent
 )
@@ -24,6 +25,7 @@ VadPipelineWorker::VadPipelineWorker(
     config_(std::move(config)),
     emitEvent_(std::move(emitEvent))
 {
+  cursorId_ = inputCursorId;
   config_.chunkSize = std::max(1, config_.chunkSize);
   config_.sampleRate = std::max(1, config_.sampleRate);
   pipelineId = MakePipelineId();
@@ -31,6 +33,11 @@ VadPipelineWorker::VadPipelineWorker(
 
 VadPipelineWorker::~VadPipelineWorker() {
   release();
+  // A worker that never ran still owns the cursor the start handed it.
+  if (cursorId_ >= 0 && inputEntry_) {
+    inputEntry_->releaseCursor(cursorId_);
+    cursorId_ = -1;
+  }
 }
 
 void VadPipelineWorker::start() {
@@ -39,11 +46,6 @@ void VadPipelineWorker::start() {
   }
   config_.runtime->reset();
   running.store(true);
-  cursorId_ = inputEntry_->createCursorHandle();
-  if (cursorId_ < 0) {
-    running.store(false);
-    throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the input live buffer was moved or released");
-  }
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {
     cv_.notify_one();
   });

@@ -4,6 +4,8 @@
 
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../EnhancementPipelineWorker.h"
@@ -75,62 +77,24 @@
     wrapper = enhIt->second->wrapper;
   }
 
-  std::shared_ptr<PaLiveEntry> inputEntry;
-  std::shared_ptr<PaLiveEntry> outputEntry;
-  {
-    std::lock_guard<std::mutex> paLock(g_pa_mutex);
-
-    auto inIt = g_pa_live.find(inputIdStr);
-    if (inIt == g_pa_live.end()) {
-      if (g_pa_invalidated_live_ids.find(inputIdStr) != g_pa_invalidated_live_ids.end()) {
-        reject(@"AUDIO_BUFFER_INVALIDATED",
-               [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", inputBufferId],
-               nil);
-      } else {
-        reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Input live buffer not found: %@", inputBufferId],
-               nil);
-      }
-      return;
-    }
-    inputEntry = inIt->second;
-
-    auto outIt = g_pa_live.find(outputIdStr);
-    if (outIt == g_pa_live.end()) {
-      if (g_pa_invalidated_live_ids.find(outputIdStr) != g_pa_invalidated_live_ids.end()) {
-        reject(@"AUDIO_BUFFER_INVALIDATED",
-               [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", outputBufferId],
-               nil);
-      } else {
-        reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Output live buffer not found: %@", outputBufferId],
-               nil);
-      }
-      return;
-    }
-    outputEntry = outIt->second;
-  }
-
-  if (inputEntry->state != PaLiveEntry::RECORDING) {
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING", @"Input buffer is not in recording state", nil);
-    return;
-  }
-  if (outputEntry->state != PaLiveEntry::RECORDING) {
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING", @"Output buffer is not in recording state", nil);
+  // Buffers, in one shared check (lookup, moved, state, input rate) that also opens the input
+  // cursor. It holds no lock when it returns, so the reject below runs under none.
+  const BufSpec specs[] = {
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
+     {wrapper->getSampleRate(), 0}, /*openCursor=*/true},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording},
+  };
+  const std::string ids[] = {inputIdStr, outputIdStr};
+  StartLease lease;
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kEnhancementOnline, specs, ids, 2, &lease),
+                       reject)) {
     return;
   }
 
-  int modelSr = wrapper->getSampleRate();
-  if (inputEntry->sampleRate != modelSr) {
-    reject(@"ENHANCEMENT_FAILED",
-           [NSString stringWithFormat:@"Input buffer sample rate (%d) does not match model sample rate (%d)",
-                                      inputEntry->sampleRate,
-                                      modelSr],
-           nil);
-    return;
-  }
-
-  auto worker = std::make_shared<EnhancementPipelineWorker>(wrapper, inputEntry, outputEntry);
+  auto worker = std::make_shared<EnhancementPipelineWorker>(
+      wrapper, lease.liveAudio(0), lease.cursor(0), lease.liveAudio(1));
+  // The worker owns the cursor from here on (it releases it even if it never runs).
+  lease.claimCursor(0);
   std::string pid = worker->pipelineId;
 
   {
@@ -140,15 +104,11 @@
 
   try {
     worker->start();
-  } catch (const PaBufferInvalidatedError &e) {
-    // Moved or released between the lookup above and the worker's cursor.
-    {
-      std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines.erase(pid);
-    }
-    reject(@"AUDIO_BUFFER_INVALIDATED",
-           [NSString stringWithUTF8String:e.what()] ?: @"Input live buffer is invalidated", nil);
-    return;
+  } catch (...) {
+    // A worker that did not start leaves no pipeline behind.
+    std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
+    g_streaming_pipelines.erase(pid);
+    throw;
   }
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
 

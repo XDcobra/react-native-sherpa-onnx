@@ -8,7 +8,6 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
@@ -28,6 +27,13 @@ import com.sherpaonnx.enhancement.pipeline.EnhancementPipelineWorker
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -639,82 +645,37 @@ internal class SherpaOnnxEnhancementHelper(
       return
     }
 
-    val inputEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-    if (inputEntry == null) {
-      PipelineAudioRegistry.rejectMissingBuffer(
-        promise, audioInLiveBufferId, "Input live buffer",
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
-      )
-      return
-    }
-    val outputEntry = PipelineAudioRegistry.getLive(audioOutLiveBufferId)
-    if (outputEntry == null) {
-      PipelineAudioRegistry.rejectMissingBuffer(
-        promise, audioOutLiveBufferId, "Output live buffer",
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
-      )
-      return
-    }
+    val denoiserSampleRate = nativeGetSampleRate(instanceId).coerceAtLeast(0)
+    promise.withLiveStart(
+      ENHANCEMENT_ONLINE_START,
+      arrayOf(audioInLiveBufferId, audioOutLiveBufferId),
+      intArrayOf(denoiserSampleRate, 0),
+    ) { lease ->
+      try {
+        stopActiveOnlinePipeline(instanceId)
+        val worker = EnhancementPipelineWorker(
+          instanceId,
+          PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+          lease.cursor(0),
+          PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(1)),
+        )
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          activeOnlinePipelineByInstance.remove(instanceId, completion.pipelineId)
+          emitPipelineCompletedEvent(completion)
+        }
+        lease.claimCursor(0)
+        activeOnlinePipelineByInstance[instanceId] = pipelineId
 
-    if (inputEntry.kind != "livePcmBuffer") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_KIND_MISMATCH,
-        "Input buffer must be a live buffer",
-      )
-      return
-    }
-    if (outputEntry.kind != "livePcmBuffer") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_KIND_MISMATCH,
-        "Output buffer must be a live buffer",
-      )
-      return
-    }
-
-    if (inputEntry.state != LiveEntry.State.RECORDING) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING,
-        "Input buffer is not in recording state",
-      )
-      return
-    }
-    if (outputEntry.state != LiveEntry.State.RECORDING) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING,
-        "Output buffer is not in recording state",
-      )
-      return
-    }
-
-    val denoiserSampleRate = nativeGetSampleRate(instanceId)
-    if (inputEntry.sampleRate != denoiserSampleRate) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_SAMPLE_RATE_MISMATCH,
-        "Input buffer sample rate (${inputEntry.sampleRate}) does not match denoiser sample rate ($denoiserSampleRate)",
-      )
-      return
-    }
-
-    try {
-      stopActiveOnlinePipeline(instanceId)
-      val worker = EnhancementPipelineWorker(instanceId, inputEntry, outputEntry)
-      val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        activeOnlinePipelineByInstance.remove(instanceId, completion.pipelineId)
-        emitPipelineCompletedEvent(completion)
+        val out = Arguments.createMap()
+        out.putString("pipelineId", pipelineId)
+        promise.resolve(out)
+      } catch (e: Exception) {
+        promise.reject(
+          EnhancementErrorCodes.PIPELINE_FAILED,
+          "Failed to start enhancement pipeline: ${e.message}",
+          e,
+        )
       }
-      activeOnlinePipelineByInstance[instanceId] = pipelineId
-
-      val out = Arguments.createMap()
-      out.putString("pipelineId", pipelineId)
-      promise.resolve(out)
-    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      promise.reject(e.code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(
-        EnhancementErrorCodes.PIPELINE_FAILED,
-        "Failed to start enhancement pipeline: ${e.message}",
-        e,
-      )
     }
   }
 
@@ -836,6 +797,14 @@ internal class SherpaOnnxEnhancementHelper(
   }
 
   companion object {
+    /** Live audio in (cursor, denoiser rate) and live audio out, both recording. */
+    private val ENHANCEMENT_ONLINE_START =
+      LiveStartSpec(
+        StartCodesId.EnhancementOnline,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT, LiveBufNeed.RECORDING),
+      )
+
     private fun parseAudio(result: HashMap<String, Any>?): NativeEnhanceAudio {
       if (result == null || result["success"] as? Boolean != true) {
         ProviderErrors.throwIfProviderFailure(result)

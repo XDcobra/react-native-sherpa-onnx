@@ -17,6 +17,8 @@
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "TextRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "../pipeline/SttPipelineWorker.h"
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -269,6 +271,21 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         return;
     }
 
+    // Buffers, in one shared check (lookup, moved, kind, state, rate) that also opens the input
+    // cursor. It holds no lock when it returns, so the reject below runs under none.
+    const BufSpec specs[] = {
+        {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
+         {wrapper->getSampleRate(), 0}, /*openCursor=*/true},
+        {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
+         &so_start_codes::kSttOnlineTextOut},
+    };
+    const std::string ids[] = {inputBufferKey, outputBufferKey};
+    StartLease lease;
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kSttOnline, specs, ids, 2, &lease), reject)) {
+        return;
+    }
+
+    // Busy, after the buffers: a running pipeline rejects, a finished one is dropped.
     std::string existingPipelineId;
     {
         std::lock_guard<std::mutex> lock(g_online_stt_mutex);
@@ -301,51 +318,6 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         g_online_stt_instance_to_pipeline.erase(instanceKey);
     }
 
-    std::shared_ptr<PaLiveEntry> inputEntry;
-    {
-        std::lock_guard<std::mutex> lock(g_pa_mutex);
-        auto it = g_pa_live.find(inputBufferKey);
-        if (it == g_pa_live.end() || it->second == nullptr) {
-            if (g_pa_invalidated_live_ids.find(inputBufferKey) != g_pa_invalidated_live_ids.end()) {
-                reject(@"AUDIO_BUFFER_INVALIDATED",
-                       [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId], nil);
-            } else {
-                reject(@"STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-                       [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInLiveBufferId], nil);
-            }
-            return;
-        }
-        inputEntry = it->second;
-    }
-
-    auto outputEntry = txt_get_live_entry(outputBufferKey);
-    if (!outputEntry) {
-        reject(@"STT_PIPELINE_TEXT_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Output live text buffer not found: %@", textOutLiveBufferId], nil);
-        return;
-    }
-
-    if (inputBufferKey.rfind("live_", 0) != 0) {
-        reject(@"STT_PIPELINE_BUFFER_KIND_MISMATCH", @"Input buffer must be a live audio buffer", nil);
-        return;
-    }
-    if (inputEntry->state != PaLiveEntry::RECORDING) {
-        reject(@"STT_PIPELINE_BUFFER_NOT_RECORDING", @"Input audio buffer is not in recording state", nil);
-        return;
-    }
-    if (!txt_live_is_recording(outputEntry)) {
-        reject(@"STT_PIPELINE_BUFFER_NOT_RECORDING", @"Output text buffer is not in recording state", nil);
-        return;
-    }
-
-    int expectedSampleRate = wrapper->getSampleRate();
-    if (inputEntry->sampleRate != expectedSampleRate) {
-        reject(@"STT_PIPELINE_SAMPLE_RATE_MISMATCH",
-               [NSString stringWithFormat:@"Input buffer sample rate (%d) does not match recognizer sample rate (%d)",
-                inputEntry->sampleRate, expectedSampleRate], nil);
-        return;
-    }
-
     int safeChunkSize = 6400;
     if (chunkSize != nil && [chunkSize intValue] > 0) {
         safeChunkSize = [chunkSize intValue];
@@ -363,10 +335,13 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         auto worker = std::make_shared<SttPipelineWorker>(
             wrapper,
             streamId,
-            inputEntry,
-            outputEntry,
+            lease.liveAudio(0),
+            lease.cursor(0),
+            lease.liveText(1),
             safeChunkSize
         );
+        // The worker owns the cursor from here on (it releases it even if it never runs).
+        lease.claimCursor(0);
 
         {
             std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
@@ -374,16 +349,11 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         }
         try {
             worker->start();
-        } catch (const PaBufferInvalidatedError &e) {
-            // Moved or released between the lookup above and the worker's cursor.
-            {
-                std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-                g_streaming_pipelines.erase(worker->pipelineId);
-            }
-            wrapper->releaseStream(streamId);
-            reject(@"AUDIO_BUFFER_INVALIDATED",
-                   [NSString stringWithUTF8String:e.what()] ?: @"Input live audio buffer is invalidated", nil);
-            return;
+        } catch (...) {
+            // A worker that did not start leaves no pipeline behind.
+            std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+            g_streaming_pipelines.erase(worker->pipelineId);
+            throw;
         }
         so_start_streaming_pipeline_completion_watcher(self, worker->pipelineId, worker);
 

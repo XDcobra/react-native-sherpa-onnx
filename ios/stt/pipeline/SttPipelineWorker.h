@@ -19,10 +19,12 @@
  */
 class SttPipelineWorker : public StreamingPipelineWorker {
 public:
+  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
   SttPipelineWorker(
     sherpaonnx::OnlineSttWrapper *wrapper,
     const std::string &streamId,
     std::shared_ptr<PaLiveEntry> inputEntry,
+    int inputCursorId,
     std::shared_ptr<TxtLiveEntry> outputEntry,
     int chunkSize
   );

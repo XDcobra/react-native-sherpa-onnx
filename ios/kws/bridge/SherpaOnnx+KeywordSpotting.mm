@@ -8,6 +8,8 @@
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "TextRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../pipeline/KwsStreamingPipelineWorker.h"
 
@@ -235,6 +237,21 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
+  // Buffers, in one shared check (lookup, moved, kind, state, rate) that also opens the input
+  // cursor. It holds no lock when it returns, so the reject below runs under none.
+  const BufSpec specs[] = {
+      {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
+       {wrapper->getSampleRate(), 0}, /*openCursor=*/true},
+      {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
+       &so_start_codes::kKwsTextOut},
+  };
+  const std::string ids[] = {inputBufferKey, outputBufferKey};
+  StartLease lease;
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kKws, specs, ids, 2, &lease), reject)) {
+    return;
+  }
+
+  // Busy, after the buffers: a running pipeline rejects, a finished one is dropped.
   std::string existingPipelineId;
   {
     std::lock_guard<std::mutex> lock(g_kws_mutex);
@@ -267,66 +284,6 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     }
     std::lock_guard<std::mutex> lock(g_kws_mutex);
     g_kws_instance_to_pipeline.erase(instanceKey);
-  }
-
-  std::shared_ptr<PaLiveEntry> inputEntry;
-  {
-    std::lock_guard<std::mutex> lock(g_pa_mutex);
-    auto it = g_pa_live.find(inputBufferKey);
-    if (it == g_pa_live.end() || it->second == nullptr) {
-      if (g_pa_invalidated_live_ids.find(inputBufferKey) !=
-          g_pa_invalidated_live_ids.end()) {
-        reject(@"AUDIO_BUFFER_INVALIDATED",
-               [NSString stringWithFormat:
-                   @"Input live audio buffer %@ was moved into an offline buffer and is no longer valid",
-                   audioInLiveBufferId],
-               nil);
-      } else {
-        reject(@"KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:
-                   @"Input live audio buffer not found: %@",
-                   audioInLiveBufferId],
-               nil);
-      }
-      return;
-    }
-    inputEntry = it->second;
-  }
-
-  auto outputEntry = txt_get_live_entry(outputBufferKey);
-  if (!outputEntry) {
-    reject(@"KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:
-               @"Output live text buffer not found: %@", textOutLiveBufferId],
-           nil);
-    return;
-  }
-
-  if (inputBufferKey.rfind("live_", 0) != 0) {
-    reject(@"KWS_PIPELINE_BUFFER_KIND_MISMATCH",
-           @"Input buffer must be a live audio buffer", nil);
-    return;
-  }
-  if (inputEntry->state != PaLiveEntry::RECORDING) {
-    reject(@"KWS_PIPELINE_BUFFER_NOT_RECORDING",
-           @"Input audio buffer is not in recording state", nil);
-    return;
-  }
-  if (!txt_live_is_recording(outputEntry)) {
-    reject(@"KWS_PIPELINE_BUFFER_NOT_RECORDING",
-           @"Output text buffer is not in recording state", nil);
-    return;
-  }
-
-  const int expectedSampleRate = wrapper->getSampleRate();
-  if (inputEntry->sampleRate != expectedSampleRate) {
-    reject(@"KWS_PIPELINE_SAMPLE_RATE_MISMATCH",
-           [NSString stringWithFormat:
-               @"Input buffer sample rate (%d) does not match spotter sample rate (%d)",
-               inputEntry->sampleRate,
-               expectedSampleRate],
-           nil);
-    return;
   }
 
   int safeChunkSize = 1600;
@@ -362,7 +319,10 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
 
   try {
     auto worker = std::make_shared<KwsStreamingPipelineWorker>(
-        wrapper, streamId, inputEntry, outputEntry, safeChunkSize);
+        wrapper, streamId, lease.liveAudio(0), lease.cursor(0), lease.liveText(1),
+        safeChunkSize);
+    // The worker owns the cursor from here on (it releases it even if it never runs).
+    lease.claimCursor(0);
 
     {
       std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
@@ -370,17 +330,11 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     }
     try {
       worker->start();
-    } catch (const PaBufferInvalidatedError &e) {
-      // Moved or released between the lookup above and the worker's cursor.
-      {
-        std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-        g_streaming_pipelines.erase(worker->pipelineId);
-      }
-      wrapper->releaseStream(streamId);
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithUTF8String:e.what()] ?: @"Input live audio buffer is invalidated",
-             nil);
-      return;
+    } catch (...) {
+      // A worker that did not start leaves no pipeline behind.
+      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+      g_streaming_pipelines.erase(worker->pipelineId);
+      throw;
     }
     so_start_streaming_pipeline_completion_watcher(
         self, worker->pipelineId, worker);

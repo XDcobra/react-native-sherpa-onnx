@@ -18,8 +18,13 @@ import com.sherpaonnx.punctuation.config.PunctuationInitOptionsParser
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.pipeline.PunctuationPipelineWorker
-import com.sherpaonnx.text.pipeline.LiveTextEntry
-import com.sherpaonnx.text.pipeline.TextErrorCodes
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -34,6 +39,14 @@ class SherpaOnnxOnlinePunctuationHelper(
   ) -> HashMap<String, Any>?
 ) {
   companion object {
+    /** Live text in (segment cursor) and live text out, both recording. */
+    private val PUNCTUATION_ONLINE_START =
+      LiveStartSpec(
+        StartCodesId.PunctuationOnline,
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING),
+      )
+
     private val onlineInstanceIds = ConcurrentHashMap.newKeySet<String>()
 
     fun gateKey(instanceId: String): String = "punctOnline:$instanceId"
@@ -359,41 +372,30 @@ class SherpaOnnxOnlinePunctuationHelper(
       promise.reject(PunctuationErrorCodes.NOT_FOUND, "Online punctuation instance not found: $instanceId")
       return
     }
-    val input = TextPipelineRegistry.getLive(inputBufferId)
-    if (input == null) {
-      promise.reject(TextErrorCodes.BUFFER_KIND_MISMATCH, "Streaming punctuation input must be a live text buffer: $inputBufferId")
-      return
-    }
-    val output = TextPipelineRegistry.getLive(outputBufferId)
-    if (output == null) {
-      promise.reject(TextErrorCodes.BUFFER_KIND_MISMATCH, "Streaming punctuation output must be a live text buffer: $outputBufferId")
-      return
-    }
-    if (input.state != LiveTextEntry.State.RECORDING || output.state != LiveTextEntry.State.RECORDING) {
-      promise.reject(TextErrorCodes.INVALID_STATE, "Streaming punctuation buffers must be recording live text buffers")
-      return
-    }
-
-    try {
-      val worker = PunctuationPipelineWorker(
-        pipelineId = "punct_pipeline_${UUID.randomUUID()}",
-        instanceId = instanceId,
-        inputEntry = input,
-        outputEntry = output,
-        textInputNormalization =
-          PunctuationTextInputNormalization.resolve(
-            textInputNormalization,
-            PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
-          ),
-      )
-      val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) {
-        completion -> emitPipelineCompletedEvent(completion)
+    promise.withLiveStart(PUNCTUATION_ONLINE_START, arrayOf(inputBufferId, outputBufferId)) { lease ->
+      try {
+        val worker = PunctuationPipelineWorker(
+          pipelineId = "punct_pipeline_${UUID.randomUUID()}",
+          instanceId = instanceId,
+          inputEntry = TextPipelineRegistry.liveHandle(inputBufferId),
+          inputCursorId = lease.cursor(0),
+          outputEntry = TextPipelineRegistry.liveHandle(outputBufferId),
+          textInputNormalization =
+            PunctuationTextInputNormalization.resolve(
+              textInputNormalization,
+              PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
+            ),
+        )
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) {
+          completion -> emitPipelineCompletedEvent(completion)
+        }
+        lease.claimCursor(0)
+        val out = Arguments.createMap()
+        out.putString("pipelineId", pipelineId)
+        promise.resolve(out)
+      } catch (e: Exception) {
+        promise.reject(PunctuationErrorCodes.PIPELINE_FAILED, "Failed to start punctuation pipeline: ${e.message}", e)
       }
-      val out = Arguments.createMap()
-      out.putString("pipelineId", pipelineId)
-      promise.resolve(out)
-    } catch (e: Exception) {
-      promise.reject(PunctuationErrorCodes.PIPELINE_FAILED, "Failed to start punctuation pipeline: ${e.message}", e)
     }
   }
 

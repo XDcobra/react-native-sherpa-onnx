@@ -32,9 +32,11 @@ public:
       const std::unordered_map<std::string, std::string> &,
       const std::unordered_map<std::string, bool> &)>;
 
+  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
   DiarizationStreamingPipelineWorker(
       const std::string &instanceId,
       std::shared_ptr<PaLiveEntry> inputEntry,
+      int inputCursorId,
       Config config,
       EventEmitter emitEvent);
 

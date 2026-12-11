@@ -21,6 +21,8 @@ import kotlin.concurrent.withLock
 class EnhancementPipelineWorker(
   private val instanceId: String,
   private val inputEntry: LiveEntry,
+  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
+  inputCursorId: Int,
   private val outputEntry: LiveEntry,
 ) : StreamingPipelineWorker {
 
@@ -46,7 +48,7 @@ class EnhancementPipelineWorker(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
-  private var cursorId: Int = -1
+  private var cursorId: Int = inputCursorId
 
   private val lock = ReentrantLock()
   private val dataAvailable = lock.newCondition()
@@ -62,7 +64,6 @@ class EnhancementPipelineWorker(
 
   override fun start() {
     isRunning = true
-    cursorId = inputEntry.createCursorHandle()
 
     appendListener = {
       lock.withLock { dataAvailable.signal() }

@@ -14,6 +14,13 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.vad.config.VadInitOptionsParser
@@ -43,6 +50,14 @@ class SherpaOnnxVadHelper(
 
   companion object {
     private const val TAG = "SherpaOnnx:vad"
+
+    /** Live audio in (cursor) and live segment out, both recording. */
+    private val VAD_START =
+      LiveStartSpec(
+        StartCodesId.Vad,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
+      )
 
     /**
      * Ephemeral JNI VAD for segmentation engines (speech_vad_model policy).
@@ -500,58 +515,42 @@ class SherpaOnnxVadHelper(
       promise.reject(VadErrorCodes.BUFFER_KIND_MISMATCH, "segmentOutBufferId must be a live segment buffer")
       return
     }
-    val inEntry = PipelineAudioRegistry.getLive(audioInBufferId)
-    val outEntry = SegmentPipelineRegistry.getLive(segmentOutBufferId)
-    if (inEntry == null) {
-      PipelineAudioRegistry.rejectMissingBuffer(
-        promise, audioInBufferId, "Input live audio buffer", VadErrorCodes.BUFFER_NOT_FOUND,
-      )
-      return
-    }
-    if (outEntry == null) {
-      promise.reject(VadErrorCodes.BUFFER_NOT_FOUND, "Output live segment buffer not found: $segmentOutBufferId")
-      return
-    }
-    if (inEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-      promise.reject(VadErrorCodes.BUFFER_NOT_RECORDING, "Input live audio buffer is not in recording state: $audioInBufferId")
-      return
-    }
-    if (outEntry.state != com.sherpaonnx.segment.pipeline.LiveSegmentEntry.State.RECORDING) {
-      promise.reject(VadErrorCodes.BUFFER_NOT_RECORDING, "Output live segment buffer is not in recording state: $segmentOutBufferId")
-      return
-    }
-    val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()
-      ?: 512
-    val oldPid = instancePipeline[instanceId]
-    if (oldPid != null) {
-      stopAndRemovePipelineInternal(oldPid)
-    }
-    var workerRef: VadPipelineWorker? = null
-    val worker = VadPipelineWorker(
-      instanceId = instanceId,
-      inputEntry = inEntry,
-      outputEntry = outEntry,
-      config = cfg,
-      chunkSize = chunkSize,
-      emitEvent = { type, payload -> emitVadEvent(instanceId, workerRef?.pipelineId ?: "", type, payload) }
-    )
-    workerRef = worker
-    instancePipeline[instanceId] = worker.pipelineId
-    val pipelineId =
-      try {
-        StreamingPipelineRegistry.registerAndStart(worker)
-      } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-        instancePipeline.remove(instanceId)
-        promise.reject(e.code, e.message, e)
-        return
+    promise.withLiveStart(VAD_START, arrayOf(audioInBufferId, segmentOutBufferId)) { lease ->
+      val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()
+        ?: 512
+      val oldPid = instancePipeline[instanceId]
+      if (oldPid != null) {
+        stopAndRemovePipelineInternal(oldPid)
       }
-    workers[pipelineId] = worker
-    if (pipelineId != worker.pipelineId) {
-      instancePipeline[instanceId] = pipelineId
+      var workerRef: VadPipelineWorker? = null
+      val worker = VadPipelineWorker(
+        instanceId = instanceId,
+        inputEntry = PipelineAudioRegistry.liveHandle(audioInBufferId, lease.sampleRate(0)),
+        inputCursorId = lease.cursor(0),
+        outputEntry = SegmentPipelineRegistry.liveHandle(segmentOutBufferId),
+        config = cfg,
+        chunkSize = chunkSize,
+        emitEvent = { type, payload -> emitVadEvent(instanceId, workerRef?.pipelineId ?: "", type, payload) }
+      )
+      workerRef = worker
+      instancePipeline[instanceId] = worker.pipelineId
+      val pipelineId =
+        try {
+          StreamingPipelineRegistry.registerAndStart(worker)
+        } catch (e: Throwable) {
+          // A worker that did not start leaves no pipeline behind for the instance.
+          instancePipeline.remove(instanceId, worker.pipelineId)
+          throw e
+        }
+      lease.claimCursor(0)
+      workers[pipelineId] = worker
+      if (pipelineId != worker.pipelineId) {
+        instancePipeline[instanceId] = pipelineId
+      }
+      val map = Arguments.createMap()
+      map.putString("pipelineId", pipelineId)
+      promise.resolve(map)
     }
-    val map = Arguments.createMap()
-    map.putString("pipelineId", pipelineId)
-    promise.resolve(map)
   }
 
   fun runVadOffline(

@@ -59,7 +59,7 @@ object StreamingPipelineRegistry {
     try {
       worker.start()
     } catch (e: Throwable) {
-      // A worker that cannot start (its input buffer was moved or released) leaves no entry.
+      // A worker that cannot start leaves no entry.
       pipelines.remove(worker.pipelineId)
       completionCallbacks.remove(worker.pipelineId)
       throw e

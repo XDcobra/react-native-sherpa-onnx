@@ -8,15 +8,23 @@
 DiarizationStreamingPipelineWorker::DiarizationStreamingPipelineWorker(
     const std::string &instanceId,
     std::shared_ptr<PaLiveEntry> inputEntry,
+    int inputCursorId,
     Config config,
     EventEmitter emitEvent)
     : instanceId_(instanceId),
       inputEntry_(std::move(inputEntry)),
       config_(std::move(config)),
-      emitEvent_(std::move(emitEvent)) {}
+      emitEvent_(std::move(emitEvent)) {
+  cursorId_ = inputCursorId;
+}
 
 DiarizationStreamingPipelineWorker::~DiarizationStreamingPipelineWorker() {
   release();
+  // A worker that never ran still owns the cursor the start handed it.
+  if (cursorId_ >= 0 && inputEntry_) {
+    inputEntry_->releaseCursor(cursorId_);
+    cursorId_ = -1;
+  }
 }
 
 void DiarizationStreamingPipelineWorker::start() {
@@ -28,11 +36,6 @@ void DiarizationStreamingPipelineWorker::start() {
     config_.wrapper->reset();
   }
   running.store(true);
-  cursorId_ = inputEntry_->createCursorHandle();
-  if (cursorId_ < 0) {
-    running.store(false);
-    throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the input live buffer was moved or released");
-  }
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {
     cv_.notify_one();
   });

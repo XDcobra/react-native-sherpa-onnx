@@ -1,0 +1,222 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
+const root = path.resolve(__dirname, '..', '..');
+const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
+
+/**
+ * The cursor starters check their buffers through the shared C++ (`buf_acquire_start`, on
+ * Android through the one `LiveStart` JNI crossing) and hand the opened cursor to the worker.
+ * None of them looks a buffer up, reads its state or opens a cursor on its own any more.
+ */
+
+/** Body of a Kotlin `fun <name>(` up to the next member at the same indent. */
+function kotlinFunction(src: string, name: string): string {
+  const start = src.indexOf(`  fun ${name}(`);
+  if (start < 0) throw new Error(`fun ${name} not found`);
+  const rest = src.slice(start + 1);
+  const next =
+    /\n {2}(?:(?:private|internal|override|public) )*fun |\n {2}companion object/.exec(
+      rest
+    );
+  return src.slice(start, next ? start + 1 + next.index : undefined);
+}
+
+/** Body of an Objective-C method `- (void)<name>:` up to the next method or `@end`. */
+function objcMethod(src: string, name: string): string {
+  const start = src.indexOf(`- (void)${name}:`);
+  if (start < 0) throw new Error(`method ${name} not found`);
+  const rest = src.slice(start + 1);
+  const next = /\n- \(|\n@end/.exec(rest);
+  return src.slice(start, next ? start + 1 + next.index : undefined);
+}
+
+const J = 'android/src/main/java/com/sherpaonnx/';
+
+const androidStarters: Array<[string, string]> = [
+  ['stt/facade/SherpaOnnxOnlineSttHelper.kt', 'startSttPipeline'],
+  ['kws/facade/SherpaOnnxKwsHelper.kt', 'startKwsPipeline'],
+  ['vad/facade/SherpaOnnxVadHelper.kt', 'startVadPipeline'],
+  [
+    'diarization/facade/SherpaOnnxDiarizationHelper.kt',
+    'startStreamingDiarizationPipeline',
+  ],
+  [
+    'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
+    'startEnhancementPipeline',
+  ],
+  [
+    'punctuation/facade/SherpaOnnxOnlinePunctuationHelper.kt',
+    'startStreamingPunctuationPipeline',
+  ],
+];
+
+const iosStarters: Array<[string, string]> = [
+  ['ios/stt/bridge/SherpaOnnx+OnlineSTT.mm', 'startSttPipeline'],
+  ['ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm', 'startKwsPipeline'],
+  ['ios/vad/bridge/SherpaOnnx+VAD.mm', 'startVadPipeline'],
+  [
+    'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',
+    'startStreamingDiarizationPipeline',
+  ],
+  [
+    'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm',
+    'startEnhancementPipeline',
+  ],
+  [
+    'ios/punctuation/bridge/SherpaOnnx+OnlinePunctuation.mm',
+    'startStreamingPunctuationPipeline',
+  ],
+];
+
+/** Own lookups, state reads and code literals a migrated starter must not contain. */
+const ANDROID_FORBIDDEN = [
+  'PipelineAudioRegistry.getLive(',
+  'TextPipelineRegistry.getLive(',
+  'SegmentPipelineRegistry.getLive(',
+  'rejectMissingBuffer(',
+  '.state != ',
+  '.kind != ',
+  'createCursorHandle(',
+  'createSegmentCursor(',
+  'nativeIsInvalidatedLive(',
+];
+const IOS_FORBIDDEN = [
+  'pa_get_live_entry(',
+  'pa_is_live_invalidated(',
+  'g_pa_live.find(',
+  'g_pa_invalidated_live_ids',
+  'g_pa_mutex',
+  'txt_get_live_entry(',
+  'txt_live_is_recording(',
+  'seg_get_live_entry(',
+  'g_seg_live.find(',
+  '->state',
+  'createCursorHandle(',
+  'createSegmentCursor(',
+  'PaBufferInvalidatedError',
+];
+/** A buffer code literal: the shared tables carry them now. */
+const BUFFER_CODE_LITERAL =
+  /"[A-Z_]*(?:_BUFFER_NOT_FOUND|_BUFFER_NOT_RECORDING|_BUFFER_KIND_MISMATCH|_SAMPLE_RATE_MISMATCH|AUDIO_BUFFER_INVALIDATED)"/;
+
+describe('cursor starters acquire their buffers through the shared C++', () => {
+  it.each(androidStarters)(
+    'Android %s %s checks its buffers in one LiveStart crossing',
+    (file, fn) => {
+      const body = kotlinFunction(read(J + file), fn);
+      expect(body).toContain('promise.withLiveStart(');
+      for (const needle of ANDROID_FORBIDDEN) {
+        expect({ fn, needle, found: body.includes(needle) }).toEqual({
+          fn,
+          needle,
+          found: false,
+        });
+      }
+      // The id prefixes (VAD) are argument checks ahead of the shared check.
+      const shared = body.slice(body.indexOf('promise.withLiveStart('));
+      expect(shared).not.toMatch(BUFFER_CODE_LITERAL);
+      // The worker gets the cursor of the lease, which hands it over once the worker started.
+      expect(body).toMatch(
+        /inputCursorId = lease\.cursor\(0\)|lease\.cursor\(0\),/
+      );
+      const claim = body.indexOf('lease.claimCursor(0)');
+      const start = body.indexOf('registerAndStart(');
+      expect(start).toBeGreaterThan(0);
+      expect(claim).toBeGreaterThan(start);
+    }
+  );
+
+  it.each(iosStarters)(
+    'iOS %s %s checks its buffers with buf_acquire_start and rejects under no lock',
+    (file, method) => {
+      const body = objcMethod(read(file), method);
+      expect(body).toMatch(/SoRejectIfFailed\(\s*buf_acquire_start\(/);
+      for (const needle of IOS_FORBIDDEN) {
+        expect({ method, needle, found: body.includes(needle) }).toEqual({
+          method,
+          needle,
+          found: false,
+        });
+      }
+      // Empty ids and the id prefixes are argument checks ahead of the shared check (they keep
+      // their codes); from the shared check on no buffer code is written out.
+      const shared = body.slice(body.indexOf('buf_acquire_start('));
+      expect(shared).not.toMatch(BUFFER_CODE_LITERAL);
+      expect(body).toContain('lease.cursor(0)');
+      expect(body).toContain('lease.claimCursor(0)');
+    }
+  );
+
+  it('the busy check runs after the buffers on both platforms', () => {
+    const pairs: Array<[string, string, string]> = [
+      [
+        read(J + androidStarters[0]![0]),
+        'withLiveStart(',
+        'STT_PIPELINE_ALREADY_RUNNING',
+      ],
+      [
+        read(J + androidStarters[1]![0]),
+        'withLiveStart(',
+        'KWS_PIPELINE_ALREADY_RUNNING',
+      ],
+      [
+        read(iosStarters[0]![0]),
+        'buf_acquire_start(',
+        'STT_PIPELINE_ALREADY_RUNNING',
+      ],
+      [
+        read(iosStarters[1]![0]),
+        'buf_acquire_start(',
+        'KWS_PIPELINE_ALREADY_RUNNING',
+      ],
+    ];
+    for (const [src, acquire, busy] of pairs) {
+      expect(src.indexOf(acquire)).toBeGreaterThan(0);
+      expect(src.indexOf(busy)).toBeGreaterThan(src.indexOf(acquire));
+    }
+  });
+
+  const androidWorkers = [
+    'stt/pipeline/SttPipelineWorker.kt',
+    'kws/pipeline/KwsStreamingPipelineWorker.kt',
+    'vad/pipeline/VadPipelineWorker.kt',
+    'diarization/pipeline/DiarizationStreamingPipelineWorker.kt',
+    'enhancement/pipeline/EnhancementPipelineWorker.kt',
+    'punctuation/pipeline/PunctuationPipelineWorker.kt',
+  ];
+  it.each(androidWorkers)(
+    'Android %s gets its cursor from the start',
+    (file) => {
+      const src = read(J + file);
+      expect(src).toContain('inputCursorId: Int,');
+      expect(src).not.toContain('createCursorHandle(');
+      expect(src).not.toContain('createSegmentCursor(');
+    }
+  );
+
+  const iosWorkers = [
+    'ios/stt/pipeline/SttPipelineWorker.mm',
+    'ios/kws/pipeline/KwsStreamingPipelineWorker.mm',
+    'ios/vad/pipeline/VadPipelineWorker.mm',
+    'ios/diarization/pipeline/DiarizationStreamingPipelineWorker.mm',
+    'ios/enhancement/EnhancementPipelineWorker.mm',
+  ];
+  it.each(iosWorkers)(
+    'iOS %s gets its cursor from the start and releases it when it never ran',
+    (file) => {
+      const src = read(file);
+      expect(src).toContain('int inputCursorId,');
+      expect(src).toContain('cursorId_ = inputCursorId;');
+      expect(src).not.toContain('createCursorHandle(');
+      const dtor = /::~\w+\(\) \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? '';
+      expect(dtor).toContain('releaseCursor(cursorId_)');
+    }
+  );
+
+  it('the iOS punctuation worker gets its segment cursor from the start', () => {
+    const src = read('ios/punctuation/bridge/SherpaOnnx+OnlinePunctuation.mm');
+    expect(src).toContain('cursorId_ = inputCursorId;');
+    expect(src).not.toContain('createSegmentCursor(');
+  });
+});

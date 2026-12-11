@@ -18,16 +18,12 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
   });
 
   const androidStarters = [
-    'stt/facade/SherpaOnnxOnlineSttHelper.kt',
     'stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt',
-    'kws/facade/SherpaOnnxKwsHelper.kt',
     'slid/facade/SherpaOnnxLanguageIdLivePipelineHelper.kt',
     'audiotagging/facade/SherpaOnnxAudioTaggingLivePipelineHelper.kt',
     'speakeridentification/facade/SherpaOnnxSpeakerIdentificationLivePipelineHelper.kt',
     'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
     'separation/facade/SherpaOnnxSeparationHelper.kt',
-    'vad/facade/SherpaOnnxVadHelper.kt',
-    'diarization/facade/SherpaOnnxDiarizationHelper.kt',
     'tts/core/SherpaOnnxTtsCoordinator.kt',
     'pcm/PcmPlayerService.kt',
   ];
@@ -68,23 +64,19 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
       const src = read(`android/src/main/java/com/sherpaonnx/${file}`);
       total += (src.match(/rejectMissingBuffer\(/g) ?? []).length;
     }
-    // stt 2, kws 1, slid 1, tagging 1, speaker 1, enhancement 4, separation 2, vad 1,
-    // diarization 1, tts 1, pcm 1.
-    expect(total).toBe(16);
+    // stt offline-live 1, slid 1, tagging 1, speaker 1, enhancement offline-live 2,
+    // separation 2, tts 1, pcm 1. The cursor starters check their buffers through the shared
+    // LiveStart (liveStartSharedAcquisition.test.ts).
+    expect(total).toBe(10);
   });
 
   const iosStarters = [
-    'stt/bridge/SherpaOnnx+OnlineSTT.mm',
     'stt/bridge/SherpaOnnx+STT.mm',
-    'kws/bridge/SherpaOnnx+KeywordSpotting.mm',
     'slid/bridge/SherpaOnnx+LanguageIdLive.mm',
     'audio-tagging/bridge/SherpaOnnx+AudioTaggingLive.mm',
     'speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
-    'enhancement/bridge/SherpaOnnx+EnhancementOnline.mm',
     'enhancement/bridge/SherpaOnnx+EnhancementOffline.mm',
     'separation/bridge/SherpaOnnx+SeparationOffline.mm',
-    'vad/bridge/SherpaOnnx+VAD.mm',
-    'diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',
     'tts/bridge/SherpaOnnx+TTSOnline.mm',
     'pcm/SherpaOnnx+PcmPlayer.mm',
   ];
@@ -142,7 +134,8 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
         total += 1;
       });
     }
-    expect(total).toBe(16);
+    // The cursor starters use the shared buf_acquire_start (liveStartSharedAcquisition.test.ts).
+    expect(total).toBe(10);
   });
 
   it('the shared segmentation engine and the PCM player use the same tail', () => {

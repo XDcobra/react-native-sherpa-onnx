@@ -17,6 +17,13 @@ import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.lifecycle.InstanceSerialRunner
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 
 internal class SherpaOnnxDiarizationHelper(
   @Suppress("UnusedPrivateProperty")
@@ -742,70 +749,41 @@ internal class SherpaOnnxDiarizationHelper(
       return
     }
 
-    val inEntry = PipelineAudioRegistry.getLive(audioInBufferId)
-    val outEntry = SegmentPipelineRegistry.getLive(segmentsOutBufferId)
-    if (inEntry == null) {
-      PipelineAudioRegistry.rejectMissingBuffer(
-        promise, audioInBufferId, "Input live audio buffer",
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
-      )
-      return
-    }
-    if (outEntry == null) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
-        "Output live segment buffer not found: $segmentsOutBufferId",
-      )
-      return
-    }
-    if (inEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_RECORDING,
-        "Input live audio buffer is not in recording state: $audioInBufferId",
-      )
-      return
-    }
-    if (outEntry.state != com.sherpaonnx.segment.pipeline.LiveSegmentEntry.State.RECORDING) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_RECORDING,
-        "Output live segment buffer is not in recording state: $segmentsOutBufferId",
-      )
-      return
-    }
+    promise.withLiveStart(DIARIZATION_START, arrayOf(audioInBufferId, segmentsOutBufferId)) { lease ->
+      val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }
+        ?.getDouble("chunkSize")?.toInt() ?: 4096
 
-    val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }
-      ?.getDouble("chunkSize")?.toInt() ?: 4096
+      try {
+        var workerRef: DiarizationStreamingPipelineWorker? = null
+        val worker = DiarizationStreamingPipelineWorker(
+          instanceId = instanceId,
+          inputEntry = PipelineAudioRegistry.liveHandle(audioInBufferId, lease.sampleRate(0)),
+          inputCursorId = lease.cursor(0),
+          outputEntry = SegmentPipelineRegistry.liveHandle(segmentsOutBufferId),
+          chunkSize = chunkSize,
+          feedNative = { chunk -> nativeFeedStreamingDiarization(instanceId, chunk) },
+          flushNative = { nativeFlushStreamingDiarization(instanceId) },
+          resetNative = { nativeResetStreamingDiarization(instanceId) },
+          emitEvent = { type, payload ->
+            emitStreamingEvent(instanceId, workerRef?.pipelineId ?: "", type, payload)
+          },
+        )
+        workerRef = worker
 
-    try {
-      var workerRef: DiarizationStreamingPipelineWorker? = null
-      val worker = DiarizationStreamingPipelineWorker(
-        instanceId = instanceId,
-        inputEntry = inEntry,
-        outputEntry = outEntry,
-        chunkSize = chunkSize,
-        feedNative = { chunk -> nativeFeedStreamingDiarization(instanceId, chunk) },
-        flushNative = { nativeFlushStreamingDiarization(instanceId) },
-        resetNative = { nativeResetStreamingDiarization(instanceId) },
-        emitEvent = { type, payload ->
-          emitStreamingEvent(instanceId, workerRef?.pipelineId ?: "", type, payload)
-        },
-      )
-      workerRef = worker
-
-      val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        emitPipelineCompletedEvent(completion)
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          emitPipelineCompletedEvent(completion)
+        }
+        lease.claimCursor(0)
+        val map = Arguments.createMap()
+        map.putString("pipelineId", pipelineId)
+        promise.resolve(map)
+      } catch (e: Exception) {
+        promise.reject(
+          DiarizationErrorCodes.DIARIZATION_FAILED,
+          "Failed to start streaming diarization pipeline: ${e.message}",
+          e,
+        )
       }
-      val map = Arguments.createMap()
-      map.putString("pipelineId", pipelineId)
-      promise.resolve(map)
-    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      promise.reject(e.code, e.message, e)
-    } catch (e: Exception) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_FAILED,
-        "Failed to start streaming diarization pipeline: ${e.message}",
-        e,
-      )
     }
   }
 
@@ -1010,6 +988,14 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   private companion object {
+    /** Live audio in (cursor) and live segment out, both recording. */
+    private val DIARIZATION_START =
+      LiveStartSpec(
+        StartCodesId.Diarization,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
+      )
+
     @JvmStatic
     private external fun nativeInitializeStreamingDiarization(
       instanceId: String,

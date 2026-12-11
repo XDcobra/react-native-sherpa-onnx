@@ -29,9 +29,11 @@ public:
 
   using EventEmitter = std::function<void(const std::string &, const std::unordered_map<std::string, double> &, const std::unordered_map<std::string, std::string> &, const std::unordered_map<std::string, bool> &)>;
 
+  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
   VadPipelineWorker(
     const std::string &instanceId,
     std::shared_ptr<PaLiveEntry> inputEntry,
+    int inputCursorId,
     Config config,
     EventEmitter emitEvent
   );

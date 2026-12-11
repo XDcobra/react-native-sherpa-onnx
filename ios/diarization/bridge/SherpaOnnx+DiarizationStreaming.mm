@@ -6,6 +6,8 @@
 #include "AudioRegistry.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "SegmentRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "../core/DiarizationBridgeState.h"
 #include "../pipeline/DiarizationStreamingPipelineWorker.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
@@ -159,42 +161,16 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   std::string audioInIdStr = [audioInBufferId UTF8String];
   std::string segmentsOutIdStr = [segmentsOutBufferId UTF8String];
 
-  auto inEntry = pa_get_live_entry(audioInIdStr);
-  if (!inEntry) {
-    if (pa_is_live_invalidated(audioInIdStr)) {
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInBufferId],
-             nil);
-      return;
-    }
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInBufferId], nil);
-    return;
-  }
-  std::shared_ptr<SegLiveEntry> segEntry;
-  {
-    std::lock_guard<std::mutex> segLock(g_seg_mutex);
-    auto segIt = g_seg_live.find(segmentsOutIdStr);
-    if (segIt == g_seg_live.end()) {
-      reject(@"DIARIZATION_BUFFER_NOT_FOUND",
-             [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentsOutBufferId], nil);
-      return;
-    }
-    segEntry = segIt->second;
-  }
-  if (inEntry->state != PaLiveEntry::RECORDING) {
-    reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
-           [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
-    return;
-  }
-  bool segRecording;
-  {
-    std::lock_guard<std::mutex> entryLock(segEntry->lock);
-    segRecording = segEntry->state == SegLiveEntry::RECORDING;
-  }
-  if (!segRecording) {
-    reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
-           [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentsOutBufferId], nil);
+  // Buffers, in one shared check (lookup, moved, state) that also opens the input cursor. It
+  // holds no lock when it returns.
+  const BufSpec specs[] = {
+      {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
+      {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording},
+  };
+  const std::string ids[] = {audioInIdStr, segmentsOutIdStr};
+  StartLease lease;
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kDiarization, specs, ids, 2, &lease),
+                       reject)) {
     return;
   }
 
@@ -242,7 +218,9 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
     };
 
     auto worker = std::make_shared<DiarizationStreamingPipelineWorker>(
-        instId, inEntry, config, emitEvent);
+        instId, lease.liveAudio(0), lease.cursor(0), config, emitEvent);
+    // The worker owns the cursor from here on (it releases it even if it never runs).
+    lease.claimCursor(0);
     worker->pipelineId = pipelineId;
 
     {
@@ -252,15 +230,11 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 
     try {
       worker->start();
-    } catch (const PaBufferInvalidatedError &e) {
-      // Moved or released between the lookup above and the worker's cursor.
-      {
-        std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-        g_streaming_pipelines.erase(pipelineId);
-      }
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithUTF8String:e.what()] ?: @"Input live buffer is invalidated", nil);
-      return;
+    } catch (...) {
+      // A worker that did not start leaves no pipeline behind.
+      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+      g_streaming_pipelines.erase(pipelineId);
+      throw;
     }
     so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
 

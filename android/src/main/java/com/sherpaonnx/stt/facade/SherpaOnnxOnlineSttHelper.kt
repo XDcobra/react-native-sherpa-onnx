@@ -7,12 +7,18 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.stt.config.OnlineSttInitOptionsParser
 import com.sherpaonnx.stt.pipeline.SttPipelineWorker
 import com.sherpaonnx.stt.core.SttErrorCodes
@@ -264,111 +270,78 @@ internal class SherpaOnnxOnlineSttHelper(
         return
       }
 
-      val inputEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (inputEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live audio buffer", "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-        )
-        return
-      }
-
-      val outputEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
-      if (outputEntry == null) {
-        promise.reject("STT_PIPELINE_TEXT_BUFFER_NOT_FOUND", "Output live text buffer not found: $textOutLiveBufferId")
-        return
-      }
-
-      if (inputEntry.kind != "livePcmBuffer") {
-        promise.reject("STT_PIPELINE_BUFFER_KIND_MISMATCH", "Input buffer must be a live audio buffer")
-        return
-      }
-
-      if (inputEntry.state != LiveEntry.State.RECORDING) {
-        promise.reject("STT_PIPELINE_BUFFER_NOT_RECORDING", "Input audio buffer is not in recording state")
-        return
-      }
-
-      if (outputEntry.state != com.sherpaonnx.text.pipeline.LiveTextEntry.State.RECORDING) {
-        promise.reject("STT_PIPELINE_BUFFER_NOT_RECORDING", "Output text buffer is not in recording state")
-        return
-      }
-
       val recognizerSampleRate = inst.sampleRate
-      if (inputEntry.sampleRate != recognizerSampleRate) {
-        promise.reject(
-          "STT_PIPELINE_SAMPLE_RATE_MISMATCH",
-          "Input buffer sample rate (${inputEntry.sampleRate}) does not match recognizer sample rate ($recognizerSampleRate)"
-        )
-        return
-      }
-
-      synchronized(inst) {
-        val existingPipelineId = inst.activePipelineId
-        if (!existingPipelineId.isNullOrBlank()) {
-          val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
-          if (existingWorker != null && existingWorker.isRunning) {
-            promise.reject("STT_PIPELINE_ALREADY_RUNNING", "STT pipeline already running for instance: $instanceId")
-            return
+      promise.withLiveStart(
+        STT_START,
+        arrayOf(audioInLiveBufferId, textOutLiveBufferId),
+        intArrayOf(recognizerSampleRate, 0),
+      ) { lease ->
+        synchronized(inst) {
+          val existingPipelineId = inst.activePipelineId
+          if (!existingPipelineId.isNullOrBlank()) {
+            val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
+            if (existingWorker != null && existingWorker.isRunning) {
+              promise.reject("STT_PIPELINE_ALREADY_RUNNING", "STT pipeline already running for instance: $instanceId")
+              return
+            }
+            StreamingPipelineRegistry.remove(existingPipelineId)
+            inst.activePipelineId = null
           }
-          StreamingPipelineRegistry.remove(existingPipelineId)
-          inst.activePipelineId = null
         }
-      }
 
-      val pipelineId = UUID.randomUUID().toString()
-      val streamId = pipelineId
-      val created = try {
-        nativeCreateStream(instanceId, streamId, "")
-      } catch (e: NativeOutOfMemoryException) {
-        Log.e(logTag, "startSttPipeline OOM (native): ${e.message}", e)
-        promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message, e)
-        return
-      }
-      if (!created) {
-        promise.reject("PIPELINE_FAILED", "Failed to create online STT stream")
-        return
-      }
-
-      val worker = SttPipelineWorker(
-        pipelineId = pipelineId,
-        instanceId = instanceId,
-        streamId = streamId,
-        sampleRate = recognizerSampleRate,
-        inputEntry = inputEntry,
-        outputEntry = outputEntry,
-        chunkSize = chunkSize ?: 6400,
-        onSegmentCommitted = { segment, totalSegments ->
-          emitLiveTextSegmentEvent(textOutLiveBufferId, segment, totalSegments)
-        },
-      )
-
-      try {
-        StreamingPipelineRegistry.registerAndStart(worker) {
-          completion -> emitPipelineCompletedEvent(completion)
+        val pipelineId = UUID.randomUUID().toString()
+        val streamId = pipelineId
+        val created = try {
+          nativeCreateStream(instanceId, streamId, "")
+        } catch (e: NativeOutOfMemoryException) {
+          Log.e(logTag, "startSttPipeline OOM (native): ${e.message}", e)
+          promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message, e)
+          return
         }
-      } catch (e: Throwable) {
-        // The worker never ran (its input buffer was moved or released, or the start failed
-        // for any other reason), so nothing else releases the stream created above.
+        if (!created) {
+          promise.reject("PIPELINE_FAILED", "Failed to create online STT stream")
+          return
+        }
+
+        val worker = SttPipelineWorker(
+          pipelineId = pipelineId,
+          instanceId = instanceId,
+          streamId = streamId,
+          sampleRate = recognizerSampleRate,
+          inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+          inputCursorId = lease.cursor(0),
+          outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
+          chunkSize = chunkSize ?: 6400,
+          onSegmentCommitted = { segment, totalSegments ->
+            emitLiveTextSegmentEvent(textOutLiveBufferId, segment, totalSegments)
+          },
+        )
+
         try {
-          nativeReleaseStream(instanceId, streamId)
-        } catch (_: Throwable) {
+          StreamingPipelineRegistry.registerAndStart(worker) {
+            completion -> emitPipelineCompletedEvent(completion)
+          }
+        } catch (e: Throwable) {
+          // The worker never ran, so nothing else releases the stream created above.
+          try {
+            nativeReleaseStream(instanceId, streamId)
+          } catch (_: Throwable) {
+          }
+          throw e
         }
-        throw e
-      }
+        lease.claimCursor(0)
 
-      synchronized(inst) {
-        inst.activePipelineId = pipelineId
-      }
+        synchronized(inst) {
+          inst.activePipelineId = pipelineId
+        }
 
-      val out = Arguments.createMap()
-      out.putString("pipelineId", pipelineId)
-      promise.resolve(out)
+        val out = Arguments.createMap()
+        out.putString("pipelineId", pipelineId)
+        promise.resolve(out)
+      }
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "startSttPipeline OOM: ${e.message}", e)
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory for speech-to-text", e)
-    } catch (e: com.sherpaonnx.audio.pipeline.PipelineAudioException) {
-      // The input buffer was moved or released between the lookup and the cursor.
-      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(logTag, "startSttPipeline failed: ${e.message}", e)
       promise.reject("PIPELINE_FAILED", "Failed to start STT pipeline: ${e.message}", e)
@@ -426,6 +399,19 @@ internal class SherpaOnnxOnlineSttHelper(
   }
 
   companion object {
+    /** Live audio in (cursor, recognizer rate) and live text out, both recording. */
+    private val STT_START =
+      LiveStartSpec(
+        StartCodesId.SttOnline,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_TEXT,
+          LiveBufRole.OUT,
+          LiveBufNeed.RECORDING,
+          codesId = StartCodesId.SttOnlineTextOut,
+        ),
+      )
+
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,

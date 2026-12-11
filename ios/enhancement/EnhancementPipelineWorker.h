@@ -17,9 +17,11 @@
  */
 class EnhancementPipelineWorker : public StreamingPipelineWorker {
 public:
+  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
   EnhancementPipelineWorker(
     std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper,
     std::shared_ptr<PaLiveEntry> inputEntry,
+    int inputCursorId,
     std::shared_ptr<PaLiveEntry> outputEntry
   );
 

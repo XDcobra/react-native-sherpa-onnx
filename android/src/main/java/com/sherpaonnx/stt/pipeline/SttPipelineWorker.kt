@@ -25,6 +25,8 @@ class SttPipelineWorker(
   private val streamId: String,
   private val sampleRate: Int,
   private val inputEntry: LiveEntry,
+  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
+  inputCursorId: Int,
   private val outputEntry: LiveTextEntry,
   private val chunkSize: Int = 6400,
   private val onSegmentCommitted: ((segment: TextSegment, totalSegments: Int) -> Unit)? = null,
@@ -58,7 +60,7 @@ class SttPipelineWorker(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
-  private var audioCursorId: Int = -1
+  private var audioCursorId: Int = inputCursorId
   private val drainScratch = FloatArray(chunkSize)
 
   private val lock = ReentrantLock()
@@ -112,7 +114,6 @@ class SttPipelineWorker(
 
   override fun start() {
     isRunning = true
-    audioCursorId = inputEntry.createCursorHandle()
 
     appendListener = { _ ->
       lock.withLock { dataAvailable.signal() }

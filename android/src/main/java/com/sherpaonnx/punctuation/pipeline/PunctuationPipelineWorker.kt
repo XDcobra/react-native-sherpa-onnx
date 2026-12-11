@@ -19,6 +19,8 @@ internal class PunctuationPipelineWorker(
   override val pipelineId: String,
   private val instanceId: String,
   private val inputEntry: LiveTextEntry,
+  /** The input segment cursor the start opened (`LiveStart`); the worker releases it once it ran. */
+  inputCursorId: Int,
   private val outputEntry: LiveTextEntry,
   private val textInputNormalization: String = PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
 ) : StreamingPipelineWorker {
@@ -36,7 +38,7 @@ internal class PunctuationPipelineWorker(
   @Volatile private var error: String? = null
   @Volatile private var errorCode: String? = null
 
-  private var textCursorId: Int = -1
+  private var textCursorId: Int = inputCursorId
   private var appendListenerToken: Int = -1
 
   private val lock = ReentrantLock()
@@ -59,7 +61,6 @@ internal class PunctuationPipelineWorker(
 
   override fun start() {
     isRunning = true
-    textCursorId = inputEntry.createSegmentCursor()
     appendListenerToken = inputEntry.addAppendListener {
       lock.withLock { dataAvailable.signal() }
     }

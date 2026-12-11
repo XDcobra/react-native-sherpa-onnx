@@ -26,6 +26,8 @@ import kotlin.concurrent.withLock
 class VadPipelineWorker(
   private val instanceId: String,
   private val inputEntry: LiveEntry,
+  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
+  inputCursorId: Int,
   private val outputEntry: LiveSegmentEntry,
   private val config: VadInstanceConfig,
   private val chunkSize: Int,
@@ -42,7 +44,7 @@ class VadPipelineWorker(
   private val lock = ReentrantLock()
   private val dataAvailable = lock.newCondition()
   private var appendListener: ((LiveFramesAppendedEvent) -> Unit)? = null
-  private var cursorId: Int = -1
+  private var cursorId: Int = inputCursorId
   private val drainScratch = FloatArray(chunkSize)
   private val pendingCommands = LinkedBlockingQueue<Cmd>()
   private val cmdLock = Any()
@@ -75,8 +77,6 @@ class VadPipelineWorker(
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }
-    // The cursor first: when the input buffer was moved or released, no worker has started.
-    cursorId = inputEntry.createCursorHandle()
     isRunning = true
     emitEvent("pipeline.started", emptyMap())
     appendListener = { lock.withLock { dataAvailable.signal() } }

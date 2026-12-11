@@ -28,6 +28,8 @@ class KwsStreamingPipelineWorker(
   private val instanceId: String,
   private val streamId: String,
   private val inputEntry: LiveEntry,
+  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
+  inputCursorId: Int,
   private val outputEntry: LiveTextEntry,
   private val sampleRate: Int,
   /** Samples per drain; default 1600 ≈ 100ms @ 16 kHz for lower wake latency. */
@@ -64,7 +66,7 @@ class KwsStreamingPipelineWorker(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
-  private var audioCursorId: Int = -1
+  private var audioCursorId: Int = inputCursorId
   private var hitCount = 0
   private var decodeStepsTotal = 0L
   private var emptyGetResults = 0L
@@ -83,7 +85,6 @@ class KwsStreamingPipelineWorker(
 
   override fun start() {
     isRunning = true
-    audioCursorId = inputEntry.createCursorHandle()
 
     appendListener = { _ ->
       lock.withLock { dataAvailable.signal() }

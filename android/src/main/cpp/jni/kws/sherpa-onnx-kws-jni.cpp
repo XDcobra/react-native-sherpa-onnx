@@ -123,6 +123,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
   const std::string prov = CopyRequiredJstring(env, provider);
 
   sherpaonnx::KwsEngineInitResult result;
+  int32_t sampleRate = 0;
   {
     std::lock_guard<std::mutex> lock(g_kws_mutex);
     g_kws.erase(id);
@@ -135,6 +136,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
       LOGE("nativeInitialize failed id=%s: %s", id.c_str(),
            result.error.c_str());
     } else {
+      sampleRate = inst->getSampleRate();
       g_kws[id] = std::move(inst);
       LOGI("nativeInitialize ok id=%s", id.c_str());
     }
@@ -147,6 +149,8 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  // The spotter's input rate: a pipeline start checks its live audio input against it.
+  if (result.success) PutLong(env, map, mapPut, "sampleRate", sampleRate);
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
   }

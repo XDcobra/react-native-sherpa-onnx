@@ -22,6 +22,8 @@ import kotlin.concurrent.withLock
 class DiarizationStreamingPipelineWorker(
   private val instanceId: String,
   private val inputEntry: LiveEntry,
+  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
+  inputCursorId: Int,
   private val outputEntry: LiveSegmentEntry,
   private val chunkSize: Int,
   private val feedNative: (FloatArray) -> HashMap<String, Any>?,
@@ -40,7 +42,7 @@ class DiarizationStreamingPipelineWorker(
   private val lock = ReentrantLock()
   private val dataAvailable = lock.newCondition()
   private var appendListener: ((LiveFramesAppendedEvent) -> Unit)? = null
-  private var cursorId: Int = -1
+  private var cursorId: Int = inputCursorId
   private val drainScratch = FloatArray(chunkSize)
   private val pendingCommands = LinkedBlockingQueue<Cmd>()
   private val cmdLock = Any()
@@ -62,7 +64,6 @@ class DiarizationStreamingPipelineWorker(
     resetNative()
     isRunning = true
     emitEvent("pipeline.started", emptyMap())
-    cursorId = inputEntry.createCursorHandle()
     appendListener = { lock.withLock { dataAvailable.signal() } }
     inputEntry.addAppendListener(appendListener!!)
     executor.submit { runLoop() }
