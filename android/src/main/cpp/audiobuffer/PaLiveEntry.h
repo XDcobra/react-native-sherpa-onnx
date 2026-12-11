@@ -659,6 +659,25 @@ struct PaLiveEntry {
     {
       std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
       if (state != RECORDING) return AppendResult::BUFFER_FINALIZED;
+      // The spool first, the ring (and so the published sample count) second: whoever reads
+      // totalSamplesWritten finds every sample below it already counted in the spool, so a
+      // reader that goes to the spool for a sample the ring has evicted never misses it.
+      if (hasActiveSpool && spoolFile.is_open() && !spoolFailed) {
+        spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
+        // The readers see the file through their own handle: push the bytes out before they
+        // are counted, so a counted sample is always on disk.
+        if (spoolFile) spoolFile.flush();
+        if (!spoolFile) {
+          // Stop counting and writing: the file keeps its last good samples. The recording
+          // goes on in the ring; info.spoolFailed tells the caller. The header is sealed with
+          // the last good count now, so a file the caller keeps is a valid WAV of what it holds.
+          spoolFailed = true;
+          sealSpoolFileLocked_();
+        } else {
+          spoolSamplesWritten += (int64_t)appendCount;
+          trimSpoolIfOverCapLocked_();
+        }
+      }
       {
         std::lock_guard<std::mutex> lock(ringMutex);
         writeRingContiguous(toAppend, (int)appendCount);
@@ -669,19 +688,6 @@ struct PaLiveEntry {
         } else {
           int64_t overflow = (prevTotal + (int64_t)appendCount) - windowCapacity;
           if (overflow > 0) totalSamplesDropped += overflow;
-        }
-      }
-      if (hasActiveSpool && spoolFile.is_open() && !spoolFailed) {
-        spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
-        if (!spoolFile) {
-          // Stop counting and writing: the file keeps its last good samples. The recording
-          // goes on in the ring; info.spoolFailed tells the caller. The header is sealed with
-          // the last good count now, so a file the caller keeps is a valid WAV of what it holds.
-          spoolFailed = true;
-          sealSpoolFileLocked_();
-        } else {
-          spoolSamplesWritten += (int64_t)appendCount;
-          trimSpoolIfOverCapLocked_();
         }
       }
     }
@@ -1010,6 +1016,65 @@ struct PaLiveEntry {
     return (int)cursors.size();
   }
 
+  /**
+   * One read of a cursor (cursorMutex held): from the spool while the cursor is behind the
+   * ring and a spool holds it, else from the ring. The ring-or-spool decision uses the sample
+   * count read before the ring lock, and the producer can overrun the reader in between: the
+   * ring path re-checks under the ring lock and, when what it was going to read is gone from
+   * the ring, hands back to the spool (retry) instead of skipping samples the spool still has.
+   * Returns the samples copied into dest (0 at the end); throws AUDIO_CURSOR_LAG_EXCEEDED when
+   * the retained data no longer holds the cursor's next sample. advanceTo gets the new read
+   * position (unchanged when nothing was copied and nothing moved).
+   */
+  int readCursorLocked_(int64_t startPos, float *dest, int maxSamples, int64_t *advanceTo) {
+    for (;;) {
+      // Samples nobody holds any more (behind the ring and a capped spool) are gone:
+      // go on from the oldest one kept.
+      const int64_t readPos = std::max(startPos, oldestRetainedPos());
+      const int64_t written = totalSamplesWritten;
+      const int64_t oldestInRing = (written > windowCapacity) ? written - windowCapacity : 0;
+
+      if (readPos < oldestInRing && hasActiveSpool) {
+        // Slow path: cursor is behind ring - read from spool (no ring lock). The producer
+        // counts a sample in the spool before it publishes it, so `written` is covered.
+        int64_t pos = readPos;
+        const int want =
+            (int)std::min<int64_t>(maxSamples, std::max<int64_t>(0, written - readPos));
+        const int n = want > 0 ? readSpoolInto(&pos, dest, want) : 0;
+        if (n > 0) {
+          *advanceTo = pos + (int64_t)n;
+          return n;
+        }
+        if (pos > readPos) {
+          // A trim moved the spool on meanwhile: the next call reads from there.
+          *advanceTo = pos;
+          return 0;
+        }
+        if (want > 0) {
+          throw SoCodedError("AUDIO_CURSOR_LAG_EXCEEDED",
+                             "Cursor has fallen behind retained data");
+        }
+        return 0;
+      }
+
+      // Within the ring (or snapped forward to it): read from RAM under the ring lock
+      std::lock_guard<std::mutex> lock(ringMutex);
+      const int64_t oldestInRingLocked =
+          (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
+      if (readPos < oldestInRingLocked && hasActiveSpool) {
+        startPos = readPos;  // overrun since the decision: the spool still has these samples
+        continue;
+      }
+      const int64_t rp = std::max(readPos, oldestInRingLocked);
+      const int available = (int)std::max((int64_t)0, totalSamplesWritten - rp);
+      if (available == 0) return 0;
+      const int count = std::min(maxSamples, available);
+      readRingContiguous((int)(rp % windowCapacity), dest, count);
+      *advanceTo = rp + count;
+      return count;
+    }
+  }
+
   /** Copy up to maxSamples into dest and advance cursor; returns samples written. */
   int drainCursorInto(int cursorId, float *dest, int maxSamples) {
     if (!dest || maxSamples <= 0) return 0;
@@ -1018,43 +1083,9 @@ struct PaLiveEntry {
       std::lock_guard<std::mutex> cLock(cursorMutex);
       auto it = cursors.find(cursorId);
       if (it == cursors.end()) return 0;
-
-      // Samples nobody holds any more (behind the ring and a capped spool) are gone:
-      // go on from the oldest one kept.
-      int64_t readPos = std::max(it->second.absoluteReadPos, oldestRetainedPos());
-      int64_t written = totalSamplesWritten;
-      int64_t oldestInRing = (written > windowCapacity) ? written - windowCapacity : 0;
-
-      if (readPos < oldestInRing && hasActiveSpool) {
-        // Slow path: cursor is behind ring — read from spool (no ring lock)
-        int64_t pos = readPos;
-        const int want =
-            (int)std::min<int64_t>(maxSamples, std::max<int64_t>(0, written - readPos));
-        const int n = want > 0 ? readSpoolInto(&pos, dest, want) : 0;
-        if (n > 0) {
-          it->second.absoluteReadPos = pos + (int64_t)n;
-          copied = n;
-        } else if (pos > readPos) {
-          // A trim moved the spool on meanwhile: the next call reads from there.
-          it->second.absoluteReadPos = pos;
-        } else if (want > 0) {
-          throw SoCodedError("AUDIO_CURSOR_LAG_EXCEEDED",
-                             "Cursor has fallen behind retained data");
-        }
-      } else {
-        // Within the ring (or snapped forward to it): read from RAM under the ring lock
-        std::lock_guard<std::mutex> lock(ringMutex);
-        int64_t oldestInRingLocked =
-            (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
-        int64_t rp = std::max(readPos, oldestInRingLocked);
-        int available = (int)std::max((int64_t)0, totalSamplesWritten - rp);
-        if (available == 0) return 0;
-        int count = std::min(maxSamples, available);
-        int ringOffset = (int)(rp % windowCapacity);
-        readRingContiguous(ringOffset, dest, count);
-        it->second.absoluteReadPos = rp + count;
-        copied = count;
-      }
+      int64_t next = it->second.absoluteReadPos;
+      copied = readCursorLocked_(it->second.absoluteReadPos, dest, maxSamples, &next);
+      if (copied > 0 || next > it->second.absoluteReadPos) it->second.absoluteReadPos = next;
     } // release cursorMutex
 
     if (copied > 0) {
@@ -1076,38 +1107,14 @@ struct PaLiveEntry {
     std::lock_guard<std::mutex> cLock(cursorMutex);
     auto it = cursors.find(cursorId);
     if (it == cursors.end()) return {};
-
-    int64_t readPos = std::max(it->second.absoluteReadPos, oldestRetainedPos());
-    int64_t written = totalSamplesWritten;
-    int64_t oldestInRing = (written > windowCapacity) ? written - windowCapacity : 0;
-
-    if (readPos < oldestInRing && hasActiveSpool) {
-      const int want =
-          (int)std::min<int64_t>(maxSamples, std::max<int64_t>(0, written - readPos));
-      if (want == 0) return {};
-      std::vector<float> out((size_t)want);
-      int64_t pos = readPos;
-      const int n = readSpoolInto(&pos, out.data(), want);
-      if (n > 0) {
-        out.resize((size_t)n);
-        return out;
-      }
-      if (pos > readPos) return {};
-      // Spool exists but read failed — lag error
-      throw SoCodedError("AUDIO_CURSOR_LAG_EXCEEDED", "Cursor has fallen behind retained data");
-    }
-
-    // Within the ring, or snapped forward to it (peek; no advance)
-    std::lock_guard<std::mutex> lock(ringMutex);
-    int64_t oldestInRingLocked =
-        (totalSamplesWritten > windowCapacity) ? totalSamplesWritten - windowCapacity : 0;
-    int64_t rp = std::max(readPos, oldestInRingLocked);
-    int available = (int)std::max((int64_t)0, totalSamplesWritten - rp);
-    if (available == 0) return {};
-    int count = std::min(maxSamples, available);
-    std::vector<float> out(count);
-    int ringOffset = (int)(rp % windowCapacity);
-    readRingContiguous(ringOffset, out.data(), count);
+    const int64_t pending = totalSamplesWritten -
+                            std::max(it->second.absoluteReadPos, oldestRetainedPos());
+    if (pending <= 0) return {};
+    std::vector<float> out((size_t)std::min<int64_t>(maxSamples, pending));
+    int64_t next = it->second.absoluteReadPos;
+    const int n =
+        readCursorLocked_(it->second.absoluteReadPos, out.data(), (int)out.size(), &next);
+    out.resize((size_t)n);
     return out;
   }
 

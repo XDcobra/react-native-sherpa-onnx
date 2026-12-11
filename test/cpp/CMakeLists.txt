@@ -1238,6 +1238,7 @@ add_executable(bufaccess_host_test
   "${BUFACCESS_TEST_DIR}/live_start_wire_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_input_state_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_backpressure_test.cpp"
+  "${BUFACCESS_TEST_DIR}/live_cursor_race_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_output_state_test.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
