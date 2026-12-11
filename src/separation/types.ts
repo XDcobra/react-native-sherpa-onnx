@@ -166,6 +166,7 @@ export interface SeparationEngine {
    * @throws {Error} `SEPARATION_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown or released.
    * @throws {Error} `SEPARATION_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
    * @throws {Error} `SEPARATION_BUFFER_NOT_RECORDING` — the live audio input or a stem output is not recording.
+   * @throws {Error} `SEPARATION_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `SEPARATION_SAMPLE_RATE_MISMATCH` — a stem output sample rate differs from the input rate.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.

@@ -258,6 +258,7 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 | `AUDIO_TAGGING_BUFFER_NOT_FOUND` | A live audio, text or segment buffer id is unknown or released. |
 | `AUDIO_TAGGING_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `AUDIO_TAGGING_BUFFER_NOT_RECORDING` | The live audio input, live text output or target segment output is not recording. |
+| `AUDIO_TAGGING_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
 | `AUDIO_BUFFER_INVALIDATED` | The live audio buffer passed as input was moved into an offline buffer and is no longer valid when the pipeline starts; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `AUDIO_TAGGING_TAG_FAILED` | Live start / tag path failed. |

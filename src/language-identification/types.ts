@@ -62,6 +62,11 @@ export const LanguageIdErrorCode = {
   BUFFER_NOT_FOUND: 'LANGUAGE_ID_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'LANGUAGE_ID_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'LANGUAGE_ID_BUFFER_NOT_RECORDING',
+  /**
+   * A pipeline start found a running pipeline of this engine that did not stop within the
+   * replace wait (it keeps the engine).
+   */
+  PIPELINE_ALREADY_RUNNING: 'LANGUAGE_ID_PIPELINE_ALREADY_RUNNING',
   BUFFER_EMPTY: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
   INIT_FAILED: 'LANGUAGE_ID_INIT_FAILED',
   IDENTIFY_FAILED: 'LANGUAGE_ID_IDENTIFY_FAILED',
@@ -296,6 +301,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — a live audio, text or segment buffer id is unknown or released.
    * @throws {Error} `LANGUAGE_ID_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
    * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_RECORDING` — the live audio input, live text output or target segment output is not recording.
+   * @throws {Error} `LANGUAGE_ID_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */

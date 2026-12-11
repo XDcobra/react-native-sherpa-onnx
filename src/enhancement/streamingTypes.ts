@@ -34,6 +34,7 @@ type StreamingEnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * @throws {Error} `ENHANCEMENT_FAILED` — native online enhance failed.
    * @throws {Error} `ENHANCEMENT_BUFFER_NOT_FOUND` — a live buffer id is empty, unknown or already released.
    * @throws {Error} `ENHANCEMENT_BUFFER_NOT_RECORDING` — the live input or output buffer is already finalized (checked before anything starts, on both platforms).
+   * @throws {Error} `ENHANCEMENT_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `ENHANCEMENT_BUFFER_KIND_MISMATCH` — a buffer id names a buffer of another kind (e.g. an offline audio buffer).
    * @throws {Error} `ENHANCEMENT_SAMPLE_RATE_MISMATCH` — the live input buffer's sample rate differs from the model's (both platforms).
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was moved into an offline buffer before the pipeline started or while it ran.

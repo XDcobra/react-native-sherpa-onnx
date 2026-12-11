@@ -17,6 +17,8 @@ export const TtsErrorCode = {
   BUFFER_KIND_MISMATCH: 'TTS_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'TTS_BUFFER_NOT_RECORDING',
   SAMPLE_RATE_MISMATCH: 'TTS_SAMPLE_RATE_MISMATCH',
+  /** A pipeline start while a pipeline of this engine still runs (one stream per engine). */
+  PIPELINE_ALREADY_RUNNING: 'TTS_PIPELINE_ALREADY_RUNNING',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every

@@ -106,6 +106,7 @@ export type StreamingPunctuationEngine = {
    * @throws {Error} `PUNCTUATION_BUFFER_NOT_FOUND` — live text buffer is unknown or released.
    * @throws {Error} `PUNCTUATION_BUFFER_KIND_MISMATCH` — buffer is not the required live text kind.
    * @throws {Error} `PUNCTUATION_BUFFER_NOT_RECORDING` — live text buffer is not recording.
+   * @throws {Error} `PUNCTUATION_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    */
   punctuate(
     textIn: LiveTextBufferIdSource,

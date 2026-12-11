@@ -178,6 +178,7 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 | `SEPARATION_BUFFER_NOT_FOUND` | A live audio or segment buffer id is unknown or released. |
 | `SEPARATION_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `SEPARATION_BUFFER_NOT_RECORDING` | The live audio input or a stem output is not recording. |
+| `SEPARATION_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `SEPARATION_SAMPLE_RATE_MISMATCH` | A stem output sample rate differs from the input rate. |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed as live input or output was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |

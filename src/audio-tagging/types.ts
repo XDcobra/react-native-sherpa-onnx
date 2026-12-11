@@ -58,6 +58,11 @@ export const AudioTaggingErrorCode = {
   BUFFER_KIND_MISMATCH: 'AUDIO_TAGGING_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'AUDIO_TAGGING_BUFFER_NOT_RECORDING',
   /**
+   * A pipeline start found a running pipeline of this engine that did not stop within the
+   * replace wait (it keeps the engine).
+   */
+  PIPELINE_ALREADY_RUNNING: 'AUDIO_TAGGING_PIPELINE_ALREADY_RUNNING',
+  /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every
    * attempt failed and the last one was not cpu (`provider` is that last attempt, `attempts`
@@ -225,6 +230,7 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_FOUND` — a live audio, text or segment buffer id is unknown or released.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_RECORDING` — the live audio input, live text output or target segment output is not recording.
+   * @throws {Error} `AUDIO_TAGGING_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */

@@ -13,6 +13,11 @@ export const EnhancementErrorCode = {
   BUFFER_NOT_FOUND: 'ENHANCEMENT_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'ENHANCEMENT_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'ENHANCEMENT_BUFFER_NOT_RECORDING',
+  /**
+   * A pipeline start found a running pipeline of this engine that did not stop within the
+   * replace wait (it keeps the engine).
+   */
+  PIPELINE_ALREADY_RUNNING: 'ENHANCEMENT_PIPELINE_ALREADY_RUNNING',
   SAMPLE_RATE_MISMATCH: 'ENHANCEMENT_SAMPLE_RATE_MISMATCH',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,

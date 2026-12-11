@@ -271,6 +271,7 @@ export interface SpeakerIdentificationEngine {
    * @throws {Error} `SPEAKER_IDENTIFICATION_BUFFER_NOT_FOUND` — a live audio or segment buffer id is unknown or released.
    * @throws {Error} `SPEAKER_IDENTIFICATION_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
    * @throws {Error} `SPEAKER_IDENTIFICATION_BUFFER_NOT_RECORDING` — the live audio input or live segment output is not recording.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */

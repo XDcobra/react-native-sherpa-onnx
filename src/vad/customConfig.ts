@@ -11,6 +11,11 @@ export const VadErrorCode = {
   BUFFER_NOT_FOUND: 'VAD_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'VAD_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'VAD_BUFFER_NOT_RECORDING',
+  /**
+   * A pipeline start found a running pipeline of this engine that did not stop within the
+   * replace wait (it keeps the engine).
+   */
+  PIPELINE_ALREADY_RUNNING: 'VAD_PIPELINE_ALREADY_RUNNING',
   SAMPLE_RATE_MISMATCH: 'VAD_SAMPLE_RATE_MISMATCH',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,

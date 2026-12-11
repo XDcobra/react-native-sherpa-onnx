@@ -160,6 +160,7 @@ export type PunctuationEngine = {
    * @throws {Error} `PUNCTUATION_BUFFER_NOT_FOUND` — a live text or segment buffer id is unknown or released.
    * @throws {Error} `PUNCTUATION_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
    * @throws {Error} `PUNCTUATION_BUFFER_NOT_RECORDING` — the live text input or output is not recording.
+   * @throws {Error} `PUNCTUATION_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   punctuate(

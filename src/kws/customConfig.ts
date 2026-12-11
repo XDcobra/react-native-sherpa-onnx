@@ -14,6 +14,8 @@ export const KwsErrorCode = {
   BUFFER_KIND_MISMATCH: 'KWS_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'KWS_BUFFER_NOT_RECORDING',
   SAMPLE_RATE_MISMATCH: 'KWS_SAMPLE_RATE_MISMATCH',
+  /** A pipeline start while a pipeline of this engine still runs (one stream per engine). */
+  PIPELINE_ALREADY_RUNNING: 'KWS_PIPELINE_ALREADY_RUNNING',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every

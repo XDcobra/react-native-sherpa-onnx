@@ -345,6 +345,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PUNCTUATION_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing, unknown or released |
 | `PUNCTUATION_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
 | `PUNCTUATION_BUFFER_NOT_RECORDING` | The input or output live text buffer is not recording |
+| `PUNCTUATION_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run) |
 | `PIPELINE_NOT_FOUND` | Pipeline id is unknown (never started). On a pipeline that already completed or was stopped, stop and flush are no-ops and status returns its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `PUNCTUATION_PIPELINE_FAILED` | Streaming pipeline runtime failure; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
 

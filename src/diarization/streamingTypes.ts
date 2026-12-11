@@ -143,6 +143,7 @@ export interface StreamingDiarizationEngine {
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown.
    * @throws {Error} `DIARIZATION_BUFFER_KIND_MISMATCH` — a buffer is not the required live kind.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_RECORDING` — the live audio or segment buffer is already finalized.
+   * @throws {Error} `DIARIZATION_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
    * @throws {Error} `DIARIZATION_SAMPLE_RATE_MISMATCH` — the input sample rate differs from the model rate.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    */

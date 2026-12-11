@@ -39,6 +39,11 @@ export const PunctuationErrorCode = {
   BUFFER_NOT_FOUND: 'PUNCTUATION_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'PUNCTUATION_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'PUNCTUATION_BUFFER_NOT_RECORDING',
+  /**
+   * A pipeline start found a running pipeline of this engine that did not stop within the
+   * replace wait (it keeps the engine).
+   */
+  PIPELINE_ALREADY_RUNNING: 'PUNCTUATION_PIPELINE_ALREADY_RUNNING',
 } as const;
 
 export type PunctuationCustomPathKey = 'ct_transformer';

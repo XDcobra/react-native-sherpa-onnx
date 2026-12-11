@@ -458,6 +458,7 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | `PUNCTUATION_BUFFER_NOT_FOUND` | Live overload: a live text or segment buffer id is unknown or released. |
 | `PUNCTUATION_BUFFER_KIND_MISMATCH` | Live overload: a buffer is not the required kind. |
 | `PUNCTUATION_BUFFER_NOT_RECORDING` | Live overload or streaming start: the live text input or output is not recording. |
+| `PUNCTUATION_PIPELINE_ALREADY_RUNNING` | Live overload or streaming start: a running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches. |
 | `TEXT_BUFFER_KIND_MISMATCH` | Not an **offline** buffer id (`txt_off_*` required). |

@@ -372,6 +372,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`, or a live-overload buffer is not the required kind. |
 | `ENHANCEMENT_BUFFER_NOT_RECORDING` | Live overload: the live audio input or output is not recording. |
+| `ENHANCEMENT_PIPELINE_ALREADY_RUNNING` | Live overload: a running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `ENHANCEMENT_SAMPLE_RATE_MISMATCH` | Live overload: the output sample rate differs from the input rate. |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches. |
