@@ -83,4 +83,63 @@ describe('TurboModule call arity', () => {
     expect(checked).toBeGreaterThan(100);
     expect(mismatches).toEqual([]);
   }, 120_000);
+
+  it('passes every spec parameter at the direct native calls of the release checks', () => {
+    // releaseChecks.ts types the module as `any`, so the checker cannot resolve these calls:
+    // match `native.<method>(...)` by name against the spec.
+    const file = path.resolve(__dirname, '../../example/src/releaseChecks.ts');
+    const program = ts.createProgram([SPEC_FILE, file], {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      jsx: ts.JsxEmit.React,
+      strict: false,
+      noEmit: true,
+      skipLibCheck: true,
+      noResolve: true,
+    });
+    const specSf = program.getSourceFile(SPEC_FILE)!;
+    const specMethods = new Map<string, number>();
+    const collect = (node: ts.Node) => {
+      if (ts.isInterfaceDeclaration(node) && node.name.text === 'Spec') {
+        for (const m of node.members) {
+          if (ts.isMethodSignature(m) && ts.isIdentifier(m.name)) {
+            specMethods.set(m.name.text, m.parameters.length);
+          }
+        }
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(specSf);
+    const sf = program.getSourceFile(file)!;
+    const mismatches: string[] = [];
+    let checked = 0;
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === 'native'
+      ) {
+        const name = node.expression.name.text;
+        const expected = specMethods.get(name);
+        if (expected !== undefined) {
+          checked += 1;
+          const spread = node.arguments.some((a) => ts.isSpreadElement(a));
+          if (!spread && node.arguments.length !== expected) {
+            const { line } = sf.getLineAndCharacterOfPosition(node.getStart());
+            mismatches.push(
+              `releaseChecks.ts:${line + 1} ${name}: ${
+                node.arguments.length
+              } of ${expected}`
+            );
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    expect(checked).toBeGreaterThan(20);
+    expect(mismatches).toEqual([]);
+  }, 60_000);
 });

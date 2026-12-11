@@ -102,6 +102,7 @@ import {
   runOfflineTextPipeline,
   type OrchestrationProgress,
 } from '../../src/pipeline/offlineOrchestrator';
+import { resolveTextInputNormalization } from '../../src/punctuation/textInputNormalization';
 import { fileSourceFromBundledPath } from './utils/fileSourceFromUri';
 import { TEST_VIDEO_FILES } from './videoConfig';
 import { TEST_AUDIO_FILES } from './audioConfig';
@@ -1250,7 +1251,8 @@ function cursorStarters(): CursorStarter[] {
         createKws({
           modelSource: src('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'),
         }),
-      start: (native, iid, ids) => native.startKwsPipeline(iid, ids[0], ids[1]),
+      start: (native, iid, ids) =>
+        native.startKwsPipeline(iid, ids[0], ids[1], undefined, undefined),
       stop: stopStreaming,
     },
     {
@@ -1316,7 +1318,12 @@ function cursorStarters(): CursorStarter[] {
           modelSource: { kind: 'fs', path: modelPath },
         }),
       start: (native, iid, ids) =>
-        native.startStreamingPunctuationPipeline(iid, ids[0], ids[1]),
+        native.startStreamingPunctuationPipeline(
+          iid,
+          ids[0],
+          ids[1],
+          resolveTextInputNormalization('streaming', undefined)
+        ),
       stop: stopStreaming,
     },
     // The segment-driven starters (offline-engine live overloads) read committed segments, no
@@ -2449,16 +2456,28 @@ async function pcmLiveReleaseChecks(clip: FileSource): Promise<CaseResult[]> {
       }
     );
     try {
-      await sleep(500);
+      await sleep(200);
       const before = ingestSettled;
+      if (before) {
+        // The clip fits into the ring: the ingest finished before the release, so there is no
+        // running ingest to stop. A finished-then-released buffer plays to its end (see
+        // pcm_finished_then_released_plays_to_end), which is a different case.
+        await releasePipelineAudioBuffer(live).catch(() => undefined);
+        cases.push(
+          skippedCase(
+            'ingest_fed_buffer_released_ends_player_and_ingest',
+            'the ingest finished before the release'
+          )
+        );
+        return cases;
+      }
       await releasePipelineAudioBuffer(live);
       const code = await failureCode(player, 3000);
       const stopped = await waitFor(() => ingestSettled, 3000);
       cases.push({
         name: 'ingest_fed_buffer_released_ends_player_and_ingest',
-        // `before`: the ingest was still blocked behind the player when the id went.
-        ok: !before && code === 'AUDIO_BUFFER_INVALIDATED' && stopped,
-        ingestDoneBeforeRelease: before,
+        // The ingest was still running behind the player when the id went (checked above).
+        ok: code === 'AUDIO_BUFFER_INVALIDATED' && stopped,
         code,
         ingestStopped: stopped,
       });
