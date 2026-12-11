@@ -119,7 +119,7 @@ void KwsStreamingPipelineWorker::runLoop() {
     }
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
-    if (isOutputFinalized()) {
+    if (so_is_output_write_error(e) && isOutputFinalized()) {
       // A write into a finalized output: the pipeline ends normally.
       outputFinalized_.store(true);
     } else {
@@ -192,7 +192,7 @@ void KwsStreamingPipelineWorker::maybeCommitHit(
           "kws_stream",
           txtMetaJsonFromDict(segmentMeta),
           &err)) {
-    throw std::runtime_error("Failed to commit keyword segment: " + err);
+    throw SoOutputWriteError("Failed to commit keyword segment: " + err);
   }
   {
     std::lock_guard<std::mutex> sLock(statusMtx_);

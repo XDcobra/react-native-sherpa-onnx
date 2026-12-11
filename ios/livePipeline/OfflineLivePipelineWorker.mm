@@ -206,15 +206,15 @@ void OfflineLivePipelineWorker::processSegment(const DrainedSegment &drained) {
     unitsRead_ += drained.unitsRead;
     return;
   } catch (const std::exception &e) {
-    if (!outputFinalized_.load() && !isOutputFinalized()) {
+    // Only a failed write into a finalized output ends the pipeline normally; any other
+    // exception (out of memory, an engine failure) keeps its own reason.
+    if (!so_is_output_write_error(e) || (!outputFinalized_.load() && !isOutputFinalized())) {
       recordFailure(&e);
       return;
     }
   } catch (...) {
-    if (!outputFinalized_.load() && !isOutputFinalized()) {
-      recordFailure(nullptr);
-      return;
-    }
+    recordFailure(nullptr);
+    return;
   }
   // A write into a finalized output: the pipeline ends normally.
   endOnOutputFinalized();

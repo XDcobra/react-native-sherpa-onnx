@@ -233,7 +233,7 @@ class SttPipelineWorker(
     } catch (e: OutOfMemoryError) {
       failOutOfMemory(e.message)
     } catch (e: Exception) {
-      if (isOutputFinalized()) {
+      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
         // A write into a finalized output: the pipeline ends normally.
         outputFinalized = true
       } else if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {

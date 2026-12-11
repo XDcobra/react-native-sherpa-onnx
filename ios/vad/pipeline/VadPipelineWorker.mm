@@ -101,7 +101,7 @@ void VadPipelineWorker::runLoop() {
       }
     );
   } catch (const std::exception &e) {
-    if (isOutputFinalized()) {
+    if (so_is_output_write_error(e) && isOutputFinalized()) {
       // A write into a finalized output: the pipeline ends normally.
       outputFinalized_.store(true);
     } else {
@@ -224,7 +224,7 @@ void VadPipelineWorker::appendDetectedSegments() {
       &error
     );
     if (!ok) {
-      throw std::runtime_error(
+      throw SoOutputWriteError(
         error.empty() ? "Failed to append live VAD segment" : error
       );
     }

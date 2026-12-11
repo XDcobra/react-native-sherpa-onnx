@@ -372,7 +372,7 @@ internal abstract class OfflineLivePipelineWorker(
       chunksProcessed += 1
       unitsRead += drained.unitsRead
     } catch (e: Throwable) {
-      if (outputFinalized || outputFinalizedNow()) {
+      if (PipelineFailures.isOutputWriteFailure(e) && (outputFinalized || outputFinalizedNow())) {
         // A write into a finalized output: the pipeline ends normally.
         endOnOutputFinalized()
         return

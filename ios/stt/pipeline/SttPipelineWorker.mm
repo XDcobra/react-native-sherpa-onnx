@@ -126,7 +126,7 @@ void SttPipelineWorker::runLoop() {
       if (!result.text.empty()) {
         std::string err;
         if (!txt_live_write_partial(outputEntry_, result.text, &err)) {
-          throw std::runtime_error("Failed to write partial text: " + err);
+          throw SoOutputWriteError("Failed to write partial text: " + err);
         }
       }
 
@@ -155,14 +155,14 @@ void SttPipelineWorker::runLoop() {
                 &err,
                 result.startTimeUs
               )) {
-            throw std::runtime_error("Failed to commit text segment: " + err);
+            throw SoOutputWriteError("Failed to commit text segment: " + err);
           }
           {
             std::lock_guard<std::mutex> sLock(statusMtx_);
             unitsWritten_ += (int64_t)result.text.size();
           }
           if (!txt_live_write_partial(outputEntry_, "", &err)) {
-            throw std::runtime_error("Failed to clear partial text: " + err);
+            throw SoOutputWriteError("Failed to clear partial text: " + err);
           }
         }
         wrapper_->resetStream(streamId_);
@@ -170,7 +170,7 @@ void SttPipelineWorker::runLoop() {
     }
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
-    if (isOutputFinalized()) {
+    if (so_is_output_write_error(e) && isOutputFinalized()) {
       // A write into a finalized output: the pipeline ends normally.
       outputFinalized_.store(true);
     } else {
@@ -294,7 +294,7 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
           &err,
           result.startTimeUs
         )) {
-      throw std::runtime_error("Failed to commit flushed text segment: " + err);
+      throw SoOutputWriteError("Failed to commit flushed text segment: " + err);
     }
 
     {
@@ -303,7 +303,7 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
     }
 
     if (!txt_live_write_partial(outputEntry_, "", &err)) {
-      throw std::runtime_error("Failed to clear partial text after flush: " + err);
+      throw SoOutputWriteError("Failed to clear partial text after flush: " + err);
     }
   }
 }
@@ -328,7 +328,7 @@ void SttPipelineWorker::processCommands() {
           wrapper_->resetStream(streamId_);
           std::string err;
           if (!txt_live_write_partial(outputEntry_, "", &err)) {
-            throw std::runtime_error("Failed to clear partial text during reset: " + err);
+            throw SoOutputWriteError("Failed to clear partial text during reset: " + err);
           }
           cmd.completion.set_value();
         } catch (...) {

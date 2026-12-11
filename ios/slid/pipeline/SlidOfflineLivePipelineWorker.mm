@@ -105,7 +105,7 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
         txtMetaJsonFromDict(meta),
         &err
       )) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       err.empty() ? "Failed to commit SLID text segment" : err
     );
   }
@@ -136,7 +136,7 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
     &appendError
   );
   if (!ok) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       appendError.empty() ? "Failed to append SLID labeled segment" : appendError
     );
   }

@@ -67,7 +67,7 @@ void PunctuationOfflineLivePipelineWorker::onSegmentCommitted(
         txtMetaJsonFromDict(meta),
         &err
       )) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       err.empty() ? "Failed to commit punctuation text segment" : err
     );
   }

@@ -12,7 +12,21 @@
 #include "BufAccess.h"
 
 #include <memory>
+#include <stdexcept>
 #include <string>
+
+/**
+ * A failed append or commit into a live output buffer. Only this failure on a finalized output
+ * ends a pipeline normally; any other exception (out of memory, an engine failure) keeps its own
+ * reason.
+ */
+struct SoOutputWriteError : public std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+inline bool so_is_output_write_error(const std::exception &e) {
+  return dynamic_cast<const SoOutputWriteError *>(&e) != nullptr;
+}
 
 inline bool so_output_finished(const std::shared_ptr<PaLiveEntry> &entry) {
   return entry && entry->state.load() == PaLiveEntry::FINISHED;

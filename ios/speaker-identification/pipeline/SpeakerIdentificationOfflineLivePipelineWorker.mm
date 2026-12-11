@@ -112,7 +112,7 @@ void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(
     &error
   );
   if (!ok) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       error.empty() ? "Failed to append SID labeled segment" : error
     );
   }

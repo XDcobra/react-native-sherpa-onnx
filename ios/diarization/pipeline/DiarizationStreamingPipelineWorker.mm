@@ -166,7 +166,7 @@ void DiarizationStreamingPipelineWorker::runLoop() {
       }
     );
   } catch (const std::exception &e) {
-    if (isOutputFinalized()) {
+    if (so_is_output_write_error(e) && isOutputFinalized()) {
       // A write into a finalized output: the pipeline ends normally.
       outputFinalized_.store(true);
     } else {
@@ -276,6 +276,8 @@ void DiarizationStreamingPipelineWorker::handleSegments(
       std::lock_guard<std::mutex> lock(statusMutex_);
       segmentCount_++;
       unitsWritten_++;
+    } else if (isOutputFinalized()) {
+      throw SoOutputWriteError(err.empty() ? "Failed to append diarization segment" : err);
     }
   }
 }

@@ -2,6 +2,8 @@ package com.sherpaonnx.livePipeline
 
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
+import com.sherpaonnx.segment.pipeline.SegmentPipelineException
+import com.sherpaonnx.text.pipeline.TextPipelineException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,5 +58,13 @@ class PipelineFailuresTest {
     val failure = classify(provider)
     assertEquals("X_OUT_OF_MEMORY", failure.code)
     assertTrue(failure.fatal)
+  }
+
+  @Test
+  fun onlyAFailedWriteIntoALiveTextOrSegmentOutputCountsAsAnOutputWriteFailure() {
+    assertTrue(PipelineFailures.isOutputWriteFailure(TextPipelineException("TEXT_INVALID_STATE", "commitSegment failed")))
+    assertTrue(PipelineFailures.isOutputWriteFailure(SegmentPipelineException("SEGMENT_ALREADY_FINALIZED", "finalized")))
+    assertFalse(PipelineFailures.isOutputWriteFailure(OutOfMemoryError("heap")))
+    assertFalse(PipelineFailures.isOutputWriteFailure(RuntimeException("engine failed")))
   }
 }

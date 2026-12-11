@@ -163,7 +163,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
         txtMetaJsonFromDict(meta),
         &err
       )) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       err.empty() ? "Failed to commit audio tagging text segment" : err
     );
   }
@@ -194,7 +194,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
     &appendError
   );
   if (!ok) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       appendError.empty() ? "Failed to append audio tagging labeled segment" : appendError
     );
   }

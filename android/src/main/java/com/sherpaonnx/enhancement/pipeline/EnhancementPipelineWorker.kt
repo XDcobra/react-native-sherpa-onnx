@@ -172,7 +172,7 @@ class EnhancementPipelineWorker(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      if (isOutputFinalized()) {
+      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
         // A write into a finalized output: the pipeline ends normally.
         outputFinalized = true
       } else {

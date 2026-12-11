@@ -3,6 +3,8 @@ package com.sherpaonnx.livePipeline
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
+import com.sherpaonnx.segment.pipeline.SegmentPipelineException
+import com.sherpaonnx.text.pipeline.TextPipelineException
 
 /**
  * Maps a throwable from a pipeline worker to the module error code stored on the pipeline.
@@ -16,6 +18,14 @@ import com.sherpaonnx.errors.ProviderErrors
  */
 internal object PipelineFailures {
   private const val MAX_CAUSE_DEPTH = 8
+
+  /**
+   * True for a failed append or commit into a live text or segment output buffer. Only such a
+   * failure on a finalized output ends a pipeline normally (reason `outputFinalized`); any other
+   * exception (out of memory, an engine failure) keeps its own reason, whatever the output state.
+   */
+  fun isOutputWriteFailure(e: Throwable): Boolean =
+    e is TextPipelineException || e is SegmentPipelineException
 
   fun isOutOfMemory(e: Throwable, outOfMemoryCode: String): Boolean {
     var t: Throwable? = e

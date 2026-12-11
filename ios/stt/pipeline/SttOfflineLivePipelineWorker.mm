@@ -54,7 +54,7 @@ void SttOfflineLivePipelineWorker::onSegmentCommitted(
         std::string{},
         &err
       )) {
-    throw std::runtime_error(
+    throw SoOutputWriteError(
       err.empty() ? "Failed to commit STT text segment" : err
     );
   }
