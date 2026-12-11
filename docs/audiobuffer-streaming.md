@@ -572,7 +572,7 @@ await pauseMicToLiveAudioBuffer(); // anytime while recording
 await resumeMicToLiveAudioBuffer(); // any pause reason; same buffer and session
 ```
 
-`pause` rejects with `AUDIO_INVALID_STATE` when no capture runs. `resume` rejects with `AUDIO_INVALID_STATE` when no capture exists and with `AUDIO_CAPTURE_FAILED` when the microphone cannot be taken back yet; the capture then stays paused and you can try again. On Android an interruption is reported when another app holds the microphone; a user pause releases the microphone.
+`pause` rejects with `AUDIO_INVALID_STATE` when no capture runs. `resume` rejects with `AUDIO_INVALID_STATE` when no capture exists, with `AUDIO_BUFFER_NOT_RECORDING` when the live buffer was finalized meanwhile and with `AUDIO_CAPTURE_FAILED` when the microphone cannot be taken back yet; the capture then stays paused and you can try again. On Android an interruption is reported when another app holds the microphone; a user pause releases the microphone.
 
 Live text results carry the recognizer's per-token `timestampsUs` (`getLiveTextBufferSegments(..., { includeTimestamps: true })`); there are no separate segment start/end fields.
 
@@ -728,8 +728,8 @@ import {
 | `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue. On iOS the message names the failing step and its OSStatus (number and four-char code, for example `AudioQueueStart failed (OSStatus -66681 ...)`); transient session statuses get one start retry after re-activating the audio session |
 | `AUDIO_MIC_INPUT_LOST` | Delivered through `onError` after the capture had started: no input is available any more, or the recorder died / delivered no audio and one rebuild did not help. The capture is paused (`input_lost`), the audio so far is kept, and a preferred input is cleared (the message says which) |
 | `AUDIO_MIC_SESSION_RESET_FAILED` | iOS, delivered through `onError`: the audio session or capture could not be rebuilt after the media services were reset. The capture is paused (`input_lost`), the audio so far is kept |
-| `AUDIO_INVALID_STATE` | Live buffer is not in required state (`recording`/`finished`) |
-| `AUDIO_ALREADY_FINALIZED` | Operation expects recording buffer but buffer is already finalized |
+| `AUDIO_INVALID_STATE` | Live buffer is not in the required state (for example it must be finished but still records), or no mic capture runs |
+| `AUDIO_BUFFER_NOT_RECORDING` | The operation needs a recording live buffer but it is finalized (append samples, append an offline buffer, start or resume mic capture, file ingest) |
 | `DECODE_NOT_FOUND` | Ingest source file not found or not accessible |
 | `DECODE_OPEN_FAILED` | Ingest source could not be opened/probed |
 | `DECODE_NO_AUDIO_STREAM` | Ingest source has no audio stream |

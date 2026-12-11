@@ -931,8 +931,9 @@ export interface Spec extends TurboModule {
 
   /**
    * Resume a paused mic capture (any pause reason) in the same buffer. Rejects with
-   * `AUDIO_INVALID_STATE` when no capture exists and with `AUDIO_CAPTURE_FAILED` when the
-   * microphone cannot be taken back yet; the capture then stays paused.
+   * `AUDIO_INVALID_STATE` when no capture exists, with `AUDIO_BUFFER_NOT_RECORDING` when the live
+   * buffer was finalized meanwhile and with `AUDIO_CAPTURE_FAILED` when the microphone cannot be
+   * taken back yet; the capture then stays paused.
    */
   resumeMicToLiveAudioBuffer(): Promise<void>;
 

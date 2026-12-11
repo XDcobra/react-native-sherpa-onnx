@@ -1197,7 +1197,7 @@ export async function createEmptyLiveAudioBuffer(
  * @throws {Error} `AUDIO_JSI_NOT_INSTALLED` — JSI bindings are not available.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
- * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
+ * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — live buffer is finalized.
  */
 export function appendSamplesToLiveAudioBuffer(
   liveBufferId: LiveAudioBufferRecordingSource,
@@ -1214,7 +1214,7 @@ export function appendSamplesToLiveAudioBuffer(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live or offline id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live or offline buffer does not exist.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
- * @throws {Error} `AUDIO_ALREADY_FINALIZED` — live buffer is finished.
+ * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — live buffer is finalized.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native append failed.
  */
 export async function appendOfflineToLiveAudioBuffer(
@@ -1234,7 +1234,6 @@ export async function appendOfflineToLiveAudioBuffer(
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — buffer was already transferred.
- * @throws {Error} `AUDIO_INVALID_STATE` — buffer is not recording.
  * @throws {Error} `AUDIO_BUFFER_KIND_MISMATCH` — refresh after finalize did not return a live buffer.
  * @throws {Error} `AUDIO_INTERNAL_ERROR` — native finalize failed.
  */
@@ -1447,7 +1446,7 @@ export function installJsi(): boolean {
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer does not exist.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — live buffer was already transferred.
- * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is already finalized.
+ * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — live buffer is finalized.
  * @throws {Error} `AUDIO_CAPTURE_FAILED` — microphone start failed.
  */
 export async function startMicToLiveAudioBuffer(
@@ -1473,6 +1472,7 @@ export async function pauseMicToLiveAudioBuffer(): Promise<void> {
  * `onMicInterruptionEnded`, whose `shouldResume` is the system hint) the app decides, or stops
  * and finalizes as usual.
  * @throws {Error} `AUDIO_INVALID_STATE` — no capture exists.
+ * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — the live buffer was finalized meanwhile.
  * @throws {Error} `AUDIO_CAPTURE_FAILED` — the microphone cannot be taken back yet; the capture stays paused.
  */
 export async function resumeMicToLiveAudioBuffer(): Promise<void> {
@@ -1532,7 +1532,7 @@ export async function stopMicToLiveAudioBuffer(): Promise<void> {
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or `forceMono: false` (live buffers are mono-only; ingest always downmixes).
  * @throws {Error} `DECODE_CANCELLED` — `signal` already aborted.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
- * @throws {Error} `AUDIO_INVALID_STATE` — live buffer is not recording.
+ * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — live buffer is finalized.
  * @throws {Error} `DECODE_INTERNAL_ERROR` — native ingest failed to start.
  */
 export async function ingestFileToLiveAudioBuffer(

@@ -29,6 +29,7 @@
 static NSString *const kPAMicErrBufferNotFound = @"AUDIO_BUFFER_NOT_FOUND";
 static NSString *const kPAMicErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
 static NSString *const kPAMicErrInvalidState = @"AUDIO_INVALID_STATE";
+static NSString *const kPAMicErrBufferNotRecording = @"AUDIO_BUFFER_NOT_RECORDING";
 static NSString *const kPAMicErrCaptureError = @"AUDIO_CAPTURE_FAILED";
 static NSString *const kPAMicErrInputLost = @"AUDIO_MIC_INPUT_LOST";
 static NSString *const kPAMicErrSessionResetFailed = @"AUDIO_MIC_SESSION_RESET_FAILED";
@@ -642,7 +643,7 @@ void paMicInstallSessionHandler(SherpaOnnx *module) {
       live = it->second;
     }
     if (live->state != PaLiveEntry::RECORDING) {
-      reject(kPAMicErrInvalidState, @"Live buffer is finalized", nil);
+      reject(kPAMicErrBufferNotRecording, @"Live buffer is finalized", nil);
       return;
     }
 
@@ -745,7 +746,7 @@ void paMicInstallSessionHandler(SherpaOnnx *module) {
       return;
     }
     if (g_pa_mic_live_entry->state != PaLiveEntry::RECORDING) {
-      reject(kPAMicErrInvalidState, @"Live buffer is finalized", nil);
+      reject(kPAMicErrBufferNotRecording, @"Live buffer is finalized", nil);
       return;
     }
     NSError *sessionError = nil;

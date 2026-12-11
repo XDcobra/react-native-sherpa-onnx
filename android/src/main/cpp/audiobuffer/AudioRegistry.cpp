@@ -653,7 +653,7 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
                         PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), false);
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_INVALID_STATE";
+    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
     if (errorMessage) *errorMessage = e.what();
     return false;
   }
@@ -691,7 +691,7 @@ bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t 
     }
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_INVALID_STATE";
+    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
     if (errorMessage) *errorMessage = e.what();
     return false;
   }
@@ -732,7 +732,7 @@ bool pa_append_int16_samples_to_live_vdsp(const std::string &bufferId, const int
     }
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_INVALID_STATE";
+    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
     if (errorMessage) *errorMessage = e.what();
     return false;
   }
@@ -775,7 +775,7 @@ bool pa_append_offline_to_live(const std::string &liveBufferId, const std::strin
     }
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_INVALID_STATE";
+    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
     if (errorMessage) *errorMessage = e.what();
     return false;
   }

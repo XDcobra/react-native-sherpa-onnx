@@ -16,6 +16,7 @@ jclass gAudioNativeClass = nullptr;
 jmethodID gFramesAppendedMid = nullptr;
 
 constexpr const char *kSourceModifiedCode = "AUDIO_BUFFER_SOURCE_MODIFIED";
+constexpr const char *kNotRecordingCode = "AUDIO_BUFFER_NOT_RECORDING";
 
 /** Throws `PipelineAudioException(code, message)`: the callers map it like any pipeline failure. */
 void ThrowPipelineAudioException(JNIEnv *env, const std::string &code, const std::string &message) {
@@ -541,10 +542,13 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendOfflineToLive(
     JNIEnv *env, jclass, jstring liveBufferId, jstring offlineBufferId) {
   std::string errCode, errMsg;
-  return pa_append_offline_to_live(jstringToUtf8(env, liveBufferId),
-                                   jstringToUtf8(env, offlineBufferId), &errCode, &errMsg)
-             ? JNI_TRUE
-             : JNI_FALSE;
+  if (pa_append_offline_to_live(jstringToUtf8(env, liveBufferId),
+                                jstringToUtf8(env, offlineBufferId), &errCode, &errMsg)) {
+    return JNI_TRUE;
+  }
+  // A finalize that came after the Kotlin state check: the same code as the check.
+  if (errCode == kNotRecordingCode) ThrowPipelineAudioException(env, errCode, errMsg);
+  return JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL

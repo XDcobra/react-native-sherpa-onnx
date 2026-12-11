@@ -250,12 +250,12 @@ describe('createOfflineAudioBufferFromRanges', () => {
 
   it('releases the accumulator when a copy step fails', async () => {
     audio.appendSamplesToLiveAudioBuffer!.mockImplementation(() => {
-      throw new Error('AUDIO_INVALID_STATE: not recording');
+      throw new Error('AUDIO_BUFFER_NOT_RECORDING: not recording');
     });
 
     await expect(
       createOfflineAudioBufferFromRanges(SOURCE, [{ fromUs: 0, toUs: 100_000 }])
-    ).rejects.toThrow('AUDIO_INVALID_STATE');
+    ).rejects.toThrow('AUDIO_BUFFER_NOT_RECORDING');
     expect(audio.releasePipelineAudioBuffer).toHaveBeenCalledWith('live_acc');
     expect(fs.unlink).not.toHaveBeenCalled(); // release deletes the SDK-owned spool
   });

@@ -2471,7 +2471,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       return
     }
     if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-      promise.reject("AUDIO_INVALID_STATE", "Live buffer must be in RECORDING state for file ingest")
+      promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_RECORDING, "Live buffer must be in RECORDING state for file ingest")
       return
     }
     val useBackpressure = when (backpressure) {
@@ -3030,7 +3030,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: IllegalArgumentException) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT, e.message, e)
       } catch (e: IllegalStateException) {
-        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.ALREADY_FINALIZED, e.message, e)
+        promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE, e.message, e)
       } catch (e: Exception) {
         promise.reject(com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INTERNAL_ERROR, e.message, e)
       }
@@ -3890,7 +3890,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
 
         if (liveEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-          throw IllegalStateException("Live buffer is finalized, cannot capture into it")
+          throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
+            com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_RECORDING,
+            "Live buffer is finalized, cannot capture into it",
+          )
         }
 
         val sink = com.sherpaonnx.audio.pipeline.MicToLiveBufferSink(
@@ -4001,6 +4004,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(
           com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_STATE,
           "No microphone capture to resume"
+        )
+        return@runOffModuleThread
+      }
+      if (sink.currentPauseReason != null &&
+        com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(sink.liveBufferId)?.state !=
+          com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING
+      ) {
+        promise.reject(
+          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_RECORDING,
+          "Live buffer is finalized, cannot resume capture into it"
         )
         return@runOffModuleThread
       }

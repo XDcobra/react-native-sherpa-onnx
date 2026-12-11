@@ -207,6 +207,36 @@ TEST_F(AudioRegistryFixture, LiveAppendDrainCursor) {
   EXPECT_TRUE(pa_release_buffer(id));
 }
 
+TEST_F(AudioRegistryFixture, AppendIntoFinalizedLive_AnswersNotRecording) {
+  std::string id, offId, errCode, errMsg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;
+  ASSERT_TRUE(pa_finalize_live(id, &errCode, &errMsg));
+
+  std::vector<float> chunk(320, 0.5f);
+  errCode.clear();
+  EXPECT_FALSE(pa_append_samples_to_live(id, chunk.data(), chunk.size(), 16000, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_RECORDING");
+
+  std::vector<int16_t> pcm(320, 100);
+  errCode.clear();
+  EXPECT_FALSE(
+      pa_append_int16_samples_to_live(id, pcm.data(), pcm.size(), 16000, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_RECORDING");
+
+  std::string json;
+  ASSERT_TRUE(pa_create_offline_from_samples(chunk.data(), chunk.size(), 16000, 1, &json,
+                                             &errCode, &errMsg))
+      << errMsg;
+  const size_t pos = json.find("\"bufferId\":\"") + 12;
+  offId = json.substr(pos, json.find('"', pos) - pos);
+  errCode.clear();
+  EXPECT_FALSE(pa_append_offline_to_live(id, offId, &errCode, &errMsg));
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_RECORDING");
+
+  EXPECT_TRUE(pa_release_buffer(offId));
+  EXPECT_TRUE(pa_release_buffer(id));
+}
+
 TEST_F(AudioRegistryFixture, LiveCursorAtEnd_ReportsGoneNotAtEndAndFinishedAtEnd) {
   std::string id, errCode, errMsg;
   ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;

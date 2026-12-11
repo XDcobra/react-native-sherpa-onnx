@@ -414,7 +414,10 @@ object PipelineAudioRegistry {
   ) {
     val entry = requireLiveEntry(liveBufferId)
     if (entry.state != LiveEntry.State.RECORDING) {
-      throw IllegalStateException("Live buffer is finalized, cannot append")
+      throw PipelineAudioException(
+        PipelineAudioErrorCodes.BUFFER_NOT_RECORDING,
+        "Live buffer is finalized, cannot append",
+      )
     }
     entry.appendSamples(samples, sampleRate, origin)
   }
@@ -422,7 +425,10 @@ object PipelineAudioRegistry {
   fun appendOfflineToLive(liveBufferId: String, offlineBufferId: String) {
     val live = requireLiveEntry(liveBufferId)
     if (live.state != LiveEntry.State.RECORDING) {
-      throw IllegalStateException("Live buffer is finalized, cannot append")
+      throw PipelineAudioException(
+        PipelineAudioErrorCodes.BUFFER_NOT_RECORDING,
+        "Live buffer is finalized, cannot append",
+      )
     }
     getOffline(offlineBufferId)
       ?: throw PipelineAudioException(

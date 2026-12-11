@@ -80,7 +80,7 @@ static NSString *const kPAErrChannelCountMismatch = @"AUDIO_CHANNEL_COUNT_MISMAT
 static NSString *const kPAErrFileNotFound     = @"AUDIO_FILE_NOT_FOUND";
 static NSString *const kPAErrFileReadError    = @"AUDIO_FILE_READ_FAILED";
 static NSString *const kPAErrFileWriteError   = @"AUDIO_FILE_WRITE_FAILED";
-static NSString *const kPAErrAlreadyFinalized = @"AUDIO_ALREADY_FINALIZED";
+static NSString *const kPAErrBufferNotRecording = @"AUDIO_BUFFER_NOT_RECORDING";
 static NSString *const kPAErrTransferInvalidState = @"AUDIO_TRANSFER_INVALID_STATE";
 static NSString *const kPAErrTransferSpoolUnavailable = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
 static NSString *const kPAErrTransferCursorsActive = @"AUDIO_TRANSFER_CURSORS_ACTIVE";
@@ -2016,7 +2016,7 @@ static void pa_pruneFinishedIngestsLocked()
       offline = oit->second;
     }
     if (live->state != PaLiveEntry::RECORDING) {
-      reject(kPAErrAlreadyFinalized, @"Live buffer is finalized", nil);
+      reject(kPAErrBufferNotRecording, @"Live buffer is finalized", nil);
       return;
     }
     // Chunked floatPtr append (no full materialize).
@@ -2909,7 +2909,7 @@ static PaSaveError pa_encodeViaDecodeFile(
     return;
   }
   if (liveEntry->state != PaLiveEntry::RECORDING) {
-    reject(kPAErrInvalidState, @"Live buffer must be in RECORDING state for file ingest", nil);
+    reject(kPAErrBufferNotRecording, @"Live buffer must be in RECORDING state for file ingest", nil);
     return;
   }
 
