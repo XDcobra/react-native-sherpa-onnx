@@ -37,6 +37,7 @@ import {
 import {
   appendSamplesToLiveAudioBuffer,
   createEmptyLiveAudioBuffer,
+  createEmptyOfflineAudioBuffer,
   createOfflineAudioBufferFromFile,
   createOfflineAudioBufferFromLive,
   finalizeLiveAudioBuffer,
@@ -3711,6 +3712,222 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+// ---- Pocket TTS end-of-speech measurement (device verification, request-only) ----
+
+const POCKET_EOS_MODEL = 'sherpa-onnx-pocket-tts-2026-01-26';
+const POCKET_EOS_DIR = 'pocket-eos';
+const POCKET_EOS_REF = 'ref16k_march.wav';
+const POCKET_EOS_ENCODER_FIXED = 'encoder-fixed.onnx';
+
+/** The three-sentence stress text of the host measurements (three chunks). */
+const POCKET_EOS_TEXT3 =
+  'The old lighthouse keeper climbed the spiral stairs every evening just before sunset, ' +
+  'carrying a small lantern and a thermos of tea. From the top he could see the fishing boats ' +
+  'returning to the harbor, their engines humming softly across the water. He wrote down each ' +
+  'name in his notebook, because someone had to remember who came home safely.';
+
+/** Parameters of the `pocket_eos` group (`request.json` `params`); every field is optional. */
+type PocketEosParams = {
+  /** `'fixed'` creates the engine with `provider-models/pocket-eos/encoder-fixed.onnx`. */
+  encoder?: 'original' | 'fixed';
+  /** Which cases run, default `['D1', 'D2', 'D3', 'D6']`. */
+  cases?: string[];
+  /** Seeds of D1, default 0..9. */
+  seeds?: number[];
+  /** Seed of D2, default 4. */
+  d2Seed?: number;
+  /** Runs of the unseeded D3, default 5. */
+  d3Runs?: number;
+  /** Seeds of D6, default 0..4. */
+  d6Seeds?: number[];
+  /** Pocket `temperature` extra; unset keeps the model default. */
+  temperature?: number;
+  numSteps?: number;
+  silenceScale?: number;
+  /** Optional text for case `T` (a single custom case). */
+  text?: string;
+};
+
+function pocketEosParams(raw: unknown): PocketEosParams {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const nums = (v: unknown): number[] | undefined =>
+    Array.isArray(v) && v.every((n) => Number.isFinite(n))
+      ? (v as number[])
+      : undefined;
+  const num = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  return {
+    encoder: r.encoder === 'fixed' ? 'fixed' : 'original',
+    cases:
+      Array.isArray(r.cases) && r.cases.every((c) => typeof c === 'string')
+        ? (r.cases as string[])
+        : undefined,
+    seeds: nums(r.seeds),
+    d2Seed: num(r.d2Seed),
+    d3Runs: num(r.d3Runs),
+    d6Seeds: nums(r.d6Seeds),
+    temperature: num(r.temperature),
+    numSteps: num(r.numSteps),
+    silenceScale: num(r.silenceScale),
+    text: typeof r.text === 'string' ? r.text : undefined,
+  };
+}
+
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+/**
+ * Measures where Pocket voice cloning stops, per chunk (one chunk = one sentence: the SDK
+ * segments at sentence boundaries, the model re-seeds per chunk, so a segment equals a model
+ * chunk). It never passes or fails: every case reports `ok: true` with its numbers, only an
+ * error is a failure. The audio is written to a buffer and released, never played.
+ */
+async function pocketEosChecks(params: PocketEosParams): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const root = `${baseDir()}/../provider-models`;
+  const modelDir = `${root}/${POCKET_EOS_MODEL}`;
+  const refPath = `${root}/${POCKET_EOS_DIR}/${POCKET_EOS_REF}`;
+  const fixedPath = `${root}/${POCKET_EOS_DIR}/${POCKET_EOS_ENCODER_FIXED}`;
+  for (const [what, path] of [
+    ['model', modelDir],
+    ['reference', refPath],
+  ] as const) {
+    if (!(await exists(path).catch(() => false))) {
+      return [skippedCase('pocket_eos', `${what} not on the device (${path})`)];
+    }
+  }
+  const useFixed = params.encoder === 'fixed';
+  if (useFixed && !(await exists(fixedPath).catch(() => false))) {
+    return [
+      skippedCase('pocket_eos', `encoder-fixed.onnx missing (${fixedPath})`),
+    ];
+  }
+  const encoder = useFixed ? 'fixed' : 'original';
+  const f = (name: string): { kind: 'fs'; path: string } => ({
+    kind: 'fs',
+    path: `${modelDir}/${name}`,
+  });
+  const wanted = params.cases ?? ['D1', 'D2', 'D3', 'D6'];
+  const numSteps = params.numSteps ?? 5;
+  const silenceScale = params.silenceScale ?? 1;
+
+  type Run = { name: string; text: string; seed?: number };
+  const runs: Run[] = [];
+  if (wanted.includes('D1')) {
+    for (const seed of params.seeds ?? range(10)) {
+      runs.push({ name: `D1_seed${seed}`, text: POCKET_EOS_TEXT3, seed });
+    }
+  }
+  if (wanted.includes('D2')) {
+    const seed = params.d2Seed ?? 4;
+    runs.push({ name: `D2_seed${seed}`, text: POCKET_EOS_TEXT3, seed });
+  }
+  if (wanted.includes('D3')) {
+    for (const i of range(params.d3Runs ?? 5)) {
+      runs.push({ name: `D3_unseeded${i + 1}`, text: POCKET_EOS_TEXT3 });
+    }
+  }
+  if (wanted.includes('D6')) {
+    for (const [label, text] of [
+      ['yes', 'Yes.'],
+      ['hello', 'Hello world.'],
+    ] as const) {
+      for (const seed of params.d6Seeds ?? range(5)) {
+        runs.push({ name: `D6_${label}_seed${seed}`, text, seed });
+      }
+    }
+  }
+  if (wanted.includes('T') && params.text) {
+    for (const seed of params.seeds ?? [0]) {
+      runs.push({ name: `T_seed${seed}`, text: params.text, seed });
+    }
+  }
+
+  let tts: Awaited<ReturnType<typeof createTts>> | undefined;
+  let ref:
+    | Awaited<ReturnType<typeof createOfflineAudioBufferFromFile>>
+    | undefined;
+  try {
+    tts = await createTts({
+      initMode: 'custom',
+      modelType: 'pocket',
+      customConfig: {
+        lmFlow: f('lm_flow.onnx'),
+        lmMain: f('lm_main.onnx'),
+        encoder: useFixed ? { kind: 'fs', path: fixedPath } : f('encoder.onnx'),
+        decoder: f('decoder.onnx'),
+        textConditioner: f('text_conditioner.onnx'),
+        vocabJson: f('vocab.json'),
+        tokenScoresJson: f('token_scores.json'),
+      },
+    });
+    ref = await createOfflineAudioBufferFromFile({ kind: 'fs', path: refPath });
+    const sampleRate = await tts.getSampleRate();
+    for (const run of runs) {
+      const extra: Record<string, string | number | boolean> = {};
+      if (run.seed !== undefined) extra.seed = run.seed;
+      if (params.temperature !== undefined)
+        extra.temperature = params.temperature;
+      const row: CaseResult = {
+        name: `pocket_eos_${run.name}`,
+        ok: true,
+        seed: run.seed ?? null,
+        extras: extra,
+        encoder,
+        numSteps,
+        silenceScale,
+      };
+      const textBuf = await createOfflineTextBufferFromText(run.text);
+      const audioBuf = await createEmptyOfflineAudioBuffer(sampleRate);
+      const t0 = Date.now();
+      try {
+        const result = await tts.synthesize(textBuf, audioBuf, {
+          numSteps,
+          silenceScale,
+          ...(Object.keys(extra).length > 0 ? { extra } : {}),
+          voiceClone: { kind: 'pocket', referenceAudio: ref },
+          segmentation: {
+            mode: 'auto',
+            policy: {
+              evaluator: 'text_synthetic_auto',
+              sentenceBoundary: true,
+              maxLengthChars: 1000,
+            } as never,
+          },
+          timeline: true,
+        });
+        row.ms = Date.now() - t0;
+        row.status = result.status;
+        row.perChunkSamples = (result.timeline?.segments ?? []).map(
+          (s) => s.numSamples
+        );
+        const info = await getPipelineAudioBufferInfo(audioBuf.bufferId);
+        row.totalSamples = info.numSamples ?? 0;
+        row.sampleRate = info.sampleRate;
+      } catch (e) {
+        row.ok = false;
+        row.ms = Date.now() - t0;
+        row.error = String(e);
+      } finally {
+        await releasePipelineTextBuffer(textBuf.bufferId).catch(
+          () => undefined
+        );
+        await releasePipelineAudioBuffer(audioBuf.bufferId).catch(
+          () => undefined
+        );
+      }
+      cases.push(row);
+      console.log(`[POCKET-EOS] ${JSON.stringify(row)}`);
+    }
+  } catch (e) {
+    cases.push({ name: 'pocket_eos_setup', ok: false, error: String(e) });
+  } finally {
+    if (ref)
+      await releasePipelineAudioBuffer(ref.bufferId).catch(() => undefined);
+    await tts?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -3733,13 +3950,16 @@ export async function runReleaseChecks(): Promise<void> {
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
   // `only: 'live_start'` just the start contract of the cursor starters,
+  // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
   let only = '';
   let pcmPauseRepeat = 1;
+  let params: unknown;
   try {
     const req = JSON.parse(await readFile(`${dir}/request.json`, 'utf8'));
     if (typeof req?.only === 'string') only = req.only;
+    params = req?.params;
     if (Number.isInteger(req?.pcmPauseRepeat) && req.pcmPauseRepeat > 0) {
       pcmPauseRepeat = req.pcmPauseRepeat;
     }
@@ -3751,6 +3971,23 @@ export async function runReleaseChecks(): Promise<void> {
       // Just the execution provider rules (no audio is played, no video decoded).
       await step('providers', async () => {
         cases.push(...(await providerChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'pocket_eos') {
+      // Measurement only, never part of the full run: `params` selects the cases.
+      await step('pocket_eos', async () => {
+        cases.push(...(await pocketEosChecks(pocketEosParams(params))));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
