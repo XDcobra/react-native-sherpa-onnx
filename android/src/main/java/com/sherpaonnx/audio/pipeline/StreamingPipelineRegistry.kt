@@ -27,19 +27,14 @@ class PipelineNotRunningException(
     get() = if (failure.isNullOrBlank()) "PIPELINE_NOT_RUNNING" else streamingPipelineFailureCode(errorCode, failure)
 }
 
-private val PROVIDER_FAILED_PREFIX = Regex("^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): ")
-
 /**
- * Module code of a stored failure, in the order of the JS handle (pipelineFailureError): an
- * out-of-memory [errorCode], the `<MODULE>_PROVIDER_FAILED` prefix of the message, [errorCode],
- * else `PIPELINE_FAILED`. A blank [errorCode] counts as unset.
+ * Module code of a stored failure: its [errorCode] (every worker stores the module code there,
+ * a provider failure `<MODULE>_PROVIDER_FAILED`, out of memory `<MODULE>_OUT_OF_MEMORY`), else
+ * `PIPELINE_FAILED`. A blank [errorCode] counts as unset; the message is never read for a code.
  */
-internal fun streamingPipelineFailureCode(errorCode: String?, failure: String?): String {
-  val code = errorCode?.takeIf { it.isNotBlank() }
-  if (code != null && code.endsWith("_OUT_OF_MEMORY")) return code
-  failure?.let { PROVIDER_FAILED_PREFIX.find(it)?.groupValues?.get(1) }?.let { return it }
-  return code ?: "PIPELINE_FAILED"
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun streamingPipelineFailureCode(errorCode: String?, failure: String?): String =
+  errorCode?.takeIf { it.isNotBlank() } ?: "PIPELINE_FAILED"
 
 /**
  * Tracks live [StreamingPipelineWorker] instances and notifies completion.

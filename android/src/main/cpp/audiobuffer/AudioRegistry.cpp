@@ -954,13 +954,14 @@ bool pa_drain_entry_cursor_into(const std::shared_ptr<PaLiveEntry> &live, int cu
     int n = live->drainCursorInto(cursorId, dest, maxSamples);
     if (outCopied) *outCopied = n;
     return true;
+  } catch (const SoCodedError &e) {
+    // AUDIO_CURSOR_LAG_EXCEEDED: the cursor fell behind the retained data.
+    if (errorCode) *errorCode = e.code();
+    if (errorMessage) *errorMessage = e.what();
+    return false;
   } catch (const std::runtime_error &e) {
-    // The code is the text before the first colon ("AUDIO_CURSOR_LAG_EXCEEDED: ...").
-    const std::string message = e.what();
-    const auto colon = message.find(':');
-    const std::string code = colon == std::string::npos ? "" : message.substr(0, colon);
-    if (errorCode) *errorCode = code.rfind("AUDIO_", 0) == 0 ? code : "AUDIO_INVALID_STATE";
-    if (errorMessage) *errorMessage = message;
+    if (errorCode) *errorCode = "AUDIO_INVALID_STATE";
+    if (errorMessage) *errorMessage = e.what();
     return false;
   }
 }

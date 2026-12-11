@@ -66,6 +66,14 @@ inline bool IsProviderFailureMessage(const std::string& message) noexcept {
   return IsProviderFailureMessage(message.c_str());
 }
 
+// The `<MODULE>_PROVIDER_FAILED` code a provider failure text starts with, else "". The one
+// place that reads that code out of the text: the bridges and workers call this, none parses
+// the text itself.
+inline std::string ProviderFailureCode(const std::string& message) {
+  if (!IsProviderFailureMessage(message)) return std::string();
+  return message.substr(0, message.find(':'));
+}
+
 // ONE detector for "this exception text reports a failed PROCESS allocation",
 // used by every C++ path (and mirrored in Kotlin / Objective-C).
 //

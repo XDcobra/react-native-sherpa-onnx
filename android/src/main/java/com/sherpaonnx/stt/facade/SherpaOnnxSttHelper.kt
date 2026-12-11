@@ -22,6 +22,7 @@ import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import com.sherpaonnx.errors.NativeFailures
 
 internal class SherpaOnnxSttHelper(
   private val context: Context,
@@ -280,7 +281,7 @@ internal class SherpaOnnxSttHelper(
         if (!ok) {
           val err = raw?.get("error") as? String ?: "Exception creating recognizer"
           Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
-          if (SttErrorCodes.initFailureCode(err) == SttErrorCodes.STT_OUT_OF_MEMORY) {
+          if (NativeFailures.isOutOfMemory(raw)) {
             ProviderErrors.rejectOutOfMemory(promise, raw, SttErrorCodes.STT_OUT_OF_MEMORY, err)
           } else {
             ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, err)
@@ -431,7 +432,7 @@ internal class SherpaOnnxSttHelper(
       if (raw["errorCode"] == SttErrorCodes.STT_OUT_OF_MEMORY) {
         throw SttOutOfMemoryException(message)
       }
-      ProviderErrors.fromNativeMessage(message)?.let { throw it }
+      ProviderErrors.throwIfProviderFailure(raw)
       throw IllegalStateException(message)
     }
     @Suppress("UNCHECKED_CAST")

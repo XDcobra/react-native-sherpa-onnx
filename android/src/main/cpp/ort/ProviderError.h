@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "ort/NativeRunGuard.h"
+#include "../common/SoError.h"
 #include "ort/ProviderLadder.h"
 
 namespace sherpa_onnx {
@@ -51,51 +52,51 @@ inline bool IsProviderFailureMessage(const std::string& message) {
 
 /**
  * How a segment-based live pipeline treats the exception of a failed segment. Out of
- * memory (a typed std::bad_alloc, process allocation-failure text, or the module's own
- * out-of-memory code at the start of the message) and a run that failed under a provider
- * other than cpu (`<MODULE>_PROVIDER_FAILED: ...`) are FATAL: the pipeline stops at once and
- * completes with that code, because later segments would fail the same way. Any other
- * failure is recorded and the next segment still runs. A message that starts with a module
- * code (`module_prefix`, e.g. `TTS_`) keeps that code, and the codes in `fatal_codes`
- * (e.g. TTS_LEXICON_MISSING) are fatal too. `e` null is a non-std exception.
+ * memory (a typed std::bad_alloc, process allocation-failure text, or a coded failure with the
+ * module's out-of-memory code) and a run that failed under a provider other than cpu
+ * (`<MODULE>_PROVIDER_FAILED`, as a coded failure or the RunEngine text) are FATAL: the pipeline
+ * stops at once and completes with that code, because later segments would fail the same way.
+ * A coded failure (SoCodedError) keeps its code; the codes in `fatal_codes` (e.g.
+ * TTS_LEXICON_MISSING) and a failure that names a buffer are fatal too. Any other failure is
+ * recorded and the next segment still runs. `e` null is a non-std exception. Nothing here reads a
+ * code out of message text except the shared provider-failure look (IsProviderFailureMessage).
  */
 struct PipelineFailureKind {
   bool out_of_memory = false;
   bool provider_failed = false;
-  /** The module code at the start of the message (`TTS_LEXICON_MISSING: ...`); empty when none. */
+  /** The code of a coded failure (SoCodedError); empty when the failure has none. */
   std::string module_code;
   /** `module_code` is one of the module's fatal codes (every later segment would fail the same way). */
   bool module_code_fatal = false;
-  bool fatal() const { return out_of_memory || provider_failed || module_code_fatal; }
+  /** The failure names a buffer (an output or input that went away). */
+  bool names_buffer = false;
+  bool fatal() const {
+    return out_of_memory || provider_failed || module_code_fatal || names_buffer;
+  }
 };
-
-/**
- * The module code a failure message starts with: `<prefix>[A-Z_]+` followed by ':'
- * (for example `TTS_LEXICON_MISSING: ...` with prefix `TTS_`). Empty when there is none.
- */
-inline std::string ModuleCodeOfMessage(const std::string& what, const std::string& prefix) {
-  if (prefix.empty() || what.rfind(prefix, 0) != 0) return "";
-  size_t i = prefix.size();
-  while (i < what.size() && ((what[i] >= 'A' && what[i] <= 'Z') || what[i] == '_')) ++i;
-  if (i == prefix.size() || i >= what.size() || what[i] != ':') return "";
-  return what.substr(0, i);
-}
 
 inline PipelineFailureKind ClassifyPipelineFailure(const std::exception* e,
                                                    const std::string& out_of_memory_code,
-                                                   const std::string& module_prefix = "",
                                                    const std::vector<std::string>& fatal_codes = {}) {
   PipelineFailureKind kind;
-  const std::string what = e != nullptr ? e->what() : "";
-  kind.out_of_memory = (e != nullptr && sherpaonnx::IsOutOfMemory(*e)) ||
-                       (!out_of_memory_code.empty() && what.rfind(out_of_memory_code, 0) == 0);
-  kind.provider_failed = !kind.out_of_memory && IsProviderFailureMessage(what);
-  if (!kind.out_of_memory && !kind.provider_failed) {
-    kind.module_code = ModuleCodeOfMessage(what, module_prefix);
-    for (const auto& code : fatal_codes) {
-      if (!kind.module_code.empty() && kind.module_code == code) kind.module_code_fatal = true;
+  if (const auto* coded = dynamic_cast<const SoCodedError*>(e)) {
+    static const std::string kProviderSuffix = "_PROVIDER_FAILED";
+    const std::string& code = coded->code();
+    kind.module_code = code;
+    kind.out_of_memory = !out_of_memory_code.empty() && code == out_of_memory_code;
+    kind.provider_failed =
+        !kind.out_of_memory && code.size() > kProviderSuffix.size() &&
+        code.compare(code.size() - kProviderSuffix.size(), kProviderSuffix.size(),
+                     kProviderSuffix) == 0;
+    for (const auto& fatal : fatal_codes) {
+      if (!code.empty() && code == fatal) kind.module_code_fatal = true;
     }
+    kind.names_buffer = coded->bufferRole() != nullptr;
+    return kind;
   }
+  const std::string what = e != nullptr ? e->what() : "";
+  kind.out_of_memory = e != nullptr && sherpaonnx::IsOutOfMemory(*e);
+  kind.provider_failed = !kind.out_of_memory && IsProviderFailureMessage(what);
   return kind;
 }
 

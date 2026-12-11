@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../ort/NativeRunGuard.h"
+#include "jni_coded.h"
 
 namespace sherpaonnx {
 
@@ -45,10 +46,17 @@ inline void JniThrowOutOfMemory(JNIEnv* env, const std::string& message) {
   env->DeleteLocalRef(cls);
 }
 
-// Throws the Java exception for a failed guarded call.
+// Throws the Java exception for a failed guarded call. A run that failed off cpu crosses as
+// NativeCodedException with its `<MODULE>_PROVIDER_FAILED` code (the shared provider look), so
+// Kotlin reads the code from the exception, never from the text.
 inline void JniThrowNativeFailure(JNIEnv* env, const NativeRunFailure& failure) {
   if (failure.outOfMemory) {
     JniThrowOutOfMemory(env, failure.message);
+    return;
+  }
+  const std::string providerCode = ProviderFailureCode(failure.message);
+  if (!providerCode.empty()) {
+    JniThrowCoded(env, providerCode.c_str(), failure.message);
   } else {
     JniThrowRuntimeException(env, failure.message);
   }

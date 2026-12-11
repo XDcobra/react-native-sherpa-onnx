@@ -32,8 +32,11 @@ class PipelineFailuresTest {
   }
 
   @Test
-  fun wrappedProviderFailureTextIsStillClassified() {
-    val native = RuntimeException("X_PROVIDER_FAILED: Decode failed (execution provider coreml)")
+  fun wrappedCodedProviderFailureIsStillClassified() {
+    val native = NativeCodedException(
+      "X_PROVIDER_FAILED",
+      "X_PROVIDER_FAILED: Decode failed (execution provider coreml)",
+    )
     val failure = classify(IllegalStateException("worker failed", native))
     assertEquals("X_PROVIDER_FAILED", failure.code)
     assertTrue(failure.fatal)
@@ -43,8 +46,9 @@ class PipelineFailuresTest {
 
   @Test
   fun anAcceleratorsDeviceMemoryErrorIsAProviderFailureNotOutOfMemory() {
-    val e = IllegalStateException(
-      "X_PROVIDER_FAILED: Neural Engine: out of memory (execution provider coreml)",
+    val e = NativeCodedException(
+      "X_PROVIDER_FAILED",
+      "Neural Engine: out of memory (execution provider coreml)",
     )
     val failure = classify(e)
     assertEquals("X_PROVIDER_FAILED", failure.code)
@@ -55,7 +59,7 @@ class PipelineFailuresTest {
   fun outOfMemoryTakesPriorityOverAProviderFailure() {
     val oom = NativeOutOfMemoryException("Decode failed: std::bad_alloc")
     val provider = IllegalStateException(
-      "X_PROVIDER_FAILED: Decode failed (execution provider xnnpack)",
+      "Decode failed (execution provider xnnpack)",
       oom,
     )
     val failure = classify(provider)

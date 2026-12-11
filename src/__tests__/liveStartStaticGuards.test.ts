@@ -116,8 +116,9 @@ const ALLOWED: Record<string, Record<string, number>> = {
   'ios/slid/bridge/SherpaOnnx+LanguageIdOffline.mm': {
     '_BUFFER_NOT_FOUND"': 11,
   },
+  // The not-found code of the shared offline view error (so_offline_audio_view_error) per view.
   'ios/speaker-embedding/bridge/SherpaOnnx+SpeakerEmbeddingInference.mm': {
-    '_BUFFER_NOT_FOUND"': 11,
+    '_BUFFER_NOT_FOUND"': 13,
   },
   'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm': { '_BUFFER_NOT_FOUND"': 2 },
   'ios/stt/bridge/SherpaOnnx+STT.mm': {
@@ -134,21 +135,35 @@ const ALLOWED: Record<string, Record<string, number>> = {
   'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 2 },
 };
 
-/** Error-text parsing (a code read out of a message); only CodedSplit may do it. */
-const PARSERS = [
-  'Regex("^(',
-  'NSRegularExpression',
-  'substringBefore(":")',
-  "find(':')",
+/**
+ * Error-text parsing: a code read out of a message ("CODE: message"), or a code / phrase looked
+ * for in a message. Kotlin and ObjC never do it: codes cross apart (NativeCodedException,
+ * SoCodedError / SoRejectCoded); text from a third party is split once in shared C++
+ * (`so_coded_error_of`, CodedSplit), a provider failure text by `sherpaonnx::ProviderFailureCode`.
+ */
+const PARSERS: RegExp[] = [
+  /Regex\("\^\(?\[?A-Z/, // Regex("^([A-Z]...  / Regex("^[A-Z_]+:
+  /NSRegularExpression/,
+  /substringBefore\(\s*["']:/,
+  /substringAfter\(\s*["']:/,
+  /split\(\s*":/,
+  /indexOf\(\s*["']:/,
+  /\bfind\(\s*(':'|": ?")\)/,
+  /\b(startsWith|removePrefix)\(\s*"[A-Z][A-Z0-9]*_/,
+  /\.startsWith\(\s*(outOfMemoryCode|CANCELLED|[A-Z][A-Za-z]*ErrorCodes\.)/,
+  /hasPrefix:\s*(@"[A-Z][A-Z0-9]*_|k[A-Z])/,
+  /\brfind\(\s*("[A-Z][A-Z0-9]*_|outOfMemoryCode)/,
+  /\bfind\(\s*"[A-Z][A-Z0-9]*_[A-Z0-9_]*"\s*\)\s*==\s*0/,
+  /contains\(\s*"[A-Z][A-Z0-9]*_[A-Z0-9_]*"\s*\)/,
+  /containsString:\s*@"[A-Z][A-Z0-9_]*"/,
+  /\bso_coded_split\(/,
 ];
-/** Today's parsers outside CodedSplit, per file (the buffer API and offline sites, P6). */
+/**
+ * The only matches that stay, per file: not an error code (a provider list entry
+ * `"<provider>:<detail>"`, a SoC model name).
+ */
 const PARSERS_ALLOWED: Record<string, number> = {
-  [`${J}/audio/pipeline/StreamingPipelineRegistry.kt`]: 1,
-  [`${J}/errors/ProviderErrors.kt`]: 1,
-  'ios/livePipeline/OfflineLivePipelineWorker.mm': 1,
-  'ios/pcm/SherpaOnnx+PcmPlayer.mm': 1,
-  'ios/pipeline/core/SherpaOnnx+StreamingPipeline.h': 1,
-  'ios/provider/SherpaProviderErrors.h': 1,
+  [`${J}/provider/ProviderProbe.kt`]: 1,
 };
 
 const count = (src: string, needle: string) => src.split(needle).length - 1;
@@ -171,11 +186,15 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
   it('no Kotlin or iOS code parses error text for a code beyond the listed uses', () => {
     const found: Record<string, number> = {};
     const files = [...walk(J), ...walk('ios')].filter((f) =>
-      /\.(kt|mm|h|cpp)$/.test(f)
+      /\.(kt|mm|m|h|hpp|cpp)$/.test(f)
     );
     for (const file of files) {
       const src = read(file);
-      const n = PARSERS.reduce((sum, p) => sum + count(src, p), 0);
+      const n = PARSERS.reduce(
+        (sum, re) =>
+          sum + src.split('\n').filter((line) => re.test(line)).length,
+        0
+      );
       if (n > 0) found[file] = n;
     }
     expect(found).toEqual(PARSERS_ALLOWED);

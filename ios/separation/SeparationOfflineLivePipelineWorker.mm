@@ -59,7 +59,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
             separationInstanceId_);
         if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
             it->second->wrapper == nullptr) {
-          throw std::runtime_error("SEPARATION_FAILED: Separation instance not found");
+          throw SoCodedError("SEPARATION_FAILED", "Separation instance not found");
         }
         wrapper = it->second->wrapper;
         engineMutex = it->second->engineMutex;
@@ -70,12 +70,12 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
           static_cast<int32_t>(speech.sampleRate));
     }
   } catch (const std::bad_alloc &) {
-    throw std::runtime_error(
-        "SEPARATION_OUT_OF_MEMORY: Not enough memory for offline source separation");
+    throw SoCodedError("SEPARATION_OUT_OF_MEMORY",
+                       "Not enough memory for offline source separation");
   }
 
   if (!processResult.success && processResult.outOfMemory) {
-    throw std::runtime_error("SEPARATION_OUT_OF_MEMORY: " + processResult.error);
+    throw SoCodedError("SEPARATION_OUT_OF_MEMORY", processResult.error);
   }
   if (!processResult.success) {
     const std::string msg = processResult.error.empty()
@@ -85,7 +85,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
   }
 
   if (processResult.stems.size() != audioOutputs_.size()) {
-    throw std::runtime_error("SEPARATION_FAILED: native separation stem count mismatch");
+    throw SoCodedError("SEPARATION_FAILED", "native separation stem count mismatch");
   }
 
   int64_t stem0SamplesWritten = 0;
@@ -95,8 +95,8 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
 
     auto &audioOutput = audioOutputs_[i];
     if (audioOutput->sampleRate != speech.sampleRate) {
-      throw std::runtime_error(
-        "SEPARATION_SAMPLE_RATE_MISMATCH: live audio out[" + std::to_string(i) + "] is " +
+      throw SoCodedError(
+        "SEPARATION_SAMPLE_RATE_MISMATCH", "live audio out[" + std::to_string(i) + "] is " +
         std::to_string(audioOutput->sampleRate) + " Hz; chunk is " +
         std::to_string(speech.sampleRate) + " Hz"
       );

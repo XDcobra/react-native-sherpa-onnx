@@ -163,38 +163,11 @@ void so_record_stopped_streaming_pipeline(
 }
 
 std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &status) {
-	// Same order as the JS handle (pipelineFailureError): an out-of-memory code, then the
-	// `<MODULE>_PROVIDER_FAILED` prefix of the message, then the stored code, then PIPELINE_FAILED.
-	// A whitespace-only code counts as unset.
-	std::string code = status.errorCode;
-	const size_t first = code.find_first_not_of(" \t\r\n\f\v");
-	code = first == std::string::npos ? std::string() : code;
-	static const std::string oomSuffix = "_OUT_OF_MEMORY";
-	if (!code.empty() && code.size() >= oomSuffix.size() &&
-	    code.compare(code.size() - oomSuffix.size(), oomSuffix.size(), oomSuffix) == 0) {
-		return status.errorCode;
-	}
-	static const std::string suffix = "_PROVIDER_FAILED";
-	const size_t colon = status.error.find(": ");
-	if (colon != std::string::npos && colon > suffix.size() &&
-	    status.error.compare(colon - suffix.size(), suffix.size(), suffix) == 0 &&
-	    status.error[0] >= 'A' && status.error[0] <= 'Z') {
-		bool valid = true;
-		for (size_t i = 0; i < colon; i++) {
-			const char c = status.error[i];
-			if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) {
-				valid = false;
-				break;
-			}
-		}
-		if (valid) {
-			return status.error.substr(0, colon);
-		}
-	}
-	if (!code.empty()) {
-		return status.errorCode;
-	}
-	return "PIPELINE_FAILED";
+	// The stored code (every worker stores the module code there: a provider failure
+	// `<MODULE>_PROVIDER_FAILED`, out of memory `<MODULE>_OUT_OF_MEMORY`), else PIPELINE_FAILED.
+	// A whitespace-only code counts as unset; the message is never read for a code.
+	const size_t first = status.errorCode.find_first_not_of(" \t\r\n\f\v");
+	return first == std::string::npos ? std::string("PIPELINE_FAILED") : status.errorCode;
 }
 
 void so_finished_streaming_pipeline_rejection(

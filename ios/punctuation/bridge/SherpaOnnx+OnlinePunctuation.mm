@@ -297,8 +297,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       const std::string error = result.error.empty() ? "Online punctuation failed" : result.error;
-      throw std::runtime_error(result.outOfMemory ? "PUNCTUATION_OUT_OF_MEMORY: " + error
-                                                  : sherpa_onnx::RunErrorText(result.errorCode, error));
+      if (result.outOfMemory) throw SoCodedError("PUNCTUATION_OUT_OF_MEMORY", error);
+      throw std::runtime_error(sherpa_onnx::RunErrorText(result.errorCode, error));
     }
     std::string outText = result.text;
     NSMutableDictionary *meta = [NSMutableDictionary dictionaryWithDictionary:@{

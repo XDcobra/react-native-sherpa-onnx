@@ -1,5 +1,6 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.audio.pipeline.PipelineAudioException
 import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.NativeFailures
@@ -12,7 +13,7 @@ import com.sherpaonnx.text.pipeline.TextPipelineException
  * Maps a throwable from a pipeline worker to the module error code stored on the pipeline.
  *
  * Out of memory (a native `std::bad_alloc` as [NativeOutOfMemoryException] or as allocation-failure text from
- * a native wrapper, a Java [OutOfMemoryError], or a module `*_OUT_OF_MEMORY` code in the message) becomes a fatal
+ * a native wrapper, a Java [OutOfMemoryError], or a coded failure with the module's `*_OUT_OF_MEMORY` code) becomes a fatal
  * failure with the module's out-of-memory code, on every execution provider. A run that failed under a provider
  * other than cpu becomes a fatal `<MODULE>_PROVIDER_FAILED`: a segment-based pipeline stops at once and completes
  * with that code (later segments would fail on the same provider), so the app can re-create the engine on cpu.
@@ -40,9 +41,7 @@ internal object PipelineFailures {
       if (t is NativeCodedException && t.code == outOfMemoryCode) return true
       val message = t.message
       // Native wrappers report a failed allocation as text: "<operation> failed: std::bad_alloc".
-      if (message != null && (message.startsWith(outOfMemoryCode) || NativeFailures.isAllocationFailureText(message))) {
-        return true
-      }
+      if (message != null && NativeFailures.isAllocationFailureText(message)) return true
       t = t.cause
       depth++
     }
@@ -72,6 +71,10 @@ internal object PipelineFailures {
     // A provider failure keeps its own handling below (fatal, provider in the text).
     if (e is NativeCodedException && !outOfMemory && ProviderErrors.providerFailureOf(e) == null) {
       return coded(e)
+    }
+    // A coded audio buffer failure (for example AUDIO_CURSOR_LAG_EXCEEDED) keeps its code too.
+    if (e is PipelineAudioException && !outOfMemory) {
+      return PipelineFailureException(code = e.code, message = e.message ?: e.code, cause = e)
     }
     if (!outOfMemory) {
       // A run that failed under a provider other than cpu: `<MODULE>_PROVIDER_FAILED`, fatal, and

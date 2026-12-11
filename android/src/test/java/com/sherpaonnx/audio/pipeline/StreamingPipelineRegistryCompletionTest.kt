@@ -344,10 +344,14 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
-  fun storedFailureCode_usesProviderFailedPrefixThenFallback() {
+  fun storedFailureCode_usesTheStoredCodeThenFallback() {
     StreamingPipelineRegistry.completionPoster = { block -> block() }
     StreamingPipelineRegistry.registerAndStart(
-      ImmediateFinishWorker("pipe_prov", error = "STT_PROVIDER_FAILED: boom (execution provider coreml)"),
+      ImmediateFinishWorker(
+        "pipe_prov",
+        error = "STT_PROVIDER_FAILED: boom (execution provider coreml)",
+        errorCode = "STT_PROVIDER_FAILED",
+      ),
     )
     awaitRemoved("pipe_prov")
     assertEquals(
@@ -400,12 +404,12 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
-  fun failureCode_followsTheJsOrder() {
+  fun failureCode_isTheStoredCodeNeverTheText() {
     val provider = "STT_PROVIDER_FAILED: boom (execution provider coreml)"
-    // An out-of-memory code wins over the provider prefix.
     assertEquals("STT_OUT_OF_MEMORY", streamingPipelineFailureCode("STT_OUT_OF_MEMORY", provider))
-    // The provider prefix wins over a stored non-oom code.
-    assertEquals("STT_PROVIDER_FAILED", streamingPipelineFailureCode("STT_FAILED", provider))
+    assertEquals("STT_PROVIDER_FAILED", streamingPipelineFailureCode("STT_PROVIDER_FAILED", provider))
+    // A message is never read for a code.
+    assertEquals("PIPELINE_FAILED", streamingPipelineFailureCode(null, provider))
     assertEquals("STT_FAILED", streamingPipelineFailureCode("STT_FAILED", "boom"))
     assertEquals("PIPELINE_FAILED", streamingPipelineFailureCode("  ", "boom"))
     assertEquals("PIPELINE_FAILED", streamingPipelineFailureCode(null, null))

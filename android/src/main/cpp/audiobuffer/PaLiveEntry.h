@@ -8,6 +8,7 @@
  */
 
 #include "PaFileIdentity.h"
+#include "../common/SoError.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1010,8 +1011,8 @@ struct PaLiveEntry {
           // A trim moved the spool on meanwhile: the next call reads from there.
           it->second.absoluteReadPos = pos;
         } else if (want > 0) {
-          throw std::runtime_error(
-              "AUDIO_CURSOR_LAG_EXCEEDED: Cursor has fallen behind retained data");
+          throw SoCodedError("AUDIO_CURSOR_LAG_EXCEEDED",
+                             "Cursor has fallen behind retained data");
         }
       } else {
         // Within the ring (or snapped forward to it): read from RAM under the ring lock
@@ -1066,7 +1067,7 @@ struct PaLiveEntry {
       }
       if (pos > readPos) return {};
       // Spool exists but read failed — lag error
-      throw std::runtime_error("AUDIO_CURSOR_LAG_EXCEEDED: Cursor has fallen behind retained data");
+      throw SoCodedError("AUDIO_CURSOR_LAG_EXCEEDED", "Cursor has fallen behind retained data");
     }
 
     // Within the ring, or snapped forward to it (peek; no advance)

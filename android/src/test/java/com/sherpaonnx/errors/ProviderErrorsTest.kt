@@ -21,13 +21,21 @@ class ProviderErrorsTest {
   }
 
   @Test
-  fun completionError_keepsANativeMessageThatNamesItsCode() {
-    val native = RuntimeException("KWS_PROVIDER_FAILED: Decode failed (execution provider xnnpack)")
+  fun completionError_namesTheCodeOfACodedNativeProviderFailure() {
+    val native = NativeCodedException(
+      "KWS_PROVIDER_FAILED",
+      "KWS_PROVIDER_FAILED: Decode failed (execution provider xnnpack)",
+    )
     assertEquals(native.message, ProviderErrors.completionError(native, "fallback"))
     // Wrapped once more by a worker.
     assertEquals(
       native.message,
       ProviderErrors.completionError(IllegalStateException("outer", native), "fallback"),
+    )
+    val bare = NativeCodedException("KWS_PROVIDER_FAILED", "Decode failed (execution provider xnnpack)")
+    assertEquals(
+      "KWS_PROVIDER_FAILED: Decode failed (execution provider xnnpack)",
+      ProviderErrors.completionError(bare, "fallback"),
     )
   }
 
@@ -41,13 +49,18 @@ class ProviderErrorsTest {
   }
 
   @Test
-  fun fromNativeMessage_onlyForAProviderCodeAtTheStart() {
-    val parsed = ProviderErrors.fromNativeMessage(
-      "STT_PROVIDER_FAILED: Decode failed (execution provider nnapi)",
+  fun providerFailureOf_readsTheCodeNeverTheText() {
+    val coded = ProviderErrors.providerFailureOf(
+      NativeCodedException("STT_PROVIDER_FAILED", "Decode failed (execution provider nnapi)"),
     )
-    assertEquals("STT_PROVIDER_FAILED", parsed?.code)
-    assertEquals("nnapi", parsed?.provider)
-    assertNull(ProviderErrors.fromNativeMessage("STT not initialized. Call initialize() first."))
-    assertNull(ProviderErrors.fromNativeMessage("Decode failed: STT_PROVIDER_FAILED: x"))
+    assertEquals("STT_PROVIDER_FAILED", coded?.code)
+    assertEquals("nnapi", coded?.provider)
+    assertNull(ProviderErrors.providerFailureOf(NativeCodedException("STT_TRANSCRIBE_FAILED", "x")))
+    // Text that looks like a provider failure is not one: only the code counts.
+    assertNull(
+      ProviderErrors.providerFailureOf(
+        RuntimeException("STT_PROVIDER_FAILED: Decode failed (execution provider nnapi)"),
+      ),
+    )
   }
 }

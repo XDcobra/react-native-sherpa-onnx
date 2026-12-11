@@ -30,7 +30,6 @@ protected:
   std::string outOfMemoryCode() const override { return "TTS_OUT_OF_MEMORY"; }
   std::string failureCode() const override { return "TTS_GENERATE_FAILED"; }
   // Native TTS codes (TTS_LEXICON_MISSING, ...) are kept as the pipeline error code.
-  std::string moduleCodePrefix() const override { return "TTS_"; }
   // Without a lexicon every plain-text segment fails the same way.
   std::vector<std::string> fatalFailureCodes() const override { return {"TTS_LEXICON_MISSING"}; }
 

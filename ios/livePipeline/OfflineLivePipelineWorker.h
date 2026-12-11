@@ -85,12 +85,6 @@ protected:
   virtual std::string outOfMemoryCode() const { return ""; }
   /** The module's run code for a failed segment (transcribe, generate, tag, ...); empty when it has none. */
   virtual std::string failureCode() const { return ""; }
-  /**
-   * The module's code prefix (for example `TTS_`): a failure message that starts with
-   * `<PREFIX>CODE: ` keeps CODE as the pipeline error code instead of failureCode().
-   * Empty by default: the failure then reports failureCode().
-   */
-  virtual std::string moduleCodePrefix() const { return ""; }
   /** Module codes that stop the pipeline: every later segment would fail the same way. */
   virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
 

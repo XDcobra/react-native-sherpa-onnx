@@ -120,7 +120,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   const auto computed = taggingState_->wrapper->compute(
       samples, speech.sampleRate, std::optional<int32_t>(topK_));
   if (!computed.success && computed.outOfMemory) {
-    throw std::runtime_error("AUDIO_TAGGING_OUT_OF_MEMORY: " + computed.error);
+    throw SoCodedError("AUDIO_TAGGING_OUT_OF_MEMORY", computed.error);
   }
   if (!computed.success) {
     throw std::runtime_error(sherpa_onnx::RunErrorText(

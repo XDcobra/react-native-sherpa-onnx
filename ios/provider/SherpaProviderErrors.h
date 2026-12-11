@@ -180,8 +180,9 @@ static inline void SherpaRejectNativeException(RCTPromiseRejectBlock reject, NSS
                                                NSString *message,
                                                const std::string &executionProvider) {
   const std::string text = message != nil ? std::string([message UTF8String] ?: "") : std::string();
-  if (sherpaonnx::IsProviderFailureMessage(text)) {
-    NSString *code = [NSString stringWithUTF8String:text.substr(0, text.find(':')).c_str()];
+  const std::string providerCode = sherpaonnx::ProviderFailureCode(text);
+  if (!providerCode.empty()) {
+    NSString *code = [NSString stringWithUTF8String:providerCode.c_str()];
     reject(code, message, SherpaProviderError(code, message, executionProvider));
     return;
   }

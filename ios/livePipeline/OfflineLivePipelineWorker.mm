@@ -2,7 +2,6 @@
 #include "TxtMetaBridge.h"
 #include "ort/ProviderError.h"
 
-#include <algorithm>
 #include <chrono>
 #include <new>
 #include <stdexcept>
@@ -259,50 +258,29 @@ void OfflineLivePipelineWorker::failOutputGone(const SoError &gone) {
 }
 
 void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
-  // A coded failure (an input or reference buffer that is gone, an engine that is not ready, a
-  // module out-of-memory code) keeps its code, as in the streaming workers and on Android; one
-  // that names a buffer, out of memory and a fatal module code stop the pipeline.
-  if (const auto *coded = dynamic_cast<const SoCodedError *>(e)) {
-    const std::string oom = outOfMemoryCode();
-    const auto fatalCodes = fatalFailureCodes();
-    const bool fatal =
-        coded->bufferRole() != nullptr || (!oom.empty() && coded->code() == oom) ||
-        std::find(fatalCodes.begin(), fatalCodes.end(), coded->code()) != fatalCodes.end();
-    {
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      errorCode_ = coded->code();
-      error_ = coded->what();
-      errorBuffer_ = so_error_buffer_of(*coded);
-    }
-    if (fatal) {
-      failedFatally_.store(true);
-      stop();
-    }
-    return;
-  }
   const std::string oomCode = outOfMemoryCode();
   const std::string what = e != nullptr ? e->what() : "";
-  // sherpa_onnx::ClassifyPipelineFailure (ort/ProviderError.h): out of memory by type or
-  // process allocation text, or a run that failed off cpu (`<MODULE>_PROVIDER_FAILED: ...`).
-  const sherpa_onnx::PipelineFailureKind kind = sherpa_onnx::ClassifyPipelineFailure(
-      e, oomCode, moduleCodePrefix(), fatalFailureCodes());
-  const bool outOfMemory = kind.out_of_memory;
-  const bool providerFailed = kind.provider_failed;
+  // sherpa_onnx::ClassifyPipelineFailure (ort/ProviderError.h): a coded failure keeps its code
+  // (as in the streaming workers and on Android); out of memory by type, process allocation text
+  // or the module's code, and a run that failed off cpu are fatal.
+  const sherpa_onnx::PipelineFailureKind kind =
+      sherpa_onnx::ClassifyPipelineFailure(e, oomCode, fatalFailureCodes());
   {
     std::lock_guard<std::mutex> statusLock(statusMtx_);
-    errorCode_ = outOfMemory ? oomCode
-               : providerFailed ? what.substr(0, what.find(':'))
+    errorCode_ = kind.out_of_memory ? oomCode
                : !kind.module_code.empty() ? kind.module_code
-                                           : failureCode();
+               : kind.provider_failed ? sherpaonnx::ProviderFailureCode(what)
+                                      : failureCode();
     if (!what.empty()) {
       error_ = what;
     } else {
-      error_ = outOfMemory ? "Not enough memory" : "OfflineLivePipelineWorker failed";
+      error_ = kind.out_of_memory ? "Not enough memory" : "OfflineLivePipelineWorker failed";
     }
+    errorBuffer_ = e != nullptr ? so_error_buffer_of(*e) : StreamingPipelineErrorBuffer{};
   }
-  // Out of memory, a provider failure and a fatal module code (fatalFailureCodes(), for
-  // example TTS_LEXICON_MISSING) stop the pipeline: later segments would fail the
-  // same way, and the app learns of it at once (the completion carries the code).
+  // Out of memory, a provider failure, a fatal module code (fatalFailureCodes(), for example
+  // TTS_LEXICON_MISSING) and a failure that names a buffer stop the pipeline: later segments
+  // would fail the same way, and the app learns of it at once (the completion carries the code).
   if (kind.fatal()) {
     failedFatally_.store(true);
     stop();

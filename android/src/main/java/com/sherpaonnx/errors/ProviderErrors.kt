@@ -25,7 +25,6 @@ import org.json.JSONObject
  */
 object ProviderErrors {
   private val PROVIDER_SUFFIX = Regex("\\(execution provider ([^)]+)\\)")
-  private val PROVIDER_CODE_PREFIX = Regex("^([A-Z][A-Z0-9_]*_PROVIDER_FAILED):\\s*")
 
   /** A run that failed under a provider other than cpu. */
   class ProviderFailedException(
@@ -167,30 +166,27 @@ object ProviderErrors {
    */
   fun throwIfProviderFailure(raw: Map<*, *>?) {
     val code = raw?.get("errorCode") as? String ?: return
-    if (!code.endsWith("_PROVIDER_FAILED")) return
+    if (!isProviderFailedCode(code)) return
     val message = raw["error"] as? String ?: code
     throw ProviderFailedException(code, message, providerOfMessage(message))
   }
 
-  /**
-   * A native exception message of the form `<MODULE>_PROVIDER_FAILED: ...`
-   * (alignment, separation) as a [ProviderFailedException], else null.
-   */
-  fun fromNativeMessage(message: String?): ProviderFailedException? {
-    val m = message?.let { PROVIDER_CODE_PREFIX.find(it) } ?: return null
-    val code = m.groupValues[1]
-    return ProviderFailedException(code, message, providerOfMessage(message))
-  }
+  /** True for a `<MODULE>_PROVIDER_FAILED` code. */
+  fun isProviderFailedCode(code: String?): Boolean = code != null && code.endsWith("_PROVIDER_FAILED")
 
   /**
-   * The provider failure `e` is or wraps (a [ProviderFailedException] or a
-   * `<MODULE>_PROVIDER_FAILED: ...` text), else null.
+   * The provider failure `e` is or wraps: a [ProviderFailedException], or a coded native failure
+   * ([NativeCodedException], the JNI crossing of every native provider failure) with a
+   * `<MODULE>_PROVIDER_FAILED` code; else null. Nothing reads a code out of message text.
    */
   fun providerFailureOf(e: Throwable): ProviderFailedException? {
     var t: Throwable? = e
     while (t != null) {
       if (t is ProviderFailedException) return t
-      fromNativeMessage(t.message)?.let { return it }
+      if (t is NativeCodedException && isProviderFailedCode(t.code)) {
+        val message = t.message ?: t.code
+        return ProviderFailedException(t.code, message, providerOfMessage(message))
+      }
       t = t.cause
     }
     return null
@@ -203,17 +199,9 @@ object ProviderErrors {
    * else is the plain message.
    */
   fun completionError(e: Throwable, fallback: String): String {
-    var t: Throwable? = e
-    while (t != null) {
-      if (t is ProviderFailedException) {
-        val message = t.message ?: t.code
-        return if (message.startsWith("${t.code}:")) message else "${t.code}: $message"
-      }
-      val text = t.message
-      if (fromNativeMessage(text) != null && text != null) return text
-      t = t.cause
-    }
-    return e.message ?: fallback
+    val provider = providerFailureOf(e) ?: return e.message ?: fallback
+    val message = provider.message ?: provider.code
+    return if (message.startsWith("${provider.code}:")) message else "${provider.code}: $message"
   }
 
   /**
@@ -221,20 +209,9 @@ object ProviderErrors {
    * 'run' }); returns true then.
    */
   fun rejectIfProviderFailure(promise: Promise, e: Throwable): Boolean {
-    var t: Throwable? = e
-    while (t != null) {
-      if (t is ProviderFailedException) {
-        promise.reject(t.code, t.message, t, userInfo(t.provider))
-        return true
-      }
-      val parsed = fromNativeMessage(t.message)
-      if (parsed != null) {
-        promise.reject(parsed.code, parsed.message, t, userInfo(parsed.provider))
-        return true
-      }
-      t = t.cause
-    }
-    return false
+    val provider = providerFailureOf(e) ?: return false
+    promise.reject(provider.code, provider.message, e, userInfo(provider.provider))
+    return true
   }
 
   /**
@@ -246,7 +223,7 @@ object ProviderErrors {
     message: String,
     throwable: Throwable? = null,
   ) {
-    if (code.endsWith("_PROVIDER_FAILED")) {
+    if (isProviderFailedCode(code)) {
       promise.reject(code, message, throwable, userInfo(providerOfMessage(message)))
     } else if (throwable != null) {
       promise.reject(code, message, throwable)

@@ -844,27 +844,51 @@ TEST_F(ProviderLadderTest, ProviderFailedCodeOnlyOffCpu) {
   EXPECT_EQ(ProviderFailedMessage("Run failed", "coreml"), "Run failed (execution provider coreml)");
 }
 
-TEST_F(ProviderLadderTest, ClassifyPipelineFailureKeepsModuleCodeOnlyWithPrefix) {
-  const std::runtime_error lexicon("TTS_LEXICON_MISSING: model needs a lexicon");
+TEST_F(ProviderLadderTest, ClassifyPipelineFailureKeepsTheCodeOfACodedFailureOnly) {
+  const SoCodedError lexicon("TTS_LEXICON_MISSING", "model needs a lexicon");
   const std::vector<std::string> fatal = {"TTS_LEXICON_MISSING"};
 
-  // Module with prefix and fatal codes (the TTS worker).
-  const auto tts = ClassifyPipelineFailure(&lexicon, "TTS_OUT_OF_MEMORY", "TTS_", fatal);
+  // A coded failure keeps its code; a fatal code stops the pipeline.
+  const auto tts = ClassifyPipelineFailure(&lexicon, "TTS_OUT_OF_MEMORY", fatal);
   EXPECT_EQ(tts.module_code, "TTS_LEXICON_MISSING");
   EXPECT_TRUE(tts.module_code_fatal);
   EXPECT_TRUE(tts.fatal());
 
-  // Empty prefix (every other worker): the message code is not picked up.
-  const auto other = ClassifyPipelineFailure(&lexicon, "STT_OUT_OF_MEMORY", "", {});
+  // The same text uncoded is not read for a code.
+  const std::runtime_error text("TTS_LEXICON_MISSING: model needs a lexicon");
+  const auto other = ClassifyPipelineFailure(&text, "TTS_OUT_OF_MEMORY", fatal);
   EXPECT_TRUE(other.module_code.empty());
-  EXPECT_FALSE(other.module_code_fatal);
   EXPECT_FALSE(other.fatal());
 
-  // A prefixed code that is not fatal is kept but does not stop the pipeline.
-  const std::runtime_error generic("TTS_EMPTY_TEXT: nothing to say");
-  const auto kept = ClassifyPipelineFailure(&generic, "TTS_OUT_OF_MEMORY", "TTS_", fatal);
+  // A coded code that is not fatal is kept but does not stop the pipeline.
+  const SoCodedError generic("TTS_EMPTY_TEXT", "nothing to say");
+  const auto kept = ClassifyPipelineFailure(&generic, "TTS_OUT_OF_MEMORY", fatal);
   EXPECT_EQ(kept.module_code, "TTS_EMPTY_TEXT");
   EXPECT_FALSE(kept.fatal());
+
+  // The module's out-of-memory code, a provider code and a failure that names a buffer are fatal.
+  const SoCodedError oom("TTS_OUT_OF_MEMORY", "no memory");
+  EXPECT_TRUE(ClassifyPipelineFailure(&oom, "TTS_OUT_OF_MEMORY").out_of_memory);
+  const SoCodedError provider("TTS_PROVIDER_FAILED", "boom (execution provider coreml)");
+  EXPECT_TRUE(ClassifyPipelineFailure(&provider, "TTS_OUT_OF_MEMORY").provider_failed);
+  SoError gone;
+  gone.code = "TTS_BUFFER_NOT_FOUND";
+  gone.message = "Output live audio buffer a was released while the pipeline ran";
+  gone.bufferId = "a";
+  gone.bufferRole = "output";
+  gone.bufferKind = "liveAudio";
+  const SoCodedError named(gone);
+  const auto goneKind = ClassifyPipelineFailure(&named, "TTS_OUT_OF_MEMORY");
+  EXPECT_TRUE(goneKind.names_buffer);
+  EXPECT_TRUE(goneKind.fatal());
+}
+
+TEST_F(ProviderLadderTest, ProviderFailureCodeReadsOnlyAProviderFailureText) {
+  EXPECT_EQ(sherpaonnx::ProviderFailureCode("STT_PROVIDER_FAILED: boom (execution provider coreml)"),
+            "STT_PROVIDER_FAILED");
+  EXPECT_EQ(sherpaonnx::ProviderFailureCode("STT_FAILED: boom"), "");
+  EXPECT_EQ(sherpaonnx::ProviderFailureCode("Decode failed: STT_PROVIDER_FAILED: x"), "");
+  EXPECT_EQ(sherpaonnx::ProviderFailureCode(""), "");
 }
 
 // ---- real Core ML (host ONNX Runtime) ----------------------------------------------

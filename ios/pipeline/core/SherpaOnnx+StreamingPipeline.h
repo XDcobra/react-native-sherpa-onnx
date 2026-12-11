@@ -59,8 +59,8 @@ struct StreamingPipelineStatus {
 
 /**
  * Module error code of a worker failure: the code of a SoCodedError (for example the input that
- * went away while the worker ran, LiveInputState.h); `outOfMemoryCode` for a std::bad_alloc, a
- * message that starts with that code, or native text the shared detector (sherpaonnx::IsOutOfMemory)
+ * went away while the worker ran, LiveInputState.h, or a module out-of-memory code);
+ * `outOfMemoryCode` for a std::bad_alloc or native text the shared detector (sherpaonnx::IsOutOfMemory)
  * reports as a process allocation failure (an accelerator's device-memory error is not one);
  * `<MODULE>_PROVIDER_FAILED` for a run that failed off cpu; otherwise `failureCode` (may be empty).
  */
@@ -68,14 +68,13 @@ inline std::string so_streaming_pipeline_error_code(
     const std::exception &e, const char *outOfMemoryCode, const char *failureCode) {
   if (const auto *coded = dynamic_cast<const SoCodedError *>(&e)) return coded->code();
   const std::string what = e.what();
-  if (sherpaonnx::IsOutOfMemory(e) || what.rfind(outOfMemoryCode, 0) == 0) {
+  if (sherpaonnx::IsOutOfMemory(e)) {
     return outOfMemoryCode;
   }
   // A run that failed under a provider other than cpu names its code at the start
   // (`<MODULE>_PROVIDER_FAILED: ...`, ort/ProviderError.h RunEngine).
-  if (sherpaonnx::IsProviderFailureMessage(what)) {
-    return what.substr(0, what.find(':'));
-  }
+  const std::string providerCode = sherpaonnx::ProviderFailureCode(what);
+  if (!providerCode.empty()) return providerCode;
   return failureCode;
 }
 
@@ -158,8 +157,7 @@ StreamingPipelineStatus so_streaming_pipeline_final_status(
 void so_record_stopped_streaming_pipeline(
     const std::string &pipelineId,
     const std::shared_ptr<StreamingPipelineWorker> &worker);
-// Module code of a stored failure: its errorCode, else the `<MODULE>_PROVIDER_FAILED` prefix of the
-// message (as the JS handle extracts it), else PIPELINE_FAILED.
+// Module code of a stored failure: its errorCode, else PIPELINE_FAILED.
 std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &status);
 // Module code and message of a flush or reset that reaches a finished pipeline: the stored
 // error code (PIPELINE_FAILED when it has none) of a failed pipeline, otherwise PIPELINE_NOT_RUNNING.

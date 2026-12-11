@@ -60,7 +60,7 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
           enhancementInstanceId_);
       if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() ||
           it->second->wrapper == nullptr) {
-        throw std::runtime_error("ENHANCEMENT_FAILED: Enhancement instance not found");
+        throw SoCodedError("ENHANCEMENT_FAILED", "Enhancement instance not found");
       }
       wrapper = it->second->wrapper;
       engineMutex = it->second->engineMutex;
@@ -73,12 +73,11 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
 
   if (!result.error.empty()) {
     if (result.outOfMemory) {
-      throw std::runtime_error("ENHANCEMENT_OUT_OF_MEMORY: " + result.error);
+      throw SoCodedError("ENHANCEMENT_OUT_OF_MEMORY", result.error);
     }
     // Off cpu: ENHANCEMENT_PROVIDER_FAILED (the wrapper names it).
-    throw std::runtime_error(result.errorCode.empty()
-                                 ? "ENHANCEMENT_FAILED: " + result.error
-                                 : sherpa_onnx::RunErrorText(result.errorCode, result.error));
+    if (result.errorCode.empty()) throw SoCodedError("ENHANCEMENT_FAILED", result.error);
+    throw std::runtime_error(sherpa_onnx::RunErrorText(result.errorCode, result.error));
   }
   if (result.samples.empty()) return;
 

@@ -101,15 +101,16 @@ class PcmLiveDrainWorker {
             std::vector<float> chunk;
             try {
                 chunk = liveEntry_->drainCursor(cursorId_, kDrainChunkSize);
-            } catch (const std::exception &e) {
-                // e.g. AUDIO_CURSOR_LAG_EXCEEDED: the cursor fell behind the retained data.
+            } catch (const SoCodedError &e) {
+                // AUDIO_CURSOR_LAG_EXCEEDED: the cursor fell behind the retained data.
                 if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
-                    std::string message = e.what();
-                    // "AUDIO_CURSOR_LAG_EXCEEDED: ..." carries its code; any other text is a generic failure.
-                    const auto colon = message.find(':');
-                    std::string code = colon == std::string::npos ? "" : message.substr(0, colon);
-                    if (code.rfind("AUDIO_", 0) != 0 && code.rfind("PCM_", 0) != 0) code = "PCM_PLAYER_FAILED";
-                    session_->failPipeline(code, message);
+                    session_->failPipeline(e.code(), e.what());
+                }
+                break;
+            } catch (const std::exception &e) {
+                // Any other failure is a generic player failure.
+                if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
+                    session_->failPipeline("PCM_PLAYER_FAILED", e.what());
                 }
                 break;
             }

@@ -138,7 +138,7 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     // off cpu TTS_PROVIDER_FAILED, with the provider in the text); an empty-output result
     // stays silent.
     if (!audio.errorCode.empty() && audio.errorCode != "TTS_EMPTY_OUTPUT") {
-      throw std::runtime_error(audio.errorCode + ": " + audio.errorMessage);
+      throw SoCodedError(audio.errorCode, audio.errorMessage);
     }
     return;
   }

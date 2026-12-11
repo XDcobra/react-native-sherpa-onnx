@@ -1623,8 +1623,9 @@ bool seg_engine_segment_offline(const std::string &bufferId, const std::string &
   } catch (const std::exception &e) {
     // A VAD run that failed off cpu keeps its code (VAD_PROVIDER_FAILED).
     const std::string what = e.what();
-    if (sherpaonnx::IsProviderFailureMessage(what)) {
-      return seg_fail(errorCode, error, what.substr(0, what.find(':')).c_str(), what);
+    const std::string providerCode = sherpaonnx::ProviderFailureCode(what);
+    if (!providerCode.empty()) {
+      return seg_fail(errorCode, error, providerCode.c_str(), what);
     }
     return seg_fail(errorCode, error, "SEGMENT_INTERNAL_ERROR", what);
   }

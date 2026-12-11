@@ -1663,7 +1663,7 @@ TEST(PipelineFailureKindTest, OutOfMemoryIsFatalByTypeTextOrModuleCode) {
   EXPECT_TRUE(sherpa_onnx::ClassifyPipelineFailure(&typed, "STT_OUT_OF_MEMORY").out_of_memory);
   const std::runtime_error text("Failed to allocate memory for requested buffer of size 1");
   EXPECT_TRUE(sherpa_onnx::ClassifyPipelineFailure(&text, "STT_OUT_OF_MEMORY").fatal());
-  const std::runtime_error code("STT_OUT_OF_MEMORY: no memory");
+  const SoCodedError code("STT_OUT_OF_MEMORY", "no memory");
   const auto kind = sherpa_onnx::ClassifyPipelineFailure(&code, "STT_OUT_OF_MEMORY");
   EXPECT_TRUE(kind.out_of_memory);
   EXPECT_FALSE(kind.provider_failed);

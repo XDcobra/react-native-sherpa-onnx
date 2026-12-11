@@ -33,7 +33,9 @@ class NativeFailuresTest {
     val oom = RuntimeException("Run failed: Failed to allocate memory for requested buffer of size 9")
     assertTrue(PipelineFailures.isOutOfMemory(oom, "STT_OUT_OF_MEMORY"))
     assertTrue(PipelineFailures.isOutOfMemory(RuntimeException("x", NativeOutOfMemoryException("y")), "STT_OUT_OF_MEMORY"))
-    assertTrue(PipelineFailures.isOutOfMemory(RuntimeException("STT_OUT_OF_MEMORY: no"), "STT_OUT_OF_MEMORY"))
+    // A coded failure with the module's out-of-memory code; the same text uncoded is not read.
+    assertTrue(PipelineFailures.isOutOfMemory(NativeCodedException("STT_OUT_OF_MEMORY", "no"), "STT_OUT_OF_MEMORY"))
+    assertFalse(PipelineFailures.isOutOfMemory(RuntimeException("STT_OUT_OF_MEMORY: no"), "STT_OUT_OF_MEMORY"))
     assertFalse(PipelineFailures.isOutOfMemory(RuntimeException("different ranks"), "STT_OUT_OF_MEMORY"))
   }
 

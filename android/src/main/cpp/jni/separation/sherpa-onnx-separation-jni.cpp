@@ -287,7 +287,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
         sherpaonnx::JniThrowOutOfMemory(env, result.error);
       } else if (!result.errorCode.empty()) {
         // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
-        sherpaonnx::JniThrowRuntimeException(env, result.errorCode + ": " + result.error);
+        sherpaonnx::JniThrowCoded(env, result.errorCode.c_str(), result.error);
       } else if (!result.error.empty()) {
         sherpaonnx::JniThrowRuntimeException(env, result.error);
       }
@@ -405,7 +405,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
         sherpaonnx::JniThrowOutOfMemory(env, result.error);
       } else if (!result.errorCode.empty()) {
         // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
-        sherpaonnx::JniThrowRuntimeException(env, result.errorCode + ": " + result.error);
+        sherpaonnx::JniThrowCoded(env, result.errorCode.c_str(), result.error);
       } else if (!result.error.empty()) {
         sherpaonnx::JniThrowRuntimeException(env, result.error);
       }
