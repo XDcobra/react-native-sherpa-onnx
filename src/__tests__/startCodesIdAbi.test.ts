@@ -54,3 +54,100 @@ describe('StartCodesId ABI between C++ and Kotlin', () => {
     expect(cppTables()).toEqual(cppIds());
   });
 });
+
+const bufAccessSource = read('android/src/main/cpp/common/BufAccess.h');
+const wireSource = read('android/src/main/cpp/common/LiveStartWire.h');
+const liveStartKotlin = read(
+  'android/src/main/java/com/sherpaonnx/livePipeline/LiveStart.kt'
+);
+
+/** Enumerators of a C++ `enum class <name> : uint8_t { ... }` in BufAccess.h, in order. */
+function cppEnum(name: string): string[] {
+  const body = new RegExp(
+    `enum class ${name} : uint8_t \\{([\\s\\S]*?)\\};`
+  ).exec(bufAccessSource)?.[1];
+  if (!body) throw new Error(`enum ${name} not found`);
+  return body
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** `const val NAME: Int = N` of a Kotlin `internal object <name>` in LiveStart.kt. */
+function kotlinObject(name: string): { name: string; value: number }[] {
+  const body = new RegExp(`internal object ${name} \\{([\\s\\S]*?)\\n\\}`).exec(
+    liveStartKotlin
+  )?.[1];
+  if (!body) throw new Error(`object ${name} not found`);
+  return [...body.matchAll(/const val (\w+): Int = (\d+)/g)].map((m) => ({
+    name: m[1]!,
+    value: Number(m[2]),
+  }));
+}
+
+/** CamelCase C++ enumerator to the Kotlin constant name (LiveAudio -> LIVE_AUDIO). */
+const upperSnake = (s: string) =>
+  s.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
+
+/** `inline constexpr <type> <name> = <n>;` of LiveStartWire.h. */
+function wireConst(name: string): number {
+  const m = new RegExp(`${name} = (\\d+);`).exec(wireSource);
+  if (!m) throw new Error(`${name} not found`);
+  return Number(m[1]);
+}
+
+/** `const val <name>: Int = <n>` anywhere in LiveStart.kt. */
+function kotlinConst(name: string): number {
+  const m = new RegExp(`const val ${name}: Int = (\\d+)`).exec(liveStartKotlin);
+  if (!m) throw new Error(`${name} not found`);
+  return Number(m[1]);
+}
+
+describe('LiveStart row ABI between C++ and Kotlin', () => {
+  it.each([
+    ['BufKind', 'LiveBufKind'],
+    ['Role', 'LiveBufRole'],
+    ['Need', 'LiveBufNeed'],
+  ])('the Kotlin %s mirror (%s) has the C++ values', (cppName, ktName) => {
+    // BufKind::Invalid is only what an out-of-range lease index answers; never sent.
+    const cpp = cppEnum(cppName).filter((e) => e !== 'Invalid');
+    const kt = kotlinObject(ktName);
+    expect(kt.map((e) => e.name)).toEqual(cpp.map(upperSnake));
+    expect(kt.map((e) => e.value)).toEqual(cpp.map((_, i) => i));
+  });
+
+  it('the row layout and flags match LiveStartWire.h', () => {
+    expect(kotlinConst('SPEC_STRIDE')).toBe(wireConst('kSpecStride'));
+    expect(kotlinConst('RESULT_STRIDE')).toBe(wireConst('kResultStride'));
+    expect(kotlinConst('FLAG_CURSOR')).toBe(wireConst('kFlagCursor'));
+    expect(kotlinConst('FLAG_OPTIONAL')).toBe(wireConst('kFlagOptional'));
+    // Column order: kind, role, need, rate, channels, flags, codes id.
+    const cols = [
+      'kColKind',
+      'kColRole',
+      'kColNeed',
+      'kColSampleRate',
+      'kColChannels',
+      'kColFlags',
+      'kColCodes',
+    ].map(wireConst);
+    expect(cols).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    const pack =
+      /out\[row\] = b\.kind[\s\S]*?out\[row \+ 6\] = b\.codesId/.exec(
+        liveStartKotlin
+      )?.[0];
+    expect(pack).toBeDefined();
+    const order = [
+      ...pack!.matchAll(/out\[row(?: \+ (\d))?\] = ([^\n]+)/g),
+    ].map((m) => [Number(m[1] ?? 0), m[2]!.trim()] as const);
+    expect(order.map(([i]) => i)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(order[0]![1]).toBe('b.kind');
+    expect(order[1]![1]).toBe('b.role');
+    expect(order[2]![1]).toBe('b.need');
+    expect(order[3]![1]).toContain('sampleRates');
+    expect(order[4]![1]).toBe('b.channels');
+    expect(order[5]![1]).toContain('FLAG_CURSOR');
+    expect(order[6]![1]).toBe('b.codesId');
+  });
+});

@@ -261,6 +261,8 @@ set(SOURCES
     segmentbuffer/SegmentLinkMapRegistry.cpp
     common/BufAccess.cpp
     common/CodedSplit.cpp
+    common/LiveStartWire.cpp
+    jni/livestart/sherpa-onnx-livestart-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segmentbuffer-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segengine-jni.cpp
     jni/audio/audio_f32le_to_format.cpp

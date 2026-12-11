@@ -488,6 +488,15 @@ object PipelineAudioRegistry {
     return wrapped
   }
 
+  /**
+   * The Kotlin handle of a live buffer a pipeline start just acquired (`LiveStart`): the cached
+   * entry, or a new one cached for it, so the worker shares the append listeners of every other
+   * user of the id. No native lookup: the shared start check resolved the id and gave
+   * [sampleRate].
+   */
+  fun liveHandle(bufferId: String, sampleRate: Int): LiveEntry =
+    liveEntries[bufferId] ?: liveEntries.computeIfAbsent(bufferId) { LiveEntry(it, sampleRate, 1) }
+
   fun isInvalidatedLiveBuffer(bufferId: String): Boolean =
     AudioBufferNative.nativeIsInvalidatedLive(bufferId)
 

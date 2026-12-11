@@ -186,6 +186,14 @@ object TextPipelineRegistry {
     return wrapped
   }
 
+  /**
+   * The Kotlin handle of a live text buffer a pipeline start just acquired (`LiveStart`): the
+   * cached entry, or a new one cached for it. No native lookup: the shared start check resolved
+   * the id.
+   */
+  fun liveHandle(bufferId: String): LiveTextEntry =
+    liveEntries[bufferId] ?: liveEntries.computeIfAbsent(bufferId) { LiveTextEntry(bufferId = it) }
+
   fun getLive(bufferId: String): LiveTextEntry? {
     liveEntries[bufferId]?.let { return it }
     val wrapped = LiveTextEntry.wrap(bufferId) ?: return null

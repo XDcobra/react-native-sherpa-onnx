@@ -141,6 +141,14 @@ object SegmentPipelineRegistry {
     return wrapped
   }
 
+  /**
+   * The Kotlin handle of a live segment buffer a pipeline start just acquired (`LiveStart`): the
+   * cached entry, or a new one cached for it. No native lookup: the shared start check resolved
+   * the id.
+   */
+  fun liveHandle(bufferId: String): LiveSegmentEntry =
+    liveMap[bufferId] ?: liveMap.computeIfAbsent(bufferId) { LiveSegmentEntry(bufferId = it) }
+
   fun getLive(bufferId: String): LiveSegmentEntry? {
     liveMap[bufferId]?.let { return it }
     val wrapped = LiveSegmentEntry.wrap(bufferId) ?: return null
