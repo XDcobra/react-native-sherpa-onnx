@@ -1,14 +1,13 @@
 # Offline Diacritization: Kotlin API parity (+ deferred SDK research)
 
-**Status:** Unblocked. The upstream Kotlin API landed in sherpa-onnx v2.0.0 (k2-fsa/sherpa-onnx#3949), and the SDK does not need it anyway: its native layer calls the C API (`SherpaOnnxCreateOfflineDiacritization`, config validation since #4321), as for punctuation. What remains is the SDK feature work itself, which is still **deferred**. The text below is the original research and is kept for the record.  
-**Priority:** Prerequisite before any `createOfflineDiacritization` / LiveText work in this SDK.  
+**Status:** Unblocked. The upstream Kotlin API landed in sherpa-onnx v2.0.0 (k2-fsa/sherpa-onnx#3949), and the SDK does not need it anyway: its native layer would call the C API (`SherpaOnnxCreateOfflineDiacritization`, config validation since #4321), as for punctuation. What remains is the SDK feature work itself, which is still **deferred**. The text below is the original research and is kept for the record.  
 **Research date:** 2026-09-11  
 **Upstream:** [k2-fsa/sherpa-onnx#3647](https://github.com/k2-fsa/sherpa-onnx/pull/3647) (C/C++/Python), [k2-fsa/sherpa-onnx#3669](https://github.com/k2-fsa/sherpa-onnx/pull/3669) (Java only).  
 **Matrix:** `docs/internal/sdk-feature-support-matrix.md` — Diacritization offline Yes upstream / SDK No.
 
 ---
 
-## Part A — Upstream Kotlin API (do this first)
+## Upstream Kotlin API (original research)
 
 ### A.1 Guiding principle (non-negotiable)
 

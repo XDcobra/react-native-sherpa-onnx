@@ -12,7 +12,7 @@ namespace sherpaonnx {
 // Which sherpa-onnx calls throw. Since v2.0.0 every `SherpaOnnxCreate*` function
 // (and the cxx-api Create(), which calls them) catches std::exception, bad_alloc and
 // Ort::Exception included, logs it and returns NULL; `SherpaOnnxOnlinePunctuationAddPunct`
-// and a few other run functions do the same. Those calls do NOT throw: a failure shows as
+// and a few other run functions do the same. Those calls practically never throw: a failure shows as
 // a null result and the cause only reaches logcat. The run functions without such a
 // catch (Decode, Generate, Process, Compute ...) still throw (Ort::Exception,
 // std::bad_alloc, std::runtime_error). A C++ exception that leaves a wrapper reaches
