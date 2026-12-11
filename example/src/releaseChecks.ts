@@ -1147,6 +1147,11 @@ type StarterRole = {
   rate?: 'model' | 'input';
   /** Set for a live audio role that also takes an offline audio buffer (the PCM player). */
   acceptsOffline?: boolean;
+  /**
+   * An input the running pipeline never reads (TTS's optional segment buffer): its release while
+   * the pipeline runs does not end it, so it has no input-gone case.
+   */
+  notRead?: boolean;
 };
 
 /** The engine of a starter's cases. */
@@ -1472,7 +1477,7 @@ function cursorStarters(): CursorStarter[] {
       rate: 16000,
       roles: [
         { slot: 'textIn', kind: 'text', mustRecord: true },
-        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'segmentIn', kind: 'seg', notRead: true },
         { slot: 'audioOut', kind: 'audio', mustRecord: true, rate: 'model' },
       ],
       create: async () => {
@@ -1556,7 +1561,8 @@ function startCodes(module: string) {
  * of another buffer kind), an offline (PCM) and (where the role's rate is checked) a wrong-rate
  * buffer answer the module code; the rejection names the buffer in `userInfo`. Per starter: two
  * failures at once answer the first buffer's (precedence), a failed start leaves no cursor on the
- * input, the busy policy (a second start is refused or replaces the first) and a valid start.
+ * input, the busy policy (a second start is refused or replaces the first), an input released or
+ * moved while the pipeline runs (inputGoneCases) and a valid start.
  */
 async function cursorStarterContractChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
@@ -1724,6 +1730,9 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
           await busyCase(starter, native, iid, rate, startedEngine, codes.busy)
         );
       }
+      cases.push(
+        ...(await inputGoneCases(starter, native, iid, rate, startedEngine))
+      );
       const { code } = await run(valid());
       cases.push({
         name: `live_start_${starter.name}_valid_resolves`,
@@ -1838,6 +1847,154 @@ async function busyCase(
     got: code,
     firstRunning: String(firstRunning),
     firstReason,
+  };
+}
+
+/** The code a running pipeline fails with when its live input of a kind goes away. */
+const INPUT_GONE_CODE: Record<StarterBufKind, string> = {
+  audio: 'AUDIO_BUFFER_INVALIDATED',
+  text: 'TEXT_BUFFER_NOT_FOUND',
+  seg: 'SEGMENT_BUFFER_NOT_FOUND',
+};
+
+/**
+ * The input of a running pipeline goes away (cursor workers and segment-driven pipelines alike;
+ * not the PCM player, which has its own contract): per input role, a release while it records
+ * ends the pipeline within a bounded wait, `completed` with reason `error` and the input's gone
+ * code (`AUDIO_BUFFER_INVALIDATED`, `TEXT_BUFFER_NOT_FOUND`, `SEGMENT_BUFFER_NOT_FOUND`); a live
+ * audio input that is finalized and then moved into an offline buffer is read to its end and the
+ * pipeline completes (a cursor worker refuses the move with `AUDIO_TRANSFER_CURSORS_ACTIVE` until
+ * it is done, then the move goes through). Never a pipeline that waits for a gone input.
+ */
+async function inputGoneCases(
+  starter: CursorStarter,
+  native: any,
+  iid: string,
+  rate: number,
+  engine: StarterEngine
+): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  for (let r = 0; r < starter.roles.length; r++) {
+    const role = starter.roles[r]!;
+    if (!role.slot.endsWith('In') || role.notRead || role.acceptsOffline) {
+      continue;
+    }
+    const hows: Array<'released' | 'moved'> =
+      role.kind === 'audio' ? ['released', 'moved'] : ['released'];
+    for (const how of hows) {
+      cases.push(
+        await inputGoneCase(starter, native, iid, rate, engine, r, how)
+      );
+    }
+  }
+  return cases;
+}
+
+async function inputGoneCase(
+  starter: CursorStarter,
+  native: any,
+  iid: string,
+  rate: number,
+  engine: StarterEngine,
+  r: number,
+  how: 'released' | 'moved'
+): Promise<CaseResult> {
+  const role = starter.roles[r]!;
+  const cleanup: Array<() => Promise<unknown>> = [];
+  const completions = new Map<
+    string,
+    { reason: string; errorCode: string | undefined }
+  >();
+  const subscription = new NativeEventEmitter(
+    NativeModules.SherpaOnnx as any
+  ).addListener('streamingPipelineCompleted', (event: any) => {
+    if (typeof event?.pipelineId === 'string') {
+      completions.set(event.pipelineId, {
+        reason: String(event.reason),
+        errorCode:
+          typeof event.errorCode === 'string' ? event.errorCode : undefined,
+      });
+    }
+  });
+  let pid: string | undefined;
+  let setup: string | undefined;
+  let moveCode: string | undefined;
+  let moveAfterEnd: string | undefined;
+  let waitedMs = 0;
+  try {
+    const ids: string[] = [];
+    for (const each of starter.roles) {
+      ids.push(await prepareStarterBuffer(each.kind, 'valid', rate, cleanup));
+    }
+    pid = (await starter.start(native, iid, ids, engine)).pipelineId;
+    // The worker reads what there is and waits for more.
+    await sleep(200);
+    const id = ids[r]!;
+    if (how === 'released') {
+      if (role.kind === 'audio') await releasePipelineAudioBuffer(id);
+      else if (role.kind === 'text') await releasePipelineTextBuffer(id);
+      else await releasePipelineSegmentBuffer(id);
+    } else {
+      appendSamplesToLiveAudioBuffer(id, new Float32Array(rate / 10), rate);
+      await finalizeLiveAudioBuffer(id);
+      try {
+        const off = await createOfflineAudioBufferFromLive(id, {
+          mode: 'fullIfSpooled',
+        });
+        cleanup.push(() => releasePipelineAudioBuffer(off));
+      } catch (e) {
+        moveCode = codeOf(e);
+      }
+    }
+    // Bounded: a pipeline that waited for a gone input would never report its end.
+    const started = Date.now();
+    for (let i = 0; i < 50 && !completions.has(pid); i++) await sleep(100);
+    waitedMs = Date.now() - started;
+    if (how === 'moved' && moveCode !== undefined && completions.has(pid)) {
+      // Refused while the worker still read it: once the pipeline ended the move goes through.
+      try {
+        const off = await createOfflineAudioBufferFromLive(id, {
+          mode: 'fullIfSpooled',
+        });
+        cleanup.push(() => releasePipelineAudioBuffer(off));
+        moveAfterEnd = 'resolved';
+      } catch (e) {
+        moveAfterEnd = codeOf(e);
+      }
+    }
+  } catch (e) {
+    setup = codeOf(e);
+  } finally {
+    subscription.remove();
+    if (pid && !completions.has(pid)) {
+      await starter.stop(native, pid).catch(() => undefined);
+    }
+    for (const c of cleanup.reverse()) await c().catch(() => undefined);
+  }
+  const done = pid ? completions.get(pid) : undefined;
+  const ok =
+    how === 'released'
+      ? setup === undefined &&
+        done?.reason === 'error' &&
+        done.errorCode === INPUT_GONE_CODE[role.kind]
+      : setup === undefined &&
+        done?.reason === 'completed' &&
+        (moveCode === undefined ||
+          (moveCode === 'AUDIO_TRANSFER_CURSORS_ACTIVE' &&
+            moveAfterEnd === 'resolved'));
+  return {
+    name: `live_input_${starter.name}_${role.slot}_${how}_while_running_ends_the_pipeline`,
+    ok,
+    expected:
+      how === 'released'
+        ? `error ${INPUT_GONE_CODE[role.kind]}`
+        : 'completed (move refused until then or done)',
+    got: done
+      ? `${done.reason} ${done.errorCode ?? ''}`.trim()
+      : setup ?? 'no end',
+    waitedMs,
+    moveCode,
+    moveAfterEnd,
   };
 }
 
