@@ -97,7 +97,9 @@ struct TxtLiveEntry {
 	static constexpr int64_t kSpoolCheckpointBytes = 1024 * 1024;
 
 	std::string bufferId;
-	State state = RECORDING;
+	// Written under stateMutex (with the checks that go with it); atomic so a state read
+	// without that lock (bridges, workers, buffer checks) is not a data race.
+	std::atomic<State> state{RECORDING};
 	std::string currentText;
 	/** Cached UTF-16 length of currentText (under stateMutex).
 	 * Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C8). */
