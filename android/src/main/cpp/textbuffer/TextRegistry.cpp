@@ -119,6 +119,19 @@ bool txt_acquire_offline_text_view(const std::string &bufferId, bool allowEmpty,
   return true;
 }
 
+// Splits a coded "TEXT_X: message" error into code and message; false when it is not coded.
+static bool txt_split_coded_error(const std::string &raw, std::string *code, std::string *message) {
+  const size_t sep = raw.find(": ");
+  if (sep == std::string::npos || sep < 6 || raw.compare(0, 5, "TEXT_") != 0) return false;
+  for (size_t i = 0; i < sep; ++i) {
+    const char c = raw[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  }
+  *code = raw.substr(0, sep);
+  *message = raw.substr(sep + 2);
+  return true;
+}
+
 bool txt_create_live_from_offline(const std::string &offlineBufferId, int windowMaxChars,
                                   int maxSegments, bool emitPartialEvents,
                                   int64_t partialEventMinIntervalMs, const std::string &spoolMode,
@@ -135,8 +148,14 @@ bool txt_create_live_from_offline(const std::string &offlineBufferId, int window
   if (!txt_create_live(windowMaxChars, maxSegments, emitPartialEvents, partialEventMinIntervalMs,
                        spoolMode, spoolPathOrEmpty, spoolTemporary, /*spoolThresholdBytes=*/0, &liveId,
                        &createErr)) {
-    if (errorCode) *errorCode = "TEXT_CREATE_LIVE_FAILED";
-    if (errorMessage) *errorMessage = createErr.empty() ? "Failed to create live text buffer" : createErr;
+    // The create path reports coded errors ("TEXT_SPOOL_UNAVAILABLE: ..."); keep their code.
+    std::string code, message;
+    if (!txt_split_coded_error(createErr, &code, &message)) {
+      code = "TEXT_INTERNAL_ERROR";
+      message = createErr.empty() ? "Failed to create live text buffer" : createErr;
+    }
+    if (errorCode) *errorCode = code;
+    if (errorMessage) *errorMessage = message;
     return false;
   }
   if (view.bytes > 0 && view.data != nullptr) {
@@ -144,10 +163,13 @@ bool txt_create_live_from_offline(const std::string &offlineBufferId, int window
     std::string writeErr;
     if (!txt_live_write_partial(live, std::string(view.data, view.bytes), &writeErr)) {
       txt_release_buffer(liveId);
-      if (errorCode) *errorCode = "TEXT_WRITE_PARTIAL_FAILED";
-      if (errorMessage) {
-        *errorMessage = writeErr.empty() ? "Failed to seed live text from offline" : writeErr;
+      std::string code, message;
+      if (!txt_split_coded_error(writeErr, &code, &message)) {
+        code = "TEXT_INTERNAL_ERROR";
+        message = writeErr.empty() ? "Failed to seed live text from offline" : writeErr;
       }
+      if (errorCode) *errorCode = code;
+      if (errorMessage) *errorMessage = message;
       return false;
     }
   }

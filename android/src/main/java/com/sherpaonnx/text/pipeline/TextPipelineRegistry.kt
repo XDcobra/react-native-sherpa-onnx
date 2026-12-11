@@ -142,22 +142,27 @@ object TextPipelineRegistry {
   }
 
   fun createLiveFromOffline(offlineBufferId: String): LiveTextEntry {
-    if (!TextBufferNative.nativeIsOffline(offlineBufferId)) {
-      throw IllegalArgumentException("Offline text buffer not found: $offlineBufferId")
-    }
     val spoolingMode = TextSpoolingMode.ON
     val resolvedSpoolPath = defaultSpoolPath()
     val id =
-      TextBufferNative.nativeCreateLiveFromOffline(
-        offlineBufferId,
-        65536,
-        4096,
-        false,
-        0L,
-        spoolingMode.rawValue(),
-        resolvedSpoolPath,
-        true,
-      ) ?: throw IllegalArgumentException("Offline text buffer not found: $offlineBufferId")
+      try {
+        TextBufferNative.nativeCreateLiveFromOffline(
+          offlineBufferId,
+          65536,
+          4096,
+          false,
+          0L,
+          spoolingMode.rawValue(),
+          resolvedSpoolPath,
+          true,
+        )
+      } catch (e: IllegalStateException) {
+        // The native core reports "TEXT_BUFFER_NOT_FOUND: message" etc. (same codes as iOS).
+        throw nativeCodedException(e.message, "createLiveFromOffline failed for $offlineBufferId")
+      } ?: throw TextPipelineException(
+        TextErrorCodes.INTERNAL_ERROR,
+        "createLiveFromOffline failed for $offlineBufferId",
+      )
     val entry =
       LiveTextEntry(
         bufferId = id,

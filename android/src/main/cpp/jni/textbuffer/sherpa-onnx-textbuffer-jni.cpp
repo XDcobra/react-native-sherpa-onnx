@@ -207,6 +207,13 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCreateLiveFromOffline(
           jstringToUtf8(env, offlineBufferId), windowMaxChars, maxSegments,
           emitPartial == JNI_TRUE, (int64_t)partialMinIntervalMs, jstringToUtf8(env, spoolMode),
           jstringToUtf8(env, spoolPath), spoolTemporary == JNI_TRUE, &id, &code, &msg)) {
+    // The coded error reaches the caller as "CODE: message", like the other create paths.
+    jclass cls = env->FindClass("java/lang/IllegalStateException");
+    if (cls != nullptr) {
+      const std::string full =
+          code.empty() ? (msg.empty() ? "createLiveFromOffline failed" : msg) : code + ": " + msg;
+      env->ThrowNew(cls, full.c_str());
+    }
     return nullptr;
   }
   return utf8ToJstring(env, id);
