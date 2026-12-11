@@ -6,6 +6,7 @@
 
 #include <android/log.h>
 #include <jni.h>
+#include "jni/jni_coded.h"
 
 #include <memory>
 #include <mutex>
@@ -234,20 +235,20 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
   if (!map) return nullptr;
 
   if (!inst) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          "Offline punctuation instance not found");
-    return map;
+    sherpaonnx::JniThrowCoded(env, "PUNCTUATION_INSTANCE_NOT_FOUND",
+                              "Offline punctuation instance not found: " + id);
+    return nullptr;
   }
 
   TxtOfflineTextView view;
   std::string errCode;
   std::string errMsg;
   if (!txt_acquire_offline_text_view(bufferId, /*allowEmpty=*/false, &view, &errCode, &errMsg)) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          errMsg.empty() ? "Offline text buffer not found" : errMsg);
-    return map;
+    // The text buffer's own code (TEXT_BUFFER_NOT_FOUND, TEXT_BUFFER_EMPTY), as on iOS.
+    sherpaonnx::JniThrowCoded(env, errCode.empty() ? "TEXT_BUFFER_NOT_FOUND" : errCode.c_str(),
+                              errMsg.empty() ? "Offline text buffer not found: " + bufferId
+                                             : errMsg + ": " + bufferId);
+    return nullptr;
   }
 
   std::string plain(view.data, view.bytes);

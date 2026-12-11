@@ -1,5 +1,6 @@
 package com.sherpaonnx.punctuation.facade
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -457,22 +458,22 @@ class SherpaOnnxPunctuationHelper(
           ProviderErrors.reject(promise, providerCode, err)
           return
         }
+        // A failed engine run (the buffer and instance failures arrive coded, below).
         val code =
-          when {
-            NativeFailures.isOutOfMemory(raw) -> PunctuationErrorCodes.OUT_OF_MEMORY
-            // The engine threw (ONNX Runtime Run / provider / memory): "<call> failed: <text>".
-            // The text can contain "empty" or "not found" and must stay PUNCTUATION_FAILED.
-            err.contains(" failed: ") -> PunctuationErrorCodes.PUNCTUATE_FAILED
-            err.contains("not found", ignoreCase = true) -> TextErrorCodes.BUFFER_NOT_FOUND
-            err.contains("empty", ignoreCase = true) ||
-              err.contains("not populated", ignoreCase = true) -> TextErrorCodes.BUFFER_EMPTY
-            else -> PunctuationErrorCodes.PUNCTUATE_FAILED
+          if (NativeFailures.isOutOfMemory(raw)) {
+            PunctuationErrorCodes.OUT_OF_MEMORY
+          } else {
+            PunctuationErrorCodes.PUNCTUATE_FAILED
           }
         promise.reject(code, err, null)
         return
       }
       outText = raw["text"] as? String ?: ""
       lang = raw["lang"] as? String ?: ""
+    } catch (e: NativeCodedException) {
+      // The text input buffer (TEXT_BUFFER_NOT_FOUND, TEXT_BUFFER_EMPTY) or a gone instance.
+      promise.reject(e.code, e.message, e)
+      return
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineTextBuffers", e)
       promise.reject(
