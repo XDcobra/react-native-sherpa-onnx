@@ -32,25 +32,6 @@ class SherpaOnnxPunctuationHelper(
 
     fun gateKey(instanceId: String): String = "punctOffline:$instanceId"
 
-    fun processOfflineIfExists(instanceId: String, text: String): String? {
-      if (!offlineInstanceIds.contains(instanceId) || !nativeHasOfflineInstance(instanceId)) {
-        return null
-      }
-      val gateKey = gateKey(instanceId)
-      if (!NativeInstanceGate.beginUse(gateKey)) return null
-      return try {
-        val normalized =
-          PunctuationTextInputNormalization.normalize(
-            text,
-            null,
-            PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
-          )
-        addPunctuationOfflineOrThrow(instanceId, normalized)
-      } finally {
-        NativeInstanceGate.endUse(gateKey)
-      }
-    }
-
     fun hasOfflineInstance(instanceId: String): Boolean {
       return offlineInstanceIds.contains(instanceId) && nativeHasOfflineInstance(instanceId)
     }

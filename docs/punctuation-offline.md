@@ -249,6 +249,67 @@ const out = await createEmptyOfflineTextBuffer();
 await engine.punctuateString('unpunctuated input here', out);
 ```
 
+### Text input normalization helpers
+
+Exported from `react-native-sherpa-onnx/punctuation`. They apply the same casing rules the engines use, so app code can predict or pre-apply them.
+
+#### `DEFAULT_OFFLINE_TEXT_INPUT_NORMALIZATION` / `DEFAULT_STREAMING_TEXT_INPUT_NORMALIZATION`
+
+```ts
+const DEFAULT_OFFLINE_TEXT_INPUT_NORMALIZATION: TextInputNormalization; // 'none'
+const DEFAULT_STREAMING_TEXT_INPUT_NORMALIZATION: TextInputNormalization; // 'lower'
+```
+
+Constants for the default mode of each model family: offline CT-Transformer keeps the input casing, streaming CNN-BiLSTM lowercases.
+
+#### `PunctuationModelFamily`
+
+```ts
+type PunctuationModelFamily = 'offline' | 'streaming';
+```
+
+Selects which default applies in the helpers below.
+
+#### `defaultTextInputNormalization(family)`
+
+```ts
+defaultTextInputNormalization(family: PunctuationModelFamily): TextInputNormalization;
+```
+
+```ts
+defaultTextInputNormalization('streaming'); // 'lower'
+```
+
+Returns the default mode of a model family.
+
+#### `resolveTextInputNormalization(family, value?)`
+
+```ts
+resolveTextInputNormalization(
+  family: PunctuationModelFamily,
+  value?: TextInputNormalization | null
+): TextInputNormalization;
+```
+
+```ts
+resolveTextInputNormalization('offline', undefined); // 'none'
+resolveTextInputNormalization('offline', 'lower'); // 'lower'
+```
+
+Returns `value` when it is `'none'` or `'lower'`, otherwise the family default.
+
+#### `normalizePunctuationInputText(text, mode)`
+
+```ts
+normalizePunctuationInputText(text: string, mode: TextInputNormalization): string;
+```
+
+```ts
+normalizePunctuationInputText('HELLO WORLD', 'lower'); // 'hello world'
+```
+
+Lowercases `text` for `'lower'` and returns it unchanged for `'none'`. `mode` is required; resolve it first with `resolveTextInputNormalization`.
+
 ### `engine.instanceId`
 
 ```ts

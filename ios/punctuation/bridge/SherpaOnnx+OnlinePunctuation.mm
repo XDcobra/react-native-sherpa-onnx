@@ -77,36 +77,6 @@ static PunctuationInitScalars ParsePunctuationInitScalars(
   return scalars;
 }
 
-static std::string punct_resolve_text_input_normalization(NSString *mode) {
-  if (mode == nil || mode.length == 0) {
-    return "lower";
-  }
-  std::string resolved = mode.UTF8String ?: "lower";
-  if (resolved == "none") {
-    return "none";
-  }
-  return "lower";
-}
-
-static std::string punct_normalize_input_text(
-    const std::string &text,
-    const std::string &mode) {
-  if (mode == "none" || text.empty()) {
-    return text;
-  }
-  NSString *ns = [[NSString alloc] initWithBytes:text.data()
-                                          length:text.size()
-                                        encoding:NSUTF8StringEncoding];
-  if (ns == nil) {
-    return text;
-  }
-  NSString *lower = [ns lowercaseString];
-  if (lower == nil) {
-    return text;
-  }
-  return std::string(lower.UTF8String ?: "");
-}
-
 std::string punct_uuid() {
   static const char *kHex = "0123456789abcdef";
   std::random_device rd;
@@ -273,7 +243,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
 
   void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool closeSentence) {
     const std::string normalized =
-        punct_normalize_input_text(segment.text, textInputNormalization_);
+        punct_text_input_normalization::normalize(segment.text, textInputNormalization_);
     unitsRead_ += (int64_t)normalized.size();
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
@@ -373,9 +343,9 @@ extern "C" bool sherpaonnx_punct_online_add_punctuation_if_exists(
     return false;
   }
   if (outText != nullptr) {
-    const std::string normalized =
-        punct_text_input_normalization::normalize(text, "lower");
-    const auto result = state->wrapper->addPunctuation(normalized);
+    // The text is fed as given: the segmentation engine caller lowercases ASCII itself so its
+    // byte offsets stay aligned with the punctuated output (same as the Android JNI function).
+    const auto result = state->wrapper->addPunctuation(text);
     if (!result.success) {
       return false;
     }
@@ -561,9 +531,9 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
   // instance away; our reference keeps the engine alive during the run, which is off the module queue.
   SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
-  const std::string mode = punct_resolve_text_input_normalization(textInputNormalization);
+  const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
   const std::string normalized =
-      punct_normalize_input_text(text.UTF8String ?: "", mode);
+      punct_text_input_normalization::normalize(text.UTF8String ?: "", mode);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
   const auto result = state->wrapper->addPunctuation(normalized);
   if (!result.success) {
@@ -621,7 +591,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   }
 
   const std::string normalization =
-      punct_resolve_text_input_normalization(textInputNormalization);
+      punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
   auto worker = std::make_shared<PunctuationPipelineWorker>(
       engine, input, output, normalization);
   std::string pid = worker->pipelineId;
