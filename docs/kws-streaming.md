@@ -410,7 +410,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` | The input live audio buffer's sample rate differs from the spotter's |
 | `KWS_PIPELINE_ALREADY_RUNNING` | A pipeline already runs on this instance; stop it first |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
-| `PIPELINE_NOT_FOUND` | Invalid or already-stopped pipeline handle id |
+| `PIPELINE_NOT_FOUND` | Unknown pipeline handle id. A pipeline that already completed or stopped answers stop, flush and status (final state) as a no-op; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
 | `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
 

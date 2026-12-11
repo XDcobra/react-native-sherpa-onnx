@@ -76,11 +76,24 @@ export function markPipelineCompletionHandled<T>(
   return promise;
 }
 
+function rejectFinishedPipeline(
+  pipelineId: string,
+  finished: StreamingPipelineCompletion
+): never {
+  if (finished.reason === 'error') throw pipelineFailureError(finished);
+  throw sdkError(
+    'PIPELINE_NOT_RUNNING',
+    `Streaming pipeline ${pipelineId} already ${
+      finished.reason === 'stopped' ? 'stopped' : 'completed'
+    }.`
+  );
+}
+
 /**
- * Runs a control call (`flush`, `reset`) of a pipeline handle. When the
- * pipeline already finished the call is not sent: a failed pipeline rejects
- * with its own failure (`code` = module code, e.g. `PUNCTUATION_OUT_OF_MEMORY`),
- * a pipeline that ended without error rejects with `PIPELINE_NOT_RUNNING`.
+ * Runs a `reset` call of a pipeline handle. When the pipeline already finished the call is not
+ * sent: a failed pipeline rejects with its own failure (`code` = module code, e.g.
+ * `PUNCTUATION_OUT_OF_MEMORY`), a pipeline that ended without error rejects with
+ * `PIPELINE_NOT_RUNNING`.
  * @internal
  */
 export async function runStreamingPipelineControl<T>(
@@ -88,16 +101,41 @@ export async function runStreamingPipelineControl<T>(
   call: () => Promise<T>
 ): Promise<T> {
   const finished = finishedPipelines.get(pipelineId);
+  if (finished) rejectFinishedPipeline(pipelineId, finished);
+  return call();
+}
+
+/**
+ * Runs a `flush` call of a pipeline handle. A pipeline that already finished has nothing left to
+ * flush, so the call resolves without being sent (the documented flush, stop, await completed
+ * flow works when the pipeline drained on its own first); a pipeline that failed rejects with its
+ * own failure.
+ * @internal
+ */
+export async function runStreamingPipelineFlush(
+  pipelineId: string,
+  call: () => Promise<void>
+): Promise<void> {
+  const finished = finishedPipelines.get(pipelineId);
   if (finished) {
     if (finished.reason === 'error') throw pipelineFailureError(finished);
-    throw sdkError(
-      'PIPELINE_NOT_RUNNING',
-      `Streaming pipeline ${pipelineId} already ${
-        finished.reason === 'stopped' ? 'stopped' : 'completed'
-      }.`
-    );
+    return;
   }
-  return call();
+  await call();
+}
+
+/**
+ * Runs the `stop` call of a pipeline handle. Once JS has seen the pipeline finish there is
+ * nothing left to stop, so the call is not sent (defence in depth: native also answers a stop
+ * on a finished pipeline).
+ * @internal
+ */
+export async function runStreamingPipelineStop(
+  pipelineId: string,
+  call: () => Promise<void>
+): Promise<void> {
+  if (finishedPipelines.has(pipelineId)) return;
+  await call();
 }
 
 /** @internal test helper */

@@ -33,7 +33,7 @@ void so_start_streaming_pipeline_completion_watcher(
 
     StreamingPipelineStopRequest stopRequest;
     const bool stopRequested =
-        so_take_streaming_pipeline_stop_requested(pipelineId, &stopRequest);
+        so_peek_streaming_pipeline_stop_requested(pipelineId, &stopRequest);
     std::string reason;
     if (stopRequested && !stopRequest.errorBeforeStop.empty()) {
       // The worker had already failed when the stop arrived: report that
@@ -78,6 +78,17 @@ void so_start_streaming_pipeline_completion_watcher(
       [strongModule sendEventWithName:@"streamingPipelineCompleted" body:payload];
     });
 
+    // Tombstone before the registry entry goes: a control call in between finds one or the other.
+    // The stop request is only looked up above; it is removed after the entry (below).
+    // Only a run that ended in error keeps its error; the completion event above is unchanged.
+    {
+      StreamingPipelineStatus finalStatus = status;
+      if (reason != "error") {
+        finalStatus.error.clear();
+        finalStatus.errorCode.clear();
+      }
+      so_record_finished_streaming_pipeline(pipelineId, finalStatus, true);
+    }
     {
       std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
       auto it = g_streaming_pipelines.find(pipelineId);
@@ -85,6 +96,13 @@ void so_start_streaming_pipeline_completion_watcher(
         g_streaming_pipelines.erase(it);
       }
     }
+    // Removed last, after the final state is recorded and the entry is gone, so a control call in
+    // between still sees the stop. A stop that arrived after the worker ended left a request
+    // nobody reads; it goes here too.
+    // Set before the take: a stop that inserts after the take sees the flag and removes its own
+    // request, one that inserted before is taken here.
+    worker->completionHandled.store(true);
+    so_take_streaming_pipeline_stop_requested(pipelineId);
     worker->release();
   }).detach();
 }

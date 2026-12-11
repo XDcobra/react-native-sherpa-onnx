@@ -10,6 +10,8 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
+import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
+import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.lifecycle.ActivePipelineStop
@@ -707,10 +709,20 @@ class SherpaOnnxVadHelper(
   }
 
   fun flushVad(pipelineId: String, promise: Promise) = StreamingPipelineRegistry.flush(pipelineId).whenComplete { _, err ->
-    if (err != null) promise.reject(VadErrorCodes.INTERNAL_ERROR, err.message, err) else promise.resolve(null)
+    if (err != null) rejectControl(promise, err) else promise.resolve(null)
   }
   fun resetVad(pipelineId: String, promise: Promise) = StreamingPipelineRegistry.reset(pipelineId).whenComplete { _, err ->
-    if (err != null) promise.reject(VadErrorCodes.INTERNAL_ERROR, err.message, err) else promise.resolve(null)
+    if (err != null) rejectControl(promise, err) else promise.resolve(null)
+  }
+
+  /** Unknown id: VAD_PIPELINE_NOT_FOUND. Finished pipeline: its stored error code, else PIPELINE_NOT_RUNNING (flush never gets that far, the registry resolves it). */
+  private fun rejectControl(promise: Promise, err: Throwable) {
+    val code = when (err) {
+      is PipelineNotFoundException -> VadErrorCodes.PIPELINE_NOT_FOUND
+      is PipelineNotRunningException -> err.code
+      else -> VadErrorCodes.INTERNAL_ERROR
+    }
+    promise.reject(code, err.message, err)
   }
   fun stopVadPipeline(pipelineId: String, promise: Promise) {
     val knownByWorker = workers.containsKey(pipelineId)

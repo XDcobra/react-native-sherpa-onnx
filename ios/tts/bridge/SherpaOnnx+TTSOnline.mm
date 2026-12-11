@@ -180,6 +180,7 @@ static std::mutex g_tts_pipeline_mutex;
                 }
             }
             if (staleWorker) {
+                so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
                 staleWorker->release();
             }
             g_tts_instance_to_pipeline.erase(pit);

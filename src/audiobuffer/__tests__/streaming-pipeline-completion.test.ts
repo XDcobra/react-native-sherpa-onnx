@@ -24,6 +24,8 @@ import {
   markPipelineCompletionHandled,
   resetFinishedStreamingPipelinesForTests,
   runStreamingPipelineControl,
+  runStreamingPipelineFlush,
+  runStreamingPipelineStop,
 } from '../streamingPipelineControl';
 
 function emit(event: unknown) {
@@ -114,7 +116,7 @@ describe('streaming pipeline completion', () => {
       resetFinishedStreamingPipelinesForTests();
     });
 
-    it('rejects flush with the failure of a pipeline that already failed', async () => {
+    it('rejects flush and reset with the failure of a pipeline that already failed', async () => {
       const completed = createStreamingPipelineCompletionPromise('p-punct');
       emit({
         pipelineId: 'p-punct',
@@ -137,15 +139,32 @@ describe('streaming pipeline completion', () => {
         completion: { errorCode: 'PUNCTUATION_OUT_OF_MEMORY' },
       });
       expect(native).not.toHaveBeenCalled();
+      await expect(
+        runStreamingPipelineFlush('p-punct', native)
+      ).rejects.toMatchObject({ code: 'PUNCTUATION_OUT_OF_MEMORY' });
+      expect(native).not.toHaveBeenCalled();
     });
 
-    it('rejects with PIPELINE_NOT_RUNNING after a normal end', async () => {
+    it('rejects reset with PIPELINE_NOT_RUNNING after a normal end, flush resolves', async () => {
       const completed = createStreamingPipelineCompletionPromise('p-done');
       emit({ pipelineId: 'p-done', reason: 'completed', ...base, error: null });
       await completed;
+      const reset = jest.fn();
       await expect(
-        runStreamingPipelineControl('p-done', jest.fn())
+        runStreamingPipelineControl('p-done', reset)
       ).rejects.toMatchObject({ code: 'PIPELINE_NOT_RUNNING' });
+      const flush = jest.fn();
+      await expect(
+        runStreamingPipelineFlush('p-done', flush)
+      ).resolves.toBeUndefined();
+      expect(reset).not.toHaveBeenCalled();
+      expect(flush).not.toHaveBeenCalled();
+    });
+
+    it('sends flush while the pipeline runs', async () => {
+      const flush = jest.fn().mockResolvedValue(undefined);
+      await runStreamingPipelineFlush('p-flush-live', flush);
+      expect(flush).toHaveBeenCalledTimes(1);
     });
 
     it('passes the call through while the pipeline runs', async () => {
@@ -153,6 +172,26 @@ describe('streaming pipeline completion', () => {
       await expect(runStreamingPipelineControl('p-live', native)).resolves.toBe(
         'ok'
       );
+    });
+
+    it('does not send stop once the pipeline finished, and sends it while it runs', async () => {
+      const stop = jest.fn().mockResolvedValue(undefined);
+      await runStreamingPipelineStop('p-running', stop);
+      expect(stop).toHaveBeenCalledTimes(1);
+
+      const completed = createStreamingPipelineCompletionPromise('p-stop-done');
+      emit({
+        pipelineId: 'p-stop-done',
+        reason: 'completed',
+        ...base,
+        error: null,
+      });
+      await completed;
+      const lateStop = jest.fn();
+      await expect(
+        runStreamingPipelineStop('p-stop-done', lateStop)
+      ).resolves.toBeUndefined();
+      expect(lateStop).not.toHaveBeenCalled();
     });
   });
 

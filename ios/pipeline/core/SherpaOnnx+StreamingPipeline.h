@@ -48,6 +48,8 @@ class StreamingPipelineWorker {
 public:
   std::string pipelineId;
   std::atomic<bool> running{false};
+  /** Set by the completion watcher once its cleanup is done (see so_mark_streaming_pipeline_stop_requested). */
+  std::atomic<bool> completionHandled{false};
 
   virtual ~StreamingPipelineWorker() = default;
   virtual void start() = 0;
@@ -75,7 +77,8 @@ struct StreamingPipelineStopRequest {
 extern std::unordered_map<std::string, StreamingPipelineStopRequest> g_streaming_pipeline_stop_requests;
 extern std::mutex g_streaming_pipeline_stop_requests_mutex;
 
-// Call BEFORE worker->stop(); snapshots the worker's current error (if any).
+// Call BEFORE worker->stop(); snapshots the worker's current error (if any). The request is dropped
+// again only when the completion watcher of that worker already finished its cleanup.
 void so_mark_streaming_pipeline_stop_requested(
     const std::string &pipelineId,
     const std::shared_ptr<StreamingPipelineWorker> &worker);
@@ -83,3 +86,49 @@ void so_mark_streaming_pipeline_stop_requested(
 bool so_take_streaming_pipeline_stop_requested(
     const std::string &pipelineId,
     StreamingPipelineStopRequest *request = nullptr);
+
+// Like take, but leaves the request in place (the completion path removes it last, after it
+// recorded the final state, so a control call in between still sees the stop).
+bool so_peek_streaming_pipeline_stop_requested(
+    const std::string &pipelineId,
+    StreamingPipelineStopRequest *request = nullptr);
+// Removes the registry entry when it still holds [worker]. Stop and record the final state first,
+// so a control call never sees an id that is neither live nor finished.
+void so_drop_streaming_pipeline(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+
+// Finished-pipeline tombstones. A pipeline that completed (or was stopped) leaves the registry,
+// but control calls that arrive afterwards (a stop that raced the completion) must still answer
+// the same way: stop and status resolve, flush resolves unless the pipeline failed, and reset
+// rejects (PIPELINE_NOT_RUNNING, or the stored error code of a failed pipeline). The set is
+// bounded; ids that are not in it and not in the registry are unknown and keep PIPELINE_NOT_FOUND.
+// With onlyIfAbsent an existing record is kept (the completion path owns the final state).
+void so_record_finished_streaming_pipeline(
+    const std::string &pipelineId,
+    const StreamingPipelineStatus &finalStatus,
+    bool onlyIfAbsent = false);
+// Returns true when the id finished; fills the final status (isRunning is false).
+bool so_find_finished_streaming_pipeline(
+    const std::string &pipelineId,
+    StreamingPipelineStatus *finalStatus = nullptr);
+// Final status of a worker that is stopped or finished: like the completion event, only an
+// error that existed before a stop request counts, an error caused by the stop itself does not.
+StreamingPipelineStatus so_streaming_pipeline_final_status(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+// Records the final status of a worker that is stopped and dropped from the registry outside the
+// control path (destroy or replace). Call after the worker was stopped; keeps an existing record.
+void so_record_stopped_streaming_pipeline(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+// Module code of a stored failure: its errorCode, else the `<MODULE>_PROVIDER_FAILED` prefix of the
+// message (as the JS handle extracts it), else PIPELINE_FAILED.
+std::string so_streaming_pipeline_failure_code(const StreamingPipelineStatus &status);
+// Module code and message of a flush or reset that reaches a finished pipeline: the stored
+// error code (PIPELINE_FAILED when it has none) of a failed pipeline, otherwise PIPELINE_NOT_RUNNING.
+void so_finished_streaming_pipeline_rejection(
+    const std::string &pipelineId,
+    const StreamingPipelineStatus &finished,
+    std::string *code,
+    std::string *message);

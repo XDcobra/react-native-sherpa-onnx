@@ -125,6 +125,7 @@ private:
   std::shared_ptr<TxtLiveEntry> textInput_;
 
   std::thread workerThread_;
+  std::once_flag releaseOnce_;
   std::atomic<bool> stopRequested_{false};
   std::atomic<bool> segmentationDetached_{false};
 

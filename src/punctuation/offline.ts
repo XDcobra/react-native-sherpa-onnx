@@ -1,6 +1,10 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
+import {
+  runStreamingPipelineControl,
+  runStreamingPipelineFlush,
+  runStreamingPipelineStop,
+} from '../audiobuffer/streamingPipelineControl';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
 import {
   attachSegmentationEngine,
@@ -72,13 +76,15 @@ function createPunctuationPipelineHandle(
     pipelineId,
     completed,
     async stop(): Promise<void> {
-      await SherpaOnnx.stopStreamingPipeline(pipelineId);
+      await runStreamingPipelineStop(pipelineId, () =>
+        SherpaOnnx.stopStreamingPipeline(pipelineId)
+      );
       if (attachedEngineId) {
         await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
       }
     },
     async flush(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
+      await runStreamingPipelineFlush(pipelineId, () =>
         SherpaOnnx.flushStreamingPipeline(pipelineId)
       );
     },

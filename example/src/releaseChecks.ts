@@ -2991,6 +2991,109 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
   }
 }
 
+/**
+ * Control calls on a streaming pipeline that already completed (a stop that raced the
+ * completion): stop, status and flush resolve, reset rejects with PIPELINE_NOT_RUNNING on both
+ * platforms; an id that never existed still answers PIPELINE_NOT_FOUND.
+ */
+async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  let live: Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>> | undefined;
+  let textOut:
+    | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
+    | undefined;
+  let tagging: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
+  const outcome = async (run: () => Promise<unknown>): Promise<string> => {
+    try {
+      await run();
+      return 'resolved';
+    } catch (e) {
+      return codeOf(e);
+    }
+  };
+  try {
+    live = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 1000,
+      retention: { mode: 'maxDuration', maxMs: 60000 },
+    });
+    textOut = await createEmptyLiveTextBuffer();
+    tagging = await createAudioTagging({
+      modelSource: getBundledModelFileSource(
+        'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
+      ),
+    });
+    const pipeline = await tagging.tag(live, textOut, {
+      segmentation: { policy: { evaluator: 'speech_energy_silence' } },
+    });
+    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+    await finalizeLiveAudioBuffer(live);
+    await pipeline.completed;
+    const id = pipeline.pipelineId;
+    cases.push({
+      name: 'pipeline_control_after_complete_stop_resolves',
+      ok:
+        (await outcome(() => native.stopStreamingPipeline(id))) === 'resolved',
+    });
+    cases.push({
+      name: 'pipeline_control_after_complete_stop_twice_resolves',
+      ok:
+        (await outcome(() => native.stopStreamingPipeline(id))) === 'resolved',
+    });
+    cases.push({
+      name: 'pipeline_control_after_complete_flush_resolves',
+      ok:
+        (await outcome(() => native.flushStreamingPipeline(id))) === 'resolved',
+    });
+    cases.push({
+      name: 'pipeline_control_after_complete_reset_not_running',
+      ok:
+        (await outcome(() => native.resetStreamingPipeline(id))) ===
+        'PIPELINE_NOT_RUNNING',
+    });
+    let running: unknown = 'unset';
+    const statusOutcome = await outcome(async () => {
+      running = (await native.getStreamingPipelineStatus(id)).isRunning;
+    });
+    cases.push({
+      name: 'pipeline_control_after_complete_status_not_running',
+      ok: statusOutcome === 'resolved' && running === false,
+      got: statusOutcome,
+      running,
+    });
+    const unknown = 'pipeline_release_check_none';
+    for (const [name, run] of [
+      ['stop', () => native.stopStreamingPipeline(unknown)],
+      ['flush', () => native.flushStreamingPipeline(unknown)],
+      ['reset', () => native.resetStreamingPipeline(unknown)],
+      ['status', () => native.getStreamingPipelineStatus(unknown)],
+    ] as Array<[string, () => Promise<unknown>]>) {
+      // Android stop on an unknown id has always been a no-op; only iOS rejects it.
+      if (name === 'stop' && Platform.OS === 'android') continue;
+      const got = await outcome(run);
+      cases.push({
+        name: `pipeline_control_unknown_id_${name}_not_found`,
+        ok: got === 'PIPELINE_NOT_FOUND',
+        got,
+      });
+    }
+  } catch (e) {
+    cases.push({
+      name: 'pipeline_control_after_complete_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await tagging?.destroy().catch(() => undefined);
+    if (textOut)
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    if (live) await releasePipelineAudioBuffer(live).catch(() => undefined);
+  }
+  return cases;
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -3125,6 +3228,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('stt_stream_tail', async () => {
       cases.push(...(await streamingSttTailChecks()));
+    });
+    await step('pipeline_control_after_complete', async () => {
+      cases.push(...(await pipelineControlAfterCompleteChecks()));
     });
     await step('providers', async () => {
       cases.push(...(await providerChecks()));

@@ -6,6 +6,7 @@ import { createSeparation } from '../../separation';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { LiveOfflinePipelineError } from '../validation';
 import { NativeEventEmitter } from 'react-native';
+import { resetFinishedStreamingPipelinesForTests } from '../../audiobuffer/streamingPipelineControl';
 
 const mockEmitter = {
   listeners: {} as Record<string, ((event: any) => void)[]>,
@@ -100,6 +101,8 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
   let emitter: any;
 
   beforeEach(() => {
+    // The mocks reuse pipeline ids; a finished one from an earlier test must not skip stop.
+    resetFinishedStreamingPipelinesForTests();
     jest.clearAllMocks();
     emitter = new NativeEventEmitter();
 

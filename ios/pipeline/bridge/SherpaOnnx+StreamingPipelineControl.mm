@@ -12,6 +12,17 @@
 #include "../core/SherpaOnnx+StreamingPipeline.h"
 #include <string>
 
+// A reset on a pipeline that already finished rejects like the JS handle: with the stored error
+// code when it failed, otherwise PIPELINE_NOT_RUNNING. A flush resolves unless it failed.
+static void SherpaOnnxRejectFinishedPipelineControl(
+    RCTPromiseRejectBlock reject, NSString *pipelineId, const StreamingPipelineStatus &finished)
+{
+    std::string code, message;
+    so_finished_streaming_pipeline_rejection(std::string([pipelineId UTF8String]), finished, &code, &message);
+    reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
+           [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished", nil);
+}
+
 @implementation SherpaOnnx (StreamingPipelineControl)
 
 - (void)stopStreamingPipeline:(NSString *)pipelineId
@@ -25,6 +36,10 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(pid);
         if (it == g_streaming_pipelines.end()) {
+            if (so_find_finished_streaming_pipeline(pid)) {
+                resolve(nil); // already finished: stop is an idempotent no-op
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
@@ -35,6 +50,8 @@
     // Stop (join) first, then drop the registry entry: a destroy that runs meanwhile still
     // finds the worker and waits for its stop instead of unloading the engine under it.
     worker->stop();
+    // The completion watcher may have recorded the final state already; that one wins.
+    so_record_stopped_streaming_pipeline(pid, worker);
     {
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(pid);
@@ -56,11 +73,32 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
+            StreamingPipelineStatus finished;
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
+                if (finished.error.empty()) {
+                    resolve(nil); // finished well: nothing left to flush
+                } else {
+                    SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
+                }
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
         }
         worker = it->second;
+    }
+
+    if (!worker->isRunning()) {
+        // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
+        const StreamingPipelineStatus ended =
+            so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker);
+        if (ended.error.empty()) {
+            resolve(nil);
+        } else {
+            SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, ended);
+        }
+        return;
     }
 
     try {
@@ -84,11 +122,24 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
+            StreamingPipelineStatus finished;
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
+                SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
         }
         worker = it->second;
+    }
+
+    if (!worker->isRunning()) {
+        // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
+        SherpaOnnxRejectFinishedPipelineControl(
+            reject, pipelineId,
+            so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker));
+        return;
     }
 
     try {
@@ -111,6 +162,19 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
+            StreamingPipelineStatus finished;
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
+                resolve(@{
+                    @"pipelineId": pipelineId,
+                    @"isRunning": @NO,
+                    @"chunksProcessed": @((double)finished.chunksProcessed),
+                    @"unitsRead": @((double)finished.unitsRead),
+                    @"unitsWritten": @((double)finished.unitsWritten),
+                    @"error": finished.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.error.c_str()],
+                    @"errorCode": finished.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.errorCode.c_str()],
+                });
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
