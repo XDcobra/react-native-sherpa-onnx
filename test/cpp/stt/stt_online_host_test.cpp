@@ -240,6 +240,56 @@ TEST(SttOnlineHost, InitCustomTransducerWithIncompleteEncoderMetadataIsCodedErro
   EXPECT_FALSE(stt.isInitialized());
 }
 
+namespace {
+// Runs the transducer guard (encoder = decoder = joiner = one metadata-only ONNX).
+sherpaonnx::OnlineSttInitResult InitMetadataOnlyTransducer(
+    const std::string& dirName,
+    const std::vector<std::pair<std::string, std::string>>& metadata) {
+  const auto dir = std::filesystem::temp_directory_path() / dirName;
+  std::filesystem::create_directories(dir);
+  const auto onnx = (dir / "m.onnx").string();
+  {
+    std::ofstream f(onnx, std::ios::binary);
+    f << MetadataOnlyOnnx(metadata);
+  }
+  { std::ofstream(dir / "tokens.txt") << "<blk> 0\n"; }
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.encoder = onnx;
+  paths.decoder = onnx;
+  paths.joiner = onnx;
+  paths.tokens = (dir / "tokens.txt").string();
+  sherpaonnx::OnlineSttWrapper stt;
+  auto r = InitFakeTransducer(stt, paths, "", "");
+  std::filesystem::remove_all(dir);
+  return r;
+}
+}  // namespace
+
+TEST(SttOnlineHost, ZapformerTransducerPassesTheModelTypeGate) {
+  // "zapformer" is a known streaming transducer type (upstream #4332): the guard goes on to
+  // read its metadata and session shape instead of "unknown transducer encoder model_type".
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_online_guard_zapformer",
+      {{"model_type", "zapformer"}, {"T", "45"}, {"decode_chunk_len", "32"}});
+  EXPECT_FALSE(r.success);
+  EXPECT_EQ(r.error.find("unknown transducer encoder model_type"), std::string::npos) << r.error;
+  EXPECT_NE(r.error.find("zapformer encoder: unexpected 1 inputs"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerTransducerWithoutItsMetadataIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer("rnso_online_guard_zapformer_meta",
+                                            {{"model_type", "zapformer"}, {"T", "45"}});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("decode_chunk_len"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, UnknownTransducerModelTypeStaysRejected) {
+  const auto r = InitMetadataOnlyTransducer("rnso_online_guard_unknown",
+                                            {{"model_type", "zapformer3"}});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("unknown transducer encoder model_type"), std::string::npos) << r.error;
+}
+
 TEST(SttOnlineHost, UnloadSafeWhenUninitialized) {
   sherpaonnx::OnlineSttWrapper stt;
   stt.unload();

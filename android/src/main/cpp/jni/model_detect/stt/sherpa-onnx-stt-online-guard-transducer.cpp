@@ -207,6 +207,39 @@ OnlineGuardResult GuardNemoTransducerEncoder(
     return out;
 }
 
+// Zapformer (upstream online-zapformer-transducer-model.cc): the encoder reads `T` and
+// `decode_chunk_len` with SHERPA_ONNX_READ_META_DATA (exit(-1) when missing); its states
+// are derived from the session: input 0 is the features, inputs 1.. are the states, and
+// the outputs mirror the inputs. A mismatch also ends in exit(-1) there.
+OnlineGuardResult GuardZapformerEncoder(
+    const Ort::ModelMetadata& meta,
+    OrtAllocator* alloc,
+    const Ort::Session& encoderSession
+) {
+    OnlineGuardResult out;
+    out.passed = false;
+
+    int32_t T, decodeChunkLen;
+    if (!ReadRequiredMetadataInt32(meta, alloc, "T", &T, &out.error) ||
+        !ReadRequiredMetadataInt32(meta, alloc, "decode_chunk_len", &decodeChunkLen, &out.error)) {
+        return out;
+    }
+    if (T <= 0 || decodeChunkLen <= 0) {
+        out.error = "zapformer encoder: invalid metadata (T and decode_chunk_len must be > 0)";
+        return out;
+    }
+    const size_t numInputs = encoderSession.GetInputCount();
+    const size_t numOutputs = encoderSession.GetOutputCount();
+    if (numInputs < 3 || numOutputs != numInputs) {
+        out.error = "zapformer encoder: unexpected " + std::to_string(numInputs) + " inputs and " +
+                    std::to_string(numOutputs) +
+                    " outputs (need at least 3 inputs and as many outputs)";
+        return out;
+    }
+    out.passed = true;
+    return out;
+}
+
 // ── Icefall Transducer dispatcher ──────────────────────────────────────
 
 OnlineGuardResult GuardIcefallTransducer(
@@ -241,6 +274,8 @@ OnlineGuardResult GuardIcefallTransducer(
             out = GuardZipformerEncoder(encoderMeta, alloc);
         } else if (modelType == "zipformer2") {
             out = GuardZipformer2Encoder(encoderMeta, alloc);
+        } else if (modelType == "zapformer") {
+            out = GuardZapformerEncoder(encoderMeta, alloc, encoderSession);
         } else {
             out.error = "unknown transducer encoder model_type: '" + modelType + "'";
             return out;
