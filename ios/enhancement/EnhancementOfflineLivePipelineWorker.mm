@@ -81,12 +81,18 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
   }
   if (result.samples.empty()) return;
 
-  audioOutput_->appendSamples(
+  const auto appendResult = audioOutput_->tryAppendSamples(
     result.samples.data(),
     result.samples.size(),
     result.sampleRate,
     PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Enhancement)
   );
+  // A refused append: a released output fails the pipeline, a finalized one ends it normally
+  // (the same as TTS and separation, and as Android).
+  if (appendResult != PaLiveEntry::AppendResult::APPENDED) {
+    endOnRefusedOutput();
+    return;
+  }
 
   addUnitsWritten(static_cast<int64_t>(result.samples.size()));
 }
