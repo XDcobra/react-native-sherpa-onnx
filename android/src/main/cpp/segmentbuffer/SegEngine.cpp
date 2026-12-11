@@ -12,6 +12,7 @@
 #include "../ort/NativeRunGuard.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -263,14 +264,40 @@ bool seg_is_default_sentence_boundary(uint32_t cp) {
   }
 }
 
+bool seg_ascii_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool seg_ascii_digit(char c) { return c >= '0' && c <= '9'; }
+
+// True for a '.' that is not a sentence end: a decimal point between two digits ("3.5"), or a dot
+// of a dotted single-letter abbreviation ("e.g.", "i.e.", "U.S."). Deliberately generic and simple:
+// every dot of a letter-dot-letter-dot run is kept, so the final dot of such an abbreviation at
+// the end of a sentence does not end it either (the length limit or the next boundary does).
+bool seg_dot_is_not_sentence_end(const std::string &s, size_t pos) {
+  const auto at = [&](size_t k) { return k < s.size() ? s[k] : '\0'; };
+  const bool prevLetter = pos >= 1 && seg_ascii_alpha(s[pos - 1]);
+  if (pos >= 1 && seg_ascii_digit(s[pos - 1]) && seg_ascii_digit(at(pos + 1))) return true;
+  // First dot of "x.y.": a single letter, the dot, a single letter, a dot.
+  const bool singleBefore = prevLetter && (pos == 1 || !std::isalnum(static_cast<unsigned char>(s[pos - 2])));
+  if (singleBefore && seg_ascii_alpha(at(pos + 1)) && at(pos + 2) == '.') return true;
+  // Second dot of "x.y.": the dot closing the pattern.
+  if (prevLetter && pos >= 3 && s[pos - 2] == '.' && seg_ascii_alpha(s[pos - 3]) &&
+      (pos == 3 || !std::isalnum(static_cast<unsigned char>(s[pos - 4])))) {
+    return true;
+  }
+  return false;
+}
+
 size_t seg_utf8_sentence_boundary_prefix_len_first(const std::string &remaining) {
   size_t i = 0;
   while (i < remaining.size()) {
     uint32_t cp = 0;
     const size_t n = seg_utf8_decode(remaining, i, &cp);
     if (n == 0) return std::string::npos;
+    const size_t at = i;
     i += n;
-    if (seg_is_default_sentence_boundary(cp)) return i;
+    if (seg_is_default_sentence_boundary(cp)) {
+      if (cp == static_cast<uint32_t>('.') && seg_dot_is_not_sentence_end(remaining, at)) continue;
+      return i;
+    }
   }
   return std::string::npos;
 }
@@ -414,28 +441,99 @@ size_t seg_first_delimiter_end_exclusive(const std::string &text, const SegEngin
   return seg_utf8_custom_delimiter_prefix_len_first(text, policy.sentenceBoundaryChars);
 }
 
+// Punctuation or whitespace as a punctuation model inserts or drops it (ASCII, general and CJK
+// punctuation blocks, full-width forms, and a few Latin/Arabic/Devanagari marks).
+bool seg_is_punct_or_space_cp(uint32_t cp) {
+  if (cp < 0x80) return !std::isalnum(static_cast<int>(cp));
+  return (cp >= 0x2000 && cp <= 0x206F) || (cp >= 0x3000 && cp <= 0x303F) ||
+         (cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) ||
+         (cp >= 0xFF3B && cp <= 0xFF40) || (cp >= 0xFF5B && cp <= 0xFF65) || cp == 0x00A1 ||
+         cp == 0x00BF || cp == 0x00AB || cp == 0x00BB || cp == 0x060C || cp == 0x061F ||
+         cp == 0x0964 || cp == 0x0965;
+}
+
+// Maps a byte offset in the punctuated text back to a byte length in the source text the model was
+// fed. The model inserts punctuation and spaces, may drop source whitespace/punctuation (a CT
+// model drops all whitespace) and may change ASCII case, so the offsets drift apart. Both strings
+// are walked in lockstep, one UTF-8 character at a time: equal characters (ASCII case folded)
+// advance both sides, source whitespace/punctuation the model dropped advances the source, and
+// punctuation/whitespace the model inserted advances the punctuated text. Any other difference is a
+// rewrite the walk cannot explain, which yields 0 (no commit; the length limit handles the text).
+size_t seg_source_length_for_punctuated_offset(const std::string &source,
+                                               const std::string &punctuated, size_t endInPunctuated) {
+  const auto lower = [](uint32_t cp) {
+    return (cp >= 'A' && cp <= 'Z') ? cp + ('a' - 'A') : cp;
+  };
+  size_t i = 0;
+  size_t j = 0;
+  size_t lastMatchEnd = 0;  // source offset after the last matched pair, 0 while unknown
+  const size_t limit = std::min(endInPunctuated, punctuated.size());
+  while (j < limit) {
+    uint32_t cpP = 0;
+    const size_t nP = std::max<size_t>(1, seg_utf8_decode(punctuated, j, &cpP));
+    if (i >= source.size()) {
+      // Source exhausted: the rest of the punctuated text up to the boundary must be inserted marks.
+      if (seg_is_punct_or_space_cp(cpP)) {
+        j += nP;
+        continue;
+      }
+      return 0;  // unexplained added words before the boundary
+    }
+    uint32_t cpS = 0;
+    const size_t nS = std::max<size_t>(1, seg_utf8_decode(source, i, &cpS));
+    if (lower(cpS) == lower(cpP)) {
+      i += nS;
+      j += nP;
+      lastMatchEnd = i;
+    } else if (cpS < 0x80 && seg_is_punct_or_space_cp(cpS)) {
+      i += nS;  // dropped by the model
+    } else if (seg_is_punct_or_space_cp(cpP)) {
+      j += nP;  // inserted by the model
+    } else {
+      return 0;
+    }
+  }
+  if (i >= source.size()) return source.size();
+  if (lastMatchEnd == 0) return 0;
+  // A mark the model replaced (e.g. "," -> ".") belongs to the committed part, not the remainder.
+  // Only closing marks are taken: an opening bracket or quote starts the next token and stays.
+  size_t end = lastMatchEnd;
+  while (end < source.size()) {
+    const char c = source[end];
+    const bool closing = c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' ||
+                         c == ')' || c == ']' || c == '}';
+    const bool quote = (c == '"' || c == '\'') &&
+                       !(end + 1 < source.size() &&
+                         std::isalnum(static_cast<unsigned char>(source[end + 1])));
+    if (closing || quote) {
+      ++end;
+    } else {
+      break;
+    }
+  }
+  // A mark the model inserted inside a word or number ("it is 35 percent" -> "It is 3.5 percent.")
+  // would cut that token in two: commit nothing.
+  if (end > 0 && end < source.size() && std::isalnum(static_cast<unsigned char>(source[end - 1])) &&
+      std::isalnum(static_cast<unsigned char>(source[end])) &&
+      static_cast<unsigned char>(source[end - 1]) < 0x80 &&
+      static_cast<unsigned char>(source[end]) < 0x80) {
+    return 0;
+  }
+  return end;
+}
+
 [[maybe_unused]] int seg_assisted_commit_length(const std::string &partial,
                                                 const std::string &instanceId,
                                                 const SegEnginePolicy &policy) {
   if (partial.empty()) return 0;
+  // ASCII lowercasing keeps the byte length, so offsets into `normalized` are valid in `partial`.
   const std::string normalized = seg_lowercase_ascii(partial);
   const std::string punctuated = seg_add_punctuation_or_throw(instanceId, normalized);
   const size_t endInPunctuated = seg_first_delimiter_end_exclusive(punctuated, policy);
   if (endInPunctuated == std::string::npos || endInPunctuated == 0) return 0;
-  if (endInPunctuated <= normalized.size()) {
-    return static_cast<int>(std::min(partial.size(), endInPunctuated));
-  }
-  int n = static_cast<int>(std::min(normalized.size(), endInPunctuated));
-  while (n > 0) {
-    const std::string prefixPunctuated =
-        seg_add_punctuation_or_throw(instanceId, normalized.substr(0, static_cast<size_t>(n)));
-    const size_t prefixEnd = seg_first_delimiter_end_exclusive(prefixPunctuated, policy);
-    if (prefixEnd != std::string::npos && prefixEnd == prefixPunctuated.size()) {
-      return static_cast<int>(std::min(partial.size(), static_cast<size_t>(n)));
-    }
-    --n;
-  }
-  return 0;
+  const size_t len =
+      seg_source_length_for_punctuated_offset(normalized, punctuated, endInPunctuated);
+  return static_cast<int>(std::min(partial.size(), len));
 }
 
 std::string seg_reason_from_eval(const std::string &eval, bool silenceCommit) {
@@ -674,8 +772,27 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
     if (commitLength <= 0 && static_cast<int>(partial.size()) >= engine->policy.maxLengthChars) {
       const int maxLen = std::max(1, engine->policy.maxLengthChars);
       const std::string prefix = partial.substr(0, static_cast<size_t>(maxLen));
-      const size_t space = prefix.find_last_of(' ');
-      commitLength = static_cast<int>(space == std::string::npos ? maxLen : space + 1);
+      // Spaces at the very start of the remainder are not a cut point (no whitespace-only segment).
+      const size_t lead = partial.find_first_not_of(' ');
+      if (lead == std::string::npos) break;  // only spaces: nothing worth a segment
+      size_t space = prefix.find_last_of(' ');
+      if (space != std::string::npos && space < lead) space = std::string::npos;
+      size_t cut = space == std::string::npos
+                       ? std::min(partial.size(), lead + static_cast<size_t>(maxLen))
+                       : space + 1;
+      if (space == std::string::npos) {
+        // Never split a UTF-8 character: back off to a boundary, or move forward past a
+        // character longer than the limit.
+        const auto isCont = [&](size_t k) {
+          return k < partial.size() && (static_cast<unsigned char>(partial[k]) & 0xC0) == 0x80;
+        };
+        while (cut > lead && isCont(cut)) --cut;
+        if (cut <= lead) {
+          cut = std::min(partial.size(), lead + static_cast<size_t>(maxLen));
+          while (isCont(cut)) ++cut;
+        }
+      }
+      commitLength = static_cast<int>(cut);
       reason = "length_limit";
     }
     if (commitLength <= 0) break;
@@ -911,7 +1028,9 @@ bool seg_segment_offline_text(const std::string &bufferId, const SegEnginePolicy
       if (split < remainingLen) {
         const std::string prefix = txt_utf16_slice(remaining, 0, split);
         const size_t space = prefix.rfind(' ');
-        if (space != std::string::npos && space > 0) {
+        // A space inside the leading space run is no cut point (no whitespace-only segment).
+        const size_t lead = prefix.find_first_not_of(' ');
+        if (space != std::string::npos && lead != std::string::npos && space > lead) {
           split = txt_utf16_length(prefix.substr(0, space + 1));
         }
       }
