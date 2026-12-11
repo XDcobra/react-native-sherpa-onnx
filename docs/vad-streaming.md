@@ -534,6 +534,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | --- | --- |
 | `VAD_BUFFER_NOT_FOUND` | Input/output buffer id is invalid or released |
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
+| `VAD_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when the live pipeline starts; a streaming pipeline needs both recording, so nothing starts |
 | `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs |
 | `VAD_INVALID_STATE` | Invalid lifecycle transition (for example second live run on same instance) |
 | `VAD_INIT_FAILED` | Native model detection/init failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |

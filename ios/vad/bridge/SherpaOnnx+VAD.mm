@@ -474,9 +474,20 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   }
   {
     std::lock_guard<std::mutex> segLock(g_seg_mutex);
-    if (g_seg_live.find(sid) == g_seg_live.end()) {
+    auto segIt = g_seg_live.find(sid);
+    if (segIt == g_seg_live.end()) {
       reject(@"VAD_BUFFER_NOT_FOUND",
              [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentOutBufferId], nil);
+      return;
+    }
+    if (liveAudio->state != PaLiveEntry::RECORDING) {
+      reject(@"VAD_BUFFER_NOT_RECORDING",
+             [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
+      return;
+    }
+    if (segIt->second->state != SegLiveEntry::RECORDING) {
+      reject(@"VAD_BUFFER_NOT_RECORDING",
+             [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentOutBufferId], nil);
       return;
     }
   }

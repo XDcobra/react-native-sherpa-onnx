@@ -173,9 +173,20 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   }
   {
     std::lock_guard<std::mutex> segLock(g_seg_mutex);
-    if (g_seg_live.find(segmentsOutIdStr) == g_seg_live.end()) {
+    auto segIt = g_seg_live.find(segmentsOutIdStr);
+    if (segIt == g_seg_live.end()) {
       reject(@"DIARIZATION_BUFFER_NOT_FOUND",
              [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentsOutBufferId], nil);
+      return;
+    }
+    if (inEntry->state != PaLiveEntry::RECORDING) {
+      reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
+             [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
+      return;
+    }
+    if (segIt->second->state != SegLiveEntry::RECORDING) {
+      reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
+             [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentsOutBufferId], nil);
       return;
     }
   }

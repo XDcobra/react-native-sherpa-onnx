@@ -243,6 +243,7 @@ export interface VadEngine {
    * @throws {Error} `VAD_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `VAD_BUFFER_KIND_MISMATCH` — buffer is not the required kind.
+   * @throws {Error} `VAD_BUFFER_NOT_RECORDING` — live path only: the live audio or segment buffer is already finalized.
    * @throws {Error} `VAD_INTERNAL_ERROR` — native VAD failed (offline run, or a live worker failure: `completed` rejects with it).
    * @throws {Error} `VAD_OUT_OF_MEMORY` — native ran out of memory (offline run, or a live pipeline that stops and rejects `completed` with it).
    * @throws {Error} `PIPELINE_FAILED` — `completed` fallback code, used only when native sends no code.

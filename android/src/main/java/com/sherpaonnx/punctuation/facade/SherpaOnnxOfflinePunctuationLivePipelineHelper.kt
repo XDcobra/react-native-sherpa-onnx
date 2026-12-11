@@ -54,6 +54,22 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         return
       }
 
+      if (textInEntry.state != com.sherpaonnx.text.pipeline.LiveTextEntry.State.RECORDING) {
+        promise.reject(
+          "PUNCTUATION_INVALID_ARGUMENT",
+          "Input live text buffer is not in recording state: $textInLiveBufferId"
+        )
+        return
+      }
+
+      if (textOutEntry.state != com.sherpaonnx.text.pipeline.LiveTextEntry.State.RECORDING) {
+        promise.reject(
+          "PUNCTUATION_INVALID_ARGUMENT",
+          "Output live text buffer is not in recording state: $textOutLiveBufferId"
+        )
+        return
+      }
+
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {

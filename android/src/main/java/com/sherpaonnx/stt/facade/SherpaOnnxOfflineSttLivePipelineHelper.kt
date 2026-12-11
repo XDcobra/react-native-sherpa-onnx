@@ -47,6 +47,16 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         return
       }
 
+      if (audioEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
+        promise.reject("STT_INVALID_ARGUMENT", "Input live audio buffer is not in recording state: $audioInLiveBufferId")
+        return
+      }
+
+      if (textEntry.state != com.sherpaonnx.text.pipeline.LiveTextEntry.State.RECORDING) {
+        promise.reject("STT_INVALID_ARGUMENT", "Output live text buffer is not in recording state: $textOutLiveBufferId")
+        return
+      }
+
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject("STT_INVALID_ARGUMENT", "attachedSegmentationEngineId is required")

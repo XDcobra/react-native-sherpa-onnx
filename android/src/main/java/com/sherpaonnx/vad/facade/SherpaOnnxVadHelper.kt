@@ -515,6 +515,14 @@ class SherpaOnnxVadHelper(
       promise.reject(VadErrorCodes.BUFFER_NOT_FOUND, "Output live segment buffer not found: $segmentOutBufferId")
       return
     }
+    if (inEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
+      promise.reject(VadErrorCodes.BUFFER_NOT_RECORDING, "Input live audio buffer is not in recording state: $audioInBufferId")
+      return
+    }
+    if (outEntry.state != com.sherpaonnx.segment.pipeline.LiveSegmentEntry.State.RECORDING) {
+      promise.reject(VadErrorCodes.BUFFER_NOT_RECORDING, "Output live segment buffer is not in recording state: $segmentOutBufferId")
+      return
+    }
     val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()
       ?: 512
     var workerRef: VadPipelineWorker? = null

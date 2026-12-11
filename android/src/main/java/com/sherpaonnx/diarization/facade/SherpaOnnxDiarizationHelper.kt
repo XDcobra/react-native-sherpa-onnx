@@ -756,6 +756,20 @@ internal class SherpaOnnxDiarizationHelper(
       )
       return
     }
+    if (inEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_RECORDING,
+        "Input live audio buffer is not in recording state: $audioInBufferId",
+      )
+      return
+    }
+    if (outEntry.state != com.sherpaonnx.segment.pipeline.LiveSegmentEntry.State.RECORDING) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_RECORDING,
+        "Output live segment buffer is not in recording state: $segmentsOutBufferId",
+      )
+      return
+    }
 
     val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }
       ?.getDouble("chunkSize")?.toInt() ?: 4096
