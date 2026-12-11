@@ -1,4 +1,9 @@
-import { Platform, TurboModuleRegistry } from 'react-native';
+import {
+  NativeEventEmitter,
+  NativeModules,
+  Platform,
+  TurboModuleRegistry,
+} from 'react-native';
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
@@ -1655,12 +1660,21 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
           const preps = valid();
           preps[r] = prep;
           const { code, ids, userInfo } = await run(preps);
-          // A rejection by the shared check names the failing buffer (prefix argument checks of
-          // VAD, diarization and separation answer before it and name none).
+          // Every rejection by the shared check names the failing buffer; only the prefix
+          // argument checks (VAD and diarization for both roles, separation for audio in and
+          // the stems) answer before it and name none.
+          const prefixChecked =
+            prep === 'wrongKind' &&
+            (starter.name === 'vad' ||
+              starter.name === 'diarization_streaming' ||
+              (starter.name === 'separation_live' &&
+                role.slot !== 'segmentIn'));
           const named =
             code === 'resolved' ||
-            userInfo?.bufferRole === undefined ||
-            (userInfo.bufferId === ids[r] && userInfo.bufferRole === roleOf(r));
+            prefixChecked ||
+            (userInfo?.bufferRole !== undefined &&
+              userInfo.bufferId === ids[r] &&
+              userInfo.bufferRole === roleOf(r));
           cases.push({
             name: `live_start_${starter.name}_${role.slot}_${prep}`,
             ok: code === expected && named,
@@ -1733,7 +1747,8 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
 /**
  * A second start on the same instance, after its buffers were checked: `reject` answers
  * `<MODULE>_PIPELINE_ALREADY_RUNNING` and gives the second input's cursor back (it still moves);
- * `replace` starts and the first pipeline is no longer running.
+ * `replace` starts, the first pipeline is no longer running and its `completed` resolved with
+ * reason `stopped`.
  */
 async function busyCase(
   starter: CursorStarter,
@@ -1749,6 +1764,16 @@ async function busyCase(
   let firstRunning: unknown;
   let firstPid: string | undefined;
   let secondPid: string | undefined;
+  let firstReason: string | undefined;
+  // The completion event of the first pipeline (reason), recorded from its start on.
+  const completions = new Map<string, string>();
+  const subscription = new NativeEventEmitter(
+    NativeModules.SherpaOnnx as any
+  ).addListener('streamingPipelineCompleted', (event: any) => {
+    if (typeof event?.pipelineId === 'string') {
+      completions.set(event.pipelineId, String(event.reason));
+    }
+  });
   try {
     const firstIds: string[] = [];
     const secondIds: string[] = [];
@@ -1782,10 +1807,16 @@ async function busyCase(
       } catch (e) {
         firstRunning = codeOf(e);
       }
+      // The replaced pipeline reports its end as stopped (the event can trail the new start).
+      for (let i = 0; i < 50 && firstPid && !completions.has(firstPid); i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+      }
+      firstReason = firstPid ? completions.get(firstPid) : undefined;
     }
   } catch (e) {
     code = `setup:${codeOf(e)}`;
   } finally {
+    subscription.remove();
     for (const pid of [secondPid, firstPid]) {
       if (pid) await starter.stop(native, pid).catch(() => undefined);
     }
@@ -1802,9 +1833,11 @@ async function busyCase(
   }
   return {
     name: `live_start_${starter.name}_second_start_replaces_the_first`,
-    ok: code === 'resolved' && firstRunning !== true,
+    ok:
+      code === 'resolved' && firstRunning !== true && firstReason === 'stopped',
     got: code,
     firstRunning: String(firstRunning),
+    firstReason,
   };
 }
 
