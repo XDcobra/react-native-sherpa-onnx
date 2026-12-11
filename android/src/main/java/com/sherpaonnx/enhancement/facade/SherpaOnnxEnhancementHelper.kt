@@ -429,6 +429,13 @@ internal class SherpaOnnxEnhancementHelper(
           )
           return
         }
+        // The engine failed under a provider other than cpu: ENHANCEMENT_PROVIDER_FAILED.
+        try {
+          ProviderErrors.throwIfProviderFailure(result)
+        } catch (e: ProviderErrors.ProviderFailedException) {
+          ProviderErrors.rejectIfProviderFailure(promise, e)
+          return
+        }
         promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, error)
         return
       }

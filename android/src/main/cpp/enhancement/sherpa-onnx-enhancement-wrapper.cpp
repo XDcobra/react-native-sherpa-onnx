@@ -115,9 +115,13 @@ void FillModelConfig(
     }
 }
 
+// The voice sample length VoxLock requires (voice_sample_seconds of its metadata).
+constexpr int32_t kVoxLockVoiceSampleSeconds = 3;
+
 SetVoiceSampleResult CallSetVoiceSample(
     const char* streamKind,
     const std::string& modelKind,
+    const std::string& executionProvider,
     bool initialized,
     int32_t modelSampleRate,
     const std::function<int32_t(const float*, int32_t, int32_t)>& nativeCall,
@@ -155,23 +159,63 @@ SetVoiceSampleResult CallSetVoiceSample(
         return result;
     }
 
+    // The engine needs kVoxLockVoiceSampleSeconds of audio at the model rate after resampling.
+    // Its C API returns -1 for a too short sample but also when the preparation threw (out of
+    // memory, a failed resample), so the length is checked here to tell them apart.
+    const int64_t requiredLength =
+        modelSampleRate > 0 ? static_cast<int64_t>(modelSampleRate) * kVoxLockVoiceSampleSeconds : 0;
+    const int64_t expectedLength =
+        modelSampleRate > 0
+            ? static_cast<int64_t>(n) * modelSampleRate / sampleRate
+            : static_cast<int64_t>(n);
+    const char* tooShortMessage =
+        "VoxLock voice sample is too short after resample (need 3 seconds)";
+    if (requiredLength > 0 && expectedLength < requiredLength) {
+        log("false", "too-short", 0);
+        result.error = tooShortMessage;
+        return result;
+    }
+
     int32_t rc = 0;
+    (void)sherpa_onnx::TakeAllocationFailure();
     if (!GuardNativeRunResult("setVoiceSample", &result, [&] {
             SHERPAONNX_INJECT_OOM("enhancement", kRun);
             rc = nativeCall(samples, n, sampleRate);
         })) {
         log("false", "exception", 0);
+        if (!result.outOfMemory) {
+            result.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+            if (!result.errorCode.empty()) {
+                result.error = sherpa_onnx::ProviderFailedMessage(result.error, executionProvider);
+            }
+        }
         return result;
     }
     if (rc != 0) {
-        log("false", "too-short", 0);
-        result.error =
-            "VoxLock voice sample is too short after resample (need 3 seconds)";
+        // sherpa-onnx catches the exception of the preparation and returns -1.
+        if (sherpa_onnx::TakeAllocationFailure()) {
+            log("false", "out-of-memory", 0);
+            result.outOfMemory = true;
+            result.error = "out of memory while preparing the VoxLock voice sample";
+            return result;
+        }
+        // The length matched up to the resampler's rounding: still a too short sample.
+        if (requiredLength > 0 && expectedLength <= requiredLength + 16) {
+            log("false", "too-short", 0);
+            result.error = tooShortMessage;
+            return result;
+        }
+        log("false", "engine-failed", 0);
+        result.error = "The engine could not prepare the VoxLock voice sample (see its log)";
+        result.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+        if (!result.errorCode.empty()) {
+            result.error = sherpa_onnx::ProviderFailedMessage(result.error, executionProvider);
+        }
         return result;
     }
 
     const int32_t preparedLength =
-        modelSampleRate > 0 ? modelSampleRate * 3 : n;
+        modelSampleRate > 0 ? modelSampleRate * kVoxLockVoiceSampleSeconds : n;
     log("true", "stored", preparedLength);
     result.success = true;
     return result;
@@ -442,6 +486,7 @@ SetVoiceSampleResult EnhancementWrapper::setVoiceSample(
     return CallSetVoiceSample(
         "enhancement",
         pImpl->modelKind,
+        pImpl->executionProvider,
         pImpl->initialized && pImpl->denoiser != nullptr,
         getSampleRate(),
         [this](const float* pcm, int32_t n, int32_t sr) {
@@ -716,6 +761,7 @@ SetVoiceSampleResult OnlineEnhancementWrapper::setVoiceSample(
     return CallSetVoiceSample(
         "online-enhancement",
         pImpl->modelKind,
+        pImpl->executionProvider,
         pImpl->initialized && pImpl->denoiser != nullptr,
         getSampleRate(),
         [this](const float* pcm, int32_t n, int32_t sr) {
