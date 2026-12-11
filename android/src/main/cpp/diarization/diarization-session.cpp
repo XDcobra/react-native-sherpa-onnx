@@ -378,11 +378,7 @@ ProcessResult DiarizationSession::FinishFromCache(
       clusterer_, features.data.data(), features.rows, features.cols,
       embedding_sample_ranges_, last_num_samples_,
       timeline_config_.meta.window_size, min_active_ratio_,
-      want_confidence ? &silhouettes : nullptr);
-  last_clustered_rows_ = SelectClusteredRows(
-      embedding_sample_ranges_, features.rows, last_num_samples_,
-      timeline_config_.meta.window_size, min_active_ratio_,
-      clusterer_.config().num_clusters);
+      want_confidence ? &silhouettes : nullptr, &last_clustered_rows_);
   if (last_cluster_labels_.empty()) {
     result.status = Status::Ok();
     return result;
@@ -469,8 +465,7 @@ std::vector<ClusterEmbedding> DiarizationSession::getClusterEmbeddings()
   }
   const int32_t num = max_c + 1;
   // Mean of the L2-normalized rows the clustering ran on (rows that were only assigned to a
-  // centroid are left out), the scale of the clustering centroids and of enrolled speaker
-  // embeddings; matching is cosine, so the scale does not change a match.
+  // centroid are left out), normalized to unit length like enrolled speaker embeddings.
   std::vector<uint8_t> present;
   const std::vector<float> centroids = ComputeLabelCentroids(
       embedding_matrix_.data.data(), embedding_matrix_.rows, dim,

@@ -26,6 +26,8 @@ namespace sherpaonnx::diarization {
  * \p min_active_ratio minimum clean-speech share of the window, clamped to [0, 1].
  * \p silhouettes optional, as in AgglomerativeClusterer::Cluster. Rows that were assigned to a
  * centroid get the silhouette against the mean cosine distance to the members of each cluster.
+ * \p clustered_rows optional out: per row 1 when it took part in the clustering, 0 when it was
+ * only assigned to a centroid (the same mask as SelectClusteredRows).
  * Returns one label per row.
  */
 std::vector<int32_t> ClusterWithCleanSpeechFilter(
@@ -33,7 +35,8 @@ std::vector<int32_t> ClusterWithCleanSpeechFilter(
     int32_t num_cols,
     const std::vector<std::vector<SampleRange>>& sample_ranges,
     int32_t num_samples, int32_t window_size, float min_active_ratio,
-    std::vector<float>* silhouettes = nullptr);
+    std::vector<float>* silhouettes = nullptr,
+    std::vector<uint8_t>* clustered_rows = nullptr);
 
 /**
  * The rows ClusterWithCleanSpeechFilter clusters (1) and the rows it only assigns (0). All 1
@@ -45,9 +48,8 @@ std::vector<uint8_t> SelectClusteredRows(
     float min_active_ratio, int32_t num_clusters);
 
 /**
- * Per-label centroids: the mean of the L2-normalized rows of the label, the scale the clustering
- * centroids and the enrolled speaker embeddings use (cosine comparison, so the scale does not
- * change a match). Only rows with \p clustered_rows[i] != 0 count; a label without such a row
+ * Per-label centroids: the mean of the L2-normalized rows of the label, normalized to unit length
+ * again like the enrolled speaker embeddings. Only rows with \p clustered_rows[i] != 0 count; a label without such a row
  * falls back to all of its rows. Returns (num_labels x num_cols) row-major, a label without
  * rows is all zero; \p present (optional) tells which labels have a centroid.
  * \p features is not modified.

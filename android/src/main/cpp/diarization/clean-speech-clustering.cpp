@@ -124,6 +124,7 @@ std::vector<float> ComputeLabelCentroids(
     for (size_t d = 0; d != cols; ++d) {
       dst[d] = src[d] / static_cast<float>(n);
     }
+    NormalizeRow(dst, num_cols);
     if (present != nullptr) {
       (*present)[cu] = 1;
     }
@@ -136,7 +137,10 @@ std::vector<int32_t> ClusterWithCleanSpeechFilter(
     int32_t num_cols,
     const std::vector<std::vector<SampleRange>>& sample_ranges,
     int32_t num_samples, int32_t window_size, float min_active_ratio,
-    std::vector<float>* silhouettes) {
+    std::vector<float>* silhouettes, std::vector<uint8_t>* clustered_rows) {
+  if (clustered_rows != nullptr) {
+    clustered_rows->assign(static_cast<size_t>(std::max(0, num_rows)), 1);
+  }
   if (features == nullptr || num_rows <= 0 || num_cols <= 0) {
     return clusterer.Cluster(features, num_rows, num_cols, silhouettes);
   }
@@ -147,6 +151,13 @@ std::vector<int32_t> ClusterWithCleanSpeechFilter(
   const int32_t num_keep = static_cast<int32_t>(keep.size());
   if (num_keep == num_rows) {
     return clusterer.Cluster(features, num_rows, num_cols, silhouettes);
+  }
+
+  if (clustered_rows != nullptr) {
+    std::fill(clustered_rows->begin(), clustered_rows->end(), 0);
+    for (int32_t i : keep) {
+      (*clustered_rows)[static_cast<size_t>(i)] = 1;
+    }
   }
 
   const size_t cols = static_cast<size_t>(num_cols);

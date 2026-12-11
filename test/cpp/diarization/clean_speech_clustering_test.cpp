@@ -153,6 +153,22 @@ TEST(DiarizationCleanSpeechClustering, HigherRatioFiltersMoreRows) {
   EXPECT_EQ(*std::max_element(high.begin(), high.end()), 1);
 }
 
+TEST(DiarizationCleanSpeechClustering, ClusteredRowsOutParameterMatchesSelectClusteredRows) {
+  ClusteringConfig cfg;
+  cfg.threshold = 0.5f;
+  AgglomerativeClusterer clusterer(cfg);
+  std::vector<std::vector<SampleRange>> ranges = {Ranges(600), Ranges(600), Ranges(600),
+                                                  Ranges(10)};
+  for (float ratio : {0.f, 0.2f, 0.5f}) {
+    std::vector<float> f = {1.f, 0.f, 0.f, 0.95f, 0.05f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+    std::vector<uint8_t> mask;
+    ClusterWithCleanSpeechFilter(clusterer, f.data(), 4, 3, ranges, kNumSamples, kWindow,
+                                 ratio, nullptr, &mask);
+    EXPECT_EQ(mask, SelectClusteredRows(ranges, 4, kNumSamples, kWindow, ratio,
+                                        clusterer.config().num_clusters));
+  }
+}
+
 TEST(DiarizationCleanSpeechClustering, SelectClusteredRowsMatchesTheFilter) {
   std::vector<std::vector<SampleRange>> ranges = {Ranges(400), Ranges(400), Ranges(400),
                                                   Ranges(10)};
@@ -165,7 +181,7 @@ TEST(DiarizationCleanSpeechClustering, SelectClusteredRowsMatchesTheFilter) {
             (std::vector<uint8_t>{1, 1, 1, 1}));
 }
 
-// The exported centroids leave the short rows out and are the mean of the normalized rows.
+// The exported centroids leave the short rows out and are the mean of the normalized rows, normalized to unit length.
 TEST(DiarizationCleanSpeechClustering, LabelCentroidsUseClusteredRowsOnly) {
   // dim 2, label 0 = rows 0,1,2 (row 2 short), label 1 = row 3 (short only).
   std::vector<float> f = {2.f, 0.f, 0.f, 5.f, 0.f, 9.f, 0.f, 3.f};
@@ -174,9 +190,9 @@ TEST(DiarizationCleanSpeechClustering, LabelCentroidsUseClusteredRowsOnly) {
   std::vector<uint8_t> present;
   auto c = ComputeLabelCentroids(f.data(), 4, 2, labels, clustered, 3, &present);
   ASSERT_EQ(c.size(), 6u);
-  // Label 0: mean of (1,0) and (0,1); the short row 2, also along (0,1), is not counted.
-  EXPECT_FLOAT_EQ(c[0], 0.5f);
-  EXPECT_FLOAT_EQ(c[1], 0.5f);
+  // Label 0: mean of (1,0) and (0,1) re-normalized; the short row 2, also along (0,1), is not counted.
+  EXPECT_NEAR(c[0], 0.70710678f, 1e-6f);
+  EXPECT_NEAR(c[1], 0.70710678f, 1e-6f);
   // Label 1 has no clustered row: falls back to all of its rows.
   EXPECT_FLOAT_EQ(c[2], 0.f);
   EXPECT_FLOAT_EQ(c[3], 1.f);

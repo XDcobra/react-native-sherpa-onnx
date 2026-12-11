@@ -23,7 +23,7 @@ struct DiarizationInitConfig {
   /**
    * Minimum clean-speech share of the segmentation window an embedding needs to take part in the
    * clustering; the others are assigned to the nearest centroid. In [0, 1], 0 disables the filter
-   * (upstream v2.0.4 default 0.2).
+   * (upstream default 0.2).
    */
   float min_active_ratio = 0.2f;
   int32_t num_clusters = -1;
