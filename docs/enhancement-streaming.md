@@ -301,7 +301,7 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Referenced audio buffer id was not found (missing or already released). A live buffer id passed to streaming `enhance` that is empty, unknown or already released uses the same code (both platforms). |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. |
 | `ENHANCEMENT_BUFFER_NOT_RECORDING` | The live input or output buffer passed to streaming `enhance` is already finalized (both platforms); nothing starts. |
-| `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match the expected offline contract, or a buffer id passed to streaming `enhance` names a buffer of another kind (e.g. an offline audio buffer); nothing starts. |
+| `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match the expected offline contract; nothing starts. The native streaming start answers it for a buffer id of another kind; the typed `enhance` overload routes an offline audio buffer to the offline path, so it does not reach this check. |
 | `ENHANCEMENT_SAMPLE_RATE_MISMATCH` | The live input buffer's sample rate differs from the model's (both platforms); nothing starts. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Offline output buffer must be empty before `enhance(...)`. |

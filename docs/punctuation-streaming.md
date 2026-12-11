@@ -162,7 +162,7 @@ const engine = await createStreamingPunctuation({
 
 ### `engine.punctuate(textIn, textOut, options?)`
 
-Starts a native worker that reads committed text segments from `textIn` and writes punctuated segments to `textOut`. Both must be live text buffers (`txt_live_*`) that are still recording. A buffer of another kind rejects with `PUNCTUATION_BUFFER_KIND_MISMATCH`. A second `punctuate` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts.
+Starts a native worker that reads committed text segments from `textIn` and writes punctuated segments to `textOut`. Both must be live text buffers (`txt_live_*`) that are still recording. A buffer that is not a live text buffer rejects with `PUNCTUATION_INVALID_ARGUMENT` before the native start (`PUNCTUATION_BUFFER_KIND_MISMATCH` is the native start's answer for an id of another kind and only shows through direct native calls). A second `punctuate` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts.
 
 ```ts
 punctuate(

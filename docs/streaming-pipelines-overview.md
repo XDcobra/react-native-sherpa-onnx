@@ -71,9 +71,9 @@ catch (e) { console.log(e.userInfo?.bufferRole, e.userInfo?.bufferId); }
 
 Checks run in this order on both platforms: arguments, instance, buffers in order (inputs first; per buffer: not found or moved, kind, state, sample rate, channels), busy, engine, worker.
 
-Busy policy: STT (streaming and live overload), KWS and TTS reject a second start on the same instance with `<MODULE>_PIPELINE_ALREADY_RUNNING`. Every other starter stops the running pipeline of the same instance, whose `completed` resolves with `reason: 'stopped'`, and then starts.
+Busy policy: STT (streaming and live overload), KWS and TTS reject a second start on the same instance with `<MODULE>_PIPELINE_ALREADY_RUNNING`. Every other starter stops the running pipeline of the same instance, whose `completed` resolves with `reason: 'stopped'`, and then starts. If the old pipeline has not stopped after the wait (up to 120 s), the new start is rejected with the module's `<MODULE>_PIPELINE_ALREADY_RUNNING` instead of running next to it on the same engine. Two exceptions: the VAD engine rejects a second `process` while one runs with `VAD_INVALID_STATE` (checked in JS, before the buffer check), and the PCM player has no busy policy (each `createPcmPlayer` call makes its own player).
 
-When an output buffer is finalized while a pipeline runs, the pipeline ends normally and `completed` resolves with `reason: 'outputFinalized'`.
+When an output buffer is finalized while a pipeline runs, the pipeline ends at its next write into it, normally, and `completed` resolves with `reason: 'outputFinalized'`. Only a failed write into the finalized output ends it this way; any other failure (out of memory, an engine error) keeps its own reason and error code.
 
 **Punctuation streaming** documents a **stricter** post-finalize `flush()` barrier on the punctuation worker; read [punctuation-streaming.md](punctuation-streaming.md).
 

@@ -128,11 +128,11 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 
 | Method | Behavior |
 | --- | --- |
-| `stop()` | Stop labeling, flush remaining committed spans into `segmentsOut`, finalize the Out buffer, resolve `completed` with `reason: 'stopped'`. |
+| `stop()` | Stop labeling, flush remaining committed spans into `segmentsOut`, finalize the Out buffer (unless a newer start took the same buffer over), resolve `completed` with `reason: 'stopped'`. |
 | `flush()` | Label **already-committed** spans. Does not force a mid-utterance cut; the open tail is emitted on `stop` / input finalize. |
 | `reset()` | Clears progress counters on the handle (`chunksProcessed` / `unitsRead` / `unitsWritten`) while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` (`unitsRead` = samples consumed for extract, `unitsWritten` = labeled segments appended). |
-| `completed` | Resolves on graceful input finalize (`reason: 'completed'`), `stop()` (`reason: 'stopped'`), or when the live segment output is finalized while the pipeline runs (`reason: 'outputFinalized'`). A second `labelLiveSegments` on the same engine stops the running pipeline (`reason: 'stopped'`) and then starts. Rejects on fatal labeling errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
+| `completed` | Resolves on graceful input finalize (`reason: 'completed'`), `stop()` (`reason: 'stopped'`), or when the live segment output is finalized while the pipeline runs (`reason: 'outputFinalized'`). A second `labelLiveSegments` on the same engine stops the running pipeline (`reason: 'stopped'`) and then starts; if the old one has not stopped after the wait, the new start rejects with `SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING`. When the new start writes to the same `segmentsOut`, the replaced pipeline leaves that buffer open (the new one finalizes it at its end); with another `segmentsOut` the replaced pipeline finalizes its own. Rejects on fatal labeling errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
 
 ## API reference
 
