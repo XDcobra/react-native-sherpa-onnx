@@ -26,6 +26,8 @@
 #include <memory>
 #include <string>
 
+namespace sherpaonnx::buf {
+
 /** State a role needs. For offline text: Recording = still empty, Finished = populated. */
 enum class Need : uint8_t { Any, Recording, Finished };
 
@@ -35,6 +37,23 @@ struct AudioExpect {
   int channels = 0;
 };
 
+/** Invalid is only what StartLease::kind returns for an index out of range; never a spec kind. */
+enum class BufKind : uint8_t {
+  LiveAudio,
+  OfflineAudio,
+  LiveText,
+  OfflineText,
+  LiveSeg,
+  OfflineSeg,
+  Invalid
+};
+/** Only for the message (and later userInfo). */
+enum class Role : uint8_t { In, Out, Aux };
+
+}  // namespace sherpaonnx::buf
+
+namespace sobuf = sherpaonnx::buf;
+
 // pa_classify_live (lookup + moved in one g_pa_mutex section) is declared in AudioRegistry.h.
 
 /**
@@ -43,15 +62,17 @@ struct AudioExpect {
  * A missing id is KindMismatch when another registry (or the other family of the same kind)
  * holds it, else NotFound.
  */
-BufFail buf_check_live_audio(const std::string &id, Need need, AudioExpect expect,
+BufFail buf_check_live_audio(const std::string &id, sobuf::Need need, sobuf::AudioExpect expect,
                              std::shared_ptr<PaLiveEntry> *out);
-BufFail buf_check_offline_audio(const std::string &id, AudioExpect expect,
+BufFail buf_check_offline_audio(const std::string &id, sobuf::AudioExpect expect,
                                 std::shared_ptr<PaOfflineEntry> *out);
-BufFail buf_check_live_text(const std::string &id, Need need, std::shared_ptr<TxtLiveEntry> *out);
+BufFail buf_check_live_text(const std::string &id, sobuf::Need need,
+                            std::shared_ptr<TxtLiveEntry> *out);
 /** Populated state read under populateMutex; a failed requirement is NotRecording. */
 BufFail buf_check_offline_text(const std::string &id, bool mustBePopulated, bool mustBeEmpty,
                                std::shared_ptr<TxtOfflineEntry> *out);
-BufFail buf_check_live_seg(const std::string &id, Need need, std::shared_ptr<SegLiveEntry> *out);
+BufFail buf_check_live_seg(const std::string &id, sobuf::Need need,
+                           std::shared_ptr<SegLiveEntry> *out);
 BufFail buf_check_offline_seg(const std::string &id, std::shared_ptr<SegOfflineEntry> *out);
 
 /**
@@ -60,19 +81,16 @@ BufFail buf_check_offline_seg(const std::string &id, std::shared_ptr<SegOfflineE
  * is made only on the entry the id still names. A release after that is a release mid-run.
  * On failure no cursor exists and `*cursorId` is -1.
  */
-BufFail pa_open_live_cursor(const std::string &id, Need need, AudioExpect expect,
+BufFail pa_open_live_cursor(const std::string &id, sobuf::Need need, sobuf::AudioExpect expect,
                             std::shared_ptr<PaLiveEntry> *out, int *cursorId);
 /** Same for a live text buffer (segment cursor); a release before the cursor is NotFound. */
-BufFail txt_open_live_cursor(const std::string &id, Need need, std::shared_ptr<TxtLiveEntry> *out,
+BufFail txt_open_live_cursor(const std::string &id, sobuf::Need need,
+                             std::shared_ptr<TxtLiveEntry> *out,
                              int *cursorId);
 
 // ---------------------------------------------------------------------------------------------
 // Start validation: one spec per buffer, one code table per module.
 // ---------------------------------------------------------------------------------------------
-
-enum class BufKind : uint8_t { LiveAudio, OfflineAudio, LiveText, OfflineText, LiveSeg, OfflineSeg };
-/** Only for the message (and later userInfo). */
-enum class Role : uint8_t { In, Out, Aux };
 
 /** The codes of one module (or of one role of a module while today's codes differ per role). */
 struct StartCodes {
@@ -99,11 +117,11 @@ constexpr bool so_start_codes_complete(const StartCodes &c) {
 const char *so_start_code(const StartCodes &codes, BufFail fail);
 
 struct BufSpec {
-  BufKind kind;
-  Role role;
-  Need need = Need::Any;
+  sobuf::BufKind kind;
+  sobuf::Role role;
+  sobuf::Need need = sobuf::Need::Any;
   /** Live and offline audio only. */
-  AudioExpect expect{};
+  sobuf::AudioExpect expect{};
   /** Live audio and live text only: the lease holds a cursor for this buffer. */
   bool openCursor = false;
   /** An empty id skips the buffer (the lease slot stays empty). */
@@ -135,7 +153,10 @@ class StartLease {
   size_t size() const { return count_; }
   /** False for an optional spec given an empty id. */
   bool has(size_t i) const { return i < count_ && slots_[i].entry != nullptr; }
-  BufKind kind(size_t i) const { return slots_[i].kind; }
+  /** The kind of slot i; BufKind::Invalid when i is out of range. */
+  sobuf::BufKind kind(size_t i) const {
+    return i < count_ ? slots_[i].kind : sobuf::BufKind::Invalid;
+  }
 
   std::shared_ptr<PaLiveEntry> liveAudio(size_t i) const;
   std::shared_ptr<PaOfflineEntry> offlineAudio(size_t i) const;
@@ -157,11 +178,11 @@ class StartLease {
                                    size_t, StartLease *);
   struct Slot {
     std::shared_ptr<void> entry;
-    BufKind kind = BufKind::LiveAudio;
+    sobuf::BufKind kind = sobuf::BufKind::LiveAudio;
     int cursorId = -1;
   };
   template <typename T>
-  std::shared_ptr<T> entryAs(size_t i, BufKind k) const {
+  std::shared_ptr<T> entryAs(size_t i, sobuf::BufKind k) const {
     if (i >= count_ || slots_[i].kind != k) return nullptr;
     return std::static_pointer_cast<T>(slots_[i].entry);
   }
@@ -170,6 +191,14 @@ class StartLease {
   size_t count_ = 0;
 };
 
+/**
+ * Precedence of a start, the same on both platforms: 1 arguments (empty ids), 2 instance,
+ * 3 buffers (this function), 4 busy, 5 engine or stream creation, 6 worker start. A bridge
+ * therefore keeps its own empty-id argument checks AHEAD of buf_acquire_start: the shared
+ * `NotFound` for a required empty id would otherwise replace a platform's argument code (the
+ * iOS `*_INVALID_ARGUMENT` codes) without anyone noticing. Only an optional spec may pass an
+ * empty id on.
+ */
 /**
  * Checks the buffers of a start in spec order (in-roles first) and opens the requested cursors.
  * Per buffer: not found / moved -> kind -> state -> sample rate -> channels; the first failure

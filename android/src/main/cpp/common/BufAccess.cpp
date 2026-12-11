@@ -3,6 +3,8 @@
 #include <mutex>
 #include <utility>
 
+using namespace sherpaonnx::buf;
+
 namespace {
 
 constexpr const char *kSpecErrorCode = "PIPELINE_FAILED";
@@ -299,9 +301,11 @@ const char *KindLabel(BufKind kind) {
     case BufKind::LiveSeg:
       return "live segment";
     case BufKind::OfflineSeg:
+      return "offline segment";
+    case BufKind::Invalid:
       break;
   }
-  return "offline segment";
+  return "invalid";
 }
 
 bool IsOffline(BufKind kind) {
@@ -368,6 +372,10 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
     lease->count_ = i + 1;
     if (spec.optional && id.empty()) continue;
 
+    if (spec.kind == BufKind::Invalid) {
+      lease->reset();
+      return SpecError(i, "invalid buffer kind");
+    }
     const bool cursorKind = spec.kind == BufKind::LiveAudio || spec.kind == BufKind::LiveText;
     if (spec.openCursor && !cursorKind) {
       lease->reset();
@@ -430,6 +438,8 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
         slot.entry = std::move(e);
         break;
       }
+      case BufKind::Invalid:
+        break;  // rejected above
     }
 
     if (fail != BufFail::None) {

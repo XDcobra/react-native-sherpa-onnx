@@ -19,6 +19,7 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+using namespace sherpaonnx::buf;
 
 namespace {
 
@@ -142,6 +143,37 @@ TEST_F(BufAccessRaceFixture, ReleaseWhileTheStarterHoldsTheEntryNeverLeavesACurs
     }
     EXPECT_EQ(pa_open_live_cursor(id, Need::Any, {}, nullptr, &cursor), BufFail::NotFound);
   }
+}
+
+// Deterministic: the opener resolves the entry (pa_classify_live), then blocks on the entry's
+// cursorMutex, which the test holds. The release erases the id while a holder keeps released_
+// false, so only the registry recheck under cursorMutex can refuse the cursor. Removing that
+// recheck from pa_open_live_cursor makes this test fail.
+TEST_F(BufAccessRaceFixture, ReleaseBetweenClassifyAndCursorGateIsRefusedByTheRecheck) {
+  std::string id, code, msg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 1.0, PaLiveSpoolOptions{}, false, 0, &id, &code, &msg));
+  auto holder = pa_get_live_entry(id);
+  ASSERT_NE(holder, nullptr);
+
+  BufFail openResult = BufFail::Internal;
+  int cursor = -1;
+  std::thread opener;
+  {
+    std::unique_lock<std::mutex> gate(holder->cursorMutex);
+    opener = std::thread([&] {
+      openResult = pa_open_live_cursor(id, Need::Recording, {16000, 1}, nullptr, &cursor);
+    });
+    // Registry + holder = 2; the opener's own reference from the classify makes 3. From then on
+    // it can only be waiting for (or about to take) cursorMutex, which we hold.
+    while (holder.use_count() < 3) std::this_thread::yield();
+    EXPECT_TRUE(pa_release_buffer(id));
+    EXPECT_GE(holder.use_count(), 2) << "the holder must keep the entry alive";
+  }
+  opener.join();
+
+  EXPECT_EQ(openResult, BufFail::NotFound);
+  EXPECT_EQ(cursor, -1);
+  EXPECT_EQ(holder->activeCursorCount(), 0);
 }
 
 TEST_F(BufAccessRaceFixture, LeaseHeldByAnotherThreadBlocksTheMoveUntilReset) {
