@@ -640,6 +640,14 @@ export interface FileIngestStatus {
 /** Options for `ingestFileToLiveAudioBuffer`. */
 export interface FileIngestOptions extends AudioDecodeOptions {
   /**
+   * The file is always decoded (and resampled) to the live buffer's own sample rate, so the
+   * appended samples play at the right speed. Omit it (or pass `0`) for that. Any other value
+   * than the buffer's rate rejects with `AUDIO_INVALID_ARGUMENT`; a negative or non-finite
+   * value too.
+   */
+  targetSampleRateHz?: number;
+
+  /**
    * Live buffers are mono-only, so file ingest always downmixes to mono.
    * Default: `true`. `false` is rejected with `AUDIO_INVALID_ARGUMENT`.
    */

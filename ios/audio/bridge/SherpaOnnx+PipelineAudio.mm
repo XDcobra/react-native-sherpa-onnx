@@ -2934,6 +2934,16 @@ static PaSaveError pa_encodeViaDecodeFile(
     return;
   }
 
+  // The ingest decodes straight to the live buffer's rate (0 = that rate): the samples are
+  // appended as they come, so any other rate would play at the wrong speed.
+  if (targetSampleRateHz != 0.0 && targetSampleRateHz != (double)liveEntry->sampleRate) {
+    reject(kPAErrInvalidArgument,
+           [NSString stringWithFormat:@"targetSampleRateHz must be omitted or equal the live buffer's sample rate (%d Hz), got %g",
+            liveEntry->sampleRate, targetSampleRateHz],
+           nil);
+    return;
+  }
+
   // Ensure spool is active — create a temporary one if the buffer was created without persistencePath
   if (!liveEntry->hasActiveSpool) {
     NSString *tmpSpoolPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
@@ -3006,7 +3016,7 @@ static PaSaveError pa_encodeViaDecodeFile(
 
     try {
       sherpa::AudioDecodeConfig config;
-      config.targetSampleRate = (int)targetSampleRateHz;
+      config.targetSampleRate = liveEntry->sampleRate;  // decode straight to the live buffer's rate
       config.forceMono = forceMono;
       config.chunkSize = 8192;
       config.allowDemuxerAutoProbe = allowDemuxerAutoProbe;

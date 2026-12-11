@@ -47,4 +47,47 @@ describe('ingestFileToLiveAudioBuffer forceMono', () => {
     expect(mockNative.startFileIngestToLiveBuffer).toHaveBeenCalledTimes(1);
     expect(mockNative.startFileIngestToLiveBuffer.mock.calls[0][3]).toBe(true);
   });
+
+  it('asks the native ingest for the live buffer rate when no rate is given', async () => {
+    await ingestFileToLiveAudioBuffer(liveBufferId as any, source);
+    expect(mockNative.startFileIngestToLiveBuffer.mock.calls[0][2]).toBe(0);
+    await ingestFileToLiveAudioBuffer(liveBufferId as any, source, {
+      targetSampleRateHz: 0,
+    });
+    expect(mockNative.startFileIngestToLiveBuffer.mock.calls[1][2]).toBe(0);
+  });
+
+  it('passes an explicit rate on (the native side checks it against the buffer)', async () => {
+    await ingestFileToLiveAudioBuffer(liveBufferId as any, source, {
+      targetSampleRateHz: 44100,
+    });
+    expect(mockNative.startFileIngestToLiveBuffer.mock.calls[0][2]).toBe(44100);
+  });
+
+  it('rejects a rate that differs from the rate of a live ref', async () => {
+    const ref = {
+      bufferId: liveBufferId,
+      info: { sampleRate: 44100 },
+      unsubscribeEvents: () => {},
+    } as any;
+    await expect(
+      ingestFileToLiveAudioBuffer(ref, source, { targetSampleRateHz: 16000 })
+    ).rejects.toMatchObject({ code: 'AUDIO_INVALID_ARGUMENT' });
+    expect(mockNative.startFileIngestToLiveBuffer).not.toHaveBeenCalled();
+    await ingestFileToLiveAudioBuffer(ref, source, {
+      targetSampleRateHz: 44100,
+    });
+    expect(mockNative.startFileIngestToLiveBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a negative or non-finite rate', async () => {
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(
+        ingestFileToLiveAudioBuffer(liveBufferId as any, source, {
+          targetSampleRateHz: bad,
+        })
+      ).rejects.toMatchObject({ code: 'AUDIO_INVALID_ARGUMENT' });
+    }
+    expect(mockNative.startFileIngestToLiveBuffer).not.toHaveBeenCalled();
+  });
 });

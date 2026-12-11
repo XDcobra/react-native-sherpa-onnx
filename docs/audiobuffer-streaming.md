@@ -438,7 +438,6 @@ const ingest = await ingestFileToLiveAudioBuffer(
   live,
   { kind: 'fs', path: '/tmp/voice.opus' },
   {
-    targetSampleRateHz: 16000,
     autoFinalize: true,
     onProgress: (event) => console.log(event.percent),
   }
@@ -449,11 +448,7 @@ await ingest.done;
 
 Use this when the source audio is still a file and you want downstream native consumers to start processing before the whole file has been decoded.
 
-`options.targetSampleRateHz` semantics:
-
-- omit / `undefined` → `16000` Hz
-- `0` → keep source file rate
-- `> 0` → resample to that exact rate
+The file is always decoded (and resampled) to the live buffer's own sample rate, so the samples play at the right speed. `options.targetSampleRateHz` can be omitted (or `0`) for that; any other value than the buffer's rate rejects with `AUDIO_INVALID_ARGUMENT`.
 
 `options.forceMono` can only be `true` (the default): live buffers are mono-only, so the file is always downmixed. `forceMono: false` rejects with `AUDIO_INVALID_ARGUMENT`.
 
@@ -776,7 +771,7 @@ const pipeline = await stt.transcribe(live, textOut, { chunkSize: 3200 });
 const ingest = await ingestFileToLiveAudioBuffer(
   live,
   { kind: 'fs', path: '/tmp/session.wav' },
-  { targetSampleRateHz: 16000, autoFinalize: true }
+  { autoFinalize: true }
 );
 
 await ingest.done;

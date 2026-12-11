@@ -2486,6 +2486,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
 
+    // The ingest decodes straight to the live buffer's rate (0 = that rate): the samples are
+    // appended as they come, so any other rate would play at the wrong speed.
+    if (targetSampleRateHz != 0.0 && targetSampleRateHz != liveEntry.sampleRate.toDouble()) {
+      promise.reject(
+        com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.INVALID_ARGUMENT,
+        "targetSampleRateHz must be omitted or equal the live buffer's sample rate " +
+          "(${liveEntry.sampleRate} Hz), got $targetSampleRateHz"
+      )
+      return
+    }
+
     // Ensure spool is active — create a temporary one if the buffer was created without persistencePath
     if (!liveEntry.hasActiveSpool) {
       try {
@@ -2554,7 +2565,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       var srcChannels = 0
 
       try {
-        val targetRate = if (targetSampleRateHz > 0) targetSampleRateHz.toInt() else 0
+        // Decode and resample straight to the live buffer's rate.
+        val targetRate = liveEntry.sampleRate
 
         // Streaming decode: chunks are appended to live buffer as they arrive
         val chunkCallback = object {

@@ -1526,10 +1526,11 @@ export async function stopMicToLiveAudioBuffer(): Promise<void> {
  * @param liveBuffer - Live buffer in recording state.
  * @param source - Any FileSource: fs, app, contentUri, securityScoped, pad.
  * @param options - Decode + ingest options.
- * targetSampleRateHz semantics are the same as `createOfflineAudioBufferFromFile`:
- * omitted -> 16000, 0 -> keep source, >0 -> force explicit target.
+ * The file is always decoded to the live buffer's own sample rate. `targetSampleRateHz`
+ * may be omitted (or 0) for that; any other value than the buffer's rate rejects with
+ * `AUDIO_INVALID_ARGUMENT`.
  * @returns Handle to monitor/cancel the ingest operation.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, or `forceMono: false` (live buffers are mono-only; ingest always downmixes).
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — malformed live id, `targetSampleRateHz` other than the buffer's rate, or `forceMono: false` (live buffers are mono-only; ingest always downmixes).
  * @throws {Error} `DECODE_CANCELLED` — `signal` already aborted.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — live buffer was released.
  * @throws {Error} `AUDIO_BUFFER_NOT_RECORDING` — live buffer is finalized.
@@ -1542,10 +1543,29 @@ export async function ingestFileToLiveAudioBuffer(
 ): Promise<import('./types').FileIngestHandle> {
   const operationId = `ingest_${Date.now()}_${++opIdCounter}`;
   const liveBufferId = resolveLiveAudioBufferId(liveBuffer);
-  const targetSampleRateHz = resolveTargetSampleRateHz(
-    options?.targetSampleRateHz,
-    DEFAULT_PIPELINE_SAMPLE_RATE_HZ
-  );
+  // 0 = the live buffer's own rate (known natively); an explicit rate has to equal it.
+  const targetSampleRateHz = options?.targetSampleRateHz ?? 0;
+  if (!Number.isFinite(targetSampleRateHz) || targetSampleRateHz < 0) {
+    throw Object.assign(
+      new Error(
+        'ingestFileToLiveAudioBuffer: targetSampleRateHz must be omitted or a positive sample rate.'
+      ),
+      { code: 'AUDIO_INVALID_ARGUMENT' }
+    );
+  }
+  const refRate =
+    typeof liveBuffer === 'object' &&
+    typeof liveBuffer.info?.sampleRate === 'number'
+      ? liveBuffer.info.sampleRate
+      : 0;
+  if (targetSampleRateHz > 0 && refRate > 0 && targetSampleRateHz !== refRate) {
+    throw Object.assign(
+      new Error(
+        `ingestFileToLiveAudioBuffer: targetSampleRateHz (${targetSampleRateHz}) must equal the live buffer's sample rate (${refRate}). The file is always decoded to the buffer's rate.`
+      ),
+      { code: 'AUDIO_INVALID_ARGUMENT' }
+    );
+  }
   const forceMono = options?.forceMono ?? true;
   if (!forceMono) {
     throw Object.assign(

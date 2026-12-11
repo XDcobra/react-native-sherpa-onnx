@@ -960,8 +960,8 @@ export interface Spec extends TurboModule {
   // ==================== File Ingest to Live Buffer ====================
 
   /** Start streaming file decode into an existing live buffer.
-   *  targetSampleRateHz: 0 = keep source rate, >0 = force that rate.
-   *  Public API passes 16000 when omitted.
+   *  The file is decoded to the live buffer's rate: targetSampleRateHz 0 = that rate,
+   *  any other value than the buffer's rate rejects with AUDIO_INVALID_ARGUMENT.
    */
   startFileIngestToLiveBuffer(
     liveBufferId: string,
