@@ -6,7 +6,7 @@ On-device streaming speech denoising with a **pipeline-first** API. A native wor
 
 Import path: **`react-native-sherpa-onnx/enhancement`**.
 
-If the enhancement model rate is not `16000`, set live buffer `sampleRate` (or ingest decode target) explicitly to the model rate from `getSampleRate()`.
+If the enhancement model rate is not `16000`, set live buffer `sampleRate` explicitly to the model rate from `getSampleRate()`.
 
 ## Streaming pipeline system
 

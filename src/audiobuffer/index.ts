@@ -1510,6 +1510,9 @@ export async function stopMicToLiveAudioBuffer(): Promise<void> {
 
 // ==================== File Ingest to Live Buffer ====================
 
+/** How long `done` of a cancelled ingest waits for the native completion event before it rejects. */
+const INGEST_CANCEL_SETTLE_TIMEOUT_MS = 5000;
+
 /**
  * Decode an audio file and stream its PCM chunks into an existing live buffer.
  *
@@ -1582,7 +1585,18 @@ export async function ingestFileToLiveAudioBuffer(
 
   let progressSubscription: NativeSubscription | null = null;
   let abortHandler: (() => void) | null = null;
-  const abortController = new AbortController();
+  // A cancel asks the native ingest to stop; `done` then settles on its completion event
+  // (DECODE_CANCELLED), which comes after the buffer's one-ingest slot is free, so a new ingest
+  // into the same buffer can start right after `done` rejects. `onCancelRequested` arms the
+  // bounded fallback in case that event never arrives.
+  let cancelRequested = false;
+  let onCancelRequested: (() => void) | null = null;
+  const requestCancel = () => {
+    if (cancelRequested) return;
+    cancelRequested = true;
+    getNative().cancelDecode(operationId);
+    onCancelRequested?.();
+  };
 
   if (options?.onProgress) {
     const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
@@ -1611,10 +1625,7 @@ export async function ingestFileToLiveAudioBuffer(
         code: 'DECODE_CANCELLED',
       });
     }
-    abortHandler = () => {
-      abortController.abort();
-      getNative().cancelDecode(operationId);
-    };
+    abortHandler = requestCancel;
     options.signal.addEventListener('abort', abortHandler);
   }
 
@@ -1633,6 +1644,22 @@ export async function ingestFileToLiveAudioBuffer(
   const done = new Promise<import('./types').FileIngestResult>(
     (resolve, reject) => {
       const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+        sub.remove();
+        progressSubscription?.remove();
+        if (abortHandler && options?.signal) {
+          options.signal.removeEventListener('abort', abortHandler);
+        }
+      };
+      const rejectCancelled = () => {
+        reject(
+          Object.assign(new Error('Operation cancelled'), {
+            code: 'DECODE_CANCELLED',
+          })
+        );
+      };
       const sub = emitter.addListener('decodeComplete', (raw: unknown) => {
         const event = raw as {
           operationId?: string;
@@ -1645,12 +1672,10 @@ export async function ingestFileToLiveAudioBuffer(
           errorCode?: string;
         };
         if (event.operationId !== operationId) return;
-        sub.remove();
-        progressSubscription?.remove();
-        if (abortHandler && options?.signal) {
-          options.signal.removeEventListener('abort', abortHandler);
-        }
-        if (event.success) {
+        cleanup();
+        if (cancelRequested) {
+          rejectCancelled();
+        } else if (event.success) {
           resolve({
             totalFramesIngested: event.totalFramesIngested ?? 0,
             sourceSampleRate: event.sourceSampleRate ?? 0,
@@ -1666,16 +1691,16 @@ export async function ingestFileToLiveAudioBuffer(
         }
       });
 
-      // Also listen to abort
-      abortController.signal.addEventListener('abort', () => {
-        sub.remove();
-        progressSubscription?.remove();
-        reject(
-          Object.assign(new Error('Operation cancelled'), {
-            code: 'DECODE_CANCELLED',
-          })
-        );
-      });
+      // After a cancel the native completion event settles `done`; if it never comes, `done`
+      // still rejects after a bounded wait.
+      onCancelRequested = () => {
+        if (fallbackTimer !== null) return;
+        fallbackTimer = setTimeout(() => {
+          cleanup();
+          rejectCancelled();
+        }, INGEST_CANCEL_SETTLE_TIMEOUT_MS);
+      };
+      if (cancelRequested) onCancelRequested();
     }
   );
 
@@ -1683,10 +1708,7 @@ export async function ingestFileToLiveAudioBuffer(
     ingestId,
     liveBufferId,
     done,
-    cancel: () => {
-      abortController.abort();
-      getNative().cancelDecode(operationId);
-    },
+    cancel: requestCancel,
     getStatus: () => getNative().getFileIngestStatus(ingestId),
   };
 }

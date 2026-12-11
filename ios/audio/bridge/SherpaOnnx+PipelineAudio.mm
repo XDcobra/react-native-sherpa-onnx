@@ -3034,6 +3034,9 @@ static PaSaveError pa_encodeViaDecodeFile(
   dispatch_async(SherpaAudioIngestQueue(), ^{
     int srcSampleRate = 0;
     int srcChannels = 0;
+    // The completion event is queued after the ingest slot is free (below): a caller that starts
+    // the next ingest into this buffer as soon as it sees the event must not meet the old one.
+    void (^completion)(void) = nil;
 
     try {
       sherpa::AudioDecodeConfig config;
@@ -3104,19 +3107,23 @@ static PaSaveError pa_encodeViaDecodeFile(
       status->isRunning = false;
       status->percent = 100;
 
-      SherpaOnnx *strongSelf = weakSelf;
-      if (strongSelf) {
+      const double doneFrames = (double)status->framesIngested;
+      const int doneRate = srcSampleRate;
+      const int doneChannels = srcChannels;
+      completion = ^{
+        SherpaOnnx *strongSelf = weakSelf;
+        if (!strongSelf) return;
         dispatch_async(dispatch_get_main_queue(), ^{
           [strongSelf sendEventWithName:@"decodeComplete" body:@{
             @"operationId": operationId,
             @"success": @YES,
-            @"totalFramesIngested": @((double)status->framesIngested),
-            @"sourceSampleRate": @(srcSampleRate),
-            @"sourceChannels": @(srcChannels),
+            @"totalFramesIngested": @(doneFrames),
+            @"sourceSampleRate": @(doneRate),
+            @"sourceChannels": @(doneChannels),
             @"autoFinalized": @(autoFinalize),
           }];
         });
-      }
+      };
     } catch (const SoCodedError &e) {
       std::string msg = e.message();
       status->isRunning = false;
@@ -3127,8 +3134,9 @@ static PaSaveError pa_encodeViaDecodeFile(
         ? SoNSString(e.code().c_str(), @"DECODE_INTERNAL_ERROR")
         : @"DECODE_INTERNAL_ERROR";
 
-      SherpaOnnx *strongSelf = weakSelf;
-      if (strongSelf) {
+      completion = ^{
+        SherpaOnnx *strongSelf = weakSelf;
+        if (!strongSelf) return;
         dispatch_async(dispatch_get_main_queue(), ^{
           [strongSelf sendEventWithName:@"decodeComplete" body:@{
             @"operationId": operationId,
@@ -3137,7 +3145,7 @@ static PaSaveError pa_encodeViaDecodeFile(
             @"errorCode": nsCode,
           }];
         });
-      }
+      };
     } catch (const std::runtime_error &e) {
       std::string msg = e.what();
       status->isRunning = false;
@@ -3146,8 +3154,9 @@ static PaSaveError pa_encodeViaDecodeFile(
       NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
       NSString *nsCode = @"DECODE_INTERNAL_ERROR";
 
-      SherpaOnnx *strongSelf = weakSelf;
-      if (strongSelf) {
+      completion = ^{
+        SherpaOnnx *strongSelf = weakSelf;
+        if (!strongSelf) return;
         dispatch_async(dispatch_get_main_queue(), ^{
           [strongSelf sendEventWithName:@"decodeComplete" body:@{
             @"operationId": operationId,
@@ -3156,13 +3165,14 @@ static PaSaveError pa_encodeViaDecodeFile(
             @"errorCode": nsCode,
           }];
         });
-      }
+      };
     } catch (...) {
       status->isRunning = false;
       status->error = "Unknown error";
 
-      SherpaOnnx *strongSelf = weakSelf;
-      if (strongSelf) {
+      completion = ^{
+        SherpaOnnx *strongSelf = weakSelf;
+        if (!strongSelf) return;
         dispatch_async(dispatch_get_main_queue(), ^{
           [strongSelf sendEventWithName:@"decodeComplete" body:@{
             @"operationId": operationId,
@@ -3171,7 +3181,7 @@ static PaSaveError pa_encodeViaDecodeFile(
             @"errorCode": @"DECODE_INTERNAL_ERROR",
           }];
         });
-      }
+      };
     }
 
     // Cleanup
@@ -3185,6 +3195,7 @@ static PaSaveError pa_encodeViaDecodeFile(
     }
     [readHandle cleanup];
     if (tmpPath) [[NSFileManager defaultManager] removeItemAtPath:tmpPath error:nil];
+    if (completion) completion();
   });
 }
 

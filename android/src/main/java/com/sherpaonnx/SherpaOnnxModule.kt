@@ -1139,9 +1139,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
   // Map of ingestId → ingest status for active file ingest operations
   private val fileIngestStatuses = java.util.concurrent.ConcurrentHashMap<String, FileIngestStatus>()
-  // Live buffers with a file ingest running: one ingest per buffer at a time (two would
-  // interleave their chunks into one stream).
-  private val ingestingLiveBuffers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
   private val decodeExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
     Thread(runnable, "sherpa-audio-decode").apply { isDaemon = true }
   }
@@ -2574,13 +2571,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise.resolve(resultMap)
 
     decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+      var cancelFlagAddr = 0L
+      var cancelChecker: Thread? = null
 
       var srcSampleRate = 0
       var srcChannels = 0
+      // The completion event goes out after the ingest slot is free (below): a caller that
+      // starts the next ingest into this buffer as soon as it sees the event must not meet
+      // the old one.
+      var completion: (() -> Unit)? = null
 
       try {
+        cancelFlagAddr = nativeAllocateCancelFlag()
+        cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+
         // Decode and resample straight to the live buffer's rate.
         val targetRate = liveEntry.sampleRate
 
@@ -2648,55 +2652,70 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         status.isRunning = false
         status.percent = 100
 
-        emitDecodeComplete(
-          operationId = operationId,
-          success = true,
-          totalFramesIngested = status.framesIngested,
-          sourceSampleRate = srcSampleRate,
-          sourceChannels = srcChannels,
-          autoFinalized = autoFinalize,
-        )
+        val doneFrames = status.framesIngested
+        val doneRate = srcSampleRate
+        val doneChannels = srcChannels
+        completion = {
+          emitDecodeComplete(
+            operationId = operationId,
+            success = true,
+            totalFramesIngested = doneFrames,
+            sourceSampleRate = doneRate,
+            sourceChannels = doneChannels,
+            autoFinalized = autoFinalize,
+          )
+        }
       } catch (e: com.sherpaonnx.errors.NativeCodedException) {
         val msg = e.message ?: "Unknown error"
         val code = if (e.code.regionMatches(0, "DECODE_", 0, 7)) e.code else "DECODE_INTERNAL_ERROR"
         status.isRunning = false
         status.error = msg
 
-        emitDecodeComplete(
-          operationId = operationId,
-          success = false,
-          error = msg,
-          errorCode = code,
-        )
+        completion = {
+          emitDecodeComplete(
+            operationId = operationId,
+            success = false,
+            error = msg,
+            errorCode = code,
+          )
+        }
       } catch (e: RuntimeException) {
         val msg = e.message ?: "Unknown error"
         status.isRunning = false
         status.error = msg
 
-        emitDecodeComplete(
-          operationId = operationId,
-          success = false,
-          error = msg,
-          errorCode = "DECODE_INTERNAL_ERROR",
-        )
+        completion = {
+          emitDecodeComplete(
+            operationId = operationId,
+            success = false,
+            error = msg,
+            errorCode = "DECODE_INTERNAL_ERROR",
+          )
+        }
       } catch (e: Exception) {
         status.isRunning = false
         status.error = e.message
 
-        emitDecodeComplete(
-          operationId = operationId,
-          success = false,
-          error = e.message,
-          errorCode = "DECODE_INTERNAL_ERROR",
-        )
+        val errMsg = e.message
+        completion = {
+          emitDecodeComplete(
+            operationId = operationId,
+            success = false,
+            error = errMsg,
+            errorCode = "DECODE_INTERNAL_ERROR",
+          )
+        }
       } finally {
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
+        // Each release on its own, so one failing never keeps the ingest slot or the cancel
+        // flag: the slot is freed before the completion event goes out.
+        try { cancelChecker?.let { stopNativeCancelBridge(it, operationId) } } catch (_: Throwable) {}
+        try { if (cancelFlagAddr != 0L) nativeFreeCancelFlag(cancelFlagAddr) } catch (_: Throwable) {}
         decodeCancelFlags.remove(operationId)
         ingestingLiveBuffers.remove(liveBufferId)
         try { readHandle.close() } catch (_: Exception) {}
         try { tempSourceFile?.delete() } catch (_: Exception) {}
       }
+      completion?.invoke()
     }
   }
 
@@ -9706,6 +9725,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     const val NAME = "SherpaOnnx"
 
     private const val FINISHED_INGEST_RETENTION_MS = 10L * 60L * 1000L
+
+    // Live buffers with a file ingest running: one ingest per buffer at a time (two would
+    // interleave their chunks into one stream). Process-wide, like the native live registry the
+    // ids belong to: after a JS reload the new module instance still sees an ingest of the old
+    // one that has not stopped yet, and refuses a second ingest into that buffer.
+    private val ingestingLiveBuffers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var instance: SherpaOnnxModule? = null

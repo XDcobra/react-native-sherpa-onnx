@@ -456,7 +456,7 @@ The file is always decoded (and resampled) to the live buffer's own sample rate,
 - One ingest per live buffer: starting a second one into the same buffer while the first runs rejects with `AUDIO_INVALID_STATE`
 - Buffer state: live buffer must still be `recording`
 - Progress: `options.onProgress` receives `DecodeProgressEvent`
-- Cancellation: `ingest.cancel()` or `options.signal`
+- Cancellation: `ingest.cancel()` or `options.signal`; `ingest.done` then rejects with `DECODE_CANCELLED` once the native ingest has stopped, so a new ingest into the same buffer can start right after
 - Backpressure: with `options.backpressure: 'block'` (the default) the ingest stays at most the ring (`ringMs`) ahead of the slowest reader of the buffer (a PCM player, a native pipeline). It then runs at that reader's pace and waits while the reader is paused; with no reader it runs at full speed. Cancelling, the reader ending or releasing the buffer ends the wait. With `'none'` it always runs at full speed, and readers that fall behind the ring read from the spool.
 - Append event: `onFramesAppended` receives `appendKind: 'ingress'`, `ingressSource: 'file_ingest'`
 - Completion: `ingest.done` resolves with `FileIngestResult`
