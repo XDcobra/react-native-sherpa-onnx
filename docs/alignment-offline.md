@@ -559,15 +559,12 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 | Code | Meaning |
 | --- | --- |
-| `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` | text buffer id not found |
+| `ALIGNMENT_BUFFER_NOT_FOUND` | text or audio buffer id not found |
 | `ALIGNMENT_PROVIDER_FAILED` | Thrown by `createAlignment`: no provider of `model.provider` could create the model (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them). Thrown by a call: a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a `model.provider` list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be created and the last attempt was `cpu` (or none was made), or the vocabulary it was given is unreadable or not usable; `error.userInfo.attempts` lists the attempts (empty when none was made) |
 | `PROVIDER_INVALID_REQUEST` | The `model.provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
-| `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` | expected `txt_off_*`, wrong kind |
-| `ALIGNMENT_TEXT_BUFFER_EMPTY` | text buffer empty or not populated |
-| `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` | audio buffer id not found |
-| `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` | expected `off_*`, wrong kind |
-| `ALIGNMENT_AUDIO_BUFFER_EMPTY` | audio buffer has no samples |
+| `ALIGNMENT_BUFFER_KIND_MISMATCH` | expected `txt_off_*` (text) or `off_*` (audio), wrong kind |
+| `ALIGNMENT_BUFFER_EMPTY` | text buffer empty or not populated, or audio buffer has no samples |
 | `SEGMENT_INVALID_ARGUMENT` | invalid or missing `segmentOutBufferId` |
 | `SEGMENT_BUFFER_NOT_FOUND` | output segment buffer id not found |
 | `SEGMENT_BUFFER_KIND_MISMATCH` | expected `seg_off_*` output buffer |

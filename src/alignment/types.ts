@@ -218,12 +218,9 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
+   * @throws {Error} `ALIGNMENT_BUFFER_NOT_FOUND` — text or audio buffer is unknown.
+   * @throws {Error} `ALIGNMENT_BUFFER_KIND_MISMATCH` — text or audio buffer is not offline.
+   * @throws {Error} `ALIGNMENT_BUFFER_EMPTY` — text buffer has no content or audio buffer has no samples.
    * @throws {Error} `ALIGNMENT_FAILED` — native proportional align failed.
    * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
@@ -241,12 +238,9 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `chunks` or options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_CHUNKS_MISSING` — native estimated path has no sample counts.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
+   * @throws {Error} `ALIGNMENT_BUFFER_NOT_FOUND` — text or audio buffer is unknown.
+   * @throws {Error} `ALIGNMENT_BUFFER_KIND_MISMATCH` — text or audio buffer is not offline.
+   * @throws {Error} `ALIGNMENT_BUFFER_EMPTY` — text buffer has no content or audio buffer has no samples.
    * @throws {Error} `ALIGNMENT_FAILED` — native estimated align failed.
    * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
@@ -265,12 +259,9 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_FAILED` — VAD helper failed or segmentation is missing.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — `segmentation.mode` is `manual`.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
+   * @throws {Error} `ALIGNMENT_BUFFER_NOT_FOUND` — text or audio buffer is unknown.
+   * @throws {Error} `ALIGNMENT_BUFFER_KIND_MISMATCH` — text or audio buffer is not offline.
+   * @throws {Error} `ALIGNMENT_BUFFER_EMPTY` — text buffer has no content or audio buffer has no samples.
    * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
@@ -299,12 +290,9 @@ export interface AlignTextToAudioFn {
    * @throws {Error} `ALIGNMENT_NATIVE_ACCURATE_FAILED` — native accurate align failed.
    * @throws {Error} `ALIGNMENT_NATIVE_UNKNOWN` — native returned an unknown alignment error.
    * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — a run of the alignment model failed under an execution provider other than cpu (`error.userInfo.provider`, `phase: 'run'`).
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_NOT_FOUND` — text buffer is unknown.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH` — text buffer is not offline.
-   * @throws {Error} `ALIGNMENT_TEXT_BUFFER_EMPTY` — text buffer has no content.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH` — audio buffer is not offline.
-   * @throws {Error} `ALIGNMENT_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
+   * @throws {Error} `ALIGNMENT_BUFFER_NOT_FOUND` — text or audio buffer is unknown.
+   * @throws {Error} `ALIGNMENT_BUFFER_KIND_MISMATCH` — text or audio buffer is not offline.
+   * @throws {Error} `ALIGNMENT_BUFFER_EMPTY` — text buffer has no content or audio buffer has no samples.
    * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */

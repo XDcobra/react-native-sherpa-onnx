@@ -123,12 +123,9 @@ static NSDictionary *alignmentDetectResultToDict(
 }
 
 static NSString *const kAlignmentErrCode = @"ALIGNMENT_FAILED";
-static NSString *const kAlignmentErrTextBufferNotFound = @"ALIGNMENT_TEXT_BUFFER_NOT_FOUND";
-static NSString *const kAlignmentErrTextBufferKindMismatch = @"ALIGNMENT_TEXT_BUFFER_KIND_MISMATCH";
-static NSString *const kAlignmentErrTextBufferEmpty = @"ALIGNMENT_TEXT_BUFFER_EMPTY";
-static NSString *const kAlignmentErrAudioBufferNotFound = @"ALIGNMENT_AUDIO_BUFFER_NOT_FOUND";
-static NSString *const kAlignmentErrAudioBufferKindMismatch = @"ALIGNMENT_AUDIO_BUFFER_KIND_MISMATCH";
-static NSString *const kAlignmentErrAudioBufferEmpty = @"ALIGNMENT_AUDIO_BUFFER_EMPTY";
+static NSString *const kAlignmentErrBufferNotFound = @"ALIGNMENT_BUFFER_NOT_FOUND";
+static NSString *const kAlignmentErrBufferKindMismatch = @"ALIGNMENT_BUFFER_KIND_MISMATCH";
+static NSString *const kAlignmentErrBufferEmpty = @"ALIGNMENT_BUFFER_EMPTY";
 static NSString *const kAlignmentErrInitFailed = @"ALIGNMENT_INIT_FAILED";
 static NSString *const kAlignmentErrOptionsInvalid = @"ALIGNMENT_OPTIONS_INVALID";
 static NSString *const kAlignmentErrInvalidArgument = @"ALIGNMENT_INVALID_ARGUMENT";
@@ -421,11 +418,11 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                           reject:(RCTPromiseRejectBlock)reject
 {
   if (textInBufferId == nil || [textInBufferId length] == 0) {
-    reject(kAlignmentErrTextBufferNotFound, @"textInBufferId is required", nil);
+    reject(kAlignmentErrBufferNotFound, @"textInBufferId is required", nil);
     return;
   }
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
-    reject(kAlignmentErrAudioBufferNotFound, @"audioInBufferId is required", nil);
+    reject(kAlignmentErrBufferNotFound, @"audioInBufferId is required", nil);
     return;
   }
   if (segmentOutBufferId == nil || [segmentOutBufferId length] == 0) {
@@ -445,7 +442,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       std::string segmentOutId = [segmentOutBufferId UTF8String];
 
       if (textId.find("txt_off_") != 0) {
-        reject(kAlignmentErrTextBufferKindMismatch,
+        reject(kAlignmentErrBufferKindMismatch,
                [NSString stringWithFormat:@"Expected offline text buffer (txt_off_*), got: %@", textInBufferId],
                nil);
         return;
@@ -456,11 +453,11 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         auto it = g_txt_offline.find(textId);
         if (it == g_txt_offline.end()) {
           if (g_txt_live.find(textId) != g_txt_live.end()) {
-            reject(kAlignmentErrTextBufferKindMismatch,
+            reject(kAlignmentErrBufferKindMismatch,
                    [NSString stringWithFormat:@"Expected offline text buffer (txt_off_*), got live buffer: %@", textInBufferId],
                    nil);
           } else {
-            reject(kAlignmentErrTextBufferNotFound,
+            reject(kAlignmentErrBufferNotFound,
                    [NSString stringWithFormat:@"Offline text buffer not found: %@", textInBufferId],
                    nil);
           }
@@ -475,13 +472,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         std::string viewMsg;
         if (!txt_acquire_offline_text_view(textId, /*allowEmpty=*/false, &textView, &viewCode, &viewMsg) &&
             viewCode == "TEXT_BUFFER_NOT_FOUND") {
-          reject(kAlignmentErrTextBufferNotFound,
+          reject(kAlignmentErrBufferNotFound,
                  [NSString stringWithFormat:@"Offline text buffer not found: %@", textInBufferId],
                  nil);
           return;
         }
         if (textView.bytes == 0 || textView.data == nullptr) {
-          reject(kAlignmentErrTextBufferEmpty,
+          reject(kAlignmentErrBufferEmpty,
                  [NSString stringWithFormat:@"Offline text buffer is empty or not populated: %@", textInBufferId],
                  nil);
           return;
@@ -490,7 +487,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       }
 
       if (audioId.find("off_") != 0) {
-        reject(kAlignmentErrAudioBufferKindMismatch,
+        reject(kAlignmentErrBufferKindMismatch,
                [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioInBufferId],
                nil);
         return;
@@ -501,11 +498,11 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         auto it = g_pa_offline.find(audioId);
         if (it == g_pa_offline.end()) {
           if (g_pa_live.find(audioId) != g_pa_live.end()) {
-            reject(kAlignmentErrAudioBufferKindMismatch,
+            reject(kAlignmentErrBufferKindMismatch,
                    [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got live buffer: %@", audioInBufferId],
                    nil);
           } else {
-            reject(kAlignmentErrAudioBufferNotFound,
+            reject(kAlignmentErrBufferNotFound,
                    [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
                    nil);
           }
@@ -536,14 +533,14 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       std::string paMetaErrCode;
       std::string paMetaErrMsg;
       if (!pa_get_offline_metadata(audioId, &inputSampleRate, &inputNumSamples, &paMetaErrCode, &paMetaErrMsg)) {
-        reject(kAlignmentErrAudioBufferNotFound,
+        reject(kAlignmentErrBufferNotFound,
                [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
                nil);
         return;
       }
 
       if (inputSampleRate <= 0 || inputNumSamples <= 0) {
-        reject(kAlignmentErrAudioBufferEmpty,
+        reject(kAlignmentErrBufferEmpty,
                [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioInBufferId],
                nil);
         return;
@@ -581,14 +578,14 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         std::string pcmErrCode;
         std::string pcmErrMsg;
         if (!pa_acquire_offline_sample_view(audioId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-          // Missing: ALIGNMENT_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-          SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND", audioId,
+          // Missing: ALIGNMENT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+          SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND", audioId,
                                                        pcmErrCode, pcmErrMsg),
                            reject);
           return;
         }
         if (pcmView.count == 0 || pcmView.data == nullptr) {
-          reject(kAlignmentErrAudioBufferEmpty,
+          reject(kAlignmentErrBufferEmpty,
                  [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioInBufferId],
                  nil);
           return;
@@ -844,8 +841,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       if (!pa_acquire_offline_sample_view(
               descriptor.audioBufferId, descriptor.startSample, sliceEnd, &pcmView, &sliceErrCode,
               &sliceErrMsg)) {
-        // Missing: ALIGNMENT_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND",
+        // Missing: ALIGNMENT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
                                                      descriptor.audioBufferId, sliceErrCode,
                                                      sliceErrMsg),
                          reject);
@@ -995,8 +992,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       if (!pa_acquire_offline_sample_view(
               descriptor.audioBufferId, descriptor.startSample, sliceEnd, &pcmView, &sliceErrCode,
               &sliceErrMsg)) {
-        // Missing: ALIGNMENT_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND",
+        // Missing: ALIGNMENT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
                                                      descriptor.audioBufferId, sliceErrCode,
                                                      sliceErrMsg),
                          reject);

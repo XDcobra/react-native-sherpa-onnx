@@ -318,21 +318,21 @@ void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::str
   sherpaonnx::JniThrowCoded(env, fallbackCode, raw);
 }
 
-// An offline buffer without samples: the whole buffer is ALIGNMENT_AUDIO_BUFFER_EMPTY, an empty
+// An offline buffer without samples: the whole buffer is ALIGNMENT_BUFFER_EMPTY, an empty
 // slice is outside the buffer (ALIGNMENT_ANCHOR_OUT_OF_RANGE), as on iOS.
 [[noreturn]] void ThrowEmptyAudio(jint startSample) {
   if (startSample < 0) {
-    throw SoCodedError("ALIGNMENT_AUDIO_BUFFER_EMPTY", "Offline audio buffer is empty");
+    throw SoCodedError("ALIGNMENT_BUFFER_EMPTY", "Offline audio buffer is empty");
   }
   throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE",
                      "failed to resolve pcm slice from offline buffer.");
 }
 
-// A failed offline audio view of a run: missing is ALIGNMENT_AUDIO_BUFFER_NOT_FOUND, a file
+// A failed offline audio view of a run: missing is ALIGNMENT_BUFFER_NOT_FOUND, a file
 // changed in place or a bad range keep their audio code (as on iOS).
 [[noreturn]] void ThrowAudioViewFailure(JNIEnv* env, jstring bufferId, const std::string& code,
                                         const std::string& message) {
-  const SoError err = so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND",
+  const SoError err = so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
                                                   JniOfflineBufferId(env, bufferId), code, message);
   throw SoCodedError(err.code, err.message);
 }
@@ -346,9 +346,9 @@ std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) 
     if (!txt_acquire_offline_text_view(textId, /*allowEmpty=*/false, &view, &errCode, &errMsg)) {
       // As on iOS: a missing text buffer, else an empty one.
       if (errCode == "TEXT_BUFFER_NOT_FOUND") {
-        throw SoCodedError("ALIGNMENT_TEXT_BUFFER_NOT_FOUND", "Offline text buffer not found: " + textId);
+        throw SoCodedError("ALIGNMENT_BUFFER_NOT_FOUND", "Offline text buffer not found: " + textId);
       }
-      throw SoCodedError("ALIGNMENT_TEXT_BUFFER_EMPTY",
+      throw SoCodedError("ALIGNMENT_BUFFER_EMPTY",
                          "Offline text buffer is empty or not populated: " + textId);
     }
     return std::string(view.data, view.bytes);
