@@ -604,6 +604,32 @@ TEST_F(TextRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   EXPECT_FALSE(text.empty());
 }
 
+// A spool that is on but never activated (nothing was written) is healthy and empty.
+TEST_F(TextRegistryFixture, Spool_OnWithoutWritesFullIfSpooledIsEmpty) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_never_written.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+  std::string offlineId;
+  ASSERT_TRUE(txt_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err)) << err;
+  auto off = txt_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_TRUE(off->text.empty());
+}
+
+// An auto spool below its threshold keeps the strict contract.
+TEST_F(TextRegistryFixture, Spool_AutoBelowThresholdFullIfSpooledStaysUnavailable) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_auto_unused.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "auto", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+  std::string offlineId;
+  EXPECT_FALSE(txt_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err));
+  EXPECT_NE(err.find("TEXT_SPOOL_UNAVAILABLE"), std::string::npos) << err;
+}
+
 // Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C1).
 // Also B — spool lossless (fullIfSpooled == RAM after APPEND/SET/commit).
 TEST_F(TextRegistryFixture, Spool_DeltaParityGrowRewriteCommit) {

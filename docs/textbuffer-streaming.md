@@ -378,7 +378,7 @@ const full = await createOfflineTextBufferFromLive(live, 'fullIfSpooled');
 
 Strict mode semantics:
 - `windowSnapshot`: current in-memory live window
-- `fullIfSpooled`: full text from spool only; rejects with `TEXT_SPOOL_*` errors when unavailable
+- `fullIfSpooled`: full text from spool only; rejects with `TEXT_SPOOL_*` errors when unavailable (on both platforms, with the native code). A buffer with `spooling` `on` that never received a write has nothing to spool and gives an empty offline buffer, not an error
 
 ## Segmentation
 
