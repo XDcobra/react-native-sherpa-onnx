@@ -536,13 +536,12 @@ class SherpaOnnxVadHelper(
       instancePipeline[instanceId] = worker.pipelineId
       val pipelineId =
         try {
-          StreamingPipelineRegistry.registerAndStart(worker)
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) })
         } catch (e: Throwable) {
           // A worker that did not start leaves no pipeline behind for the instance.
           instancePipeline.remove(instanceId, worker.pipelineId)
           throw e
         }
-      lease.claimCursor(0)
       workers[pipelineId] = worker
       if (pipelineId != worker.pipelineId) {
         instancePipeline[instanceId] = pipelineId

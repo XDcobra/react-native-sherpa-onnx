@@ -50,6 +50,7 @@ object StreamingPipelineRegistry {
 
   fun registerAndStart(
     worker: StreamingPipelineWorker,
+    onStarted: (() -> Unit)? = null,
     onCompleted: ((StreamingPipelineCompletion) -> Unit)? = null,
   ): String {
     pipelines[worker.pipelineId] = worker
@@ -64,6 +65,8 @@ object StreamingPipelineRegistry {
       completionCallbacks.remove(worker.pipelineId)
       throw e
     }
+    // The worker owns its cursors from here: hand them over before anything else can throw.
+    onStarted?.invoke()
     watchCompletion(worker)
     return worker.pipelineId
   }

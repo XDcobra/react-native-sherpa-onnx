@@ -109,7 +109,7 @@ internal class SherpaOnnxKwsHelper(
       val sampleRate = (raw?.get("sampleRate") as? Number)?.toInt() ?: 0
       if (sampleRate <= 0) {
         nativeUnload(instanceId)
-        promise.reject(ERROR_INIT, "Keyword spotting init gave no sample rate")
+        ProviderErrors.rejectInit(promise, raw, ERROR_INIT, "Keyword spotting init gave no sample rate")
         return
       }
       val inst = KwsInstance(
@@ -239,7 +239,7 @@ internal class SherpaOnnxKwsHelper(
         )
 
         try {
-          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
             emitPipelineCompletedEvent(completion)
             synchronized(inst) {
               if (inst.activePipelineId == pipelineId) {
@@ -255,7 +255,6 @@ internal class SherpaOnnxKwsHelper(
           }
           throw e
         }
-        lease.claimCursor(0)
 
         synchronized(inst) {
           inst.activePipelineId = pipelineId

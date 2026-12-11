@@ -318,7 +318,7 @@ internal class SherpaOnnxOnlineSttHelper(
         )
 
         try {
-          StreamingPipelineRegistry.registerAndStart(worker) {
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) {
             completion -> emitPipelineCompletedEvent(completion)
           }
         } catch (e: Throwable) {
@@ -329,7 +329,6 @@ internal class SherpaOnnxOnlineSttHelper(
           }
           throw e
         }
-        lease.claimCursor(0)
 
         synchronized(inst) {
           inst.activePipelineId = pipelineId

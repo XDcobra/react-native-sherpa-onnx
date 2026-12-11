@@ -645,7 +645,15 @@ internal class SherpaOnnxEnhancementHelper(
       return
     }
 
+    // A rate of 0 means the native instance is gone; 0 must not turn into "any rate" below.
     val denoiserSampleRate = nativeGetSampleRate(instanceId).coerceAtLeast(0)
+    if (denoiserSampleRate == 0) {
+      promise.reject(
+        EnhancementErrorCodes.ENHANCEMENT_FAILED,
+        "Online enhancement instance not found: $instanceId",
+      )
+      return
+    }
     promise.withLiveStart(
       ENHANCEMENT_ONLINE_START,
       arrayOf(audioInLiveBufferId, audioOutLiveBufferId),
@@ -659,11 +667,10 @@ internal class SherpaOnnxEnhancementHelper(
           lease.cursor(0),
           PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(1)),
         )
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
           activeOnlinePipelineByInstance.remove(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
-        lease.claimCursor(0)
         activeOnlinePipelineByInstance[instanceId] = pipelineId
 
         val out = Arguments.createMap()

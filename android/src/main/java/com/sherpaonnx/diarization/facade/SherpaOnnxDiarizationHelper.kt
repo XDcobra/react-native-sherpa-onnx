@@ -770,10 +770,9 @@ internal class SherpaOnnxDiarizationHelper(
         )
         workerRef = worker
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
           emitPipelineCompletedEvent(completion)
         }
-        lease.claimCursor(0)
         val map = Arguments.createMap()
         map.putString("pipelineId", pipelineId)
         promise.resolve(map)

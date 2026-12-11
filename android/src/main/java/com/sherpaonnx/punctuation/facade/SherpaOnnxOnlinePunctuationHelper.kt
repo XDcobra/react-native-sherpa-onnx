@@ -386,10 +386,9 @@ class SherpaOnnxOnlinePunctuationHelper(
               PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
             ),
         )
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) {
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) {
           completion -> emitPipelineCompletedEvent(completion)
         }
-        lease.claimCursor(0)
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)
