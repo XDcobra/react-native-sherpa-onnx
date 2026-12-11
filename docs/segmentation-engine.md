@@ -145,7 +145,7 @@ const engine = await attachSegmentationEngine(liveTextBuffer, {
 });
 ```
 
-Attaches a native engine to a live text/audio buffer. The buffer must be live (`txt_live_*` or `live_*`).
+Attaches a native engine to a live text/audio buffer. The buffer must be live (`txt_live_*` or `live_*`) and still recording. An unknown or released id rejects with `SEGMENTATION_BUFFER_NOT_FOUND`, another kind with `SEGMENTATION_BUFFER_KIND_MISMATCH`, and a finalized buffer with `SEGMENTATION_BUFFER_NOT_RECORDING`.
 
 #### `detachSegmentationEngine(engine, options?)`
 
@@ -574,7 +574,10 @@ import {
 | `SEGMENT_LINK_MAP_NOT_FOUND` | Link-map handle was released or never existed |
 | `SEGMENT_INTERNAL_ERROR` | Native contract failure or unexpected internal state |
 | `AUDIO_BUFFER_INVALIDATED` | `attachSegmentationEngine`: the live audio buffer was moved into an offline buffer |
-| `SEGMENTATION_BUFFER_STATE_INVALID` | `attachSegmentationEngine`: the buffer is unknown, finalized or cannot accept an engine in its current state |
+| `SEGMENTATION_BUFFER_NOT_FOUND` | `attachSegmentationEngine`: the live text or live audio buffer is unknown or released |
+| `SEGMENTATION_BUFFER_KIND_MISMATCH` | `attachSegmentationEngine`: the id names a buffer of another kind |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | `attachSegmentationEngine`: the live buffer is already finalized |
+| `SEGMENTATION_BUFFER_STATE_INVALID` | Offline segmentation (`segmentOfflineBuffer`): the offline buffer is missing or unreadable |
 | `SEGMENTATION_ENGINE_ALREADY_ATTACHED` | `attachSegmentationEngine`: an engine is already attached to this buffer |
 | `SEGMENTATION_POLICY_INVALID` | Feature-level mode/policy combination is invalid |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | Streaming enhancement segmentation config is invalid |

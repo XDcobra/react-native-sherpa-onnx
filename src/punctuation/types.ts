@@ -155,8 +155,12 @@ export type PunctuationEngine = {
    * punctuated committed segments to a live output buffer.
    * Segmentation policy is mandatory for this path.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — live/offline overload mismatch.
-   * @throws {Error} `PUNCTUATION_FAILED` — live segment buffer missing or native pipeline failed.
-   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PUNCTUATION_FAILED` — native pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `PUNCTUATION_BUFFER_NOT_FOUND` — a live text or segment buffer id is unknown or released.
+   * @throws {Error} `PUNCTUATION_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `PUNCTUATION_BUFFER_NOT_RECORDING` — the live text input or output is not recording.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   punctuate(
     textIn: LiveTextBufferIdSource,

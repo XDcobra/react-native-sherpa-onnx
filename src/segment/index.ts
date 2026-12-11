@@ -670,7 +670,9 @@ async function resolveSpeechSegmentBufferRef(
  * @throws {Error} `SEGMENTATION_POLICY_INVALID` — native rejected the policy.
  * @throws {Error} `SEGMENTATION_ENGINE_ALREADY_ATTACHED` — an engine is already attached to this buffer.
  * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live audio buffer was moved into an offline buffer.
- * @throws {Error} `SEGMENTATION_BUFFER_STATE_INVALID` — buffer is unknown, finalized or cannot accept an engine in its current state.
+ * @throws {Error} `SEGMENTATION_BUFFER_NOT_FOUND` — the live text or live audio buffer is unknown or released.
+ * @throws {Error} `SEGMENTATION_BUFFER_KIND_MISMATCH` — the id names a buffer of another kind.
+ * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — the live buffer is already finalized.
  */
 export async function attachSegmentationEngine(
   buffer: PipelineTextBufferIdSource | PipelineAudioBufferIdSource,
@@ -1358,6 +1360,9 @@ export async function releaseSegmentLinkMap(
   const linkMapId = typeof linkMap === 'string' ? linkMap : linkMap.linkMapId;
   await getNative().releaseSegmentLinkMap(linkMapId);
 }
+
+export { SegmentationErrorCode } from './engine-types';
+export type { SegmentationErrorCodeValue } from './engine-types';
 
 export type {
   SegmentationConfig,

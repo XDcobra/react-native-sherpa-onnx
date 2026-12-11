@@ -252,7 +252,7 @@ await enhancement.destroy();
 
 > Mandatory `segmentation.policy`. Commit-only — no partials.
 
-The offline denoiser can drive a live pipeline directly. This is useful when you want to process a live audio stream using a monolithic offline model.
+The offline denoiser can drive a live pipeline directly. This is useful when you want to process a live audio stream using a monolithic offline model. A second live start on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts. `completed` resolves with `reason: 'outputFinalized'` when the live output is finalized while the pipeline runs.
 
 > [!WARNING]
 > Because offline models are designed for whole-utterance processing, using them in live contexts via segmentation can introduce audible artifacts at segment boundaries.
@@ -368,9 +368,13 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement, or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
 | `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch, or a `setVoiceSample` clip shorter than the model requires after resample. |
-| `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
+| `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). Live overload: a live audio or segment buffer id is unknown or released. |
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
-| `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`. |
+| `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`, or a live-overload buffer is not the required kind. |
+| `ENHANCEMENT_BUFFER_NOT_RECORDING` | Live overload: the live audio input or output is not recording. |
+| `ENHANCEMENT_SAMPLE_RATE_MISMATCH` | Live overload: the output sample rate differs from the input rate. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |

@@ -250,10 +250,14 @@ type EnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * denoised committed chunks to a live audio output buffer.
    * Restricted to `continuous_frames` segmentation policies.
    * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — live/offline overload mismatch.
-   * @throws {Error} `ENHANCEMENT_FAILED` — live segment buffer missing or native pipeline failed.
-   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
-   * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — live audio buffer is unknown.
+   * @throws {Error} `ENHANCEMENT_FAILED` — native pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `ENHANCEMENT_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown or released.
+   * @throws {Error} `ENHANCEMENT_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `ENHANCEMENT_BUFFER_NOT_RECORDING` — the live audio input or output is not recording.
+   * @throws {Error} `ENHANCEMENT_SAMPLE_RATE_MISMATCH` — the output sample rate differs from the input rate.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   enhance(
     audioIn: LiveAudioBufferIdSource,

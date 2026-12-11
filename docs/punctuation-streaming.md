@@ -162,7 +162,7 @@ const engine = await createStreamingPunctuation({
 
 ### `engine.punctuate(textIn, textOut, options?)`
 
-Starts a native worker that reads committed text segments from `textIn` and writes punctuated segments to `textOut`. Both must be live text buffers (`txt_live_*`). Input/output kind mismatch is rejected with `PUNCTUATION_INVALID_ARGUMENT`.
+Starts a native worker that reads committed text segments from `textIn` and writes punctuated segments to `textOut`. Both must be live text buffers (`txt_live_*`) that are still recording. A buffer of another kind rejects with `PUNCTUATION_BUFFER_KIND_MISMATCH`. A second `punctuate` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts.
 
 ```ts
 punctuate(
@@ -235,6 +235,8 @@ console.log(status.isRunning, status.chunksProcessed, status.unitsRead, status.u
 ```
 
 ### `pipeline.completed`
+
+Resolves with `reason: 'outputFinalized'` when `textOut` is finalized while the pipeline runs.
 
 Await after **`flush()`** / **`stop()`** in the recommended order so teardown and buffer release do not race.
 
@@ -340,8 +342,9 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_OUT_OF_MEMORY` | A punctuation run or the streaming pipeline ran out of memory (a `std::bad_alloc`, or an allocation failure the engine swallowed); the pipeline stops |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
-| `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |
-| `TEXT_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
+| `PUNCTUATION_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing, unknown or released |
+| `PUNCTUATION_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
+| `PUNCTUATION_BUFFER_NOT_RECORDING` | The input or output live text buffer is not recording |
 | `PIPELINE_NOT_FOUND` | Pipeline id is unknown (never started). On a pipeline that already completed or was stopped, stop and flush are no-ops and status returns its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `PUNCTUATION_PIPELINE_FAILED` | Streaming pipeline runtime failure; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
 

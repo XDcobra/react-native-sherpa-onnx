@@ -383,7 +383,7 @@ import type {
 | `AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE` | Timeline payload exceeds max allowed size. |
 | `AUDIO_BUFFER_NOT_FOUND` | Offline/live buffer id not found. |
 | `AUDIO_INVALID_STATE` | Live buffer is not finalized. |
-| `AUDIO_BUFFER_INVALIDATED` | Live buffer id invalidated after transfer/disposal. |
+| `AUDIO_BUFFER_INVALIDATED` | The live buffer was moved into an offline buffer and its id is no longer valid. |
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline buffer maps your file and it was changed in place. |
 | `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | Finished live buffer whose spool write failed (`info.spoolFailed`): the file does not hold the whole recording. |
 | `AUDIO_VISUALIZATION_INTERNAL_ERROR` | Native processing failed unexpectedly. |

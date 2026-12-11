@@ -103,8 +103,9 @@ export type StreamingPunctuationEngine = {
    * @throws {Error} `PUNCTUATION_FAILED` — native online punctuate failed.
    * @throws {Error} `PUNCTUATION_PIPELINE_FAILED` — the pipeline could not be started, or the worker failed; `completed` rejects with it.
    * @throws {Error} `PUNCTUATION_OUT_OF_MEMORY` — native ran out of memory; the pipeline stops and `completed` rejects with it.
-   * @throws {Error} `TEXT_BUFFER_KIND_MISMATCH` — buffer is not the required live text kind.
-   * @throws {Error} `TEXT_INVALID_STATE` — live text buffer is not recording.
+   * @throws {Error} `PUNCTUATION_BUFFER_NOT_FOUND` — live text buffer is unknown or released.
+   * @throws {Error} `PUNCTUATION_BUFFER_KIND_MISMATCH` — buffer is not the required live text kind.
+   * @throws {Error} `PUNCTUATION_BUFFER_NOT_RECORDING` — live text buffer is not recording.
    */
   punctuate(
     textIn: LiveTextBufferIdSource,

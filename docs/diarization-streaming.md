@@ -304,7 +304,7 @@ console.log(status.isRunning, status.chunksProcessed, status.unitsWritten);
 
 ### `pipeline.completed`
 
-A Promise that settles when the worker loop exits (normally or via error).
+A Promise that settles when the worker loop exits (normally, via `stop()`, when an output buffer is finalized, or via error). `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second `startPipeline` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts.
 
 ```ts
 readonly completed: Promise<StreamingPipelineCompletion>;
@@ -312,7 +312,7 @@ readonly completed: Promise<StreamingPipelineCompletion>;
 
 ```ts
 await pipeline.completed;
-// { pipelineId, reason: 'completed' | 'stopped' | 'error', chunksProcessed, unitsRead, unitsWritten, error }
+// { pipelineId, reason: 'completed' | 'outputFinalized' | 'stopped' | 'error', chunksProcessed, unitsRead, unitsWritten, error }
 ```
 
 ---
@@ -455,7 +455,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 | Type | Description |
 | --- | --- |
 | `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `StreamingPipelineCompletion` | `{ pipelineId, reason: 'completed' \| 'stopped' \| 'error', chunksProcessed, unitsRead, unitsWritten, error }` |
+| `StreamingPipelineCompletion` | `{ pipelineId, reason: 'completed' \| 'outputFinalized' \| 'stopped' \| 'error', chunksProcessed, unitsRead, unitsWritten, error }` |
 
 ### Related buffer types
 
@@ -480,8 +480,10 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_INFERENCE_FAILED` | A `feed` / `flush` inference failed in the native engine. |
 | `DIARIZATION_OUT_OF_MEMORY` | The streaming pipeline ran out of memory and stopped. |
 | `DIARIZATION_FAILED` | General streaming runtime error (e.g. a `feed` / `flush` failure without a module code, pipeline start failure). |
-| `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. |
+| `DIARIZATION_BUFFER_NOT_FOUND` | Referenced audio or segment buffer ID does not exist or was already released. An empty id is also this code. |
+| `DIARIZATION_BUFFER_KIND_MISMATCH` | The audio input is not a `live_*` buffer, or the segment output is not a `seg_live_*` buffer. |
 | `DIARIZATION_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when `startPipeline` is called; a streaming pipeline needs both recording, so nothing starts. |
+| `DIARIZATION_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts. |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. |
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |

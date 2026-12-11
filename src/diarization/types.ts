@@ -34,8 +34,10 @@ export const DiarizationErrorCode = {
   NOT_INITIALIZED: 'DIARIZATION_NOT_INITIALIZED',
   CANCELLED: 'DIARIZATION_CANCELLED',
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'DIARIZATION_BUFFER_KIND_MISMATCH',
   /** A streaming pipeline start was given a live audio or segment buffer that is already finalized. */
   BUFFER_NOT_RECORDING: 'DIARIZATION_BUFFER_NOT_RECORDING',
+  SAMPLE_RATE_MISMATCH: 'DIARIZATION_SAMPLE_RATE_MISMATCH',
   /** Streaming runtime failure (feed / flush inference, pipeline start). */
   FAILED: 'DIARIZATION_FAILED',
   /**

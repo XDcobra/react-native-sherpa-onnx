@@ -137,11 +137,10 @@ export interface KwsEngine {
    * the buffer with `spooling: { mode: 'off' }` to avoid disk I/O on each hit — same
    * LiveTextBuffer default as STT/VAD; KWS does not override it.
    * @throws {Error} `KWS_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed.
-   * @throws {Error} `KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` — live audio buffer is unknown.
-   * @throws {Error} `KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND` — live text buffer is unknown.
-   * @throws {Error} `KWS_PIPELINE_BUFFER_KIND_MISMATCH` — buffer is not the required live kind.
-   * @throws {Error} `KWS_PIPELINE_BUFFER_NOT_RECORDING` — live buffer is not recording.
-   * @throws {Error} `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` — audio sample rate does not match the model.
+   * @throws {Error} `KWS_BUFFER_NOT_FOUND` — live audio or text buffer is unknown or released.
+   * @throws {Error} `KWS_BUFFER_KIND_MISMATCH` — buffer is not the required live kind.
+   * @throws {Error} `KWS_BUFFER_NOT_RECORDING` — live buffer is not recording.
+   * @throws {Error} `KWS_SAMPLE_RATE_MISMATCH` — audio sample rate does not match the model.
    * @throws {Error} `KWS_PIPELINE_ALREADY_RUNNING` — another spot pipeline is already active.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was moved into an offline buffer before the pipeline started or while it ran.
    * @throws {Error} `KWS_OUT_OF_MEMORY` — native ran out of memory; the pipeline stops and `completed` rejects with it.

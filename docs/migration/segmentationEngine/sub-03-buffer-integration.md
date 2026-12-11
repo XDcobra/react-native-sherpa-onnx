@@ -214,7 +214,7 @@ function appendPartial(buffer: LiveTextBufferRef, text: string): void;
 - Optional sync-JSI fast path is a dedicated follow-up in Sub-Plan 06.
 - Both increment the buffer's `revision` counter.
 - Both trigger `onPartial` event emission (subject to `minIntervalMs` throttling).
-- Both are rejected with `BUFFER_NOT_RECORDING` if the buffer is finalized.
+- Both are rejected with `TEXT_ALREADY_FINALIZED` if the buffer is finalized.
 - `windowMaxChars` limit applies: if the partial exceeds the window, it is truncated (same as native behavior).
 
 **Who uses these:**

@@ -46,7 +46,34 @@ Handles are typed per feature (`SttPipelineHandle`, `EnhancementPipelineHandle`,
 
 **Ordering (rule of thumb):** finish feeding **buffers** (stop mic, **`finalizeLive*Buffer`** on inputs that define end-of-stream — for live audio, `finalizeLiveAudioBuffer` returns **`LiveAudioBufferFinishedRef`** with fresh `info`), then call **`pipeline.flush()`** so workers can process **tails**, then **`pipeline.stop()`** if you still need an explicit cancel, then **`await pipeline.completed`** when you care about the completion payload. **VAD** and **streaming enhancement** document **exceptions** (e.g. finalize already triggers terminal drain — do not double-flush blindly).
 
-**Starting on a finalized buffer:** a streaming pipeline (STT, KWS, VAD, diarization, enhancement, punctuation, TTS live overload) must be started while its **live input and live output buffers are still recording**. A buffer that is already finalized rejects the start (`*_BUFFER_NOT_RECORDING`, for example `STT_PIPELINE_BUFFER_NOT_RECORDING`, `VAD_BUFFER_NOT_RECORDING`, `DIARIZATION_BUFFER_NOT_RECORDING`; punctuation streaming uses `TEXT_INVALID_STATE`) and nothing runs. To process a recording that is already finalized, move it into an offline buffer and use the offline API of the feature. The offline-engine live overloads (STT, punctuation, language identification, audio tagging, speaker identification, enhancement, separation) attach a segmentation engine to the live input when they start, and that attach itself fails with `SEGMENTATION_BUFFER_STATE_INVALID` on a finalized buffer. The offline STT and punctuation live overloads also check the state themselves and reject with their module's `*_INVALID_ARGUMENT` on both platforms; with `segmentation.mode: 'auto'` the attach rejects first with `SEGMENTATION_BUFFER_STATE_INVALID`. Streaming enhancement rejects a finalized input or output buffer with `ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING`.
+**Starting on a finalized buffer:** every live input and every live output of a pipeline start must still be recording. A finalized live buffer rejects the start with the module's `<MODULE>_BUFFER_NOT_RECORDING` code (for example `STT_BUFFER_NOT_RECORDING`, `VAD_BUFFER_NOT_RECORDING`, `DIARIZATION_BUFFER_NOT_RECORDING`, `PUNCTUATION_BUFFER_NOT_RECORDING`) and nothing runs. The PCM player also plays a finished buffer. The segment buffer an offline-engine live overload reads has no state requirement. With `segmentation.mode: 'auto'` the live overload attaches the segmentation engine first, so a finalized live input answers `SEGMENTATION_BUFFER_NOT_RECORDING`. To process a recording that is already finalized, move it into an offline buffer and use the offline API of the feature.
+
+## Start validation
+
+A pipeline start (`start*Pipeline`, the live overload of an offline engine, `createPcmPlayer`) rejects a buffer that does not qualify with one code per condition:
+
+| Condition | Code |
+| --- | --- |
+| Unknown or released id | `<MODULE>_BUFFER_NOT_FOUND` |
+| Buffer of another kind | `<MODULE>_BUFFER_KIND_MISMATCH` |
+| Live input or live output not recording | `<MODULE>_BUFFER_NOT_RECORDING` (every starter except the PCM player) |
+| Sample rate does not match | `<MODULE>_SAMPLE_RATE_MISMATCH` (STT, KWS, VAD, diarization, enhancement, separation, TTS) |
+| Not mono | `PCM_PLAYER_CHANNEL_COUNT_MISMATCH` |
+
+A live audio buffer that was moved into an offline buffer rejects with `AUDIO_BUFFER_INVALIDATED`.
+
+The failing buffer is in the rejection's `userInfo` as `bufferId`, `bufferRole` (`'input'`, `'output'` or `'auxiliary'`) and `bufferKind` (`'liveAudio'`, `'offlineAudio'`, `'liveText'`, `'offlineText'`, `'liveSegment'` or `'offlineSegment'`).
+
+```ts
+try { await engine.spot(audioIn, textOut); }
+catch (e) { console.log(e.userInfo?.bufferRole, e.userInfo?.bufferId); }
+```
+
+Checks run in this order on both platforms: arguments, instance, buffers in order (inputs first; per buffer: not found or moved, kind, state, sample rate, channels), busy, engine, worker.
+
+Busy policy: STT (streaming and live overload), KWS and TTS reject a second start on the same instance with `<MODULE>_PIPELINE_ALREADY_RUNNING`. Every other starter stops the running pipeline of the same instance, whose `completed` resolves with `reason: 'stopped'`, and then starts.
+
+When an output buffer is finalized while a pipeline runs, the pipeline ends normally and `completed` resolves with `reason: 'outputFinalized'`.
 
 **Punctuation streaming** documents a **stricter** post-finalize `flush()` barrier on the punctuation worker; read [punctuation-streaming.md](punctuation-streaming.md).
 

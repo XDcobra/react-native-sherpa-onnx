@@ -284,6 +284,10 @@ The error class is `LiveOfflinePipelineError` with:
 - `code: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED'`
 - `feature: string` (e.g., `'live offline STT'`)
 
+`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` is the argument check for a live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. A missing segment buffer is the module's `<MODULE>_BUFFER_NOT_FOUND`.
+
+Start validation uses one code per condition: `<MODULE>_BUFFER_NOT_FOUND`, `<MODULE>_BUFFER_KIND_MISMATCH`, `<MODULE>_BUFFER_NOT_RECORDING`, and where the module checks rates `<MODULE>_SAMPLE_RATE_MISMATCH`. A moved live audio buffer is `AUDIO_BUFFER_INVALIDATED`. The failing buffer is in `userInfo` (`bufferId`, `bufferRole`, `bufferKind`). STT and TTS reject a second start with `<MODULE>_PIPELINE_ALREADY_RUNNING`; the other live overloads stop the running pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and start. Finalizing an output while the pipeline runs ends it with `reason: 'outputFinalized'`. With `segmentation.mode: 'auto'` the overload attaches the segmentation engine first, so a finalized live input answers `SEGMENTATION_BUFFER_NOT_RECORDING`.
+
 ---
 
 ## 7. Overload Dispatch

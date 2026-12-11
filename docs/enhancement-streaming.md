@@ -199,7 +199,7 @@ await denoiser.destroy();
 
 ### Pipeline handle (`EnhancementPipelineHandle`)
 
-Same `stop` / `flush` / `reset` / `getStatus` / `completed` as other streaming pipelines — [streaming-pipelines-overview.md](streaming-pipelines-overview.md). Adds the online denoiser `instanceId`.
+Same `stop` / `flush` / `reset` / `getStatus` / `completed` as other streaming pipelines — [streaming-pipelines-overview.md](streaming-pipelines-overview.md). Adds the online denoiser `instanceId`. A second `enhance` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts. `completed` resolves with `reason: 'outputFinalized'` when the live output is finalized while the pipeline runs.
 
 ```ts
 const pipeline = await denoiser.enhance(inputBuf, outputBuf);
@@ -298,13 +298,11 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 | `ENHANCEMENT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ENHANCEMENT_FAILED` | Offline or streaming enhancement runtime failure (e.g. missing online instance, unload conflict with an active pipeline), or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
-| `ENHANCEMENT_BUFFER_NOT_FOUND` | Referenced audio buffer id was not found (missing or already released). |
-| `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` | A live buffer id passed to `startPipeline` is empty, unknown or already released (both platforms). |
+| `ENHANCEMENT_BUFFER_NOT_FOUND` | Referenced audio buffer id was not found (missing or already released). A live buffer id passed to streaming `enhance` that is empty, unknown or already released uses the same code (both platforms). |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. |
-| `ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING` | The live input or output buffer passed to `startPipeline` is already finalized (both platforms); nothing starts. |
-| `ENHANCEMENT_PIPELINE_BUFFER_KIND_MISMATCH` | A buffer id passed to `startPipeline` names a buffer of another kind (e.g. an offline audio buffer); nothing starts. |
-| `ENHANCEMENT_PIPELINE_SAMPLE_RATE_MISMATCH` | The live input buffer's sample rate differs from the model's (both platforms); nothing starts. |
-| `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match expected offline/streaming input contract. |
+| `ENHANCEMENT_BUFFER_NOT_RECORDING` | The live input or output buffer passed to streaming `enhance` is already finalized (both platforms); nothing starts. |
+| `ENHANCEMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match the expected offline contract, or a buffer id passed to streaming `enhance` names a buffer of another kind (e.g. an offline audio buffer); nothing starts. |
+| `ENHANCEMENT_SAMPLE_RATE_MISMATCH` | The live input buffer's sample rate differs from the model's (both platforms); nothing starts. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
 | `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Offline output buffer must be empty before `enhance(...)`. |
 | `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory to load the model, or for offline enhancement paths; a streaming pipeline that hits it stops and `completed` rejects with this `code`. Prefer streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |

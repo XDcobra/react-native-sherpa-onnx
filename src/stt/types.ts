@@ -275,6 +275,8 @@ export const SttErrorCode = {
   TRANSCRIBE_FAILED: 'STT_TRANSCRIBE_FAILED',
   BUFFER_NOT_FOUND: 'STT_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'STT_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'STT_BUFFER_NOT_RECORDING',
+  SAMPLE_RATE_MISMATCH: 'STT_SAMPLE_RATE_MISMATCH',
   BUFFER_EMPTY: 'STT_BUFFER_EMPTY',
   TEXT_BUFFER_NOT_FOUND: 'TEXT_BUFFER_NOT_FOUND',
   TEXT_ALREADY_POPULATED: 'TEXT_ALREADY_POPULATED',
@@ -441,8 +443,14 @@ export interface SttEngine {
    * committed transcript segments to a live text output buffer.
    * Segmentation policy is mandatory for this path.
    * @throws {Error} `STT_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
-   * @throws {Error} `STT_TRANSCRIBE_FAILED` — live segment buffer missing or native pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `STT_BUFFER_NOT_FOUND` — a live audio, text or segment buffer id is unknown or released.
+   * @throws {Error} `STT_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `STT_BUFFER_NOT_RECORDING` — the live audio input or live text output is not recording.
+   * @throws {Error} `STT_PIPELINE_ALREADY_RUNNING` — this instance already runs a live pipeline.
+   * @throws {Error} `STT_TRANSCRIBE_FAILED` — native pipeline failed.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   transcribe(
     audioIn: LiveAudioBufferIdSource,

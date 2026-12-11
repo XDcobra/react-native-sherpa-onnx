@@ -267,8 +267,12 @@ export interface SpeakerIdentificationEngine {
    * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — live label options are invalid.
    * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `SPEAKER_IDENTIFICATION_LABEL_FAILED` — live labeling pipeline failed.
-   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_BUFFER_NOT_FOUND` — a live audio or segment buffer id is unknown or released.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_BUFFER_NOT_RECORDING` — the live audio input or live segment output is not recording.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   labelLiveSegments(
     audioIn: LiveAudioBufferIdSource,

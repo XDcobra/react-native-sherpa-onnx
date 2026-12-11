@@ -275,7 +275,7 @@ console.log(status.isRunning, status.chunksProcessed, status.unitsRead, status.u
 
 ### `pipeline.completed`
 
-Resolves when the native worker has **fully stopped** (normal completion, `stop()`, or error). Prefer awaiting it **after** `flush()` / `stop()` so you do not race teardown.
+Resolves when the native worker has **fully stopped** (normal completion, `stop()`, output finalized, or error). `reason: 'outputFinalized'` means the output text buffer was finalized while the pipeline ran. A second `transcribe` on the same engine rejects with `STT_PIPELINE_ALREADY_RUNNING`. Prefer awaiting it **after** `flush()` / `stop()` so you do not race teardown.
 
 ```ts
 readonly completed: Promise<StreamingPipelineCompletion>;
@@ -361,7 +361,7 @@ const textOut = await createEmptyLiveTextBuffer({
 | `SttPipelineOptions` | `{ chunkSize? }` — samples drained per worker loop |
 | `SttPipelineHandle` | Extends `StreamingPipelineHandle` — adds `instanceId` |
 | `StreamingSttEngine` | `transcribe(audioIn, textOut, options?)`, `destroy` |
-| `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
+| `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'outputFinalized' \| 'stopped' }` from `completed`. `outputFinalized` means an output buffer was finalized while the pipeline ran. |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
 Offline engine, detect, model-options, and result types: [stt-offline.md](stt-offline.md#types).
@@ -376,12 +376,11 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_OUT_OF_MEMORY` | Not enough memory to load the model at `createStreamingStt`, or while a pipeline runs. At create it ends the attempt list. |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
 | `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
-| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is missing or unknown |
-| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is missing or unknown |
-| `STT_PIPELINE_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
-| `STT_PIPELINE_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
-| `STT_PIPELINE_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
-| `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
+| `STT_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is missing, unknown or released |
+| `STT_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
+| `STT_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
+| `STT_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
+| `STT_PIPELINE_ALREADY_RUNNING` | A pipeline already runs on this engine; a second start is rejected |
 | `AUDIO_BUFFER_INVALIDATED` | Both platforms: the input live audio buffer was moved into an offline buffer before the pipeline could start; `startPipeline` rejects and nothing runs |
 | `PIPELINE_FAILED` | The native stream or worker could not be started; for a running pipeline `completed` rejects with the module code of the failure (`STT_OUT_OF_MEMORY`, `STT_TRANSCRIBE_FAILED`, `STT_INTERNAL_ERROR`) and with this `code` only when native sends none |
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id (flush, reset and status on both platforms; iOS also stop). A pipeline that already completed or was stopped answers stop and flush as a no-op and status with its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |

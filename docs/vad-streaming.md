@@ -397,7 +397,7 @@ getStatus(): Promise<VadPipelineStatus>;
 
 ### `pipeline.completed`
 
-Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, or error). Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
+Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_INVALID_STATE`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
 
 ## Speech payload (`source: 'vad'`)
 
@@ -535,15 +535,15 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_BUFFER_NOT_FOUND` | Input/output buffer id is invalid or released |
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
 | `VAD_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when the live pipeline starts; a streaming pipeline needs both recording, so nothing starts |
+| `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |
 | `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs |
-| `VAD_INVALID_STATE` | Invalid lifecycle transition (for example second live run on same instance) |
+| `VAD_INVALID_STATE` | A second live `process` on the same engine while the previous pipeline is still running |
 | `VAD_INIT_FAILED` | Native model detection/init failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `VAD_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
 | `VAD_PIPELINE_NOT_FOUND` | Pipeline id that never existed (or is no longer remembered) |
 | `PIPELINE_NOT_RUNNING` | `reset()` on a pipeline that already completed or was stopped (`flush()` resolves there); a pipeline that failed rejects both with its own error code instead |
-| `VAD_PIPELINE_ALREADY_RUNNING` | Engine already has an active live pipeline |
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |
 | `VAD_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, during an offline run, or while running a live pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `ORCHESTRATION_CANCELLED` | Offline `signal` aborted; `name` is `'AbortError'` |

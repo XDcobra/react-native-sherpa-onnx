@@ -338,7 +338,7 @@ await engine.destroy();
 
 > Mandatory `segmentation.policy`. Commit-only — no partials.
 
-The offline punctuation engine can drive a live pipeline directly. This is useful when you want to punctuate a live stream of text (e.g. from an STT live buffer) using a high-quality CT-Transformer model without the latency/BPE-size constraints of streaming CNN models.
+The offline punctuation engine can drive a live pipeline directly. This is useful when you want to punctuate a live stream of text (e.g. from an STT live buffer) using a high-quality CT-Transformer model without the latency/BPE-size constraints of streaming CNN models. A second live start on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts. `completed` resolves with `reason: 'outputFinalized'` when the live text output is finalized while the pipeline runs.
 
 ```ts
 const punct = await createPunctuation({
@@ -453,9 +453,13 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | `PUNCTUATION_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model or punctuating. The message keeps the native text. |
 | `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
-| `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call; live overload: a live text buffer that is not recording. |
+| `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call, or a live/offline overload mismatch. |
 | `TEXT_BUFFER_NOT_FOUND` | `textIn` or `textOut` id is missing from the text registry. |
-| `SEGMENT_BUFFER_NOT_FOUND` | Live overload: the live segment buffer of the attached segmentation engine is unknown or released. |
+| `PUNCTUATION_BUFFER_NOT_FOUND` | Live overload: a live text or segment buffer id is unknown or released. |
+| `PUNCTUATION_BUFFER_KIND_MISMATCH` | Live overload: a buffer is not the required kind. |
+| `PUNCTUATION_BUFFER_NOT_RECORDING` | Live overload or streaming start: the live text input or output is not recording. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches. |
 | `TEXT_BUFFER_KIND_MISMATCH` | Not an **offline** buffer id (`txt_off_*` required). |
 | `TEXT_BUFFER_EMPTY` | `textIn` is not populated (input must have text). |
 | `TEXT_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |

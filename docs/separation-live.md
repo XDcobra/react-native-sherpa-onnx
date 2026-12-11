@@ -65,7 +65,7 @@ Mixed live/offline arguments throw `SEPARATION_INVALID_ARGUMENT`.
 
 ## Segmentation (Mandatory)
 
-Live separation must cut the incoming audio stream into committed chunks before each offline separate step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or invalid). Commit-only — no partial stems between segment boundaries; chunking can introduce audible artifacts at edges.
+Live separation must cut the incoming audio stream into committed chunks before each offline separate step. `options.segmentation.policy` is **required** (`PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` if missing or invalid). Commit-only — no partial stems between segment boundaries; chunking can introduce audible artifacts at edges. A second live `separate` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts. `completed` resolves with `reason: 'outputFinalized'` when a stem output is finalized while the pipeline runs.
 
 **Modes:** `'auto'` only (policy required). `'off'` / `'manual'` are not supported on the live path.
 
@@ -164,7 +164,7 @@ const handle = await sep.separate(liveIn, liveOuts, {
 | --- | --- |
 | `SeparationLivePipelineOptions` | Mandatory `segmentation.policy` (`continuous_frames`); optional `onSegment` |
 | `SeparationPipelineHandle` | Extends `StreamingPipelineHandle` — live run control surface |
-| `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
+| `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'outputFinalized' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
 Engine, detect, and offline result types: [separation-offline.md](separation-offline.md#types).
@@ -173,8 +173,13 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 
 | Error code | Typical reason |
 | --- | --- |
-| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |
 | `SEPARATION_INVALID_ARGUMENT` | Live/offline overload mismatch, wrong stem count, etc. |
+| `SEPARATION_BUFFER_NOT_FOUND` | A live audio or segment buffer id is unknown or released. |
+| `SEPARATION_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
+| `SEPARATION_BUFFER_NOT_RECORDING` | The live audio input or a stem output is not recording. |
+| `SEPARATION_SAMPLE_RATE_MISMATCH` | A stem output sample rate differs from the input rate. |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed as live input or output was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 | `SEPARATION_*` / `SEPARATION_DETECT_FAILED` / `SEPARATION_OUT_OF_MEMORY` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |

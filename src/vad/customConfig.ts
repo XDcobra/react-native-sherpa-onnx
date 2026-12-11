@@ -8,6 +8,10 @@ import type { VadConcreteModelType } from './types';
 
 export const VadErrorCode = {
   INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT',
+  BUFFER_NOT_FOUND: 'VAD_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'VAD_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'VAD_BUFFER_NOT_RECORDING',
+  SAMPLE_RATE_MISMATCH: 'VAD_SAMPLE_RATE_MISMATCH',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every

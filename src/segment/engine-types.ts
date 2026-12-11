@@ -91,6 +91,17 @@ export interface SegmentationConfig {
   policy?: SegmentationPolicy;
 }
 
+export const SegmentationErrorCode = {
+  BUFFER_NOT_FOUND: 'SEGMENTATION_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'SEGMENTATION_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'SEGMENTATION_BUFFER_NOT_RECORDING',
+  /** Offline segmentation: the offline buffer is missing or unreadable. */
+  BUFFER_STATE_INVALID: 'SEGMENTATION_BUFFER_STATE_INVALID',
+} as const;
+
+export type SegmentationErrorCodeValue =
+  (typeof SegmentationErrorCode)[keyof typeof SegmentationErrorCode];
+
 export interface SegmentationEngineRef {
   engineId: string;
 }

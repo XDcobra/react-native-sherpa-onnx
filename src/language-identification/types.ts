@@ -59,7 +59,9 @@ export const LanguageIdErrorCode = {
   NOT_INITIALIZED: 'LANGUAGE_ID_NOT_INITIALIZED',
   ALREADY_INITIALIZED: 'LANGUAGE_ID_ALREADY_INITIALIZED',
   INVALID_ARGUMENT: 'LANGUAGE_ID_INVALID_ARGUMENT',
-  BUFFER_NOT_FOUND: 'LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND',
+  BUFFER_NOT_FOUND: 'LANGUAGE_ID_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'LANGUAGE_ID_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'LANGUAGE_ID_BUFFER_NOT_RECORDING',
   BUFFER_EMPTY: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
   INIT_FAILED: 'LANGUAGE_ID_INIT_FAILED',
   IDENTIFY_FAILED: 'LANGUAGE_ID_IDENTIFY_FAILED',
@@ -252,7 +254,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — audio or options are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
    * @throws {Error} `LANGUAGE_ID_NOT_INITIALIZED` — engine is not initialized.
-   * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
@@ -272,7 +274,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — audio or options are invalid.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
-   * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
    */
@@ -290,8 +292,12 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_DESTROYED` — engine was destroyed.
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — live identify pipeline failed.
-   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — a live audio, text or segment buffer id is unknown or released.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_RECORDING` — the live audio input, live text output or target segment output is not recording.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   identify(
     audioIn: LiveAudioBufferIdSource,
@@ -305,7 +311,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — audio or options are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
    * @throws {Error} `LANGUAGE_ID_NOT_INITIALIZED` — engine is not initialized.
-   * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmented auto policy fields are invalid.
    * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
@@ -321,7 +327,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_DESTROYED` — engine was destroyed.
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — buffers or options are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
-   * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND` — audio buffer is unknown.
+   * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.

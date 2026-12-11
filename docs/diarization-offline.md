@@ -280,7 +280,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `MapDiarizationToNamesOptions` | `{ threshold?: number }` — cosine similarity threshold, default `0.5` |
 | `MapDiarizationToNamesResult` | `{ clusterToName: Map<number, string \| null>; timeline: NamedDiarizationSpan[] }` |
 | `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startUs, endUs, clusterId, name }` |
-| `DiarizationErrorCode` | Error code object (`DESTROYED`, `INVALID_ARGUMENT`, `INIT_FAILED`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`, `BUFFER_NOT_RECORDING`, `FAILED`, `PROVIDER_FAILED`, `OUT_OF_MEMORY`) |
+| `DiarizationErrorCode` | Error code object (`DESTROYED`, `INVALID_ARGUMENT`, `INIT_FAILED`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`, `BUFFER_KIND_MISMATCH`, `BUFFER_NOT_RECORDING`, `SAMPLE_RATE_MISMATCH`, `FAILED`, `PROVIDER_FAILED`, `OUT_OF_MEMORY`) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 
 ### Related buffer types

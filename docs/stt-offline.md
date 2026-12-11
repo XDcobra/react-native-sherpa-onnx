@@ -311,7 +311,7 @@ await engine.destroy();
 
 > Mandatory `segmentation.policy`. Commit-only — no partials.
 
-The offline STT engine can drive a live pipeline (mic input) directly. This is useful when you have a high-quality offline model (like Whisper) and want to use it for live transcription without a separate streaming-optimized model.
+The offline STT engine can drive a live pipeline (mic input) directly. This is useful when you have a high-quality offline model (like Whisper) and want to use it for live transcription without a separate streaming-optimized model. A second live start on the same engine rejects with `STT_PIPELINE_ALREADY_RUNNING`. `completed` resolves with `reason: 'outputFinalized'` when the output text buffer is finalized while the pipeline runs.
 
 ```ts
 const engine = await createStt({ /* offline init */ });
@@ -434,18 +434,19 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_MODEL_NOT_OFFLINE` | Reported inside an `STT_INIT_FAILED` rejection: the transducer is a streaming model (its encoder metadata has `decode_chunk_len` or `cache_last_channel_dim1`, or it takes cache inputs). It cannot run in the offline recognizer; use `createStreamingStt`. Models whose detect result has `isStreaming: true` belong there. |
 | `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`, or its input live audio or output live text buffer is not recording |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
 | `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |
 | `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
-| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer) |
-| `STT_BUFFER_KIND_MISMATCH` | A live audio buffer was passed where an offline buffer is required |
+| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer). Live overload: a live audio, text or segment buffer id is unknown or released |
+| `STT_BUFFER_KIND_MISMATCH` | A live audio buffer was passed where an offline buffer is required, or a live-overload buffer is not the required kind |
+| `STT_BUFFER_NOT_RECORDING` | Live overload: the live audio input or the live text output is not recording |
+| `STT_PIPELINE_ALREADY_RUNNING` | Live overload: this engine already runs a live pipeline |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches |
 | `STT_BUFFER_EMPTY` | Android: the audio buffer has no samples |
-| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Live audio with segmentation: input live audio buffer is unknown or released |
-| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Live audio with segmentation: output live text buffer is unknown or released |
-| `STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND` | Live audio with segmentation: live segment buffer is unknown or released |
 | `AUDIO_BUFFER_INVALIDATED` | Live audio with segmentation: the input live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (both platforms). |
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released offline **text** buffer id |

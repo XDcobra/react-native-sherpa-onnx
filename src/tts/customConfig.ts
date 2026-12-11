@@ -13,6 +13,10 @@ export const TtsErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'TTS_DESTROYED',
   INVALID_ARGUMENT: 'TTS_INVALID_ARGUMENT',
+  BUFFER_NOT_FOUND: 'TTS_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'TTS_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'TTS_BUFFER_NOT_RECORDING',
+  SAMPLE_RATE_MISMATCH: 'TTS_SAMPLE_RATE_MISMATCH',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every

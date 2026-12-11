@@ -54,6 +54,9 @@ export const AudioTaggingErrorCode = {
   DESTROYED: 'AUDIO_TAGGING_DESTROYED',
   TAG_FAILED: 'AUDIO_TAGGING_TAG_FAILED',
   NOT_IMPLEMENTED: 'AUDIO_TAGGING_NOT_IMPLEMENTED',
+  BUFFER_NOT_FOUND: 'AUDIO_TAGGING_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'AUDIO_TAGGING_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'AUDIO_TAGGING_BUFFER_NOT_RECORDING',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every
@@ -218,8 +221,12 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_DESTROYED` — engine was destroyed.
    * @throws {Error} `AUDIO_TAGGING_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `AUDIO_TAGGING_TAG_FAILED` — live tag pipeline failed.
-   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_FOUND` — a live audio, text or segment buffer id is unknown or released.
+   * @throws {Error} `AUDIO_TAGGING_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_RECORDING` — the live audio input, live text output or target segment output is not recording.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   tag(
     audioIn: LiveAudioBufferIdSource,

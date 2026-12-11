@@ -36,6 +36,9 @@ export const PunctuationErrorCode = {
   INSTANCE_NOT_FOUND: 'PUNCTUATION_INSTANCE_NOT_FOUND',
   /** The model type could not be detected from the given files. */
   DETECT_FAILED: 'PUNCTUATION_DETECT_FAILED',
+  BUFFER_NOT_FOUND: 'PUNCTUATION_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'PUNCTUATION_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'PUNCTUATION_BUFFER_NOT_RECORDING',
 } as const;
 
 export type PunctuationCustomPathKey = 'ct_transformer';

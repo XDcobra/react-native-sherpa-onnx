@@ -10,6 +10,10 @@ export const EnhancementErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'ENHANCEMENT_DESTROYED',
   INVALID_ARGUMENT: 'ENHANCEMENT_INVALID_ARGUMENT',
+  BUFFER_NOT_FOUND: 'ENHANCEMENT_BUFFER_NOT_FOUND',
+  BUFFER_KIND_MISMATCH: 'ENHANCEMENT_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_RECORDING: 'ENHANCEMENT_BUFFER_NOT_RECORDING',
+  SAMPLE_RATE_MISMATCH: 'ENHANCEMENT_SAMPLE_RATE_MISMATCH',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
    * NNAPI, XNNPACK, ...). `error.userInfo` is `{ provider, phase }`. `phase: 'init'`: every

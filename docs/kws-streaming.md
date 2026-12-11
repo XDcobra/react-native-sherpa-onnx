@@ -259,7 +259,7 @@ const engine = await createKws({
 
 ### `engine.spot(audioIn, textOut, options?)`
 
-Starts real streaming keyword spotting. Reads continuously from `audioIn`, commits hits to `textOut`, and returns a shared streaming pipeline handle (`stop` / `flush` / `reset` / `completed`). Only **one** active pipeline per engine at a time.
+Starts real streaming keyword spotting. Reads continuously from `audioIn`, commits hits to `textOut`, and returns a shared streaming pipeline handle (`stop` / `flush` / `reset` / `completed`). Only **one** active pipeline per engine at a time; a second `spot` rejects with `KWS_PIPELINE_ALREADY_RUNNING`. `completed` resolves with `reason: 'outputFinalized'` when `textOut` is finalized while the pipeline runs.
 
 ```ts
 spot(
@@ -403,12 +403,11 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `KWS_DESTROYED` | A method was called after `destroy()`. |
 | `KWS_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, creating the keyword stream or running the pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `KWS_PIPELINE_INSTANCE_NOT_FOUND` | The instance is not known, or it was released before the pipeline started (`getStatus()` carries it as `errorCode` in that case) |
-| `KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is unknown or released |
-| `KWS_PIPELINE_BUFFER_KIND_MISMATCH` | The input id is a buffer of another kind (not a live audio buffer) |
-| `KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is unknown, released or not a live text buffer |
-| `KWS_PIPELINE_BUFFER_NOT_RECORDING` | The input or output live buffer is already finalized |
-| `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` | The input live audio buffer's sample rate differs from the spotter's |
-| `KWS_PIPELINE_ALREADY_RUNNING` | A pipeline already runs on this instance; stop it first |
+| `KWS_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is unknown or released |
+| `KWS_BUFFER_KIND_MISMATCH` | A buffer id names a buffer of another kind |
+| `KWS_BUFFER_NOT_RECORDING` | The input or output live buffer is already finalized |
+| `KWS_SAMPLE_RATE_MISMATCH` | The input live audio buffer's sample rate differs from the spotter's |
+| `KWS_PIPELINE_ALREADY_RUNNING` | A pipeline already runs on this instance; a second start is rejected |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id. A pipeline that already completed or stopped answers stop, flush and status (final state) as a no-op; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |

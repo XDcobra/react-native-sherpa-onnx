@@ -670,8 +670,16 @@ export interface TtsEngine {
    * @returns Handle to control and inspect the running pipeline
    * @throws {Error} `TTS_INVALID_ARGUMENT` — live/offline overload mismatch or missing segmentation.
    * @throws {Error} `TTS_LEXICON_MISSING` — the model has no text frontend (`acceptsText` is false) and no `tokens` / `phonemeCodepoints` were given.
-   * @throws {Error} `TTS_INTERNAL_ERROR` — live speech-domain segment buffer missing.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `TTS_BUFFER_NOT_FOUND` — a live text, audio or segment buffer id is unknown or released.
+   * @throws {Error} `TTS_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `TTS_BUFFER_NOT_RECORDING` — the live text input or live audio output is not recording.
+   * @throws {Error} `TTS_SAMPLE_RATE_MISMATCH` — the audio output sample rate differs from the model rate.
+   * @throws {Error} `TTS_PIPELINE_ALREADY_RUNNING` — this instance already runs a live pipeline.
+   * @throws {Error} `TTS_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed, or the engine has no sample rate.
+   * @throws {Error} `TTS_INTERNAL_ERROR` — the segmentation engine gave no segment buffer for a speech-domain policy.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   synthesize(
     textIn: LiveTextBufferIdSource,

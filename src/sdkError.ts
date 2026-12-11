@@ -19,6 +19,18 @@ export type SdkError = Error & {
     provider?: string;
     phase?: 'init' | 'run';
     attempts?: readonly import('./provider').ProviderAttempt[];
+    /** Id of the buffer that failed a pipeline start. */
+    bufferId?: string;
+    /** Role of the failing buffer: `'input'`, `'output'` or `'auxiliary'`. */
+    bufferRole?: 'input' | 'output' | 'auxiliary';
+    /** Kind of the failing buffer (`liveAudio`, `offlineAudio`, `liveText`, `offlineText`, `liveSegment` or `offlineSegment`). */
+    bufferKind?:
+      | 'liveAudio'
+      | 'offlineAudio'
+      | 'liveText'
+      | 'offlineText'
+      | 'liveSegment'
+      | 'offlineSegment';
   } & Record<string, unknown>;
 };
 

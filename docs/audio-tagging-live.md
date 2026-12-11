@@ -122,7 +122,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Tag **already-committed** spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | Clears progress counters while the pipeline remains running. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
+| `completed` | Resolves on graceful finalize (`completed`), `stop()` (`stopped`), or when an output buffer is finalized while the pipeline runs (`outputFinalized`). A second live start on the same engine stops the running pipeline (`reason: 'stopped'`) and then starts. Rejects on fatal errors with the module code of the failure (`PIPELINE_FAILED` only when native sends no code). |
 
 ## API reference
 
@@ -244,7 +244,7 @@ await tagger.tag(audioIn, textOut, {
 | `AudioTaggingLiveSegmentEvent` | Per-span live callback: ranges + `result: AudioTaggingResult` |
 | `AudioTaggingPipelineHandle` | Extends `StreamingPipelineHandle` — live run control surface |
 | `AUDIO_TAGGING_LIVE_MIN_SPAN_MS` | Runtime constant `1500` — live span floor |
-| `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'stopped' }` from `completed` |
+| `StreamingPipelineCompletion` | `{ reason: 'completed' \| 'outputFinalized' \| 'stopped' }` from `completed` |
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
 Engine, detect, and offline result types: [audio-tagging-offline.md](audio-tagging-offline.md#types).
@@ -253,8 +253,12 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 
 | Code / token | Typical reason |
 | --- | --- |
-| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
+| `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Non-live audio/text, bad span policy, or non-live `targetSegmentBuffer`. |
+| `AUDIO_TAGGING_BUFFER_NOT_FOUND` | A live audio, text or segment buffer id is unknown or released. |
+| `AUDIO_TAGGING_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
+| `AUDIO_TAGGING_BUFFER_NOT_RECORDING` | The live audio input, live text output or target segment output is not recording. |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
 | `AUDIO_BUFFER_INVALIDATED` | The live audio buffer passed as input was moved into an offline buffer and is no longer valid when the pipeline starts; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `AUDIO_TAGGING_TAG_FAILED` | Live start / tag path failed. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |

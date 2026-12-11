@@ -161,9 +161,14 @@ export interface SeparationEngine {
   /**
    * Live overload on the offline separation engine — mandatory `continuous_frames` segmentation.
    * @throws {Error} `SEPARATION_INVALID_ARGUMENT` — live/offline overload mismatch or bad stem count.
-   * @throws {Error} `SEPARATION_FAILED` — live segment buffer missing or native pipeline failed.
-   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy.
+   * @throws {Error} `SEPARATION_FAILED` — native pipeline failed.
+   * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
+   * @throws {Error} `SEPARATION_BUFFER_NOT_FOUND` — live audio or segment buffer is unknown or released.
+   * @throws {Error} `SEPARATION_BUFFER_KIND_MISMATCH` — a buffer is not the required kind.
+   * @throws {Error} `SEPARATION_BUFFER_NOT_RECORDING` — the live audio input or a stem output is not recording.
+   * @throws {Error} `SEPARATION_SAMPLE_RATE_MISMATCH` — a stem output sample rate differs from the input rate.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
+   * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
    */
   separate(
     audioIn: LiveAudioBufferIdSource,

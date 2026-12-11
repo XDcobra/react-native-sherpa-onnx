@@ -107,7 +107,7 @@ function createPcmPlayer(
 const player = await createPcmPlayer(audioBuffer, { onPosition: (e) => setPlayhead(e.positionUs) });
 ```
 
-Plays an offline or live pipeline audio buffer through the device output, for listening to a decoded file, a TTS result or a recording while it grows. By default it starts at once from the start of the buffer; `startAtUs` and `autoplay` change where and whether it starts. Positions are microseconds from the start of the buffer.
+Plays an offline or live pipeline audio buffer through the device output, for listening to a decoded file, a TTS result or a recording while it grows. A finished live buffer can be played. By default it starts at once from the start of the buffer; `startAtUs` and `autoplay` change where and whether it starts. Positions are microseconds from the start of the buffer.
 
 **`options`** (`PcmPlayerOptions`)
 
@@ -264,12 +264,15 @@ const player = await createPcmPlayer(audioBuffer, {
 | Code | Meaning |
 | --- | --- |
 | `PCM_PLAYER_NOT_FOUND` | Player id not found in native registry |
-| `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startAtUs` or seek position, a non-boolean `autoplay`, or a buffer with more than one channel: playback is mono-only on both platforms) or the native backend could not be set up |
+| `PCM_PLAYER_INVALID_CONFIG` | Invalid create options (for example a negative or non-finite `startAtUs` or seek position, or a non-boolean `autoplay`) or the native backend could not be set up |
+| `PCM_PLAYER_BUFFER_NOT_FOUND` | `createPcmPlayer`: the buffer id is empty, unknown or released |
+| `PCM_PLAYER_BUFFER_KIND_MISMATCH` | `createPcmPlayer`: the id names a buffer of another kind |
+| `PCM_PLAYER_CHANNEL_COUNT_MISMATCH` | `createPcmPlayer`: the buffer is not mono |
 | `PCM_PLAYER_DESTROYED` | A method was called after `destroy()` |
 | `PCM_PLAYER_SEEK_OUT_OF_RANGE` | Seek target is outside current playable range |
 | `PCM_PLAYER_FAILED` | A native call failed (create, pause, resume, seek, restart, status read, output-device enumeration) |
-| `AUDIO_BUFFER_NOT_FOUND` | Referenced audio buffer id does not exist, or an offline buffer was released while the player played it (playback then ends like `AUDIO_BUFFER_SOURCE_MODIFIED` on both platforms: the player stays registered and every later call rejects with this code until you call `destroy()`) |
-| `AUDIO_BUFFER_INVALIDATED` | A live buffer was moved into an offline buffer before playback could start (an id released before that is `AUDIO_BUFFER_NOT_FOUND`), or while `seekTo` / `restart` restarted it (the call rejects with this code instead of `PCM_PLAYER_FAILED`), or while it was playing (playback ends like `AUDIO_BUFFER_SOURCE_MODIFIED` on both platforms: the player stays registered and every later call rejects with this code until you call `destroy()`). A move while a player reads the live buffer is refused instead (`AUDIO_TRANSFER_CURSORS_ACTIVE`), so in practice this is a release; a player that had already read a finished recording to its end (every sample taken from the buffer, not necessarily heard yet) ends normally, on both platforms |
+| `AUDIO_BUFFER_NOT_FOUND` | An offline buffer was released while the player played it (playback then ends like `AUDIO_BUFFER_SOURCE_MODIFIED` on both platforms: the player stays registered and every later call rejects with this code until you call `destroy()`) |
+| `AUDIO_BUFFER_INVALIDATED` | A live buffer was moved into an offline buffer before playback could start (an id released before that is `PCM_PLAYER_BUFFER_NOT_FOUND`), or while `seekTo` / `restart` restarted it (the call rejects with this code instead of `PCM_PLAYER_FAILED`), or while it was playing (playback ends like `AUDIO_BUFFER_SOURCE_MODIFIED` on both platforms: the player stays registered and every later call rejects with this code until you call `destroy()`). A move while a player reads the live buffer is refused instead (`AUDIO_TRANSFER_CURSORS_ACTIVE`), so in practice this is a release; a player that had already read a finished recording to its end (every sample taken from the buffer, not necessarily heard yet) ends normally, on both platforms |
 | `AUDIO_CURSOR_LAG_EXCEEDED` | A live player fell behind the retained ring window (the buffer overwrote samples the player had not read yet, or its spool failed while the player lagged); playback ends like `AUDIO_BUFFER_INVALIDATED`: the player stays registered and every later call rejects with this code until you call `destroy()` |
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | An offline buffer that maps your file (see [audiobuffer-offline.md](audiobuffer-offline.md)) was changed in place; playback ends, the player stays registered and every later call on it (`pause`, `resume`, `seekTo`, `restart`, `getStatus`) rejects with this code on both platforms until you call `destroy()` |
 | `AUDIO_INVALID_ARGUMENT` | Audio buffer id is malformed |

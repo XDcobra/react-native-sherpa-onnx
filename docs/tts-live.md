@@ -113,7 +113,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Synthesize **already-committed** text spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | No effect on a running synthesis: the pipeline keeps running and a span in progress is not cancelled. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`) or `stop()` (`stopped`); rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_LEXICON_MISSING`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
+| `completed` | Resolves on graceful finalize (`completed`), `stop()` (`stopped`), or when the live audio output is finalized while the pipeline runs (`outputFinalized`). A second live `synthesize` on the same engine rejects with `TTS_PIPELINE_ALREADY_RUNNING`. Rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_LEXICON_MISSING`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
 
 ### Stop inside a span
 
@@ -223,12 +223,13 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
 | `TTS_DESTROYED` | A method was called after `destroy()`. |
 | `TTS_PIPELINE_INSTANCE_NOT_FOUND` | Unknown or destroyed TTS engine instance. |
-| `TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Input live text buffer id is missing or unknown. |
-| `TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Output live audio buffer id is missing or unknown. |
+| `TTS_BUFFER_NOT_FOUND` | Input live text, output live audio or segment buffer id is missing, unknown or released. |
+| `TTS_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `AUDIO_BUFFER_INVALIDATED` | The output live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs. |
-| `TTS_PIPELINE_BUFFER_NOT_RECORDING` | The input text buffer or the output audio buffer is not recording. |
-| `TTS_PIPELINE_SAMPLE_RATE_MISMATCH` | Output buffer sample rate does not match the model. |
-| `TTS_PIPELINE_ALREADY_RUNNING` | A pipeline is already running for this engine. |
+| `TTS_BUFFER_NOT_RECORDING` | The input text buffer or the output audio buffer is not recording. |
+| `TTS_SAMPLE_RATE_MISMATCH` | Output buffer sample rate does not match the model. |
+| `TTS_PIPELINE_ALREADY_RUNNING` | A pipeline is already running for this engine; a second start is rejected. |
+| `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
 | `TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED` | Voice cloning in pipeline mode is only supported for Pocket TTS. |
 | `TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND` | Reference audio buffer is unknown or empty. |
 | `TTS_LEXICON_MISSING` | The model has no text frontend (`acceptsText` is `false`) and the options carry no `tokens` / `phonemeCodepoints`: `synthesize` rejects at start. If it still reaches the worker, it is a fatal completion code: the pipeline stops at the first segment. |
