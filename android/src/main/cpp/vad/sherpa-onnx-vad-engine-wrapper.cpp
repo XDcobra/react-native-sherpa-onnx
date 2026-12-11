@@ -152,13 +152,15 @@ class VadEngineWrapper::Impl {
     // window is fed; it scores once). The padding is mapped out of the segment positions again.
     if (VadFlushNeedsPadWindow(isSpeechDetected(), realSinceFlush_)) {
       const std::vector<float> zeros(static_cast<size_t>(windowSize_), 0.0f);
+      // Recorded before the call: a window the engine took in before it threw must still be
+      // mapped out of the segment positions.
+      pads_.push_back({fedSamples_, static_cast<int64_t>(zeros.size())});
+      fedSamples_ += static_cast<int64_t>(zeros.size());
       sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {
         SHERPAONNX_INJECT_OOM("vad", kRun);
         SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, zeros.data(),
                                                       static_cast<int32_t>(zeros.size()));
       });
-      pads_.push_back({fedSamples_, static_cast<int64_t>(zeros.size())});
-      fedSamples_ += static_cast<int64_t>(zeros.size());
     }
     realSinceFlush_ = 0;
     sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {

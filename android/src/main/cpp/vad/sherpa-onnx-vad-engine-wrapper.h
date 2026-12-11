@@ -81,7 +81,10 @@ class VadEngineWrapper {
   VadEngineInitializeResult initialize(const VadEngineConfig& config);
 
   void acceptWaveform(const float* samples, int32_t n);
-  /** Ends the input: a speech start in the last partial window is kept (zero padded, mapped out of positions). */
+  /**
+   * Ends the input: a speech start in the last partial window is kept only when the zero padded
+   * window completes min_speech_duration (the padding is mapped out of positions).
+   */
   void flush();
   void reset();  // Reset + Clear
   bool isSpeechDetected() const;

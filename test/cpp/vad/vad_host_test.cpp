@@ -113,7 +113,7 @@ TEST(VadHost, SpeechStartingInTheLastPartialWindowIsKeptAndClampedToTheInput) {
   // Whole windows of silence, then speech that ends in a partial window. The detector scores a
   // window only once it holds window_size plus a model overlap of samples, so the last samples
   // are unscored at flush time.
-  // Whether it fires depends on the audio, so every 400th offset is tried: some must fire, and
+  // Whether it fires depends on the audio, so every 500th offset is tried: some must fire, and
   // no result may ever reach beyond the real input.
   const int partial = window - 1;  // an input that ends inside a window
   int fired = 0;
