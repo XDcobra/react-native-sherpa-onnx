@@ -649,6 +649,10 @@ export interface TtsEngine {
    * @throws {Error} `TTS_GENERATE_FAILED` — native synthesis failed.
    * @throws {Error} `TTS_LEXICON_MISSING` — plain text was given while `acceptsText` is `false` (no `tokens` / `phonemeCodepoints`).
    * @throws {Error} `TTS_BUFFER_NOT_FOUND` — input text, output audio or reference audio buffer is unknown.
+   * @throws {Error} `TTS_BUFFER_KIND_MISMATCH` — a buffer id is of the wrong kind (e.g. a live buffer where an offline one is required).
+   * @throws {Error} `TTS_BUFFER_EMPTY` — the input text buffer holds no text.
+   * @throws {Error} `TTS_SAMPLE_RATE_MISMATCH` — the output audio buffer's sample rate differs from the model's output rate.
+   * @throws {Error} `TTS_AUDIO_OUT_ALREADY_POPULATED` — the output audio buffer already holds samples.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
    */
   synthesize(
