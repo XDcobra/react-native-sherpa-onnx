@@ -35,7 +35,9 @@ void OfflineLivePipelineWorker::start() {
   stopRequested_.store(false);
 
   try {
-    if (!audioSegmentInputBufferId_.empty()) {
+    // With a text input the segments come from the text buffer's commits: its segment buffer is
+    // only watched (gone fails the pipeline), never read, the same as on Android.
+    if (!audioSegmentInputBufferId_.empty() && !textInput_) {
       std::string err;
       audioCursorId_ = seg_live_create_cursor(audioSegmentInputBufferId_, &err);
       if (audioCursorId_ < 0) {
@@ -396,7 +398,7 @@ bool OfflineLivePipelineWorker::drainNextSegment(DrainedSegment *out) {
 }
 
 void OfflineLivePipelineWorker::attachCommitListener() {
-  if (!audioSegmentInputBufferId_.empty()) {
+  if (!audioSegmentInputBufferId_.empty() && !textInput_) {
     std::string err;
     audioCommitListenerToken_ = seg_live_add_commit_listener(
       audioSegmentInputBufferId_,
