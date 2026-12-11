@@ -50,6 +50,12 @@ namespace sherpaonnx {
 
 using namespace model_detect;
 
+int32_t OnlineSttCtcEncoderChunkFrames(const std::string& modelType, const std::string& modelPath) {
+  if (modelType != "zipformer2_ctc" && modelType != "nemo_ctc") return 0;
+  return sherpaonnx::model_detect::ReadOnnxMetadataInt(
+      modelPath, modelType == "zipformer2_ctc" ? "T" : "window_size", 0);
+}
+
 namespace {
 
 /** Scan model directory for online model type; returns paths map. */
@@ -275,8 +281,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   // The CTC families pass no guard: their chunk size is a metadata integer read from the model
   // file without ONNX Runtime (zipformer2 CTC: T, NeMo CTC: window_size). T-One has none.
   if (modelType == "zipformer2_ctc" || modelType == "nemo_ctc") {
-    encoderChunkFrames = sherpaonnx::model_detect::ReadOnnxMetadataInt(
-        paths.at("model"), modelType == "zipformer2_ctc" ? "T" : "window_size", 0);
+    encoderChunkFrames = OnlineSttCtcEncoderChunkFrames(modelType, paths.at("model"));
   }
 
   const auto ladder = sherpa_onnx::RunProviderLadder(

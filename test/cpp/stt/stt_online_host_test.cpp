@@ -315,6 +315,27 @@ TEST(SttOnlineHost, NemoTransducerGuardReportsWindowSizeAsTheEncoderChunkSize) {
   EXPECT_EQ(r.encoderChunkFrames, 17);
 }
 
+TEST(SttOnlineHost, CtcEncoderChunkFramesComeFromTheModelMetadata) {
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_ctc_chunk";
+  std::filesystem::create_directories(dir);
+  const auto nemo = (dir / "nemo_ctc.onnx").string();
+  const auto zip = (dir / "zipformer2_ctc.onnx").string();
+  {
+    std::ofstream f(nemo, std::ios::binary);
+    f << MetadataOnlyOnnx({{"window_size", "17"}, {"subsampling_factor", "8"}});
+    std::ofstream g(zip, std::ios::binary);
+    g << MetadataOnlyOnnx({{"T", "45"}, {"decode_chunk_len", "32"}});
+  }
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("nemo_ctc", nemo), 17);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("zipformer2_ctc", zip), 45);
+  // The key of the other family is not read; a missing key and other types give 0.
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("zipformer2_ctc", nemo), 0);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("nemo_ctc", zip), 0);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("tone_ctc", nemo), 0);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("nemo_ctc", (dir / "none.onnx").string()), 0);
+  std::filesystem::remove_all(dir);
+}
+
 TEST(SttOnlineHost, UnloadSafeWhenUninitialized) {
   sherpaonnx::OnlineSttWrapper stt;
   stt.unload();

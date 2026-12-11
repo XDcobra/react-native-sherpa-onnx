@@ -27,6 +27,13 @@ namespace sherpaonnx {
  */
 std::string OnlineSttUpstreamModelType(const std::string& modelType);
 
+/**
+ * Encoder chunk size T (feature frames) of a CTC online model, read from its metadata without
+ * ONNX Runtime: zipformer2_ctc "T", nemo_ctc "window_size". 0 for any other type (T-One has
+ * none) or when the key is missing.
+ */
+int32_t OnlineSttCtcEncoderChunkFrames(const std::string& modelType, const std::string& modelPath);
+
 struct OnlineSttInitResult {
     bool success = false;
     std::string error;
