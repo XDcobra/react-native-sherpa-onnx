@@ -1,5 +1,7 @@
 #include "SherpaOnnx+StreamingPipeline.h"
 
+#include <deque>
+
 // Global streaming pipeline registry definition
 std::unordered_map<std::string, std::shared_ptr<StreamingPipelineWorker>> g_streaming_pipelines;
 std::mutex g_streaming_pipeline_mutex;
@@ -16,6 +18,10 @@ void so_mark_streaming_pipeline_stop_requested(
 	if (worker != nullptr) {
 		try {
 			const StreamingPipelineStatus status = worker->getStatus();
+			if (!status.isRunning) {
+				// Already ended: nothing reads the request again, so it would only leak.
+				return;
+			}
 			request.errorBeforeStop = status.error;
 			request.errorCodeBeforeStop = status.errorCode;
 		} catch (...) {
@@ -54,14 +60,20 @@ std::deque<std::string> g_finished_streaming_pipeline_order;
 
 void so_record_finished_streaming_pipeline(
     const std::string &pipelineId,
-    const StreamingPipelineStatus &finalStatus) {
+    const StreamingPipelineStatus &finalStatus,
+    bool onlyIfAbsent) {
 	if (pipelineId.empty()) {
 		return;
 	}
 	StreamingPipelineStatus status = finalStatus;
 	status.isRunning = false;
 	std::lock_guard<std::mutex> lock(g_finished_streaming_pipelines_mutex);
-	if (g_finished_streaming_pipelines.find(pipelineId) == g_finished_streaming_pipelines.end()) {
+	const bool known =
+	    g_finished_streaming_pipelines.find(pipelineId) != g_finished_streaming_pipelines.end();
+	if (known && onlyIfAbsent) {
+		return;
+	}
+	if (!known) {
 		g_finished_streaming_pipeline_order.push_back(pipelineId);
 		while (g_finished_streaming_pipeline_order.size() > kMaxFinishedStreamingPipelines) {
 			g_finished_streaming_pipelines.erase(g_finished_streaming_pipeline_order.front());
@@ -83,4 +95,45 @@ bool so_find_finished_streaming_pipeline(
 		*finalStatus = it->second;
 	}
 	return true;
+}
+
+StreamingPipelineStatus so_streaming_pipeline_final_status(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker) {
+	StreamingPipelineStatus status;
+	if (worker != nullptr) {
+		try {
+			status = worker->getStatus();
+		} catch (...) {
+		}
+	}
+	status.isRunning = false;
+	std::lock_guard<std::mutex> lock(g_streaming_pipeline_stop_requests_mutex);
+	auto it = g_streaming_pipeline_stop_requests.find(pipelineId);
+	if (it != g_streaming_pipeline_stop_requests.end()) {
+		status.error = it->second.errorBeforeStop;
+		status.errorCode = status.error.empty() ? std::string() : it->second.errorCodeBeforeStop;
+	}
+	return status;
+}
+
+void so_record_stopped_streaming_pipeline(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker) {
+	so_record_finished_streaming_pipeline(
+	    pipelineId, so_streaming_pipeline_final_status(pipelineId, worker), true);
+}
+
+void so_finished_streaming_pipeline_rejection(
+    const std::string &pipelineId,
+    const StreamingPipelineStatus &finished,
+    std::string *code,
+    std::string *message) {
+	if (finished.error.empty()) {
+		*code = "PIPELINE_NOT_RUNNING";
+		*message = "Streaming pipeline '" + pipelineId + "' already finished";
+		return;
+	}
+	*code = finished.errorCode.empty() ? std::string("PIPELINE_FAILED") : finished.errorCode;
+	*message = finished.error;
 }

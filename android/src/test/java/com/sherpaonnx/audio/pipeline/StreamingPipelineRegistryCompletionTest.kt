@@ -51,25 +51,140 @@ class StreamingPipelineRegistryCompletionTest {
     assertTrue("completion timed out", done.await(3, TimeUnit.SECONDS))
     assertEquals(listOf(posterThreadName), callbackThread.toList())
     // release happens on poster thread after callback
-    assertNull(StreamingPipelineRegistry.get("pipe_immediate"))
+    awaitRemoved("pipe_immediate")
   }
 
   @Test
-  fun controlCallsAfterCompletion_areNoOps_unknownIdsStayUnknown() {
+  fun controlCallsAfterCompletion_stopAndStatusResolve_flushAndResetReject() {
     val done = CountDownLatch(1)
     StreamingPipelineRegistry.completionPoster = { block -> block() }
     StreamingPipelineRegistry.registerAndStart(ImmediateFinishWorker("pipe_done")) { done.countDown() }
     assertTrue(done.await(3, TimeUnit.SECONDS))
-    assertNull(StreamingPipelineRegistry.get("pipe_done"))
+    awaitRemoved("pipe_done")
 
     StreamingPipelineRegistry.stop("pipe_done")
-    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_done").get(1, TimeUnit.SECONDS))
-    assertEquals(Unit, StreamingPipelineRegistry.reset("pipe_done").get(1, TimeUnit.SECONDS))
+    StreamingPipelineRegistry.stop("pipe_done")
+    assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_done")?.isRunning)
     assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_done")?.isRunning)
 
-    assertTrue(StreamingPipelineRegistry.flush("pipe_unknown").isCompletedExceptionally)
-    assertTrue(StreamingPipelineRegistry.reset("pipe_unknown").isCompletedExceptionally)
+    val flushError = rejection(StreamingPipelineRegistry.flush("pipe_done"))
+    assertTrue(flushError is PipelineNotRunningException)
+    assertEquals("PIPELINE_NOT_RUNNING", (flushError as PipelineNotRunningException).code)
+    val resetError = rejection(StreamingPipelineRegistry.reset("pipe_done"))
+    assertEquals("PIPELINE_NOT_RUNNING", (resetError as PipelineNotRunningException).code)
+
+    assertTrue(rejection(StreamingPipelineRegistry.flush("pipe_unknown")) is PipelineNotFoundException)
+    assertTrue(rejection(StreamingPipelineRegistry.reset("pipe_unknown")) is PipelineNotFoundException)
     assertNull(StreamingPipelineRegistry.getStatus("pipe_unknown"))
+  }
+
+  @Test
+  fun flushAfterFailure_rejectsWithStoredErrorCode() {
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    StreamingPipelineRegistry.registerAndStart(
+      ImmediateFinishWorker("pipe_failed", error = "out of memory", errorCode = "PUNCTUATION_OUT_OF_MEMORY"),
+    ) { done.countDown() }
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    awaitRemoved("pipe_failed")
+
+    val status = StreamingPipelineRegistry.getStatus("pipe_failed")
+    assertEquals("PUNCTUATION_OUT_OF_MEMORY", status?.errorCode)
+    val flushError = rejection(StreamingPipelineRegistry.flush("pipe_failed")) as PipelineNotRunningException
+    assertEquals("PUNCTUATION_OUT_OF_MEMORY", flushError.code)
+    val resetError = rejection(StreamingPipelineRegistry.reset("pipe_failed")) as PipelineNotRunningException
+    assertEquals("PUNCTUATION_OUT_OF_MEMORY", resetError.code)
+  }
+
+  @Test
+  fun removeOnStopPath_recordsFinishedState() {
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_stop_path")
+    StreamingPipelineRegistry.registerAndStart(worker)
+    StreamingPipelineRegistry.stop("pipe_stop_path")
+    StreamingPipelineRegistry.remove("pipe_stop_path")
+
+    assertNull(StreamingPipelineRegistry.get("pipe_stop_path"))
+    assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_stop_path")?.isRunning)
+    assertEquals(
+      "PIPELINE_NOT_RUNNING",
+      (rejection(StreamingPipelineRegistry.flush("pipe_stop_path")) as PipelineNotRunningException).code,
+    )
+    worker.allowFinish()
+  }
+
+  @Test
+  fun errorAfterStopOnStopPath_isRecordedAsStopped() {
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_stop_path_err")
+    StreamingPipelineRegistry.registerAndStart(worker)
+    StreamingPipelineRegistry.stop("pipe_stop_path_err")
+    worker.error = "aborted by stop"
+    worker.errorCode = "STT_FAILED"
+    StreamingPipelineRegistry.remove("pipe_stop_path_err")
+
+    assertNull(StreamingPipelineRegistry.getStatus("pipe_stop_path_err")?.error)
+    assertEquals(
+      "PIPELINE_NOT_RUNNING",
+      (rejection(StreamingPipelineRegistry.reset("pipe_stop_path_err")) as PipelineNotRunningException).code,
+    )
+    worker.allowFinish()
+  }
+
+  @Test
+  fun errorBeforeStop_isKeptInFinishedStatus() {
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_err_stop_status")
+    worker.error = "out of memory"
+    worker.errorCode = "STT_OUT_OF_MEMORY"
+    StreamingPipelineRegistry.registerAndStart(worker) { done.countDown() }
+    StreamingPipelineRegistry.stop("pipe_err_stop_status")
+    worker.allowFinish()
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    awaitRemoved("pipe_err_stop_status")
+
+    val status = StreamingPipelineRegistry.getStatus("pipe_err_stop_status")
+    assertEquals("STT_OUT_OF_MEMORY", status?.errorCode)
+    assertEquals(
+      "STT_OUT_OF_MEMORY",
+      (rejection(StreamingPipelineRegistry.flush("pipe_err_stop_status")) as PipelineNotRunningException).code,
+    )
+  }
+
+  @Test
+  fun errorAfterStop_isNotKeptInFinishedStatus() {
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_stop_err_status")
+    StreamingPipelineRegistry.registerAndStart(worker) { done.countDown() }
+    StreamingPipelineRegistry.stop("pipe_stop_err_status")
+    worker.error = "aborted by stop"
+    worker.errorCode = "STT_FAILED"
+    worker.allowFinish()
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    awaitRemoved("pipe_stop_err_status")
+
+    assertNull(StreamingPipelineRegistry.getStatus("pipe_stop_err_status")?.error)
+    assertEquals(
+      "PIPELINE_NOT_RUNNING",
+      (rejection(StreamingPipelineRegistry.flush("pipe_stop_err_status")) as PipelineNotRunningException).code,
+    )
+  }
+
+  @Test
+  fun finishedStates_areBounded_oldestIsEvicted() {
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    for (i in 0..256) {
+      val id = "pipe_evict_$i"
+      StreamingPipelineRegistry.registerAndStart(ImmediateFinishWorker(id))
+      awaitRemoved(id)
+    }
+    // 257 finished pipelines: the first is dropped and unknown again, the second is still kept.
+    assertNull(StreamingPipelineRegistry.getStatus("pipe_evict_0"))
+    assertTrue(rejection(StreamingPipelineRegistry.flush("pipe_evict_0")) is PipelineNotFoundException)
+    assertNotNull(StreamingPipelineRegistry.getStatus("pipe_evict_1"))
+    assertNotNull(StreamingPipelineRegistry.getStatus("pipe_evict_256"))
   }
 
   @Test
@@ -135,9 +250,31 @@ class StreamingPipelineRegistryCompletionTest {
     assertEquals("stopped", got[0].reason)
   }
 
+  /** Waits until the registry dropped the pipeline (the completion callback runs before that). */
+  private fun awaitRemoved(pipelineId: String) {
+    val deadline = System.currentTimeMillis() + 3000
+    while (StreamingPipelineRegistry.get(pipelineId) != null) {
+      assertTrue("pipeline $pipelineId was not removed", System.currentTimeMillis() < deadline)
+      Thread.sleep(5)
+    }
+  }
+
+  private fun rejection(future: CompletableFuture<Unit>): Throwable {
+    assertTrue("expected a rejected future", future.isCompletedExceptionally)
+    return try {
+      future.get(1, TimeUnit.SECONDS)
+      fail("expected a rejected future")
+      throw IllegalStateException()
+    } catch (e: java.util.concurrent.ExecutionException) {
+      e.cause!!
+    }
+  }
+
   /** Finishes as soon as [start] is called (fast-complete path that triggered the crash). */
   private class ImmediateFinishWorker(
     override val pipelineId: String,
+    private val error: String? = null,
+    private val errorCode: String? = null,
   ) : StreamingPipelineWorker {
     private val running = AtomicBoolean(true)
     private val released = AtomicBoolean(false)
@@ -162,6 +299,8 @@ class StreamingPipelineRegistryCompletionTest {
       chunksProcessed = 1,
       unitsRead = 0,
       unitsWritten = 0,
+      error = error,
+      errorCode = errorCode,
     )
 
     override fun release() {

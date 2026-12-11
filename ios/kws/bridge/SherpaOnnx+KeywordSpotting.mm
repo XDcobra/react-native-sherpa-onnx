@@ -263,6 +263,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       }
     }
     if (staleWorker) {
+      so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
       staleWorker->release();
     }
     std::lock_guard<std::mutex> lock(g_kws_mutex);
@@ -458,6 +459,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
       }
       if (worker) {
         worker->stop();
+        so_record_stopped_streaming_pipeline(pipelineId, worker);
       }
     }
 

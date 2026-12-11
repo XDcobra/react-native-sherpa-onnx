@@ -79,7 +79,15 @@ void so_start_streaming_pipeline_completion_watcher(
     });
 
     // Tombstone before the registry entry goes: a control call in between finds one or the other.
-    so_record_finished_streaming_pipeline(pipelineId, status);
+    // Only a run that ended in error keeps its error; the completion event above is unchanged.
+    {
+      StreamingPipelineStatus finalStatus = status;
+      if (reason != "error") {
+        finalStatus.error.clear();
+        finalStatus.errorCode.clear();
+      }
+      so_record_finished_streaming_pipeline(pipelineId, finalStatus, true);
+    }
     {
       std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
       auto it = g_streaming_pipelines.find(pipelineId);
@@ -87,6 +95,8 @@ void so_start_streaming_pipeline_completion_watcher(
         g_streaming_pipelines.erase(it);
       }
     }
+    // A stop that arrived after the worker ended left a request nobody reads.
+    so_take_streaming_pipeline_stop_requested(pipelineId);
     worker->release();
   }).detach();
 }

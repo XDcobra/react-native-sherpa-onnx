@@ -23,6 +23,7 @@ import com.sherpaonnx.pcm.PcmPlayerService
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
+import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.alignment.facade.SherpaOnnxAlignmentHelper
 import com.sherpaonnx.archive.core.SherpaOnnxExtractionNotificationHelper
@@ -9397,7 +9398,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         StreamingPipelineRegistry.flush(pipelineId).whenComplete { _, error ->
           if (error != null) {
             promise.reject(
-              if (error is PipelineNotFoundException) "PIPELINE_NOT_FOUND" else "PIPELINE_FLUSH_FAILED",
+              when (error) {
+                is PipelineNotFoundException -> "PIPELINE_NOT_FOUND"
+                is PipelineNotRunningException -> error.code
+                else -> "PIPELINE_FLUSH_FAILED"
+              },
               error.message,
               error,
             )
@@ -9417,7 +9422,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         StreamingPipelineRegistry.reset(pipelineId).whenComplete { _, error ->
           if (error != null) {
             promise.reject(
-              if (error is PipelineNotFoundException) "PIPELINE_NOT_FOUND" else "PIPELINE_RESET_FAILED",
+              when (error) {
+                is PipelineNotFoundException -> "PIPELINE_NOT_FOUND"
+                is PipelineNotRunningException -> error.code
+                else -> "PIPELINE_RESET_FAILED"
+              },
               error.message,
               error,
             )

@@ -12,6 +12,17 @@
 #include "../core/SherpaOnnx+StreamingPipeline.h"
 #include <string>
 
+// A flush or reset on a pipeline that already finished rejects like the JS handle: with the
+// stored error code when it failed, otherwise PIPELINE_NOT_RUNNING.
+static void SherpaOnnxRejectFinishedPipelineControl(
+    RCTPromiseRejectBlock reject, NSString *pipelineId, const StreamingPipelineStatus &finished)
+{
+    std::string code, message;
+    so_finished_streaming_pipeline_rejection(std::string([pipelineId UTF8String]), finished, &code, &message);
+    reject([NSString stringWithUTF8String:code.c_str()] ?: @"PIPELINE_NOT_RUNNING",
+           [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished", nil);
+}
+
 @implementation SherpaOnnx (StreamingPipelineControl)
 
 - (void)stopStreamingPipeline:(NSString *)pipelineId
@@ -39,12 +50,8 @@
     // Stop (join) first, then drop the registry entry: a destroy that runs meanwhile still
     // finds the worker and waits for its stop instead of unloading the engine under it.
     worker->stop();
-    StreamingPipelineStatus finalStatus;
-    try {
-        finalStatus = worker->getStatus();
-    } catch (...) {
-    }
-    so_record_finished_streaming_pipeline(pid, finalStatus);
+    // The completion watcher may have recorded the final state already; that one wins.
+    so_record_stopped_streaming_pipeline(pid, worker);
     {
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(pid);
@@ -66,8 +73,9 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
-            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]))) {
-                resolve(nil); // already finished: nothing left to flush or reset
+            StreamingPipelineStatus finished;
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
+                SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
                 return;
             }
             reject(@"PIPELINE_NOT_FOUND",
@@ -75,6 +83,14 @@
             return;
         }
         worker = it->second;
+    }
+
+    if (!worker->isRunning()) {
+        // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
+        SherpaOnnxRejectFinishedPipelineControl(
+            reject, pipelineId,
+            so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker));
+        return;
     }
 
     try {
@@ -98,8 +114,9 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
-            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]))) {
-                resolve(nil); // already finished: nothing left to flush or reset
+            StreamingPipelineStatus finished;
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
+                SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
                 return;
             }
             reject(@"PIPELINE_NOT_FOUND",
@@ -107,6 +124,14 @@
             return;
         }
         worker = it->second;
+    }
+
+    if (!worker->isRunning()) {
+        // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
+        SherpaOnnxRejectFinishedPipelineControl(
+            reject, pipelineId,
+            so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker));
+        return;
     }
 
     try {

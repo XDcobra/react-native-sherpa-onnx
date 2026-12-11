@@ -54,6 +54,7 @@ void StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   while (worker->isRunning() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(20ms);
   }
+  so_record_stopped_streaming_pipeline(pipelineId, worker);
   worker->release();
 }
 

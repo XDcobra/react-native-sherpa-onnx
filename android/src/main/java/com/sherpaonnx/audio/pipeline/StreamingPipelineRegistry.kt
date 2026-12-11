@@ -7,6 +7,24 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val PIPELINE_COMPLETION_POLL_MS = 20L
 
+/** The id is neither live nor finished: it never existed (module code `PIPELINE_NOT_FOUND`). */
+class PipelineNotFoundException(pipelineId: String) :
+  IllegalArgumentException("Streaming pipeline '$pipelineId' not found")
+
+/**
+ * A control call (flush, reset) reached a pipeline that already finished. [errorCode] and
+ * [failure] are set when it ended with an error; otherwise the module code is `PIPELINE_NOT_RUNNING`.
+ */
+class PipelineNotRunningException(
+  pipelineId: String,
+  val failure: String?,
+  val errorCode: String?,
+) : IllegalStateException(failure ?: "Streaming pipeline '$pipelineId' already finished") {
+  /** The code a rejected control promise carries. */
+  val code: String
+    get() = if (failure.isNullOrBlank()) "PIPELINE_NOT_RUNNING" else errorCode ?: "PIPELINE_FAILED"
+}
+
 /**
  * Tracks live [StreamingPipelineWorker] instances and notifies completion.
  *
@@ -15,10 +33,6 @@ private const val PIPELINE_COMPLETION_POLL_MS = 20L
  * ForkJoinPool races DestructorThread and aborts with
  * `JNI DETECTED ERROR … jobject is an invalid local reference` in `DeleteGlobalRef`.
  */
-/** The id is neither live nor finished: it never existed (module code `PIPELINE_NOT_FOUND`). */
-class PipelineNotFoundException(pipelineId: String) :
-  IllegalArgumentException("Streaming pipeline '$pipelineId' not found")
-
 object StreamingPipelineRegistry {
   private val pipelines = ConcurrentHashMap<String, StreamingPipelineWorker>()
   private val completionCallbacks =
@@ -31,8 +45,9 @@ object StreamingPipelineRegistry {
 
   /**
    * Final status of pipelines that left the registry (completed, stopped or removed), newest
-   * last, bounded. A control call that arrives after the pipeline finished (a stop that raced
-   * the completion) resolves as a no-op instead of "not found"; unknown ids stay unknown.
+   * last, bounded. A stop or status call that arrives after the pipeline finished (a stop that
+   * raced the completion) resolves instead of "not found"; flush and reset reject like the JS
+   * handle ([PipelineNotRunningException]); unknown ids stay unknown.
    */
   private const val MAX_FINISHED_PIPELINES = 256
   private val finishedPipelines = object : LinkedHashMap<String, StreamingPipelineStatus>() {
@@ -105,7 +120,8 @@ object StreamingPipelineRegistry {
         )
       }
 
-      val stopRequest = stopRequested.remove(worker.pipelineId)
+      // Kept until the removal below, so a flush or reset in between still sees the stop.
+      val stopRequest = stopRequested[worker.pipelineId]
       val errorBeforeStop = stopRequest?.errorBeforeStop?.takeIf { it.isNotBlank() }
       val codeBeforeStop = stopRequest?.errorCodeBeforeStop
       val failedBeforeStop = errorBeforeStop != null
@@ -127,11 +143,18 @@ object StreamingPipelineRegistry {
       )
 
       val callback = completionCallbacks.remove(worker.pipelineId)
+      // Same view the completion event reports: only a run that ended in error keeps its error.
+      val finalStatus = status.copy(
+        isRunning = false,
+        error = completion.error.takeIf { reason == "error" },
+        errorCode = completion.errorCode.takeIf { reason == "error" },
+      )
       completionPoster {
         try {
           callback?.invoke(completion)
         } finally {
-          remove(worker.pipelineId)
+          remove(worker.pipelineId, finalStatus)
+          stopRequested.remove(worker.pipelineId)
         }
       }
     }
@@ -151,46 +174,74 @@ object StreamingPipelineRegistry {
     } catch (_: Exception) {
       null
     }
-    stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode))
+    // A worker that already ended (waiting for its removal) never reads the request again.
+    if (before?.isRunning != false) {
+      stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode))
+    }
     worker.stop()
   }
 
   fun flush(pipelineId: String): CompletableFuture<Unit> {
     val worker = pipelines[pipelineId]
       ?: return notFoundOrFinished(pipelineId)
+    // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
+    if (!worker.isRunning) return rejectFinished(pipelineId, finalStatusOf(pipelineId, worker))
     return worker.flush()
   }
 
   fun reset(pipelineId: String): CompletableFuture<Unit> {
     val worker = pipelines[pipelineId]
       ?: return notFoundOrFinished(pipelineId)
+    if (!worker.isRunning) return rejectFinished(pipelineId, finalStatusOf(pipelineId, worker))
     return worker.reset()
   }
 
-  private fun notFoundOrFinished(pipelineId: String): CompletableFuture<Unit> =
-    if (getFinishedStatus(pipelineId) != null) {
-      CompletableFuture.completedFuture(Unit)
-    } else {
-      CompletableFuture<Unit>().also {
+  private fun notFoundOrFinished(pipelineId: String): CompletableFuture<Unit> {
+    val finished = getFinishedStatus(pipelineId)
+      ?: return CompletableFuture<Unit>().also {
         it.completeExceptionally(PipelineNotFoundException(pipelineId))
       }
+    return rejectFinished(pipelineId, finished)
+  }
+
+  private fun rejectFinished(pipelineId: String, finished: StreamingPipelineStatus): CompletableFuture<Unit> =
+    CompletableFuture<Unit>().also {
+      it.completeExceptionally(
+        PipelineNotRunningException(pipelineId, finished.error?.takeIf { e -> e.isNotBlank() }, finished.errorCode),
+      )
     }
 
   fun getStatus(pipelineId: String): StreamingPipelineStatus? {
     return pipelines[pipelineId]?.getStatus() ?: getFinishedStatus(pipelineId)
   }
 
-  fun remove(pipelineId: String) {
-    val worker = pipelines.remove(pipelineId) ?: return
-    val finalStatus = try {
-      worker.getStatus().copy(isRunning = false)
+  private fun finalStatusOf(pipelineId: String, worker: StreamingPipelineWorker): StreamingPipelineStatus =
+    try {
+      val live = worker.getStatus().copy(isRunning = false)
+      // A pipeline that ends after a stop request ends as "stopped": only an error from before the stop counts.
+      val stop = stopRequested[pipelineId]
+      if (stop == null) {
+        live
+      } else {
+        val before = stop.errorBeforeStop?.takeIf { it.isNotBlank() }
+        live.copy(error = before, errorCode = if (before != null) stop.errorCodeBeforeStop else null)
+      }
     } catch (_: Exception) {
       StreamingPipelineStatus(
         isRunning = false, chunksProcessed = 0, unitsRead = 0, unitsWritten = 0, error = null,
       )
     }
-    synchronized(finishedPipelines) { finishedPipelines[pipelineId] = finalStatus }
-    worker.release()
+
+  /**
+   * Drops the pipeline and keeps its final status (the live status, or [finalStatus] when the
+   * caller already knows the adjusted one). The status is recorded before the entry goes, so a
+   * control call in between finds one or the other.
+   */
+  fun remove(pipelineId: String, finalStatus: StreamingPipelineStatus? = null) {
+    val worker = pipelines[pipelineId] ?: return
+    val status = finalStatus ?: finalStatusOf(pipelineId, worker)
+    synchronized(finishedPipelines) { finishedPipelines[pipelineId] = status }
+    if (pipelines.remove(pipelineId, worker)) worker.release()
   }
 
   fun clear() {

@@ -9,7 +9,6 @@
 #include <mutex>
 #include <new>
 #include <string>
-#include <deque>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -86,13 +85,33 @@ bool so_take_streaming_pipeline_stop_requested(
     StreamingPipelineStopRequest *request = nullptr);
 
 // Finished-pipeline tombstones. A pipeline that completed (or was stopped) leaves the registry,
-// but control calls that arrive afterwards (a stop that raced the completion) must still resolve
-// as no-ops. The set is bounded (oldest dropped first); ids that are not in it and not in the
-// registry are unknown and keep PIPELINE_NOT_FOUND.
+// but control calls that arrive afterwards (a stop that raced the completion) must still answer
+// the same way: stop and status resolve, flush and reset reject (PIPELINE_NOT_RUNNING, or the
+// stored error code of a failed pipeline). The set is bounded; ids that are not in it and not in
+// the registry are unknown and keep PIPELINE_NOT_FOUND.
+// With onlyIfAbsent an existing record is kept (the completion path owns the final state).
 void so_record_finished_streaming_pipeline(
     const std::string &pipelineId,
-    const StreamingPipelineStatus &finalStatus);
+    const StreamingPipelineStatus &finalStatus,
+    bool onlyIfAbsent = false);
 // Returns true when the id finished; fills the final status (isRunning is false).
 bool so_find_finished_streaming_pipeline(
     const std::string &pipelineId,
     StreamingPipelineStatus *finalStatus = nullptr);
+// Final status of a worker that is stopped or finished: like the completion event, only an
+// error that existed before a stop request counts, an error caused by the stop itself does not.
+StreamingPipelineStatus so_streaming_pipeline_final_status(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+// Records the final status of a worker that is stopped and dropped from the registry outside the
+// control path (destroy or replace). Call after the worker was stopped; keeps an existing record.
+void so_record_stopped_streaming_pipeline(
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker);
+// Module code and message of a flush or reset that reaches a finished pipeline: the stored
+// error code (PIPELINE_FAILED when it has none) of a failed pipeline, otherwise PIPELINE_NOT_RUNNING.
+void so_finished_streaming_pipeline_rejection(
+    const std::string &pipelineId,
+    const StreamingPipelineStatus &finished,
+    std::string *code,
+    std::string *message);
