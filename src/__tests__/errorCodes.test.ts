@@ -56,7 +56,11 @@ describe('error code families', () => {
   it('maps a native reader rejection onto error.code', async () => {
     await expect(
       callNative(() =>
-        Promise.reject(new Error('READER_NO_STRUCTURE: no reading structure'))
+        Promise.reject(
+          Object.assign(new Error('no reading structure'), {
+            code: 'READER_NO_STRUCTURE',
+          })
+        )
       )
     ).rejects.toMatchObject({ code: 'READER_NO_STRUCTURE' });
   });

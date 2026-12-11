@@ -117,7 +117,9 @@ describe('reader ocr', () => {
       ''
     );
     mockNative.loadReaderRecognition.mockRejectedValue(
-      new Error('READER_SIDECAR_MISMATCH: another document')
+      Object.assign(new Error('another document'), {
+        code: 'READER_SIDECAR_MISMATCH',
+      })
     );
     await expect(
       loadReaderRecognition(DOC as never, dest)

@@ -367,16 +367,8 @@ function mapNativeChunkedForcedCtcError(
       ? error.message.trim()
       : messageFromObject;
 
-  const codeFromMessage = (() => {
-    const idx = messageFromError.indexOf(':');
-    if (idx <= 0) {
-      return '';
-    }
-    return messageFromError.slice(0, idx).trim();
-  })();
-
-  const normalizedCode =
-    codeFromObject.length > 0 ? codeFromObject : codeFromMessage;
+  // Native rejections carry their code apart (`error.code`); the message is never parsed.
+  const normalizedCode = codeFromObject;
 
   if (normalizedCode === 'ALIGNMENT_OUT_OF_MEMORY') {
     return createChunkedForcedCtcError(

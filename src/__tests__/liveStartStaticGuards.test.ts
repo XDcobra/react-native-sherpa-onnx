@@ -186,7 +186,7 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
   it('no Kotlin or iOS code parses error text for a code beyond the listed uses', () => {
     const found: Record<string, number> = {};
     const files = [...walk(J), ...walk('ios')].filter((f) =>
-      /\.(kt|mm|m|h|hpp|cpp)$/.test(f)
+      /\.(kt|java|mm|m|swift|h|hpp|cpp)$/.test(f)
     );
     for (const file of files) {
       const src = read(file);

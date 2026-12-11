@@ -138,7 +138,9 @@ describe('reader api', () => {
 
   it('maps native reader error codes', async () => {
     mockNative.createReaderDocument.mockRejectedValue(
-      new Error('READER_NO_STRUCTURE: Text buffer has no reading structure')
+      Object.assign(new Error('Text buffer has no reading structure'), {
+        code: 'READER_NO_STRUCTURE',
+      })
     );
     await expect(
       createReaderDocument({ text: 'txt_off_1', documentKey: 'k' })

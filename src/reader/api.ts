@@ -66,11 +66,9 @@ function readerError(code: string, message: string): Error {
 
 function nativeCode(err: unknown): string | undefined {
   const code = (err as { code?: unknown } | null)?.code;
-  if (typeof code === 'string' && code.startsWith('READER_')) {
-    return code;
-  }
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /^(READER_[A-Z_]+)/.exec(msg)?.[1];
+  return typeof code === 'string' && code.startsWith('READER_')
+    ? code
+    : undefined;
 }
 
 /** @internal Maps `READER_*` rejections onto `error.code`. */

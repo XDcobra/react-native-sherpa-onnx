@@ -36,11 +36,11 @@ describe('nativeErrorToPreview', () => {
     expect(err.cause).toBe(native);
   });
 
-  it('reads the code from a message prefixed with it', () => {
+  it('never reads a code out of the message text', () => {
     const err = nativeErrorToPreview(
       new Error('VIDEO_BUFFER_NOT_FOUND: no such buffer')
     );
-    expect(err.code).toBe(VideoBufferErrorCode.BUFFER_NOT_FOUND);
+    expect(err.code).toBe(VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE);
   });
 
   it('maps description checks to VIDEO_PREVIEW_INVALID_ARGUMENT', () => {

@@ -149,13 +149,7 @@ export function nativeErrorToPreview(e: unknown): VideoPreviewError {
     return e;
   }
   const err = e as { code?: string; message?: string };
-  // The composition checks shared with `exportVideo` throw plain errors whose
-  // message starts with their code.
-  const prefixed =
-    typeof err.message === 'string'
-      ? /^([A-Z][A-Z0-9_]+):/.exec(err.message)?.[1]
-      : undefined;
-  const raw = err.code ?? prefixed;
+  const raw = err.code;
   if (raw != null && ARGUMENT_CODES.has(raw)) {
     return new VideoPreviewError(
       VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_ARGUMENT,
