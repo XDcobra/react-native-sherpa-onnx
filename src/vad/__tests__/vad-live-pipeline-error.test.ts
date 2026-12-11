@@ -82,11 +82,17 @@ describe('VAD live pipeline errors', () => {
     mockStopVadPipeline.mockResolvedValue(undefined);
   });
 
-  it('settles completed after stop() from the native streamingPipelineCompleted', async () => {
-    const { handle } = await startLive();
+  it('settles completed after stop() with the worker summary that follows the native completion', async () => {
+    const { instanceId, handle } = await startLive();
     await handle.stop();
-    // stop() dropped the vadEvent listener: a late vadEvent no longer settles anything.
-    expect(mockListeners.some((l) => l.name === 'vadEvent')).toBe(false);
+    // Speech-state and error vadEvents are dropped after stop(); the summary is still taken.
+    emit({
+      type: 'pipeline.error',
+      instanceId,
+      pipelineId: 'vad-p1',
+      error: 'stopped mid-chunk',
+      errorCode: 'VAD_INTERNAL_ERROR',
+    });
     emit(
       {
         pipelineId: 'vad-p1',
@@ -99,13 +105,60 @@ describe('VAD live pipeline errors', () => {
       },
       'streamingPipelineCompleted'
     );
+    await Promise.resolve();
+    await Promise.resolve();
+    emit({
+      type: 'pipeline.completed',
+      instanceId,
+      pipelineId: 'vad-p1',
+      summary: {
+        chunksProcessed: 4,
+        unitsRead: 6400,
+        unitsWritten: 1,
+        segmentCount: 1,
+        speechDurationUs: 320000,
+      },
+    });
     await expect(handle.completed).resolves.toEqual({
       chunksProcessed: 4,
       unitsRead: 6400,
       unitsWritten: 1,
-      segmentCount: 0,
-      speechDurationUs: 0,
+      segmentCount: 1,
+      speechDurationUs: 320000,
     });
+    expect(mockListeners.some((l) => l.name === 'vadEvent')).toBe(false);
+  });
+
+  it('settles with the completion counts when no worker summary follows', async () => {
+    jest.useFakeTimers();
+    try {
+      const { handle } = await startLive();
+      await handle.stop();
+      emit(
+        {
+          pipelineId: 'vad-p1',
+          reason: 'stopped',
+          chunksProcessed: 4,
+          unitsRead: 6400,
+          unitsWritten: 1,
+          error: null,
+          errorCode: null,
+        },
+        'streamingPipelineCompleted'
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(500);
+      await expect(handle.completed).resolves.toEqual({
+        chunksProcessed: 4,
+        unitsRead: 6400,
+        unitsWritten: 1,
+        segmentCount: 0,
+        speechDurationUs: 0,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('rejects completed with the code of a native completion that failed', async () => {

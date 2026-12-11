@@ -54,6 +54,11 @@ import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 let vadInstanceCounter = 0;
 const SEGMENT_PAGE_SIZE = 4096;
+/**
+ * How long a live VAD handle whose native completion came first waits for the worker's own
+ * summary (segmentCount, speechDurationUs) before it settles with the completion's counts.
+ */
+const VAD_SUMMARY_GRACE_MS = 500;
 
 type OfflineVadNativeSummary = {
   chunksProcessed: number;
@@ -341,6 +346,9 @@ export async function createStreamingVad(
         // 'stopped'), the same as every other pipeline handle.
         const nativeCompletion =
           createStreamingPipelineCompletionPromise(pipelineId);
+        // stop() was called: speech-state and error vadEvents are dropped from then on (the
+        // native completion decides how the pipeline ended); the worker's summary is still taken.
+        let stopping = false;
         const completed = new Promise<VadSummary>((resolveRaw, rejectRaw) => {
           let settled = false;
           const resolve = (summary: VadSummary) => {
@@ -353,12 +361,30 @@ export async function createStreamingVad(
             settled = true;
             rejectRaw(error);
           };
+          // The worker's own summary (vadEvent pipeline.completed, with segmentCount and
+          // speechDurationUs). A worker that ends by stop(), a replace or a destroy sends it too,
+          // but it can reach JS just after the native completion (the completion watcher sees
+          // the worker stop before its thread sent the summary).
+          let onSummary: ((summary: VadSummary) => void) | null = null;
           nativeCompletion.then(
             (completion) => {
-              if (removeVadEvent) removeVadEvent();
               if (activePipelineId === pipelineId) activePipelineId = null;
-              // Without the worker's own summary: the counts of the completion.
-              resolve(toSummary(completion));
+              if (settled) return;
+              const finish = (summary: VadSummary) => {
+                onSummary = null;
+                if (removeVadEvent) removeVadEvent();
+                resolve(summary);
+              };
+              // Wait briefly for the worker's summary; without one (a worker that ended without
+              // it), the counts of the completion, with segmentCount and speechDurationUs 0.
+              const timer = setTimeout(
+                () => finish(toSummary(completion)),
+                VAD_SUMMARY_GRACE_MS
+              );
+              onSummary = (summary) => {
+                clearTimeout(timer);
+                finish(summary);
+              };
             },
             (error: unknown) => {
               if (removeVadEvent) removeVadEvent();
@@ -381,19 +407,26 @@ export async function createStreamingVad(
               if (!raw || raw.instanceId !== instanceId) return;
               if (raw.pipelineId !== pipelineId) return;
               if (raw.type === 'pipeline.completed') {
+                const summary =
+                  raw.summary && typeof raw.summary === 'object'
+                    ? toSummary(raw.summary)
+                    : toSummary(raw);
+                if (onSummary) {
+                  // The native completion came first: it waits for this summary.
+                  onSummary(summary);
+                  return;
+                }
                 if (removeVadEvent) {
                   removeVadEvent();
                 } else {
                   sub.remove();
                 }
                 activePipelineId = null;
-                if (raw.summary && typeof raw.summary === 'object') {
-                  resolve(toSummary(raw.summary));
-                } else {
-                  resolve(toSummary(raw));
-                }
+                resolve(summary);
                 return;
               }
+              // After stop() only the summary counts; the native completion settles the rest.
+              if (stopping) return;
               if (raw.type === 'pipeline.error') {
                 if (removeVadEvent) {
                   removeVadEvent();
@@ -457,9 +490,9 @@ export async function createStreamingVad(
           },
           completed,
           async stop() {
-            // Late vadEvents are dropped; `completed` still settles from the native
-            // streamingPipelineCompleted (reason 'stopped').
-            if (removeVadEvent) removeVadEvent();
+            // Speech-state and error vadEvents are dropped from now on; `completed` settles from
+            // the native streamingPipelineCompleted (reason 'stopped') with the worker's summary.
+            stopping = true;
             // Native stop is synchronous wrt worker teardown.
             await SherpaOnnx.stopVadPipeline(pipelineId);
             if (activePipelineId === pipelineId) {
