@@ -296,7 +296,7 @@ For **real-time (streaming) recognition** from a microphone or audio stream, use
 | **Kokoro**       | `'kokoro'`        | Multi-speaker, multi-language. Folder name should contain **kokoro** (not kitten) for auto-detection. | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)          |
 | **KittenTTS**    | `'kitten'`        | Lightweight, multi-speaker. Folder name should contain **kitten** (not kokoro) for auto-detection. | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)          |
 | **Zipvoice**     | `'zipvoice'`      | Standard TTS with **`sid`**. **Voice cloning** via **`voiceClone`** on batch `synthesize` (live Zipvoice clone not supported). **`numSteps`** (flow-matching) applies with cloning; omit for upstream default (**5**). Cloning is **supported on Android & iOS**. Encoder + decoder + vocoder. | [Download](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/zipvoice.html) |
-| **Pocket**       | `'pocket'`        | Flow-matching TTS. **Voice cloning** on **Android:** batch and live. **iOS:** cloning is experimental. **`numSteps`** applies with `voiceClone`. Detected by lm_flow, lm_main, text_conditioner, vocab/token_scores. | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) |
+| **Pocket**       | `'pocket'`        | Flow-matching TTS. **Voice cloning** (batch and live) on Android and iOS; see known issues for reference-audio tips. **`numSteps`** applies with `voiceClone`. Detected by lm_flow, lm_main, text_conditioner, vocab/token_scores. | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) |
 | **Supertonic**    | `'supertonic'`        | Fast on-device TTS. **`numSteps`** (diffusion) works **without** `voiceClone` on Android & iOS (batch and live). | [Download](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) |
 
 For **live TTS pipelines** (segment-driven synthesis from live text), use `createTts().synthesize(LiveTextBuffer, LiveAudioBuffer, { segmentation })`. See [Offline Text-to-Speech](./docs/tts-offline.md) ("Live overload on offline TTS").
@@ -598,7 +598,7 @@ Full guide: [Audio visualization](./docs/audio-visualization.md).
 
 ## Known issues
 
-- **[Pocket TTS (voice cloning)](docs/KNOWN_ISSUES.md#pocket-tts-voice-cloning-fragile-eos-and-cross-platform-drift)** — voice cloning: **Android** supported; **iOS** experimental. Heuristic EOS and **iOS vs Android drift** (length/quality); not a React Native–only issue.
+- **[Pocket TTS (voice cloning)](docs/KNOWN_ISSUES.md#pocket-tts-voice-cloning-encoder-crop-and-unstable-end-of-speech)** — voice cloning: the bundled encoder only uses the first ~1 s of the reference audio, and very short inputs can stop early or run long.
 
 ## Example Apps
 

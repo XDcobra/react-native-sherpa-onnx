@@ -39,25 +39,29 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 
 ---
 
-## Pocket TTS (voice cloning): fragile EOS and cross-platform drift
+## Pocket TTS (voice cloning): encoder crop and unstable end of speech
 
-**What matters:** Pocket TTS relies on a **heuristic end-of-speech signal** (scalar threshold on LM logits in upstream sherpa-onnx). That makes **output length and quality sensitive** to small numeric differences: you can get **very short** chunks (early EOS) or **very long** ones (no EOS before `max_frames`).
+**Not a platform difference.** With the same `seed` extra, Android and iOS produce sample-identical output. Differences between runs come from the default random seed (`seed` -1 draws new noise every run). Pass `extra: { seed: 42 }` (any fixed integer) for reproducible results.
 
-**Cross-platform:** With the **same** reference WAV (same length, same printed aggregate stats) and the **same** Pocket config and models, **iOS and Android can still diverge**:
+**Cause 1: the reference is cropped to about 1 s.** The `encoder.onnx` in the published Pocket bundles (`sherpa-onnx-pocket-tts-2026-01-26` and its int8 variant) only uses the first ~1.04 s of the reference audio (a bug in the traced model export). Anything after that does not influence the cloned voice, so cloning quality depends on the first second.
 
-- The **float buffer** used after resample/trim is **not bit-identical** across platforms (e.g. different `voice_ref_hash` in diagnostics) --> **voice embedding** can differ.
-- **LM trajectory / EOS timing** can differ --> **large differences in audio duration** for the same text (observed: one platform hitting `max_frames` on a chunk while the other exits much earlier). This persisted with **`provider=cpu`** on iOS, so it is **not** explained by “iOS always uses CoreML.”
+- References that start with silence clone poorly. **Workaround:** trim leading silence so speech starts immediately.
+- A fixed encoder is pending upstream (re-export requested). It needs no SDK change.
 
-**SDK / product angle:** Pocket **voice cloning on iOS** is **higher risk** for consistent QA than on Android in our testing. Apps that need dependable cloning UX on iOS may prefer **Zipvoice** for cloning there; Pocket remains an option especially on Android. See the full write-up for the documented policy and next steps.
+**Cause 2: end-of-speech logic differs from the reference implementation.** The upstream C++ stop logic in sherpa-onnx deviates from the reference Pocket TTS implementation:
 
-**Upstream change, retest needed:** sherpa-onnx v2.0.4 (k2-fsa/sherpa-onnx#4292) capitalizes each Pocket chunk and ends it with a period, which fixes garbled or repeated last words. Part of the garbling described here may have had that cause. The notes above were taken before this change and have not been repeated with it: retest Pocket (EOS length, iOS vs Android) before relying on them.
+- Very short inputs ("Yes.") can stop after a fraction of a second or, rarely, run far too long.
+- Occasional runaway sentences (a chunk many times longer than expected).
+- Upstream fix pending.
 
-**Scope:** Behavior is driven by **sherpa-onnx** (model + C++ inference), not by the React Native bridge. There is no single-line SDK fix for the underlying **numerics / parity** problem.
+**Workarounds:** avoid one-word inputs and end sentences with punctuation. Set the `max_frames` extra to cap the length of a chunk. A lower `temperature` extra (for example `0.3`, the reference default) gives more consistent lengths.
 
-**Full analysis** (diagnostics, what was ruled out, appendices including minor upstream guard notes):
+**Upstream change:** sherpa-onnx v2.0.4 (k2-fsa/sherpa-onnx#4292) capitalizes each Pocket chunk and ends it with a period, which fixes garbled or repeated last words.
 
---> **[Pocket TTS – investigation notes](#pocket-tts-voice-cloning-fragile-eos-and-cross-platform-drift)**
+**Scope:** Both causes are in the sherpa-onnx model bundles and C++ inference, not in the React Native bridge or the platform.
 
-**Upstream:** [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — broader discussion may include **EOS thresholding**, tests, and cross-platform determinism.
+**Full analysis:** [Pocket TTS - root-cause notes](internal/tts/github-issue-pocket-tts-eos-frame-zero.md)
+
+**Upstream:** [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
 
 ---

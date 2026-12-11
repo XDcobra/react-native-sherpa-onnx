@@ -20,7 +20,7 @@ Maintainer notes, plans, and evidence. Public API guides live one level up (`doc
 | [language-identification/](./language-identification/) | SLID plan |
 | [speaker-embedding/](./speaker-embedding/) | Shared extractor / SID / diarization core |
 | [kws/](./kws/) | Keyword spotting plan |
-| [tts/](./tts/) | Pocket TTS / EOS investigation |
+| [tts/](./tts/) | Pocket TTS voice cloning root-cause notes |
 | [reader/](./reader/) | [Reader internals](./reader/reader-internal.md) (how it works), implementation plan, insert spike notes |
 
 ## Cross-cutting
