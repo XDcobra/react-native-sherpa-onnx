@@ -1117,9 +1117,9 @@ std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
   (void)vocab_json_utf8;
   (void)provider;
   (void)num_threads;
-  throw std::runtime_error(
-      "ALIGNMENT_INIT_FAILED: Accurate alignment requires ONNX Runtime C API headers at build "
-      "time (onnxruntime_c_api.h).");
+  throw SoCodedError("ALIGNMENT_INIT_FAILED",
+                     "Accurate alignment requires ONNX Runtime C API headers at build time "
+                     "(onnxruntime_c_api.h).");
 #else
   // Invalid options are rejected before anything is built.
   if (model_path.empty()) {

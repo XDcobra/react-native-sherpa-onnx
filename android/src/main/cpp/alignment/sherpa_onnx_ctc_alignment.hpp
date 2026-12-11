@@ -55,7 +55,7 @@ struct BuiltTokens {
 /**
  * Resolve blank/unk/delimiter/case from vocab JSON content, sidecar vocab.json
  * next to model_path, or baked English wav2vec2-base-960h defaults.
- * @throws std::runtime_error `ALIGNMENT_INIT_FAILED: ...` when `vocab_json_utf8` (an explicit
+ * @throws SoCodedError `ALIGNMENT_INIT_FAILED` when `vocab_json_utf8` (an explicit
  *   vocabulary) is not a usable vocabulary; only a sidecar that is unusable falls back to the
  *   defaults.
  */
@@ -96,9 +96,10 @@ class CtcAlignmentSession {
    * model_path, or the baked English defaults) and the model under the provider attempt list
    * `provider` ("" is one cpu attempt). `info` (optional) is reset and filled with the
    * attempts, also when this throws.
-   * @throws std::runtime_error with an `ALIGNMENT_OPTIONS_INVALID`, `ALIGNMENT_INIT_FAILED`
-   *   (also: an explicit vocabulary that is not usable) or `ALIGNMENT_PROVIDER_FAILED` prefix; a
-   *   typed bad_alloc when out of memory.
+   * @throws SoCodedError `ALIGNMENT_OPTIONS_INVALID` or `ALIGNMENT_INIT_FAILED` (also: an
+   *   explicit vocabulary that is not usable); a provider failure off cpu as
+   *   `ALIGNMENT_PROVIDER_FAILED` (the shared RunEngine text, split by the bridges); a typed
+   *   bad_alloc when out of memory.
    */
   static std::shared_ptr<CtcAlignmentSession> Create(
       const std::string& model_path,
@@ -113,8 +114,8 @@ class CtcAlignmentSession {
 
   /**
    * Mono float PCM at source_sample_rate Hz -> 16 kHz -> normalize -> ORT -> CTC -> timings.
-   * @throws std::runtime_error (or other std::exception) on failure; off cpu a failed run is
-   *   `ALIGNMENT_PROVIDER_FAILED`.
+   * @throws SoCodedError (or another std::exception) on failure; off cpu a failed run is
+   *   `ALIGNMENT_PROVIDER_FAILED` (the shared RunEngine text, split by the bridges).
    */
   CtcAlignmentResult Align(
       const std::string& text_utf8,

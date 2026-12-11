@@ -62,7 +62,7 @@ using DecodeStreamInfoCallback =
  * WAV fast path: PCM WAV (s16le/f32le mono) at matching target rate bypasses FFmpeg.
  * All other formats use FFmpeg demux → decode → SwrContext resample/downmix.
  *
- * Throws std::runtime_error with DECODE_* error code prefix on failure.
+ * Throws SoCodedError with a DECODE_* code on failure.
  */
 AudioDecodeResult decodeFile(
     const char* pathOrFd,
@@ -89,7 +89,7 @@ inline AudioDecodeResult decodeFile(
  * Probe audio file duration from container metadata only (no decode).
  *
  * WAV: exact duration from fmt/data chunks. Other formats: FFmpeg demux when available.
- * Throws std::runtime_error with PROBE_* error code prefix on failure.
+ * Throws SoCodedError with a PROBE_* code on failure.
  */
 AudioFileProbeResult probeFileDuration(const char* pathOrFd, int inputFd);
 
@@ -100,7 +100,7 @@ inline AudioFileProbeResult probeFileDuration(const char* pathOrFd) {
 /**
  * Probe container format and primary audio codec (no PCM decode).
  * Sniffs container/codec from file content (auto-probe only; ignores extension demuxer).
- * Throws std::runtime_error with PROBE_* error code prefix on failure.
+ * Throws SoCodedError with a PROBE_* code on failure.
  */
 AudioContainerProbeResult probeFileContainer(const char* pathOrFd, int inputFd);
 

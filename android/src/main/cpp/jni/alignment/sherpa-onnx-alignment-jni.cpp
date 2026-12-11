@@ -14,6 +14,7 @@
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "sherpa-onnx-detect-jni-common.h"
+#include "CodedSplit.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_utf8.h"
@@ -309,13 +310,24 @@ jobject ForcedCtcResultToJavaHashMap(
 // The engine throws its own failures as SoCodedError (caught before this); a run that failed off
 // cpu keeps ALIGNMENT_PROVIDER_FAILED (the shared provider look); any other text gets
 // `fallbackCode`.
-void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::string& raw) {
-  const std::string provider = sherpaonnx::ProviderFailureCode(raw);
-  if (!provider.empty()) {
-    sherpaonnx::JniThrowCoded(env, provider.c_str(), raw);
-    return;
+// The RunEngine provider text `ALIGNMENT_PROVIDER_FAILED: <message>` crosses as code and message
+// apart (the message without the "CODE: " prefix).
+void SplitProviderFailure(const std::string& raw, std::string* code, std::string* message) {
+  *code = sherpaonnx::ProviderFailureCode(raw);
+  *message = raw;
+  std::string splitCode;
+  std::string splitMessage;
+  if (!code->empty() && so_coded_split(raw, {"ALIGNMENT_"}, &splitCode, &splitMessage) &&
+      splitCode == *code) {
+    *message = splitMessage;
   }
-  sherpaonnx::JniThrowCoded(env, fallbackCode, raw);
+}
+
+void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::string& raw) {
+  std::string provider;
+  std::string message;
+  SplitProviderFailure(raw, &provider, &message);
+  sherpaonnx::JniThrowCoded(env, provider.empty() ? fallbackCode : provider.c_str(), message);
 }
 
 // An offline buffer without samples: the whole buffer is ALIGNMENT_BUFFER_EMPTY, an empty
@@ -464,8 +476,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeCreateAlign
     failureCode = e.code();
     failure = e.what();
   } catch (const std::exception& e) {
-    failure = e.what();
-    failureCode = sherpaonnx::ProviderFailureCode(failure);
+    SplitProviderFailure(e.what(), &failureCode, &failure);
     if (failureCode.empty()) failureCode = "ALIGNMENT_INIT_FAILED";
   } catch (...) {
     failureCode = "ALIGNMENT_INIT_FAILED";
