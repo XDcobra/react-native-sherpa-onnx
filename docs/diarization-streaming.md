@@ -454,7 +454,7 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 
 | Type | Description |
 | --- | --- |
-| `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
+| `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error, errorCode?, errorBuffer? }` |
 | `StreamingPipelineCompletion` | `{ pipelineId, reason: 'completed' \| 'outputFinalized' \| 'stopped' \| 'error', chunksProcessed, unitsRead, unitsWritten, error }` |
 
 ### Related buffer types

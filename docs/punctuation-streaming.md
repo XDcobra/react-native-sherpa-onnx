@@ -323,7 +323,7 @@ const textOut = await createEmptyLiveTextBuffer({
 
 | Type | Description |
 | --- | --- |
-| `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
+| `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error, errorCode?, errorBuffer? }` |
 | `StreamingPipelineCompletion` | Settles when the worker fully stops |
 
 Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).

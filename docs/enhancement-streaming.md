@@ -282,7 +282,7 @@ const audioOut = await createEmptyLiveAudioBuffer({
 | Type | Description |
 | --- | --- |
 | `StreamingPipelineHandle` | Generic pipeline control: `stop`, `flush`, `reset`, `getStatus`, `completed` |
-| `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
+| `StreamingPipelineStatus` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error, errorCode?, errorBuffer? }` |
 | `StreamingPipelineCompletion` | Settles when the worker fully stops |
 
 Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOptions`, `EnhancementResult`): [enhancement-offline.md](enhancement-offline.md#types).
