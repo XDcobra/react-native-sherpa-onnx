@@ -400,6 +400,59 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   /** Finishes as soon as [start] is called (fast-complete path that triggered the crash). */
+  @Test
+  fun aWorkerThatStartedButCannotBeWatchedIsStoppedAndLeavesNoEntry() {
+    val worker = RunningWorker("pipe_started")
+    var started = false
+    try {
+      StreamingPipelineRegistry.registerAndStart(
+        worker,
+        onStarted = {
+          started = true
+          throw IllegalStateException("watcher failed")
+        },
+      )
+      fail("expected the start to fail")
+    } catch (e: IllegalStateException) {
+      assertEquals("watcher failed", e.message)
+    }
+    assertTrue(started)
+    // The worker ran: the registry stopped and released it, so it frees what it owns itself.
+    assertTrue(worker.stopped.get())
+    assertTrue(worker.released.get())
+    assertNull(StreamingPipelineRegistry.get("pipe_started"))
+  }
+
+  /** Runs until stopped; records stop and release. */
+  private class RunningWorker(override val pipelineId: String) : StreamingPipelineWorker {
+    private val running = AtomicBoolean(false)
+    val stopped = AtomicBoolean(false)
+    val released = AtomicBoolean(false)
+
+    override val isRunning: Boolean
+      get() = running.get()
+
+    override fun start() {
+      running.set(true)
+    }
+
+    override fun stop() {
+      stopped.set(true)
+      running.set(false)
+    }
+
+    override fun flush(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+
+    override fun reset(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+
+    override fun getStatus(): StreamingPipelineStatus =
+      StreamingPipelineStatus(isRunning = running.get(), chunksProcessed = 0, unitsRead = 0, unitsWritten = 0)
+
+    override fun release() {
+      released.set(true)
+    }
+  }
+
   private class ImmediateFinishWorker(
     override val pipelineId: String,
     private val error: String? = null,

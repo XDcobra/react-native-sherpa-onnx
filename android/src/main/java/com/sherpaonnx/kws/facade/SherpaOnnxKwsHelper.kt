@@ -238,8 +238,15 @@ internal class SherpaOnnxKwsHelper(
           chunkSize = chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE,
         )
 
+        var workerStarted = false
         try {
-          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
+          StreamingPipelineRegistry.registerAndStart(
+            worker,
+            onStarted = {
+              workerStarted = true
+              lease.claimCursor(0)
+            },
+          ) { completion ->
             emitPipelineCompletedEvent(completion)
             synchronized(inst) {
               if (inst.activePipelineId == pipelineId) {
@@ -248,10 +255,13 @@ internal class SherpaOnnxKwsHelper(
             }
           }
         } catch (e: Throwable) {
-          // The worker never ran, so nothing else releases the stream created above.
-          try {
-            nativeReleaseStream(instanceId, streamId)
-          } catch (_: Throwable) {
+          // A worker that started owns the stream (the registry stopped it, its cleanup releases
+          // the stream); only a worker that never ran leaves the stream to this start.
+          if (!workerStarted) {
+            try {
+              nativeReleaseStream(instanceId, streamId)
+            } catch (_: Throwable) {
+            }
           }
           throw e
         }

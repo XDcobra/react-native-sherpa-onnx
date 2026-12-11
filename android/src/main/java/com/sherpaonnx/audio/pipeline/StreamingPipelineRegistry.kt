@@ -120,9 +120,23 @@ object StreamingPipelineRegistry {
       completionCallbacks.remove(worker.pipelineId)
       throw e
     }
-    // The worker owns its cursors from here: hand them over before anything else can throw.
-    onStarted?.invoke()
-    watchCompletion(worker)
+    try {
+      // The worker owns its cursors from here: hand them over before anything else can throw.
+      onStarted?.invoke()
+      watchCompletion(worker)
+    } catch (e: Throwable) {
+      // The worker runs but nothing would watch it: stop it and let its own cleanup free what it
+      // owns (cursors, streams). The caller must not free them as well; [onStarted] told it the
+      // worker started.
+      pipelines.remove(worker.pipelineId, worker)
+      completionCallbacks.remove(worker.pipelineId)
+      try {
+        worker.stop()
+        worker.release()
+      } catch (_: Throwable) {
+      }
+      throw e
+    }
     return worker.pipelineId
   }
 
