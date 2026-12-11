@@ -42,8 +42,8 @@ function digest(): string {
 }
 
 const EXPECTED = {
-  revision: 2,
-  digest: '407b2a9f0e95c2482312b0dffdda6dd4111b06aeba8a3babb66e9d85b2af8a51',
+  revision: 3,
+  digest: '27a7459f8531b5e6e876730b79644f4552715334fe9e9a2ee18c9a9b9871c0e1',
 };
 
 describe('catalog derivation revision', () => {
