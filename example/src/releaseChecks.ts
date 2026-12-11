@@ -71,13 +71,20 @@ import {
 import { createKws } from 'react-native-sherpa-onnx/kws';
 import { createTts } from 'react-native-sherpa-onnx/tts';
 import { createStreamingStt, createStt } from 'react-native-sherpa-onnx/stt';
-import { createEnhancement } from 'react-native-sherpa-onnx/enhancement';
+import {
+  createEnhancement,
+  createStreamingEnhancement,
+} from 'react-native-sherpa-onnx/enhancement';
+import { createStreamingPunctuation } from 'react-native-sherpa-onnx/punctuation';
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
 import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
 import { createOcr } from 'react-native-sherpa-onnx/ocr';
 import { createSeparation } from 'react-native-sherpa-onnx/separation';
-import { createDiarization } from 'react-native-sherpa-onnx/diarization';
+import {
+  createDiarization,
+  createStreamingDiarization,
+} from 'react-native-sherpa-onnx/diarization';
 import { getBundledModelFileSource } from './modelConfig';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 // The text orchestrator has no public entry point of its own (punctuation
@@ -1113,6 +1120,399 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
       await releasePipelineAudioBuffer(liveRec).catch(() => undefined);
   }
   return cases;
+}
+
+/** A buffer kind a live starter takes. */
+type StarterBufKind = 'audio' | 'text' | 'seg';
+
+/** One buffer role of a cursor starter and the codes it answers today. */
+type StarterRole = {
+  slot: string;
+  kind: StarterBufKind;
+  notFound: string;
+  notRecording: string;
+  /** Set for the role whose sample rate the starter checks against the model. */
+  rateMismatch?: string;
+};
+
+/** A cursor starter driven straight through the native module (no JS-side checks). */
+type CursorStarter = {
+  name: string;
+  /** Sample rate of a valid audio buffer (the model's). */
+  rate: number;
+  roles: StarterRole[];
+  /** The engine (bundled model); its instanceId goes to the native starter. */
+  create: () => Promise<{ instanceId: string; destroy: () => Promise<void> }>;
+  start: (
+    native: any,
+    instanceId: string,
+    ids: string[]
+  ) => Promise<{ pipelineId: string }>;
+  stop: (native: any, pipelineId: string) => Promise<void>;
+};
+
+/** A well-formed id no buffer ever had. */
+const NEVER_ID: Record<StarterBufKind, string> = {
+  audio: 'live_00000000-0000-4000-8000-00000000c0de',
+  text: 'txt_live_00000000-0000-4000-8000-00000000c0de',
+  seg: 'seg_live_00000000-0000-4000-8000-00000000c0de',
+};
+
+/** How a buffer of a case is prepared. */
+type BufferPrep =
+  | 'valid'
+  | 'unknown'
+  | 'released'
+  | 'moved'
+  | 'finalized'
+  | 'rate';
+
+function cursorStarters(): CursorStarter[] {
+  const src = getBundledModelFileSource;
+  const stopStreaming = (native: any, pid: string) =>
+    native.stopStreamingPipeline(pid) as Promise<void>;
+  return [
+    {
+      name: 'stt_online',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
+          notRecording: 'STT_PIPELINE_BUFFER_NOT_RECORDING',
+          rateMismatch: 'STT_PIPELINE_SAMPLE_RATE_MISMATCH',
+        },
+        {
+          slot: 'textOut',
+          kind: 'text',
+          notFound: 'STT_PIPELINE_TEXT_BUFFER_NOT_FOUND',
+          notRecording: 'STT_PIPELINE_BUFFER_NOT_RECORDING',
+        },
+      ],
+      create: () =>
+        createStreamingStt({
+          modelSource: src(
+            'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile'
+          ),
+          modelType: 'auto',
+          enableEndpoint: false,
+        }),
+      start: (native, iid, ids) =>
+        native.startSttPipeline(iid, ids[0], ids[1], 3200),
+      stop: stopStreaming,
+    },
+    {
+      name: 'kws',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
+          notRecording: 'KWS_PIPELINE_BUFFER_NOT_RECORDING',
+          rateMismatch: 'KWS_PIPELINE_SAMPLE_RATE_MISMATCH',
+        },
+        {
+          slot: 'textOut',
+          kind: 'text',
+          notFound: 'KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND',
+          notRecording: 'KWS_PIPELINE_BUFFER_NOT_RECORDING',
+        },
+      ],
+      create: () =>
+        createKws({
+          modelSource: src('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'),
+        }),
+      start: (native, iid, ids) => native.startKwsPipeline(iid, ids[0], ids[1]),
+      stop: stopStreaming,
+    },
+    {
+      name: 'vad',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'VAD_BUFFER_NOT_FOUND',
+          notRecording: 'VAD_BUFFER_NOT_RECORDING',
+        },
+        {
+          slot: 'segmentOut',
+          kind: 'seg',
+          notFound: 'VAD_BUFFER_NOT_FOUND',
+          notRecording: 'VAD_BUFFER_NOT_RECORDING',
+        },
+      ],
+      create: () => createStreamingVad({ modelSource: src('silero_vad_v5') }),
+      start: (native, iid, ids) =>
+        native.startVadPipeline(iid, ids[0], ids[1], {}),
+      stop: (native, pid) => native.stopVadPipeline(pid) as Promise<void>,
+    },
+    {
+      name: 'diarization_streaming',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'DIARIZATION_BUFFER_NOT_FOUND',
+          notRecording: 'DIARIZATION_BUFFER_NOT_RECORDING',
+        },
+        {
+          slot: 'segmentsOut',
+          kind: 'seg',
+          notFound: 'DIARIZATION_BUFFER_NOT_FOUND',
+          notRecording: 'DIARIZATION_BUFFER_NOT_RECORDING',
+        },
+      ],
+      create: () =>
+        createStreamingDiarization({
+          modelSource: src('diar_streaming_sortformer_4spk-v2.1'),
+          modelType: 'sortformer',
+        }),
+      start: (native, iid, ids) =>
+        native.startStreamingDiarizationPipeline(iid, ids[0], ids[1], {}),
+      stop: stopStreaming,
+    },
+    {
+      name: 'enhancement_online',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
+          notRecording: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING',
+          // Android's code; iOS answered ENHANCEMENT_FAILED before the shared check.
+          rateMismatch: 'ENHANCEMENT_PIPELINE_SAMPLE_RATE_MISMATCH',
+        },
+        {
+          slot: 'audioOut',
+          kind: 'audio',
+          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
+          notRecording: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING',
+        },
+      ],
+      create: () =>
+        createStreamingEnhancement({ modelSource: src('gtcrn_simple') }),
+      start: (native, iid, ids) =>
+        native.startEnhancementPipeline(iid, ids[0], ids[1]),
+      stop: stopStreaming,
+    },
+    {
+      name: 'punctuation_online',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'textIn',
+          kind: 'text',
+          notFound: 'TEXT_BUFFER_KIND_MISMATCH',
+          notRecording: 'TEXT_INVALID_STATE',
+        },
+        {
+          slot: 'textOut',
+          kind: 'text',
+          notFound: 'TEXT_BUFFER_KIND_MISMATCH',
+          notRecording: 'TEXT_INVALID_STATE',
+        },
+      ],
+      create: () =>
+        createStreamingPunctuation({
+          modelSource: src('sherpa-onnx-online-punct-en-2024-08-06'),
+        }),
+      start: (native, iid, ids) =>
+        native.startStreamingPunctuationPipeline(iid, ids[0], ids[1]),
+      stop: stopStreaming,
+    },
+  ];
+}
+
+/**
+ * The start contract of the cursor starters (STT online, KWS, VAD, streaming diarization,
+ * enhancement online, punctuation online), each driven through the native module so no JS-side
+ * check answers first: per buffer role an unknown, a released, a moved (live audio), a finalized
+ * and (where the starter checks it) a wrong-rate buffer answer today's codes; a valid start
+ * resolves; a start that fails after its input check leaves no cursor on the input (the input
+ * moves into an offline buffer afterwards).
+ */
+async function cursorStarterContractChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  for (const starter of cursorStarters()) {
+    let engine: Awaited<ReturnType<CursorStarter['create']>> | undefined;
+    try {
+      try {
+        engine = await starter.create();
+      } catch (e) {
+        cases.push({
+          name: `live_start_${starter.name}_setup`,
+          ok: false,
+          code: codeOf(e),
+          message: e instanceof Error ? e.message : String(e),
+        });
+        continue;
+      }
+      const iid = engine.instanceId;
+      const run = async (
+        preps: BufferPrep[],
+        after?: (ids: string[]) => Promise<CaseResult | null>
+      ): Promise<{ code: string; extra: CaseResult | null }> => {
+        const cleanup: Array<() => Promise<unknown>> = [];
+        let code = 'resolved';
+        let extra: CaseResult | null = null;
+        try {
+          const ids: string[] = [];
+          for (let i = 0; i < starter.roles.length; i++) {
+            ids.push(
+              await prepareStarterBuffer(
+                starter.roles[i]!.kind,
+                preps[i]!,
+                starter.rate,
+                cleanup
+              )
+            );
+          }
+          try {
+            const started = await starter.start(native, iid, ids);
+            await starter
+              .stop(native, started.pipelineId)
+              .catch(() => undefined);
+          } catch (e) {
+            code = codeOf(e);
+          }
+          if (after) extra = await after(ids);
+        } finally {
+          for (const c of cleanup.reverse()) await c().catch(() => undefined);
+        }
+        return { code, extra };
+      };
+      const valid = (): BufferPrep[] => starter.roles.map(() => 'valid');
+      for (let r = 0; r < starter.roles.length; r++) {
+        const role = starter.roles[r]!;
+        const expectations: Array<[BufferPrep, string]> = [
+          ['unknown', role.notFound],
+          ['released', role.notFound],
+          ['finalized', role.notRecording],
+        ];
+        if (role.kind === 'audio') {
+          expectations.push(['moved', 'AUDIO_BUFFER_INVALIDATED']);
+        }
+        if (role.rateMismatch) expectations.push(['rate', role.rateMismatch]);
+        for (const [prep, expected] of expectations) {
+          const preps = valid();
+          preps[r] = prep;
+          const { code } = await run(preps);
+          cases.push({
+            name: `live_start_${starter.name}_${role.slot}_${prep}`,
+            ok: code === expected,
+            expected,
+            got: code,
+          });
+        }
+      }
+      // The last role fails after the first one (the input) was checked and its cursor opened:
+      // the failed start must leave no cursor behind, so the input still moves.
+      const first = starter.roles[0]!;
+      const last = starter.roles[starter.roles.length - 1]!;
+      if (first.kind === 'audio' && starter.roles.length > 1) {
+        const preps = valid();
+        preps[preps.length - 1] = 'unknown';
+        const { code, extra } = await run(preps, async (ids) => {
+          try {
+            const off = await appendAndMove(ids[0]!, starter.rate);
+            await releasePipelineAudioBuffer(off).catch(() => undefined);
+            return { name: '', ok: true };
+          } catch (e) {
+            return { name: '', ok: false, moveCode: codeOf(e) };
+          }
+        });
+        cases.push({
+          name: `live_start_${starter.name}_failed_start_leaves_no_input_cursor`,
+          ok: code === last.notFound && extra?.ok === true,
+          got: code,
+          moveCode: extra?.moveCode,
+        });
+      }
+      const { code } = await run(valid());
+      cases.push({
+        name: `live_start_${starter.name}_valid_resolves`,
+        ok: code === 'resolved',
+        got: code,
+      });
+    } catch (e) {
+      cases.push({
+        name: `live_start_${starter.name}_error`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  }
+  return cases;
+}
+
+/** A buffer of one case; `cleanup` gets what releases it. Returns the id to start with. */
+async function prepareStarterBuffer(
+  kind: StarterBufKind,
+  prep: BufferPrep,
+  rate: number,
+  cleanup: Array<() => Promise<unknown>>
+): Promise<string> {
+  if (prep === 'unknown') return NEVER_ID[kind];
+  if (kind === 'audio') {
+    const live = await createEmptyLiveAudioBuffer({
+      sampleRate: prep === 'rate' ? 8000 : rate,
+      ringMs: 1000,
+    });
+    if (prep === 'released') {
+      await releasePipelineAudioBuffer(live);
+      return live.bufferId;
+    }
+    cleanup.push(() => releasePipelineAudioBuffer(live));
+    if (prep === 'finalized') {
+      appendSamplesToLiveAudioBuffer(live, new Float32Array(rate / 10), rate);
+      await finalizeLiveAudioBuffer(live);
+    }
+    if (prep === 'moved') {
+      const off = await appendAndMove(live.bufferId, rate);
+      cleanup.push(() => releasePipelineAudioBuffer(off));
+    }
+    return live.bufferId;
+  }
+  if (kind === 'text') {
+    const live = await createEmptyLiveTextBuffer();
+    if (prep === 'released') {
+      await releasePipelineTextBuffer(live);
+      return live.bufferId;
+    }
+    cleanup.push(() => releasePipelineTextBuffer(live));
+    if (prep === 'finalized') await finalizeLiveTextBuffer(live);
+    return live.bufferId;
+  }
+  const live = await createEmptyLiveSegmentBuffer();
+  if (prep === 'released') {
+    await releasePipelineSegmentBuffer(live);
+    return live.bufferId;
+  }
+  cleanup.push(() => releasePipelineSegmentBuffer(live));
+  if (prep === 'finalized') await finalizeLiveSegmentBuffer(live);
+  return live.bufferId;
+}
+
+/** Appends 0.1 s, finalizes and moves the live audio id into an offline buffer. */
+async function appendAndMove(
+  liveId: string,
+  rate: number
+): Promise<OfflineAudioBufferRef> {
+  const info = await getPipelineAudioBufferInfo(liveId);
+  if (info.kind === 'livePcmBuffer' && info.state === 'recording') {
+    appendSamplesToLiveAudioBuffer(liveId, new Float32Array(rate / 10), rate);
+    await finalizeLiveAudioBuffer(liveId);
+  }
+  return createOfflineAudioBufferFromLive(liveId, { mode: 'fullIfSpooled' });
 }
 
 /**
@@ -2529,6 +2929,7 @@ export async function runReleaseChecks(): Promise<void> {
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
+  // `only: 'live_start'` just the start contract of the cursor starters,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
   let only = '';
@@ -2547,6 +2948,23 @@ export async function runReleaseChecks(): Promise<void> {
       // Just the execution provider rules (no audio is played, no video decoded).
       await step('providers', async () => {
         cases.push(...(await providerChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'live_start') {
+      // Just the start contract of the cursor starters.
+      await step('live_start_contract', async () => {
+        cases.push(...(await cursorStarterContractChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -2618,6 +3036,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('error_codes', async () => {
       cases.push(...(await errorCodeChecks()));
+    });
+    await step('live_start_contract', async () => {
+      cases.push(...(await cursorStarterContractChecks()));
     });
     await step('stt_stream_tail', async () => {
       cases.push(...(await streamingSttTailChecks()));
