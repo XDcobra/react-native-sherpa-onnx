@@ -397,7 +397,7 @@ getStatus(): Promise<VadPipelineStatus>;
 
 ### `pipeline.completed`
 
-Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_INVALID_STATE`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
+Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). After `stop()`, a replace or `destroy()` it settles from the native `streamingPipelineCompleted` (reason `stopped`), like every pipeline handle; the summary then has the completion's counts, with `segmentCount` and `speechDurationUs` at `0` (they come only with a pipeline that completed by itself). `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_INVALID_STATE`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
 
 ## Speech payload (`source: 'vad'`)
 

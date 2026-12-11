@@ -1,19 +1,25 @@
 type Listener = (event: unknown) => void;
 
-let mockListeners: Listener[] = [];
+let mockListeners: Array<{ name: string; cb: Listener }> = [];
 
 jest.mock('react-native', () => ({
   NativeModules: { SherpaOnnx: {} },
   NativeEventEmitter: jest.fn(() => ({
-    addListener: (_name: string, cb: Listener) => {
-      mockListeners.push(cb);
-      return { remove: jest.fn() };
+    addListener: (name: string, cb: Listener) => {
+      const entry = { name, cb };
+      mockListeners.push(entry);
+      return {
+        remove: jest.fn(() => {
+          mockListeners = mockListeners.filter((l) => l !== entry);
+        }),
+      };
     },
   })),
 }));
 
 const mockStartVadPipeline = jest.fn();
 const mockGetVadPipelineStatus = jest.fn();
+const mockStopVadPipeline = jest.fn();
 
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
@@ -23,6 +29,11 @@ jest.mock('../../NativeSherpaOnnx', () => ({
     startVadPipeline: (...args: unknown[]) => mockStartVadPipeline(...args),
     getVadPipelineStatus: (...args: unknown[]) =>
       mockGetVadPipelineStatus(...args),
+    stopVadPipeline: (...args: unknown[]) => mockStopVadPipeline(...args),
+    getStreamingPipelineStatus: jest.fn().mockResolvedValue({
+      pipelineId: 'vad-p1',
+      isRunning: true,
+    }),
   },
 }));
 
@@ -44,8 +55,8 @@ const { createStreamingVad } = jest.requireActual(
   '../engine'
 ) as typeof import('../engine');
 
-function emit(event: unknown) {
-  mockListeners.forEach((cb) => cb(event));
+function emit(event: unknown, name = 'vadEvent') {
+  mockListeners.filter((l) => l.name === name).forEach((l) => l.cb(event));
 }
 
 async function startLive(): Promise<{
@@ -68,6 +79,73 @@ describe('VAD live pipeline errors', () => {
     mockListeners = [];
     jest.clearAllMocks();
     mockStartVadPipeline.mockResolvedValue({ pipelineId: 'vad-p1' });
+    mockStopVadPipeline.mockResolvedValue(undefined);
+  });
+
+  it('settles completed after stop() from the native streamingPipelineCompleted', async () => {
+    const { handle } = await startLive();
+    await handle.stop();
+    // stop() dropped the vadEvent listener: a late vadEvent no longer settles anything.
+    expect(mockListeners.some((l) => l.name === 'vadEvent')).toBe(false);
+    emit(
+      {
+        pipelineId: 'vad-p1',
+        reason: 'stopped',
+        chunksProcessed: 4,
+        unitsRead: 6400,
+        unitsWritten: 1,
+        error: null,
+        errorCode: null,
+      },
+      'streamingPipelineCompleted'
+    );
+    await expect(handle.completed).resolves.toEqual({
+      chunksProcessed: 4,
+      unitsRead: 6400,
+      unitsWritten: 1,
+      segmentCount: 0,
+      speechDurationUs: 0,
+    });
+  });
+
+  it('rejects completed with the code of a native completion that failed', async () => {
+    const { handle } = await startLive();
+    emit(
+      {
+        pipelineId: 'vad-p1',
+        reason: 'error',
+        error:
+          'Input live audio buffer live_audio was released or moved while the pipeline ran',
+        errorCode: 'AUDIO_BUFFER_INVALIDATED',
+      },
+      'streamingPipelineCompleted'
+    );
+    await expect(handle.completed).rejects.toMatchObject({
+      code: 'AUDIO_BUFFER_INVALIDATED',
+    });
+  });
+
+  it('keeps the summary of the vadEvent completion when it comes first', async () => {
+    const { instanceId, handle } = await startLive();
+    emit({
+      type: 'pipeline.completed',
+      instanceId,
+      pipelineId: 'vad-p1',
+      summary: {
+        chunksProcessed: 2,
+        segmentCount: 3,
+        speechDurationUs: 900000,
+      },
+    });
+    emit(
+      { pipelineId: 'vad-p1', reason: 'completed' },
+      'streamingPipelineCompleted'
+    );
+    await expect(handle.completed).resolves.toMatchObject({
+      chunksProcessed: 2,
+      segmentCount: 3,
+      speechDurationUs: 900000,
+    });
   });
 
   it('rejects completed with the module code carried by pipeline.error', async () => {

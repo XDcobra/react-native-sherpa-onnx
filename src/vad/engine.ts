@@ -2,6 +2,8 @@ import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
 import { buildVadInitBridgeOptions } from './vadNativeBridge';
+import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { markPipelineCompletionHandled } from '../audiobuffer/streamingPipelineControl';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -334,7 +336,36 @@ export async function createStreamingVad(
           | VadPipelineHandle['onSpeechStateChanged']
           | undefined;
 
-        const completed = new Promise<VadSummary>((resolve, reject) => {
+        // The native end of every streaming pipeline (streamingPipelineCompleted): it settles
+        // `completed` when no vadEvent does, after stop(), a replace or a destroy (reason
+        // 'stopped'), the same as every other pipeline handle.
+        const nativeCompletion =
+          createStreamingPipelineCompletionPromise(pipelineId);
+        const completed = new Promise<VadSummary>((resolveRaw, rejectRaw) => {
+          let settled = false;
+          const resolve = (summary: VadSummary) => {
+            if (settled) return;
+            settled = true;
+            resolveRaw(summary);
+          };
+          const reject = (error: unknown) => {
+            if (settled) return;
+            settled = true;
+            rejectRaw(error);
+          };
+          nativeCompletion.then(
+            (completion) => {
+              if (removeVadEvent) removeVadEvent();
+              if (activePipelineId === pipelineId) activePipelineId = null;
+              // Without the worker's own summary: the counts of the completion.
+              resolve(toSummary(completion));
+            },
+            (error: unknown) => {
+              if (removeVadEvent) removeVadEvent();
+              if (activePipelineId === pipelineId) activePipelineId = null;
+              reject(error);
+            }
+          );
           const sub = emitter.addListener(
             'vadEvent',
             (raw: {
@@ -410,6 +441,8 @@ export async function createStreamingVad(
             removeVadEvent = null;
           };
         });
+        // A failed pipeline whose handle nobody awaits raises no unhandled rejection.
+        markPipelineCompletionHandled(completed);
 
         const handle: VadPipelineHandle = {
           instanceId,
@@ -424,6 +457,8 @@ export async function createStreamingVad(
           },
           completed,
           async stop() {
+            // Late vadEvents are dropped; `completed` still settles from the native
+            // streamingPipelineCompleted (reason 'stopped').
             if (removeVadEvent) removeVadEvent();
             // Native stop is synchronous wrt worker teardown.
             await SherpaOnnx.stopVadPipeline(pipelineId);
