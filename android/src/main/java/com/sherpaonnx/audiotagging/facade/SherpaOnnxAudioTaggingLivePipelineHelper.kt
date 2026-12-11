@@ -12,6 +12,8 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
@@ -105,6 +107,7 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
           audioInputRef = OfflineLivePipelineWorker.AudioInput(
             liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
             liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+            audio = lease.liveAudioInput(0, audioInLiveBufferId),
           ),
           audioInBufferId = audioInLiveBufferId,
           audioTaggingHelper = audioTaggingHelper,
@@ -115,7 +118,7 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
             targetSegmentLiveBufferId.takeIf { it.isNotEmpty() }?.let { SegmentPipelineRegistry.liveHandle(it) },
         )
 
-        val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           audioTaggingHelper.clearLivePipeline(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
@@ -172,7 +175,7 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
     private val AUDIO_TAGGING_START =
       LiveStartSpec(
         StartCodesId.AudioTagging,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING, optional = true),

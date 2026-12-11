@@ -1,4 +1,5 @@
 #include "SttPipelineWorker.h"
+#include "LiveInputState.h"
 #import <Foundation/Foundation.h>
 #include "TxtMetaBridge.h"
 #include <algorithm>
@@ -93,7 +94,8 @@ void SttPipelineWorker::runLoop() {
 
       auto chunk = inputEntry_->drainCursor(cursorId_, chunkSize_);
       if (chunk.empty()) {
-        if (inputEntry_->state == PaLiveEntry::FINISHED) {
+        // Finished and read to its end: end normally; released first: fail (LiveInputState.h).
+        if (so_live_audio_cursor_done(inputEntry_, cursorId_)) {
           autoFlushAndCommit(true);
           break;
         }

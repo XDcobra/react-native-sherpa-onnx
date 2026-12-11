@@ -73,8 +73,7 @@ internal class AudioTaggingOfflineLivePipelineWorker(
       return
     }
 
-    val entry = audioInputRef.liveAudioEntry
-    val samples = entry.getSamplesSlice(
+    val samples = audioInputRef.audio.samplesSlice(
       startFrame = speech.startSample,
       frameCount = frameCount,
     )

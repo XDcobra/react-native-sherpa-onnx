@@ -115,7 +115,7 @@ class MicToLiveBufferSink(
     captureThread = thread(name = "MicToLiveBuffer-${liveEntry.bufferId}") {
       var next: Pair<AudioRecord, Int>? = first
       try {
-        while (running && liveEntry.state == LiveEntry.State.RECORDING) {
+        while (running && liveEntry.state != LiveEntry.State.FINISHED) {
           if (pauseReason == REASON_INPUT_LOST) {
             // No recorder; resume() clears the reason and a new recorder is built.
             Thread.sleep(50)
@@ -310,7 +310,7 @@ class MicToLiveBufferSink(
         lastReportedInputId = routed.id
       }
 
-      while (running && liveEntry.state == LiveEntry.State.RECORDING) {
+      while (running && liveEntry.state != LiveEntry.State.FINISHED) {
         failRequest?.let {
           failRequest = null
           fail(it)

@@ -23,6 +23,8 @@ import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -58,7 +60,7 @@ class SherpaOnnxVadHelper(
     private val VAD_START =
       LiveStartSpec(
         StartCodesId.Vad,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )
 
@@ -544,7 +546,7 @@ class SherpaOnnxVadHelper(
       val worker = VadPipelineWorker(
         instanceId = instanceId,
         inputEntry = PipelineAudioRegistry.liveHandle(audioInBufferId, lease.sampleRate(0)),
-        inputCursorId = lease.cursor(0),
+        input = lease.liveAudioInput(0, audioInBufferId),
         outputEntry = SegmentPipelineRegistry.liveHandle(segmentOutBufferId),
         config = cfg,
         chunkSize = chunkSize,
@@ -554,7 +556,7 @@ class SherpaOnnxVadHelper(
       instancePipeline[instanceId] = worker.pipelineId
       val pipelineId =
         try {
-          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
             instancePipeline.remove(instanceId, completion.pipelineId)
             workers.remove(completion.pipelineId)
             StreamingPipelineEvents.emitCompleted(context, completion)

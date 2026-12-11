@@ -116,11 +116,15 @@ describe('cursor starters acquire their buffers through the shared C++', () => {
       // The id prefixes (VAD) are argument checks ahead of the shared check.
       const shared = body.slice(body.indexOf('promise.withLiveStart('));
       expect(shared).not.toMatch(BUFFER_CODE_LITERAL);
-      // The worker gets the cursor of the lease, which hands it over once the worker started.
+      // The worker gets the cursor of the lease (a live audio input with its pin), which hands
+      // them over once the worker started.
       expect(body).toMatch(
-        /inputCursorId = lease\.cursor\(0\)|lease\.cursor\(0\),/
+        /inputCursorId = lease\.cursor\(0\)|lease\.liveAudioInput\(0, \w+\),/
       );
-      const claim = body.indexOf('lease.claimCursor(0)');
+      const claim = Math.max(
+        body.indexOf('lease.claimCursor(0)'),
+        body.indexOf('lease.claimInput(0)')
+      );
       const start = body.indexOf('registerAndStart(');
       expect(start).toBeGreaterThan(0);
       expect(claim).toBeGreaterThan(start);
@@ -221,7 +225,10 @@ describe('cursor starters acquire their buffers through the shared C++', () => {
     'Android %s gets its cursor from the start',
     (file) => {
       const src = read(J + file);
-      expect(src).toContain('inputCursorId: Int,');
+      // A live audio input comes with the pin of the start (LiveAudioInput), text with its cursor.
+      expect(src).toMatch(
+        /inputCursorId: Int,|private val input: LiveAudioInput,/
+      );
       expect(src).not.toContain('createCursorHandle(');
       expect(src).not.toContain('createSegmentCursor(');
     }
@@ -416,7 +423,7 @@ describe('a worker that started is not cleaned up by its starter', () => {
     (file, fn) => {
       const body = kotlinFunction(read(J + file), fn);
       expect(body).toMatch(
-        /onStarted = \{\s*workerStarted = true\s*lease\.claimCursor\(0\)/
+        /onStarted = \{\s*workerStarted = true\s*lease\.claimInput\(0\)/
       );
       expect(body).toMatch(
         /if \(!workerStarted\) \{[\s\S]*?nativeReleaseStream\(/

@@ -40,7 +40,7 @@ internal class SttOfflineLivePipelineWorker(
     if (!NativeInstanceGate.beginUse(gateKey)) return
 
     try {
-      val samples = audioInputRef.liveAudioEntry.getSamplesSlice(
+      val samples = audioInputRef.audio.samplesSlice(
         startFrame = speech.startSample,
         frameCount = frameCount,
       )

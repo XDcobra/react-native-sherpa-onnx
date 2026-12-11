@@ -1,4 +1,5 @@
 #include "VadPipelineWorker.h"
+#include "LiveInputState.h"
 
 #include "SegmentRegistry.h"
 
@@ -78,7 +79,8 @@ void VadPipelineWorker::runLoop() {
 
       auto chunk = inputEntry_->drainCursor(cursorId_, config_.chunkSize);
       if (chunk.empty()) {
-        if (inputEntry_->state == PaLiveEntry::FINISHED) {
+        // Finished and read to its end: end normally; released first: fail (LiveInputState.h).
+        if (so_live_audio_cursor_done(inputEntry_, cursorId_)) {
           flushInternal();
           break;
         }

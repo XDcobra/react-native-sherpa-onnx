@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "ort/NativeRunGuard.h"
+#include "SoError.h"
 
 struct StreamingPipelineStatus {
   bool isRunning = false;
@@ -30,13 +31,15 @@ struct StreamingPipelineStatus {
 };
 
 /**
- * Module error code of a worker failure: `outOfMemoryCode` for a std::bad_alloc, a message
- * that starts with that code, or native text the shared detector (sherpaonnx::IsOutOfMemory) reports
- * as a process allocation failure (an accelerator's device-memory error is not one);
+ * Module error code of a worker failure: the code of a SoCodedError (for example the input that
+ * went away while the worker ran, LiveInputState.h); `outOfMemoryCode` for a std::bad_alloc, a
+ * message that starts with that code, or native text the shared detector (sherpaonnx::IsOutOfMemory)
+ * reports as a process allocation failure (an accelerator's device-memory error is not one);
  * `<MODULE>_PROVIDER_FAILED` for a run that failed off cpu; otherwise `failureCode` (may be empty).
  */
 inline std::string so_streaming_pipeline_error_code(
     const std::exception &e, const char *outOfMemoryCode, const char *failureCode) {
+  if (const auto *coded = dynamic_cast<const SoCodedError *>(&e)) return coded->code();
   const std::string what = e.what();
   if (sherpaonnx::IsOutOfMemory(e) || what.rfind(outOfMemoryCode, 0) == 0) {
     return outOfMemoryCode;

@@ -19,6 +19,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.pipeline.PunctuationOfflineLivePipelineWorker
+import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 
 internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
@@ -87,6 +88,7 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
           attachedSegmentationEngineId = attachedSegmentationEngineId,
           textInput = OfflineLivePipelineWorker.TextInput(
             liveTextEntry = TextPipelineRegistry.liveHandle(textInLiveBufferId),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
           ),
           instanceId = instanceId,
           textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),

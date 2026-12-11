@@ -26,6 +26,8 @@ import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.separation.config.SeparationInitOptionsParser
@@ -577,6 +579,7 @@ internal class SherpaOnnxSeparationHelper(
           audioInputRef = OfflineLivePipelineWorker.AudioInput(
             liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
             liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+            audio = lease.liveAudioInput(0, audioInLiveBufferId),
           ),
           processSeparation = { samples, sampleRate ->
             processSeparationGated(instanceId, samples, sampleRate)
@@ -588,7 +591,7 @@ internal class SherpaOnnxSeparationHelper(
         )
         activeLivePipelineByInstance[instanceId] = pipelineId
         try {
-          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
             activeLivePipelineByInstance.remove(instanceId, pipelineId)
             emitPipelineCompletedEvent(completion)
           }
@@ -757,7 +760,7 @@ internal class SherpaOnnxSeparationHelper(
     fun separationStart(stems: Int): LiveStartSpec =
       LiveStartSpec(
         StartCodesId.Separation,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         // Every stem runs at the input's rate (the worker writes each segment at the input's rate).
         *Array(stems) {

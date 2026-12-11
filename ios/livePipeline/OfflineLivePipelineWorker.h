@@ -5,6 +5,7 @@
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
 #include "SoOutputState.h"
+#include "LiveInputState.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -135,6 +136,13 @@ private:
   void processCommands();
   void drainTail();
   bool isInputFinalized() const;
+  /**
+   * Throws so_input_gone_error when a live input (audio or text in, then the segment buffer) was
+   * released (or the audio moved) before the pipeline read it (LiveInputState.h).
+   */
+  void throwIfInputGone() const;
+  /** Ends the pipeline with the code of an input that went away (fatal, no later segment). */
+  void failInputGone(const SoInputGoneError &e);
   bool drainNextSegment(DrainedSegment *out);
 
   void attachCommitListener();

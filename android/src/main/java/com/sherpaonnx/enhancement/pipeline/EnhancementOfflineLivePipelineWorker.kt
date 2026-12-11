@@ -38,7 +38,7 @@ internal class EnhancementOfflineLivePipelineWorker(
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)
     if (frameCount == 0) return
 
-    val pcm = audioInputRef.liveAudioEntry.getSamplesSlice(
+    val pcm = audioInputRef.audio.samplesSlice(
       startFrame = speech.startSample,
       frameCount = frameCount,
     )

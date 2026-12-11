@@ -69,6 +69,8 @@ void OfflineLivePipelineWorker::startWorkerThread() {
   workerThread_ = std::thread([this]() {
     try {
       runLoop();
+    } catch (const SoInputGoneError &e) {
+      failInputGone(e);
     } catch (const std::exception &e) {
       recordFailure(&e);
     } catch (...) {
@@ -178,6 +180,8 @@ void OfflineLivePipelineWorker::runLoop() {
 
     DrainedSegment drained;
     bool hasSegment = drainNextSegment(&drained);
+    // Nothing to read: an input that went away fails the pipeline instead of being waited for.
+    if (!hasSegment) throwIfInputGone();
     if (!hasSegment && isInputFinalized()) {
       flushSegmentationEngineIfActive();
       hasSegment = drainNextSegment(&drained);
@@ -305,6 +309,29 @@ bool OfflineLivePipelineWorker::isInputFinalized() const {
   return true;
 }
 
+void OfflineLivePipelineWorker::throwIfInputGone() const {
+  // The held audio entry keeps a finished recording readable after its id goes.
+  if (audioInput_ && pa_live_entry_input_state(audioInput_, audioInput_->bufferId) < 0) {
+    throw so_input_gone_error(SoInputKind::Audio, audioInput_->bufferId);
+  }
+  if (textInput_ && txt_live_entry_input_state(textInput_, textInput_->bufferId) < 0) {
+    throw so_input_gone_error(SoInputKind::Text, textInput_->bufferId);
+  }
+  if (!audioSegmentInputBufferId_.empty() && seg_live_input_state(audioSegmentInputBufferId_) < 0) {
+    throw so_input_gone_error(SoInputKind::Segment, audioSegmentInputBufferId_);
+  }
+}
+
+void OfflineLivePipelineWorker::failInputGone(const SoInputGoneError &e) {
+  {
+    std::lock_guard<std::mutex> statusLock(statusMtx_);
+    errorCode_ = e.code();
+    error_ = e.what();
+  }
+  failedFatally_.store(true);
+  stop();
+}
+
 bool OfflineLivePipelineWorker::drainNextSegment(DrainedSegment *out) {
   if (!out) return false;
 
@@ -319,6 +346,10 @@ bool OfflineLivePipelineWorker::drainNextSegment(DrainedSegment *out) {
       &err
     );
     if (!err.empty()) {
+      // A released segment buffer is a gone input, whatever the drain said.
+      if (seg_live_input_state(audioSegmentInputBufferId_) < 0) {
+        throw so_input_gone_error(SoInputKind::Segment, audioSegmentInputBufferId_);
+      }
       throw std::runtime_error(err);
     }
     if (!records.empty()) {

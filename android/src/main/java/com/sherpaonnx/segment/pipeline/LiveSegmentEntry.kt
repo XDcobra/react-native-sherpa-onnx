@@ -36,11 +36,16 @@ class LiveSegmentEntry(
     }
   }
 
-  enum class State { RECORDING, FINISHED }
+  /** GONE: the id is no longer a live segment buffer (released). */
+  enum class State { RECORDING, FINISHED, GONE }
 
   val state: State
     get() =
-      if (SegmentBufferNative.nativeLiveState(bufferId) == 1) State.FINISHED else State.RECORDING
+      when (SegmentBufferNative.nativeLiveState(bufferId)) {
+        1 -> State.FINISHED
+        0 -> State.RECORDING
+        else -> State.GONE
+      }
 
   private val commitListeners =
     CopyOnWriteArrayList<Pair<Int, (String, Int, SegmentRecord) -> Unit>>()
@@ -250,7 +255,7 @@ class LiveSegmentEntry(
     val map = Arguments.createMap()
     map.putString("bufferId", bufferId)
     map.putString("kind", "liveSegmentBuffer")
-    map.putString("state", if (state == State.RECORDING) "recording" else "finished")
+    map.putString("state", if (state == State.FINISHED) "finished" else "recording")
     map.putInt("segmentCount", segmentCount())
     val total = SegmentBufferNative.nativeLiveTotalSegmentsWritten(bufferId)
     map.putDouble("totalSegmentsWritten", if (total >= 0) total.toDouble() else 0.0)

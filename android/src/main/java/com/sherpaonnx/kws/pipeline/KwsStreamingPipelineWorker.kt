@@ -8,7 +8,9 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.kws.core.KwsErrorCodes
 import com.sherpaonnx.kws.facade.SherpaOnnxKwsHelper
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -23,13 +25,16 @@ import kotlin.concurrent.withLock
  * After each decode, getResult → on hit commit + reset(stream) before further
  * decode (getResult is one-shot per hit).
  */
-class KwsStreamingPipelineWorker(
+class KwsStreamingPipelineWorker internal constructor(
   override val pipelineId: String,
   private val instanceId: String,
   private val streamId: String,
   private val inputEntry: LiveEntry,
-  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
-  inputCursorId: Int,
+  /**
+   * The input's pin and cursor from the start (`LiveStart`): every read goes through it, and the
+   * worker's thread closes it once it ran.
+   */
+  private val input: LiveAudioInput,
   private val outputEntry: LiveTextEntry,
   private val sampleRate: Int,
   /** Samples per drain; default 1600 ≈ 100ms @ 16 kHz for lower wake latency. */
@@ -76,7 +81,6 @@ class KwsStreamingPipelineWorker(
     } catch (_: Throwable) {
       false
     }
-  private var audioCursorId: Int = inputCursorId
   private var hitCount = 0
   private var decodeStepsTotal = 0L
   private var emptyGetResults = 0L
@@ -128,9 +132,10 @@ class KwsStreamingPipelineWorker(
       while (isRunning) {
         processCommands()
 
-        val n = inputEntry.drainCursorInto(audioCursorId, drainScratch, 0, chunkSize)
+        val n = input.drainInto(drainScratch, 0, chunkSize)
         if (n <= 0) {
-          if (inputEntry.state == LiveEntry.State.FINISHED) {
+          // Finished and read to its end: end normally; released or moved first: fail.
+          if (input.cursorDone()) {
             Log.i(
               LOG_TAG,
               "$PREFIX eof pipelineId=$pipelineId hitsSoFar=$hitCount " +
@@ -332,7 +337,7 @@ class KwsStreamingPipelineWorker(
   }
 
   private fun finishCleanup() {
-    inputEntry.releaseCursor(audioCursorId)
+    input.close()
     appendListener?.let { inputEntry.removeAppendListener(it) }
     appendListener = null
     try {

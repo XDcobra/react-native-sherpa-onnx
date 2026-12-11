@@ -24,7 +24,8 @@ class LiveEntry(
     BUFFER_FINALIZED,
   }
 
-  enum class State { RECORDING, FINISHED }
+  /** GONE: the id is no longer a live buffer (released, or moved into an offline buffer). */
+  enum class State { RECORDING, FINISHED, GONE }
 
   val kind: String = "livePcmBuffer"
 
@@ -53,7 +54,11 @@ class LiveEntry(
 
   val state: State
     get() =
-      if (AudioBufferNative.nativeLiveState(bufferId) == 1) State.FINISHED else State.RECORDING
+      when (AudioBufferNative.nativeLiveState(bufferId)) {
+        1 -> State.FINISHED
+        0 -> State.RECORDING
+        else -> State.GONE
+      }
 
   val totalSamplesWritten: Long
     get() = AudioBufferNative.nativeLiveTotalSamples(bufferId).coerceAtLeast(0)
@@ -145,7 +150,7 @@ class LiveEntry(
   }
 
   fun enableSpool(config: PersistenceConfig, temporary: Boolean = false) {
-    check(state == State.RECORDING) { "Cannot enable spool on finalized buffer" }
+    check(state != State.FINISHED) { "Cannot enable spool on finalized buffer" }
     AudioBufferNative.nativeEnableSpool(bufferId, config.filePath, temporary)
     isTemporarySpool = temporary
   }

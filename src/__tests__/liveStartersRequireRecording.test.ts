@@ -148,7 +148,7 @@ describe('live pipeline starters require recording buffers', () => {
     const android = read(J + 'separation/facade/SherpaOnnxSeparationHelper.kt');
     const fn = android.slice(android.indexOf('fun separationStart('));
     expect(fn).toMatch(
-      /LiveBufferSpec\(LiveBufKind\.LIVE_AUDIO, LiveBufRole\.IN, LiveBufNeed\.RECORDING\)/
+      /LiveBufferSpec\(LiveBufKind\.LIVE_AUDIO, LiveBufRole\.IN, LiveBufNeed\.RECORDING, pin = true\)/
     );
     expect(fn).toMatch(
       /LiveBufKind\.LIVE_AUDIO, LiveBufRole\.OUT, LiveBufNeed\.RECORDING, rateOf = 0/

@@ -8,7 +8,9 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.diarization.core.DiarizationErrorCodes
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -19,11 +21,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-class DiarizationStreamingPipelineWorker(
+class DiarizationStreamingPipelineWorker internal constructor(
   private val instanceId: String,
   private val inputEntry: LiveEntry,
-  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
-  inputCursorId: Int,
+  /**
+   * The input's pin and cursor from the start (`LiveStart`): every read goes through it, and the
+   * worker's thread closes it once it ran.
+   */
+  private val input: LiveAudioInput,
   private val outputEntry: LiveSegmentEntry,
   private val chunkSize: Int,
   private val feedNative: (FloatArray) -> HashMap<String, Any>?,
@@ -42,7 +47,6 @@ class DiarizationStreamingPipelineWorker(
   private val lock = ReentrantLock()
   private val dataAvailable = lock.newCondition()
   private var appendListener: ((LiveFramesAppendedEvent) -> Unit)? = null
-  private var cursorId: Int = inputCursorId
   private val drainScratch = FloatArray(chunkSize)
   private val pendingCommands = LinkedBlockingQueue<Cmd>()
   private val cmdLock = Any()
@@ -94,9 +98,10 @@ class DiarizationStreamingPipelineWorker(
     try {
       while (isRunning) {
         processCommands()
-        val n = inputEntry.drainCursorInto(cursorId, drainScratch, 0, chunkSize)
+        val n = input.drainInto(drainScratch, 0, chunkSize)
         if (n <= 0) {
-          if (inputEntry.state == LiveEntry.State.FINISHED) {
+          // Finished and read to its end: end normally; released or moved first: fail.
+          if (input.cursorDone()) {
             flushInternal()
             break
           }
@@ -127,7 +132,7 @@ class DiarizationStreamingPipelineWorker(
         emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
       }
     } finally {
-      if (cursorId >= 0) inputEntry.releaseCursor(cursorId)
+      input.close()
       appendListener?.let { inputEntry.removeAppendListener(it) }
       appendListener = null
       synchronized(cmdLock) {

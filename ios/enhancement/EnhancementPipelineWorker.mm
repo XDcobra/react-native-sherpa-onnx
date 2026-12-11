@@ -1,4 +1,5 @@
 #include "EnhancementPipelineWorker.h"
+#include "LiveInputState.h"
 #include "ort/ProviderError.h"
 #include <algorithm>
 #include <chrono>
@@ -67,7 +68,8 @@ void EnhancementPipelineWorker::runLoop() {
       // 2. Drain input
       auto chunk = inputEntry_->drainCursor(cursorId_, chunkSize);
       if (chunk.empty()) {
-        if (inputEntry_->state == PaLiveEntry::FINISHED) {
+        // Finished and read to its end: end normally; released first: fail (LiveInputState.h).
+        if (so_live_audio_cursor_done(inputEntry_, cursorId_)) {
           // Input stream ended → auto-flush and stop
           auto flushed = wrapper_->flush();
           if (!flushed.error.empty())

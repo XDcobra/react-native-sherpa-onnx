@@ -236,6 +236,31 @@ class LiveStartTest {
   }
 
   @Test
+  fun aWorkerInputClaimsPinAndCursorTogether() {
+    val fake = FakeNative(row(4, 16000, LiveBufKind.LIVE_AUDIO, pin = 99))
+    LiveStart.native = fake
+    val lease = LiveStart.acquire(pcmSpec, arrayOf("live_a"))
+    val input = lease.liveAudioInput(0, "live_a")
+    assertEquals("live_a", input.bufferId)
+    // The worker that started owns both from here: the lease gives neither back.
+    lease.claimInput(0)
+    lease.close()
+    assertTrue(fake.unpinned.isEmpty())
+    assertTrue(fake.releasedAudio.isEmpty())
+  }
+
+  @Test
+  fun aWorkerInputNobodyClaimedGoesBackWithTheLease() {
+    val fake = FakeNative(row(4, 16000, LiveBufKind.LIVE_AUDIO, pin = 99))
+    LiveStart.native = fake
+    val lease = LiveStart.acquire(pcmSpec, arrayOf("live_a"))
+    lease.liveAudioInput(0, "live_a")
+    lease.close()
+    assertEquals(listOf(99L), fake.unpinned)
+    assertEquals(listOf("live_a" to 4), fake.releasedAudio)
+  }
+
+  @Test
   fun anOfflineSlotOfAnAcceptOfflineRoleHasNoCursorToRelease() {
     val fake = FakeNative(row(-1, 44100, LiveBufKind.OFFLINE_AUDIO, start = 0))
     LiveStart.native = fake

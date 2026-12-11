@@ -22,11 +22,16 @@ class LiveTextEntry(
   private val spoolTemporary: Boolean = true,
   @Suppress("UNUSED_PARAMETER") private val spoolThresholdBytes: Long = 0,
 ) {
-  enum class State { RECORDING, FINISHED }
+  /** GONE: the id is no longer a live text buffer (released). */
+  enum class State { RECORDING, FINISHED, GONE }
 
   val state: State
     get() =
-      if (TextBufferNative.nativeLiveState(bufferId) == 1) State.FINISHED else State.RECORDING
+      when (TextBufferNative.nativeLiveState(bufferId)) {
+        1 -> State.FINISHED
+        0 -> State.RECORDING
+        else -> State.GONE
+      }
 
   val currentText: String
     get() = TextBufferNative.nativeSnapshotText(bufferId) ?: ""
@@ -66,7 +71,7 @@ class LiveTextEntry(
   }
 
   fun writePartial(text: String) {
-    check(state == State.RECORDING) { "Live text buffer is finalized: $bufferId" }
+    check(state != State.FINISHED) { "Live text buffer is finalized: $bufferId" }
     if (!TextBufferNative.nativeWritePartial(bufferId, text)) {
       throw TextPipelineException(TextErrorCodes.INVALID_STATE, "writePartial failed for $bufferId")
     }
@@ -77,7 +82,7 @@ class LiveTextEntry(
   }
 
   fun appendText(text: String) {
-    check(state == State.RECORDING) { "Live text buffer is finalized: $bufferId" }
+    check(state != State.FINISHED) { "Live text buffer is finalized: $bufferId" }
     if (!TextBufferNative.nativeAppendText(bufferId, text)) {
       throw TextPipelineException(TextErrorCodes.INVALID_STATE, "appendText failed for $bufferId")
     }
@@ -94,7 +99,7 @@ class LiveTextEntry(
     meta: Map<String, Any?>? = null,
     startTimeUs: Long? = null,
   ): Int {
-    check(state == State.RECORDING) { "Live text buffer is finalized: $bufferId" }
+    check(state != State.FINISHED) { "Live text buffer is finalized: $bufferId" }
     val metaJson = meta?.let { JSONObject(it).toString() }
     val idx =
       TextBufferNative.nativeCommitSegment(
@@ -119,7 +124,7 @@ class LiveTextEntry(
   }
 
   fun finalize_() {
-    check(state == State.RECORDING) { "Already finalized: $bufferId" }
+    check(state != State.FINISHED) { "Already finalized: $bufferId" }
     if (!TextBufferNative.nativeFinalizeLive(bufferId)) {
       throw TextPipelineException(TextErrorCodes.ALREADY_FINALIZED, "finalize failed for $bufferId")
     }

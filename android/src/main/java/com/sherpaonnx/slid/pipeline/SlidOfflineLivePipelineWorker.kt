@@ -87,7 +87,7 @@ internal class SlidOfflineLivePipelineWorker(
         "$snap",
     )
 
-    val samples = entry.getSamplesSlice(
+    val samples = audioInputRef.audio.samplesSlice(
       startFrame = speech.startSample,
       frameCount = frameCount,
     )
@@ -95,7 +95,7 @@ internal class SlidOfflineLivePipelineWorker(
     val absMappedLen =
       if (startAbs >= snap.oldestInRing && startAbs < snap.written) {
         val rel = (startAbs - snap.oldestInRing).toInt()
-        entry.getSamplesSlice(rel, frameCount).size
+        audioInputRef.audio.samplesSlice(rel, frameCount).size
       } else {
         -1
       }

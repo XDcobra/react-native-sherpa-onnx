@@ -23,6 +23,8 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
@@ -232,7 +234,7 @@ internal class SherpaOnnxKwsHelper(
           instanceId = instanceId,
           streamId = streamId,
           inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
-          inputCursorId = lease.cursor(0),
+          input = lease.liveAudioInput(0, audioInLiveBufferId),
           outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
           sampleRate = inst.sampleRate,
           chunkSize = chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE,
@@ -244,7 +246,7 @@ internal class SherpaOnnxKwsHelper(
             worker,
             onStarted = {
               workerStarted = true
-              lease.claimCursor(0)
+              lease.claimInput(0)
             },
           ) { completion ->
             emitPipelineCompletedEvent(completion)
@@ -421,7 +423,7 @@ internal class SherpaOnnxKwsHelper(
     private val KWS_START =
       LiveStartSpec(
         StartCodesId.Kws,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true, pin = true),
         LiveBufferSpec(
           LiveBufKind.LIVE_TEXT,
           LiveBufRole.OUT,

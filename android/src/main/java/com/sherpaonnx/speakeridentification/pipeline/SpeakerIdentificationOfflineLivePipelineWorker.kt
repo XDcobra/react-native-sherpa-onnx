@@ -35,7 +35,7 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)
     if (frameCount == 0) return
 
-    val samples = audioInputRef.liveAudioEntry.getSamplesSlice(
+    val samples = audioInputRef.audio.samplesSlice(
       startFrame = speech.startSample,
       frameCount = frameCount,
     )

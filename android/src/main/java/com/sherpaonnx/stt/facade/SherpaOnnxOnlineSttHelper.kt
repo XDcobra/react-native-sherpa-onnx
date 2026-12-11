@@ -18,6 +18,8 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.stt.config.OnlineSttInitOptionsParser
 import com.sherpaonnx.stt.pipeline.SttPipelineWorker
@@ -309,7 +311,7 @@ internal class SherpaOnnxOnlineSttHelper(
           streamId = streamId,
           sampleRate = recognizerSampleRate,
           inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
-          inputCursorId = lease.cursor(0),
+          input = lease.liveAudioInput(0, audioInLiveBufferId),
           outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
           chunkSize = chunkSize ?: 6400,
           onSegmentCommitted = { segment, totalSegments ->
@@ -323,7 +325,7 @@ internal class SherpaOnnxOnlineSttHelper(
             worker,
             onStarted = {
               workerStarted = true
-              lease.claimCursor(0)
+              lease.claimInput(0)
             },
           ) {
             completion -> emitPipelineCompletedEvent(completion)
@@ -412,7 +414,7 @@ internal class SherpaOnnxOnlineSttHelper(
     private val STT_START =
       LiveStartSpec(
         StartCodesId.Stt,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true, pin = true),
         LiveBufferSpec(
           LiveBufKind.LIVE_TEXT,
           LiveBufRole.OUT,

@@ -61,10 +61,21 @@ internal abstract class OfflineLivePipelineWorker(
   data class AudioInput(
     val liveAudioEntry: LiveEntry,
     val liveSegmentEntry: LiveSegmentEntry,
+    /**
+     * The pin of the start (`LiveStart`): sample reads and the input's state go through it, so a
+     * finished recording stays readable after its id is released or moved. The worker's thread
+     * closes it when it ends; until the worker ran, the start's lease owns it.
+     */
+    val audio: LiveAudioInput,
   )
 
   data class TextInput(
     val liveTextEntry: LiveTextEntry,
+    /**
+     * The live segment buffer of the start, when the module has one: watched like the inputs (a
+     * release while the pipeline runs fails it, as on iOS, which drains it).
+     */
+    val liveSegmentEntry: LiveSegmentEntry? = null,
   )
 
   private val running = AtomicBoolean(false)
@@ -182,9 +193,15 @@ internal abstract class OfflineLivePipelineWorker(
       try {
         runLoop()
       } catch (e: Throwable) {
-        // No Error may end this thread unreported: the status carries the failure.
+        // No Error may end this thread unreported: the status carries the failure (an input that
+        // went away keeps its code: classify returns a PipelineFailureException as it is).
         recordFailure(classify(e))
       } finally {
+        // Only this thread reads through the pin: it lets go of it once nothing reads any more.
+        try {
+          audioInput?.audio?.close()
+        } catch (_: Throwable) {
+        }
         // Complete any commands that arrived after runLoop drained the queue but
         // before running flipped false — otherwise flush()/reset() hang forever.
         synchronized(cmdLock) {
@@ -313,6 +330,8 @@ internal abstract class OfflineLivePipelineWorker(
       processCommands()
 
       var drained = drainNextSegment()
+      // Nothing to read: an input that went away fails the pipeline instead of being waited for.
+      if (drained == null) throwIfInputGone()
       if (drained == null && isInputFinalized()) {
         flushSegmentationEngineIfActive()
         drained = drainNextSegment()
@@ -466,9 +485,27 @@ internal abstract class OfflineLivePipelineWorker(
     }
   }
 
+  /**
+   * @throws PipelineFailureException ([LiveInputGone]) when a live input (audio or text in, then
+   *   the segment buffer) was released, or the audio moved, before the pipeline read it.
+   */
+  private fun throwIfInputGone() {
+    if (audioInput != null && audioInput.audio.inputState() < 0) {
+      throw LiveInputGone.audio(audioInput.audio.bufferId)
+    }
+    if (textInput != null && textInput.liveTextEntry.state == LiveTextEntry.State.GONE) {
+      throw LiveInputGone.text(textInput.liveTextEntry.bufferId)
+    }
+    val segments = audioInput?.liveSegmentEntry ?: textInput?.liveSegmentEntry
+    if (segments != null && segments.state == LiveSegmentEntry.State.GONE) {
+      throw LiveInputGone.segment(segments.bufferId)
+    }
+  }
+
   private fun isInputFinalized(): Boolean {
     if (audioInput != null) {
-      return audioInput.liveAudioEntry.state == LiveEntry.State.FINISHED
+      // Through the pin: a finished recording stays finished after its id goes.
+      return audioInput.audio.inputState() == 1
     }
     if (textInput != null) {
       return textInput.liveTextEntry.state == LiveTextEntry.State.FINISHED

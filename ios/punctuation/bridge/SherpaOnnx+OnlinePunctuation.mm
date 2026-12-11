@@ -13,6 +13,7 @@
 #include "SoReject.h"
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "../../livePipeline/SoOutputState.h"
+#include "LiveInputState.h"
 #include "TxtMetaBridge.h"
 #include "../../punctuation/core/PunctuationBridgeState.h"
 #include "../../punctuation/core/PunctuationTextInputNormalization.hpp"
@@ -211,7 +212,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       while (running.load()) {
         processCommands();
         if (!punctuateNextSegment()) {
-          if (input_->state == TxtLiveEntry::FINISHED) {
+          // A released input fails the pipeline (LiveInputState.h) instead of waiting for it.
+          if (so_live_text_input_done(input_)) {
             if (postFinishFlushCompleted_) break;
             std::unique_lock<std::mutex> lock(mutex_);
             cv_.wait_for(lock, std::chrono::milliseconds(50));

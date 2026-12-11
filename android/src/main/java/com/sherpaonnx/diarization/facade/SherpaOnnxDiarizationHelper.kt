@@ -24,6 +24,8 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import java.util.concurrent.ConcurrentHashMap
 
@@ -798,7 +800,7 @@ internal class SherpaOnnxDiarizationHelper(
         val worker = DiarizationStreamingPipelineWorker(
           instanceId = instanceId,
           inputEntry = PipelineAudioRegistry.liveHandle(audioInBufferId, lease.sampleRate(0)),
-          inputCursorId = lease.cursor(0),
+          input = lease.liveAudioInput(0, audioInBufferId),
           outputEntry = SegmentPipelineRegistry.liveHandle(segmentsOutBufferId),
           chunkSize = chunkSize,
           feedNative = { chunk -> nativeFeedStreamingDiarization(instanceId, chunk) },
@@ -810,7 +812,7 @@ internal class SherpaOnnxDiarizationHelper(
         )
         workerRef = worker
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
@@ -1034,7 +1036,7 @@ internal class SherpaOnnxDiarizationHelper(
     private val DIARIZATION_START =
       LiveStartSpec(
         StartCodesId.Diarization,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )
 

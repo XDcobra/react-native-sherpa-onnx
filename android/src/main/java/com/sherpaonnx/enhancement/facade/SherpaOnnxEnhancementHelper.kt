@@ -33,6 +33,8 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import java.util.UUID
@@ -674,10 +676,10 @@ internal class SherpaOnnxEnhancementHelper(
         val worker = EnhancementPipelineWorker(
           instanceId,
           PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
-          lease.cursor(0),
+          lease.liveAudioInput(0, audioInLiveBufferId),
           PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(1)),
         )
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           activeOnlinePipelineByInstance.remove(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
@@ -754,13 +756,14 @@ internal class SherpaOnnxEnhancementHelper(
           audioInputRef = OfflineLivePipelineWorker.AudioInput(
             liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
             liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+            audio = lease.liveAudioInput(0, audioInLiveBufferId),
           ),
           instanceId = instanceId,
           audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(2)),
         )
         activeLivePipelineByInstance[instanceId] = pipelineId
         try {
-          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
             activeLivePipelineByInstance.remove(instanceId, pipelineId)
             emitPipelineCompletedEvent(completion)
           }
@@ -815,7 +818,7 @@ internal class SherpaOnnxEnhancementHelper(
     private val ENHANCEMENT_OFFLINE_LIVE_START =
       LiveStartSpec(
         StartCodesId.Enhancement,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         // The output runs at the input's rate (the worker writes each segment at the input's rate).
         LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT, LiveBufNeed.RECORDING, rateOf = 0),
@@ -825,7 +828,7 @@ internal class SherpaOnnxEnhancementHelper(
     private val ENHANCEMENT_ONLINE_START =
       LiveStartSpec(
         StartCodesId.Enhancement,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )
 

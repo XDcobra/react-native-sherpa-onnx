@@ -7,7 +7,10 @@ import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.livePipeline.LiveAudioInput
+import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
@@ -19,14 +22,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-class SttPipelineWorker(
+class SttPipelineWorker internal constructor(
   override val pipelineId: String,
   private val instanceId: String,
   private val streamId: String,
   private val sampleRate: Int,
   private val inputEntry: LiveEntry,
-  /** The input cursor the start opened (`LiveStart`); the worker releases it once it ran. */
-  inputCursorId: Int,
+  /**
+   * The input's pin and cursor from the start (`LiveStart`): every read goes through it, and the
+   * worker's thread closes it once it ran.
+   */
+  private val input: LiveAudioInput,
   private val outputEntry: LiveTextEntry,
   private val chunkSize: Int = 6400,
   private val onSegmentCommitted: ((segment: TextSegment, totalSegments: Int) -> Unit)? = null,
@@ -70,7 +76,6 @@ class SttPipelineWorker(
     } catch (_: Throwable) {
       false
     }
-  private var audioCursorId: Int = inputCursorId
   private val drainScratch = FloatArray(chunkSize)
 
   private val lock = ReentrantLock()
@@ -160,9 +165,10 @@ class SttPipelineWorker(
       while (isRunning) {
         processCommands()
 
-        val n = inputEntry.drainCursorInto(audioCursorId, drainScratch, 0, chunkSize)
+        val n = input.drainInto(drainScratch, 0, chunkSize)
         if (n <= 0) {
-          if (inputEntry.state == LiveEntry.State.FINISHED) {
+          // Finished and read to its end: end normally; released or moved first: fail.
+          if (input.cursorDone()) {
             autoFlushAndCommit(endOfAudio = true)
             break
           }
@@ -232,6 +238,10 @@ class SttPipelineWorker(
       failOutOfMemory(e.message)
     } catch (e: OutOfMemoryError) {
       failOutOfMemory(e.message)
+    } catch (e: PipelineFailureException) {
+      // A coded end (the input went away while the pipeline ran): its code as it is.
+      errorCode = e.code
+      error = e.message
     } catch (e: Exception) {
       if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
         // A write into a finalized output: the pipeline ends normally.
@@ -250,7 +260,7 @@ class SttPipelineWorker(
       errorCode = SttErrorCodes.INTERNAL_ERROR
       error = e.message ?: "Unknown error in STT pipeline"
     } finally {
-      inputEntry.releaseCursor(audioCursorId)
+      input.close()
       appendListener?.let { inputEntry.removeAppendListener(it) }
       appendListener = null
       SherpaOnnxOnlineSttHelper.nativeReleaseStream(instanceId, streamId)

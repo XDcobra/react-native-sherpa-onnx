@@ -1,4 +1,5 @@
 #include "DiarizationStreamingPipelineWorker.h"
+#include "LiveInputState.h"
 #include "ort/ProviderError.h"
 #include "SegmentRegistry.h"
 
@@ -144,7 +145,8 @@ void DiarizationStreamingPipelineWorker::runLoop() {
 
       auto chunk = inputEntry_->drainCursor(cursorId_, config_.chunkSize);
       if (chunk.empty()) {
-        if (inputEntry_->state == PaLiveEntry::FINISHED) {
+        // Finished and read to its end: end normally; released first: fail (LiveInputState.h).
+        if (so_live_audio_cursor_done(inputEntry_, cursorId_)) {
           flushInternal();
           break;
         }

@@ -13,6 +13,8 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.claimInput
+import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
@@ -97,6 +99,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
           audioInputRef = OfflineLivePipelineWorker.AudioInput(
             liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
             liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+            audio = lease.liveAudioInput(0, audioInLiveBufferId),
           ),
           audioInBufferId = audioInLiveBufferId,
           embeddingHelper = embeddingHelper,
@@ -106,7 +109,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
           segmentsOutEntry = SegmentPipelineRegistry.liveHandle(segmentsOutLiveBufferId),
         )
 
-        val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
@@ -160,7 +163,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
     private val SPEAKER_IDENTIFICATION_START =
       LiveStartSpec(
         StartCodesId.SpeakerIdentification,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, pin = true),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )

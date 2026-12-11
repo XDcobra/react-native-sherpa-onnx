@@ -621,6 +621,40 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedCursorAtEnd(
 }
 
 JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedInputAtEnd(
+    JNIEnv *env, jclass, jlong handle, jstring liveBufferId, jint cursorId) {
+  if (handle == 0) return -1;
+  return pa_live_entry_input_at_end(*reinterpret_cast<PinnedLive *>(handle),
+                                    jstringToUtf8(env, liveBufferId), cursorId);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedLiveInputState(
+    JNIEnv *env, jclass, jlong handle, jstring liveBufferId) {
+  if (handle == 0) return -1;
+  return pa_live_entry_input_state(*reinterpret_cast<PinnedLive *>(handle),
+                                   jstringToUtf8(env, liveBufferId));
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedReadLiveSlice(
+    JNIEnv *env, jclass, jlong handle, jint startFrame, jint frameCount) {
+  if (handle == 0 || startFrame < 0 || frameCount < 0) return nullptr;
+  const PinnedLive &live = *reinterpret_cast<PinnedLive *>(handle);
+  if (!live) return nullptr;
+  return vectorToJfloatArray(env, live->getSamplesSlice(startFrame, frameCount));
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedReleaseCursor(JNIEnv *, jclass,
+                                                                               jlong handle,
+                                                                               jint cursorId) {
+  if (handle == 0 || cursorId < 0) return;
+  const PinnedLive &live = *reinterpret_cast<PinnedLive *>(handle);
+  if (live) live->releaseCursor(cursorId);
+}
+
+JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveCursorAtEnd(JNIEnv *env, jclass,
                                                                            jstring liveBufferId,
                                                                            jint cursorId) {

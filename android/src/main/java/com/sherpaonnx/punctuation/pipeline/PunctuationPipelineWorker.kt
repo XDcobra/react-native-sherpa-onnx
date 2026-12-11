@@ -4,6 +4,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.inputDone
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.facade.SherpaOnnxOnlinePunctuationHelper
@@ -93,7 +94,8 @@ internal class PunctuationPipelineWorker(
       while (isRunning) {
         processCommands()
         if (!punctuateNextSegment()) {
-          if (inputEntry.state == LiveTextEntry.State.FINISHED) {
+          // A released input fails the pipeline instead of being waited for.
+          if (inputEntry.inputDone()) {
             if (postFinishFlushCompleted) break
             lock.withLock { dataAvailable.await(50, TimeUnit.MILLISECONDS) }
             continue
