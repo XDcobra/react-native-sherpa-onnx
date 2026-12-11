@@ -49,7 +49,10 @@ export type PunctuateResult = {
 export type PunctuationSegmentationMode = 'off' | 'manual' | 'auto';
 
 export type PunctuateOptions = {
-  /** Default: `'lower'`. */
+  /**
+   * Input casing before inference. Default: `'none'`: offline CT-Transformer looks tokens up in
+   * lowercase itself and keeps the input casing in its output.
+   */
   textInputNormalization?: TextInputNormalization;
   segmentation?: {
     mode?: PunctuationSegmentationMode;
@@ -178,7 +181,10 @@ export type PunctuationEngine = {
 
 export interface PunctuationLivePipelineOptions
   extends LiveOfflinePipelineBaseOptions {
-  /** Default: `'lower'`. */
+  /**
+   * Input casing before inference. Default: `'none'`: offline CT-Transformer looks tokens up in
+   * lowercase itself and keeps the input casing in its output.
+   */
   textInputNormalization?: TextInputNormalization;
   /**
    * Optional mirror callback for each committed punctuated output segment.

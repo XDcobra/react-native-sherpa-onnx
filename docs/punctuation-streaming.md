@@ -180,7 +180,7 @@ const pipeline = await engine.punctuate(textIn, textOut, {
 
 Notes:
 - `segmentation.mode: 'auto'` attaches the segmentation engine to input text.
-- `textInputNormalization` (default `'lower'`): lowercases each input segment before inference. Use `'none'` to keep upstream casing (not recommended for ALL-CAPS ASR).
+- `textInputNormalization` (default `'lower'`): lowercases each input segment before inference, because CNN-BiLSTM is trained on lowercase text. Use `'none'` to keep the input casing (not recommended for ALL-CAPS ASR). Offline CT-Transformer defaults to `'none'` instead, see [punctuation-offline.md](punctuation-offline.md).
 - `text_punctuation_assisted` segmentation commits at the **first** sentence boundary in punctuated text (not the last), so partial buffers are not re-committed wholesale on every STT update once punctuation inserts `.?!`.
 - **Do not** attach `text_punctuation_assisted` to a live buffer that already receives upstream `commitSegment` rows (e.g. pipelined `stt → punctuation`). Use `segmentation: { mode: 'off' }` and let the punctuation worker drain upstream segments only.
 - **Sentence ends.** The worker punctuates one segment at a time, and the CNN-BiLSTM model rarely marks the last word of what it gets ("… go running", "… yesterday,"). With `mode: 'auto'` the worker therefore closes every segment the engine cut at a sentence boundary and the tail it flushes when the input is finalized (or the engine is flushed): a trailing comma becomes a full stop, a missing mark becomes one, and `.?!` stays as is. Segments cut at `maxLengthChars` keep the model output. With `mode: 'off'` (e.g. `stt → punctuation`, one segment per STT endpoint) nothing is closed, because an endpoint is a pause, not necessarily a sentence end.
@@ -315,7 +315,7 @@ const textOut = await createEmptyLiveTextBuffer({
 | `StreamingPunctuationEngine` | `punctuate`, `destroy`; readonly `instanceId` |
 | `PunctuationDetectModelResult` | Return of `detectPunctuationModel()` — shared detection base |
 | `StreamingPunctuationCustomConfig` | Custom init path map: `{ cnn_bilstm, bpe_vocab }` |
-| `TextInputNormalization` | `'lower' \| 'none'` — input casing normalization before inference |
+| `TextInputNormalization` | `'lower' \| 'none'` — input casing normalization before inference (streaming default `'lower'`) |
 
 ### Related pipeline types
 

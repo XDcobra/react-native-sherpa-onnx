@@ -230,6 +230,8 @@ const outBuf = await createEmptyOfflineTextBuffer();
 const { processingTimeMs } = await engine.punctuate(inBuf, outBuf);
 ```
 
+`options.textInputNormalization` (default `'none'`): CT-Transformer looks every token up in lowercase itself and writes your original tokens to its output, so mixed-case and ALL-CAPS input keep their casing and no lowercasing is needed. The model does not capitalize sentence starts. Pass `'lower'` to lowercase the input first, for example to turn ALL-CAPS ASR text into lowercase output.
+
 ### `engine.punctuateString(plain, textOut, options?)`
 
 Populates `textOut` from a raw string. `textOut` must be **empty** before the call. `lang` on the output stays **empty** (no `textIn` to copy from).
@@ -364,7 +366,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `PunctuationEngine` | `punctuate` (offline / live overload), `punctuateString`, `destroy`; readonly `instanceId` |
 | `PunctuationCustomConfig` | Custom init path map: `{ ct_transformer: FileSource }` |
 | `PunctuationErrorCode` | Error code enum for punctuation operations |
-| `TextInputNormalization` | `'lower' \| 'none'` — input casing normalization before inference |
+| `TextInputNormalization` | `'lower' \| 'none'` — input casing normalization before inference (offline default `'none'`) |
 
 Streaming types (`StreamingPunctuationEngine`, `StreamingPunctuationInitializeOptions`, `PunctuationPipelineHandle`, `StreamingPunctuationModelType`): [punctuation-streaming.md](punctuation-streaming.md#types).
 

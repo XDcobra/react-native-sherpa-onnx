@@ -113,7 +113,10 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         instanceId = instanceId,
         textOutputEntry = textOutEntry,
         textInputNormalization =
-          PunctuationTextInputNormalization.resolve(textInputNormalization),
+          PunctuationTextInputNormalization.resolve(
+            textInputNormalization,
+            PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
+          ),
       )
 
       val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->

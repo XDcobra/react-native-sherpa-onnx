@@ -40,7 +40,11 @@ class SherpaOnnxPunctuationHelper(
       if (!NativeInstanceGate.beginUse(gateKey)) return null
       return try {
         val normalized =
-          PunctuationTextInputNormalization.normalize(text, null)
+          PunctuationTextInputNormalization.normalize(
+            text,
+            null,
+            PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
+          )
         addPunctuationOfflineOrThrow(instanceId, normalized)
       } finally {
         NativeInstanceGate.endUse(gateKey)
@@ -458,7 +462,10 @@ class SherpaOnnxPunctuationHelper(
         nativeAddPunctuationOfflineFromBuffer(
           instanceId,
           textInBufferId,
-          PunctuationTextInputNormalization.resolve(textInputNormalization),
+          PunctuationTextInputNormalization.resolve(
+            textInputNormalization,
+            PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
+          ),
         ) as? HashMap<String, Any>
           ?: throw IllegalStateException("nativeAddPunctuationOfflineFromBuffer returned null")
       val success = raw["success"] as? Boolean ?: false
@@ -554,7 +561,11 @@ class SherpaOnnxPunctuationHelper(
       return
     }
     val normalizedPlain =
-      PunctuationTextInputNormalization.normalize(plain, textInputNormalization)
+      PunctuationTextInputNormalization.normalize(
+        plain,
+        textInputNormalization,
+        PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
+      )
     val t0 = SystemClock.elapsedRealtime()
     val gateKey = gateKey(instanceId)
     if (!NativeInstanceGate.beginUse(gateKey)) {

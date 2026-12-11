@@ -95,7 +95,7 @@ extern "C" bool sherpaonnx_punct_offline_add_punctuation_if_exists(
   }
   if (outText != nullptr) {
     const std::string normalized =
-        punct_text_input_normalization::normalize(text, "lower");
+        punct_text_input_normalization::normalize(text, "none");
     const auto result = state->wrapper->addPunctuation(normalized);
     if (!result.success) {
       // Off cpu the live pipeline ends with PUNCTUATION_PROVIDER_FAILED.
@@ -330,7 +330,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     }
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization);
+      punct_text_input_normalization::resolve_mode(textInputNormalization, "none");
   const std::string normalizedPlain =
       punct_text_input_normalization::normalize(plain, normalization);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
@@ -411,7 +411,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     }
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization);
+      punct_text_input_normalization::resolve_mode(textInputNormalization, "none");
   const std::string plainStr =
       punct_text_input_normalization::normalize([plain UTF8String], normalization);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();

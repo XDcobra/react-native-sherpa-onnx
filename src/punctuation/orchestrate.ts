@@ -31,6 +31,7 @@ export async function runPunctuationPipeline(
   });
 
   const textInputNormalization = resolveTextInputNormalization(
+    'offline',
     options.textInputNormalization
   );
 

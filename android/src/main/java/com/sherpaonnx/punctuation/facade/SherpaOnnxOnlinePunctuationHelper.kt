@@ -46,7 +46,11 @@ class SherpaOnnxOnlinePunctuationHelper(
       if (!NativeInstanceGate.beginUse(gateKey)) return null
       return try {
         val normalized =
-          PunctuationTextInputNormalization.normalize(text, null)
+          PunctuationTextInputNormalization.normalize(
+            text,
+            null,
+            PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
+          )
         addPunctuationOnlineOrThrow(instanceId, normalized)
       } finally {
         NativeInstanceGate.endUse(gateKey)
@@ -331,7 +335,11 @@ class SherpaOnnxOnlinePunctuationHelper(
     try {
       val t0 = SystemClock.elapsedRealtime()
       val normalized =
-        PunctuationTextInputNormalization.normalize(text, textInputNormalization)
+        PunctuationTextInputNormalization.normalize(
+          text,
+          textInputNormalization,
+          PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
+        )
       val gateKey = gateKey(instanceId)
       if (!NativeInstanceGate.beginUse(gateKey)) {
         promise.reject(PunctuationErrorCodes.NOT_FOUND, "Online punctuation instance released: $instanceId")
@@ -392,7 +400,10 @@ class SherpaOnnxOnlinePunctuationHelper(
         inputEntry = input,
         outputEntry = output,
         textInputNormalization =
-          PunctuationTextInputNormalization.resolve(textInputNormalization),
+          PunctuationTextInputNormalization.resolve(
+            textInputNormalization,
+            PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
+          ),
       )
       val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) {
         completion -> emitPipelineCompletedEvent(completion)
