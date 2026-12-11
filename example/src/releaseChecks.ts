@@ -2384,25 +2384,22 @@ async function providerChecks(): Promise<CaseResult[]> {
 }
 
 /**
- * Streaming models of the end-of-stream check, in the order tried: the first one that is
- * installed runs. Kroko has the largest encoder chunk (T = 141 frames, so an input of less
- * than 1.415 s never reached its encoder before the SDK padded the end of the audio); the
- * 20M mobile zipformer (T = 45) shows the lost tail of a longer input but not the empty
- * transcript of a short one. The result row names the model that ran.
+ * Model of the end-of-stream check: Kroko has the largest encoder chunk (T = 141 frames, so an
+ * input of less than 1.415 s never reached its encoder before the SDK padded the end of the
+ * audio). It is not bundled: like the provider checks it is read from
+ * `provider-models/<id>` next to `release-checks/`. Only a missing model directory skips the
+ * check; any other failure fails it.
  */
-const STREAMING_STT_TAIL_MODELS = [
-  'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06',
-  'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile',
-];
+const STREAMING_STT_TAIL_MODEL =
+  'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06';
 
-/** The text a streaming STT session writes for the first `ms` of a speech clip. */
-async function streamingSttTextOfClipHead(
-  modelDir: string,
-  clip: OfflineAudioBufferRef,
-  ms: number
+/** The text a streaming STT session writes for `pcm` (16 kHz mono). */
+async function streamingSttTextOfPcm(
+  modelPath: string,
+  pcm: Float32Array
 ): Promise<string> {
   const engine = await createStreamingStt({
-    modelSource: getBundledModelFileSource(modelDir),
+    modelSource: { kind: 'fs', path: modelPath },
     modelType: 'auto',
     enableEndpoint: false,
   });
@@ -2424,11 +2421,6 @@ async function streamingSttTextOfClipHead(
     const pipeline = await engine.transcribe(audioIn, textOut, {
       chunkSize: 3200,
     });
-    const frames = Math.min(
-      Math.round((ms / 1000) * 16000),
-      clip.info.numSamples
-    );
-    const pcm = getOfflineAudioBufferSamplesSlice(clip, 0, frames);
     // 0.1 s pieces, as a recording would deliver them.
     for (let at = 0; at < pcm.length; at += 1600) {
       appendSamplesToLiveAudioBuffer(audioIn, pcm.slice(at, at + 1600), 16000);
@@ -2453,55 +2445,63 @@ async function streamingSttTextOfClipHead(
 }
 
 /**
- * End of a streaming STT session: the first 1.2 s of a speech clip (shorter than the encoder
- * chunk of Kroko) gives text, and so does the whole clip. Without the zero padding the SDK
- * appends before it ends the audio, the short input gave an empty text and the long one lost
- * its last words.
+ * End of a streaming STT session, on the clip `TEST_AUDIO_FILES.EN_1` (its transcript ends with
+ * "brothels"): the first 1.2 s (shorter than the encoder chunk of Kroko) gives text, the whole
+ * clip keeps its last word, and a session that only got silence still ends with an empty text.
+ * Without the zero padding the SDK appends before it ends the audio, the short input gave an
+ * empty text and the long one lost its last words.
  */
 async function streamingSttTailChecks(): Promise<CaseResult[]> {
+  const names = [
+    'stt_stream_short_input_gives_text',
+    'stt_stream_whole_clip_keeps_last_word',
+    'stt_stream_silence_only_gives_empty_text',
+  ];
+  const modelPath = `${baseDir()}/../provider-models/${STREAMING_STT_TAIL_MODEL}`;
+  if (!(await exists(modelPath).catch(() => false))) {
+    return names.map((name) =>
+      skippedCase(name, `model not on the device (${STREAMING_STT_TAIL_MODEL})`)
+    );
+  }
   let clip: OfflineAudioBufferRef | undefined;
   try {
     clip = await createOfflineAudioBufferFromFile(
       fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
       { targetSampleRateHz: 16000 }
     );
-    let lastError = '';
-    for (const modelDir of STREAMING_STT_TAIL_MODELS) {
-      try {
-        const head = await streamingSttTextOfClipHead(modelDir, clip, 1200);
-        const whole = await streamingSttTextOfClipHead(
-          modelDir,
-          clip,
-          (clip.info.numSamples / 16000) * 1000
-        );
-        return [
-          {
-            name: 'stt_stream_short_input_gives_text',
-            ok: head.trim().length > 0,
-            model: modelDir,
-            head,
-          },
-          {
-            name: 'stt_stream_whole_clip_gives_text',
-            ok:
-              whole.trim().length > 0 &&
-              whole.trim().length >= head.trim().length,
-            model: modelDir,
-            whole,
-          },
-        ];
-      } catch (e) {
-        // The model is not installed on this device: try the next one.
-        lastError = `${modelDir}: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    }
+    const all = getOfflineAudioBufferSamplesSlice(
+      clip,
+      0,
+      clip.info.numSamples
+    );
+    const head = await streamingSttTextOfPcm(
+      modelPath,
+      all.slice(0, Math.min(Math.round(1.2 * 16000), all.length))
+    );
+    const whole = await streamingSttTextOfPcm(modelPath, all);
+    const silence = await streamingSttTextOfPcm(
+      modelPath,
+      new Float32Array(2 * 16000)
+    );
     return [
-      skippedCase(
-        'stt_stream_short_input_gives_text',
-        `no streaming zipformer is installed (${lastError})`
-      ),
+      {
+        name: names[0]!,
+        ok: head.trim().length > 0,
+        model: STREAMING_STT_TAIL_MODEL,
+        head,
+      },
+      {
+        name: names[1]!,
+        ok: whole.toLowerCase().includes('brothel'),
+        model: STREAMING_STT_TAIL_MODEL,
+        whole,
+      },
+      {
+        name: names[2]!,
+        ok: silence.trim().length === 0,
+        model: STREAMING_STT_TAIL_MODEL,
+        silence,
+      },
     ];
   } finally {
     if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
