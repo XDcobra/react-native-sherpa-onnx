@@ -43,6 +43,7 @@ import {
 import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
+  createEmptyLiveTextBuffer,
   createOfflineTextBufferFromText,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -58,6 +59,10 @@ import {
   type ProviderRequest,
 } from 'react-native-sherpa-onnx/provider';
 import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import {
+  createEmptyLiveSegmentBuffer,
+  releasePipelineSegmentBuffer,
+} from 'react-native-sherpa-onnx/segmentbuffer';
 import { createKws } from 'react-native-sherpa-onnx/kws';
 import { createTts } from 'react-native-sherpa-onnx/tts';
 import { createStt } from 'react-native-sherpa-onnx/stt';
@@ -916,6 +921,7 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
     frames,
   });
   cases.push(...(await audioMoveResampleChecks()));
+  cases.push(...(await movedLiveStartChecks()));
   cases.push(...(await audioCallerSpoolChecks()));
   try {
     await createEmptyLiveAudioBuffer({
@@ -929,6 +935,69 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
       code: codeOf(e),
     });
   }
+  return cases;
+}
+
+/**
+ * A live pipeline start with a live audio id that was moved into an offline buffer answers
+ * `AUDIO_BUFFER_INVALIDATED`: through the segmentation engine (audio tagging live overload)
+ * and through a direct starter (VAD).
+ */
+async function movedLiveStartChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const live = await createEmptyLiveAudioBuffer({
+    sampleRate: 16000,
+    ringMs: 1000,
+    retention: { mode: 'maxDuration', maxMs: 60000 },
+  });
+  appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+  await finalizeLiveAudioBuffer(live);
+  const moved = await createOfflineAudioBufferFromLive(live, {
+    mode: 'fullIfSpooled',
+  });
+  const textOut = await createEmptyLiveTextBuffer();
+  const segOut = await createEmptyLiveSegmentBuffer();
+  const tagging = await createAudioTagging({
+    modelSource: getBundledModelFileSource(
+      'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
+    ),
+  });
+  const vad = await createStreamingVad({
+    modelSource: getBundledModelFileSource('silero_vad_v5'),
+  });
+  const codeOfStart = async (start: () => Promise<unknown>) => {
+    try {
+      await start();
+      return 'resolved';
+    } catch (e) {
+      return codeOf(e);
+    }
+  };
+  const taggingCode = await codeOfStart(() =>
+    tagging.tag(live, textOut, {
+      segmentation: {
+        policy: { evaluator: 'speech_energy_silence' },
+      },
+    })
+  );
+  const vadCode = await codeOfStart(() =>
+    vad.process({ audioIn: live, segmentOut: segOut })
+  );
+  await tagging.destroy().catch(() => undefined);
+  await vad.destroy().catch(() => undefined);
+  await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
+  await releasePipelineTextBuffer(textOut).catch(() => undefined);
+  await releasePipelineAudioBuffer(moved).catch(() => undefined);
+  cases.push({
+    name: 'moved_live_id_audio_tagging_live_gives_invalidated',
+    ok: taggingCode === 'AUDIO_BUFFER_INVALIDATED',
+    got: taggingCode,
+  });
+  cases.push({
+    name: 'moved_live_id_vad_live_gives_invalidated',
+    ok: vadCode === 'AUDIO_BUFFER_INVALIDATED',
+    got: vadCode,
+  });
   return cases;
 }
 

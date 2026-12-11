@@ -255,6 +255,7 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Non-live audio/text, bad span policy, or non-live `targetSegmentBuffer`. |
+| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer the live input was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `AUDIO_TAGGING_TAG_FAILED` | Live start / tag path failed. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | `AUDIO_TAGGING_*` / `SEGMENT_*` | Same codes as [offline audio tagging](audio-tagging-offline.md#error-codes). |

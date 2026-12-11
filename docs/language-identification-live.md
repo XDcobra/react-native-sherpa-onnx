@@ -221,6 +221,7 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Non-live audio/text (or bad options). |
+| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer the live input was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Live start / identify path failed. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | `LANGUAGE_ID_*` / `SEGMENT_*` | Same codes as [offline SLID](language-identification-offline.md#error-codes). |

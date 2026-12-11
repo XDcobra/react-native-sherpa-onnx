@@ -477,7 +477,6 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `SPEAKER_EMBEDDING_COMPUTE_FAILED` | Embedding extraction failed for an offline audio buffer / range. |
 | `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding / destroy failed. |
 | `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` | Audio buffer id missing from the audio registry (released or never created). |
-| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` | A non-offline audio buffer was passed to offline extract. |
 | `SPEAKER_EMBEDDING_BUFFER_EMPTY` | Offline audio buffer (or extracted range) has no samples. |
 | `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | Invalid `customConfig` / init arguments on the JS custom-path resolver; native: a missing `instanceId`, `managerId` or audio buffer id. |

@@ -175,6 +175,7 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. |
 | `SEPARATION_INVALID_ARGUMENT` | Live/offline overload mismatch, wrong stem count, etc. |
+| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed as live input or output was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 | `SEPARATION_*` / `SEPARATION_DETECT_FAILED` / `SEPARATION_OUT_OF_MEMORY` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
 

@@ -251,6 +251,7 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
 | `SPEAKER_IDENTIFICATION_DESTROYED` | A method was called after `destroy()`. |
 | `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
+| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer the live input was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal labeling error when native sends no module code. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |

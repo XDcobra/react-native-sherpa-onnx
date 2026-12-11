@@ -339,7 +339,6 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `AUDIO_TAGGING_TAG_FAILED` | Offline or live tag path failed. |
 | `AUDIO_TAGGING_NOT_INITIALIZED` | Native instance missing (native path). |
 | `AUDIO_TAGGING_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry (native). |
-| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `AUDIO_TAGGING_BUFFER_EMPTY` | Offline audio has no samples (native). |
 | `AUDIO_TAGGING_OUT_OF_MEMORY` | Offline compute ran out of memory (native). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
