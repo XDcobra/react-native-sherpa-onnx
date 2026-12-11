@@ -376,6 +376,26 @@ TEST_F(NativeRunExceptionTest, OnlineVoxLockVoiceSampleEngineFailureUnderAProvid
   EXPECT_TRUE(Contains(r.error, "execution provider xnnpack")) << r.error;
 }
 
+TEST_F(NativeRunExceptionTest, OnlineVoxLockTooShortClipUnderAProviderIsNotProviderFailed) {
+  // Readable metadata (3 s) and a 2 s clip: the model's length rejects it, not the provider.
+  const std::string enrollPath = WriteEnrollModelWithVoiceSampleSeconds(3);
+  sherpaonnx::OnlineEnhancementWrapper enh;
+  sherpaonnx::EnhancementModelPaths paths;
+  paths.enrollModel = enrollPath;
+  paths.chunkModel = "/m/chunk.onnx";
+  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  S().voiceSampleRc = -1;
+  const auto r = enh.setVoiceSample(VoiceSample(16000 * 2), 16000);
+  EXPECT_FALSE(r.success);
+  EXPECT_FALSE(r.engineFailed);
+  // No provider code: the bridges map a failure that is neither an engine failure nor out of
+  // memory to ENHANCEMENT_INVALID_ARGUMENT.
+  EXPECT_FALSE(r.outOfMemory);
+  EXPECT_TRUE(r.errorCode.empty()) << r.errorCode;
+  EXPECT_TRUE(Contains(r.error, "too short")) << r.error;
+  std::remove(enrollPath.c_str());
+}
+
 TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleEngineFailureOnCpuHasNoProviderCode) {
   sherpaonnx::OnlineEnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;

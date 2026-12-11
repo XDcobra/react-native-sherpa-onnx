@@ -271,10 +271,11 @@ export type EnhancementEngineOf<F extends EnhancementConcreteModelType> =
       ? {
           /**
            * Lock a VoxLock engine to a specific voice from an offline PCM buffer.
-           * Resamples to the model rate and keeps the loudest 3 seconds in the first
-           * 30 seconds. Create still auto-enrolls from the input until this is called.
+           * Resamples to the model rate and keeps the loudest stretch of the model's voice
+           * sample length in the first 30 seconds. Create still auto-enrolls from the input until
+           * this is called.
            * Also available at create as `voiceSample`; `customConfig` stays model files only.
-           * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — clip shorter than 3s after resample.
+           * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — clip shorter than the model's voice sample length after resample.
            * @throws {Error} `ENHANCEMENT_OUT_OF_MEMORY` — native ran out of memory preparing the clip.
            * @throws {Error} `ENHANCEMENT_PROVIDER_FAILED` — the streaming engine failed on a provider other than cpu.
            * @throws {Error} `ENHANCEMENT_FAILED` — the engine could not prepare the clip for another reason.
