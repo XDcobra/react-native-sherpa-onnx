@@ -631,7 +631,7 @@ void paMicInstallSessionHandler(SherpaOnnx *module) {
       auto it = g_pa_live.find(liveId);
       if (it == g_pa_live.end()) {
         if (g_pa_invalidated_live_ids.find(liveId) != g_pa_invalidated_live_ids.end()) {
-          reject(kPAMicErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
+          reject(kPAMicErrBufferInvalidated, [NSString stringWithFormat:@"Live audio buffer %@ was moved into an offline buffer and is no longer valid", liveBufferId], nil);
         } else {
           reject(kPAMicErrBufferNotFound, @"Live buffer not found", nil);
         }

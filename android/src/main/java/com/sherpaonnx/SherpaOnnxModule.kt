@@ -3701,7 +3701,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   ) {
     val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(bufferId)
       ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(bufferId)) {
-        throw IllegalStateException("AUDIO_SAVE_BUFFER_INVALIDATED: Live buffer is invalidated after transfer: $bufferId")
+        throw IllegalStateException("AUDIO_SAVE_BUFFER_INVALIDATED: Live audio buffer $bufferId was moved into an offline buffer and is no longer valid")
       } else {
         throw IllegalArgumentException("Live buffer not found: $bufferId")
       }

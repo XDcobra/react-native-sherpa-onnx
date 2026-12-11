@@ -1104,7 +1104,7 @@ static void pa_pruneFinishedIngestsLocked()
             auto it = g_pa_live.find([handle UTF8String]);
             if (it == g_pa_live.end()) {
               if (g_pa_invalidated_live_ids.find([handle UTF8String]) != g_pa_invalidated_live_ids.end()) {
-                throw std::runtime_error("AUDIO_BUFFER_INVALIDATED: Live buffer is invalidated after transfer");
+                throw std::runtime_error(std::string("AUDIO_BUFFER_INVALIDATED: Live audio buffer ") + [handle UTF8String] + " was moved into an offline buffer and is no longer valid");
               }
               throw std::runtime_error("AUDIO_BUFFER_NOT_FOUND: Live buffer not found");
             }
@@ -1513,7 +1513,7 @@ static void pa_pruneFinishedIngestsLocked()
       auto it = g_pa_live.find(liveId);
       if (it == g_pa_live.end()) {
         if (g_pa_invalidated_live_ids.find(liveId) != g_pa_invalidated_live_ids.end()) {
-          reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
+          reject(kPAErrBufferInvalidated, [NSString stringWithFormat:@"Live audio buffer %@ was moved into an offline buffer and is no longer valid", liveBufferId], nil);
         } else {
           reject(kPAErrBufferNotFound, @"Live buffer not found", nil);
         }
@@ -1978,7 +1978,7 @@ static void pa_pruneFinishedIngestsLocked()
       auto lit = g_pa_live.find(liveId);
       if (lit == g_pa_live.end()) {
         if (g_pa_invalidated_live_ids.find(liveId) != g_pa_invalidated_live_ids.end()) {
-          reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
+          reject(kPAErrBufferInvalidated, [NSString stringWithFormat:@"Live audio buffer %@ was moved into an offline buffer and is no longer valid", liveBufferId], nil);
         } else {
           reject(kPAErrBufferNotFound, @"Live buffer not found", nil);
         }
@@ -2025,7 +2025,7 @@ static void pa_pruneFinishedIngestsLocked()
       auto it = g_pa_live.find(liveId);
       if (it == g_pa_live.end()) {
         if (g_pa_invalidated_live_ids.find(liveId) != g_pa_invalidated_live_ids.end()) {
-          reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
+          reject(kPAErrBufferInvalidated, [NSString stringWithFormat:@"Live audio buffer %@ was moved into an offline buffer and is no longer valid", liveBufferId], nil);
         } else {
           reject(kPAErrBufferNotFound, @"Live buffer not found", nil);
         }
@@ -2518,7 +2518,7 @@ static std::string pa_encodeViaDecodeFile(
       if (it == g_pa_live.end()) {
         if (g_pa_invalidated_live_ids.find(bid) != g_pa_invalidated_live_ids.end()) {
           lookupErrCode = kPAErrBufferInvalidated;
-          lookupErrMsg = @"Live buffer is invalidated after transfer";
+          lookupErrMsg = [NSString stringWithFormat:@"Live audio buffer %s was moved into an offline buffer and is no longer valid", bid.c_str()];
         } else {
           lookupErrCode = @"AUDIO_SAVE_BUFFER_NOT_FOUND";
           lookupErrMsg = @"Live buffer not found";
@@ -2772,7 +2772,7 @@ static std::string pa_encodeViaDecodeFile(
     return;
   }
   if (g_pa_invalidated_live_ids.find(bid) != g_pa_invalidated_live_ids.end()) {
-    reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
+    reject(kPAErrBufferInvalidated, [NSString stringWithFormat:@"Live audio buffer %@ was moved into an offline buffer and is no longer valid", bufferId], nil);
     return;
   }
   reject(kPAErrBufferNotFound, @"Buffer not found", nil);
@@ -2822,7 +2822,7 @@ static std::string pa_encodeViaDecodeFile(
   auto liveEntry = pa_get_live_entry(liveBufId);
   if (!liveEntry) {
     if (pa_is_live_invalidated(liveBufId)) {
-      reject(kPAErrBufferInvalidated, @"Live buffer is invalidated after transfer", nil);
+      reject(kPAErrBufferInvalidated, [NSString stringWithFormat:@"Live audio buffer %@ was moved into an offline buffer and is no longer valid", liveBufferId], nil);
     } else {
       reject(kPAErrBufferNotFound, @"Live buffer not found", nil);
     }
