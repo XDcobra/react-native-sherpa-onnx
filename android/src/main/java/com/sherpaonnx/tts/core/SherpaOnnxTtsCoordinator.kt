@@ -6,7 +6,6 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -17,6 +16,7 @@ import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import com.sherpaonnx.tts.pipeline.TtsOfflineLivePipelineWorker
@@ -250,7 +250,7 @@ internal class SherpaOnnxTtsCoordinator(
       )
 
       val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        emitPipelineCompletedEvent(completion)
+        StreamingPipelineEvents.emitCompleted(reactContext, completion)
       }
       instanceToPipeline[instanceId] = pipelineId
 
@@ -259,34 +259,6 @@ internal class SherpaOnnxTtsCoordinator(
       promise.resolve(out)
     } catch (e: Exception) {
       promise.reject("TTS_OFFLINE_LIVE_PIPELINE_FAILED", "Failed to start offline live TTS pipeline: ${e.message}", e)
-    }
-  }
-
-  private fun emitPipelineCompletedEvent(completion: StreamingPipelineCompletion) {
-    try {
-      val payload = Arguments.createMap().apply {
-        putString("pipelineId", completion.pipelineId)
-        putString("reason", completion.reason)
-        putDouble("chunksProcessed", completion.chunksProcessed.toDouble())
-        putDouble("unitsRead", completion.unitsRead.toDouble())
-        putDouble("unitsWritten", completion.unitsWritten.toDouble())
-        if (completion.error != null) {
-          putString("error", completion.error)
-        } else {
-          putNull("error")
-        }
-        if (completion.errorCode != null) {
-          putString("errorCode", completion.errorCode)
-        } else {
-          putNull("errorCode")
-        }
-      }
-
-      reactContext
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("streamingPipelineCompleted", payload)
-    } catch (_: Exception) {
-      // JS bridge might already be shutting down.
     }
   }
 

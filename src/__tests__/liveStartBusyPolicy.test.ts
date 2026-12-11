@@ -221,4 +221,24 @@ describe('busy policy of the pipeline starters', () => {
     const android = read(J + 'livePipeline/InstancePipelines.kt');
     expect(android).toContain('ActivePipelineStop.stopForReplace(');
   });
+
+  // One payload: only the shared Kotlin helper builds and sends `streamingPipelineCompleted`.
+  it('only StreamingPipelineEvents.kt sends streamingPipelineCompleted on Android', () => {
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+        const p = path.join(dir, d.name);
+        if (d.isDirectory()) return walk(p);
+        return p.endsWith('.kt') ? [p] : [];
+      });
+    const offenders = walk(path.join(root, J))
+      .filter((p) => !p.endsWith('livePipeline/StreamingPipelineEvents.kt'))
+      .filter((p) =>
+        /"streamingPipelineCompleted"/.test(fs.readFileSync(p, 'utf8'))
+      )
+      .map((p) => path.relative(root, p));
+    expect(offenders).toEqual([]);
+    expect(read(J + 'livePipeline/StreamingPipelineEvents.kt')).toContain(
+      '.emit("streamingPipelineCompleted", payload)'
+    );
+  });
 });

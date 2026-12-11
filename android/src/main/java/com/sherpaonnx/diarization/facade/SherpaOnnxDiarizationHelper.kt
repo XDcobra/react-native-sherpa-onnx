@@ -13,6 +13,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.diarization.core.DiarizationErrorCodes
 import com.sherpaonnx.diarization.core.DiarizationProgressCallback
 import com.sherpaonnx.diarization.pipeline.DiarizationStreamingPipelineWorker
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
@@ -814,7 +815,7 @@ internal class SherpaOnnxDiarizationHelper(
 
         val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
-          emitPipelineCompletedEvent(completion)
+          StreamingPipelineEvents.emitCompleted(context, completion)
         }
         livePipelines.track(instanceId, pipelineId)
         val map = Arguments.createMap()
@@ -915,35 +916,6 @@ internal class SherpaOnnxDiarizationHelper(
           e,
         )
       }
-    }
-  }
-
-  private fun emitPipelineCompletedEvent(completion: com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion) {
-    if (!context.hasActiveReactInstance()) return
-    try {
-      val payload = Arguments.createMap().apply {
-        putString("pipelineId", completion.pipelineId)
-        putString("reason", completion.reason)
-        putDouble("chunksProcessed", completion.chunksProcessed.toDouble())
-        putDouble("unitsRead", completion.unitsRead.toDouble())
-        putDouble("unitsWritten", completion.unitsWritten.toDouble())
-        if (completion.error != null) {
-          putString("error", completion.error)
-        } else {
-          putNull("error")
-        }
-        if (completion.errorCode != null) {
-          putString("errorCode", completion.errorCode)
-        } else {
-          putNull("errorCode")
-        }
-      }
-
-      context
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("streamingPipelineCompleted", payload)
-    } catch (_: Exception) {
-      // JS bridge might already be shutting down.
     }
   }
 

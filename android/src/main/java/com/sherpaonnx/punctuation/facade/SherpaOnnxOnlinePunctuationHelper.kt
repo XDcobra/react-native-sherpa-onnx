@@ -7,13 +7,13 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.punctuation.config.PunctuationInitOptionsParser
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
@@ -401,7 +401,7 @@ class SherpaOnnxOnlinePunctuationHelper(
         val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) {
           completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
-          emitPipelineCompletedEvent(completion)
+          StreamingPipelineEvents.emitCompleted(context, completion)
         }
         livePipelines.track(instanceId, pipelineId)
         val out = Arguments.createMap()
@@ -417,27 +417,5 @@ class SherpaOnnxOnlinePunctuationHelper(
     onlineInstanceIds.remove(instanceId)
     releaseOnlineSafely(instanceId)
     promise.resolve(null)
-  }
-
-  private fun emitPipelineCompletedEvent(completion: StreamingPipelineCompletion) {
-    try {
-      val payload = Arguments.createMap().apply {
-        putString("pipelineId", completion.pipelineId)
-        putString("reason", completion.reason)
-        putDouble("chunksProcessed", completion.chunksProcessed.toDouble())
-        putDouble("unitsRead", completion.unitsRead.toDouble())
-        putDouble("unitsWritten", completion.unitsWritten.toDouble())
-        if (completion.error != null) putString("error", completion.error) else putNull("error")
-        if (completion.errorCode != null) {
-          putString("errorCode", completion.errorCode)
-        } else {
-          putNull("errorCode")
-        }
-      }
-      context
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("streamingPipelineCompleted", payload)
-    } catch (_: Exception) {
-    }
   }
 }

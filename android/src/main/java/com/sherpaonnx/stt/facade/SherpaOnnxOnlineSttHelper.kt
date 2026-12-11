@@ -18,6 +18,7 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
@@ -328,7 +329,7 @@ internal class SherpaOnnxOnlineSttHelper(
               lease.claimInput(0)
             },
           ) {
-            completion -> emitPipelineCompletedEvent(completion)
+            completion -> StreamingPipelineEvents.emitCompleted(context, completion)
           }
         } catch (e: Throwable) {
           // A worker that started owns the stream (the registry stopped it, its cleanup releases
@@ -379,34 +380,6 @@ internal class SherpaOnnxOnlineSttHelper(
       }
     }
     nativeShutdownAll()
-  }
-
-  private fun emitPipelineCompletedEvent(completion: StreamingPipelineCompletion) {
-    try {
-      val payload = Arguments.createMap().apply {
-        putString("pipelineId", completion.pipelineId)
-        putString("reason", completion.reason)
-        putDouble("chunksProcessed", completion.chunksProcessed.toDouble())
-        putDouble("unitsRead", completion.unitsRead.toDouble())
-        putDouble("unitsWritten", completion.unitsWritten.toDouble())
-        if (completion.error != null) {
-          putString("error", completion.error)
-        } else {
-          putNull("error")
-        }
-        if (completion.errorCode != null) {
-          putString("errorCode", completion.errorCode)
-        } else {
-          putNull("errorCode")
-        }
-      }
-
-      context
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("streamingPipelineCompleted", payload)
-    } catch (_: Exception) {
-      // JS bridge might already be shutting down.
-    }
   }
 
   companion object {

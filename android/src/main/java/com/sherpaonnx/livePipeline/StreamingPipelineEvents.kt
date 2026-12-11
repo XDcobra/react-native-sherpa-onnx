@@ -7,7 +7,13 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 
 /** The `streamingPipelineCompleted` event every streaming pipeline ends with. */
 internal object StreamingPipelineEvents {
+  /**
+   * The only place that builds its payload (`pipelineId`, `reason`, `chunksProcessed`,
+   * `unitsRead`, `unitsWritten`, `error`, `errorCode`); does nothing without a running React
+   * instance.
+   */
   fun emitCompleted(context: ReactApplicationContext, completion: StreamingPipelineCompletion) {
+    if (!context.hasActiveReactInstance()) return
     try {
       val payload = Arguments.createMap().apply {
         putString("pipelineId", completion.pipelineId)

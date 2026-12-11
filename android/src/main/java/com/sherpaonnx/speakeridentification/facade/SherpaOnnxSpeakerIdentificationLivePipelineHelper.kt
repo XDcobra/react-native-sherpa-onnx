@@ -5,7 +5,6 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
-import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
@@ -13,6 +12,7 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
@@ -111,7 +111,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
 
         val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
-          emitPipelineCompletedEvent(completion)
+          StreamingPipelineEvents.emitCompleted(context, completion)
         }
         livePipelines.track(instanceId, registeredId)
 
@@ -122,34 +122,6 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
     } catch (e: Exception) {
       Log.e(logTag, "startSpeakerIdentificationOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(ERR_START_FAILED, "live SID failed: ${e.message}", e)
-    }
-  }
-
-  private fun emitPipelineCompletedEvent(completion: StreamingPipelineCompletion) {
-    try {
-      val payload = Arguments.createMap().apply {
-        putString("pipelineId", completion.pipelineId)
-        putString("reason", completion.reason)
-        putDouble("chunksProcessed", completion.chunksProcessed.toDouble())
-        putDouble("unitsRead", completion.unitsRead.toDouble())
-        putDouble("unitsWritten", completion.unitsWritten.toDouble())
-        if (completion.error != null) {
-          putString("error", completion.error)
-        } else {
-          putNull("error")
-        }
-        if (completion.errorCode != null) {
-          putString("errorCode", completion.errorCode)
-        } else {
-          putNull("errorCode")
-        }
-      }
-
-      context
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("streamingPipelineCompleted", payload)
-    } catch (_: Exception) {
-      // JS bridge might already be shutting down.
     }
   }
 
