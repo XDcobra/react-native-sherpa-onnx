@@ -62,17 +62,35 @@ struct SoError {
   explicit operator bool() const { return code != nullptr; }
 };
 
-/** A thrown coded failure: code and message are kept apart (what() is the message only). */
+/**
+ * A thrown coded failure: code and message are kept apart (what() is the message only). Made
+ * from a failed buffer check (`SoCodedError(const SoError &)`) it also names the buffer (id,
+ * role, kind), which the bridges hand to JS as `userInfo` like a start rejection.
+ */
 class SoCodedError : public std::runtime_error {
  public:
   SoCodedError(std::string code, const std::string &message)
       : std::runtime_error(message), code_(std::move(code)) {}
 
+  explicit SoCodedError(const SoError &error)
+      : std::runtime_error(error.message),
+        code_(error.code != nullptr ? error.code : ""),
+        bufferId_(error.bufferId),
+        bufferRole_(error.bufferRole),
+        bufferKind_(error.bufferKind) {}
+
   const std::string &code() const noexcept { return code_; }
   const char *message() const noexcept { return what(); }
+  /** The buffer the failure names (empty / nullptr when none; role and kind are literals). */
+  const std::string &bufferId() const noexcept { return bufferId_; }
+  const char *bufferRole() const noexcept { return bufferRole_; }
+  const char *bufferKind() const noexcept { return bufferKind_; }
 
  private:
   std::string code_;
+  std::string bufferId_;
+  const char *bufferRole_ = nullptr;
+  const char *bufferKind_ = nullptr;
 };
 
 /**

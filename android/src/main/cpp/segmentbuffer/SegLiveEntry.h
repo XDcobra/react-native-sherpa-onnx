@@ -52,6 +52,10 @@ struct SegLiveEntry {
 
   std::string bufferId;
   State state = RECORDING;
+  // Set under g_seg_mutex when the id leaves the registry (seg_release_buffer), before any holder
+  // could see the id gone (as PaLiveEntry::unregistered_): an append that found the entry just
+  // before the release is refused (SEGMENT_BUFFER_NOT_FOUND, as an append by id).
+  std::atomic<bool> unregistered_{false};
   std::string sourceAudioBufferId;
   std::vector<SegRecord> segments;
   int maxSegments = 4096;

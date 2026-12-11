@@ -238,6 +238,10 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
     std::string checkpointSnapshot;
     {
       std::lock_guard<std::mutex> lock(entry->lock);
+      if (entry->unregistered_) {
+        if (error) *error = "SEGMENT_BUFFER_NOT_FOUND: Live segment buffer not found: " + liveBufferId;
+        return false;
+      }
       if (entry->state == SegLiveEntry::FINISHED) {
         if (error) *error = "SEGMENT_ALREADY_FINALIZED: Live segment buffer is finalized";
         return false;
@@ -373,6 +377,8 @@ bool seg_release_buffer(const std::string &bufferId) {
     auto lit = g_seg_live.find(bufferId);
     if (lit != g_seg_live.end()) {
       live = lit->second;
+      // Under g_seg_mutex, before the erase: a holder that sees the id gone also sees the flag.
+      if (live) live->unregistered_ = true;
       g_seg_live.erase(lit);
     }
     g_seg_offline.erase(bufferId);
@@ -523,7 +529,10 @@ void seg_release_all_entries() {
   std::vector<std::shared_ptr<SegLiveEntry>> liveEntries;
   {
     std::lock_guard<std::mutex> lock(g_seg_mutex);
-    for (auto &kv : g_seg_live) liveEntries.push_back(kv.second);
+    for (auto &kv : g_seg_live) {
+      if (kv.second) kv.second->unregistered_ = true;
+      liveEntries.push_back(kv.second);
+    }
     g_seg_live.clear();
     g_seg_offline.clear();
   }

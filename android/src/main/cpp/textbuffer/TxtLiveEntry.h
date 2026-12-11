@@ -109,6 +109,11 @@ struct TxtLiveEntry {
 	// Written under stateMutex (with the checks that go with it); atomic so a state read
 	// without that lock (bridges, workers, buffer checks) is not a data race.
 	std::atomic<State> state{RECORDING};
+	// Set under g_txt_mutex when the id leaves the registry (txt_release_buffer), before any
+	// holder could see the id gone (as PaLiveEntry::unregistered_). A holder reads it without a
+	// lock: a write into a released entry is refused (TEXT_BUFFER_NOT_FOUND, as a write by id)
+	// and a worker's look at its input needs no registry lookup.
+	std::atomic<bool> unregistered_{false};
 	std::string currentText;
 	/** Cached UTF-16 length of currentText (under stateMutex).
 	 * Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C8). */
@@ -288,6 +293,13 @@ struct TxtLiveEntry {
 
 	std::runtime_error makeCodedError(const std::string &code, const std::string &message) {
 		return std::runtime_error(code + ": " + message);
+	}
+
+	/** A write into an entry whose id was released: refused like a write by id (call under stateMutex). */
+	void throwIfUnregisteredLocked() const {
+		if (unregistered_) {
+			throw std::runtime_error("TEXT_BUFFER_NOT_FOUND: Live text buffer not found: " + bufferId);
+		}
 	}
 
 	[[noreturn]] void throwSpoolError(const std::string &code, const std::string &message) {
@@ -656,6 +668,7 @@ struct TxtLiveEntry {
 		bool doSpool = false;
 		{
 			std::lock_guard<std::mutex> lock(stateMutex);
+			throwIfUnregisteredLocked();
 			if (state == FINISHED) {
 				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
 			}
@@ -701,6 +714,7 @@ struct TxtLiveEntry {
 		bool doSpool = false;
 		{
 			std::lock_guard<std::mutex> lock(stateMutex);
+			throwIfUnregisteredLocked();
 			if (state == FINISHED) {
 				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
 			}
@@ -748,6 +762,7 @@ struct TxtLiveEntry {
 		bool doSpool = false;
 		{
 			std::lock_guard<std::mutex> stateLock(stateMutex);
+			throwIfUnregisteredLocked();
 			if (state == FINISHED) {
 				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
 			}

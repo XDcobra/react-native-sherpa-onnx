@@ -193,7 +193,9 @@ int txt_live_input_state(const std::string &bufferId) {
 
 int txt_live_entry_input_state(const std::shared_ptr<TxtLiveEntry> &entry,
                                const std::string &bufferId) {
-  if (!entry || txt_get_live_entry(bufferId) != entry) return -1;
+  (void)bufferId;
+  // The flag is set under g_txt_mutex before the id leaves the registry: no lookup needed.
+  if (!entry || entry->unregistered_) return -1;
   return entry->state == TxtLiveEntry::FINISHED ? 1 : 0;
 }
 
@@ -599,6 +601,8 @@ bool txt_release_buffer(const std::string &bufferId) {
     auto l = g_txt_live.find(bufferId);
     if (l != g_txt_live.end()) {
       live = l->second;
+      // Under g_txt_mutex, before the erase: a holder that sees the id gone also sees the flag.
+      if (live) live->unregistered_ = true;
       g_txt_live.erase(l);
     } else {
       return false;
@@ -646,6 +650,9 @@ void txt_release_all_entries() {
     std::lock_guard<std::mutex> lock(g_txt_mutex);
     liveToRelease = std::move(g_txt_live);
     g_txt_live.clear();
+    for (auto &pair : liveToRelease) {
+      if (pair.second) pair.second->unregistered_ = true;
+    }
     g_txt_offline.clear();
   }
   for (auto &pair : liveToRelease) {
