@@ -12,6 +12,7 @@
 #include "../ort/NativeRunGuard.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -414,28 +415,53 @@ size_t seg_first_delimiter_end_exclusive(const std::string &text, const SegEngin
   return seg_utf8_custom_delimiter_prefix_len_first(text, policy.sentenceBoundaryChars);
 }
 
+// Maps a byte offset in the punctuated text back to a byte length in the source text the model was
+// fed. The model inserts punctuation and spaces (and may change ASCII case), so the offsets drift
+// apart; walk both strings in lockstep, one UTF-8 character at a time, skipping inserted characters.
+size_t seg_source_length_for_punctuated_offset(const std::string &source,
+                                               const std::string &punctuated, size_t endInPunctuated) {
+  const auto isAsciiSpaceOrPunct = [](unsigned char c) {
+    return c < 0x80 && !std::isalnum(c);
+  };
+  size_t i = 0;
+  size_t j = 0;
+  const size_t limit = std::min(endInPunctuated, punctuated.size());
+  while (j < limit && i < source.size()) {
+    uint32_t cpS = 0;
+    uint32_t cpP = 0;
+    const size_t nS = std::max<size_t>(1, seg_utf8_decode(source, i, &cpS));
+    const size_t nP = std::max<size_t>(1, seg_utf8_decode(punctuated, j, &cpP));
+    const auto lower = [](uint32_t cp) {
+      return (cp >= 'A' && cp <= 'Z') ? cp + ('a' - 'A') : cp;
+    };
+    if (lower(cpS) == lower(cpP)) {
+      i += nS;
+      j += nP;
+    } else if (cpP >= 0x80 || isAsciiSpaceOrPunct(static_cast<unsigned char>(cpP))) {
+      j += nP;  // inserted by the model (comma, full stop, space, CJK punctuation)
+    } else if (cpS < 0x80 && isAsciiSpaceOrPunct(static_cast<unsigned char>(cpS))) {
+      i += nS;  // dropped by the model (e.g. a collapsed double space)
+    } else {
+      i += nS;  // rewritten letter: stay in sync
+      j += nP;
+    }
+  }
+  if (j < limit) return source.size();  // source exhausted before the boundary
+  return std::min(i, source.size());
+}
+
 [[maybe_unused]] int seg_assisted_commit_length(const std::string &partial,
                                                 const std::string &instanceId,
                                                 const SegEnginePolicy &policy) {
   if (partial.empty()) return 0;
+  // ASCII lowercasing keeps the byte length, so offsets into `normalized` are valid in `partial`.
   const std::string normalized = seg_lowercase_ascii(partial);
   const std::string punctuated = seg_add_punctuation_or_throw(instanceId, normalized);
   const size_t endInPunctuated = seg_first_delimiter_end_exclusive(punctuated, policy);
   if (endInPunctuated == std::string::npos || endInPunctuated == 0) return 0;
-  if (endInPunctuated <= normalized.size()) {
-    return static_cast<int>(std::min(partial.size(), endInPunctuated));
-  }
-  int n = static_cast<int>(std::min(normalized.size(), endInPunctuated));
-  while (n > 0) {
-    const std::string prefixPunctuated =
-        seg_add_punctuation_or_throw(instanceId, normalized.substr(0, static_cast<size_t>(n)));
-    const size_t prefixEnd = seg_first_delimiter_end_exclusive(prefixPunctuated, policy);
-    if (prefixEnd != std::string::npos && prefixEnd == prefixPunctuated.size()) {
-      return static_cast<int>(std::min(partial.size(), static_cast<size_t>(n)));
-    }
-    --n;
-  }
-  return 0;
+  const size_t len =
+      seg_source_length_for_punctuated_offset(normalized, punctuated, endInPunctuated);
+  return static_cast<int>(std::min(partial.size(), len));
 }
 
 std::string seg_reason_from_eval(const std::string &eval, bool silenceCommit) {

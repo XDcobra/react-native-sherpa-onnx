@@ -16,9 +16,25 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <unistd.h>
 #include <vector>
+
+// Strong overrides of the weak punctuation hooks in SegEngine.cpp: a scripted fake model.
+namespace {
+std::function<std::string(const std::string &)> g_fakePunct;
+}
+extern "C" bool sherpaonnx_punct_online_add_punctuation_if_exists(const std::string &instanceId,
+                                                                   const std::string &text,
+                                                                   std::string *outText) {
+  if (instanceId != "fake-punct" || !g_fakePunct) return false;
+  *outText = g_fakePunct(text);
+  return true;
+}
+extern "C" bool sherpaonnx_punct_online_has_instance(const std::string &instanceId) {
+  return instanceId == "fake-punct";
+}
 
 namespace fs = std::filesystem;
 
@@ -327,6 +343,77 @@ TEST_F(SegEngineFixture, OfflineSpeechAcceptsMonoBuffer) {
   EXPECT_TRUE(seg_engine_segment_offline(bufferId, "speech", policy, &segments, &outId, &count,
                                          &code, &error))
       << code << " " << error;
+}
+
+
+// Punctuation-assisted commit: the boundary found in the punctuated text must be mapped back to
+// the un-punctuated partial (the model inserts commas, full stops and spaces before it).
+class SegAssistedCommitTest : public SegEngineFixture {
+ protected:
+  void TearDown() override {
+    g_fakePunct = nullptr;
+    SegEngineFixture::TearDown();
+  }
+
+  // Scripts the fake model: `punctuated` for exactly `input`, the text unchanged for any other
+  // input (the remainder re-evaluated after a commit).
+  static void script(const std::string &input, const std::string &punctuated) {
+    g_fakePunct = [input, punctuated](const std::string &t) { return t == input ? punctuated : t; };
+  }
+
+  // Writes `partial` into a live text buffer with the assisted policy; returns committed text.
+  std::string commitFor(const std::string &partial, std::string *remainder) {
+    const std::string bufferId = makeLiveText();
+    SegEnginePolicy policy;
+    policy.evaluator = "text_punctuation_assisted";
+    policy.punctuationInstanceId = "fake-punct";
+    policy.sentenceBoundary = true;
+    policy.maxLengthChars = 1000;
+    SegEngineInfoSnapshot info;
+    std::string code;
+    std::string error;
+    EXPECT_TRUE(seg_engine_attach(bufferId, "text", policy, &info, &code, &error)) << error;
+    auto live = txt_get_live_entry(bufferId);
+    live->writePartial(partial);
+    *remainder = live->snapshotText();
+    return partial.substr(0, partial.size() - remainder->size());
+  }
+};
+
+TEST_F(SegAssistedCommitTest, InsertedCommaBeforeBoundaryDoesNotShiftCut) {
+  script("hello world how", "hello, world. how");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello world how", &rest), "hello world");
+  EXPECT_EQ(rest, " how");
+}
+
+TEST_F(SegAssistedCommitTest, MultipleInsertedMarksAndCapitalisation) {
+  script("well hello there world and more", "Well, hello, there, world! And more");
+  std::string rest;
+  EXPECT_EQ(commitFor("well hello there world and more", &rest), "well hello there world");
+  EXPECT_EQ(rest, " and more");
+}
+
+TEST_F(SegAssistedCommitTest, MultibyteWordsAreNeverSplit) {
+  const std::string in = "gr\xC3\xBC\xC3\x9F" "e f\xC3\xBCr \xC3\xBC" "ber na";
+  script(in, "gr\xC3\xBC\xC3\x9F" "e, f\xC3\xBCr \xC3\xBC" "ber. na");
+  std::string rest;
+  EXPECT_EQ(commitFor(in, &rest), "gr\xC3\xBC\xC3\x9F" "e f\xC3\xBCr \xC3\xBC" "ber");
+  EXPECT_EQ(rest, " na");
+}
+
+TEST_F(SegAssistedCommitTest, BoundaryAtEndCommitsEverything) {
+  script("hello world", "Hello, world.");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello world", &rest), "hello world");
+  EXPECT_TRUE(rest.empty());
+}
+
+TEST_F(SegAssistedCommitTest, NoBoundaryCommitsNothing) {
+  script("hello world and more", "Hello, world and more");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello world and more", &rest), "");
+  EXPECT_EQ(rest, "hello world and more");
 }
 
 }  // namespace
