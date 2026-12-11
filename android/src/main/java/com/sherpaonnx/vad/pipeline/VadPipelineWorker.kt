@@ -43,6 +43,13 @@ class VadPipelineWorker internal constructor(
   override var isRunning: Boolean = false
     private set
 
+  /**
+   * The loop runs while this is set; [stop] and an end from inside the loop clear it. [isRunning]
+   * stays true until the worker thread really ended (its finally block), so the registry, the
+   * busy check and the replace wait never see a thread that still uses the engine as ended.
+   */
+  @Volatile private var loopActive = false
+
   private val executor = Executors.newSingleThreadExecutor { r ->
     Thread(r, "vad-pipeline-$pipelineId").apply { isDaemon = true }
   }
@@ -92,6 +99,7 @@ class VadPipelineWorker internal constructor(
       NativeInstanceGate.endUse(gateKey)
     }
     isRunning = true
+    loopActive = true
     emitEvent("pipeline.started", emptyMap())
     appendListener = { lock.withLock { dataAvailable.signal() } }
     inputEntry.addAppendListener(appendListener!!)
@@ -99,6 +107,7 @@ class VadPipelineWorker internal constructor(
       executor.submit { runLoop() }
     } catch (e: Throwable) {
       // The loop never ran: not running, no listener left behind; the original failure wins.
+      loopActive = false
       isRunning = false
       try {
         appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -111,7 +120,7 @@ class VadPipelineWorker internal constructor(
 
   private fun runLoop() {
     try {
-      while (isRunning) {
+      while (loopActive) {
         processCommands()
         val n = input.drainInto(drainScratch, 0, chunkSize)
         if (n <= 0) {
@@ -160,6 +169,7 @@ class VadPipelineWorker internal constructor(
             is Cmd.Reset -> cmd.done.complete(Unit)
           }
         }
+        loopActive = false
         isRunning = false
       }
       executor.shutdown()
@@ -282,7 +292,7 @@ class VadPipelineWorker internal constructor(
   }
 
   override fun stop() {
-    isRunning = false
+    loopActive = false
     lock.withLock { dataAvailable.signal() }
     if (!executor.isShutdown) {
       executor.shutdown()
@@ -298,7 +308,7 @@ class VadPipelineWorker internal constructor(
   override fun flush(): CompletableFuture<Unit> {
     val f = CompletableFuture<Unit>()
     synchronized(cmdLock) {
-      if (!isRunning) {
+      if (!isRunning || !loopActive) {
         f.complete(Unit)
         return f
       }
@@ -312,7 +322,7 @@ class VadPipelineWorker internal constructor(
   override fun reset(): CompletableFuture<Unit> {
     val f = CompletableFuture<Unit>()
     synchronized(cmdLock) {
-      if (!isRunning) {
+      if (!isRunning || !loopActive) {
         f.complete(Unit)
         return f
       }

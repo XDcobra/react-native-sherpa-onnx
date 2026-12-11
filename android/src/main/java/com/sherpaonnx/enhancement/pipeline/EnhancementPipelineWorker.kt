@@ -39,6 +39,13 @@ class EnhancementPipelineWorker internal constructor(
   override var isRunning: Boolean = false
     private set
 
+  /**
+   * The loop runs while this is set; [stop] and an end from inside the loop clear it. [isRunning]
+   * stays true until the worker thread really ended (its finally block), so the registry, the
+   * busy check and the replace wait never see a thread that still uses the engine as ended.
+   */
+  @Volatile private var loopActive = false
+
   private val executor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "enhancement-pipeline-$pipelineId").apply { isDaemon = true }
   }
@@ -78,6 +85,7 @@ class EnhancementPipelineWorker internal constructor(
 
   override fun start() {
     isRunning = true
+    loopActive = true
 
     appendListener = {
       lock.withLock { dataAvailable.signal() }
@@ -88,6 +96,7 @@ class EnhancementPipelineWorker internal constructor(
       executor.submit { runLoop() }
     } catch (e: Throwable) {
       // The loop never ran: not running, no listener left behind; the original failure wins.
+      loopActive = false
       isRunning = false
       try {
         appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -103,7 +112,7 @@ class EnhancementPipelineWorker internal constructor(
     val sampleRate = SherpaOnnxEnhancementHelper.sampleRate(instanceId)
     val drainScratch = FloatArray(chunkSize.coerceAtLeast(1))
     try {
-      while (isRunning) {
+      while (loopActive) {
         processCommands()
 
         val n = input.drainInto(drainScratch, 0, chunkSize)
@@ -126,7 +135,7 @@ class EnhancementPipelineWorker internal constructor(
                     }
                     LiveEntry.AppendResult.BUFFER_FINALIZED -> {
                       outputFinalized = true
-                      isRunning = false
+                      loopActive = false
                       break
                     }
                   }
@@ -145,7 +154,7 @@ class EnhancementPipelineWorker internal constructor(
         val chunk = if (n == drainScratch.size) drainScratch else drainScratch.copyOf(n)
 
         if (!NativeInstanceGate.beginUse(gateKey)) {
-          isRunning = false
+          loopActive = false
           break
         }
         val denoised = try {
@@ -166,7 +175,7 @@ class EnhancementPipelineWorker internal constructor(
             }
             LiveEntry.AppendResult.BUFFER_FINALIZED -> {
               outputFinalized = true
-              isRunning = false
+              loopActive = false
               break
             }
           }
@@ -197,6 +206,7 @@ class EnhancementPipelineWorker internal constructor(
             is PipelineCommand.Reset -> cmd.completion.complete(Unit)
           }
         }
+        loopActive = false
         isRunning = false
       }
       executor.shutdown()
@@ -230,7 +240,7 @@ class EnhancementPipelineWorker internal constructor(
                   }
                   LiveEntry.AppendResult.BUFFER_FINALIZED -> {
                     outputFinalized = true
-                    isRunning = false
+                    loopActive = false
                   }
                 }
               }
@@ -268,7 +278,7 @@ class EnhancementPipelineWorker internal constructor(
   override fun stop() {
     // Always join. Early `!isRunning` return raced unload/release against the
     // worker finally block (isRunning cleared before teardown completes).
-    isRunning = false
+    loopActive = false
     lock.withLock { dataAvailable.signal() }
     if (!executor.isShutdown) {
       executor.shutdown()
@@ -284,7 +294,7 @@ class EnhancementPipelineWorker internal constructor(
   override fun flush(): CompletableFuture<Unit> {
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
-      if (!isRunning) {
+      if (!isRunning || !loopActive) {
         future.complete(Unit)
         return future
       }
@@ -297,7 +307,7 @@ class EnhancementPipelineWorker internal constructor(
   override fun reset(): CompletableFuture<Unit> {
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
-      if (!isRunning) {
+      if (!isRunning || !loopActive) {
         future.complete(Unit)
         return future
       }

@@ -57,6 +57,13 @@ class KwsStreamingPipelineWorker internal constructor(
   override var isRunning: Boolean = false
     private set
 
+  /**
+   * The loop runs while this is set; [stop] and an end from inside the loop clear it. [isRunning]
+   * stays true until the worker thread really ended (its finally block), so the registry, the
+   * busy check and the replace wait never see a thread that still uses the engine as ended.
+   */
+  @Volatile private var loopActive = false
+
   private val executor = Executors.newSingleThreadExecutor { r ->
     Thread(r, "kws-pipeline-$pipelineId").apply { isDaemon = true }
   }
@@ -99,6 +106,7 @@ class KwsStreamingPipelineWorker internal constructor(
 
   override fun start() {
     isRunning = true
+    loopActive = true
 
     appendListener = { _ ->
       lock.withLock { dataAvailable.signal() }
@@ -110,6 +118,7 @@ class KwsStreamingPipelineWorker internal constructor(
       executor.submit { runLoop() }
     } catch (e: Throwable) {
       // The loop never ran: not running, no listener left behind; the original failure wins.
+      loopActive = false
       isRunning = false
       try {
         appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -129,7 +138,7 @@ class KwsStreamingPipelineWorker internal constructor(
       return
     }
     try {
-      while (isRunning) {
+      while (loopActive) {
         processCommands()
 
         val n = input.drainInto(drainScratch, 0, chunkSize)
@@ -353,6 +362,7 @@ class KwsStreamingPipelineWorker internal constructor(
           is PipelineCommand.Reset -> cmd.completion.complete(Unit)
         }
       }
+      loopActive = false
       isRunning = false
     }
     val audioSec =
@@ -378,7 +388,7 @@ class KwsStreamingPipelineWorker internal constructor(
   override fun stop() {
     // Always awaitTermination: isRunning=false in finally can race stream.release
     // with spotter unload during unload if stop() returns early.
-    isRunning = false
+    loopActive = false
     lock.withLock { dataAvailable.signal() }
     if (!executor.isShutdown) {
       executor.shutdown()
@@ -395,7 +405,7 @@ class KwsStreamingPipelineWorker internal constructor(
   override fun flush(): CompletableFuture<Unit> {
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
-      if (!isRunning) {
+      if (!isRunning || !loopActive) {
         future.complete(Unit)
         return future
       }
@@ -408,7 +418,7 @@ class KwsStreamingPipelineWorker internal constructor(
   override fun reset(): CompletableFuture<Unit> {
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
-      if (!isRunning) {
+      if (!isRunning || !loopActive) {
         future.complete(Unit)
         return future
       }
