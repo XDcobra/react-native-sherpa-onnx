@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "common/SoError.h"
 #include "jni/audio/AudioDecodeSession.h"
 #include "peaks/PeaksCompute.h"
 
@@ -62,7 +63,12 @@ Status StreamFile(
   } catch (const std::exception& e) {
     if (!infoStatus.ok) return infoStatus;
     if (stoppedByUs || (cancel != nullptr && cancel->load())) return Status::Ok();
-    return Status::Fail(kErrPeaksSource, std::string("decode ") + path + ": " + e.what());
+    // The inner decode code (e.g. DECODE_NOT_FOUND) stays in the message as a diagnostic.
+    std::string detail = e.what();
+    if (const auto* coded = dynamic_cast<const SoCodedError*>(&e)) {
+      detail = coded->code() + ": " + detail;
+    }
+    return Status::Fail(kErrPeaksSource, std::string("decode ") + path + ": " + detail);
   }
   if (!infoStatus.ok) return infoStatus;
   return Status::Ok();

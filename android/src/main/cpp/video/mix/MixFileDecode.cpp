@@ -7,6 +7,7 @@
 
 #include "PaOfflineEntry.h"
 #include "core/Uuid.h"
+#include "common/SoError.h"
 #include "jni/audio/AudioDecodeSession.h"
 
 namespace sherpa_onnx {
@@ -49,7 +50,12 @@ Status DecodeFileForMix(const std::string& path, int sampleRate, int maxChannels
     std::fclose(f);
     ::unlink(spool.c_str());
     if (flag.load()) return Status::Fail(kErrCancelled, "decode " + path);
-    return Status::Fail(kErrMixSourceFailed, std::string("decode ") + path + ": " + e.what());
+    // The inner decode code (e.g. DECODE_NOT_FOUND) stays in the message as a diagnostic.
+    std::string detail = e.what();
+    if (const auto* coded = dynamic_cast<const SoCodedError*>(&e)) {
+      detail = coded->code() + ": " + detail;
+    }
+    return Status::Fail(kErrMixSourceFailed, std::string("decode ") + path + ": " + detail);
   }
   std::fclose(f);
   if (flag.load()) {

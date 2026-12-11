@@ -87,7 +87,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
     env->ReleaseStringUTFChars(format, fmtC);
 
     if (!session) {
-        g_lastEncodeSessionCreateError = errorOut;
+        // The inner ENCODE_* code stays in the message as a diagnostic; the public code is
+        // chosen by the caller.
+        g_lastEncodeSessionCreateError =
+            errorCode.rfind("ENCODE_", 0) == 0 ? errorCode + ": " + errorOut : errorOut;
         g_lastEncodeSessionCreateErrorCode = errorCode;
         LOGE("nativeEncodeSessionCreate failed: %s", errorOut.c_str());
         return 0;
@@ -142,8 +145,12 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionFeedChunk(
     env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
     if (!err.empty()) {
         // A cancelled feed is AUDIO_SAVE_CANCELLED; other feed failures are AUDIO_SAVE_ENCODE_FAILED.
-        const char* pub = (code == "ENCODE_CANCELLED") ? "AUDIO_SAVE_CANCELLED" : "AUDIO_SAVE_ENCODE_FAILED";
-        sherpaonnx::JniThrowCoded(env, pub, err);
+        // The inner ENCODE_* code stays in the message as a diagnostic.
+        const bool cancelled = code == "ENCODE_CANCELLED";
+        const char* pub = cancelled ? "AUDIO_SAVE_CANCELLED" : "AUDIO_SAVE_ENCODE_FAILED";
+        const std::string text =
+            (!cancelled && code.rfind("ENCODE_", 0) == 0) ? code + ": " + err : err;
+        sherpaonnx::JniThrowCoded(env, pub, text);
     }
 }
 
@@ -164,7 +171,9 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionFinish(
     auto* session = reinterpret_cast<sherpa::AudioEncodeSession*>(sessionPtr);
     std::string err = session->finish();
     if (!err.empty()) {
-        sherpaonnx::JniThrowCoded(env, "AUDIO_SAVE_ENCODE_FAILED", err);
+        const std::string code = session->lastErrorCode();
+        const std::string text = code.rfind("ENCODE_", 0) == 0 ? code + ": " + err : err;
+        sherpaonnx::JniThrowCoded(env, "AUDIO_SAVE_ENCODE_FAILED", text);
     }
 }
 

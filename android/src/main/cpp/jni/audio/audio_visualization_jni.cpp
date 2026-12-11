@@ -501,7 +501,22 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
   std::atomic<bool> cancelFlag(false);
   std::unique_ptr<sherpa::AudioVisualizationAccumulator> accumulator;
   int outputSampleRate = targetSampleRate > 0 ? static_cast<int>(targetSampleRate) : 16000;
-  auto progressBridge = makeProgressBridge(env, progressCallback);
+  decltype(makeProgressBridge(env, progressCallback)) progressBridge;
+  try {
+    progressBridge = makeProgressBridge(env, progressCallback);
+  } catch (const SoCodedError &e) {
+    if (path && jPath) {
+      env->ReleaseStringUTFChars(jPath, path);
+    }
+    so_throw_coded(env, e);
+    return nullptr;
+  } catch (const std::exception &e) {
+    if (path && jPath) {
+      env->ReleaseStringUTFChars(jPath, path);
+    }
+    sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
+    return nullptr;
+  }
 
   auto onStreamInfo = [&](int sourceSampleRate, int /* sourceChannels */) {
     outputSampleRate = targetSampleRate > 0 ? static_cast<int>(targetSampleRate) : sourceSampleRate;
