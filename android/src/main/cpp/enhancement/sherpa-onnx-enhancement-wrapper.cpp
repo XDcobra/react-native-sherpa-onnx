@@ -301,7 +301,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -379,7 +379,7 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOfflineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -554,7 +554,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOnlineSpeechDenoiser");
                 return false;
             }
             return true;
@@ -634,7 +634,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
                 return false;
             }
             if (created == nullptr) {
-                *error = "SherpaOnnxCreateOnlineSpeechDenoiser returned null";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOnlineSpeechDenoiser");
                 return false;
             }
             return true;

@@ -556,7 +556,7 @@ SttInitializeResult SttWrapper::initialize(
                     SHERPAONNX_INJECT_OOM("stt", kInit);
                     auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
                     if (created.Get() == nullptr) {
-                        *error = "OfflineRecognizer::Create returned null";
+                        *error = sherpaonnx::NativeCreateNullMessage("OfflineRecognizer::Create");
                         return false;
                     }
                     pImpl->recognizer = std::move(created);
@@ -889,7 +889,7 @@ SttInitializeResult SttWrapper::initializeCustom(
                     SHERPAONNX_INJECT_OOM("stt", kInit);
                     auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
                     if (created.Get() == nullptr) {
-                        *error = "OfflineRecognizer::Create returned null";
+                        *error = sherpaonnx::NativeCreateNullMessage("OfflineRecognizer::Create");
                         return false;
                     }
                     pImpl->recognizer = std::move(created);

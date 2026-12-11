@@ -110,7 +110,7 @@ class VadEngineWrapper::Impl {
             return false;
           }
           if (handle_ == nullptr) {
-            *error = "SherpaOnnxCreateVoiceActivityDetector returned null";
+            *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateVoiceActivityDetector");
             return false;
           }
           return true;

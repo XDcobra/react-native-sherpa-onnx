@@ -9,11 +9,35 @@
 
 namespace sherpaonnx {
 
-// sherpa-onnx's C API and the ONNX Runtime C++ API throw (Ort::Exception,
-// std::bad_alloc, std::runtime_error ...) from Create / Run / Process /
-// Compute / Decode / AddPunct. A C++ exception that leaves a wrapper reaches a
-// JNI frame or an Objective-C frame and ends in std::terminate, so every call
-// into the engine goes through this guard. The exception text is kept.
+// Which sherpa-onnx calls throw. Since v2.0.0 every `SherpaOnnxCreate*` function
+// (and the cxx-api Create(), which calls them) catches std::exception, bad_alloc and
+// Ort::Exception included, logs it and returns NULL; `SherpaOnnxOnlinePunctuationAddPunct`
+// and a few other run functions do the same. Those calls do NOT throw: a failure shows as
+// a null result and the cause only reaches logcat. The run functions without such a
+// catch (Decode, Generate, Process, Compute ...) still throw (Ort::Exception,
+// std::bad_alloc, std::runtime_error). A C++ exception that leaves a wrapper reaches
+// a JNI frame or an Objective-C frame and ends in std::terminate, so every call into
+// the engine goes through this guard anyway; the exception text is kept.
+// A swallowed out of memory is recovered by the init ladder (ProviderLadder.h,
+// TakeAllocationFailure) for allocations through operator new; other null causes
+// cannot be told apart (NativeCreateNullMessage).
+
+// The error text for a `SherpaOnnxCreate*` / `Create()` call that returned null.
+// Upstream gives no reason (invalid model or config, provider failure, allocation
+// failure that did not go through operator new), so the text names the possible causes.
+inline std::string NativeCreateNullMessage(const char* operation) {
+  return std::string(operation) +
+         " failed: the native create returned null (possible causes: invalid model or "
+         "config, execution provider failure, out of memory; sherpa-onnx does not report "
+         "which, see its log)";
+}
+
+// The same for a run function that catches its exception and returns null.
+inline std::string NativeRunNullMessage(const char* operation) {
+  return std::string(operation) +
+         " failed: the native run returned null (possible causes: model or execution "
+         "provider failure, out of memory; sherpa-onnx does not report which, see its log)";
+}
 
 // True for `<MODULE>_PROVIDER_FAILED: ...`: an engine run that failed under an
 // execution provider other than cpu and already names its code
