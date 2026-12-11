@@ -150,6 +150,7 @@ StreamingPipelineStatus OfflineLivePipelineWorker::getStatus() {
     unitsWritten_,
     error_,
     errorCode_,
+    outputFinalized_.load(),
   };
 }
 
@@ -189,21 +190,39 @@ void OfflineLivePipelineWorker::runLoop() {
       continue;
     }
 
-    try {
-      onSegmentCommitted(drained.segment);
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      chunksProcessed_ += 1;
-      unitsRead_ += drained.unitsRead;
-    } catch (const std::exception &e) {
-      recordFailure(&e);
-    } catch (...) {
-      recordFailure(nullptr);
-    }
-    if (failedFatally_.load()) break;
+    processSegment(drained);
+    if (failedFatally_.load() || outputFinalized_.load()) break;
   }
 
   drainTail();
   drainRemainingCommands();
+}
+
+void OfflineLivePipelineWorker::processSegment(const DrainedSegment &drained) {
+  try {
+    onSegmentCommitted(drained.segment);
+    std::lock_guard<std::mutex> statusLock(statusMtx_);
+    chunksProcessed_ += 1;
+    unitsRead_ += drained.unitsRead;
+    return;
+  } catch (const std::exception &e) {
+    if (!outputFinalized_.load() && !isOutputFinalized()) {
+      recordFailure(&e);
+      return;
+    }
+  } catch (...) {
+    if (!outputFinalized_.load() && !isOutputFinalized()) {
+      recordFailure(nullptr);
+      return;
+    }
+  }
+  // A write into a finalized output: the pipeline ends normally.
+  endOnOutputFinalized();
+}
+
+void OfflineLivePipelineWorker::endOnOutputFinalized() {
+  outputFinalized_.store(true);
+  stop();
 }
 
 void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
@@ -264,21 +283,12 @@ void OfflineLivePipelineWorker::processCommands() {
 }
 
 void OfflineLivePipelineWorker::drainTail() {
-  while (!failedFatally_.load()) {
+  while (!failedFatally_.load() && !outputFinalized_.load()) {
     DrainedSegment drained;
     if (!drainNextSegment(&drained)) {
       return;
     }
-    try {
-      onSegmentCommitted(drained.segment);
-      std::lock_guard<std::mutex> statusLock(statusMtx_);
-      chunksProcessed_ += 1;
-      unitsRead_ += drained.unitsRead;
-    } catch (const std::exception &e) {
-      recordFailure(&e);
-    } catch (...) {
-      recordFailure(nullptr);
-    }
+    processSegment(drained);
   }
 }
 

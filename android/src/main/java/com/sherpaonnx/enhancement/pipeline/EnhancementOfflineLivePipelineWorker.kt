@@ -25,6 +25,8 @@ internal class EnhancementOfflineLivePipelineWorker(
   override val failureCode = EnhancementErrorCodes.ENHANCEMENT_FAILED
   override val featureName = "speech enhancement"
 
+  override fun isOutputFinalized(): Boolean = audioOutputEntry.state == com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech
       ?: error("Expected speech segment in enhancement live overload")
@@ -58,7 +60,7 @@ internal class EnhancementOfflineLivePipelineWorker(
         ),
       )
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.BUFFER_FINALIZED) {
-        stop()
+        endOnOutputFinalized()
         return
       }
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED) {

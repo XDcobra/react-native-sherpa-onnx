@@ -146,6 +146,10 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     audio.sampleRate,
     PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Tts)
   );
+  if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
+    endOnOutputFinalized();
+    return;
+  }
   if (appendResult != PaLiveEntry::AppendResult::APPENDED) return;
   addUnitsWritten(static_cast<int64_t>(audio.samples.size()));
 }

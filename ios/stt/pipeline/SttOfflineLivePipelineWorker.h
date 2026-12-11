@@ -21,6 +21,9 @@ protected:
   std::string outOfMemoryCode() const override { return "STT_OUT_OF_MEMORY"; }
   std::string failureCode() const override { return "STT_TRANSCRIBE_FAILED"; }
 
+protected:
+  bool isOutputFinalized() const override { return isFinished(textOutput_); }
+
 private:
   std::shared_ptr<PaLiveEntry> audioInput_;
   std::shared_ptr<TxtLiveEntry> textOutput_;

@@ -24,6 +24,14 @@ protected:
   std::string failureCode() const override { return "SEPARATION_FAILED"; }
   void onRelease() override;
 
+protected:
+  bool isOutputFinalized() const override {
+    for (const auto &out : audioOutputs_) {
+      if (isFinished(out)) return true;
+    }
+    return false;
+  }
+
 private:
   std::shared_ptr<PaLiveEntry> audioInput_;
   std::vector<std::shared_ptr<PaLiveEntry>> audioOutputs_;

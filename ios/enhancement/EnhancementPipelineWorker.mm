@@ -83,6 +83,7 @@ void EnhancementPipelineWorker::runLoop() {
               std::lock_guard<std::mutex> sLock(statusMtx_);
               unitsWritten_ += (int64_t)flushed.samples.size();
             } else {
+              outputFinalized_.store(true);
               running.store(false);
             }
           }
@@ -105,6 +106,7 @@ void EnhancementPipelineWorker::runLoop() {
         PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Enhancement)
       );
       if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
+        outputFinalized_.store(true);
         running.store(false);
         break;
       }
@@ -170,6 +172,7 @@ void EnhancementPipelineWorker::processCommands() {
               std::lock_guard<std::mutex> sLock(statusMtx_);
               unitsWritten_ += (int64_t)flushed.samples.size();
             } else {
+              outputFinalized_.store(true);
               running.store(false);
             }
           }
@@ -267,7 +270,8 @@ StreamingPipelineStatus EnhancementPipelineWorker::getStatus() {
     unitsRead_,
     unitsWritten_,
     error_,
-    errorCode_
+    errorCode_,
+    outputFinalized_.load(),
   };
 }
 

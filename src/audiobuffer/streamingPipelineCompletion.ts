@@ -44,7 +44,12 @@ const pendingCompletions = new Map<string, PendingCompletion>();
 let completionSubscription: NativeSubscription | null = null;
 
 function normalizeReason(value: unknown): StreamingPipelineCompletionReason {
-  if (value === 'stopped' || value === 'error' || value === 'completed') {
+  if (
+    value === 'stopped' ||
+    value === 'error' ||
+    value === 'completed' ||
+    value === 'outputFinalized'
+  ) {
     return value;
   }
   return 'completed';

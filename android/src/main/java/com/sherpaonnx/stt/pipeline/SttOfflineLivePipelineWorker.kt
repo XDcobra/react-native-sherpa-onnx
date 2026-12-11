@@ -30,6 +30,8 @@ internal class SttOfflineLivePipelineWorker(
 
   override fun isModuleOutOfMemory(e: Throwable) = e is SttOutOfMemoryException
 
+  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)

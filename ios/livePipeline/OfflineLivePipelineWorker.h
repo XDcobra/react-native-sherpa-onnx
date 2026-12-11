@@ -4,6 +4,7 @@
 #include "PaLiveEntry.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
+#include "SoOutputState.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -85,6 +86,29 @@ protected:
   /** Module codes that stop the pipeline: every later segment would fail the same way. */
   virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
 
+  /**
+   * True when one of the module's live output buffers is finalized. A segment that fails while
+   * this holds ends the pipeline normally (status outputFinalized, completion reason
+   * `outputFinalized`) instead of failing it.
+   */
+  virtual bool isOutputFinalized() const { return false; }
+  /**
+   * Ends the pipeline because an output buffer is finalized (an append answered
+   * BUFFER_FINALIZED): no error, the remaining segments are not processed.
+   */
+  void endOnOutputFinalized();
+
+  static bool isFinished(const std::shared_ptr<PaLiveEntry> &entry) {
+    return so_output_finished(entry);
+  }
+  static bool isFinished(const std::shared_ptr<TxtLiveEntry> &entry) {
+    return so_output_finished(entry);
+  }
+  /** A live segment buffer by id (read under its lock); false for an empty or unknown id. */
+  static bool isSegmentBufferFinished(const std::string &bufferId) {
+    return so_segment_output_finished(bufferId);
+  }
+
 private:
   struct PipelineCommand {
     enum Type { Flush, Reset };
@@ -106,6 +130,8 @@ private:
    * later segments would fail the same way.
    */
   void recordFailure(const std::exception *e);
+  /** Runs one segment and counts it; a failure is recorded (or ends on a finalized output). */
+  void processSegment(const DrainedSegment &drained);
   void processCommands();
   void drainTail();
   bool isInputFinalized() const;
@@ -143,6 +169,7 @@ private:
   std::string error_;
   std::string errorCode_;
   std::atomic<bool> failedFatally_{false};
+  std::atomic<bool> outputFinalized_{false};
 
   int audioCursorId_ = -1;
   int textCursorId_ = -1;

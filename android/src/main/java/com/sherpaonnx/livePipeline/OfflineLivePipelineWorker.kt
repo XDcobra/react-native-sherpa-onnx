@@ -87,6 +87,9 @@ internal abstract class OfflineLivePipelineWorker(
   private var errorCode: String? = null
   @Volatile
   private var failedFatally = false
+  /** An output buffer was finalized while the pipeline ran: it ends normally (reason outputFinalized). */
+  @Volatile
+  private var outputFinalized = false
   @Volatile
   private var chunksProcessed: Long = 0L
   @Volatile
@@ -117,6 +120,21 @@ internal abstract class OfflineLivePipelineWorker(
   protected open fun isModuleOutOfMemory(e: Throwable): Boolean = false
 
   protected abstract fun onSegmentCommitted(segment: CommittedSegmentRef)
+
+  /**
+   * True when one of the module's live output buffers is finalized. A segment that fails while
+   * this holds ends the pipeline normally (reason `outputFinalized`) instead of failing it.
+   */
+  protected open fun isOutputFinalized(): Boolean = false
+
+  /**
+   * Ends the pipeline because an output buffer is finalized (an append answered
+   * BUFFER_FINALIZED): no error, the remaining segments are not processed.
+   */
+  protected fun endOnOutputFinalized() {
+    outputFinalized = true
+    stop()
+  }
 
   protected fun addUnitsWritten(units: Long) {
     if (units <= 0) return
@@ -230,6 +248,7 @@ internal abstract class OfflineLivePipelineWorker(
     unitsWritten = unitsWritten,
     error = error,
     errorCode = errorCode,
+    outputFinalized = outputFinalized,
   )
 
   override fun release() {
@@ -308,7 +327,7 @@ internal abstract class OfflineLivePipelineWorker(
       }
 
       processDrained(drained)
-      if (failedFatally) break
+      if (failedFatally || outputFinalized) break
     }
 
     drainTail()
@@ -340,7 +359,7 @@ internal abstract class OfflineLivePipelineWorker(
   }
 
   private fun drainTail() {
-    while (!failedFatally) {
+    while (!failedFatally && !outputFinalized) {
       val drained = drainNextSegment() ?: return
       processDrained(drained)
     }
@@ -353,6 +372,11 @@ internal abstract class OfflineLivePipelineWorker(
       chunksProcessed += 1
       unitsRead += drained.unitsRead
     } catch (e: Throwable) {
+      if (outputFinalized || outputFinalizedNow()) {
+        // A write into a finalized output: the pipeline ends normally.
+        endOnOutputFinalized()
+        return
+      }
       val failure = classify(e)
       recordFailure(failure)
       if (failure.fatal) {
@@ -361,6 +385,13 @@ internal abstract class OfflineLivePipelineWorker(
       }
     }
   }
+
+  private fun outputFinalizedNow(): Boolean =
+    try {
+      isOutputFinalized()
+    } catch (_: Throwable) {
+      false
+    }
 
   private fun classify(e: Throwable): PipelineFailureException = PipelineFailures.classify(
     e,

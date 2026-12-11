@@ -23,6 +23,9 @@ protected:
   std::string failureCode() const override { return "ENHANCEMENT_FAILED"; }
   void onRelease() override;
 
+protected:
+  bool isOutputFinalized() const override { return isFinished(audioOutput_); }
+
 private:
   std::shared_ptr<PaLiveEntry> audioInput_;
   std::shared_ptr<PaLiveEntry> audioOutput_;

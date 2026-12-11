@@ -170,9 +170,14 @@ void SttPipelineWorker::runLoop() {
     }
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
-    // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the wrapper.
-    error_ = e.what();
-    errorCode_ = so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_TRANSCRIBE_FAILED");
+    if (isOutputFinalized()) {
+      // A write into a finalized output: the pipeline ends normally.
+      outputFinalized_.store(true);
+    } else {
+      // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the wrapper.
+      error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_TRANSCRIBE_FAILED");
+    }
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in STT pipeline";
@@ -408,7 +413,8 @@ StreamingPipelineStatus SttPipelineWorker::getStatus() {
     unitsRead_,
     unitsWritten_,
     error_,
-    errorCode_
+    errorCode_,
+    outputFinalized_.load(),
   };
 }
 

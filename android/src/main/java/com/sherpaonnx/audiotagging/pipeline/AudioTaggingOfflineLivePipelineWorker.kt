@@ -50,6 +50,9 @@ internal class AudioTaggingOfflineLivePipelineWorker(
   override val failureCode = AudioTaggingErrorCodes.TAG_FAILED
   override val featureName = "audio tagging"
 
+  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED ||
+    segmentsOutEntry?.state == LiveSegmentEntry.State.FINISHED
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)

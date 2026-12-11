@@ -10,6 +10,11 @@ data class StreamingPipelineStatus(
   val error: String? = null,
   /** Module error code of [error] (for example `STT_OUT_OF_MEMORY`), when the failure has one. */
   val errorCode: String? = null,
+  /**
+   * The pipeline ended because its output buffer was finalized while it ran: a normal end
+   * (completion reason `outputFinalized`), not a failure.
+   */
+  val outputFinalized: Boolean = false,
 )
 
 data class StreamingPipelineCompletion(

@@ -55,6 +55,16 @@ class DiarizationStreamingPipelineWorker(
   @Volatile private var error: String? = null
   @Volatile private var errorCode: String? = null
 
+  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
+  @Volatile private var outputFinalized = false
+
+  private fun isOutputFinalized(): Boolean =
+    try {
+      outputEntry.state == LiveSegmentEntry.State.FINISHED
+    } catch (_: Throwable) {
+      false
+    }
+
   private sealed class Cmd {
     class Flush(val done: CompletableFuture<Unit>) : Cmd()
     class Reset(val done: CompletableFuture<Unit>) : Cmd()
@@ -107,10 +117,15 @@ class DiarizationStreamingPipelineWorker(
       )
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      val failure = PipelineFailures.classify(e, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, DiarizationErrorCodes.DIARIZATION_FAILED, "diarization")
-      error = failure.message
-      errorCode = failure.code
-      emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
+      if (isOutputFinalized()) {
+        // A write into a finalized output: the pipeline ends normally.
+        outputFinalized = true
+      } else {
+        val failure = PipelineFailures.classify(e, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, DiarizationErrorCodes.DIARIZATION_FAILED, "diarization")
+        error = failure.message
+        errorCode = failure.code
+        emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
+      }
     } finally {
       if (cursorId >= 0) inputEntry.releaseCursor(cursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -257,6 +272,7 @@ class DiarizationStreamingPipelineWorker(
       unitsWritten = unitsWritten,
       error = error,
       errorCode = errorCode,
+      outputFinalized = outputFinalized,
     )
   }
 

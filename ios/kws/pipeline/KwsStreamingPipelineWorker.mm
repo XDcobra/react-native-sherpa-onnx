@@ -119,8 +119,13 @@ void KwsStreamingPipelineWorker::runLoop() {
     }
   } catch (const std::exception &e) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
-    error_ = e.what();
-    errorCode_ = so_streaming_pipeline_error_code(e, "KWS_OUT_OF_MEMORY", "KWS_INTERNAL_ERROR");
+    if (isOutputFinalized()) {
+      // A write into a finalized output: the pipeline ends normally.
+      outputFinalized_.store(true);
+    } else {
+      error_ = e.what();
+      errorCode_ = so_streaming_pipeline_error_code(e, "KWS_OUT_OF_MEMORY", "KWS_INTERNAL_ERROR");
+    }
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in KWS pipeline";
@@ -324,7 +329,8 @@ StreamingPipelineStatus KwsStreamingPipelineWorker::getStatus() {
       unitsRead_,
       unitsWritten_,
       error_,
-      errorCode_};
+      errorCode_,
+      outputFinalized_.load()};
 }
 
 void KwsStreamingPipelineWorker::release() {

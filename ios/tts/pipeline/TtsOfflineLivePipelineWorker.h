@@ -34,6 +34,9 @@ protected:
   // Without a lexicon every plain-text segment fails the same way.
   std::vector<std::string> fatalFailureCodes() const override { return {"TTS_LEXICON_MISSING"}; }
 
+protected:
+  bool isOutputFinalized() const override { return isFinished(audioOutput_); }
+
 private:
   std::shared_ptr<PaLiveEntry> audioOutput_;
   std::shared_ptr<sherpaonnx::TtsWrapper> wrapper_;

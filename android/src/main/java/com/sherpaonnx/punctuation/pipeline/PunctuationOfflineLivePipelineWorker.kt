@@ -28,6 +28,8 @@ internal class PunctuationOfflineLivePipelineWorker(
   override val failureCode = PunctuationErrorCodes.PUNCTUATE_FAILED
   override val featureName = "punctuation"
 
+  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return
     if (text.text.isBlank()) return

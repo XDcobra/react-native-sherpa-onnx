@@ -38,6 +38,16 @@ internal class PunctuationPipelineWorker(
   @Volatile private var error: String? = null
   @Volatile private var errorCode: String? = null
 
+  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
+  @Volatile private var outputFinalized = false
+
+  private fun isOutputFinalized(): Boolean =
+    try {
+      outputEntry.state == LiveTextEntry.State.FINISHED
+    } catch (_: Throwable) {
+      false
+    }
+
   private var textCursorId: Int = inputCursorId
   private var appendListenerToken: Int = -1
 
@@ -94,9 +104,14 @@ internal class PunctuationPipelineWorker(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      val failure = PipelineFailures.classify(e, PunctuationErrorCodes.OUT_OF_MEMORY, PunctuationErrorCodes.PIPELINE_FAILED, "punctuation")
-      error = failure.message
-      errorCode = failure.code
+      if (isOutputFinalized()) {
+        // A write into a finalized output: the pipeline ends normally.
+        outputFinalized = true
+      } else {
+        val failure = PipelineFailures.classify(e, PunctuationErrorCodes.OUT_OF_MEMORY, PunctuationErrorCodes.PIPELINE_FAILED, "punctuation")
+        error = failure.message
+        errorCode = failure.code
+      }
     } finally {
       if (textCursorId >= 0) inputEntry.releaseSegmentCursor(textCursorId)
       if (appendListenerToken >= 0) inputEntry.removeAppendListener(appendListenerToken)
@@ -250,6 +265,7 @@ internal class PunctuationPipelineWorker(
     unitsWritten = unitsWritten,
     error = error,
     errorCode = errorCode,
+    outputFinalized = outputFinalized,
   )
 
   override fun release() {

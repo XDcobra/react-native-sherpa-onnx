@@ -45,6 +45,8 @@ void so_start_streaming_pipeline_completion_watcher(
       reason = "stopped";
     } else if (!status.error.empty()) {
       reason = "error";
+    } else if (status.outputFinalized) {
+      reason = "outputFinalized";
     } else {
       reason = "completed";
     }

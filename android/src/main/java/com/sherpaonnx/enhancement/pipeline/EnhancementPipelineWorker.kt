@@ -48,6 +48,16 @@ class EnhancementPipelineWorker(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
+
+  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
+  @Volatile private var outputFinalized = false
+
+  private fun isOutputFinalized(): Boolean =
+    try {
+      outputEntry.state == LiveEntry.State.FINISHED
+    } catch (_: Throwable) {
+      false
+    }
   private var cursorId: Int = inputCursorId
 
   private val lock = ReentrantLock()
@@ -110,6 +120,7 @@ class EnhancementPipelineWorker(
                       unitsWritten += flushed.samples.size
                     }
                     LiveEntry.AppendResult.BUFFER_FINALIZED -> {
+                      outputFinalized = true
                       isRunning = false
                       break
                     }
@@ -149,6 +160,7 @@ class EnhancementPipelineWorker(
               unitsWritten += denoised.samples.size
             }
             LiveEntry.AppendResult.BUFFER_FINALIZED -> {
+              outputFinalized = true
               isRunning = false
               break
             }
@@ -160,9 +172,14 @@ class EnhancementPipelineWorker(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      val failure = PipelineFailures.classify(e, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, EnhancementErrorCodes.ENHANCEMENT_FAILED, "speech enhancement")
-      error = failure.message
-      errorCode = failure.code
+      if (isOutputFinalized()) {
+        // A write into a finalized output: the pipeline ends normally.
+        outputFinalized = true
+      } else {
+        val failure = PipelineFailures.classify(e, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, EnhancementErrorCodes.ENHANCEMENT_FAILED, "speech enhancement")
+        error = failure.message
+        errorCode = failure.code
+      }
     } finally {
       inputEntry.releaseCursor(cursorId)
       appendListener?.let { inputEntry.removeAppendListener(it) }
@@ -207,6 +224,7 @@ class EnhancementPipelineWorker(
                     unitsWritten += flushed.samples.size
                   }
                   LiveEntry.AppendResult.BUFFER_FINALIZED -> {
+                    outputFinalized = true
                     isRunning = false
                   }
                 }
@@ -291,6 +309,7 @@ class EnhancementPipelineWorker(
     unitsWritten = unitsWritten,
     error = error,
     errorCode = errorCode,
+    outputFinalized = outputFinalized,
   )
 
   override fun release() {

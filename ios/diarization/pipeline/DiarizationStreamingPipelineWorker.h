@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../livePipeline/SoOutputState.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "PaLiveEntry.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
@@ -91,4 +92,8 @@ private:
   int64_t segmentCount_ = 0;
   std::string error_;
   std::string errorCode_;
+
+  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
+  std::atomic<bool> outputFinalized_{false};
+  bool isOutputFinalized() const { return so_segment_output_finished(config_.segmentOutBufferId); }
 };

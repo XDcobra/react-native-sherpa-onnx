@@ -25,6 +25,9 @@ protected:
   std::string outOfMemoryCode() const override { return "SPEAKER_EMBEDDING_OUT_OF_MEMORY"; }
   std::string failureCode() const override { return "SPEAKER_EMBEDDING_COMPUTE_FAILED"; }
 
+protected:
+  bool isOutputFinalized() const override { return isSegmentBufferFinished(segmentsOutBufferId_); }
+
 private:
   std::shared_ptr<PaLiveEntry> audioInput_;
   std::string audioInBufferId_;

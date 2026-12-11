@@ -328,6 +328,29 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
     }
   });
 
+  it('X-3b: an output finalized under the pipeline resolves with reason outputFinalized', async () => {
+    for (const { name, create } of factories) {
+      const engine: any = await create();
+      const { method, arg1, arg2, policy } = liveOverloadArgs(name);
+
+      const handle = await engine[method](arg1, arg2, {
+        segmentation: { mode: 'auto', policy },
+      });
+
+      const completionPromise = handle.completed;
+      emitter.emit('streamingPipelineCompleted', {
+        pipelineId: handle.pipelineId,
+        reason: 'outputFinalized',
+        unitsRead: 10,
+        unitsWritten: 5,
+      });
+
+      const result = await completionPromise;
+      expect(result.reason).toBe('outputFinalized');
+      expect(result.error).toBeNull();
+    }
+  });
+
   it('X-4: Detach-on-stop parity — should invoke detachSegmentationEngine on handle.stop()', async () => {
     for (const { name, create } of factories) {
       const engine: any = await create();

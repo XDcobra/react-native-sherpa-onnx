@@ -60,6 +60,16 @@ class SttPipelineWorker(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
+
+  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
+  @Volatile private var outputFinalized = false
+
+  private fun isOutputFinalized(): Boolean =
+    try {
+      outputEntry.state == LiveTextEntry.State.FINISHED
+    } catch (_: Throwable) {
+      false
+    }
   private var audioCursorId: Int = inputCursorId
   private val drainScratch = FloatArray(chunkSize)
 
@@ -223,7 +233,10 @@ class SttPipelineWorker(
     } catch (e: OutOfMemoryError) {
       failOutOfMemory(e.message)
     } catch (e: Exception) {
-      if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {
+      if (isOutputFinalized()) {
+        // A write into a finalized output: the pipeline ends normally.
+        outputFinalized = true
+      } else if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {
         // A native wrapper reported the allocation failure as text.
         failOutOfMemory(e.message)
       } else {
@@ -426,6 +439,7 @@ class SttPipelineWorker(
     unitsWritten = unitsWritten,
     error = error,
     errorCode = errorCode,
+    outputFinalized = outputFinalized,
   )
 
   override fun release() {

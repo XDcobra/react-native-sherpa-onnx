@@ -104,7 +104,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
       PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Separation)
     );
     if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
-      stop();
+      endOnOutputFinalized();
       return;
     }
     if (appendResult == PaLiveEntry::AppendResult::APPENDED && i == 0) {

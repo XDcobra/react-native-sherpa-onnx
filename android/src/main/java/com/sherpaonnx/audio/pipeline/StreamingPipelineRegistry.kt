@@ -171,6 +171,7 @@ object StreamingPipelineRegistry {
         failedBeforeStop -> "error"
         stopRequest != null -> "stopped"
         !status.error.isNullOrBlank() -> "error"
+        status.outputFinalized -> "outputFinalized"
         else -> "completed"
       }
 

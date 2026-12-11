@@ -123,6 +123,7 @@ StreamingPipelineStatus DiarizationStreamingPipelineWorker::getStatus() {
   status.unitsWritten = unitsWritten_;
   status.error = error_;
   status.errorCode = errorCode_;
+  status.outputFinalized = outputFinalized_.load();
   return status;
 }
 
@@ -165,12 +166,17 @@ void DiarizationStreamingPipelineWorker::runLoop() {
       }
     );
   } catch (const std::exception &e) {
-    {
-      std::lock_guard<std::mutex> lock(statusMutex_);
-      error_ = e.what();
-      errorCode_ = so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED");
+    if (isOutputFinalized()) {
+      // A write into a finalized output: the pipeline ends normally.
+      outputFinalized_.store(true);
+    } else {
+      {
+        std::lock_guard<std::mutex> lock(statusMutex_);
+        error_ = e.what();
+        errorCode_ = so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED");
+      }
+      emit("pipeline.error", {}, {{"error", e.what()}, {"errorCode", so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED")}});
     }
-    emit("pipeline.error", {}, {{"error", e.what()}, {"errorCode", so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED")}});
   } catch (...) {
     {
       std::lock_guard<std::mutex> lock(statusMutex_);

@@ -1,6 +1,7 @@
 package com.sherpaonnx.livePipeline
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +19,8 @@ class OfflineLivePipelineWorkerStopFlagTest {
     val stopRequested: Boolean get() = isStopRequested
 
     override fun onSegmentCommitted(segment: CommittedSegmentRef) = Unit
+
+    fun outputWasFinalized() = endOnOutputFinalized()
   }
 
   @Test
@@ -26,5 +29,17 @@ class OfflineLivePipelineWorkerStopFlagTest {
     assertFalse(worker.stopRequested)
     worker.stop()
     assertTrue(worker.stopRequested)
+  }
+
+  @Test
+  fun aFinalizedOutputEndsTheWorkerWithoutAnError() {
+    val worker = Probe()
+    assertFalse(worker.getStatus().outputFinalized)
+    worker.outputWasFinalized()
+    assertTrue(worker.stopRequested)
+    val status = worker.getStatus()
+    assertTrue(status.outputFinalized)
+    assertNull(status.error)
+    assertNull(status.errorCode)
   }
 }

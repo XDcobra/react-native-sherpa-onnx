@@ -19,6 +19,9 @@ protected:
   std::string outOfMemoryCode() const override { return "PUNCTUATION_OUT_OF_MEMORY"; }
   std::string failureCode() const override { return "PUNCTUATION_FAILED"; }
 
+protected:
+  bool isOutputFinalized() const override { return isFinished(textOutput_); }
+
 private:
   std::shared_ptr<TxtLiveEntry> textOutput_;
   std::string punctuationInstanceId_;

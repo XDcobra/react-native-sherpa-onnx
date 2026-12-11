@@ -20,8 +20,17 @@ export interface StreamingPipelineStatus {
   errorCode?: string | null;
 }
 
+/**
+ * Why a pipeline ended:
+ * - `completed`: the input ended and everything was processed.
+ * - `outputFinalized`: an output buffer was finalized while the pipeline ran, so it stopped writing
+ *   and ended normally (not a failure; the remaining input is not processed).
+ * - `stopped`: `stop()` was called.
+ * - `error`: it failed (the promise rejects).
+ */
 export type StreamingPipelineCompletionReason =
   | 'completed'
+  | 'outputFinalized'
   | 'stopped'
   | 'error';
 
@@ -44,6 +53,8 @@ export interface StreamingPipelineHandle {
    * Settles exactly once when the native pipeline reaches a terminal state.
    *
    * - Resolves with `reason: 'completed'` when normal drain/flush finished.
+   * - Resolves with `reason: 'outputFinalized'` when an output buffer was finalized while the
+   *   pipeline ran: it stops writing and ends normally.
    * - Resolves with `reason: 'stopped'` when explicitly stopped. A failure recorded before the stop
    *   request still rejects with its error code; a failure caused by the stop itself or occurring after
    *   the request is reported as `'stopped'`.

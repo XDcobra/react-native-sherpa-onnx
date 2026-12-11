@@ -22,6 +22,11 @@ struct StreamingPipelineStatus {
   std::string error;
   /** Module error code of `error` (for example STT_OUT_OF_MEMORY), empty when the failure has none. */
   std::string errorCode;
+  /**
+   * The pipeline ended because its output buffer was finalized while it ran: a normal end
+   * (completion reason `outputFinalized`), not a failure.
+   */
+  bool outputFinalized = false;
 };
 
 /**

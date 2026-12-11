@@ -66,6 +66,16 @@ class KwsStreamingPipelineWorker(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
+
+  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
+  @Volatile private var outputFinalized = false
+
+  private fun isOutputFinalized(): Boolean =
+    try {
+      outputEntry.state == LiveTextEntry.State.FINISHED
+    } catch (_: Throwable) {
+      false
+    }
   private var audioCursorId: Int = inputCursorId
   private var hitCount = 0
   private var decodeStepsTotal = 0L
@@ -177,10 +187,15 @@ class KwsStreamingPipelineWorker(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      val failure = PipelineFailures.classify(e, KwsErrorCodes.OUT_OF_MEMORY, KwsErrorCodes.INTERNAL_ERROR, "keyword spotting")
-      error = failure.message
-      errorCode = failure.code
-      Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", e)
+      if (isOutputFinalized()) {
+        // A write into a finalized output: the pipeline ends normally.
+        outputFinalized = true
+      } else {
+        val failure = PipelineFailures.classify(e, KwsErrorCodes.OUT_OF_MEMORY, KwsErrorCodes.INTERNAL_ERROR, "keyword spotting")
+        error = failure.message
+        errorCode = failure.code
+        Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", e)
+      }
     } finally {
       NativeInstanceGate.endUse(gateKey)
       finishCleanup()
@@ -405,6 +420,7 @@ class KwsStreamingPipelineWorker(
     unitsWritten = unitsWritten,
     error = error,
     errorCode = errorCode,
+    outputFinalized = outputFinalized,
   )
 
   override fun release() {

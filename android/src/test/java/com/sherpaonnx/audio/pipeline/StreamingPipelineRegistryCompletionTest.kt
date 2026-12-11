@@ -210,6 +210,38 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
+  fun anOutputFinalizedUnderThePipelineCompletesWithItsOwnReason() {
+    val done = CountDownLatch(1)
+    val got = CopyOnWriteArrayList<StreamingPipelineCompletion>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    StreamingPipelineRegistry.registerAndStart(
+      ImmediateFinishWorker("pipe_out_final", outputFinalized = true),
+    ) { c ->
+      got.add(c)
+      done.countDown()
+    }
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals("outputFinalized", got[0].reason)
+    assertNull(got[0].error)
+    assertNull(got[0].errorCode)
+  }
+
+  @Test
+  fun aFailureWinsOverAFinalizedOutput() {
+    val done = CountDownLatch(1)
+    val got = CopyOnWriteArrayList<StreamingPipelineCompletion>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    StreamingPipelineRegistry.registerAndStart(
+      ImmediateFinishWorker("pipe_out_final_err", "boom", "STT_TRANSCRIBE_FAILED", outputFinalized = true),
+    ) { c ->
+      got.add(c)
+      done.countDown()
+    }
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals("error", got[0].reason)
+  }
+
+  @Test
   fun errorBeforeStop_isReportedWithCode() {
     val done = CountDownLatch(1)
     val got = CopyOnWriteArrayList<StreamingPipelineCompletion>()
@@ -457,6 +489,7 @@ class StreamingPipelineRegistryCompletionTest {
     override val pipelineId: String,
     private val error: String? = null,
     private val errorCode: String? = null,
+    private val outputFinalized: Boolean = false,
   ) : StreamingPipelineWorker {
     private val running = AtomicBoolean(true)
     private val released = AtomicBoolean(false)
@@ -483,6 +516,7 @@ class StreamingPipelineRegistryCompletionTest {
       unitsWritten = 0,
       error = error,
       errorCode = errorCode,
+      outputFinalized = outputFinalized,
     )
 
     override fun release() {

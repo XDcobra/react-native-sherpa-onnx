@@ -26,6 +26,8 @@ internal class SeparationOfflineLivePipelineWorker(
   override val failureCode = SeparationErrorCodes.SEPARATION_FAILED
   override val featureName = "source separation"
 
+  override fun isOutputFinalized(): Boolean = audioOutputEntries.any { it.state == LiveEntry.State.FINISHED }
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech
       ?: error("Expected speech segment in separation live overload")
@@ -70,7 +72,7 @@ internal class SeparationOfflineLivePipelineWorker(
         origin = LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.SEPARATION),
       )
       if (result == LiveEntry.AppendResult.BUFFER_FINALIZED) {
-        stop()
+        endOnOutputFinalized()
         return
       }
       if (result == LiveEntry.AppendResult.APPENDED && i == 0) {

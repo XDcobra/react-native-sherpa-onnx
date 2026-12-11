@@ -49,6 +49,9 @@ internal class SlidOfflineLivePipelineWorker(
   override val failureCode = LanguageIdErrorCodes.IDENTIFY_FAILED
   override val featureName = "language identification"
 
+  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED ||
+    segmentsOutEntry?.state == LiveSegmentEntry.State.FINISHED
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)

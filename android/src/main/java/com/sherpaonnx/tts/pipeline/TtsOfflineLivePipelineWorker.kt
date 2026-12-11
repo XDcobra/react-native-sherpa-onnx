@@ -72,6 +72,8 @@ internal class TtsOfflineLivePipelineWorker(
     if (isStopRequested) 0 else 1
   }
 
+  override fun isOutputFinalized(): Boolean = audioOutputEntry.state == com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED
+
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return
     // A stopped pipeline does not start the committed spans that are still queued.
@@ -190,7 +192,7 @@ internal class TtsOfflineLivePipelineWorker(
         LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.TTS),
       )
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.BUFFER_FINALIZED) {
-        stop()
+        endOnOutputFinalized()
         return
       }
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED) {
