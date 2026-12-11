@@ -899,36 +899,39 @@ bool pa_create_offline_from_difference(const std::string &mixBufferId,
   return true;
 }
 
+// The holder's looks below read `unregistered_` (set under g_pa_mutex when the id left the
+// registry, never cleared) instead of looking the id up: no lock and no id hash per idle round.
+// The id argument is kept for the callers that only have an id (pa_live_cursor_at_end).
 int pa_live_entry_cursor_at_end(const std::shared_ptr<PaLiveEntry> &live,
-                                const std::string &liveBufferId, int cursorId) {
+                                const std::string & /*liveBufferId*/, int cursorId) {
   if (!live || cursorId < 0) return -1;
   const int state = live->cursorAtEnd(cursorId);
   // Read to the end of a finished recording is final: the id may vanish right after.
   if (state == 1) return 1;
   if (state < 0) return -1;
-  return pa_get_live_entry(liveBufferId) == live ? 0 : -1;
+  return live->unregistered_ ? -1 : 0;
 }
 
 int pa_live_entry_input_state(const std::shared_ptr<PaLiveEntry> &live,
-                              const std::string &liveBufferId) {
+                              const std::string & /*liveBufferId*/) {
   if (!live) return -1;
   // FINISHED never reverts and the holder keeps the samples, whatever happens to the id.
   if (live->state == PaLiveEntry::FINISHED) return 1;
-  if (!live->released_ && pa_get_live_entry(liveBufferId) == live) return 0;
-  // The id is gone: a finalize that came before the release (read after the lookup) still
+  if (!live->released_ && !live->unregistered_) return 0;
+  // The id is gone: a finalize that came before the release (read after the flag) still
   // counts as finished.
   return live->state == PaLiveEntry::FINISHED ? 1 : -1;
 }
 
 int pa_live_entry_input_at_end(const std::shared_ptr<PaLiveEntry> &live,
-                               const std::string &liveBufferId, int cursorId) {
+                               const std::string & /*liveBufferId*/, int cursorId) {
   if (!live || cursorId < 0) return -1;
   const int state = live->cursorAtEnd(cursorId);
   if (state != 0) return state;
   // Finished but not read to its end: the holder reads the rest, whatever happens to the id.
   if (live->state == PaLiveEntry::FINISHED) return 0;
-  if (pa_get_live_entry(liveBufferId) == live) return 0;
-  // The id is gone: only a finalize that came before the release (read after the lookup) lets
+  if (!live->released_ && !live->unregistered_) return 0;
+  // The id is gone: only a finalize that came before the release (read after the flag) lets
   // the reader go on.
   return live->state == PaLiveEntry::FINISHED ? 0 : -1;
 }
@@ -1169,6 +1172,8 @@ bool pa_release_buffer(const std::string &bufferId) {
     auto lit = g_pa_live.find(bufferId);
     if (lit != g_pa_live.end()) {
       live = lit->second;
+      // Under g_pa_mutex, before the erase: a holder that sees the id gone also sees the flag.
+      if (live) live->unregistered_ = true;
       g_pa_live.erase(lit);
     }
   }

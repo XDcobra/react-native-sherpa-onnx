@@ -398,3 +398,79 @@ TEST_F(LiveInputFixture, ATextReleaseWhileAWorkerLooksEndsIt) {
     EXPECT_TRUE(gone) << "round " << round;
   }
 }
+
+// A producer that holds the live entry (iOS mic and file ingest, a worker writing into its output)
+// stops feeding it once its id is released or moved: the entry's unregistered_ flag (set under
+// g_pa_mutex with the registry change) makes tryAppendSamples answer BUFFER_FINALIZED, as an
+// append by id does. Races the release against appending producers and a reader's look (TSan).
+TEST_F(LiveInputFixture, HeldProducersStopOnceTheIdIsReleased) {
+  for (int round = 0; round < 20; ++round) {
+    const std::string id = LiveAudio();
+    auto entry = pa_get_live_entry(id);
+    ASSERT_NE(entry, nullptr);
+    const int cursor = entry->createCursorHandle();
+    ASSERT_GE(cursor, 0);
+    std::atomic<bool> go{false};
+    std::atomic<int> refusedAfterRelease{0};
+    std::atomic<bool> released{false};
+    std::vector<std::thread> producers;
+    for (int p = 0; p < 2; ++p) {
+      producers.emplace_back([&, p] {
+        std::vector<float> chunk(160, 0.1f);
+        while (!go.load()) std::this_thread::yield();
+        for (;;) {
+          // One producer waits for room behind the cursor (backpressure), like a file ingest.
+          const auto r = entry->tryAppendSamples(chunk.data(), chunk.size(), kRate,
+                                                 PaLiveAppendOrigin::ingress(
+                                                     PaLiveIngressSource::FileIngest),
+                                                 /*backpressure=*/p == 1);
+          if (r == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
+            if (released.load()) refusedAfterRelease.fetch_add(1);
+            return;
+          }
+        }
+      });
+    }
+    std::thread reader([&] {
+      std::vector<float> dst(kChunk);
+      while (!go.load()) std::this_thread::yield();
+      for (;;) {
+        entry->drainCursorInto(cursor, dst.data(), kChunk);
+        if (pa_live_entry_input_at_end(entry, entry->bufferId, cursor) < 0) return;
+        std::this_thread::yield();
+      }
+    });
+    go.store(true);
+    std::this_thread::sleep_for(std::chrono::microseconds(200 + 50 * round));
+    released.store(true);
+    ASSERT_TRUE(pa_release_buffer(id));
+    for (auto &t : producers) t.join();
+    reader.join();
+    EXPECT_EQ(2, refusedAfterRelease.load());
+    EXPECT_TRUE(entry->unregistered_.load());
+    // Nothing more lands in a released id, whoever holds it.
+    const int64_t before = entry->totalSamplesWritten.load();
+    std::vector<float> more(10, 0.f);
+    EXPECT_EQ(PaLiveEntry::AppendResult::BUFFER_FINALIZED,
+              entry->tryAppendSamples(more.data(), more.size(), kRate,
+                                      PaLiveAppendOrigin::ingress(PaLiveIngressSource::Mic)));
+    EXPECT_EQ(before, entry->totalSamplesWritten.load());
+    EXPECT_EQ(-1, pa_live_entry_input_state(entry, id));
+    entry->releaseCursor(cursor);
+  }
+}
+
+// A move unregisters the id the same way (finished buffer: the reader still reads to its end).
+TEST_F(LiveInputFixture, MoveUnregistersTheHeldEntry) {
+  const std::string id = LiveAudio();
+  Append(id);
+  Finalize(id);
+  auto entry = pa_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  EXPECT_FALSE(entry->unregistered_.load());
+  std::string offlineId, code, msg;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(id, 0, &offlineId, &code, &msg)) << code << msg;
+  EXPECT_TRUE(entry->unregistered_.load());
+  EXPECT_EQ(1, pa_live_entry_input_state(entry, id));
+  pa_release_buffer(offlineId);
+}

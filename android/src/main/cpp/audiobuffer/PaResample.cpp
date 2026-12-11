@@ -416,6 +416,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       if (adoptedFile) entry->mmapRegion->deleteOnRelease = live->isTemporarySpool;
       g_pa_offline[offlineId] = entry;
       offlineRegistered = true;
+      live->unregistered_ = true;
       g_pa_live.erase(it);
       liveErased = true;
       g_pa_invalidated_live_ids.insert(liveBufferId);
@@ -466,6 +467,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       if (offlineRegistered) g_pa_offline.erase(offlineId);
       if (liveErased) {
         g_pa_live[liveBufferId] = live;
+        live->unregistered_ = false;
         g_pa_invalidated_live_ids.erase(liveBufferId);
       }
     }

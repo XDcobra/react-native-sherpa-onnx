@@ -273,6 +273,8 @@ static void paMicAQInputCallback(
       targetRate,
       PaLiveAppendOrigin::ingress(PaLiveIngressSource::Mic)
     );
+    // Finalized, or released / moved while the mic held it (the entry takes no more samples
+    // then, as on Android): the capture stops feeding it.
     if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
       g_pa_mic_aq_running = false;
       return;

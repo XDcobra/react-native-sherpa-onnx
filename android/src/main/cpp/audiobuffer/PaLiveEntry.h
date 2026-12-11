@@ -201,6 +201,12 @@ struct PaLiveEntry {
   // Set under cursorMutex when a move into an offline buffer commits: no cursor can be made
   // any more, and the entry only waits for its last holder to let go.
   std::atomic<bool> moved_{false};
+  // Set under g_pa_mutex when the id leaves the registry (pa_release_buffer, a committed move),
+  // before any holder could see the id gone (cleared only when a failed move puts the id back). A holder reads it without a lock: a
+  // producer that holds the entry (iOS mic and file ingest, a worker writing its output) stops
+  // feeding it (tryAppendSamples answers BUFFER_FINALIZED, as an append by id does), and a
+  // worker's look at its input (pa_live_entry_input_*) needs no registry lookup.
+  std::atomic<bool> unregistered_{false};
   enum class AppendResult { APPENDED, BUFFER_FINALIZED };
 
   std::string bufferId;
@@ -600,7 +606,8 @@ struct PaLiveEntry {
   AppendResult tryAppendSamples(const float *data, size_t count, int inputRate,
                                 PaLiveAppendOrigin origin,
                                 bool backpressure = false) {
-    if (state != RECORDING) return AppendResult::BUFFER_FINALIZED;
+    // A released (or moved) id takes no more samples, whoever still holds the entry.
+    if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
     std::vector<float> resampled;
     const float *toAppend = data;
     size_t appendCount = count;
@@ -615,7 +622,7 @@ struct PaLiveEntry {
     // Backpressure: wait until slowest cursor has room
     if (backpressure) {
       std::unique_lock<std::mutex> bpLock(backpressureMutex);
-      while (state == RECORDING) {
+      while (state == RECORDING && !unregistered_) {
         bool hasRoom = true;
         {
           std::lock_guard<std::mutex> cLock(cursorMutex);
@@ -630,7 +637,7 @@ struct PaLiveEntry {
         if (hasRoom) break;
         backpressureCV.wait_for(bpLock, std::chrono::milliseconds(20));
       }
-      if (state != RECORDING) return AppendResult::BUFFER_FINALIZED;
+      if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
     }
 
     // The spool lock is held across the ring write and the spool write, and the state is

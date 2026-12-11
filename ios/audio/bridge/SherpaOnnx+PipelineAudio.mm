@@ -2925,6 +2925,7 @@ static std::string pa_encodeViaDecodeFile(
           status->framesIngested += frameCount;
           return;
         }
+        // Finalized, or released / moved while the ingest held it: stop decoding into it.
         cancelFlag->store(true);
       };
 
