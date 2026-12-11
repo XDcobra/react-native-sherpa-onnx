@@ -2,6 +2,9 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #include "AudioRegistry.h"
+#include "CodedSplit.h"
+#include "OfflineAudioViewError.h"
+#include "SoReject.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
 
@@ -144,16 +147,16 @@ static NSString *const kSegmentErrBufferNotFound = @"SEGMENT_BUFFER_NOT_FOUND";
 static NSString *const kSegmentErrBufferKindMismatch = @"SEGMENT_BUFFER_KIND_MISMATCH";
 static NSString *const kSegmentErrInvalidArgument = @"SEGMENT_INVALID_ARGUMENT";
 static NSString *const kSegmentErrInvalidState = @"SEGMENT_INVALID_STATE";
+// The code of an engine failure text ("ALIGNMENT_<WHAT>: message", the shared parser), else
+// ALIGNMENT_FAILED.
 static NSString *extractAlignmentCodeFromMessage(NSString *message) {
   if (message == nil) return kAlignmentErrCode;
-  NSRange r = [message rangeOfString:@":"];
-  if (r.location == NSNotFound || r.location == 0) return kAlignmentErrCode;
-  NSString *prefix = [[message substringToIndex:r.location]
-      stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  if ([prefix hasPrefix:@"ALIGNMENT_"]) {
-    return prefix;
+  std::string code;
+  std::string rest;
+  if (!so_coded_split(std::string([message UTF8String] ?: ""), {"ALIGNMENT_"}, &code, &rest)) {
+    return kAlignmentErrCode;
   }
-  return kAlignmentErrCode;
+  return [NSString stringWithUTF8String:code.c_str()] ?: kAlignmentErrCode;
 }
 
 // The engine's session for a call that starts to run: false (the call is rejected) when the engine
@@ -473,8 +476,14 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         TxtOfflineTextView textView;
         std::string viewCode;
         std::string viewMsg;
-        if (!txt_acquire_offline_text_view(textId, /*allowEmpty=*/false, &textView, &viewCode, &viewMsg) ||
-            textView.bytes == 0 || textView.data == nullptr) {
+        if (!txt_acquire_offline_text_view(textId, /*allowEmpty=*/false, &textView, &viewCode, &viewMsg) &&
+            viewCode == "TEXT_BUFFER_NOT_FOUND") {
+          reject(kAlignmentErrTextBufferNotFound,
+                 [NSString stringWithFormat:@"Offline text buffer not found: %@", textInBufferId],
+                 nil);
+          return;
+        }
+        if (textView.bytes == 0 || textView.data == nullptr) {
           reject(kAlignmentErrTextBufferEmpty,
                  [NSString stringWithFormat:@"Offline text buffer is empty or not populated: %@", textInBufferId],
                  nil);
@@ -574,8 +583,14 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         PaOfflineSampleView pcmView;
         std::string pcmErrCode;
         std::string pcmErrMsg;
-        if (!pa_acquire_offline_sample_view(audioId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg) ||
-            pcmView.count == 0 || pcmView.data == nullptr) {
+        if (!pa_acquire_offline_sample_view(audioId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
+          // Missing: ALIGNMENT_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+          SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND", audioId,
+                                                       pcmErrCode, pcmErrMsg),
+                           reject);
+          return;
+        }
+        if (pcmView.count == 0 || pcmView.data == nullptr) {
           reject(kAlignmentErrAudioBufferEmpty,
                  [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioInBufferId],
                  nil);
@@ -831,8 +846,15 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       const int sliceEnd = descriptor.startSample + descriptor.sampleCount;
       if (!pa_acquire_offline_sample_view(
               descriptor.audioBufferId, descriptor.startSample, sliceEnd, &pcmView, &sliceErrCode,
-              &sliceErrMsg) ||
-          pcmView.count == 0 || pcmView.data == nullptr) {
+              &sliceErrMsg)) {
+        // Missing: ALIGNMENT_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND",
+                                                     descriptor.audioBufferId, sliceErrCode,
+                                                     sliceErrMsg),
+                         reject);
+        return;
+      }
+      if (pcmView.count == 0 || pcmView.data == nullptr) {
         reject(kAlignmentErrAnchorOutOfRange,
                @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: failed to resolve pcm slice from offline buffer.",
                nil);
@@ -979,8 +1001,15 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       const int sliceEnd = descriptor.startSample + descriptor.sampleCount;
       if (!pa_acquire_offline_sample_view(
               descriptor.audioBufferId, descriptor.startSample, sliceEnd, &pcmView, &sliceErrCode,
-              &sliceErrMsg) ||
-          pcmView.count == 0 || pcmView.data == nullptr) {
+              &sliceErrMsg)) {
+        // Missing: ALIGNMENT_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND",
+                                                     descriptor.audioBufferId, sliceErrCode,
+                                                     sliceErrMsg),
+                         reject);
+        return;
+      }
+      if (pcmView.count == 0 || pcmView.data == nullptr) {
         reject(kAlignmentErrAnchorOutOfRange,
                @"ALIGNMENT_ANCHOR_OUT_OF_RANGE: failed to resolve pcm slice from offline buffer.",
                nil);

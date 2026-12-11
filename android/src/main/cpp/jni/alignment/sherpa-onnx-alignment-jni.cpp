@@ -14,10 +14,12 @@
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "sherpa-onnx-detect-jni-common.h"
+#include "jni/jni_coded.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_utf8.h"
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
+#include "common/CodedSplit.h"
 
 namespace {
 
@@ -125,17 +127,6 @@ std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
   for (jint v : tmp) {
     out.push_back(static_cast<int32_t>(v));
   }
-  return out;
-}
-
-std::string WithAlignmentCodePrefix(const std::string& message, const char* fallbackCode) {
-  if (message.rfind("ALIGNMENT_", 0) == 0) {
-    return message;
-  }
-
-  std::string out = fallbackCode;
-  out += ": ";
-  out += message;
   return out;
 }
 
@@ -322,6 +313,38 @@ void ThrowRuntimeException(JNIEnv* env, const char* message) {
   }
 }
 
+// The one crossing of a failed alignment run: NativeCodedException with code and message apart.
+// The engine reports its own failures as "ALIGNMENT_<WHAT>: message" text (provider failures
+// too), which keeps its code; any other text gets `fallbackCode`.
+void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::string& raw) {
+  std::string code;
+  std::string message;
+  if (so_coded_split(raw, {"ALIGNMENT_"}, &code, &message)) {
+    sherpaonnx::JniThrowCoded(env, code.c_str(), message);
+    return;
+  }
+  sherpaonnx::JniThrowCoded(env, fallbackCode, raw);
+}
+
+// An offline buffer without samples: the whole buffer is ALIGNMENT_AUDIO_BUFFER_EMPTY, an empty
+// slice is outside the buffer (ALIGNMENT_ANCHOR_OUT_OF_RANGE), as on iOS.
+[[noreturn]] void ThrowEmptyAudio(jint startSample) {
+  if (startSample < 0) {
+    throw SoCodedError("ALIGNMENT_AUDIO_BUFFER_EMPTY", "Offline audio buffer is empty");
+  }
+  throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE",
+                     "failed to resolve pcm slice from offline buffer.");
+}
+
+// A failed offline audio view of a run: missing is ALIGNMENT_AUDIO_BUFFER_NOT_FOUND, a file
+// changed in place or a bad range keep their audio code (as on iOS).
+[[noreturn]] void ThrowAudioViewFailure(JNIEnv* env, jstring bufferId, const std::string& code,
+                                        const std::string& message) {
+  const SoError err = so_offline_audio_view_error("ALIGNMENT_AUDIO_BUFFER_NOT_FOUND",
+                                                  JniOfflineBufferId(env, bufferId), code, message);
+  throw SoCodedError(err.code, err.message);
+}
+
 std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) {
   const std::string textId = JStringToUtf8(env, jTextBufferId);
   if (!textId.empty()) {
@@ -329,7 +352,12 @@ std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) 
     std::string errCode;
     std::string errMsg;
     if (!txt_acquire_offline_text_view(textId, /*allowEmpty=*/false, &view, &errCode, &errMsg)) {
-      throw std::runtime_error(errMsg.empty() ? "Offline text buffer not found" : errMsg);
+      // As on iOS: a missing text buffer, else an empty one.
+      if (errCode == "TEXT_BUFFER_NOT_FOUND") {
+        throw SoCodedError("ALIGNMENT_TEXT_BUFFER_NOT_FOUND", "Offline text buffer not found: " + textId);
+      }
+      throw SoCodedError("ALIGNMENT_TEXT_BUFFER_EMPTY",
+                         "Offline text buffer is empty or not populated: " + textId);
     }
     return std::string(view.data, view.bytes);
   }
@@ -356,13 +384,16 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         granularity);
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: proportional alignment out of memory");
+    sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "proportional alignment out of memory");
+    return nullptr;
+  } catch (const SoCodedError& e) {
+    so_throw_coded(env, e);
     return nullptr;
   } catch (const std::exception& e) {
-    ThrowRuntimeException(env, e.what());
+    ThrowAlignmentFailure(env, "ALIGNMENT_FAILED", e.what());
     return nullptr;
   } catch (...) {
-    ThrowRuntimeException(env, "Proportional alignment failed");
+    sherpaonnx::JniThrowCoded(env, "ALIGNMENT_FAILED", "Proportional alignment failed");
     return nullptr;
   }
 }
@@ -387,13 +418,16 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
         granularity);
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
-    ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: estimated alignment out of memory");
+    sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "estimated alignment out of memory");
+    return nullptr;
+  } catch (const SoCodedError& e) {
+    so_throw_coded(env, e);
     return nullptr;
   } catch (const std::exception& e) {
-    ThrowRuntimeException(env, e.what());
+    ThrowAlignmentFailure(env, "ALIGNMENT_FAILED", e.what());
     return nullptr;
   } catch (...) {
-    ThrowRuntimeException(env, "Estimated alignment failed");
+    sherpaonnx::JniThrowCoded(env, "ALIGNMENT_FAILED", "Estimated alignment failed");
     return nullptr;
   }
 }
@@ -469,11 +503,11 @@ std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> AcquireSession(
   std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
   if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
           JStringToUtf8(env, jInstanceId), &session)) {
-    throw std::runtime_error("ALIGNMENT_DESTROYED: the alignment engine has been destroyed.");
+    throw SoCodedError("ALIGNMENT_DESTROYED", "the alignment engine has been destroyed.");
   }
   if (!session) {
-    throw std::runtime_error(
-        "ALIGNMENT_MODEL_MISSING: this alignment engine was created without a model.");
+    throw SoCodedError("ALIGNMENT_MODEL_MISSING",
+                       "this alignment engine was created without a model.");
   }
   return session;
 }
@@ -494,7 +528,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     jstring jTextBufferId) {
   try {
     if (!jBufferId) {
-      throw std::runtime_error("ALIGNMENT_NATIVE_ACCURATE_FAILED: null argument");
+      throw SoCodedError("ALIGNMENT_NATIVE_ACCURATE_FAILED", "null argument");
     }
     auto session = AcquireSession(env, jInstanceId);
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
@@ -505,16 +539,13 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     std::string errMsg;
     if (!JniAcquireOfflinePcm(env, jBufferId, jStartSample, jEndSampleExclusive, &view, &errCode,
                               &errMsg)) {
-      throw std::runtime_error(
-          std::string("ALIGNMENT_NATIVE_ACCURATE_FAILED: ") +
-          (errMsg.empty() ? errCode : errMsg));
+      ThrowAudioViewFailure(env, jBufferId, errCode, errMsg);
     }
     if (view.count == 0 || view.data == nullptr) {
-      throw std::runtime_error("ALIGNMENT_NATIVE_ACCURATE_FAILED: samples array is empty");
+      ThrowEmptyAudio(jStartSample);
     }
     if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
-      throw std::runtime_error(
-          "ALIGNMENT_ANCHOR_OUT_OF_RANGE: sampleRate mismatch for pcm slice.");
+      throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
     }
 
     auto result = sherpa_onnx::alignment::AlignAccurateFromPcm(
@@ -522,16 +553,17 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
+  } catch (const SoCodedError& e) {
+    so_throw_coded(env, e);
+    return nullptr;
   } catch (const std::exception& e) {
-    ThrowRuntimeException(
-        env,
-        WithAlignmentCodePrefix(e.what(), "ALIGNMENT_NATIVE_ACCURATE_FAILED").c_str());
+    ThrowAlignmentFailure(env, "ALIGNMENT_NATIVE_ACCURATE_FAILED", e.what());
     return nullptr;
   } catch (...) {
-    ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: Accurate alignment (PCM) failed");
+    sherpaonnx::JniThrowCoded(env, "ALIGNMENT_NATIVE_UNKNOWN", "Accurate alignment (PCM) failed");
     return nullptr;
   }
-  ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: native accurate alignment out of memory");
+  sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "native accurate alignment out of memory");
   return nullptr;
 }
 
@@ -549,7 +581,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     jstring jLanguage) {
   try {
     if (!jWindowText || !jBufferId) {
-      throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: null argument");
+      throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "null argument");
     }
     auto session = AcquireSession(env, jInstanceId);
     const std::string windowText = JStringToUtf8(env, jWindowText);
@@ -561,15 +593,13 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     std::string errMsg;
     if (!JniAcquireOfflinePcm(env, jBufferId, jStartSample, jEndSampleExclusive, &view, &errCode,
                               &errMsg)) {
-      throw std::runtime_error(
-          std::string("ALIGNMENT_FORCED_CTC_FAILED: ") + (errMsg.empty() ? errCode : errMsg));
+      ThrowAudioViewFailure(env, jBufferId, errCode, errMsg);
     }
     if (view.count == 0 || view.data == nullptr) {
-      throw std::runtime_error("ALIGNMENT_FORCED_CTC_FAILED: samples array is empty");
+      ThrowEmptyAudio(jStartSample);
     }
     if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
-      throw std::runtime_error(
-          "ALIGNMENT_ANCHOR_OUT_OF_RANGE: sampleRate mismatch for pcm slice.");
+      throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
     }
 
     auto result = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(
@@ -577,15 +607,16 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
+  } catch (const SoCodedError& e) {
+    so_throw_coded(env, e);
+    return nullptr;
   } catch (const std::exception& e) {
-    ThrowRuntimeException(
-        env,
-        WithAlignmentCodePrefix(e.what(), "ALIGNMENT_FORCED_CTC_FAILED").c_str());
+    ThrowAlignmentFailure(env, "ALIGNMENT_FORCED_CTC_FAILED", e.what());
     return nullptr;
   } catch (...) {
-    ThrowRuntimeException(env, "ALIGNMENT_NATIVE_UNKNOWN: forced CTC alignment failed");
+    sherpaonnx::JniThrowCoded(env, "ALIGNMENT_NATIVE_UNKNOWN", "forced CTC alignment failed");
     return nullptr;
   }
-  ThrowRuntimeException(env, "ALIGNMENT_OUT_OF_MEMORY: forced CTC alignment out of memory");
+  sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "forced CTC alignment out of memory");
   return nullptr;
 }
