@@ -5,6 +5,7 @@
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "SegmentRegistry.h"
@@ -17,6 +18,14 @@
 #include <memory>
 #include <mutex>
 #include <string>
+
+namespace {
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+SoInstancePipelines &SidLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+}  // namespace
 
 @implementation SherpaOnnx (SpeakerIdentificationLive)
 
@@ -103,6 +112,7 @@
   }
 
   try {
+    SidLivePipelines().stopActive(instanceIdStr);
     std::string pipelineId =
       std::string("sid_live_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -121,6 +131,7 @@
 
     // A start() that throws leaves no registered pipeline behind.
     so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+    SidLivePipelines().track(instanceIdStr, pipelineId);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {

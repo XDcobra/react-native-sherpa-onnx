@@ -18,6 +18,7 @@ import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.lifecycle.InstanceSerialRunner
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -40,6 +41,9 @@ internal class SherpaOnnxDiarizationHelper(
 
   /** The model sample rate of each streaming instance (its init result); a start checks it. */
   private val streamingSampleRates = ConcurrentHashMap<String, Int>()
+
+  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+  private val livePipelines = InstancePipelines()
 
   fun shutdown() {
     runner.shutdownNow()
@@ -778,6 +782,7 @@ internal class SherpaOnnxDiarizationHelper(
         ?.getDouble("chunkSize")?.toInt() ?: 4096
 
       try {
+        livePipelines.stopActive(instanceId)
         var workerRef: DiarizationStreamingPipelineWorker? = null
         val worker = DiarizationStreamingPipelineWorker(
           instanceId = instanceId,
@@ -795,8 +800,10 @@ internal class SherpaOnnxDiarizationHelper(
         workerRef = worker
 
         val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
+          livePipelines.clear(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
+        livePipelines.track(instanceId, pipelineId)
         val map = Arguments.createMap()
         map.putString("pipelineId", pipelineId)
         promise.resolve(map)

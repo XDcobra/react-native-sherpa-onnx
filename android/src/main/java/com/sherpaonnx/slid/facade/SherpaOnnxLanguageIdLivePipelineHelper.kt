@@ -7,6 +7,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -27,6 +28,8 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
   private val languageIdHelper: SherpaOnnxLanguageIdHelper,
   private val logTag: String,
 ) {
+  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+  private val livePipelines = InstancePipelines()
 
   fun startLanguageIdOfflineLivePipeline(
     instanceId: String,
@@ -81,6 +84,7 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         LANGUAGE_ID_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId, targetSegmentLiveBufferId),
       ) { lease ->
+        livePipelines.stopActive(instanceId)
         val pipelineId = "slid_live_" + java.util.UUID.randomUUID().toString()
         val worker = SlidOfflineLivePipelineWorker(
           pipelineId = pipelineId,
@@ -98,8 +102,10 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         )
 
         val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          livePipelines.clear(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
+        livePipelines.track(instanceId, registeredId)
 
         val out = Arguments.createMap()
         out.putString("pipelineId", registeredId)

@@ -6,6 +6,7 @@
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../EnhancementPipelineWorker.h"
@@ -15,6 +16,14 @@
 #include <memory>
 #include <mutex>
 #include <string>
+
+namespace {
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+SoInstancePipelines &EnhancementOnlinePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+}  // namespace
 
 @implementation SherpaOnnx (Enhancement)
 
@@ -97,6 +106,7 @@
     return;
   }
 
+  EnhancementOnlinePipelines().stopActive(instanceIdStr);
   auto worker = std::make_shared<EnhancementPipelineWorker>(
       wrapper, lease.liveAudio(0), lease.cursor(0), lease.liveAudio(1));
   // The worker owns the cursor from here on (it releases it even if it never runs).
@@ -117,6 +127,7 @@
     throw;
   }
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
+  EnhancementOnlinePipelines().track(instanceIdStr, pid);
 
   resolve(@{
     @"pipelineId": [NSString stringWithUTF8String:pid.c_str()],

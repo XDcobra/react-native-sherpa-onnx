@@ -12,6 +12,7 @@
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
 #import <React/RCTLog.h>
@@ -103,6 +104,14 @@ static void FillSttModelPathsFromDict(
     }
     sherpaonnx::FillSttModelPathsFromStringMap(pathMap, paths);
 }
+
+namespace {
+/** Busy policy: STT runs one live pipeline per instance; a second start while it runs is refused (after its buffer check). */
+SoInstancePipelines &SttOfflineLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+}  // namespace
 
 @implementation SherpaOnnx (STT)
 
@@ -611,6 +620,14 @@ static void FillSttModelPathsFromDict(
         return;
     }
 
+    // Busy, after the buffers: the reject runs with no lock held.
+    if (SttOfflineLivePipelines().isRunning(instanceIdStr)) {
+        reject(@"STT_PIPELINE_ALREADY_RUNNING",
+               [NSString stringWithFormat:@"STT pipeline already running for instance: %@", instanceId],
+               nil);
+        return;
+    }
+
     try {
         std::string pipelineId = std::string("stt_offline_live_") +
           std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -626,6 +643,7 @@ static void FillSttModelPathsFromDict(
 
         // A start() that throws leaves no registered pipeline behind.
         so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+        SttOfflineLivePipelines().track(instanceIdStr, pipelineId);
 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
     } catch (const std::bad_alloc&) {

@@ -19,6 +19,7 @@ import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.pipeline.PunctuationPipelineWorker
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -361,6 +362,9 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
   }
 
+  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+  private val livePipelines = InstancePipelines()
+
   fun startStreamingPunctuationPipeline(
     instanceId: String,
     inputBufferId: String,
@@ -374,6 +378,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
     promise.withLiveStart(PUNCTUATION_ONLINE_START, arrayOf(inputBufferId, outputBufferId)) { lease ->
       try {
+        livePipelines.stopActive(instanceId)
         val worker = PunctuationPipelineWorker(
           pipelineId = "punct_pipeline_${UUID.randomUUID()}",
           instanceId = instanceId,
@@ -387,8 +392,11 @@ class SherpaOnnxOnlinePunctuationHelper(
             ),
         )
         val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) {
-          completion -> emitPipelineCompletedEvent(completion)
+          completion ->
+          livePipelines.clear(instanceId, completion.pipelineId)
+          emitPipelineCompletedEvent(completion)
         }
+        livePipelines.track(instanceId, pipelineId)
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)

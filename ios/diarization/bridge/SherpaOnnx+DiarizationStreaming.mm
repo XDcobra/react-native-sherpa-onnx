@@ -8,6 +8,7 @@
 #include "SegmentRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "../core/DiarizationBridgeState.h"
 #include "../pipeline/DiarizationStreamingPipelineWorker.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
@@ -46,6 +47,14 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 }
 
 } // namespace
+
+namespace {
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+SoInstancePipelines &DiarizationLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+}  // namespace
 
 @implementation SherpaOnnx (DiarizationStreaming)
 
@@ -229,6 +238,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
       [strongSelf sendEventWithName:@"SherpaOnnxDiarizationEvent" body:event];
     };
 
+    DiarizationLivePipelines().stopActive(instId);
     auto worker = std::make_shared<DiarizationStreamingPipelineWorker>(
         instId, lease.liveAudio(0), lease.cursor(0), config, emitEvent);
     // The worker owns the cursor from here on (it releases it even if it never runs).
@@ -249,6 +259,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
       throw;
     }
     so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
+    DiarizationLivePipelines().track(instId, pipelineId);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   } catch (const std::exception &e) {

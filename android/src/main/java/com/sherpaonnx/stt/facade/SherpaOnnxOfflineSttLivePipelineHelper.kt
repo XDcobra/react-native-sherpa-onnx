@@ -10,6 +10,7 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -26,6 +27,11 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
   private val sttHelper: SherpaOnnxSttHelper,
   private val logTag: String,
 ) {
+  /**
+   * Busy policy: STT runs one live pipeline per instance; a second start while it runs is
+   * refused with STT_PIPELINE_ALREADY_RUNNING (after its buffer check).
+   */
+  private val livePipelines = InstancePipelines()
 
   fun startSttOfflineLivePipeline(
     instanceId: String,
@@ -56,20 +62,32 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         STT_OFFLINE_LIVE_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
       ) { lease ->
-        val worker = SttOfflineLivePipelineWorker(
-          pipelineId = java.util.UUID.randomUUID().toString(),
-          attachedSegmentationEngineId = attachedSegmentationEngineId,
-          audioInputRef = OfflineLivePipelineWorker.AudioInput(
-            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
-            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
-          ),
-          instanceId = instanceId,
-          sttHelper = sttHelper,
-          textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
-        )
-
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-          emitPipelineCompletedEvent(completion)
+        // Check and register under one lock: two starts at once cannot both pass.
+        val pipelineId =
+          synchronized(livePipelines) {
+            if (livePipelines.isRunning(instanceId)) {
+              null
+            } else {
+              val worker = SttOfflineLivePipelineWorker(
+                pipelineId = java.util.UUID.randomUUID().toString(),
+                attachedSegmentationEngineId = attachedSegmentationEngineId,
+                audioInputRef = OfflineLivePipelineWorker.AudioInput(
+                  liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+                  liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+                ),
+                instanceId = instanceId,
+                sttHelper = sttHelper,
+                textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
+              )
+              StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+                livePipelines.clear(instanceId, completion.pipelineId)
+                emitPipelineCompletedEvent(completion)
+              }.also { livePipelines.track(instanceId, it) }
+            }
+          }
+        if (pipelineId == null) {
+          promise.reject("STT_PIPELINE_ALREADY_RUNNING", "STT pipeline already running for instance: $instanceId")
+          return@withLiveStart
         }
 
         val out = Arguments.createMap()

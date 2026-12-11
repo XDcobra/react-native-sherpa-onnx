@@ -1,6 +1,7 @@
 #import "../../SherpaOnnx.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "ort/ProviderError.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
@@ -118,6 +119,14 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       sherpaonnx::punctuation::bridge::LookupOfflinePunctuation(instanceId);
   return state && state->isReady();
 }
+
+namespace {
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+SoInstancePipelines &PunctuationLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+}  // namespace
 
 @implementation SherpaOnnx (OfflinePunctuation)
 
@@ -543,6 +552,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   }
 
   try {
+    PunctuationLivePipelines().stopActive(instanceIdStr);
     std::string pipelineId = std::string("punct_offline_live_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 
@@ -558,6 +568,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
 
     // A start() that throws leaves no registered pipeline behind.
     so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+    PunctuationLivePipelines().track(instanceIdStr, pipelineId);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {

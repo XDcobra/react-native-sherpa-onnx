@@ -7,6 +7,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -25,6 +26,8 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
   private val punctuationHelper: SherpaOnnxPunctuationHelper,
   private val logTag: String,
 ) {
+  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+  private val livePipelines = InstancePipelines()
 
   fun startPunctuationOfflineLivePipeline(
     instanceId: String,
@@ -65,6 +68,7 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         PUNCTUATION_OFFLINE_LIVE_START,
         arrayOf(textInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
       ) { _ ->
+        livePipelines.stopActive(instanceId)
         val textInputNormalization =
           if (options.hasKey("textInputNormalization")) {
             options.getString("textInputNormalization")
@@ -87,8 +91,10 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         )
 
         val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          livePipelines.clear(instanceId, completion.pipelineId)
           emitPipelineCompletedEvent(completion)
         }
+        livePipelines.track(instanceId, pipelineId)
 
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)

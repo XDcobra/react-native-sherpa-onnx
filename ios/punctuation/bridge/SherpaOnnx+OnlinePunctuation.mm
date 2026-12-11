@@ -11,6 +11,7 @@
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "TxtMetaBridge.h"
 #include "../../punctuation/core/PunctuationBridgeState.h"
 #include "../../punctuation/core/PunctuationTextInputNormalization.hpp"
@@ -379,6 +380,14 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   return state && state->isReady();
 }
 
+namespace {
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+SoInstancePipelines &StreamingPunctuationPipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+}  // namespace
+
 @implementation SherpaOnnx (OnlinePunctuation)
 
 - (void)initializeStreamingPunctuation:(NSString *)instanceId
@@ -610,6 +619,8 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     return;
   }
 
+  const std::string instanceIdStr = instanceId.UTF8String ?: "";
+  StreamingPunctuationPipelines().stopActive(instanceIdStr);
   const std::string normalization =
       punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
   auto worker = std::make_shared<PunctuationPipelineWorker>(
@@ -630,6 +641,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
     throw;
   }
   so_start_streaming_pipeline_completion_watcher(self, pid, worker);
+  StreamingPunctuationPipelines().track(instanceIdStr, pid);
   resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
   });
 }
