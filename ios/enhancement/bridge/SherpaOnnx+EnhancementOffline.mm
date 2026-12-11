@@ -365,9 +365,12 @@ static NSString *const kOfflineEnhancementOomMessage =
       reject(kOfflineOomCode, message, nil);
       return;
     }
-    // A provider failure (errorCode) keeps its code, else the sample was rejected.
-    SherpaRejectRun(reject, @"ENHANCEMENT_INVALID_ARGUMENT", setResult.errorCode, message,
-                    setProvider);
+    // A provider failure (errorCode) keeps its code, an engine failure is ENHANCEMENT_FAILED,
+    // else the sample was rejected.
+    SherpaRejectRun(reject,
+                    setResult.engineFailed ? @"ENHANCEMENT_FAILED" : @"ENHANCEMENT_INVALID_ARGUMENT",
+                    setResult.errorCode, message, setProvider);
+    return;
   }
   resolve(nil);
   });

@@ -6,6 +6,7 @@
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
+#include "onnx-model-metadata.h"
 
 #include <vector>
 
@@ -115,15 +116,28 @@ void FillModelConfig(
     }
 }
 
-// The voice sample length VoxLock requires (voice_sample_seconds of its metadata).
-constexpr int32_t kVoxLockVoiceSampleSeconds = 3;
+// voice_sample_seconds of the VoxLock enroll model's metadata (read from the file without ONNX
+// Runtime), 0 when it cannot be read. Only used to classify a failed setVoiceSample.
+int32_t ReadVoxLockVoiceSampleSeconds(const std::string& enrollModelPath) {
+    if (enrollModelPath.empty()) return 0;
+    const int32_t seconds =
+        model_detect::ReadOnnxMetadataInt(enrollModelPath, "voice_sample_seconds", 0);
+    return seconds > 0 ? seconds : 0;
+}
 
+/**
+ * runsOrt: the engine runs ONNX Runtime in setVoiceSample (the online denoiser encodes the sample
+ * with the enroll model); the offline one only stores it, so a failure there is never a provider
+ * failure. voiceSampleSeconds: the model's voice_sample_seconds, 0 when it cannot be read.
+ */
 SetVoiceSampleResult CallSetVoiceSample(
     const char* streamKind,
     const std::string& modelKind,
     const std::string& executionProvider,
     bool initialized,
     int32_t modelSampleRate,
+    bool runsOrt,
+    const std::function<int32_t()>& voiceSampleSeconds,
     const std::function<int32_t(const float*, int32_t, int32_t)>& nativeCall,
     const float* samples,
     int32_t n,
@@ -140,6 +154,15 @@ SetVoiceSampleResult CallSetVoiceSample(
             ok,
             reason
         );
+    };
+    auto engineFailed = [&](SetVoiceSampleResult* r) {
+        r->engineFailed = true;
+        if (runsOrt) {
+            r->errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
+            if (!r->errorCode.empty()) {
+                r->error = sherpa_onnx::ProviderFailedMessage(r->error, executionProvider);
+            }
+        }
     };
 
     SetVoiceSampleResult result;
@@ -159,23 +182,6 @@ SetVoiceSampleResult CallSetVoiceSample(
         return result;
     }
 
-    // The engine needs kVoxLockVoiceSampleSeconds of audio at the model rate after resampling.
-    // Its C API returns -1 for a too short sample but also when the preparation threw (out of
-    // memory, a failed resample), so the length is checked here to tell them apart.
-    const int64_t requiredLength =
-        modelSampleRate > 0 ? static_cast<int64_t>(modelSampleRate) * kVoxLockVoiceSampleSeconds : 0;
-    const int64_t expectedLength =
-        modelSampleRate > 0
-            ? static_cast<int64_t>(n) * modelSampleRate / sampleRate
-            : static_cast<int64_t>(n);
-    const char* tooShortMessage =
-        "VoxLock voice sample is too short after resample (need 3 seconds)";
-    if (requiredLength > 0 && expectedLength < requiredLength) {
-        log("false", "too-short", 0);
-        result.error = tooShortMessage;
-        return result;
-    }
-
     int32_t rc = 0;
     (void)sherpa_onnx::TakeAllocationFailure();
     if (!GuardNativeRunResult("setVoiceSample", &result, [&] {
@@ -183,40 +189,38 @@ SetVoiceSampleResult CallSetVoiceSample(
             rc = nativeCall(samples, n, sampleRate);
         })) {
         log("false", "exception", 0);
-        if (!result.outOfMemory) {
-            result.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
-            if (!result.errorCode.empty()) {
-                result.error = sherpa_onnx::ProviderFailedMessage(result.error, executionProvider);
-            }
-        }
+        if (!result.outOfMemory) engineFailed(&result);
         return result;
     }
     if (rc != 0) {
-        // sherpa-onnx catches the exception of the preparation and returns -1.
+        // The C API returns -1 for a too short sample (it logs the reason) and also when the
+        // preparation threw (out of memory, a failed resample).
         if (sherpa_onnx::TakeAllocationFailure()) {
             log("false", "out-of-memory", 0);
             result.outOfMemory = true;
             result.error = "out of memory while preparing the VoxLock voice sample";
             return result;
         }
-        // The length matched up to the resampler's rounding: still a too short sample.
-        if (requiredLength > 0 && expectedLength <= requiredLength + 16) {
-            log("false", "too-short", 0);
-            result.error = tooShortMessage;
-            return result;
+        // Too short when it is below the model's voice_sample_seconds at the model rate (up to
+        // the resampler's rounding), else the engine failed.
+        const int32_t seconds = modelSampleRate > 0 ? voiceSampleSeconds() : 0;
+        if (seconds > 0) {
+            const int64_t requiredLength = static_cast<int64_t>(modelSampleRate) * seconds;
+            const int64_t expectedLength = static_cast<int64_t>(n) * modelSampleRate / sampleRate;
+            if (expectedLength <= requiredLength + 16) {
+                log("false", "too-short", 0);
+                result.error = "VoxLock voice sample is too short after resample (need " +
+                               std::to_string(seconds) + " seconds)";
+                return result;
+            }
         }
         log("false", "engine-failed", 0);
         result.error = "The engine could not prepare the VoxLock voice sample (see its log)";
-        result.errorCode = sherpa_onnx::ProviderFailedCode("ENHANCEMENT", executionProvider);
-        if (!result.errorCode.empty()) {
-            result.error = sherpa_onnx::ProviderFailedMessage(result.error, executionProvider);
-        }
+        engineFailed(&result);
         return result;
     }
 
-    const int32_t preparedLength =
-        modelSampleRate > 0 ? modelSampleRate * kVoxLockVoiceSampleSeconds : n;
-    log("true", "stored", preparedLength);
+    log("true", "stored", 0);
     result.success = true;
     return result;
 }
@@ -489,6 +493,8 @@ SetVoiceSampleResult EnhancementWrapper::setVoiceSample(
         pImpl->executionProvider,
         pImpl->initialized && pImpl->denoiser != nullptr,
         getSampleRate(),
+        /*runsOrt=*/false,
+        [this] { return ReadVoxLockVoiceSampleSeconds(pImpl->owned.enrollModel); },
         [this](const float* pcm, int32_t n, int32_t sr) {
             return SherpaOnnxOfflineSpeechDenoiserSetVoiceSample(
                 pImpl->denoiser, pcm, n, sr
@@ -764,6 +770,8 @@ SetVoiceSampleResult OnlineEnhancementWrapper::setVoiceSample(
         pImpl->executionProvider,
         pImpl->initialized && pImpl->denoiser != nullptr,
         getSampleRate(),
+        /*runsOrt=*/true,
+        [this] { return ReadVoxLockVoiceSampleSeconds(pImpl->owned.enrollModel); },
         [this](const float* pcm, int32_t n, int32_t sr) {
             return SherpaOnnxOnlineSpeechDenoiserSetVoiceSample(
                 pImpl->denoiser, pcm, n, sr
