@@ -327,6 +327,20 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
 
 #endif
 
+// Splits a native "SEGMENT_X: message" error (same strict match as android); anything else is
+// SEGMENT_INTERNAL_ERROR with the whole text as message.
+static NSString *segSplitCodedError(NSString **message) {
+  NSRegularExpression *re = [NSRegularExpression
+      regularExpressionWithPattern:@"^(SEGMENT_[A-Z0-9_]+): (.*)$"
+                           options:NSRegularExpressionDotMatchesLineSeparators
+                             error:nil];
+  NSTextCheckingResult *m = [re firstMatchInString:*message options:0 range:NSMakeRange(0, (*message).length)];
+  if (m == nil) return @"SEGMENT_INTERNAL_ERROR";
+  NSString *code = [*message substringWithRange:[m rangeAtIndex:1]];
+  *message = [*message substringWithRange:[m rangeAtIndex:2]];
+  return code;
+}
+
 @implementation SherpaOnnx (SegmentBuffer)
 
 - (void)attachSegmentationEngine:(NSString *)bufferId
@@ -524,12 +538,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     resolve(out);
   } catch (const std::exception &e) {
     NSString *msg = [NSString stringWithUTF8String:e.what()];
-    NSString *code = @"SEGMENT_INTERNAL_ERROR";
-    NSRange idx = [msg rangeOfString:@":"];
-    if (idx.location != NSNotFound) {
-      code = [msg substringToIndex:idx.location];
-      msg = [[msg substringFromIndex:idx.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    }
+    NSString *code = segSplitCodedError(&msg);
     reject(code, msg, nil);
   }
 #else
@@ -597,13 +606,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
           confidence != nil ? confidence.doubleValue : 0.0, payloadJson, &segmentId, &segmentIndex,
           &err)) {
     NSString *msg = err.empty() ? @"appendLiveSegment failed" : [NSString stringWithUTF8String:err.c_str()];
-    NSString *code = @"SEGMENT_INTERNAL_ERROR";
-    NSRange idx = [msg rangeOfString:@":"];
-    if (idx.location != NSNotFound) {
-      code = [msg substringToIndex:idx.location];
-      msg = [[msg substringFromIndex:idx.location + 1]
-          stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    }
+    NSString *code = segSplitCodedError(&msg);
     reject(code, msg, nil);
     return;
   }
@@ -654,12 +657,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     resolve(nil);
   } catch (const std::exception &e) {
     NSString *msg = [NSString stringWithUTF8String:e.what()];
-    NSString *code = @"SEGMENT_INTERNAL_ERROR";
-    NSRange idx = [msg rangeOfString:@":"];
-    if (idx.location != NSNotFound) {
-      code = [msg substringToIndex:idx.location];
-      msg = [[msg substringFromIndex:idx.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    }
+    NSString *code = segSplitCodedError(&msg);
     reject(code, msg, nil);
   }
 #else
@@ -678,12 +676,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
   const std::string modeStr = mode != nil ? mode.UTF8String : "fullIfSpooled";
   if (!seg_create_offline_from_live(liveBufferId.UTF8String, modeStr, &offlineId, &err)) {
     NSString *msg = err.empty() ? @"createOfflineFromLive failed" : [NSString stringWithUTF8String:err.c_str()];
-    NSString *code = @"SEGMENT_INTERNAL_ERROR";
-    NSRange idx = [msg rangeOfString:@":"];
-    if (idx.location != NSNotFound) {
-      code = [msg substringToIndex:idx.location];
-      msg = [[msg substringFromIndex:idx.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    }
+    NSString *code = segSplitCodedError(&msg);
     reject(code, msg, nil);
     return;
   }
@@ -719,12 +712,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
   if (!seg_populate_offline_from_live_if_empty(targetBufferId.UTF8String, liveBufferId.UTF8String,
                                                modeStr, &err)) {
     NSString *msg = err.empty() ? @"populateOfflineFromLiveIfEmpty failed" : [NSString stringWithUTF8String:err.c_str()];
-    NSString *code = @"SEGMENT_INTERNAL_ERROR";
-    NSRange idx = [msg rangeOfString:@":"];
-    if (idx.location != NSNotFound) {
-      code = [msg substringToIndex:idx.location];
-      msg = [[msg substringFromIndex:idx.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    }
+    NSString *code = segSplitCodedError(&msg);
     reject(code, msg, nil);
     return;
   }
