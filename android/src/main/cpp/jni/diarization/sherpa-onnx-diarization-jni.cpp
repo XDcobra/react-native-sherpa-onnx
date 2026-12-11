@@ -388,20 +388,17 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
 ) {
   const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, -1, -1, &view, &errCode, &errMsg)) {
-    sherpaonnx::DiarizationProcessResult bad;
-    bad.success = false;
-    bad.errorCode = errCode.empty() ? "DIARIZATION_INVALID_ARGUMENT" : errCode;
-    bad.error = errMsg.empty() ? "Offline audio buffer not found" : errMsg;
-    return DiarizationProcessResultToJava(env, bad);
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
+                                   "DIARIZATION_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
   if (view.count == 0 || view.data == nullptr || view.sampleRate <= 0) {
+    // An empty input, as the start check and iOS report it.
     sherpaonnx::DiarizationProcessResult bad;
     bad.success = false;
-    bad.errorCode = "DIARIZATION_INVALID_ARGUMENT";
-    bad.error = "Invalid samples or sampleRate";
+    bad.errorCode = "DIARIZATION_FAILED";
+    bad.error = "Input offline audio buffer is empty";
     return DiarizationProcessResultToJava(env, bad);
   }
 
@@ -789,16 +786,10 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
   }
 
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, -1, -1, &view, &errCode, &errMsg)) {
-    sherpaonnx::StreamingDiarizationFeedResult res;
-    res.success = false;
-    res.error = errMsg.empty() ? "Offline audio buffer not found" : errMsg;
-    // The module's code (the audio registry's own code stays in the message).
-    res.errorCode = "DIARIZATION_BUFFER_NOT_FOUND";
-    if (!errCode.empty()) res.error = errCode + ": " + res.error;
-    return StreamingFeedResultToHashMap(env, res);
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
+                                   "DIARIZATION_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
 
   auto res = wrapper->feed(view.count > 0 ? view.data : nullptr, view.count);

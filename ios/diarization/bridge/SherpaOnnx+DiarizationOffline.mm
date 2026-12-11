@@ -3,6 +3,8 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "OfflineAudioViewError.h"
+#include "SoReject.h"
 #include "SegmentRegistry.h"
 #include "sherpa-onnx-diarization-wrapper.h"
 #include "../core/DiarizationBridgeState.h"
@@ -297,8 +299,14 @@ NSDictionary *ProcessResultToDictWritten(
       PaOfflineSampleView pcmView;
       std::string pcmErrCode;
       std::string pcmErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg) ||
-          pcmView.count == 0 || pcmView.data == nullptr) {
+      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
+        // Missing: DIARIZATION_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("DIARIZATION_BUFFER_NOT_FOUND", audioInId,
+                                                     pcmErrCode, pcmErrMsg),
+                         reject);
+        return;
+      }
+      if (pcmView.count == 0 || pcmView.data == nullptr) {
         reject(@"DIARIZATION_FAILED",
                [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
                nil);

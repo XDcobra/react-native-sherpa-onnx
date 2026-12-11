@@ -7,6 +7,7 @@
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "SegmentRegistry.h"
 #include "LiveStartCodes.h"
+#include "OfflineAudioViewError.h"
 #include "SoReject.h"
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "../core/DiarizationBridgeState.h"
@@ -301,9 +302,12 @@ SoInstancePipelines &DiarizationLivePipelines() {
   auto pcmKeep = std::make_shared<PaOfflineSampleView>();
   std::string pcmErrCode;
   std::string pcmErrMsg;
-  if (!pa_acquire_offline_sample_view(audioInIdStr, -1, -1, pcmKeep.get(), &pcmErrCode, &pcmErrMsg) ||
-      pcmKeep->count == 0 || pcmKeep->data == nullptr) {
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"Audio buffer not found", nil);
+  if (!pa_acquire_offline_sample_view(audioInIdStr, -1, -1, pcmKeep.get(), &pcmErrCode, &pcmErrMsg)) {
+    // Missing: DIARIZATION_BUFFER_NOT_FOUND; a file changed in place keeps its audio code. An
+    // empty buffer feeds nothing (as on Android).
+    SoRejectIfFailed(so_offline_audio_view_error("DIARIZATION_BUFFER_NOT_FOUND", audioInIdStr,
+                                                 pcmErrCode, pcmErrMsg),
+                     reject);
     return;
   }
 
