@@ -22,6 +22,7 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -225,13 +226,15 @@ class SherpaOnnxVadHelper(
   }
 
   private fun stopAndRemovePipelineInternal(pipelineId: String): String? {
+    // Through the registry first: it records the stop before the worker ends, so the pipeline
+    // completes with reason `stopped`.
+    try {
+      StreamingPipelineRegistry.stop(pipelineId)
+    } catch (_: Exception) {
+    }
     val worker = workers[pipelineId]
     try {
       worker?.stop()
-    } catch (_: Exception) {
-    }
-    try {
-      StreamingPipelineRegistry.stop(pipelineId)
     } catch (_: Exception) {
     }
     try {
@@ -525,10 +528,18 @@ class SherpaOnnxVadHelper(
     ) { lease ->
       val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()
         ?: 512
+      // Busy, after the buffers: the shared replace path (stop -> wait until the registry dropped
+      // it, which records its end as `stopped`). An old pipeline that still runs after the wait
+      // keeps the engine: the new start is refused instead of running next to it.
       val oldPid = instancePipeline[instanceId]
-      if (oldPid != null) {
-        stopAndRemovePipelineInternal(oldPid)
+      if (!ActivePipelineStop.stopForReplace(instanceId, instancePipeline)) {
+        promise.reject(
+          VadErrorCodes.PIPELINE_ALREADY_RUNNING,
+          "VAD pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+        )
+        return@withLiveStart
       }
+      if (oldPid != null) workers.remove(oldPid)
       var workerRef: VadPipelineWorker? = null
       val worker = VadPipelineWorker(
         instanceId = instanceId,
@@ -543,7 +554,11 @@ class SherpaOnnxVadHelper(
       instancePipeline[instanceId] = worker.pipelineId
       val pipelineId =
         try {
-          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) })
+          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) { completion ->
+            instancePipeline.remove(instanceId, completion.pipelineId)
+            workers.remove(completion.pipelineId)
+            StreamingPipelineEvents.emitCompleted(context, completion)
+          }
         } catch (e: Throwable) {
           // A worker that did not start leaves no pipeline behind for the instance.
           instancePipeline.remove(instanceId, worker.pipelineId)

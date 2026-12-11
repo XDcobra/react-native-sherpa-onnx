@@ -70,7 +70,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'vad/facade/SherpaOnnxVadHelper.kt',
       'promise.withLiveStart(',
-      'stopAndRemovePipelineInternal(oldPid)',
+      'ActivePipelineStop.stopForReplace(instanceId, instancePipeline)',
     ],
     [
       J + 'diarization/facade/SherpaOnnxDiarizationHelper.kt',
@@ -80,7 +80,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
       'ENHANCEMENT_ONLINE_START,',
-      'stopActiveOnlinePipeline(instanceId)',
+      'ActivePipelineStop.stopForReplace(instanceId, activeOnlinePipelineByInstance)',
     ],
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
@@ -122,7 +122,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/vad/bridge/SherpaOnnx+VAD.mm',
       'buf_acquire_start(',
-      'staleWorker->stop()',
+      'so_stop_pipeline_for_replace(',
     ],
     [
       'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',
@@ -177,6 +177,39 @@ describe('busy policy of the pipeline starters', () => {
       const at = src.indexOf(check);
       expect(at).toBeGreaterThan(0);
       expect(src.indexOf(busy, at)).toBeGreaterThan(at);
+    }
+  );
+
+  // The same replace path everywhere: an old pipeline that did not stop within the wait keeps the
+  // engine and the new start is refused with the module's `<MODULE>_PIPELINE_ALREADY_RUNNING`.
+  it.each(stop)(
+    '%s refuses the start when the old pipeline did not stop in time',
+    (file, check, busy) => {
+      const src = read(file);
+      const at = src.indexOf(busy, src.indexOf(check));
+      const after = src.slice(at, at + 700);
+      expect(after).toMatch(/PIPELINE_ALREADY_RUNNING/);
+    }
+  );
+
+  // The replaced pipeline reports its end like every streaming pipeline
+  // (`streamingPipelineCompleted`, reason `stopped`): every replace starter registers a
+  // completion that sends the event.
+  it.each(stop)(
+    '%s sends the completion event of the pipeline it starts',
+    (file, check) => {
+      const src = read(file);
+      if (file.startsWith('ios/')) {
+        expect(src).toMatch(
+          /so_register_and_start_streaming_pipeline\(|so_start_streaming_pipeline_completion_watcher\(/
+        );
+      } else {
+        const at = src.indexOf('registerAndStart(', src.indexOf(check));
+        expect(at).toBeGreaterThan(0);
+        expect(src.slice(at, at + 600)).toMatch(
+          /completion ->[\s\S]*(emitPipelineCompletedEvent|StreamingPipelineEvents\.emitCompleted)\(/
+        );
+      }
     }
   );
 

@@ -662,7 +662,15 @@ internal class SherpaOnnxEnhancementHelper(
       intArrayOf(denoiserSampleRate, 0),
     ) { lease ->
       try {
-        stopActiveOnlinePipeline(instanceId)
+        // Busy, after the buffers: the shared replace path (stop -> wait -> drop); an old pipeline
+        // that still runs after the wait keeps the engine and the new start is refused.
+        if (!ActivePipelineStop.stopForReplace(instanceId, activeOnlinePipelineByInstance)) {
+          promise.reject(
+            PIPELINE_ALREADY_RUNNING,
+            "Enhancement pipeline already running for instance: $instanceId (the previous one did not stop in time)",
+          )
+          return@withLiveStart
+        }
         val worker = EnhancementPipelineWorker(
           instanceId,
           PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
@@ -735,7 +743,7 @@ internal class SherpaOnnxEnhancementHelper(
         if (!stopActiveLivePipeline(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
-            "ENHANCEMENT_PIPELINE_ALREADY_RUNNING",
+            PIPELINE_ALREADY_RUNNING,
             "Enhancement pipeline already running for instance: $instanceId (the previous one did not stop in time)",
           )
           return@withLiveStart
@@ -798,6 +806,7 @@ internal class SherpaOnnxEnhancementHelper(
 
   companion object {
     private const val SEGMENTATION_REQUIRED = "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
+    private const val PIPELINE_ALREADY_RUNNING = "ENHANCEMENT_PIPELINE_ALREADY_RUNNING"
 
     /**
      * Live audio in, the live segment buffer the attached segmentation engine commits to, and

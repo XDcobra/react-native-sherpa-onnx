@@ -225,12 +225,16 @@ describe('live pipeline starters require recording buffers', () => {
     const androidCheck = android.indexOf('promise.withLiveStart(');
     expect(androidCheck).toBeGreaterThan(0);
     expect(
-      android.indexOf('stopAndRemovePipelineInternal(oldPid)')
+      android.indexOf(
+        'ActivePipelineStop.stopForReplace(instanceId, instancePipeline)'
+      )
     ).toBeGreaterThan(androidCheck);
     const ios = read('ios/vad/bridge/SherpaOnnx+VAD.mm');
     const iosCheck = ios.indexOf('buf_acquire_start(so_start_codes::kVad');
     expect(iosCheck).toBeGreaterThan(0);
-    expect(ios.indexOf('staleWorker->stop()')).toBeGreaterThan(iosCheck);
+    expect(ios.indexOf('so_stop_pipeline_for_replace(')).toBeGreaterThan(
+      iosCheck
+    );
   });
 
   it('documents the new codes and the contract', () => {

@@ -10,6 +10,8 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "ort/NativeRunGuard.h"
 #include "../pipeline/VadPipelineWorker.h"
+#include "../../livePipeline/SoInstancePipelines.h"
+#include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 
 #include <cmath>
 #include <optional>
@@ -482,7 +484,8 @@ void RejectFinishedVadControl(
     return;
   }
   const int chunkSize = ([options[@"chunkSize"] respondsToSelector:@selector(intValue)] ? MAX(1, [options[@"chunkSize"] intValue]) : 512);
-  // Busy, after the buffers: the old pipeline of the instance stops.
+  // Busy, after the buffers: the old pipeline of the instance stops (the shared replace path:
+  // stop -> wait -> record -> drop); one that still runs after the wait is not run next to.
   std::string stalePipelineId;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
@@ -495,11 +498,15 @@ void RejectFinishedVadControl(
       }
     }
   }
-  // Stop (join) and record first, then detach: a destroy that runs meanwhile still finds the
-  // pipeline and waits for its stop instead of unloading the detector under the running worker.
-  if (staleWorker) {
-    staleWorker->stop();
-    so_record_stopped_streaming_pipeline(staleWorker->pipelineId, staleWorker);
+  // Stop and record first, then detach: a destroy that runs meanwhile still finds the pipeline
+  // and waits for its stop instead of unloading the detector under the running worker. The
+  // replaced pipeline completes with reason `stopped`.
+  if (staleWorker && !so_stop_pipeline_for_replace(staleWorker->pipelineId, staleWorker)) {
+    reject(@"VAD_PIPELINE_ALREADY_RUNNING",
+           [NSString stringWithFormat:@"VAD pipeline already running for instance: %@ (the previous one did not stop in time)",
+                                      instanceId],
+           nil);
+    return;
   }
   if (!stalePipelineId.empty()) {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
@@ -567,7 +574,9 @@ void RejectFinishedVadControl(
   }
 
   try {
-    worker->start();
+    // Registered like every streaming pipeline: the generic control calls find it and its end
+    // is reported as `streamingPipelineCompleted` (reason `stopped` after a stop or a replace).
+    so_register_and_start_streaming_pipeline(self, worker->pipelineId, worker);
   } catch (...) {
     // A worker that did not start leaves no pipeline behind for the instance.
     std::lock_guard<std::mutex> lock(g_vad_mutex);
@@ -904,6 +913,7 @@ void RejectFinishedVadControl(
   // Stop (join) first, then detach: a destroy that runs meanwhile still finds the pipeline
   // and waits for its stop instead of unloading the detector under the running worker.
   if (worker) {
+    so_mark_streaming_pipeline_stop_requested(pid, worker);
     worker->stop();
     so_record_stopped_streaming_pipeline(pid, worker);
   }
@@ -1046,6 +1056,7 @@ void RejectFinishedVadControl(
   // the pipeline until its worker is stopped.
   for (auto &w : workersToStop) {
     if (w) {
+      so_mark_streaming_pipeline_stop_requested(w->pipelineId, w);
       w->stop();
       so_record_stopped_streaming_pipeline(w->pipelineId, w);
     }
