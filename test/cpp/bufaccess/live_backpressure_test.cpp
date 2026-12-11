@@ -316,4 +316,82 @@ TEST_F(LiveBackpressureFixture, ReleaseEndsTheWait) {
   }
 }
 
+// Two producers that both see room for their append must not both write it: with the
+// reader at the start of the stream, ten thousand samples each do not both fit the ring.
+TEST_F(LiveBackpressureFixture, TwoWaitingProducersNeverOverrunTheSlowestReader) {
+  constexpr int kPart = 10000;  // two of them are more than the ring
+  int overruns = 0;
+  for (int iter = 0; iter < 150; ++iter) {
+    const std::string id = LiveWithSpool();
+    auto entry = pa_get_live_entry(id);
+    ASSERT_NE(entry, nullptr);
+    const int cursor = entry->createCursorHandle();
+    ASSERT_GE(cursor, 0);
+    std::atomic<bool> go{false};
+    std::atomic<bool> abort{false};
+    auto produce = [&] {
+      auto chunk = Ramp(0, kPart);
+      while (!go.load()) {
+      }
+      entry->tryAppendSamples(chunk.data(), chunk.size(), kRate,
+                              PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest), true,
+                              &abort);
+    };
+    std::thread a(produce), b(produce);
+    go.store(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    if (entry->totalSamplesWritten.load() > kRing) ++overruns;
+    abort.store(true);
+    a.join();
+    b.join();
+    entry->releaseCursor(cursor);
+    EXPECT_TRUE(pa_release_buffer(id));
+  }
+  EXPECT_EQ(0, overruns);
+}
+
+// An append longer than the ring that a cancel ends between two parts reports the samples of
+// the parts that went in, so the caller's count and the frames-appended events stay right.
+TEST_F(LiveBackpressureFixture, EndedEarlyAppendReportsWhatWasWritten) {
+  const std::string id = LiveWithSpool();
+  auto entry = pa_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  const int cursor = entry->createCursorHandle();
+  ASSERT_GE(cursor, 0);
+  auto chunk = Ramp(0, static_cast<int>(kRing) * 5 / 2);
+  std::atomic<bool> abort{false};
+  size_t written = 12345;
+  PaLiveEntry::AppendResult result = PaLiveEntry::AppendResult::APPENDED;
+  std::thread producer([&] {
+    result = entry->tryAppendSamples(
+        chunk.data(), chunk.size(), kRate,
+        PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest), true, &abort, &written);
+  });
+  // The first ring-sized part goes in, the second waits behind the reader.
+  ASSERT_TRUE(WaitUntil([&] { return entry->totalSamplesWritten.load() >= kRing; }, 5000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  abort.store(true);
+  producer.join();
+  EXPECT_EQ(PaLiveEntry::AppendResult::CANCELLED, result);
+  EXPECT_EQ(static_cast<size_t>(kRing), written);
+  EXPECT_EQ(kRing, entry->totalSamplesWritten.load());
+
+  // A complete append reports all of it, a refused one nothing.
+  auto small = Ramp(0, 100);
+  const int c2 = entry->createCursorHandle();
+  entry->releaseCursor(cursor);
+  entry->releaseCursor(c2);
+  EXPECT_EQ(PaLiveEntry::AppendResult::APPENDED,
+            entry->tryAppendSamples(small.data(), small.size(), kRate,
+                                    PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest),
+                                    false, nullptr, &written));
+  EXPECT_EQ(100u, written);
+  EXPECT_TRUE(pa_release_buffer(id));
+  EXPECT_EQ(PaLiveEntry::AppendResult::BUFFER_FINALIZED,
+            entry->tryAppendSamples(small.data(), small.size(), kRate,
+                                    PaLiveAppendOrigin::ingress(PaLiveIngressSource::FileIngest),
+                                    false, nullptr, &written));
+  EXPECT_EQ(0u, written);
+}
+
 }  // namespace

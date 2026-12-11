@@ -262,6 +262,8 @@ struct PaLiveEntry {
 
   // Backpressure
   std::mutex backpressureMutex;
+  // Serialises the final room check and the write of backpressured producers (see tryAppendSamples).
+  std::mutex backpressureProducerMutex_;
   std::condition_variable backpressureCV;
 
   // F32 WAV spool = lossless authority behind the fixed ring.
@@ -612,12 +614,16 @@ struct PaLiveEntry {
    * Without cursors there is no wait. An append longer than the ring goes in ring-sized parts,
    * each waiting for its room (one part at once could never fit behind a reader). `abort`
    * (optional) ends the wait: what was not yet written is dropped and CANCELLED returned, so a
-   * cancelled producer never hangs behind a reader that stopped.
+   * cancelled producer never hangs behind a reader that stopped. `written` (optional) gets the
+   * samples this call appended at the buffer's rate, also when it ends early (a part of a long
+   * append went in before the abort, the finalize or the release).
    */
   AppendResult tryAppendSamples(const float *data, size_t count, int inputRate,
                                 PaLiveAppendOrigin origin,
                                 bool backpressure = false,
-                                const std::atomic<bool> *abort = nullptr) {
+                                const std::atomic<bool> *abort = nullptr,
+                                size_t *written = nullptr) {
+    if (written) *written = 0;
     // A released (or moved) id takes no more samples, whoever still holds the entry.
     if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
     std::vector<float> resampled;
@@ -632,24 +638,42 @@ struct PaLiveEntry {
     }
 
     if (backpressure && appendCount > (size_t)windowCapacity) {
+      size_t total = 0;
       for (size_t off = 0; off < appendCount; off += (size_t)windowCapacity) {
         const size_t n = std::min((size_t)windowCapacity, appendCount - off);
+        size_t partWritten = 0;
         const AppendResult part =
-            tryAppendSamples(toAppend + off, n, sampleRate, origin, true, abort);
+            tryAppendSamples(toAppend + off, n, sampleRate, origin, true, abort, &partWritten);
+        total += partWritten;
+        if (written) *written = total;
         if (part != AppendResult::APPENDED) return part;
       }
       return AppendResult::APPENDED;
     }
 
-    // Backpressure: wait until the slowest cursor has room for this append in the ring.
+    // Backpressure: wait until the slowest cursor has room for this append in the ring, then
+    // check again and write under backpressureProducerMutex_: two backpressured producers that
+    // both saw room would otherwise both write and overrun the slowest reader. The wait itself
+    // holds no producer lock, so a producer waiting for room never blocks another one's cancel.
+    std::unique_lock<std::mutex> producerLock(backpressureProducerMutex_, std::defer_lock);
     if (backpressure) {
-      std::unique_lock<std::mutex> bpLock(backpressureMutex);
-      while (state == RECORDING && !unregistered_) {
-        if (abort && abort->load()) return AppendResult::CANCELLED;
+      for (;;) {
+        {
+          std::unique_lock<std::mutex> bpLock(backpressureMutex);
+          while (state == RECORDING && !unregistered_) {
+            if (abort && abort->load()) return AppendResult::CANCELLED;
+            if (hasBackpressureRoom_(appendCount)) break;
+            // A cursor read notifies this condition variable; the 20 ms timeout bounds how
+            // long the events that do not (the caller's cancel flag is a plain atomic, a
+            // finalize or release changes state) take to be seen.
+            backpressureCV.wait_for(bpLock, std::chrono::milliseconds(20));
+          }
+          if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
+        }
+        producerLock.lock();
         if (hasBackpressureRoom_(appendCount)) break;
-        backpressureCV.wait_for(bpLock, std::chrono::milliseconds(20));
+        producerLock.unlock();
       }
-      if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
     }
 
     // The spool lock is held across the ring write and the spool write, and the state is
@@ -692,6 +716,8 @@ struct PaLiveEntry {
       }
     }
 
+    producerLock = std::unique_lock<std::mutex>();  // unlock before listeners run
+    if (written) *written = appendCount;
     dispatchFramesAppended(appendCount, origin);
 
     // Notify native pipeline listeners (immediate, no throttling)
