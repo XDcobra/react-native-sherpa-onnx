@@ -25,6 +25,10 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(pid);
         if (it == g_streaming_pipelines.end()) {
+            if (so_find_finished_streaming_pipeline(pid)) {
+                resolve(nil); // already finished: stop is an idempotent no-op
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
@@ -35,6 +39,12 @@
     // Stop (join) first, then drop the registry entry: a destroy that runs meanwhile still
     // finds the worker and waits for its stop instead of unloading the engine under it.
     worker->stop();
+    StreamingPipelineStatus finalStatus;
+    try {
+        finalStatus = worker->getStatus();
+    } catch (...) {
+    }
+    so_record_finished_streaming_pipeline(pid, finalStatus);
     {
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(pid);
@@ -56,6 +66,10 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]))) {
+                resolve(nil); // already finished: nothing left to flush or reset
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
@@ -84,6 +98,10 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]))) {
+                resolve(nil); // already finished: nothing left to flush or reset
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;
@@ -111,6 +129,19 @@
         std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
         auto it = g_streaming_pipelines.find(std::string([pipelineId UTF8String]));
         if (it == g_streaming_pipelines.end()) {
+            StreamingPipelineStatus finished;
+            if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
+                resolve(@{
+                    @"pipelineId": pipelineId,
+                    @"isRunning": @NO,
+                    @"chunksProcessed": @((double)finished.chunksProcessed),
+                    @"unitsRead": @((double)finished.unitsRead),
+                    @"unitsWritten": @((double)finished.unitsWritten),
+                    @"error": finished.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.error.c_str()],
+                    @"errorCode": finished.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.errorCode.c_str()],
+                });
+                return;
+            }
             reject(@"PIPELINE_NOT_FOUND",
                    [NSString stringWithFormat:@"Streaming pipeline '%@' not found", pipelineId], nil);
             return;

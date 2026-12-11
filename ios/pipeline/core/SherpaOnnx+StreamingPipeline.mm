@@ -44,3 +44,43 @@ bool so_take_streaming_pipeline_stop_requested(
 	g_streaming_pipeline_stop_requests.erase(it);
 	return true;
 }
+
+namespace {
+constexpr size_t kMaxFinishedStreamingPipelines = 256;
+std::mutex g_finished_streaming_pipelines_mutex;
+std::unordered_map<std::string, StreamingPipelineStatus> g_finished_streaming_pipelines;
+std::deque<std::string> g_finished_streaming_pipeline_order;
+} // namespace
+
+void so_record_finished_streaming_pipeline(
+    const std::string &pipelineId,
+    const StreamingPipelineStatus &finalStatus) {
+	if (pipelineId.empty()) {
+		return;
+	}
+	StreamingPipelineStatus status = finalStatus;
+	status.isRunning = false;
+	std::lock_guard<std::mutex> lock(g_finished_streaming_pipelines_mutex);
+	if (g_finished_streaming_pipelines.find(pipelineId) == g_finished_streaming_pipelines.end()) {
+		g_finished_streaming_pipeline_order.push_back(pipelineId);
+		while (g_finished_streaming_pipeline_order.size() > kMaxFinishedStreamingPipelines) {
+			g_finished_streaming_pipelines.erase(g_finished_streaming_pipeline_order.front());
+			g_finished_streaming_pipeline_order.pop_front();
+		}
+	}
+	g_finished_streaming_pipelines[pipelineId] = std::move(status);
+}
+
+bool so_find_finished_streaming_pipeline(
+    const std::string &pipelineId,
+    StreamingPipelineStatus *finalStatus) {
+	std::lock_guard<std::mutex> lock(g_finished_streaming_pipelines_mutex);
+	auto it = g_finished_streaming_pipelines.find(pipelineId);
+	if (it == g_finished_streaming_pipelines.end()) {
+		return false;
+	}
+	if (finalStatus != nullptr) {
+		*finalStatus = it->second;
+	}
+	return true;
+}

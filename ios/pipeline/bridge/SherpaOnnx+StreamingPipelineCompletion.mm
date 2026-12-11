@@ -78,6 +78,8 @@ void so_start_streaming_pipeline_completion_watcher(
       [strongModule sendEventWithName:@"streamingPipelineCompleted" body:payload];
     });
 
+    // Tombstone before the registry entry goes: a control call in between finds one or the other.
+    so_record_finished_streaming_pipeline(pipelineId, status);
     {
       std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
       auto it = g_streaming_pipelines.find(pipelineId);

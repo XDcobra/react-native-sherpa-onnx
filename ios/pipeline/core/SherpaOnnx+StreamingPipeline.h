@@ -9,6 +9,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <deque>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -83,3 +84,15 @@ void so_mark_streaming_pipeline_stop_requested(
 bool so_take_streaming_pipeline_stop_requested(
     const std::string &pipelineId,
     StreamingPipelineStopRequest *request = nullptr);
+
+// Finished-pipeline tombstones. A pipeline that completed (or was stopped) leaves the registry,
+// but control calls that arrive afterwards (a stop that raced the completion) must still resolve
+// as no-ops. The set is bounded (oldest dropped first); ids that are not in it and not in the
+// registry are unknown and keep PIPELINE_NOT_FOUND.
+void so_record_finished_streaming_pipeline(
+    const std::string &pipelineId,
+    const StreamingPipelineStatus &finalStatus);
+// Returns true when the id finished; fills the final status (isRunning is false).
+bool so_find_finished_streaming_pipeline(
+    const std::string &pipelineId,
+    StreamingPipelineStatus *finalStatus = nullptr);

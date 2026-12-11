@@ -384,7 +384,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_PIPELINE_ALREADY_RUNNING` | Pipeline already running for this engine |
 | `AUDIO_BUFFER_INVALIDATED` | Both platforms: the input live audio buffer was moved into an offline buffer before the pipeline could start; `startPipeline` rejects and nothing runs |
 | `PIPELINE_FAILED` | The native stream or worker could not be started; for a running pipeline `completed` rejects with the module code of the failure (`STT_OUT_OF_MEMORY`, `STT_TRANSCRIBE_FAILED`, `STT_INTERNAL_ERROR`) and with this `code` only when native sends none |
-| `PIPELINE_NOT_FOUND` | Invalid/stopped pipeline handle id (status on both platforms; iOS also stop, flush and reset) |
+| `PIPELINE_NOT_FOUND` | Unknown pipeline handle id (flush, reset and status on both platforms; iOS also stop). A pipeline that already completed or was stopped answers stop, flush, reset and status as a no-op, status with its final state |
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
 | `STT_INTERNAL_ERROR` | The native destroy failed |

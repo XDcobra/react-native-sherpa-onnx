@@ -55,6 +55,24 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
+  fun controlCallsAfterCompletion_areNoOps_unknownIdsStayUnknown() {
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    StreamingPipelineRegistry.registerAndStart(ImmediateFinishWorker("pipe_done")) { done.countDown() }
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertNull(StreamingPipelineRegistry.get("pipe_done"))
+
+    StreamingPipelineRegistry.stop("pipe_done")
+    assertEquals(Unit, StreamingPipelineRegistry.flush("pipe_done").get(1, TimeUnit.SECONDS))
+    assertEquals(Unit, StreamingPipelineRegistry.reset("pipe_done").get(1, TimeUnit.SECONDS))
+    assertEquals(false, StreamingPipelineRegistry.getStatus("pipe_done")?.isRunning)
+
+    assertTrue(StreamingPipelineRegistry.flush("pipe_unknown").isCompletedExceptionally)
+    assertTrue(StreamingPipelineRegistry.reset("pipe_unknown").isCompletedExceptionally)
+    assertNull(StreamingPipelineRegistry.getStatus("pipe_unknown"))
+  }
+
+  @Test
   fun stop_reportsStoppedReason() {
     val done = CountDownLatch(1)
     val reason = CopyOnWriteArrayList<String>()

@@ -15,6 +15,10 @@ private const val PIPELINE_COMPLETION_POLL_MS = 20L
  * ForkJoinPool races DestructorThread and aborts with
  * `JNI DETECTED ERROR … jobject is an invalid local reference` in `DeleteGlobalRef`.
  */
+/** The id is neither live nor finished: it never existed (module code `PIPELINE_NOT_FOUND`). */
+class PipelineNotFoundException(pipelineId: String) :
+  IllegalArgumentException("Streaming pipeline '$pipelineId' not found")
+
 object StreamingPipelineRegistry {
   private val pipelines = ConcurrentHashMap<String, StreamingPipelineWorker>()
   private val completionCallbacks =
@@ -24,6 +28,17 @@ object StreamingPipelineRegistry {
    * An error recorded before the stop wins over "stopped" in the completion.
    */
   private data class StopRequest(val errorBeforeStop: String?, val errorCodeBeforeStop: String?)
+
+  /**
+   * Final status of pipelines that left the registry (completed, stopped or removed), newest
+   * last, bounded. A control call that arrives after the pipeline finished (a stop that raced
+   * the completion) resolves as a no-op instead of "not found"; unknown ids stay unknown.
+   */
+  private const val MAX_FINISHED_PIPELINES = 256
+  private val finishedPipelines = object : LinkedHashMap<String, StreamingPipelineStatus>() {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamingPipelineStatus>?): Boolean =
+      size > MAX_FINISHED_PIPELINES
+  }
 
   private val stopRequested = ConcurrentHashMap<String, StopRequest>()
   // Lazy: JVM unit tests replace [completionPoster] and must not touch Looper at class init.
@@ -124,8 +139,12 @@ object StreamingPipelineRegistry {
 
   fun get(pipelineId: String): StreamingPipelineWorker? = pipelines[pipelineId]
 
+  /** Final status of a pipeline that already finished, or null when it is unknown or still live. */
+  fun getFinishedStatus(pipelineId: String): StreamingPipelineStatus? =
+    synchronized(finishedPipelines) { finishedPipelines[pipelineId] }
+
   fun stop(pipelineId: String) {
-    val worker = pipelines[pipelineId] ?: return
+    val worker = pipelines[pipelineId] ?: return // finished or unknown: stop is a no-op
     // Snapshot the error before stop() so a failure caused by the stop itself is not counted.
     val before = try {
       worker.getStatus()
@@ -138,26 +157,40 @@ object StreamingPipelineRegistry {
 
   fun flush(pipelineId: String): CompletableFuture<Unit> {
     val worker = pipelines[pipelineId]
-      ?: return CompletableFuture<Unit>().also {
-        it.completeExceptionally(IllegalArgumentException("Pipeline not found: $pipelineId"))
-      }
+      ?: return notFoundOrFinished(pipelineId)
     return worker.flush()
   }
 
   fun reset(pipelineId: String): CompletableFuture<Unit> {
     val worker = pipelines[pipelineId]
-      ?: return CompletableFuture<Unit>().also {
-        it.completeExceptionally(IllegalArgumentException("Pipeline not found: $pipelineId"))
-      }
+      ?: return notFoundOrFinished(pipelineId)
     return worker.reset()
   }
 
+  private fun notFoundOrFinished(pipelineId: String): CompletableFuture<Unit> =
+    if (getFinishedStatus(pipelineId) != null) {
+      CompletableFuture.completedFuture(Unit)
+    } else {
+      CompletableFuture<Unit>().also {
+        it.completeExceptionally(PipelineNotFoundException(pipelineId))
+      }
+    }
+
   fun getStatus(pipelineId: String): StreamingPipelineStatus? {
-    return pipelines[pipelineId]?.getStatus()
+    return pipelines[pipelineId]?.getStatus() ?: getFinishedStatus(pipelineId)
   }
 
   fun remove(pipelineId: String) {
-    pipelines.remove(pipelineId)?.release()
+    val worker = pipelines.remove(pipelineId) ?: return
+    val finalStatus = try {
+      worker.getStatus().copy(isRunning = false)
+    } catch (_: Exception) {
+      StreamingPipelineStatus(
+        isRunning = false, chunksProcessed = 0, unitsRead = 0, unitsWritten = 0, error = null,
+      )
+    }
+    synchronized(finishedPipelines) { finishedPipelines[pipelineId] = finalStatus }
+    worker.release()
   }
 
   fun clear() {
@@ -165,5 +198,6 @@ object StreamingPipelineRegistry {
     pipelines.clear()
     completionCallbacks.clear()
     stopRequested.clear()
+    synchronized(finishedPipelines) { finishedPipelines.clear() }
   }
 }
