@@ -849,9 +849,9 @@ struct TxtLiveEntry {
 				);
 			}
 			if (!ready) {
-				// A spool that is on but never activated (nothing was written) is healthy and
-				// empty: any write activates it, so nothing can have been evicted.
-				if (spoolingMode == SPOOL_ON && spoolFile == nullptr) {
+				// No spool file yet: healthy and empty when nothing was ever written (checked
+				// below under the state lock), else the spool is not usable.
+				if (spoolFile == nullptr) {
 					neverActivated = true;
 				} else {
 					throw makeCodedError("TEXT_SPOOL_UNAVAILABLE", "Text spool is not ready for " + bufferId);
@@ -866,9 +866,12 @@ struct TxtLiveEntry {
 		}
 
 		if (neverActivated) {
-			// Same lock order as the writers: the spool lock is released first.
+			// The state lock is taken only after the spool lock is released (no path holds both). Without a write
+			// nothing can have been evicted from the window, whatever the spool mode: the full
+			// text is the (empty) window. After a write the spool must exist.
 			std::lock_guard<std::mutex> lock(stateMutex);
-			return currentFullSnapshotLocked();
+			if (totalCharsWritten == 0) return currentFullSnapshotLocked();
+			throw makeCodedError("TEXT_SPOOL_UNAVAILABLE", "Text spool is not ready for " + bufferId);
 		}
 
 		std::string cpPath = path + ".txtc";

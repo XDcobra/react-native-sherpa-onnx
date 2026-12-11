@@ -121,7 +121,8 @@ bool txt_create_offline_from_text(const std::string &text, const std::string &la
 bool txt_create_live(int windowMaxChars, int maxSegments, bool emitPartialEvents,
                      int64_t partialEventMinIntervalMs, const std::string &spoolMode,
                      const std::string &spoolPathOrEmpty, bool spoolTemporary,
-                     std::string *bufferIdOut, std::string *error = nullptr);
+                     int64_t spoolThresholdBytes, std::string *bufferIdOut,
+                     std::string *error = nullptr);
 bool txt_finalize_live(const std::string &liveBufferId, std::string *error = nullptr);
 bool txt_release_buffer(const std::string &bufferId);
 bool txt_create_offline_from_live(const std::string &liveBufferId, const std::string &mode,

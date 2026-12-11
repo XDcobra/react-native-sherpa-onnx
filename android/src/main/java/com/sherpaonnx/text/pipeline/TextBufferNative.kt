@@ -25,6 +25,7 @@ internal object TextBufferNative {
     spoolMode: String,
     spoolPath: String?,
     spoolTemporary: Boolean,
+    spoolThresholdBytes: Long,
   ): String?
 
   /** Seed a live buffer from offline SoT without materializing full text in Kotlin. */

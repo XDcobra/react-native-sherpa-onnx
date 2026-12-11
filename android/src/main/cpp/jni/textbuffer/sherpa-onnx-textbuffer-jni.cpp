@@ -180,11 +180,18 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCreateOfflineFromText(
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCreateLive(
     JNIEnv *env, jclass, jint windowMaxChars, jint maxSegments, jboolean emitPartial,
-    jlong partialMinIntervalMs, jstring spoolMode, jstring spoolPath, jboolean spoolTemporary) {
+    jlong partialMinIntervalMs, jstring spoolMode, jstring spoolPath, jboolean spoolTemporary,
+    jlong spoolThresholdBytes) {
   std::string id, err;
   if (!txt_create_live(windowMaxChars, maxSegments, emitPartial == JNI_TRUE,
                        (int64_t)partialMinIntervalMs, jstringToUtf8(env, spoolMode),
-                       jstringToUtf8(env, spoolPath), spoolTemporary == JNI_TRUE, &id, &err)) {
+                       jstringToUtf8(env, spoolPath), spoolTemporary == JNI_TRUE,
+                       (int64_t)spoolThresholdBytes, &id, &err)) {
+    // The coded error ("TEXT_SPOOL_UNAVAILABLE: ...") reaches the caller as the message.
+    jclass cls = env->FindClass("java/lang/IllegalStateException");
+    if (cls != nullptr) {
+      env->ThrowNew(cls, err.empty() ? "createLive failed" : err.c_str());
+    }
     return nullptr;
   }
   return utf8ToJstring(env, id);
