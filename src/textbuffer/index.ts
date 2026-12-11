@@ -478,6 +478,9 @@ export async function createOfflineTextBufferFromText(
 
 /**
  * Create a live text buffer for streaming/incremental text.
+ * With spooling `'on'` the journal files are created at create time.
+ * @throws {Error} `TEXT_SPOOL_UNAVAILABLE` — spooling requested but no usable spool path.
+ * @throws {Error} `TEXT_SPOOL_WRITE_FAILED` — the spool journal could not be created or written.
  * @throws {Error} `TEXT_INTERNAL_ERROR` — native create failed.
  */
 export async function createEmptyLiveTextBuffer(

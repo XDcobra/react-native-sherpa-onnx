@@ -209,10 +209,10 @@ const live = await createEmptyLiveTextBuffer({
 ```
 
 Spooling options:
-- `mode`: `'off' | 'auto' | 'on'` (default: `'on'`)
+- `mode`: `'off' | 'auto' | 'on'` (default: `'on'`). With `'on'` the journal files are created when the buffer is created, so create can reject with `TEXT_SPOOL_WRITE_FAILED` (or `TEXT_SPOOL_UNAVAILABLE` without a usable path)
 - `path`: explicit spool file path
 - `temporary`: delete spool on release (default true for auto temp paths)
-- `thresholdBytes`: activation threshold for `mode: 'auto'`
+- `thresholdBytes`: activation threshold for `mode: 'auto'`; the spool starts once the text exceeds it (honoured on Android and iOS)
 
 **Listener cleanup:** `createEmptyLiveTextBuffer` returns a ref with an `unsubscribeEvents` function. Calling `live.unsubscribeEvents()` removes **only** the callbacks passed during this `createEmptyLiveTextBuffer` call.
 
