@@ -6,6 +6,7 @@
 
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
+#include "OfflineAudioViewError.h"
 #include "SoReject.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
@@ -192,13 +193,15 @@ static NSString *const kOfflineEnhancementOomMessage =
     PaOfflineSampleView pcmView;
     std::string pcmErrCode;
     std::string pcmErrMsg;
-    if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg) ||
-        pcmView.count == 0 || pcmView.data == nullptr) {
-      RCTLogInfo(
-        @"[Enhancement] offline view failed or empty: bufferId=%@ code=%s",
-        audioInBufferId,
-        pcmErrCode.c_str()
-      );
+    if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
+      // The buffer's coded error: missing is ENHANCEMENT_BUFFER_NOT_FOUND, a file changed in
+      // place or a bad range keep their audio code.
+      SoRejectIfFailed(so_offline_audio_view_error("ENHANCEMENT_BUFFER_NOT_FOUND", audioInId,
+                                                   pcmErrCode, pcmErrMsg),
+                       reject);
+      return;
+    }
+    if (pcmView.count == 0 || pcmView.data == nullptr) {
       reject(@"ENHANCEMENT_BUFFER_EMPTY",
              [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
              nil);
@@ -336,8 +339,13 @@ static NSString *const kOfflineEnhancementOomMessage =
   PaOfflineSampleView pcmView;
   std::string pcmErrCode;
   std::string pcmErrMsg;
-  if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg) ||
-      pcmView.count == 0 || pcmView.data == nullptr) {
+  if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
+    SoRejectIfFailed(so_offline_audio_view_error("ENHANCEMENT_BUFFER_NOT_FOUND", audioInId,
+                                                 pcmErrCode, pcmErrMsg),
+                     reject);
+    return;
+  }
+  if (pcmView.count == 0 || pcmView.data == nullptr) {
     reject(@"ENHANCEMENT_BUFFER_EMPTY",
            [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", bufferId],
            nil);

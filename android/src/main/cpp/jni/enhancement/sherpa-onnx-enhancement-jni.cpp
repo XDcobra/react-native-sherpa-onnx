@@ -372,11 +372,10 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoic
   };
 
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, -1, -1, &view, &errCode, &errMsg)) {
-    write(false, errMsg.empty() ? errCode : errMsg);
-    return map;
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
+                                   "ENHANCEMENT_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
   if (auto offline = LookupOffline(id)) {
     const auto result = offline->setVoiceSample(
@@ -423,10 +422,10 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOffline
                              "Enhancement instance not found: " + id);
   }
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, -1, -1, &view, &errCode, &errMsg)) {
-    return AudioResultToJava(env, {}, false, errMsg.empty() ? errCode : errMsg);
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
+                                   "ENHANCEMENT_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
   return AudioResultToJava(
       env,

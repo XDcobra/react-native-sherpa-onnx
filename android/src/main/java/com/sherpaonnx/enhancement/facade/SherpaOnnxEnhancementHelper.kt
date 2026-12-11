@@ -1,5 +1,6 @@
 package com.sherpaonnx.enhancement.facade
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -353,6 +354,9 @@ internal class SherpaOnnxEnhancementHelper(
       PipelineAudioRegistry.refreshOffline(audioOutBufferId)
       PipelineAudioRegistry.upgradeToMmapIfNeeded(audioOutBufferId)
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      // The input buffer itself failed (missing, file changed in place, bad range).
+      promise.reject(e.code, e.message, e)
     } catch (e: OutOfMemoryError) {
       Log.e(EnhancementErrorCodes.TAG, "OOM Enhancement offline failed", e)
       promise.reject(
@@ -458,6 +462,9 @@ internal class SherpaOnnxEnhancementHelper(
         return
       }
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      // The sample buffer itself failed (missing, file changed in place, bad range).
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_FAILED,
