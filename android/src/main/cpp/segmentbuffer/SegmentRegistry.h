@@ -37,6 +37,11 @@ int seg_live_create_cursor(const std::string &liveBufferId, std::string *error);
 std::vector<SegRecord> seg_live_drain_segments(const std::string &liveBufferId, int cursorId,
                                                int maxCount, int *startIndex, std::string *error);
 void seg_live_release_cursor(const std::string &liveBufferId, int cursorId);
+/**
+ * The live segment input of a running worker: 1 when finished, 0 while it records, -1 when its
+ * id was released (the release clears the cursors, finished or not).
+ */
+int seg_live_input_state(const std::string &liveBufferId);
 
 bool seg_live_append_segment(const std::string &liveBufferId, const std::string &kind,
                              const std::string &sourceAudioBufferId, int startSample, int endSample,

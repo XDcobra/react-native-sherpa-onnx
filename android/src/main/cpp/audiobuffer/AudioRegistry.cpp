@@ -909,6 +909,30 @@ int pa_live_entry_cursor_at_end(const std::shared_ptr<PaLiveEntry> &live,
   return pa_get_live_entry(liveBufferId) == live ? 0 : -1;
 }
 
+int pa_live_entry_input_state(const std::shared_ptr<PaLiveEntry> &live,
+                              const std::string &liveBufferId) {
+  if (!live) return -1;
+  // FINISHED never reverts and the holder keeps the samples, whatever happens to the id.
+  if (live->state == PaLiveEntry::FINISHED) return 1;
+  if (!live->released_ && pa_get_live_entry(liveBufferId) == live) return 0;
+  // The id is gone: a finalize that came before the release (read after the lookup) still
+  // counts as finished.
+  return live->state == PaLiveEntry::FINISHED ? 1 : -1;
+}
+
+int pa_live_entry_input_at_end(const std::shared_ptr<PaLiveEntry> &live,
+                               const std::string &liveBufferId, int cursorId) {
+  if (!live || cursorId < 0) return -1;
+  const int state = live->cursorAtEnd(cursorId);
+  if (state != 0) return state;
+  // Finished but not read to its end: the holder reads the rest, whatever happens to the id.
+  if (live->state == PaLiveEntry::FINISHED) return 0;
+  if (pa_get_live_entry(liveBufferId) == live) return 0;
+  // The id is gone: only a finalize that came before the release (read after the lookup) lets
+  // the reader go on.
+  return live->state == PaLiveEntry::FINISHED ? 0 : -1;
+}
+
 int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId) {
   return pa_live_entry_cursor_at_end(pa_get_live_entry(liveBufferId), liveBufferId, cursorId);
 }

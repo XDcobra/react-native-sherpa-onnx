@@ -179,6 +179,13 @@ void seg_live_release_cursor(const std::string &liveBufferId, int cursorId) {
   entry->releaseSegmentCursor(cursorId);
 }
 
+int seg_live_input_state(const std::string &liveBufferId) {
+  auto entry = seg_get_live_entry(liveBufferId);
+  if (!entry) return -1;
+  std::lock_guard<std::mutex> lock(entry->lock);
+  return entry->state == SegLiveEntry::FINISHED ? 1 : 0;
+}
+
 bool seg_live_append_segment(const std::string &liveBufferId, const std::string &kind,
                              const std::string &sourceAudioBufferId, int startSample, int endSample,
                              int sampleRate, int64_t durationUs, bool hasConfidence, double confidence,

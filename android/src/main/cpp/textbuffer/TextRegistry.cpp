@@ -174,6 +174,18 @@ bool txt_live_is_recording(const std::shared_ptr<TxtLiveEntry> &entry) {
   return entry && entry->state == TxtLiveEntry::RECORDING;
 }
 
+int txt_live_input_state(const std::string &bufferId) {
+  auto entry = txt_get_live_entry(bufferId);
+  if (!entry) return -1;
+  return entry->state == TxtLiveEntry::FINISHED ? 1 : 0;
+}
+
+int txt_live_entry_input_state(const std::shared_ptr<TxtLiveEntry> &entry,
+                               const std::string &bufferId) {
+  if (!entry || txt_get_live_entry(bufferId) != entry) return -1;
+  return entry->state == TxtLiveEntry::FINISHED ? 1 : 0;
+}
+
 bool txt_live_write_partial(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                             std::string *error) {
   if (!entry) {

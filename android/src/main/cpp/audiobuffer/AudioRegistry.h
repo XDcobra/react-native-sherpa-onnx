@@ -195,6 +195,26 @@ int pa_live_cursor_at_end(const std::string &liveBufferId, int cursorId);
 int pa_live_entry_cursor_at_end(const std::shared_ptr<PaLiveEntry> &live,
                                 const std::string &liveBufferId, int cursorId);
 
+/**
+ * The live audio input of a worker that reads it without a cursor (segment-driven pipelines),
+ * for a caller that holds the entry: 1 when the recording is finished (final: the held entry
+ * keeps its samples after the id is released or moved), 0 while it records under its id, -1
+ * when the id was released (or the entry is gone) before the recording finished.
+ */
+int pa_live_entry_input_state(const std::shared_ptr<PaLiveEntry> &live,
+                              const std::string &liveBufferId);
+
+/**
+ * A pipeline worker's look at its held live audio input after a drain that gave nothing: 1 when
+ * the recording is finished and the cursor read all of it, 0 while more may come (still
+ * recording under its id, or finished with samples left: the held entry keeps them after the id
+ * is released), -1 when the id was released (or moved) while it was still recording, or the
+ * cursor is unknown. Unlike pa_live_entry_cursor_at_end (the PCM player's strict look), a
+ * finished recording is always read to its end.
+ */
+int pa_live_entry_input_at_end(const std::shared_ptr<PaLiveEntry> &live,
+                               const std::string &liveBufferId, int cursorId);
+
 bool pa_get_offline_metadata(const std::string &bufferId, int *sampleRate, int *numSamples,
                              std::string *errorCode, std::string *errorMessage);
 

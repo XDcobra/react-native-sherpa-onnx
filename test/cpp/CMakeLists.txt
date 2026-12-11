@@ -1225,7 +1225,8 @@ set_tests_properties(segengine_host_test PROPERTIES
 
 # Shared buffer access for pipeline starts (common/BufAccess.*, CodedSplit.*, LiveStartWire.*):
 # per-kind checks, the atomic check + cursor, the start lease, the code tables, the packed start
-# of the Android bridge. Links all three registries.
+# of the Android bridge; the input of a running pipeline (common/LiveInputState.h). Links all
+# three registries.
 # -DBUFACCESS_SANITIZE=thread runs the move / release / finalize races under TSan.
 # SHERPA_HOST_BUFACCESS_BENCH=1 (Release build) prints the start-time overhead.
 set(BUFACCESS_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bufaccess")
@@ -1235,6 +1236,7 @@ add_executable(bufaccess_host_test
   "${BUFACCESS_TEST_DIR}/coded_split_test.cpp"
   "${BUFACCESS_TEST_DIR}/bufaccess_bench_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_start_wire_test.cpp"
+  "${BUFACCESS_TEST_DIR}/live_input_state_test.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
   "${COMMON_CPP_ROOT}/LiveStartWire.cpp"

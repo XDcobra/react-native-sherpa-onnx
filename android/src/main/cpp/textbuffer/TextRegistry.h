@@ -52,6 +52,14 @@ bool txt_create_live_from_offline(const std::string &offlineBufferId, int window
                                   std::string *errorMessage);
 
 bool txt_live_is_recording(const std::shared_ptr<TxtLiveEntry> &entry);
+/**
+ * The live text input of a running worker: 1 when finished, 0 while it records, -1 when its id
+ * was released (a release clears the cursors, so nothing more can be read; finished or not).
+ * The entry overload is for a caller that holds the entry: it must still be the one under `id`.
+ */
+int txt_live_input_state(const std::string &bufferId);
+int txt_live_entry_input_state(const std::shared_ptr<TxtLiveEntry> &entry,
+                               const std::string &bufferId);
 bool txt_live_write_partial(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
                             std::string *error = nullptr);
 bool txt_live_append_text(const std::shared_ptr<TxtLiveEntry> &entry, const std::string &text,
