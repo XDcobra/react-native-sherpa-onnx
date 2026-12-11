@@ -3,6 +3,7 @@ import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streami
 import {
   markPipelineCompletionHandled,
   runStreamingPipelineControl,
+  runStreamingPipelineStop,
 } from '../audiobuffer/streamingPipelineControl';
 import type {
   LiveAudioBufferIdSource,
@@ -308,7 +309,9 @@ function createAudioTaggingPipelineHandle(
     pipelineId,
     completed,
     async stop(): Promise<void> {
-      await SherpaOnnx.stopStreamingPipeline(pipelineId);
+      await runStreamingPipelineStop(pipelineId, () =>
+        SherpaOnnx.stopStreamingPipeline(pipelineId)
+      );
       await completed.catch(() => undefined);
     },
     async flush(): Promise<void> {

@@ -100,6 +100,20 @@ export async function runStreamingPipelineControl<T>(
   return call();
 }
 
+/**
+ * Runs the `stop` call of a pipeline handle. Once JS has seen the pipeline finish there is
+ * nothing left to stop, so the call is not sent (defence in depth: native also answers a stop
+ * on a finished pipeline).
+ * @internal
+ */
+export async function runStreamingPipelineStop(
+  pipelineId: string,
+  call: () => Promise<void>
+): Promise<void> {
+  if (finishedPipelines.has(pipelineId)) return;
+  await call();
+}
+
 /** @internal test helper */
 export function resetFinishedStreamingPipelinesForTests(): void {
   finishedPipelines.clear();

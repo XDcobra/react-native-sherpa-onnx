@@ -2,7 +2,10 @@ import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
+import {
+  runStreamingPipelineControl,
+  runStreamingPipelineStop,
+} from '../audiobuffer/streamingPipelineControl';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
@@ -296,7 +299,9 @@ export async function createKws(
         },
         completed,
         async stop(): Promise<void> {
-          await SherpaOnnx.stopStreamingPipeline(started.pipelineId);
+          await runStreamingPipelineStop(started.pipelineId, () =>
+            SherpaOnnx.stopStreamingPipeline(started.pipelineId)
+          );
           unsubscribeKeyword?.();
           unsubscribeKeyword = null;
           if (activePipelineId === started.pipelineId) {

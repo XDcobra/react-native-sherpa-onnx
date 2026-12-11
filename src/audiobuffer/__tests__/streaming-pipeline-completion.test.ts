@@ -24,6 +24,7 @@ import {
   markPipelineCompletionHandled,
   resetFinishedStreamingPipelinesForTests,
   runStreamingPipelineControl,
+  runStreamingPipelineStop,
 } from '../streamingPipelineControl';
 
 function emit(event: unknown) {
@@ -153,6 +154,26 @@ describe('streaming pipeline completion', () => {
       await expect(runStreamingPipelineControl('p-live', native)).resolves.toBe(
         'ok'
       );
+    });
+
+    it('does not send stop once the pipeline finished, and sends it while it runs', async () => {
+      const stop = jest.fn().mockResolvedValue(undefined);
+      await runStreamingPipelineStop('p-running', stop);
+      expect(stop).toHaveBeenCalledTimes(1);
+
+      const completed = createStreamingPipelineCompletionPromise('p-stop-done');
+      emit({
+        pipelineId: 'p-stop-done',
+        reason: 'completed',
+        ...base,
+        error: null,
+      });
+      await completed;
+      const lateStop = jest.fn();
+      await expect(
+        runStreamingPipelineStop('p-stop-done', lateStop)
+      ).resolves.toBeUndefined();
+      expect(lateStop).not.toHaveBeenCalled();
     });
   });
 

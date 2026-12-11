@@ -74,7 +74,10 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import { runStreamingPipelineControl } from '../audiobuffer/streamingPipelineControl';
+import {
+  runStreamingPipelineControl,
+  runStreamingPipelineStop,
+} from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
 import {
   executionProviderOf,
@@ -123,7 +126,9 @@ function createTtsPipelineHandle(
     pipelineId,
     completed,
     async stop(): Promise<void> {
-      await SherpaOnnx.stopStreamingPipeline(pipelineId);
+      await runStreamingPipelineStop(pipelineId, () =>
+        SherpaOnnx.stopStreamingPipeline(pipelineId)
+      );
       if (attachedEngineId) {
         await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
       }

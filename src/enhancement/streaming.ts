@@ -5,6 +5,7 @@ import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTy
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import {
   runStreamingPipelineControl,
+  runStreamingPipelineStop,
   markPipelineCompletionHandled,
 } from '../audiobuffer/streamingPipelineControl';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
@@ -61,7 +62,9 @@ function createEnhancementPipelineHandle(
     completed,
     async stop(): Promise<void> {
       try {
-        await SherpaOnnx.stopStreamingPipeline(pipelineId);
+        await runStreamingPipelineStop(pipelineId, () =>
+          SherpaOnnx.stopStreamingPipeline(pipelineId)
+        );
       } finally {
         await detachIfNeeded();
       }
