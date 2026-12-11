@@ -526,4 +526,92 @@ TEST_F(SegAssistedCommitTest, NoBoundaryCommitsNothing) {
   EXPECT_EQ(rest, "hello world and more");
 }
 
+// A mark the model inserts inside a number must not cut the number in two.
+TEST_F(SegAssistedCommitTest, MarkInsertedInsideNumberCommitsNothing) {
+  script("it is 35 percent", "It is 3.5 percent.");
+  std::string rest;
+  EXPECT_EQ(commitFor("it is 35 percent", &rest), "it is 35 percent");
+  EXPECT_TRUE(rest.empty());
+  script("it is 35", "It is 3. 5");
+  EXPECT_EQ(commitFor("it is 35", &rest), "");
+  EXPECT_EQ(rest, "it is 35");
+}
+
+// A decimal point is not a sentence end, neither in the punctuated nor in the plain path.
+TEST_F(SegAssistedCommitTest, DecimalPointIsNotABoundary) {
+  script("it is 3.5 percent and more", "It is 3.5 percent. And more");
+  std::string rest;
+  EXPECT_EQ(commitFor("it is 3.5 percent and more", &rest), "it is 3.5 percent");
+  EXPECT_EQ(rest, " and more");
+}
+
+TEST_F(SegAssistedCommitTest, DottedAbbreviationIsNotABoundary) {
+  script("use e.g. tea and then coffee", "Use e.g. tea. And then coffee");
+  std::string rest;
+  EXPECT_EQ(commitFor("use e.g. tea and then coffee", &rest), "use e.g. tea");
+  EXPECT_EQ(rest, " and then coffee");
+}
+
+// The model adds words the source does not contain before the boundary: no commit.
+TEST_F(SegAssistedCommitTest, ModelAddsWordsAtEndCommitsNothing) {
+  script("hello world", "Hello world and more.");
+  std::string rest;
+  EXPECT_EQ(commitFor("hello world", &rest), "");
+  EXPECT_EQ(rest, "hello world");
+}
+
+// A remainder that starts with spaces must not become a whitespace-only length-limit segment.
+TEST_F(SegEngineFixture, LengthLimitNeverEmitsAWhitespaceOnlySegment) {
+  std::string bufferId;
+  std::string err;
+  ASSERT_TRUE(txt_create_offline_from_text("  abcdefghijkl mnopqrstuvwxyz", "", "", "", &bufferId,
+                                           &err))
+      << err;
+  SegEnginePolicy policy;
+  policy.evaluator = "text_synthetic_auto";
+  policy.sentenceBoundary = false;
+  policy.maxLengthChars = 8;
+  std::vector<SegOfflineTextSegment> segments;
+  std::string outId;
+  int count = 0;
+  std::string code;
+  std::string error;
+  ASSERT_TRUE(seg_engine_segment_offline(bufferId, "text", policy, &segments, &outId, &count, &code,
+                                         &error))
+      << error;
+  ASSERT_FALSE(segments.empty());
+  for (const auto &seg : segments) {
+    EXPECT_NE(seg.text.find_first_not_of(' '), std::string::npos) << "[" << seg.text << "]";
+  }
+}
+
+TEST_F(SegAssistedCommitTest, LiveLengthLimitNeverEmitsAWhitespaceOnlySegment) {
+  const std::string in = "  abcdefghijkl mnopqrstuvwxyz";
+  script(in, in);
+  const std::string bufferId = makeLiveText();
+  SegEnginePolicy policy;
+  policy.evaluator = "text_synthetic_auto";
+  policy.sentenceBoundary = false;
+  policy.maxLengthChars = 8;
+  SegEngineInfoSnapshot info;
+  std::string code;
+  std::string error;
+  ASSERT_TRUE(seg_engine_attach(bufferId, "text", policy, &info, &code, &error)) << error;
+  auto live = txt_get_live_entry(bufferId);
+  live->writePartial(in);
+  const auto segments = live->getSegments(0, 100);
+  ASSERT_FALSE(segments.empty());
+  for (const auto &seg : segments) {
+    EXPECT_NE(seg.text.find_first_not_of(' '), std::string::npos) << "[" << seg.text << "]";
+  }
+}
+
+// An opening bracket after the matched word starts the next token and stays in the remainder.
+TEST_F(SegAssistedCommitTest, OpeningBracketAfterWordStaysInRemainder) {
+  script("see this(note) later", "See this. (note) later");
+  std::string rest;
+  EXPECT_EQ(commitFor("see this(note) later", &rest), "see this");
+  EXPECT_EQ(rest, "(note) later");
+}
+
 }  // namespace
