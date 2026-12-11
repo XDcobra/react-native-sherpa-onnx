@@ -46,6 +46,7 @@ import {
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import {
   runStreamingPipelineControl,
+  runStreamingPipelineFlush,
   runStreamingPipelineStop,
   markPipelineCompletionHandled,
 } from '../audiobuffer/streamingPipelineControl';
@@ -110,7 +111,7 @@ function createEnhancementPipelineHandle(
       }
     },
     async flush(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
+      await runStreamingPipelineFlush(pipelineId, () =>
         SherpaOnnx.flushStreamingPipeline(pipelineId)
       );
     },

@@ -76,6 +76,7 @@ import {
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import {
   runStreamingPipelineControl,
+  runStreamingPipelineFlush,
   runStreamingPipelineStop,
 } from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
@@ -134,7 +135,7 @@ function createTtsPipelineHandle(
       }
     },
     async flush(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
+      await runStreamingPipelineFlush(pipelineId, () =>
         SherpaOnnx.flushStreamingPipeline(pipelineId)
       );
     },

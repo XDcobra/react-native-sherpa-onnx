@@ -2510,7 +2510,7 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
 
 /**
  * Control calls on a streaming pipeline that already completed (a stop that raced the
- * completion): stop and status resolve, flush and reset reject with PIPELINE_NOT_RUNNING on both
+ * completion): stop, status and flush resolve, reset rejects with PIPELINE_NOT_RUNNING on both
  * platforms; an id that never existed still answers PIPELINE_NOT_FOUND.
  */
 async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
@@ -2559,10 +2559,9 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
         (await outcome(() => native.stopStreamingPipeline(id))) === 'resolved',
     });
     cases.push({
-      name: 'pipeline_control_after_complete_flush_not_running',
+      name: 'pipeline_control_after_complete_flush_resolves',
       ok:
-        (await outcome(() => native.flushStreamingPipeline(id))) ===
-        'PIPELINE_NOT_RUNNING',
+        (await outcome(() => native.flushStreamingPipeline(id))) === 'resolved',
     });
     cases.push({
       name: 'pipeline_control_after_complete_reset_not_running',

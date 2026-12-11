@@ -11,6 +11,7 @@ import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
 import {
   runStreamingPipelineControl,
+  runStreamingPipelineFlush,
   runStreamingPipelineStop,
 } from '../audiobuffer/streamingPipelineControl';
 import { resolvePipelineTextBufferId } from '../textbuffer';
@@ -226,7 +227,7 @@ export async function createStreamingStt(
               pipelineId: started.pipelineId,
             });
           }
-          await runStreamingPipelineControl(started.pipelineId, () =>
+          await runStreamingPipelineFlush(started.pipelineId, () =>
             SherpaOnnx.flushStreamingPipeline(started.pipelineId)
           );
         },

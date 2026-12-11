@@ -3,6 +3,7 @@ import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streami
 import {
   markPipelineCompletionHandled,
   runStreamingPipelineControl,
+  runStreamingPipelineFlush,
   runStreamingPipelineStop,
 } from '../audiobuffer/streamingPipelineControl';
 import type {
@@ -183,7 +184,7 @@ function createSpeakerIdentificationPipelineHandle(
       await completed.catch(() => undefined);
     },
     async flush(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
+      await runStreamingPipelineFlush(pipelineId, () =>
         SherpaOnnx.flushStreamingPipeline(pipelineId)
       );
     },

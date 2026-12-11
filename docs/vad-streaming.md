@@ -365,7 +365,7 @@ onSpeechStateChanged?: (event: VadSpeechStateChangedEvent) => void;
 
 ### `pipeline.stop()`
 
-**Hard teardown** of the VAD worker. Resolves after native teardown; the pipeline id is then **terminal**: a second `stop()` and `getStatus()` still resolve (status with its final state), while `flush()` and `reset()` reject with `PIPELINE_NOT_RUNNING` (or the error code of a pipeline that failed). Only an id that never existed rejects with `VAD_PIPELINE_NOT_FOUND`.
+**Hard teardown** of the VAD worker. Resolves after native teardown; the pipeline id is then **terminal**: a second `stop()` and `getStatus()` still resolve (status with its final state), `flush()` resolves (nothing left to flush), while `reset()` rejects with `PIPELINE_NOT_RUNNING`; both reject with the error code of a pipeline that failed. Only an id that never existed rejects with `VAD_PIPELINE_NOT_FOUND`.
 
 ```ts
 stop(): Promise<void>;
@@ -542,7 +542,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
 | `VAD_PIPELINE_NOT_FOUND` | Pipeline id that never existed (or is no longer remembered) |
-| `PIPELINE_NOT_RUNNING` | `flush()` or `reset()` on a pipeline that already completed or was stopped; a pipeline that failed rejects with its own error code instead |
+| `PIPELINE_NOT_RUNNING` | `reset()` on a pipeline that already completed or was stopped (`flush()` resolves there); a pipeline that failed rejects both with its own error code instead |
 | `VAD_PIPELINE_ALREADY_RUNNING` | Engine already has an active live pipeline |
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |
 | `VAD_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, during an offline run, or while running a live pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
