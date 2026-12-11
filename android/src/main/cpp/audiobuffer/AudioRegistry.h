@@ -7,6 +7,7 @@
 
 #include "PaLiveEntry.h"
 #include "PaOfflineEntry.h"
+#include "../common/SoError.h"
 
 #include <atomic>
 #include <cstdint>
@@ -40,6 +41,20 @@ std::string pa_temp_dir();
 
 std::shared_ptr<PaLiveEntry> pa_get_live_entry(const std::string &bufferId);
 bool pa_is_live_invalidated(const std::string &bufferId);
+
+/**
+ * Lookup and moved test in one g_pa_mutex section: None with `*out` set, Moved for an id that was
+ * moved into an offline buffer (also after that offline buffer was released), else NotFound.
+ * Telling a wrong-kind id from an unknown one is buf_check_live_audio's job (common/BufAccess.h).
+ */
+BufFail pa_classify_live(const std::string &bufferId, std::shared_ptr<PaLiveEntry> *out);
+
+/**
+ * Fills the coded error of a live id that pa_classify_live did not resolve:
+ * `AUDIO_BUFFER_INVALIDATED` with the shared moved message, else `AUDIO_BUFFER_NOT_FOUND`.
+ */
+void pa_set_live_lookup_error(BufFail fail, const std::string &bufferId, std::string *errorCode,
+                              std::string *errorMessage);
 
 std::shared_ptr<PaOfflineEntry> pa_get_offline_entry(const std::string &bufferId);
 

@@ -264,14 +264,9 @@ bool pa_create_offline_from_offline_range(const std::string &sourceId,
 bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targetRate,
                                        std::string *offlineBufferIdOut,
                                        std::string *errorCode, std::string *errorMessage) {
-  auto live = pa_get_live_entry(liveBufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(liveBufferId)) {
-      SetError(errorCode, errorMessage, "AUDIO_BUFFER_INVALIDATED",
-               std::string("Live audio buffer ") + liveBufferId + " was moved into an offline buffer and is no longer valid");
-    } else {
-      SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND", "Live buffer not found");
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(liveBufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, liveBufferId, errorCode, errorMessage);
     return false;
   }
   if (targetRate < 0) {
@@ -325,7 +320,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       auto spoolUnavailable = [&](const char *message) {
         if (live->moved_) {
           SetError(errorCode, errorMessage, "AUDIO_BUFFER_INVALIDATED",
-                   std::string("Live audio buffer ") + liveBufferId + " was moved into an offline buffer and is no longer valid");
+                   so_moved_message("Live audio buffer", liveBufferId));
         } else {
           SetError(errorCode, errorMessage, "AUDIO_TRANSFER_SPOOL_UNAVAILABLE", message);
         }
@@ -438,7 +433,7 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
       if (offlineBufferIdOut) offlineBufferIdOut->clear();
       if (movedByOther) {
         SetError(errorCode, errorMessage, "AUDIO_BUFFER_INVALIDATED",
-                 std::string("Live audio buffer ") + liveBufferId + " was moved into an offline buffer and is no longer valid");
+                 so_moved_message("Live audio buffer", liveBufferId));
       } else {
         SetError(errorCode, errorMessage, "AUDIO_BUFFER_NOT_FOUND",
                  "Live buffer was released during the move");

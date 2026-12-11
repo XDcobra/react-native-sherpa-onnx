@@ -338,6 +338,27 @@ bool pa_is_live_invalidated(const std::string &bufferId) {
   return g_pa_invalidated_live_ids.find(bufferId) != g_pa_invalidated_live_ids.end();
 }
 
+BufFail pa_classify_live(const std::string &bufferId, std::shared_ptr<PaLiveEntry> *out) {
+  std::lock_guard<std::mutex> lock(g_pa_mutex);
+  auto it = g_pa_live.find(bufferId);
+  if (it != g_pa_live.end()) {
+    if (out) *out = it->second;
+    return BufFail::None;
+  }
+  return g_pa_invalidated_live_ids.count(bufferId) > 0 ? BufFail::Moved : BufFail::NotFound;
+}
+
+void pa_set_live_lookup_error(BufFail fail, const std::string &bufferId, std::string *errorCode,
+                              std::string *errorMessage) {
+  if (fail == BufFail::Moved) {
+    if (errorCode) *errorCode = kSoBufferInvalidatedCode;
+    if (errorMessage) *errorMessage = so_moved_message("Live audio buffer", bufferId);
+  } else {
+    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
+    if (errorMessage) *errorMessage = "Live buffer not found";
+  }
+}
+
 std::shared_ptr<PaOfflineEntry> pa_get_offline_entry(const std::string &bufferId) {
   std::lock_guard<std::mutex> lock(g_pa_mutex);
   auto it = g_pa_offline.find(bufferId);
@@ -575,15 +596,9 @@ bool pa_get_live_samples_slice(const std::string &bufferId, int startFrame, int 
     if (errorMessage) *errorMessage = "startFrame/frameCount must be >= 0";
     return false;
   }
-  auto live = pa_get_live_entry(bufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(bufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
     return false;
   }
   *out = live->getSamplesSlice(startFrame, frameCount);
@@ -607,15 +622,9 @@ bool pa_copy_live_samples_slice(const std::string &bufferId, int startFrame, int
   if (maxSamples == 0 || frameCount == 0) {
     return true;
   }
-  auto live = pa_get_live_entry(bufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(bufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
     return false;
   }
   int n = live->copySamplesSliceInto(startFrame, frameCount, dest, maxSamples);
@@ -634,15 +643,9 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
     if (errorMessage) *errorMessage = "Invalid samples or sample rate";
     return false;
   }
-  auto live = pa_get_live_entry(bufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(bufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
     return false;
   }
   try {
@@ -668,15 +671,9 @@ bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t 
     if (errorMessage) *errorMessage = "Invalid samples or sample rate";
     return false;
   }
-  auto live = pa_get_live_entry(bufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(bufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
     return false;
   }
   constexpr size_t kChunk = 4096;
@@ -715,15 +712,9 @@ bool pa_append_int16_samples_to_live_vdsp(const std::string &bufferId, const int
     if (errorMessage) *errorMessage = "Invalid samples or sample rate";
     return false;
   }
-  auto live = pa_get_live_entry(bufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(bufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(bufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
     return false;
   }
   constexpr size_t kChunk = 4096;
@@ -750,15 +741,9 @@ bool pa_append_int16_samples_to_live_vdsp(const std::string &bufferId, const int
 
 bool pa_append_offline_to_live(const std::string &liveBufferId, const std::string &offlineBufferId,
                                std::string *errorCode, std::string *errorMessage) {
-  auto live = pa_get_live_entry(liveBufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(liveBufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(liveBufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, liveBufferId, errorCode, errorMessage);
     return false;
   }
   auto offline = pa_get_offline_entry(offlineBufferId);
@@ -970,15 +955,9 @@ bool pa_drain_cursor_into(const std::string &liveBufferId, int cursorId, float *
   if (maxSamples == 0) {
     return true;
   }
-  auto live = pa_get_live_entry(liveBufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(liveBufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(liveBufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, liveBufferId, errorCode, errorMessage);
     return false;
   }
   return pa_drain_entry_cursor_into(live, cursorId, dest, maxSamples, outCopied, errorCode,
@@ -1144,15 +1123,9 @@ bool pa_create_live(int sampleRate, int channelCount, double windowSec,
 
 bool pa_finalize_live(const std::string &liveBufferId, std::string *errorCode,
                       std::string *errorMessage) {
-  auto live = pa_get_live_entry(liveBufferId);
-  if (!live) {
-    if (pa_is_live_invalidated(liveBufferId)) {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_INVALIDATED";
-      if (errorMessage) *errorMessage = "Live buffer is invalidated after transfer";
-    } else {
-      if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_FOUND";
-      if (errorMessage) *errorMessage = "Live buffer not found";
-    }
+  std::shared_ptr<PaLiveEntry> live;
+  if (const BufFail fail = pa_classify_live(liveBufferId, &live); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, liveBufferId, errorCode, errorMessage);
     return false;
   }
   live->finalize_();

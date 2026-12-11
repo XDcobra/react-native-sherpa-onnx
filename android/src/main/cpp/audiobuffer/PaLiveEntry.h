@@ -926,8 +926,19 @@ struct PaLiveEntry {
 
   /** A new cursor, or -1 when the buffer was moved into an offline buffer or released. */
   int createCursorHandle() {
+    return createCursorHandleIf([this] { return !(moved_ || released_); });
+  }
+
+  /**
+   * A new cursor when `admit()` (run under cursorMutex) returns true, else -1. `admit` checks
+   * moved_ / released_ itself and may take g_pa_mutex: cursorMutex -> g_pa_mutex is the order
+   * of the move commit (commitIfNoCursors), so a move cannot interleave with the check and the
+   * cursor (pa_open_live_cursor in common/BufAccess.cpp). Never call it holding g_pa_mutex.
+   */
+  template <typename F>
+  int createCursorHandleIf(F &&admit) {
     std::lock_guard<std::mutex> cLock(cursorMutex);
-    if (moved_ || released_) return -1;
+    if (!admit()) return -1;
     int id = nextCursorId++;
     // The oldest sample still held: the spool's first one (all of a session spool, the
     // newest seconds of a capped one) or the ring's oldest.
@@ -938,6 +949,8 @@ struct PaLiveEntry {
   /**
    * Runs `commit` while no cursor can be created or closed; returns false, without running
    * it, when a cursor is open. Keeps a check for "no cursors" true until the commit is done.
+   * The move's commit takes g_pa_mutex inside: the lock order cursorMutex -> g_pa_mutex is
+   * shared with createCursorHandleIf.
    */
   template <typename F>
   bool commitIfNoCursors(F &&commit) {
