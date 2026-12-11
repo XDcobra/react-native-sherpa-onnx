@@ -945,26 +945,6 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
  */
 async function movedLiveStartChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
-  const live = await createEmptyLiveAudioBuffer({
-    sampleRate: 16000,
-    ringMs: 1000,
-    retention: { mode: 'maxDuration', maxMs: 60000 },
-  });
-  appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
-  await finalizeLiveAudioBuffer(live);
-  const moved = await createOfflineAudioBufferFromLive(live, {
-    mode: 'fullIfSpooled',
-  });
-  const textOut = await createEmptyLiveTextBuffer();
-  const segOut = await createEmptyLiveSegmentBuffer();
-  const tagging = await createAudioTagging({
-    modelSource: getBundledModelFileSource(
-      'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
-    ),
-  });
-  const vad = await createStreamingVad({
-    modelSource: getBundledModelFileSource('silero_vad_v5'),
-  });
   const codeOfStart = async (start: () => Promise<unknown>) => {
     try {
       await start();
@@ -973,31 +953,78 @@ async function movedLiveStartChecks(): Promise<CaseResult[]> {
       return codeOf(e);
     }
   };
-  const taggingCode = await codeOfStart(() =>
-    tagging.tag(live, textOut, {
-      segmentation: {
-        policy: { evaluator: 'speech_energy_silence' },
-      },
-    })
-  );
-  const vadCode = await codeOfStart(() =>
-    vad.process({ audioIn: live, segmentOut: segOut })
-  );
-  await tagging.destroy().catch(() => undefined);
-  await vad.destroy().catch(() => undefined);
-  await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
-  await releasePipelineTextBuffer(textOut).catch(() => undefined);
-  await releasePipelineAudioBuffer(moved).catch(() => undefined);
-  cases.push({
-    name: 'moved_live_id_audio_tagging_live_gives_invalidated',
-    ok: taggingCode === 'AUDIO_BUFFER_INVALIDATED',
-    got: taggingCode,
-  });
-  cases.push({
-    name: 'moved_live_id_vad_live_gives_invalidated',
-    ok: vadCode === 'AUDIO_BUFFER_INVALIDATED',
-    got: vadCode,
-  });
+  let moved:
+    | Awaited<ReturnType<typeof createOfflineAudioBufferFromLive>>
+    | undefined;
+  let textOut:
+    | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
+    | undefined;
+  let segOut:
+    | Awaited<ReturnType<typeof createEmptyLiveSegmentBuffer>>
+    | undefined;
+  let tagging: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
+  let vad: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+  try {
+    const live = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 1000,
+      retention: { mode: 'maxDuration', maxMs: 60000 },
+    });
+    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+    await finalizeLiveAudioBuffer(live);
+    moved = await createOfflineAudioBufferFromLive(live, {
+      mode: 'fullIfSpooled',
+    });
+    textOut = await createEmptyLiveTextBuffer();
+    segOut = await createEmptyLiveSegmentBuffer();
+    const textBuf = textOut;
+    const segBuf = segOut;
+    tagging = await createAudioTagging({
+      modelSource: getBundledModelFileSource(
+        'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
+      ),
+    });
+    const taggingEngine = tagging;
+    const taggingCode = await codeOfStart(() =>
+      taggingEngine.tag(live, textBuf, {
+        segmentation: {
+          policy: { evaluator: 'speech_energy_silence' },
+        },
+      })
+    );
+    cases.push({
+      name: 'moved_live_id_audio_tagging_live_gives_invalidated',
+      ok: taggingCode === 'AUDIO_BUFFER_INVALIDATED',
+      got: taggingCode,
+    });
+    vad = await createStreamingVad({
+      modelSource: getBundledModelFileSource('silero_vad_v5'),
+    });
+    const vadEngine = vad;
+    const vadCode = await codeOfStart(() =>
+      vadEngine.process({ audioIn: live, segmentOut: segBuf })
+    );
+    cases.push({
+      name: 'moved_live_id_vad_live_gives_invalidated',
+      ok: vadCode === 'AUDIO_BUFFER_INVALIDATED',
+      got: vadCode,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'moved_live_id_checks_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await tagging?.destroy().catch(() => undefined);
+    await vad?.destroy().catch(() => undefined);
+    if (segOut)
+      await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
+    if (textOut)
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    if (moved) await releasePipelineAudioBuffer(moved).catch(() => undefined);
+  }
   return cases;
 }
 
