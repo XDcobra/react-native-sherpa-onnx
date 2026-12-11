@@ -112,7 +112,11 @@
   }
 
   if (inputEntry->state != PaLiveEntry::RECORDING) {
-    reject(@"ENHANCEMENT_FAILED", @"Input buffer is already finalized", nil);
+    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING", @"Input buffer is not in recording state", nil);
+    return;
+  }
+  if (outputEntry->state != PaLiveEntry::RECORDING) {
+    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING", @"Output buffer is not in recording state", nil);
     return;
   }
 

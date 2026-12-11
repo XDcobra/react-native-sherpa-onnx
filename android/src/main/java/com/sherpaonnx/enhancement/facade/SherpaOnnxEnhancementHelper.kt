@@ -663,6 +663,13 @@ internal class SherpaOnnxEnhancementHelper(
       )
       return
     }
+    if (outputEntry.state != LiveEntry.State.RECORDING) {
+      promise.reject(
+        EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING,
+        "Output buffer is not in recording state",
+      )
+      return
+    }
 
     val denoiserSampleRate = nativeGetSampleRate(instanceId)
     if (inputEntry.sampleRate != denoiserSampleRate) {
