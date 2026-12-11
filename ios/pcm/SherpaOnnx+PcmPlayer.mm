@@ -98,13 +98,6 @@ class PcmLiveDrainWorker {
     void runLoop() {
         bool reachedSourceEnd = false;
         while (running_.load() && session_->drainGeneration.load() == generation_) {
-            // Read the state before draining: a recording that was FINISHED before an empty drain
-            // was fully played, even if its id vanishes from the registry right after.
-            const bool finishedBefore = liveEntry_->state == PaLiveEntry::FINISHED;
-            // The id vanishing from the registry (released or moved into an offline buffer) is the
-            // reliable signal: the player itself holds references to the entry, so the entry's own
-            // flags may never flip.
-            const bool gone = pa_get_live_entry(session_->bufferId) != liveEntry_;
             std::vector<float> chunk;
             try {
                 chunk = liveEntry_->drainCursor(cursorId_, kDrainChunkSize);
@@ -121,12 +114,15 @@ class PcmLiveDrainWorker {
                 break;
             }
 
-            // Strict contract: releasing the buffer during playback ends with
-            // AUDIO_BUFFER_INVALIDATED, unless the finished recording was already read to its end.
-            if (gone && !(finishedBefore && chunk.empty())) {
+            // One look after the drain, the same as the pipeline workers' (and Android's): 1 the
+            // finished recording was read to its end, 0 more may come (a finished recording is
+            // played to its end even when its id is released meanwhile: the player holds the
+            // entry), -1 the buffer was released or moved while it still recorded.
+            const int atEnd = pa_live_entry_input_at_end(liveEntry_, liveEntry_->bufferId, cursorId_);
+            if (atEnd < 0) {
                 if (session_->drainGeneration.load() == generation_ && !session_->destroyed) {
-                    session_->failPipeline("AUDIO_BUFFER_INVALIDATED",
-                                           "AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
+                    session_->failPipeline(kSoBufferInvalidatedCode,
+                                           "Live buffer was moved or released: " + session_->bufferId);
                 }
                 break;
             }
@@ -135,15 +131,14 @@ class PcmLiveDrainWorker {
                 if (!session_->enqueueMonoFloat32(chunk.data(), (int32_t)chunk.size(), generation_, &running_)) {
                     break;
                 }
+                if (atEnd == 1) {
+                    reachedSourceEnd = true;
+                    break;
+                }
                 continue;
             }
 
-            if (finishedBefore) {
-                reachedSourceEnd = true;
-                break;
-            }
-
-            if (liveEntry_->state == PaLiveEntry::FINISHED) {
+            if (atEnd == 1) {
                 reachedSourceEnd = true;
                 break;
             }

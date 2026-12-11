@@ -522,19 +522,21 @@ internal class PcmPlayerSession(
     liveDrainThread = Thread({
       try {
         while (!destroyed && terminalError == null && drainGeneration.get() == gen) {
-          // Throws AUDIO_BUFFER_INVALIDATED when the buffer was released or moved while the queue is full.
+          // Throws AUDIO_BUFFER_INVALIDATED when the buffer was released or moved while it still
+          // recorded and the queue is full.
           val slot = acquireWritableSlot(gen, checkSource = {
-            if (AudioBufferNative.nativePinnedCursorAtEnd(pin, entry.bufferId, cursorId) < 0) {
+            if (AudioBufferNative.nativePinnedInputAtEnd(pin, cursorId) < 0) {
               throw liveBufferGone(entry)
             }
           }) ?: break
           val n = AudioBufferNative.nativePinnedDrainCursorInto(
             pin, cursorId, slot.data, 0, slot.data.size,
           )
-          // One atomic look under the cursor lock after the drain: 1 means the finished recording
-          // was read to its end (final, whatever happens to the buffer id afterwards), -1 that the
-          // buffer was released or moved before that.
-          val atEnd = AudioBufferNative.nativePinnedCursorAtEnd(pin, entry.bufferId, cursorId)
+          // One look after the drain, the same as the pipeline workers': 1 means the finished
+          // recording was read to its end, 0 that more may come (a finished recording is played to
+          // its end even when its id is released meanwhile: the pin keeps the samples), -1 that
+          // the buffer was released or moved while it still recorded.
+          val atEnd = AudioBufferNative.nativePinnedInputAtEnd(pin, cursorId)
           if (atEnd < 0) {
             recycleSlot(slot)
             throw liveBufferGone(entry)

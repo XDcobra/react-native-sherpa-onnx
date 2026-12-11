@@ -234,26 +234,22 @@ internal object AudioBufferNative {
     maxSamples: Int,
   ): Int
 
-  /** [nativeLiveCursorAtEnd] through a pinned entry: a finished recording read to its end stays 1 after its id was released. */
-  @JvmStatic
-  external fun nativePinnedCursorAtEnd(handle: Long, liveBufferId: String, cursorId: Int): Int
-
   /**
-   * A pipeline worker's look at its pinned live input after a drain that gave nothing: 1 when the
-   * recording is finished and the cursor read all of it, 0 while more may come (a finished
-   * recording is read to its end after its id is released), -1 when the id was released or moved
-   * while it was still recording. [nativePinnedCursorAtEnd] is the PCM player's strict look.
+   * A reader's look at its pinned live input after a drain (pipeline workers and the PCM player):
+   * 1 when the recording is finished and the cursor read all of it, 0 while more may come (a
+   * finished recording is read to its end after its id is released), -1 when the id was released
+   * or moved while it was still recording. Reads the pinned entry only (no id lookup).
    */
   @JvmStatic
-  external fun nativePinnedInputAtEnd(handle: Long, liveBufferId: String, cursorId: Int): Int
+  external fun nativePinnedInputAtEnd(handle: Long, cursorId: Int): Int
 
   /**
    * A worker's live input without a cursor, through a pinned entry: 1 when the recording is
    * finished (final: the pinned entry keeps its samples after the id goes), 0 while it records
-   * under [liveBufferId], -1 when the id was released before it finished.
+   * under its id, -1 when the id was released before it finished.
    */
   @JvmStatic
-  external fun nativePinnedLiveInputState(handle: Long, liveBufferId: String): Int
+  external fun nativePinnedLiveInputState(handle: Long): Int
 
   /** [nativeReadLiveSlice] through a pinned entry (still readable after its id was released). */
   @JvmStatic

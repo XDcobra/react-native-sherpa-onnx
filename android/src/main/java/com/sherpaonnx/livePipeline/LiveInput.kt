@@ -55,9 +55,9 @@ internal class PinnedLiveAudioInput(
     return AudioBufferNative.nativePinnedDrainCursorInto(pin, cursorId, out, offset, maxSamples)
   }
 
-  override fun cursorAtEnd(): Int = AudioBufferNative.nativePinnedInputAtEnd(pin, bufferId, cursorId)
+  override fun cursorAtEnd(): Int = AudioBufferNative.nativePinnedInputAtEnd(pin, cursorId)
 
-  override fun inputState(): Int = AudioBufferNative.nativePinnedLiveInputState(pin, bufferId)
+  override fun inputState(): Int = AudioBufferNative.nativePinnedLiveInputState(pin)
 
   override fun samplesSlice(startFrame: Int, frameCount: Int): FloatArray =
     AudioBufferNative.nativePinnedReadLiveSlice(pin, startFrame, frameCount) ?: FloatArray(0)

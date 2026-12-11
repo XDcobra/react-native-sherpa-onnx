@@ -612,28 +612,24 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedDrainCursorInto
                    });
 }
 
+// The looks read the pinned entry's own flags (its id never changes): no id string per idle round.
 JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedCursorAtEnd(
-    JNIEnv *env, jclass, jlong handle, jstring liveBufferId, jint cursorId) {
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedInputAtEnd(JNIEnv *, jclass,
+                                                                           jlong handle,
+                                                                           jint cursorId) {
   if (handle == 0) return -1;
-  return pa_live_entry_cursor_at_end(*reinterpret_cast<PinnedLive *>(handle),
-                                     jstringToUtf8(env, liveBufferId), cursorId);
+  const PinnedLive &live = *reinterpret_cast<PinnedLive *>(handle);
+  if (!live) return -1;
+  return pa_live_entry_input_at_end(live, live->bufferId, cursorId);
 }
 
 JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedInputAtEnd(
-    JNIEnv *env, jclass, jlong handle, jstring liveBufferId, jint cursorId) {
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedLiveInputState(JNIEnv *, jclass,
+                                                                               jlong handle) {
   if (handle == 0) return -1;
-  return pa_live_entry_input_at_end(*reinterpret_cast<PinnedLive *>(handle),
-                                    jstringToUtf8(env, liveBufferId), cursorId);
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedLiveInputState(
-    JNIEnv *env, jclass, jlong handle, jstring liveBufferId) {
-  if (handle == 0) return -1;
-  return pa_live_entry_input_state(*reinterpret_cast<PinnedLive *>(handle),
-                                   jstringToUtf8(env, liveBufferId));
+  const PinnedLive &live = *reinterpret_cast<PinnedLive *>(handle);
+  if (!live) return -1;
+  return pa_live_entry_input_state(live, live->bufferId);
 }
 
 JNIEXPORT jfloatArray JNICALL
