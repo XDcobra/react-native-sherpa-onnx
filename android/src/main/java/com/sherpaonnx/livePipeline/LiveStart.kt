@@ -45,6 +45,13 @@ internal data class LiveBufferSpec(
   val codesId: Int = -1,
   /** Expected channel count; 0 accepts any. */
   val channels: Int = 0,
+  /** Live audio with a cursor: the lease also carries a pin of the entry for pinned drains. */
+  val pin: Boolean = false,
+  /**
+   * Live audio only: the role also takes an offline audio buffer (classified natively; the lease
+   * reports the kind it became).
+   */
+  val acceptOffline: Boolean = false,
 )
 
 /**
@@ -54,30 +61,53 @@ internal data class LiveBufferSpec(
 internal class LiveStartSpec(val codesId: Int, vararg buffers: LiveBufferSpec) {
   val buffers: List<LiveBufferSpec> = buffers.toList()
 
-  /** The packed rows (`LiveStartWire.h`); [sampleRates] holds the expected rate per buffer (0 = any). */
-  fun pack(sampleRates: IntArray?): IntArray {
+  /**
+   * The packed rows (`LiveStartWire.h`); [sampleRates] holds the expected rate per buffer (0 =
+   * any), [startUs] the start position per buffer in microseconds (negative or NaN = none).
+   */
+  fun pack(sampleRates: IntArray?, startUs: DoubleArray? = null): LongArray {
     require(sampleRates == null || sampleRates.size == buffers.size) {
       "one sample rate per buffer"
     }
-    val out = IntArray(buffers.size * SPEC_STRIDE)
+    require(startUs == null || startUs.size == buffers.size) { "one start position per buffer" }
+    val out = LongArray(buffers.size * SPEC_STRIDE)
     buffers.forEachIndexed { i, b ->
       val row = i * SPEC_STRIDE
-      out[row] = b.kind
-      out[row + 1] = b.role
-      out[row + 2] = b.need
-      out[row + 3] = sampleRates?.get(i) ?: 0
-      out[row + 4] = b.channels
-      out[row + 5] = (if (b.openCursor) FLAG_CURSOR else 0) or (if (b.optional) FLAG_OPTIONAL else 0)
-      out[row + 6] = b.codesId
+      out[row] = b.kind.toLong()
+      out[row + 1] = b.role.toLong()
+      out[row + 2] = b.need.toLong()
+      out[row + 3] = (sampleRates?.get(i) ?: 0).toLong()
+      out[row + 4] = b.channels.toLong()
+      out[row + 5] = flagsOf(b).toLong()
+      out[row + 6] = b.codesId.toLong()
+      out[row + 7] = (startUs?.get(i) ?: NO_START_US).toRawBits()
     }
     return out
   }
 
+  private fun flagsOf(b: LiveBufferSpec): Int =
+    (if (b.openCursor) FLAG_CURSOR else 0) or
+      (if (b.optional) FLAG_OPTIONAL else 0) or
+      (if (b.pin) FLAG_PIN else 0) or
+      (if (b.acceptOffline) FLAG_ACCEPT_OFFLINE else 0)
+
   companion object {
-    const val SPEC_STRIDE: Int = 7
-    const val RESULT_STRIDE: Int = 2
+    const val SPEC_STRIDE: Int = 8
+    const val RESULT_STRIDE: Int = 5
     const val FLAG_CURSOR: Int = 1
     const val FLAG_OPTIONAL: Int = 2
+    const val FLAG_PIN: Int = 4
+    const val FLAG_ACCEPT_OFFLINE: Int = 8
+
+    /** Result columns (`LiveStartWire.h` kRes*). */
+    const val RES_CURSOR: Int = 0
+    const val RES_SAMPLE_RATE: Int = 1
+    const val RES_KIND: Int = 2
+    const val RES_PIN: Int = 3
+    const val RES_START_SAMPLE: Int = 4
+
+    /** "No start position" in the start column. */
+    const val NO_START_US: Double = -1.0
   }
 }
 
@@ -88,12 +118,12 @@ internal object LiveStartNative {
   }
 
   /**
-   * Checks every buffer and opens the requested cursors in one call. Returns one row of
-   * [LiveStartSpec.RESULT_STRIDE] ints per buffer (cursor id or -1, audio sample rate); the
-   * cursors belong to the caller.
+   * Checks every buffer and opens the requested cursors and pins in one call. Returns one row of
+   * [LiveStartSpec.RESULT_STRIDE] longs per buffer (cursor id or -1, audio sample rate, kind,
+   * pin or 0, start sample or -1); the cursors and pins belong to the caller.
    * @throws NativeCodedException with the module's code when a buffer does not qualify.
    */
-  @JvmStatic external fun nativeAcquire(codesId: Int, specs: IntArray, ids: Array<String>): IntArray
+  @JvmStatic external fun nativeAcquire(codesId: Int, specs: LongArray, ids: Array<String>): LongArray
 }
 
 /**
@@ -105,16 +135,30 @@ internal object LiveStartNative {
 internal class LiveStartLease internal constructor(
   private val spec: LiveStartSpec,
   private val ids: Array<String>,
-  private val result: IntArray,
+  private val result: LongArray,
   private val native: LiveStart.Native,
 ) : AutoCloseable {
   private val claimed = BooleanArray(spec.buffers.size)
+  private val pinClaimed = BooleanArray(spec.buffers.size)
+
+  private fun column(index: Int, col: Int, fallback: Long): Long =
+    result.getOrElse(index * LiveStartSpec.RESULT_STRIDE + col) { fallback }
 
   /** The cursor of buffer [index] (-1 when none), still owned by the lease. */
-  fun cursor(index: Int): Int = result.getOrElse(index * LiveStartSpec.RESULT_STRIDE) { -1 }
+  fun cursor(index: Int): Int = column(index, LiveStartSpec.RES_CURSOR, -1).toInt()
 
   /** The sample rate of audio buffer [index] (0 for other kinds). */
-  fun sampleRate(index: Int): Int = result[index * LiveStartSpec.RESULT_STRIDE + 1]
+  fun sampleRate(index: Int): Int = column(index, LiveStartSpec.RES_SAMPLE_RATE, 0).toInt()
+
+  /** The [LiveBufKind] buffer [index] became (an accept-offline role may become offline audio). */
+  fun kind(index: Int): Int =
+    column(index, LiveStartSpec.RES_KIND, spec.buffers[index].kind.toLong()).toInt()
+
+  /** The pin of buffer [index] (0 when none), still owned by the lease. */
+  fun pin(index: Int): Long = column(index, LiveStartSpec.RES_PIN, 0)
+
+  /** The start sample of buffer [index] (-1 when no start position was asked). */
+  fun startSample(index: Int): Long = column(index, LiveStartSpec.RES_START_SAMPLE, -1)
 
   /** Hands the cursor of buffer [index] to the caller, who releases it from now on. */
   fun claimCursor(index: Int): Int {
@@ -122,19 +166,37 @@ internal class LiveStartLease internal constructor(
     return cursor(index)
   }
 
+  /** Hands the pin of buffer [index] to the caller, who unpins it from now on. */
+  fun claimPin(index: Int): Long {
+    pinClaimed[index] = true
+    return pin(index)
+  }
+
   override fun close() {
     for (i in spec.buffers.indices) {
-      if (claimed[i]) continue
-      claimed[i] = true
-      val cursor = cursor(i)
-      if (cursor < 0) continue
-      try {
-        when (spec.buffers[i].kind) {
-          LiveBufKind.LIVE_AUDIO -> native.releaseAudioCursor(ids[i], cursor)
-          LiveBufKind.LIVE_TEXT -> native.releaseTextCursor(ids[i], cursor)
+      if (!claimed[i]) {
+        claimed[i] = true
+        val cursor = cursor(i)
+        if (cursor >= 0) {
+          try {
+            when (kind(i)) {
+              LiveBufKind.LIVE_AUDIO -> native.releaseAudioCursor(ids[i], cursor)
+              LiveBufKind.LIVE_TEXT -> native.releaseTextCursor(ids[i], cursor)
+            }
+          } catch (_: Throwable) {
+            // A released buffer took its cursors with it.
+          }
         }
-      } catch (_: Throwable) {
-        // A released buffer took its cursors with it.
+      }
+      if (!pinClaimed[i]) {
+        pinClaimed[i] = true
+        val pin = pin(i)
+        if (pin != 0L) {
+          try {
+            native.unpinLive(pin)
+          } catch (_: Throwable) {
+          }
+        }
       }
     }
   }
@@ -144,14 +206,19 @@ internal class LiveStartLease internal constructor(
 internal object LiveStart {
   /** The native side; tests replace it. */
   interface Native {
-    fun acquire(codesId: Int, specs: IntArray, ids: Array<String>): IntArray
+    fun acquire(codesId: Int, specs: LongArray, ids: Array<String>): LongArray
     fun releaseAudioCursor(bufferId: String, cursorId: Int)
     fun releaseTextCursor(bufferId: String, cursorId: Int)
+    fun unpinLive(pin: Long)
   }
 
   private object Jni : Native {
-    override fun acquire(codesId: Int, specs: IntArray, ids: Array<String>): IntArray =
+    override fun acquire(codesId: Int, specs: LongArray, ids: Array<String>): LongArray =
       LiveStartNative.nativeAcquire(codesId, specs, ids)
+
+    override fun unpinLive(pin: Long) {
+      AudioBufferNative.nativeUnpinLive(pin)
+    }
 
     override fun releaseAudioCursor(bufferId: String, cursorId: Int) {
       AudioBufferNative.nativeReleaseCursor(bufferId, cursorId)
@@ -166,14 +233,20 @@ internal object LiveStart {
   internal var native: Native = Jni
 
   /**
-   * Checks the buffers [ids] (one per [spec] buffer) and opens their cursors, in one native
-   * call. [sampleRates] holds the expected rate per buffer (0 = any).
+   * Checks the buffers [ids] (one per [spec] buffer) and opens their cursors and pins, in one
+   * native call. [sampleRates] holds the expected rate per buffer (0 = any), [startUs] the start
+   * position per buffer in microseconds (negative or NaN = none).
    * @throws NativeCodedException with the module's code when a buffer does not qualify.
    */
-  fun acquire(spec: LiveStartSpec, ids: Array<String>, sampleRates: IntArray? = null): LiveStartLease {
+  fun acquire(
+    spec: LiveStartSpec,
+    ids: Array<String>,
+    sampleRates: IntArray? = null,
+    startUs: DoubleArray? = null,
+  ): LiveStartLease {
     require(ids.size == spec.buffers.size) { "one id per buffer" }
     val impl = native
-    val result = impl.acquire(spec.codesId, spec.pack(sampleRates), ids)
+    val result = impl.acquire(spec.codesId, spec.pack(sampleRates, startUs), ids)
     // The lease exists before any check that can throw: a refused result still gives back
     // every cursor it carries.
     val lease = LiveStartLease(spec, ids, result, impl)
@@ -194,11 +267,12 @@ internal inline fun Promise.withLiveStart(
   spec: LiveStartSpec,
   ids: Array<String>,
   sampleRates: IntArray? = null,
+  startUs: DoubleArray? = null,
   block: (LiveStartLease) -> Unit,
 ) {
   val lease =
     try {
-      LiveStart.acquire(spec, ids, sampleRates)
+      LiveStart.acquire(spec, ids, sampleRates, startUs)
     } catch (e: NativeCodedException) {
       reject(e.code, e.message, e)
       return

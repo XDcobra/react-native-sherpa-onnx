@@ -12,6 +12,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <unistd.h>
@@ -23,20 +25,22 @@ using namespace so_live_start;
 
 namespace {
 
-constexpr int32_t K(BufKind k) { return static_cast<int32_t>(k); }
-constexpr int32_t R(Role r) { return static_cast<int32_t>(r); }
-constexpr int32_t N(Need n) { return static_cast<int32_t>(n); }
-constexpr int32_t Id(StartCodesId id) { return static_cast<int32_t>(id); }
+constexpr int64_t K(BufKind k) { return static_cast<int64_t>(k); }
+constexpr int64_t R(Role r) { return static_cast<int64_t>(r); }
+constexpr int64_t N(Need n) { return static_cast<int64_t>(n); }
+constexpr int64_t Id(StartCodesId id) { return static_cast<int64_t>(id); }
 
 /** One packed row (LiveStartWire.h column order). */
-std::array<int32_t, kSpecStride> Row(BufKind kind, Role role, Need need, int32_t rate = 0,
-                                     int32_t channels = 0, int32_t flags = 0,
-                                     int32_t codes = -1) {
-  return {K(kind), R(role), N(need), rate, channels, flags, codes};
+std::array<int64_t, kSpecStride> Row(BufKind kind, Role role, Need need, int64_t rate = 0,
+                                     int64_t channels = 0, int64_t flags = 0,
+                                     int64_t codes = -1, double startUs = -1.0) {
+  int64_t start = 0;
+  std::memcpy(&start, &startUs, sizeof start);
+  return {K(kind), R(role), N(need), rate, channels, flags, codes, start};
 }
 
-std::vector<int32_t> Pack(std::initializer_list<std::array<int32_t, kSpecStride>> rows) {
-  std::vector<int32_t> out;
+std::vector<int64_t> Pack(std::initializer_list<std::array<int64_t, kSpecStride>> rows) {
+  std::vector<int64_t> out;
   for (const auto &r : rows) out.insert(out.end(), r.begin(), r.end());
   return out;
 }
@@ -125,25 +129,45 @@ TEST(LiveStartWireDecode, DecodesEveryColumn) {
   EXPECT_EQ(specs[1].codes, &so_start_codes::kSttOnlineTextOut);
 }
 
+TEST(LiveStartWireDecode, DecodesAcceptOfflineAndTheExactStartTime) {
+  const auto packed = Pack({
+      Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 1,
+          kFlagCursor | kFlagPin | kFlagAcceptOffline, -1, 62.5),
+      Row(BufKind::LiveAudio, Role::In, Need::Any),
+      Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 0, 0, -1, std::nan("")),
+  });
+  BufSpec specs[3];
+  ASSERT_FALSE(DecodeSpecs(packed.data(), packed.size(), 3, specs));
+  EXPECT_TRUE(specs[0].acceptOffline);
+  EXPECT_TRUE(specs[0].openCursor);
+  EXPECT_EQ(specs[0].startUs, 62.5);
+  EXPECT_FALSE(specs[1].acceptOffline);
+  EXPECT_EQ(specs[1].startUs, -1.0);
+  EXPECT_EQ(NoStartBits(), packed[kSpecStride + kColStartUs]);
+  EXPECT_TRUE(std::isnan(specs[2].startUs));
+}
+
 TEST(LiveStartWireDecode, RejectsMalformedRows) {
   struct Case {
     const char *name;
-    std::array<int32_t, kSpecStride> row;
+    std::array<int64_t, kSpecStride> row;
   };
   const Case cases[] = {
-      {"kind below range", {-1, 0, 0, 0, 0, 0, -1}},
-      {"kind Invalid", {K(BufKind::Invalid), 0, 0, 0, 0, 0, -1}},
-      {"role", {0, 3, 0, 0, 0, 0, -1}},
-      {"need", {0, 0, 3, 0, 0, 0, -1}},
-      {"flags", {0, 0, 0, 0, 0, 4, -1}},
-      {"rate", {0, 0, 0, -1, 0, 0, -1}},
-      {"channels", {0, 0, 0, 0, -2, 0, -1}},
-      {"codes id", {0, 0, 0, 0, 0, 0, Id(StartCodesId::Count)}},
-      {"codes id below -1", {0, 0, 0, 0, 0, 0, -2}},
+      {"kind below range", {-1, 0, 0, 0, 0, 0, -1, 0}},
+      {"kind Invalid", {K(BufKind::Invalid), 0, 0, 0, 0, 0, -1, 0}},
+      {"role", {0, 3, 0, 0, 0, 0, -1, 0}},
+      {"need", {0, 0, 3, 0, 0, 0, -1, 0}},
+      {"flags", {0, 0, 0, 0, 0, 16, -1, 0}},
+      {"rate", {0, 0, 0, -1, 0, 0, -1, 0}},
+      {"rate above int", {0, 0, 0, int64_t{1} << 40, 0, 0, -1, 0}},
+      {"channels", {0, 0, 0, 0, -2, 0, -1, 0}},
+      {"codes id", {0, 0, 0, 0, 0, 0, Id(StartCodesId::Count), 0}},
+      {"codes id below -1", {0, 0, 0, 0, 0, 0, -2, 0}},
+      {"codes id above int", {0, 0, 0, 0, 0, 0, int64_t{1} << 40, 0}},
   };
   for (const auto &c : cases) {
     const auto ok = Row(BufKind::LiveAudio, Role::In, Need::Any);
-    std::vector<int32_t> packed(ok.begin(), ok.end());
+    std::vector<int64_t> packed(ok.begin(), ok.end());
     packed.insert(packed.end(), c.row.begin(), c.row.end());
     BufSpec specs[2];
     const SoError err = DecodeSpecs(packed.data(), packed.size(), 2, specs);
@@ -175,17 +199,21 @@ TEST_F(LiveStartWireFixture, AcquireReturnsCursorAndRateAndLeavesTheCursorWithTh
           Id(StartCodesId::SttOnlineTextOut)),
   });
   const std::string ids[] = {in, out};
-  int32_t result[2 * kResultStride] = {};
+  int64_t result[2 * kResultStride] = {};
   auto live = pa_get_live_entry(in);
   ASSERT_NE(live, nullptr);
   {
     StartLease lease;
     ASSERT_FALSE(Acquire(Id(StartCodesId::SttOnline), packed.data(), packed.size(), ids, 2, &lease,
                          result));
-    EXPECT_GE(result[0], 0);
-    EXPECT_EQ(result[1], 16000);
-    EXPECT_EQ(result[2], -1);
-    EXPECT_EQ(result[3], 0);
+    EXPECT_GE(result[kResCursor], 0);
+    EXPECT_EQ(result[kResSampleRate], 16000);
+    EXPECT_EQ(result[kResKind], K(BufKind::LiveAudio));
+    EXPECT_EQ(result[kResPin], 0);
+    EXPECT_EQ(result[kResStartSample], -1);
+    EXPECT_EQ(result[kResultStride + kResCursor], -1);
+    EXPECT_EQ(result[kResultStride + kResSampleRate], 0);
+    EXPECT_EQ(result[kResultStride + kResKind], K(BufKind::LiveText));
     EXPECT_EQ(live->activeCursorCount(), 1);
   }
   // Nobody claimed the cursor: the lease released it, so a move goes through.
@@ -198,7 +226,7 @@ TEST_F(LiveStartWireFixture, AcquireReturnsCursorAndRateAndLeavesTheCursorWithTh
 TEST_F(LiveStartWireFixture, AClaimedCursorOutlivesTheLease) {
   const std::string in = LiveAudio(16000);
   const auto packed = Pack({Row(BufKind::LiveAudio, Role::In, Need::Recording, 0, 0, kFlagCursor)});
-  int32_t result[kResultStride] = {};
+  int64_t result[kResultStride] = {};
   auto live = pa_get_live_entry(in);
   int claimed = -1;
   {
@@ -223,7 +251,7 @@ TEST_F(LiveStartWireFixture, PerRoleCodesKeepTodaysStrings) {
       Row(BufKind::LiveText, Role::Out, Need::Recording, 0, 0, 0,
           Id(StartCodesId::SttOnlineTextOut)),
   });
-  int32_t result[2 * kResultStride] = {};
+  int64_t result[2 * kResultStride] = {};
   struct Case {
     StartCodesId table;
     std::string inId;
@@ -262,7 +290,7 @@ TEST_F(LiveStartWireFixture, RateStateAndMovedUseTheTable) {
       Row(BufKind::LiveText, Role::Out, Need::Recording, 0, 0, 0,
           Id(StartCodesId::SttOnlineTextOut)),
   });
-  int32_t result[2 * kResultStride] = {};
+  int64_t result[2 * kResultStride] = {};
   {
     const std::string ids[] = {wrongRate, out};
     StartLease lease;
@@ -309,7 +337,7 @@ TEST_F(LiveStartWireFixture, RateStateAndMovedUseTheTable) {
 TEST_F(LiveStartWireFixture, SegmentAndTextCursorStarters) {
   const std::string in = LiveAudio(16000);
   const std::string seg = LiveSeg();
-  int32_t result[2 * kResultStride] = {};
+  int64_t result[2 * kResultStride] = {};
   const auto vad = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Recording, 0, 0, kFlagCursor),
       Row(BufKind::LiveSeg, Role::Out, Need::Recording),
@@ -364,11 +392,198 @@ TEST_F(LiveStartWireFixture, SegmentAndTextCursorStarters) {
 TEST_F(LiveStartWireFixture, AnUnknownStartTableIsAnInternalError) {
   const std::string in = LiveAudio(16000);
   const auto packed = Pack({Row(BufKind::LiveAudio, Role::In, Need::Recording, 0, 0, kFlagCursor)});
-  int32_t result[kResultStride] = {};
+  int64_t result[kResultStride] = {};
   StartLease lease;
   const SoError err =
       Acquire(Id(StartCodesId::Count), packed.data(), packed.size(), &in, 1, &lease, result);
   EXPECT_EQ(err.fail, BufFail::Internal);
   EXPECT_STREQ(err.code, "PIPELINE_FAILED");
   EXPECT_EQ(pa_get_live_entry(in)->activeCursorCount(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A live-or-offline role with a pin and a start position (the PCM player)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+int g_pins = 0;
+int64_t TestPin(const std::shared_ptr<PaLiveEntry> &entry) {
+  ++g_pins;
+  return reinterpret_cast<int64_t>(new std::shared_ptr<PaLiveEntry>(entry));
+}
+void TestUnpin(int64_t handle) {
+  --g_pins;
+  delete reinterpret_cast<std::shared_ptr<PaLiveEntry> *>(handle);
+}
+
+std::array<int64_t, kSpecStride> PcmRow(double startUs = -1.0) {
+  return Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 1,
+             kFlagCursor | kFlagPin | kFlagAcceptOffline, -1, startUs);
+}
+
+}  // namespace
+
+TEST_F(LiveStartWireFixture, ALiveIdGetsCursorPinAndAClampedStart) {
+  const std::string in = LiveAudio(16000);
+  std::vector<float> chunk(16000);
+  for (size_t i = 0; i < chunk.size(); ++i) chunk[i] = static_cast<float>(i) / 16000.0f;
+  std::string code, msg;
+  ASSERT_TRUE(pa_append_samples_to_live(in, chunk.data(), chunk.size(), 16000, &code, &msg));
+  auto live = pa_get_live_entry(in);
+  const auto packed = Pack({PcmRow(62.5)});
+  int64_t result[kResultStride] = {};
+  g_pins = 0;
+  {
+    StartLease lease;
+    ASSERT_FALSE(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &in, 1, &lease,
+                         result, &TestPin, &TestUnpin));
+    EXPECT_EQ(result[kResKind], K(BufKind::LiveAudio));
+    EXPECT_GE(result[kResCursor], 0);
+    EXPECT_NE(result[kResPin], 0);
+    EXPECT_EQ(g_pins, 1);
+    // 62.5 us at 16 kHz is exactly one sample: the double travels unrounded.
+    EXPECT_EQ(result[kResStartSample], 1);
+    lease.claimCursor(0);
+  }
+  EXPECT_EQ(live->activeCursorCount(), 1);
+  std::vector<float> out(4);
+  int copied = 0;
+  ASSERT_TRUE(pa_drain_entry_cursor_into(live, static_cast<int>(result[kResCursor]), out.data(), 4,
+                                         &copied, &code, &msg));
+  EXPECT_EQ(copied, 4);
+  // The cursor was moved to sample 1.
+  EXPECT_FLOAT_EQ(out[0], chunk[1]);
+  EXPECT_FLOAT_EQ(out[3], chunk[4]);
+  live->releaseCursor(static_cast<int>(result[kResCursor]));
+  TestUnpin(result[kResPin]);
+  EXPECT_EQ(g_pins, 0);
+
+  // Past the written end: clamped to it.
+  {
+    const auto far = Pack({PcmRow(10e6)});
+    StartLease lease;
+    ASSERT_FALSE(Acquire(Id(StartCodesId::PcmPlayer), far.data(), far.size(), &in, 1, &lease,
+                         result, &TestPin, &TestUnpin));
+    EXPECT_EQ(result[kResStartSample], 16000);
+    TestUnpin(result[kResPin]);
+  }
+}
+
+TEST_F(LiveStartWireFixture, AnOfflineIdBecomesOfflineAudioWithoutCursorOrPin) {
+  const std::string in = LiveAudio(16000);
+  Finish(in);
+  std::string code;
+  ASSERT_TRUE(Move(in, &code)) << code;
+  const std::string off = audio_.back();
+  const auto packed = Pack({PcmRow(1e6)});
+  int64_t result[kResultStride] = {};
+  g_pins = 0;
+  StartLease lease;
+  ASSERT_FALSE(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &off, 1, &lease,
+                       result, &TestPin, &TestUnpin));
+  EXPECT_EQ(result[kResKind], K(BufKind::OfflineAudio));
+  EXPECT_EQ(result[kResCursor], -1);
+  EXPECT_EQ(result[kResPin], 0);
+  EXPECT_EQ(result[kResSampleRate], 16000);
+  // Clamped to the 1600 samples it holds.
+  EXPECT_EQ(result[kResStartSample], 1600);
+  EXPECT_EQ(g_pins, 0);
+  EXPECT_NE(lease.offlineAudio(0), nullptr);
+}
+
+TEST_F(LiveStartWireFixture, AMovedOrUnknownIdKeepsTheLiveCodes) {
+  const std::string in = LiveAudio(16000);
+  Finish(in);
+  std::string code;
+  ASSERT_TRUE(Move(in, &code)) << code;
+  const auto packed = Pack({PcmRow()});
+  int64_t result[kResultStride] = {};
+  g_pins = 0;
+  StartLease lease;
+  EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &in, 1, &lease,
+                       result, &TestPin, &TestUnpin)
+                   .code,
+               "AUDIO_BUFFER_INVALIDATED");
+  const std::string unknown = "live_never";
+  EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &unknown, 1,
+                       &lease, result, &TestPin, &TestUnpin)
+                   .code,
+               "AUDIO_BUFFER_NOT_FOUND");
+  EXPECT_EQ(g_pins, 0);
+}
+
+TEST_F(LiveStartWireFixture, AFinishedLiveIdIsAcceptedAndAChannelMismatchIsRefused) {
+  const std::string in = LiveAudio(16000);
+  Finish(in);
+  const auto packed = Pack({PcmRow()});
+  int64_t result[kResultStride] = {};
+  g_pins = 0;
+  {
+    StartLease lease;
+    ASSERT_FALSE(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &in, 1,
+                         &lease, result, &TestPin, &TestUnpin));
+    TestUnpin(result[kResPin]);
+  }
+  // Live buffers are mono: a row that expects two channels shows the channel check's code.
+  const std::string id = LiveAudio(16000);
+  const auto stereo = Pack({Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 2,
+                                kFlagCursor | kFlagPin | kFlagAcceptOffline)});
+  StartLease lease;
+  EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), stereo.data(), stereo.size(), &id, 1, &lease,
+                       result, &TestPin, &TestUnpin)
+                   .code,
+               "PCM_PLAYER_INVALID_CONFIG");
+  EXPECT_EQ(g_pins, 0);
+  EXPECT_EQ(pa_get_live_entry(id)->activeCursorCount(), 0);
+}
+
+TEST_F(LiveStartWireFixture, APinWithoutAPinnerOrOnAnotherKindIsMalformed) {
+  const std::string in = LiveAudio(16000);
+  const std::string seg = LiveSeg();
+  const auto packed = Pack({PcmRow()});
+  int64_t result[kResultStride] = {};
+  StartLease lease;
+  EXPECT_STREQ(
+      Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &in, 1, &lease, result)
+          .code,
+      "PIPELINE_FAILED");
+  EXPECT_EQ(pa_get_live_entry(in)->activeCursorCount(), 0);
+  const auto segPin = Pack({Row(BufKind::LiveSeg, Role::In, Need::Any, 0, 0, kFlagPin)});
+  EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), segPin.data(), segPin.size(), &seg, 1, &lease,
+                       result, &TestPin, &TestUnpin)
+                   .code,
+               "PIPELINE_FAILED");
+}
+
+namespace {
+int64_t FailingPin(const std::shared_ptr<PaLiveEntry> &) { return 0; }
+}  // namespace
+
+TEST_F(LiveStartWireFixture, AFailedPinLeavesNoCursorBehind) {
+  const std::string in = LiveAudio(16000);
+  const auto packed = Pack({PcmRow()});
+  int64_t result[kResultStride] = {};
+  StartLease lease;
+  EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &in, 1, &lease,
+                       result, &FailingPin, &TestUnpin)
+                   .code,
+               "PIPELINE_FAILED");
+  EXPECT_EQ(pa_get_live_entry(in)->activeCursorCount(), 0);
+}
+
+TEST_F(LiveStartWireFixture, AStartPositionNeedsALiveCursorOrAnOfflineBuffer) {
+  const std::string in = LiveAudio(16000);
+  const auto packed =
+      Pack({Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 0, 0, -1, 1000.0)});
+  int64_t result[kResultStride] = {};
+  StartLease lease;
+  EXPECT_STREQ(
+      Acquire(Id(StartCodesId::Vad), packed.data(), packed.size(), &in, 1, &lease, result).code,
+      "PIPELINE_FAILED");
+  const auto text = Pack({Row(BufKind::LiveText, Role::In, Need::Any, 0, 0, kFlagAcceptOffline)});
+  const std::string tin = LiveText();
+  EXPECT_STREQ(
+      Acquire(Id(StartCodesId::Vad), text.data(), text.size(), &tin, 1, &lease, result).code,
+      "PIPELINE_FAILED");
 }

@@ -14,15 +14,16 @@ import org.junit.Test
 
 /** The packed start, and which cursors the lease gives back (with a fake native side). */
 class LiveStartTest {
-  private class FakeNative(private val result: IntArray?, private val failCode: String? = null) :
+  private class FakeNative(private val result: LongArray?, private val failCode: String? = null) :
     LiveStart.Native {
     var codesId = -1
-    var specs = IntArray(0)
+    var specs = LongArray(0)
     var ids = emptyArray<String>()
     val releasedAudio = mutableListOf<Pair<String, Int>>()
     val releasedText = mutableListOf<Pair<String, Int>>()
+    val unpinned = mutableListOf<Long>()
 
-    override fun acquire(codesId: Int, specs: IntArray, ids: Array<String>): IntArray {
+    override fun acquire(codesId: Int, specs: LongArray, ids: Array<String>): LongArray {
       this.codesId = codesId
       this.specs = specs
       this.ids = ids
@@ -37,7 +38,17 @@ class LiveStartTest {
     override fun releaseTextCursor(bufferId: String, cursorId: Int) {
       releasedText += bufferId to cursorId
     }
+
+    override fun unpinLive(pin: Long) {
+      unpinned += pin
+    }
   }
+
+  /** One result row (`LiveStartWire.h`): cursor, rate, kind, pin, start sample. */
+  private fun row(cursor: Int, rate: Int, kind: Int, pin: Long = 0, start: Long = -1) =
+    longArrayOf(cursor.toLong(), rate.toLong(), kind.toLong(), pin, start)
+
+  private val audioText = row(7, 16000, LiveBufKind.LIVE_AUDIO) + row(3, 0, LiveBufKind.LIVE_TEXT)
 
   private val spec =
     LiveStartSpec(
@@ -68,15 +79,17 @@ class LiveStartTest {
 
   @Test
   fun packsOneRowPerBufferWithTheRates() {
-    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    val fake = FakeNative(audioText)
     LiveStart.native = fake
     LiveStart.acquire(spec, arrayOf("live_a", "txt_b"), intArrayOf(16000, 0))
     assertEquals(StartCodesId.SttOnline, fake.codesId)
+    val none = (-1.0).toRawBits()
     assertArrayEquals(
-      intArrayOf(
-        LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, 16000, 0, 1, -1,
-        LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING, 0, 1, 3,
-        StartCodesId.SttOnlineTextOut,
+      longArrayOf(
+        LiveBufKind.LIVE_AUDIO.toLong(), LiveBufRole.IN.toLong(), LiveBufNeed.RECORDING.toLong(),
+        16000, 0, 1, -1, none,
+        LiveBufKind.LIVE_TEXT.toLong(), LiveBufRole.OUT.toLong(), LiveBufNeed.RECORDING.toLong(),
+        0, 1, 3, StartCodesId.SttOnlineTextOut.toLong(), none,
       ),
       fake.specs,
     )
@@ -85,7 +98,7 @@ class LiveStartTest {
 
   @Test
   fun closeReleasesOnlyTheCursorsNobodyClaimed() {
-    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    val fake = FakeNative(audioText)
     LiveStart.native = fake
     val lease = LiveStart.acquire(spec, arrayOf("live_a", "txt_b"))
     assertEquals(7, lease.cursor(0))
@@ -102,7 +115,7 @@ class LiveStartTest {
 
   @Test
   fun aFailedStartReleasesItsAudioCursor() {
-    val fake = FakeNative(intArrayOf(9, 48000, -1, 0))
+    val fake = FakeNative(row(9, 48000, LiveBufKind.LIVE_AUDIO) + row(-1, 0, LiveBufKind.LIVE_TEXT))
     LiveStart.native = fake
     val lease = LiveStart.acquire(spec, arrayOf("live_a", ""))
     lease.close()
@@ -123,7 +136,7 @@ class LiveStartTest {
 
   @Test
   fun aMalformedNativeResultIsRefused() {
-    val fake = FakeNative(intArrayOf(1))
+    val fake = FakeNative(longArrayOf(1))
     LiveStart.native = fake
     try {
       LiveStart.acquire(spec, arrayOf("live_a", "txt_b"))
@@ -135,7 +148,7 @@ class LiveStartTest {
 
   @Test
   fun oneIdAndOneRatePerBuffer() {
-    LiveStart.native = FakeNative(intArrayOf(0, 0, 0, 0))
+    LiveStart.native = FakeNative(row(0, 0, 0) + row(0, 0, 0))
     try {
       LiveStart.acquire(spec, arrayOf("live_a"))
       fail("expected one id per buffer")
@@ -155,6 +168,71 @@ class LiveStartTest {
     assertEquals(2, spec.buffers.size)
     assertEquals(LiveBufKind.LIVE_AUDIO, spec.buffers[0].kind)
     assertEquals(StartCodesId.SttOnlineTextOut, spec.buffers[1].codesId)
+  }
+
+  private val pcmSpec =
+    LiveStartSpec(
+      StartCodesId.PcmPlayer,
+      LiveBufferSpec(
+        LiveBufKind.LIVE_AUDIO,
+        LiveBufRole.IN,
+        openCursor = true,
+        pin = true,
+        acceptOffline = true,
+        channels = 1,
+      ),
+    )
+
+  @Test
+  fun packsThePinAndAcceptOfflineFlagsAndTheStartBits() {
+    val fake = FakeNative(row(4, 16000, LiveBufKind.LIVE_AUDIO, pin = 99, start = 1))
+    LiveStart.native = fake
+    LiveStart.acquire(pcmSpec, arrayOf("live_a"), startUs = doubleArrayOf(62.5))
+    assertEquals(
+      (LiveStartSpec.FLAG_CURSOR or LiveStartSpec.FLAG_PIN or LiveStartSpec.FLAG_ACCEPT_OFFLINE)
+        .toLong(),
+      fake.specs[5],
+    )
+    assertEquals(1L, fake.specs[4])
+    // The exact double travels: 62.5 us is one sample at 16 kHz, a truncated 62 would be none.
+    assertEquals(62.5, Double.fromBits(fake.specs[7]), 0.0)
+  }
+
+  @Test
+  fun aLeaseReportsKindPinAndStartAndUnpinsWhatNobodyClaimed() {
+    val fake = FakeNative(row(4, 16000, LiveBufKind.LIVE_AUDIO, pin = 99, start = 1600))
+    LiveStart.native = fake
+    val lease = LiveStart.acquire(pcmSpec, arrayOf("live_a"))
+    assertEquals(LiveBufKind.LIVE_AUDIO, lease.kind(0))
+    assertEquals(99L, lease.pin(0))
+    assertEquals(1600L, lease.startSample(0))
+    lease.close()
+    assertEquals(listOf(99L), fake.unpinned)
+    assertEquals(listOf("live_a" to 4), fake.releasedAudio)
+  }
+
+  @Test
+  fun aClaimedPinIsNotUnpinned() {
+    val fake = FakeNative(row(4, 16000, LiveBufKind.LIVE_AUDIO, pin = 99))
+    LiveStart.native = fake
+    val lease = LiveStart.acquire(pcmSpec, arrayOf("live_a"))
+    assertEquals(99L, lease.claimPin(0))
+    assertEquals(4, lease.claimCursor(0))
+    lease.close()
+    assertTrue(fake.unpinned.isEmpty())
+    assertTrue(fake.releasedAudio.isEmpty())
+  }
+
+  @Test
+  fun anOfflineSlotOfAnAcceptOfflineRoleHasNoCursorToRelease() {
+    val fake = FakeNative(row(-1, 44100, LiveBufKind.OFFLINE_AUDIO, start = 0))
+    LiveStart.native = fake
+    val lease = LiveStart.acquire(pcmSpec, arrayOf("off_a"))
+    assertEquals(LiveBufKind.OFFLINE_AUDIO, lease.kind(0))
+    assertEquals(44100, lease.sampleRate(0))
+    lease.close()
+    assertTrue(fake.releasedAudio.isEmpty())
+    assertTrue(fake.unpinned.isEmpty())
   }
 
   /** Records what a start answers its caller. */
@@ -220,7 +298,7 @@ class LiveStartTest {
 
   @Test
   fun withLiveStartClosesTheLeaseAfterANormalBlock() {
-    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    val fake = FakeNative(audioText)
     LiveStart.native = fake
     RecordingPromise().withLiveStart(spec, arrayOf("live_a", "txt_b")) { lease ->
       lease.claimCursor(0)
@@ -231,7 +309,7 @@ class LiveStartTest {
 
   @Test
   fun withLiveStartClosesTheLeaseOnANonLocalReturn() {
-    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    val fake = FakeNative(audioText)
     LiveStart.native = fake
     fun start() {
       RecordingPromise().withLiveStart(spec, arrayOf("live_a", "txt_b")) { return }
@@ -243,7 +321,7 @@ class LiveStartTest {
 
   @Test
   fun withLiveStartClosesTheLeaseWhenTheBlockThrows() {
-    val fake = FakeNative(intArrayOf(7, 16000, 3, 0))
+    val fake = FakeNative(audioText)
     LiveStart.native = fake
     try {
       RecordingPromise().withLiveStart(spec, arrayOf("live_a", "txt_b")) {
@@ -259,7 +337,7 @@ class LiveStartTest {
 
   @Test
   fun aRefusedMalformedResultStillGivesBackTheCursorsItCarries() {
-    val fake = FakeNative(intArrayOf(5, 16000))
+    val fake = FakeNative(row(5, 16000, LiveBufKind.LIVE_AUDIO))
     LiveStart.native = fake
     try {
       LiveStart.acquire(spec, arrayOf("live_a", "txt_b"))

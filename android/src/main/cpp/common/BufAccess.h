@@ -131,6 +131,18 @@ struct BufSpec {
    * while starters migrate; the code rename drops it.
    */
   const StartCodes *codes = nullptr;
+  /**
+   * Live audio only: a role that takes a live or an offline audio buffer. The id is classified
+   * first; when it names an offline audio buffer the slot is acquired as offline audio (no
+   * cursor, no state need), and StartLease::kind reports which one it became.
+   */
+  bool acceptOffline = false;
+  /**
+   * Where the reader starts, in microseconds; negative or NaN means no start position. Live
+   * audio with a cursor: the cursor is moved to that sample, clamped to the retained window.
+   * Offline audio: clamped to its length. StartLease::startSample reports the sample.
+   */
+  double startUs = -1.0;
 };
 
 /**
@@ -165,6 +177,9 @@ class StartLease {
   std::shared_ptr<SegLiveEntry> liveSeg(size_t i) const;
   std::shared_ptr<SegOfflineEntry> offlineSeg(size_t i) const;
 
+  /** The start sample of slot i (BufSpec::startUs resolved), or -1 when none was asked. */
+  int64_t startSample(size_t i) const { return i < count_ ? slots_[i].startSample : -1; }
+
   /** The cursor of slot i (-1 when none), still owned by the lease. */
   int cursor(size_t i) const { return i < count_ ? slots_[i].cursorId : -1; }
   /** Hands the cursor of slot i to the caller, who releases it from now on; -1 when none. */
@@ -180,6 +195,7 @@ class StartLease {
     std::shared_ptr<void> entry;
     sobuf::BufKind kind = sobuf::BufKind::LiveAudio;
     int cursorId = -1;
+    int64_t startSample = -1;
   };
   template <typename T>
   std::shared_ptr<T> entryAs(size_t i, sobuf::BufKind k) const {
@@ -204,7 +220,8 @@ class StartLease {
  * Per buffer: not found / moved -> kind -> state -> sample rate -> channels; the first failure
  * is reported (with specIndex) and the lease is reset. On success `*lease` holds every buffer.
  * A required spec with an empty id is NotFound. A malformed spec (cursor on a kind without
- * cursors, a state need on offline audio or segments, more than kMaxSpecs) is Internal
+ * cursors, a state need on offline audio or segments, acceptOffline off live audio, a start
+ * position without a live cursor or an offline buffer, more than kMaxSpecs) is Internal
  * (`PIPELINE_FAILED`). Success allocates nothing (no message, no code string).
  */
 SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const std::string *ids,

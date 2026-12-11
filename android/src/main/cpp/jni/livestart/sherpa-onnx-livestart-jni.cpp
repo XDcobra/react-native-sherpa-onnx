@@ -6,6 +6,7 @@
  */
 #include <jni.h>
 
+#include "jni/audiobuffer/pinned_live.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 
@@ -25,14 +26,15 @@ extern "C" {
 
 /**
  * @param codesId StartCodesId of the start's code table.
- * @param specs   one row of so_live_start::kSpecStride ints per buffer (LiveStartWire.h).
+ * @param specs   one row of so_live_start::kSpecStride longs per buffer (LiveStartWire.h).
  * @param ids     the buffer ids, one per row.
- * @return one row of so_live_start::kResultStride ints per buffer (cursor id, audio sample
- *         rate); the cursors now belong to the caller. Null with an exception pending on failure.
+ * @return one row of so_live_start::kResultStride longs per buffer (cursor id, audio sample
+ *         rate, kind, pin, start sample); the cursors and pins now belong to the caller. Null
+ *         with an exception pending on failure.
  */
-JNIEXPORT jintArray JNICALL
+JNIEXPORT jlongArray JNICALL
 Java_com_sherpaonnx_livePipeline_LiveStartNative_nativeAcquire(JNIEnv *env, jclass,
-                                                                jint codesId, jintArray specs,
+                                                                jint codesId, jlongArray specs,
                                                                 jobjectArray ids) {
   try {
     if (specs == nullptr || ids == nullptr) {
@@ -56,30 +58,45 @@ Java_com_sherpaonnx_livePipeline_LiveStartNative_nativeAcquire(JNIEnv *env, jcla
       if (env->ExceptionCheck()) return nullptr;
     }
 
-    std::array<int32_t, StartLease::kMaxSpecs * so_live_start::kSpecStride> packed{};
+    std::array<int64_t, StartLease::kMaxSpecs * so_live_start::kSpecStride> packed{};
     if (static_cast<size_t>(packedLen) > packed.size()) {
       sherpaonnx::JniThrowCoded(env, kStartFailedCode,
                                 "Invalid start spec: packed length does not match the ids");
       return nullptr;
     }
+    static_assert(sizeof(jlong) == sizeof(int64_t), "jlong is 64 bits");
     if (packedLen > 0) {
-      env->GetIntArrayRegion(specs, 0, packedLen, reinterpret_cast<jint *>(packed.data()));
+      env->GetLongArrayRegion(specs, 0, packedLen, reinterpret_cast<jlong *>(packed.data()));
       if (env->ExceptionCheck()) return nullptr;
     }
 
     StartLease lease;
-    std::array<int32_t, StartLease::kMaxSpecs * so_live_start::kResultStride> result{};
-    const SoError err = so_live_start::Acquire(codesId, packed.data(),
-                                               static_cast<size_t>(packedLen), idStrings.data(),
-                                               count, &lease, result.data());
+    std::array<int64_t, StartLease::kMaxSpecs * so_live_start::kResultStride> result{};
+    const SoError err = so_live_start::Acquire(
+        codesId, packed.data(), static_cast<size_t>(packedLen), idStrings.data(), count, &lease,
+        result.data(), &so_pin_live, &so_unpin_live);
     if (so_throw_coded(env, err)) return nullptr;
 
+    // Until Kotlin holds the result the pins are ours: a failure below frees them (the lease
+    // drops the cursors).
+    auto dropPins = [&]() {
+      for (size_t i = 0; i < count; ++i) {
+        const int64_t pin = result[i * so_live_start::kResultStride + so_live_start::kResPin];
+        if (pin != 0) so_unpin_live(pin);
+      }
+    };
     const jsize resultLen = static_cast<jsize>(count * so_live_start::kResultStride);
-    jintArray out = env->NewIntArray(resultLen);
-    if (out == nullptr) return nullptr;  // OutOfMemoryError pending; the lease drops the cursors
-    env->SetIntArrayRegion(out, 0, resultLen, reinterpret_cast<const jint *>(result.data()));
-    if (env->ExceptionCheck()) return nullptr;
-    // Kotlin owns the cursors from here on.
+    jlongArray out = env->NewLongArray(resultLen);
+    if (out == nullptr) {  // OutOfMemoryError pending
+      dropPins();
+      return nullptr;
+    }
+    env->SetLongArrayRegion(out, 0, resultLen, reinterpret_cast<const jlong *>(result.data()));
+    if (env->ExceptionCheck()) {
+      dropPins();
+      return nullptr;
+    }
+    // Kotlin owns the cursors and pins from here on.
     for (size_t i = 0; i < count; ++i) lease.claimCursor(i);
     return out;
   } catch (const std::bad_alloc &) {

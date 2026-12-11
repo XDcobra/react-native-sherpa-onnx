@@ -4,6 +4,7 @@
 
 #include "AudioRegistry.h"
 #include "PaResample.h"
+#include "jni/audiobuffer/pinned_live.h"
 
 #include <string>
 #include <vector>
@@ -103,9 +104,6 @@ jint DrainInto(JNIEnv *env, jfloatArray out, jint outOffset, jint maxSamples, Dr
   }
   return ok ? copied : 0;
 }
-
-/** A pinned live entry: the entry outlives its id until [nativeUnpinLive]. */
-using PinnedLive = std::shared_ptr<PaLiveEntry>;
 
 }  // namespace
 
@@ -592,13 +590,13 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinLive(JNIEnv *env, 
   // 0: no such live buffer (released or moved). Every non-zero handle needs one nativeUnpinLive.
   auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
   if (!live) return 0;
-  return reinterpret_cast<jlong>(new PinnedLive(std::move(live)));
+  return static_cast<jlong>(so_pin_live(live));
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeUnpinLive(JNIEnv *, jclass,
                                                                      jlong handle) {
-  delete reinterpret_cast<PinnedLive *>(handle);
+  so_unpin_live(static_cast<int64_t>(handle));
 }
 
 JNIEXPORT jint JNICALL

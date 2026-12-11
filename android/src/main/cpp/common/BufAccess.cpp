@@ -1,5 +1,6 @@
 #include "BufAccess.h"
 
+#include <algorithm>
 #include <mutex>
 #include <utility>
 
@@ -345,6 +346,11 @@ std::string FailureMessage(const BufSpec &spec, const std::string &id, BufFail f
   return what + " " + id + " could not be acquired";
 }
 
+/** The sample of a start time: truncated, never negative. */
+int64_t StartSampleOf(double startUs, int sampleRate) {
+  return std::max<int64_t>(0, static_cast<int64_t>((startUs / 1e6) * static_cast<double>(sampleRate)));
+}
+
 SoError SpecError(size_t index, const char *why) {
   SoError err;
   err.fail = BufFail::Internal;
@@ -364,7 +370,8 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
   if (n > 0 && (specs == nullptr || ids == nullptr)) return SpecError(0, "no specs or ids");
 
   for (size_t i = 0; i < n; ++i) {
-    const BufSpec &spec = specs[i];
+    // A copy: a role that takes live or offline audio is rewritten once the id is classified.
+    BufSpec spec = specs[i];
     const std::string &id = ids[i];
     StartLease::Slot &slot = lease->slots_[i];
     slot = StartLease::Slot{};
@@ -375,6 +382,26 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
     if (spec.kind == BufKind::Invalid) {
       lease->reset();
       return SpecError(i, "invalid buffer kind");
+    }
+    if (spec.acceptOffline) {
+      if (spec.kind != BufKind::LiveAudio) {
+        lease->reset();
+        return SpecError(i, "only a live audio buffer may accept an offline one");
+      }
+      // Classify first, then check: an offline audio id takes the offline spec (no cursor, no
+      // state). Anything else stays live audio, whose check reports not found, moved or kind.
+      if (pa_get_offline_entry(id)) {
+        spec.kind = BufKind::OfflineAudio;
+        spec.need = Need::Any;
+        spec.openCursor = false;
+        slot.kind = spec.kind;
+      }
+    }
+    const bool hasStart = spec.startUs >= 0.0;  // NaN compares false: no start position
+    if (hasStart && !(spec.kind == BufKind::OfflineAudio ||
+                      (spec.kind == BufKind::LiveAudio && spec.openCursor))) {
+      lease->reset();
+      return SpecError(i, "a start position needs a live audio cursor or an offline audio buffer");
     }
     const bool cursorKind = spec.kind == BufKind::LiveAudio || spec.kind == BufKind::LiveText;
     if (spec.openCursor && !cursorKind) {
@@ -398,6 +425,14 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
         if (e) {
           rate = e->sampleRate;
           channels = e->channelCount;
+          if (fail == BufFail::None && hasStart && slot.cursorId >= 0) {
+            // Clamped to the retained window: older samples are gone, newer ones not written yet.
+            const int64_t oldest = e->oldestAvailablePos();
+            const int64_t newest = std::max<int64_t>(oldest, e->totalSamplesWritten.load());
+            slot.startSample =
+                std::min(std::max(StartSampleOf(spec.startUs, rate), oldest), newest);
+            e->seekCursor(slot.cursorId, slot.startSample);
+          }
         }
         slot.entry = std::move(e);
         break;
@@ -408,6 +443,10 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
         if (e) {
           rate = e->sampleRate;
           channels = e->channelCount;
+          if (fail == BufFail::None && hasStart) {
+            slot.startSample = std::min<int64_t>(StartSampleOf(spec.startUs, rate),
+                                                 static_cast<int64_t>(e->numSamples()));
+          }
         }
         slot.entry = std::move(e);
         break;

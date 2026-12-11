@@ -122,7 +122,11 @@ describe('LiveStart row ABI between C++ and Kotlin', () => {
     expect(kotlinConst('RESULT_STRIDE')).toBe(wireConst('kResultStride'));
     expect(kotlinConst('FLAG_CURSOR')).toBe(wireConst('kFlagCursor'));
     expect(kotlinConst('FLAG_OPTIONAL')).toBe(wireConst('kFlagOptional'));
-    // Column order: kind, role, need, rate, channels, flags, codes id.
+    expect(kotlinConst('FLAG_PIN')).toBe(wireConst('kFlagPin'));
+    expect(kotlinConst('FLAG_ACCEPT_OFFLINE')).toBe(
+      wireConst('kFlagAcceptOffline')
+    );
+    // Column order: kind, role, need, rate, channels, flags, codes id, start time bits.
     const cols = [
       'kColKind',
       'kColRole',
@@ -131,23 +135,42 @@ describe('LiveStart row ABI between C++ and Kotlin', () => {
       'kColChannels',
       'kColFlags',
       'kColCodes',
+      'kColStartUs',
     ].map(wireConst);
-    expect(cols).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    const pack =
-      /out\[row\] = b\.kind[\s\S]*?out\[row \+ 6\] = b\.codesId/.exec(
-        liveStartKotlin
-      )?.[0];
+    expect(cols).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const pack = /out\[row\] = b\.kind[\s\S]*?out\[row \+ 7\] = [^\n]+/.exec(
+      liveStartKotlin
+    )?.[0];
     expect(pack).toBeDefined();
     const order = [
       ...pack!.matchAll(/out\[row(?: \+ (\d))?\] = ([^\n]+)/g),
     ].map((m) => [Number(m[1] ?? 0), m[2]!.trim()] as const);
-    expect(order.map(([i]) => i)).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(order[0]![1]).toBe('b.kind');
-    expect(order[1]![1]).toBe('b.role');
-    expect(order[2]![1]).toBe('b.need');
+    expect(order.map(([i]) => i)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(order[0]![1]).toBe('b.kind.toLong()');
+    expect(order[1]![1]).toBe('b.role.toLong()');
+    expect(order[2]![1]).toBe('b.need.toLong()');
     expect(order[3]![1]).toContain('sampleRates');
-    expect(order[4]![1]).toBe('b.channels');
-    expect(order[5]![1]).toContain('FLAG_CURSOR');
-    expect(order[6]![1]).toBe('b.codesId');
+    expect(order[4]![1]).toBe('b.channels.toLong()');
+    expect(order[5]![1]).toContain('flagsOf(b)');
+    expect(order[6]![1]).toBe('b.codesId.toLong()');
+    expect(order[7]![1]).toContain('toRawBits()');
+    // Result columns: cursor, rate, kind, pin, start sample.
+    expect(
+      [
+        'kResCursor',
+        'kResSampleRate',
+        'kResKind',
+        'kResPin',
+        'kResStartSample',
+      ].map(wireConst)
+    ).toEqual(
+      [
+        'RES_CURSOR',
+        'RES_SAMPLE_RATE',
+        'RES_KIND',
+        'RES_PIN',
+        'RES_START_SAMPLE',
+      ].map(kotlinConst)
+    );
   });
 });
