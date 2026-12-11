@@ -21,6 +21,7 @@ import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
@@ -743,13 +744,16 @@ internal class SherpaOnnxSeparationHelper(
     /** The shared start check takes at most 16 buffers: the input audio, the segment buffer and the stems. */
     const val MAX_LIVE_STEMS = 14
 
-    /** Live audio in, the live segment buffer, then [stems] live audio outs. */
+    /** Live audio in, the live segment buffer, then [stems] live audio outs; in and outs recording. */
     fun separationStart(stems: Int): LiveStartSpec =
       LiveStartSpec(
         StartCodesId.Separation,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
-        *Array(stems) { LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT) },
+        // Every stem runs at the input's rate (the worker writes each segment at the input's rate).
+        *Array(stems) {
+          LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT, LiveBufNeed.RECORDING, rateOf = 0)
+        },
       )
 
     @JvmStatic

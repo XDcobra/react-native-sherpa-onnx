@@ -618,16 +618,19 @@ static NSString *const kOfflineSeparationOomMessage =
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
-  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
-  // segments). In-roles first: audio in, segment in, then one audio out per stem.
+  // Buffers, in one shared check (lookup, moved, kind, state, rate; no cursor: the worker reads
+  // committed segments). In-roles first: audio in, segment in, then one audio out per stem; in
+  // and outs record, every stem runs at the input's rate (the worker writes each segment at it).
   std::vector<BufSpec> specs;
   std::vector<std::string> ids;
-  specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::In});
+  specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording});
   ids.push_back(audioInId);
   specs.push_back({sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any});
   ids.push_back(segmentBufferIdStr);
   for (const auto &outIdStr : audioOutIds) {
-    specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::Out});
+    BufSpec stem{sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording};
+    stem.rateOf = 0;
+    specs.push_back(stem);
     ids.push_back(outIdStr);
   }
   StartLease lease;

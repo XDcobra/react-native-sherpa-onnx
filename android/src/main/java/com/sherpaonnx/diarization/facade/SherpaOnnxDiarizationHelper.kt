@@ -24,6 +24,7 @@ import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.withLiveStart
+import java.util.concurrent.ConcurrentHashMap
 
 internal class SherpaOnnxDiarizationHelper(
   @Suppress("UnusedPrivateProperty")
@@ -36,6 +37,9 @@ internal class SherpaOnnxDiarizationHelper(
   ) -> HashMap<String, Any>?,
 ) {
   private val runner = InstanceSerialRunner("sherpa-diarization")
+
+  /** The model sample rate of each streaming instance (its init result); a start checks it. */
+  private val streamingSampleRates = ConcurrentHashMap<String, Int>()
 
   fun shutdown() {
     runner.shutdownNow()
@@ -700,7 +704,10 @@ internal class SherpaOnnxDiarizationHelper(
         val map = Arguments.createMap()
         map.putBoolean("success", true)
         ProviderErrors.putExecutionProvider(map, result)
-        (result["sampleRate"] as? Number)?.toInt()?.let { map.putInt("sampleRate", it) }
+        (result["sampleRate"] as? Number)?.toInt()?.let {
+          map.putInt("sampleRate", it)
+          if (it > 0) streamingSampleRates[instanceId] = it else streamingSampleRates.remove(instanceId)
+        }
         (result["maxSpeakers"] as? Number)?.toInt()?.let { map.putInt("maxSpeakers", it) }
         (result["feedSamples"] as? Number)?.toInt()?.let { map.putInt("feedSamples", it) }
         (result["strideSamples"] as? Number)?.toInt()?.let { map.putInt("strideSamples", it) }
@@ -760,7 +767,13 @@ internal class SherpaOnnxDiarizationHelper(
       return
     }
 
-    promise.withLiveStart(DIARIZATION_START, arrayOf(audioInBufferId, segmentsOutBufferId)) { lease ->
+    // The input runs at the model's rate (0 when the init reported none: any rate).
+    val modelRate = streamingSampleRates[instanceId] ?: 0
+    promise.withLiveStart(
+      DIARIZATION_START,
+      arrayOf(audioInBufferId, segmentsOutBufferId),
+      intArrayOf(modelRate, 0),
+    ) { lease ->
       val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }
         ?.getDouble("chunkSize")?.toInt() ?: 4096
 
@@ -873,6 +886,7 @@ internal class SherpaOnnxDiarizationHelper(
     runner.run("streamingDiarization:$instanceId") {
       try {
         nativeReleaseStreamingDiarization(instanceId)
+        streamingSampleRates.remove(instanceId)
         promise.resolve(null)
       } catch (e: Exception) {
         promise.reject(
@@ -998,7 +1012,7 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   private companion object {
-    /** Live audio in (cursor) and live segment out, both recording. */
+    /** Live audio in (cursor, the model's rate) and live segment out, both recording. */
     private val DIARIZATION_START =
       LiveStartSpec(
         StartCodesId.Diarization,

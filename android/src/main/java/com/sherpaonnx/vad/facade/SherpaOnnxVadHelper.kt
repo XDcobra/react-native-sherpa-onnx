@@ -53,7 +53,7 @@ class SherpaOnnxVadHelper(
   companion object {
     private const val TAG = "SherpaOnnx:vad"
 
-    /** Live audio in (cursor) and live segment out, both recording. */
+    /** Live audio in (cursor, the model's rate) and live segment out, both recording. */
     private val VAD_START =
       LiveStartSpec(
         StartCodesId.Vad,
@@ -517,7 +517,12 @@ class SherpaOnnxVadHelper(
       promise.reject(VadErrorCodes.BUFFER_KIND_MISMATCH, "segmentOutBufferId must be a live segment buffer")
       return
     }
-    promise.withLiveStart(VAD_START, arrayOf(audioInBufferId, segmentOutBufferId)) { lease ->
+    // The input runs at the model's rate.
+    promise.withLiveStart(
+      VAD_START,
+      arrayOf(audioInBufferId, segmentOutBufferId),
+      intArrayOf(cfg.sampleRate, 0),
+    ) { lease ->
       val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()
         ?: 512
       val oldPid = instancePipeline[instanceId]

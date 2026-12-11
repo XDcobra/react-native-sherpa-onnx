@@ -171,10 +171,12 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   std::string audioInIdStr = [audioInBufferId UTF8String];
   std::string segmentsOutIdStr = [segmentsOutBufferId UTF8String];
 
-  // Buffers, in one shared check (lookup, moved, state) that also opens the input cursor. It
-  // holds no lock when it returns.
+  // Buffers, in one shared check (lookup, moved, state, the input at the model's rate) that also
+  // opens the input cursor. It holds no lock when it returns.
+  const int modelSampleRate = wrapper->getSampleRate();
   const BufSpec specs[] = {
-      {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
+      {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
+       {modelSampleRate > 0 ? modelSampleRate : 0, 0}, /*openCursor=*/true},
       {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording},
   };
   const std::string ids[] = {audioInIdStr, segmentsOutIdStr};
@@ -185,7 +187,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
   }
 
   DiarizationStreamingPipelineWorker::Config config;
-  config.sampleRate = wrapper->getSampleRate();
+  config.sampleRate = modelSampleRate;
   config.chunkSize = options[@"chunkSize"] ? [options[@"chunkSize"] intValue] : 4096;
   config.sourceAudioBufferId = audioInIdStr;
   config.segmentOutBufferId = segmentsOutIdStr;

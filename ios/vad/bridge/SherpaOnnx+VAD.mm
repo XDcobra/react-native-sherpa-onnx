@@ -469,10 +469,11 @@ void RejectFinishedVadControl(
     reject(@"VAD_BUFFER_KIND_MISMATCH", @"VAD live pipeline requires live audio + live segment buffers", nil);
     return;
   }
-  // Buffers, in one shared check (lookup, moved, state) that also opens the input cursor. It
-  // holds no lock when it returns.
+  // Buffers, in one shared check (lookup, moved, state, the input at the model's rate) that also
+  // opens the input cursor. It holds no lock when it returns.
   const BufSpec specs[] = {
-    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {cfg.sampleRate, 0},
+     /*openCursor=*/true},
     {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording},
   };
   const std::string ids[] = {aid, sid};

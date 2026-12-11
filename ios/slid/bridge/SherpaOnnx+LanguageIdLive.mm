@@ -74,13 +74,15 @@
   if (targetOpt != nil && [targetOpt length] > 0) {
     targetSegmentsOutIdStr = [targetOpt UTF8String];
   }
-  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
-  // segments). In-roles first: audio in, segment in, text out, the optional target segments.
+  // Buffers, in one shared check (lookup, moved, kind, state; no cursor: the worker reads
+  // committed segments). In-roles first: audio in, segment in, text out, the optional target
+  // segments; the audio in and the outputs record.
   const BufSpec specs[] = {
-    {sobuf::BufKind::LiveAudio, sobuf::Role::In},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording},
     {sobuf::BufKind::LiveSeg, sobuf::Role::In},
-    {sobuf::BufKind::LiveText, sobuf::Role::Out},
-    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Any, {}, false, /*optional=*/true},
+    {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording, {}, false,
+     /*optional=*/true},
   };
   const std::string ids[] = {audioInIdStr, segmentBufferIdStr, textOutIdStr, targetSegmentsOutIdStr};
   StartLease lease;

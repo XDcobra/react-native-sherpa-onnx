@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
@@ -157,17 +158,17 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
 
   companion object {
     /**
-     * Live audio in, the live segment buffer the attached segmentation engine commits to, live
-     * text out and the optional target segments out. No cursor: the worker reads committed
-     * segments. One not-found code for every role (today's).
+     * Live audio in (recording), the live segment buffer the attached segmentation engine commits
+     * to, live text out and the optional target segments out (recording). No cursor: the worker
+     * reads committed segments.
      */
     private val AUDIO_TAGGING_START =
       LiveStartSpec(
         StartCodesId.AudioTagging,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
-        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT),
-        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, optional = true),
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING, optional = true),
       )
   }
 }

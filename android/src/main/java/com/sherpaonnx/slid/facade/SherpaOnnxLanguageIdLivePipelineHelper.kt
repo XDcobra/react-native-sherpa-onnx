@@ -145,17 +145,17 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
 
   companion object {
     /**
-     * Live audio in, the live segment buffer the attached segmentation engine commits to, live
-     * text out and the optional target segments out. No cursor: the worker reads committed
-     * segments. One not-found code for every role (today's).
+     * Live audio in (recording), the live segment buffer the attached segmentation engine commits
+     * to, live text out and the optional target segments out (recording). No cursor: the worker
+     * reads committed segments.
      */
     private val LANGUAGE_ID_START =
       LiveStartSpec(
         StartCodesId.LanguageId,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
-        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT),
-        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, optional = true),
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING, optional = true),
       )
   }
 }

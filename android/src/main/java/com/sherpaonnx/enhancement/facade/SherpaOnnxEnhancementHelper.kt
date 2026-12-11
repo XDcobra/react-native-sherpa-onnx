@@ -797,12 +797,10 @@ internal class SherpaOnnxEnhancementHelper(
     private val ENHANCEMENT_OFFLINE_LIVE_START =
       LiveStartSpec(
         StartCodesId.Enhancement,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
-        LiveBufferSpec(
-          LiveBufKind.LIVE_SEG,
-          LiveBufRole.IN,
-        ),
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
+        // The output runs at the input's rate (the worker writes each segment at the input's rate).
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT, LiveBufNeed.RECORDING, rateOf = 0),
       )
 
     /** Live audio in (cursor, denoiser rate) and live audio out, both recording. */

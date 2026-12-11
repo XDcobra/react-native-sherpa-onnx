@@ -470,12 +470,15 @@ static NSString *const kOfflineEnhancementOomMessage =
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
-  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
-  // segments). In-roles first: audio in, segment in, audio out.
+  // Buffers, in one shared check (lookup, moved, kind, state, rate; no cursor: the worker reads
+  // committed segments). In-roles first: audio in, segment in, audio out; in and out record, the
+  // out runs at the input's rate (the worker writes each segment at the input's rate).
+  BufSpec audioOut{sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording};
+  audioOut.rateOf = 0;
   const BufSpec specs[] = {
-    {sobuf::BufKind::LiveAudio, sobuf::Role::In},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording},
     {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any},
-    {sobuf::BufKind::LiveAudio, sobuf::Role::Out},
+    audioOut,
   };
   const std::string ids[] = {audioInId, segmentBufferIdStr, audioOutId};
   StartLease lease;

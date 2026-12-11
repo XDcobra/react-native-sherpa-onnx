@@ -87,12 +87,12 @@
     return;
   }
 
-  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
-  // segments). In-roles first: audio in, segment in, segments out.
+  // Buffers, in one shared check (lookup, moved, kind, state; no cursor: the worker reads
+  // committed segments). In-roles first: audio in, segment in, segments out; in and out record.
   const BufSpec specs[] = {
-    {sobuf::BufKind::LiveAudio, sobuf::Role::In},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording},
     {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any},
-    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Any},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording},
   };
   const std::string ids[] = {audioInIdStr, segmentBufferIdStr, segmentsOutIdStr};
   StartLease lease;

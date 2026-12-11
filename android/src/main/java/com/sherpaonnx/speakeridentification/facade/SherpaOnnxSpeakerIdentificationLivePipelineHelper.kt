@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
@@ -134,21 +135,15 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
     private const val ERR_INVALID = "SPEAKER_IDENTIFICATION_INVALID_ARGUMENT"
 
     /**
-     * Live audio in, the live segment buffer the attached segmentation engine commits to, and the
-     * live segments out. No cursor: the worker reads committed segments.
+     * Live audio in (recording), the live segment buffer the attached segmentation engine commits
+     * to, and the live segments out (recording). No cursor: the worker reads committed segments.
      */
     private val SPEAKER_IDENTIFICATION_START =
       LiveStartSpec(
         StartCodesId.SpeakerIdentification,
-        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
-        LiveBufferSpec(
-          LiveBufKind.LIVE_SEG,
-          LiveBufRole.IN,
-        ),
-        LiveBufferSpec(
-          LiveBufKind.LIVE_SEG,
-          LiveBufRole.OUT,
-        ),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )
     private const val ERR_START_FAILED = "SPEAKER_IDENTIFICATION_LABEL_FAILED"
   }
