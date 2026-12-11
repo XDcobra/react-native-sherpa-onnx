@@ -138,7 +138,10 @@ export interface OrchestrationConfig {
   /**
    * Stops the run. Checked before the first segment, before each segment and
    * before each retry. A segment that is already running in native code
-   * finishes first (segment granularity). On abort the run releases its
+   * finishes first (segment granularity), except where the feature hands the
+   * signal to the native call: TTS then stops after the current chunk of the
+   * model (for ZipVoice after the current flow-matching step, for most other
+   * models after the current sentence). On abort the run releases its
    * temporary and output buffers and rejects with
    * {@link OrchestrationCancelledError} (`code: 'ORCHESTRATION_CANCELLED'`).
    * If the signal aborts while the last segment runs, the run still resolves.
