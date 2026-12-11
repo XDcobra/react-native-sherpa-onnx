@@ -345,16 +345,15 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
   try {
     const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
     PaOfflineSampleView view;
-    std::string errCode;
-    std::string errMsg;
-    if (!JniAcquireOfflinePcm(env, bufferId, -1, -1, &view, &errCode, &errMsg) ||
-        view.data == nullptr || view.count == 0 || view.sampleRate <= 0) {
-      LOGE(
-          "nativeProcessSeparationFromBuffer: invalid input instanceId=%s code=%s msg=%s",
-          instanceIdStr.c_str(),
-          errCode.c_str(),
-          errMsg.c_str()
-      );
+    // The coded failure of the buffer itself (missing, file changed, bad range).
+    if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
+                                     "SEPARATION_BUFFER_NOT_FOUND")) {
+      return nullptr;
+    }
+    if (view.data == nullptr || view.count == 0 || view.sampleRate <= 0) {
+      sherpaonnx::JniThrowCoded(env, "SEPARATION_BUFFER_EMPTY",
+                                "Input offline audio buffer is empty: " +
+                                    JniOfflineBufferId(env, bufferId));
       return nullptr;
     }
     const int32_t n = static_cast<int32_t>(view.count);

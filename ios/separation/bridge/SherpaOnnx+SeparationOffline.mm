@@ -6,6 +6,7 @@
 
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
+#include "OfflineAudioViewError.h"
 #include "SoReject.h"
 #include "PaAdoptProducerAudio.h"
 #include "sherpa-onnx-separation-wrapper.h"
@@ -397,8 +398,14 @@ static NSString *const kOfflineSeparationOomMessage =
     try {
       std::string pcmErrCode;
       std::string pcmErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg) ||
-          pcmView.count == 0 || pcmView.data == nullptr) {
+      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
+        // Missing: SEPARATION_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("SEPARATION_BUFFER_NOT_FOUND", audioInId,
+                                                     pcmErrCode, pcmErrMsg),
+                         reject);
+        return;
+      }
+      if (pcmView.count == 0 || pcmView.data == nullptr) {
         reject(@"SEPARATION_BUFFER_EMPTY",
                [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
                nil);

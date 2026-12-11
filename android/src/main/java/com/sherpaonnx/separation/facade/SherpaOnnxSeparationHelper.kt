@@ -1,5 +1,6 @@
 package com.sherpaonnx.separation.facade
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -415,6 +416,9 @@ internal class SherpaOnnxSeparationHelper(
         "separateOfflineAudioBuffers ok: instanceId=$instanceId",
       )
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      // The input buffer itself failed (missing, empty, file changed in place).
+      promise.reject(e.code, e.message, e)
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed", e)
       promise.reject(
