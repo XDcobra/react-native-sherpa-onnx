@@ -73,6 +73,12 @@ jobs:
             cmake --build . --target bufaccess_host_test
           fi
 
+      # ThreadSanitizer aborts at startup on kernels with high ASLR entropy (the Ubuntu 24.04
+      # runner image), so lower it before the TSan run.
+      - name: Lower ASLR entropy for ThreadSanitizer
+        if: ${{ matrix.sanitize == 'thread' }}
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
       - name: Run host tests
         working-directory: ${{ github.workspace }}
         env:
