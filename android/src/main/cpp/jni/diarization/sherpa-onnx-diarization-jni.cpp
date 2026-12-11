@@ -252,6 +252,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
     jboolean computeConfidence,
     jfloat minDurationOn,
     jfloat minDurationOff,
+    jfloat minActiveRatio,
     jint numThreads,
     jstring provider,
     jboolean debug
@@ -283,6 +284,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
         computeConfidence == JNI_TRUE,
         minDurationOn,
         minDurationOff,
+        minActiveRatio,
         numThreads > 0 ? numThreads : 1,
         providerOpt,
         debug == JNI_TRUE

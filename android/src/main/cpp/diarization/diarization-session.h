@@ -20,6 +20,12 @@ struct DiarizationInitConfig {
   std::string segmentation_model;
   std::string embedding_model;
   float window_shift_ratio = 0.1f;
+  /**
+   * Minimum clean-speech share of the segmentation window an embedding needs to take part in the
+   * clustering; the others are assigned to the nearest centroid. In [0, 1], 0 disables the filter
+   * (upstream v2.0.4 default 0.2).
+   */
+  float min_active_ratio = 0.2f;
   int32_t num_clusters = -1;
   float threshold = 0.5f;
   /** Default false — upstream FastClusteringConfig.compute_confidence parity. */
@@ -120,6 +126,9 @@ class DiarizationSession {
   std::vector<std::vector<SampleRange>> embedding_sample_ranges_;
   FloatMatrix embedding_matrix_;
   std::vector<int32_t> last_cluster_labels_;
+  /** Rows of embedding_matrix_ the last clustering ran on (the others were only assigned). */
+  std::vector<uint8_t> last_clustered_rows_;
+  float min_active_ratio_ = 0.2f;
   std::vector<DiarizationSegment> last_segments_;
   std::unordered_map<int32_t, int32_t> last_speaker_map_;
   int32_t last_num_samples_ = 0;

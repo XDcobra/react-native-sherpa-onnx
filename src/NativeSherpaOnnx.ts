@@ -156,6 +156,7 @@ export type DiarizationInitBridgeOptions = {
   computeConfidence?: boolean;
   minDurationOnMs?: number;
   minDurationOffMs?: number;
+  minActiveRatio?: number;
   numThreads?: number;
   provider?: string;
   debug?: boolean;

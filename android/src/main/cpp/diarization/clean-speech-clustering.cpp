@@ -29,19 +29,14 @@ double Dot(const float* a, const float* b, int32_t dim) {
   return dot;
 }
 
-}  // namespace
-
-std::vector<int32_t> ClusterWithCleanSpeechFilter(
-    const AgglomerativeClusterer& clusterer, float* features, int32_t num_rows,
-    int32_t num_cols,
-    const std::vector<std::vector<SampleRange>>& sample_ranges,
-    int32_t num_samples, int32_t window_size,
-    std::vector<float>* silhouettes) {
-  if (features == nullptr || num_rows <= 0 || num_cols <= 0) {
-    return clusterer.Cluster(features, num_rows, num_cols, silhouettes);
-  }
-
-  const int32_t min_samples = static_cast<int32_t>(0.2 * window_size);
+// Rows with enough clean speech; the filter applies only when this is a proper subset that is
+// larger than max(2, num_clusters).
+std::vector<int32_t> KeptRows(
+    const std::vector<std::vector<SampleRange>>& sample_ranges, int32_t num_rows,
+    int32_t num_samples, int32_t window_size, float min_active_ratio,
+    int32_t num_clusters) {
+  const double ratio = std::min(1.0, std::max(0.0, static_cast<double>(min_active_ratio)));
+  const int32_t min_samples = static_cast<int32_t>(ratio * window_size);
   std::vector<int32_t> keep;
   for (int32_t i = 0; i != num_rows; ++i) {
     int32_t clean = 0;
@@ -54,10 +49,103 @@ std::vector<int32_t> ClusterWithCleanSpeechFilter(
       keep.push_back(i);
     }
   }
-
   const int32_t num_keep = static_cast<int32_t>(keep.size());
-  if (num_keep == num_rows ||
-      num_keep <= std::max(2, clusterer.config().num_clusters)) {
+  if (num_keep == num_rows || num_keep <= std::max(2, num_clusters)) {
+    keep.clear();
+    for (int32_t i = 0; i != num_rows; ++i) {
+      keep.push_back(i);
+    }
+  }
+  return keep;
+}
+
+}  // namespace
+
+std::vector<uint8_t> SelectClusteredRows(
+    const std::vector<std::vector<SampleRange>>& sample_ranges,
+    int32_t num_rows, int32_t num_samples, int32_t window_size,
+    float min_active_ratio, int32_t num_clusters) {
+  std::vector<uint8_t> mask(static_cast<size_t>(std::max(0, num_rows)), 0);
+  for (int32_t i : KeptRows(sample_ranges, num_rows, num_samples, window_size,
+                            min_active_ratio, num_clusters)) {
+    mask[static_cast<size_t>(i)] = 1;
+  }
+  return mask;
+}
+
+std::vector<float> ComputeLabelCentroids(
+    const float* features, int32_t num_rows, int32_t num_cols,
+    const std::vector<int32_t>& labels, const std::vector<uint8_t>& clustered_rows,
+    int32_t num_labels, std::vector<uint8_t>* present) {
+  const size_t cols = static_cast<size_t>(std::max(0, num_cols));
+  std::vector<float> out(static_cast<size_t>(std::max(0, num_labels)) * cols, 0.f);
+  if (present != nullptr) {
+    present->assign(static_cast<size_t>(std::max(0, num_labels)), 0);
+  }
+  if (features == nullptr || num_rows <= 0 || num_cols <= 0 || num_labels <= 0) {
+    return out;
+  }
+  std::vector<float> row(cols);
+  std::vector<int32_t> kept_count(static_cast<size_t>(num_labels), 0);
+  std::vector<int32_t> all_count(static_cast<size_t>(num_labels), 0);
+  std::vector<float> all_sum(out.size(), 0.f);
+  for (int32_t i = 0; i != num_rows; ++i) {
+    const int32_t c =
+        static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : -1;
+    if (c < 0 || c >= num_labels) {
+      continue;
+    }
+    std::copy(features + static_cast<size_t>(i) * cols,
+              features + (static_cast<size_t>(i) + 1) * cols, row.begin());
+    NormalizeRow(row.data(), num_cols);
+    float* all = all_sum.data() + static_cast<size_t>(c) * cols;
+    for (size_t d = 0; d != cols; ++d) {
+      all[d] += row[d];
+    }
+    all_count[static_cast<size_t>(c)] += 1;
+    const size_t iu = static_cast<size_t>(i);
+    if (iu < clustered_rows.size() && clustered_rows[iu] != 0) {
+      float* kept = out.data() + static_cast<size_t>(c) * cols;
+      for (size_t d = 0; d != cols; ++d) {
+        kept[d] += row[d];
+      }
+      kept_count[static_cast<size_t>(c)] += 1;
+    }
+  }
+  for (int32_t c = 0; c != num_labels; ++c) {
+    const size_t cu = static_cast<size_t>(c);
+    const bool use_kept = kept_count[cu] > 0;
+    const int32_t n = use_kept ? kept_count[cu] : all_count[cu];
+    if (n <= 0) {
+      continue;
+    }
+    float* dst = out.data() + cu * cols;
+    const float* src = use_kept ? dst : all_sum.data() + cu * cols;
+    for (size_t d = 0; d != cols; ++d) {
+      dst[d] = src[d] / static_cast<float>(n);
+    }
+    if (present != nullptr) {
+      (*present)[cu] = 1;
+    }
+  }
+  return out;
+}
+
+std::vector<int32_t> ClusterWithCleanSpeechFilter(
+    const AgglomerativeClusterer& clusterer, float* features, int32_t num_rows,
+    int32_t num_cols,
+    const std::vector<std::vector<SampleRange>>& sample_ranges,
+    int32_t num_samples, int32_t window_size, float min_active_ratio,
+    std::vector<float>* silhouettes) {
+  if (features == nullptr || num_rows <= 0 || num_cols <= 0) {
+    return clusterer.Cluster(features, num_rows, num_cols, silhouettes);
+  }
+
+  const std::vector<int32_t> keep =
+      KeptRows(sample_ranges, num_rows, num_samples, window_size, min_active_ratio,
+               clusterer.config().num_clusters);
+  const int32_t num_keep = static_cast<int32_t>(keep.size());
+  if (num_keep == num_rows) {
     return clusterer.Cluster(features, num_rows, num_cols, silhouettes);
   }
 
@@ -110,7 +198,8 @@ std::vector<int32_t> ClusterWithCleanSpeechFilter(
     }
   }
 
-  const bool with_silhouettes = silhouettes != nullptr && !kept_silhouettes.empty();
+  const bool with_silhouettes =
+      silhouettes != nullptr && !kept_silhouettes.empty();
   if (silhouettes != nullptr) {
     silhouettes->clear();
   }

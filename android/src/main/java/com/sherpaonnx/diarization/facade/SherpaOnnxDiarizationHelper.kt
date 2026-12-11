@@ -91,6 +91,7 @@ internal class SherpaOnnxDiarizationHelper(
     // Policy thresholds cross the bridge in ms; sherpa takes seconds.
     val minDurationOn = (optDouble(options, "minDurationOnMs", 300.0) / 1000.0).toFloat()
     val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
+    val minActiveRatio = optDouble(options, "minActiveRatio", 0.2).toFloat()
     val numThreads = optDouble(options, "numThreads", 1.0).toInt().coerceAtLeast(1)
     val provider = options.getString("provider")?.trim()?.takeIf { it.isNotEmpty() }
     val debug =
@@ -108,6 +109,7 @@ internal class SherpaOnnxDiarizationHelper(
           computeConfidence,
           minDurationOn,
           minDurationOff,
+          minActiveRatio,
           numThreads,
           provider,
           debug,
@@ -1072,6 +1074,7 @@ internal class SherpaOnnxDiarizationHelper(
       computeConfidence: Boolean,
       minDurationOn: Float,
       minDurationOff: Float,
+      minActiveRatio: Float,
       numThreads: Int,
       provider: String?,
       debug: Boolean,

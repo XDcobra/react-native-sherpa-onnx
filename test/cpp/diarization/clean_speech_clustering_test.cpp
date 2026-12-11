@@ -11,6 +11,7 @@ namespace {
 
 constexpr int32_t kWindow = 1000;  // 20% = 200 samples
 constexpr int32_t kNumSamples = 100000;
+constexpr float kRatio = 0.2f;  // upstream default
 
 std::vector<SampleRange> Ranges(int32_t clean_samples) {
   return {{0, clean_samples}};
@@ -36,7 +37,7 @@ TEST(DiarizationCleanSpeechClustering, ShortRowsGoToNearestCentroidNotIntoCluste
   std::vector<std::vector<SampleRange>> ranges = {
       Ranges(500), Ranges(500), Ranges(500), Ranges(500), Ranges(50), Ranges(199)};
   auto labels = ClusterWithCleanSpeechFilter(clusterer, f.data(), 6, 2, ranges,
-                                             kNumSamples, kWindow);
+                                             kNumSamples, kWindow, kRatio);
   ASSERT_EQ(labels.size(), 6u);
   EXPECT_EQ(labels[0], labels[1]);
   EXPECT_EQ(labels[2], labels[3]);
@@ -61,7 +62,7 @@ TEST(DiarizationCleanSpeechClustering, OutlierShortRowDoesNotCreateCluster) {
   EXPECT_EQ(max_without, 2);  // clustered alone: three clusters
 
   auto labels = ClusterWithCleanSpeechFilter(clusterer, f.data(), 5, 3, ranges,
-                                             kNumSamples, kWindow);
+                                             kNumSamples, kWindow, kRatio);
   int32_t max_with = *std::max_element(labels.begin(), labels.end());
   EXPECT_EQ(max_with, 1);  // two clusters, the outlier joined one of them
 }
@@ -74,7 +75,7 @@ TEST(DiarizationCleanSpeechClustering, AllRowsPassMatchesPlainClustering) {
   std::vector<float> b = a;
   std::vector<std::vector<SampleRange>> ranges(4, Ranges(400));
   auto filtered = ClusterWithCleanSpeechFilter(clusterer, a.data(), 4, 2, ranges,
-                                               kNumSamples, kWindow);
+                                               kNumSamples, kWindow, kRatio);
   EXPECT_EQ(filtered, clusterer.Cluster(b.data(), 4, 2));
 }
 
@@ -87,7 +88,7 @@ TEST(DiarizationCleanSpeechClustering, TooFewCleanRowsClustersEverything) {
   // two clean rows: not more than max(2, num_clusters)
   std::vector<std::vector<SampleRange>> ranges = {Ranges(400), Ranges(400), Ranges(10), Ranges(10)};
   auto filtered = ClusterWithCleanSpeechFilter(clusterer, a.data(), 4, 2, ranges,
-                                               kNumSamples, kWindow);
+                                               kNumSamples, kWindow, kRatio);
   EXPECT_EQ(filtered, clusterer.Cluster(b.data(), 4, 2));
 }
 
@@ -100,21 +101,89 @@ TEST(DiarizationCleanSpeechClustering, NumClustersGivenRaisesTheKeepFloor) {
   std::vector<float> b = a;
   std::vector<std::vector<SampleRange>> ranges = {Ranges(400), Ranges(400), Ranges(400), Ranges(10), Ranges(10)};
   auto filtered = ClusterWithCleanSpeechFilter(clusterer, a.data(), 5, 3, ranges,
-                                               kNumSamples, kWindow);
+                                               kNumSamples, kWindow, kRatio);
   EXPECT_EQ(filtered, clusterer.Cluster(b.data(), 5, 3));
 }
 
 TEST(DiarizationCleanSpeechClustering, RangesAreClampedToAudioLength) {
   ClusteringConfig cfg;
+  cfg.threshold = 0.5f;
   AgglomerativeClusterer clusterer(cfg);
-  std::vector<float> a = {1.f, 0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 1.f};
-  // Range reaches past the audio end: only 100 samples count, below the 200 minimum.
+  // Rows 0..2 are clean (A, A, B); row 3 is an outlier on a third axis.
+  std::vector<float> f = {1.f, 0.f, 0.f, 0.95f, 0.05f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+  // Row 3's range reaches past the audio end: only 100 samples count, below the 200 minimum.
+  // Without the clamp it would count 4100 samples, pass the filter and form its own cluster.
   std::vector<std::vector<SampleRange>> ranges = {Ranges(400), Ranges(400), Ranges(400),
                                                   {{900, 5000}}};
-  auto labels = ClusterWithCleanSpeechFilter(clusterer, a.data(), 4, 2, ranges, 1000, kWindow);
-  // 3 clean rows (> 2) so the filter path runs: row 3 is assigned to a centroid.
+  auto labels = ClusterWithCleanSpeechFilter(clusterer, f.data(), 4, 3, ranges, 1000,
+                                             kWindow, kRatio);
   ASSERT_EQ(labels.size(), 4u);
-  EXPECT_EQ(labels[3], labels[1]);
+  EXPECT_EQ(*std::max_element(labels.begin(), labels.end()), 1);  // outlier did not take a cluster
+  EXPECT_TRUE(labels[3] == labels[0] || labels[3] == labels[2]);
+}
+
+TEST(DiarizationCleanSpeechClustering, ZeroRatioDisablesTheFilter) {
+  ClusteringConfig cfg;
+  cfg.threshold = 0.5f;
+  AgglomerativeClusterer clusterer(cfg);
+  std::vector<float> f = {1.f, 0.f, 0.f, 0.95f, 0.05f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+  std::vector<float> plain = f;
+  std::vector<std::vector<SampleRange>> ranges = {Ranges(400), Ranges(400), Ranges(400),
+                                                  Ranges(0)};
+  auto labels = ClusterWithCleanSpeechFilter(clusterer, f.data(), 4, 3, ranges, kNumSamples,
+                                             kWindow, 0.f);
+  EXPECT_EQ(labels, clusterer.Cluster(plain.data(), 4, 3));
+  EXPECT_EQ(*std::max_element(labels.begin(), labels.end()), 2);
+}
+
+TEST(DiarizationCleanSpeechClustering, HigherRatioFiltersMoreRows) {
+  ClusteringConfig cfg;
+  cfg.threshold = 0.5f;
+  AgglomerativeClusterer clusterer(cfg);
+  // Row 3 has 300 clean samples: kept at 0.2 (200), assigned at 0.5 (500).
+  std::vector<std::vector<SampleRange>> ranges = {Ranges(600), Ranges(600), Ranges(600),
+                                                  Ranges(300)};
+  std::vector<float> a = {1.f, 0.f, 0.f, 0.95f, 0.05f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+  std::vector<float> b = a;
+  auto low = ClusterWithCleanSpeechFilter(clusterer, a.data(), 4, 3, ranges, kNumSamples,
+                                          kWindow, 0.2f);
+  auto high = ClusterWithCleanSpeechFilter(clusterer, b.data(), 4, 3, ranges, kNumSamples,
+                                           kWindow, 0.5f);
+  EXPECT_EQ(*std::max_element(low.begin(), low.end()), 2);
+  EXPECT_EQ(*std::max_element(high.begin(), high.end()), 1);
+}
+
+TEST(DiarizationCleanSpeechClustering, SelectClusteredRowsMatchesTheFilter) {
+  std::vector<std::vector<SampleRange>> ranges = {Ranges(400), Ranges(400), Ranges(400),
+                                                  Ranges(10)};
+  EXPECT_EQ(SelectClusteredRows(ranges, 4, kNumSamples, kWindow, 0.2f, -1),
+            (std::vector<uint8_t>{1, 1, 1, 0}));
+  // Filter off, or too few clean rows for num_clusters: all rows are clustered.
+  EXPECT_EQ(SelectClusteredRows(ranges, 4, kNumSamples, kWindow, 0.f, -1),
+            (std::vector<uint8_t>{1, 1, 1, 1}));
+  EXPECT_EQ(SelectClusteredRows(ranges, 4, kNumSamples, kWindow, 0.2f, 3),
+            (std::vector<uint8_t>{1, 1, 1, 1}));
+}
+
+// The exported centroids leave the short rows out and are the mean of the normalized rows.
+TEST(DiarizationCleanSpeechClustering, LabelCentroidsUseClusteredRowsOnly) {
+  // dim 2, label 0 = rows 0,1,2 (row 2 short), label 1 = row 3 (short only).
+  std::vector<float> f = {2.f, 0.f, 0.f, 5.f, 0.f, 9.f, 0.f, 3.f};
+  std::vector<int32_t> labels = {0, 0, 0, 1};
+  std::vector<uint8_t> clustered = {1, 1, 0, 0};
+  std::vector<uint8_t> present;
+  auto c = ComputeLabelCentroids(f.data(), 4, 2, labels, clustered, 3, &present);
+  ASSERT_EQ(c.size(), 6u);
+  // Label 0: mean of (1,0) and (0,1); the short row 2, also along (0,1), is not counted.
+  EXPECT_FLOAT_EQ(c[0], 0.5f);
+  EXPECT_FLOAT_EQ(c[1], 0.5f);
+  // Label 1 has no clustered row: falls back to all of its rows.
+  EXPECT_FLOAT_EQ(c[2], 0.f);
+  EXPECT_FLOAT_EQ(c[3], 1.f);
+  // Label 2 has no rows.
+  EXPECT_EQ(present, (std::vector<uint8_t>{1, 1, 0}));
+  EXPECT_FLOAT_EQ(c[4], 0.f);
+  EXPECT_FLOAT_EQ(c[5], 0.f);
 }
 
 TEST(DiarizationCleanSpeechClustering, SilhouettesCoverAssignedRows) {
@@ -127,7 +196,7 @@ TEST(DiarizationCleanSpeechClustering, SilhouettesCoverAssignedRows) {
                                                   Ranges(500), Ranges(50),  Ranges(50)};
   std::vector<float> sil;
   auto labels = ClusterWithCleanSpeechFilter(clusterer, f.data(), 6, 2, ranges,
-                                             kNumSamples, kWindow, &sil);
+                                             kNumSamples, kWindow, kRatio, &sil);
   ASSERT_EQ(labels.size(), 6u);
   ASSERT_EQ(sil.size(), 6u);
   for (float s : sil) {
@@ -148,7 +217,7 @@ TEST(DiarizationCleanSpeechClustering, SingleClusterAssignedRowsAreUnavailableCo
                                                   Ranges(500), Ranges(5)};
   std::vector<float> sil;
   auto labels = ClusterWithCleanSpeechFilter(clusterer, f.data(), 5, 2, ranges,
-                                             kNumSamples, kWindow, &sil);
+                                             kNumSamples, kWindow, kRatio, &sil);
   ASSERT_EQ(sil.size(), 5u);
   EXPECT_EQ(labels[4], labels[0]);
   EXPECT_FLOAT_EQ(sil[4], kUnavailableConfidence);

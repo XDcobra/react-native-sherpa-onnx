@@ -84,7 +84,7 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
     const std::string& segmentationModel, const std::string& embeddingModel,
     float windowShiftRatio, int32_t numClusters, float threshold,
     bool computeConfidence, float minDurationOn, float minDurationOff,
-    int32_t numThreads, const std::optional<std::string>& provider,
+    float minActiveRatio, int32_t numThreads, const std::optional<std::string>& provider,
     bool debug) {
   DiarizationInitializeResult result;
   if (!pImpl) {
@@ -102,6 +102,7 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
   cfg.compute_confidence = computeConfidence;
   cfg.min_duration_on = minDurationOn;
   cfg.min_duration_off = minDurationOff;
+  cfg.min_active_ratio = minActiveRatio;
   cfg.num_threads = numThreads;
   cfg.provider = provider.value_or("cpu");
   cfg.debug = debug;

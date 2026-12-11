@@ -187,6 +187,18 @@ function validateInitOptions(options: DiarizationInitializeOptions): void {
       `windowShiftRatio must be in [0, 1]`
     );
   }
+  const minActiveRatio = options.clustering?.minActiveRatio;
+  if (
+    minActiveRatio != null &&
+    (typeof minActiveRatio !== 'number' ||
+      !(minActiveRatio >= 0) ||
+      minActiveRatio > 1)
+  ) {
+    throw sdkError(
+      DiarizationErrorCode.INVALID_ARGUMENT,
+      `clustering.minActiveRatio must be in [0, 1]`
+    );
+  }
 }
 
 export { detectDiarizationModel } from './detectDiarizationModel';
