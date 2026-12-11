@@ -103,7 +103,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Live pa
 
 ### Cancel
 
-Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code finishes first, so a run stops at segment granularity; with `segmentation.mode: 'off'` only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and the `audioOuts` stays empty. If the signal aborts while the last segment runs, the call still resolves.
+Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code finishes first, so a run stops at segment granularity; with `segmentation.mode: 'off'` only an abort before the start has an effect. Upstream sherpa-onnx reports the progress of a pass but ignores what the progress callback returns, so a pass in native code cannot be cancelled; to be able to stop a long mix sooner, use `segmentation.mode: 'auto'` with a `maxSegmentMs` cap. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and the `audioOuts` stays empty. If the signal aborts while the last segment runs, the call still resolves.
 
 ```ts
 const controller = new AbortController();
@@ -195,6 +195,8 @@ const result = await sep.separate(mixed, [vocals, accomp]);
 // result.status === 'complete', result.totalSegments === 1 (mode 'off')
 ```
 
+`options.onProgress` reports progress: per upstream chunk inside a single pass (`mode: 'off'`), per segment with segmentation (see [JS Events](#js-events)). `options.signal` cancels between segments only; a native pass cannot be stopped (see [Cancel](#cancel)).
+
 Live overload signature (`Live` → `SeparationPipelineHandle`): [separation-live.md](separation-live.md).
 
 ### `sep.getSampleRate()`
@@ -266,7 +268,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`) and once at the end (`fraction: 1`) |
+| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`), then while the model runs about one event per percent (`currentSegment` / `totalSegments` are upstream's chunk counts), then once at the end (`fraction: 1`) |
 
 Shapes: [Types](#types).
 
@@ -277,7 +279,15 @@ const result = await sep.separate(mixed, [vocalsOut, accompOut], {
 });
 ```
 
-**Progress inside one pass.** A single native pass has no progress of its own: Spleeter runs the model once over the spectrogram of the whole input, and UVR does its chunking inside one native call. For progress during a long mix, use `segmentation.mode: 'auto'` and cap the parts with `maxSegmentMs` (music rarely has the silences the default policy cuts at), plus `overlapSamples` to hide the seams:
+**Progress inside one pass.** With `segmentation.mode: 'off'` the model runs in one native call and `onProgress` follows upstream's chunk progress: UVR reports per chunk, Spleeter per 512-frame chunk. `currentSegment` / `totalSegments` count these chunks (not audio segments) and `fraction` never goes back; events come at most about once per percent. A final event with `fraction: 1` follows when the call finishes.
+
+```ts
+await sep.separate(mixed, [vocalsOut, accompOut], {
+  onProgress: (p) => console.log(`${(p.fraction * 100).toFixed(0)}%`),
+});
+```
+
+The pass itself cannot be cancelled: upstream ignores the progress callback's return value (see [Cancel](#cancel)). To stop a long mix between parts, or to bound the memory of one pass, use `segmentation.mode: 'auto'` and cap the parts with `maxSegmentMs` (music rarely has the silences the default policy cuts at), plus `overlapSamples` to hide the seams. Then `onProgress` reports per part:
 
 ```ts
 await sep.separate(mixed, [vocalsOut, accompOut], {

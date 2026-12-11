@@ -21,15 +21,25 @@ const DEFAULT_SEPARATION_SEGMENTATION_POLICY: SegmentationPolicy = {
   hangoverMs: 300,
 };
 
-/** Single batch call — used by MVP direct path and as orchestrator primitive. */
+/**
+ * Single batch call — used by MVP direct path and as orchestrator primitive. With an
+ * `operationId`, native reports chunk progress as `separationProgress` events.
+ */
 export async function runOfflineSeparationDirect(
   instanceId: string,
   audioIn: OfflineAudioBufferIdSource,
-  audioOuts: readonly OfflineAudioBufferIdSource[]
+  audioOuts: readonly OfflineAudioBufferIdSource[],
+  operationId?: string
 ): Promise<void> {
   const inId = resolvePipelineAudioBufferId(audioIn);
   const outIds = audioOuts.map(resolvePipelineAudioBufferId);
-  await SherpaOnnx.separateOfflineAudioBuffers(instanceId, inId, outIds);
+  // With an operationId native emits `separationProgress` events for it.
+  await SherpaOnnx.separateOfflineAudioBuffers(
+    instanceId,
+    inId,
+    outIds,
+    operationId ?? null
+  );
 }
 
 export type SeparationPipelineOrchestrationResult = SeparationResult & {
@@ -68,7 +78,8 @@ export async function runOfflineSeparationPipeline(
       await SherpaOnnx.separateOfflineAudioBuffers(
         instanceId,
         segIn.bufferId,
-        segOuts.map((out) => out.bufferId)
+        segOuts.map((out) => out.bufferId),
+        null
       );
     },
     {
