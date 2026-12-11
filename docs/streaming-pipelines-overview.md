@@ -83,7 +83,9 @@ When an input buffer goes away while a pipeline runs, the pipeline ends instead 
 | Live text | released | `TEXT_BUFFER_NOT_FOUND` |
 | Live segment buffer an overload reads (`segmentLiveBufferId`) | released | `SEGMENT_BUFFER_NOT_FOUND` |
 
-A live audio input that was finalized first is read to its end: the pipeline completes normally, also when the id is released or moved into an offline buffer meanwhile. While a pipeline reads it through a cursor (STT, KWS, VAD, diarization and enhancement streaming), a move is refused with `AUDIO_TRANSFER_CURSORS_ACTIVE` until the pipeline is done. A text or segment input must stay until `completed` settles: its release ends the pipeline, finished or not.
+A live audio input that was finalized first is read to its end: the pipeline completes normally, also when the id is released or moved into an offline buffer meanwhile. While a pipeline reads it through a cursor (STT, KWS, VAD, diarization and enhancement streaming), a move is refused with `AUDIO_TRANSFER_CURSORS_ACTIVE` until the pipeline is done. A text or segment input must stay until `completed` settles: its release ends the pipeline, finished or not. This also holds right after the pipeline read the last segment of a finished text or segment input: a release before the pipeline's next look ends it with the gone code although nothing was left to read, a release after it lets it complete. Release such an input only after `completed` settled.
+
+A live audio buffer that is released (or moved) takes no more samples from anyone, also from a producer that still holds it: a microphone capture or file ingest into it stops, and a pipeline writing into it as its output ends at its next write with `reason: 'outputFinalized'`.
 
 **Punctuation streaming** documents a **stricter** post-finalize `flush()` barrier on the punctuation worker; read [punctuation-streaming.md](punctuation-streaming.md).
 

@@ -328,7 +328,7 @@ The following codes are the relevant runtime outcomes for live/streaming segment
 | --- | --- |
 | `SEGMENT_BUFFER_NOT_FOUND` | Referenced segment buffer does not exist |
 | `SEGMENT_BUFFER_KIND_MISMATCH` | Buffer kind does not match called API |
-| `SEGMENT_INVALID_ARGUMENT` | Invalid argument or malformed buffer id |
+| `SEGMENT_INVALID_ARGUMENT` | Invalid argument or malformed buffer id; also an unknown `spooling.mode` at create (only `'off'`, `'auto'`, `'on'`) |
 | `SEGMENT_INVALID_STATE` | Operation not allowed in current state |
 | `SEGMENT_ALREADY_FINALIZED` | Live buffer already finalized |
 | `SEGMENT_SLICE_INVALID` | Invalid segment slice range |
