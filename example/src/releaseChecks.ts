@@ -1141,8 +1141,17 @@ type CursorStarter = {
   /** Sample rate of a valid audio buffer (the model's). */
   rate: number;
   roles: StarterRole[];
-  /** The engine (bundled model); its instanceId goes to the native starter. */
-  create: () => Promise<{ instanceId: string; destroy: () => Promise<void> }>;
+  /**
+   * A model that is not bundled: read from `provider-models/<id>` next to `release-checks/`;
+   * only a missing model directory skips the starter's cases.
+   */
+  providerModel?: string;
+  /** Set for a starter that refuses a second start on the same instance. */
+  alreadyRunning?: string;
+  /** The engine; its instanceId goes to the native starter. `modelPath` is set for `providerModel`. */
+  create: (
+    modelPath: string
+  ) => Promise<{ instanceId: string; destroy: () => Promise<void> }>;
   start: (
     native: any,
     instanceId: string,
@@ -1190,11 +1199,11 @@ function cursorStarters(): CursorStarter[] {
           notRecording: 'STT_PIPELINE_BUFFER_NOT_RECORDING',
         },
       ],
-      create: () =>
+      providerModel: 'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile',
+      alreadyRunning: 'STT_PIPELINE_ALREADY_RUNNING',
+      create: (modelPath) =>
         createStreamingStt({
-          modelSource: src(
-            'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile'
-          ),
+          modelSource: { kind: 'fs', path: modelPath },
           modelType: 'auto',
           enableEndpoint: false,
         }),
@@ -1220,6 +1229,7 @@ function cursorStarters(): CursorStarter[] {
           notRecording: 'KWS_PIPELINE_BUFFER_NOT_RECORDING',
         },
       ],
+      alreadyRunning: 'KWS_PIPELINE_ALREADY_RUNNING',
       create: () =>
         createKws({
           modelSource: src('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'),
@@ -1266,9 +1276,10 @@ function cursorStarters(): CursorStarter[] {
           notRecording: 'DIARIZATION_BUFFER_NOT_RECORDING',
         },
       ],
-      create: () =>
+      providerModel: 'diar_streaming_sortformer_4spk-v2.1',
+      create: (modelPath) =>
         createStreamingDiarization({
-          modelSource: src('diar_streaming_sortformer_4spk-v2.1'),
+          modelSource: { kind: 'fs', path: modelPath },
           modelType: 'sortformer',
         }),
       start: (native, iid, ids) =>
@@ -1317,9 +1328,10 @@ function cursorStarters(): CursorStarter[] {
           notRecording: 'TEXT_INVALID_STATE',
         },
       ],
-      create: () =>
+      providerModel: 'sherpa-onnx-online-punct-en-2024-08-06',
+      create: (modelPath) =>
         createStreamingPunctuation({
-          modelSource: src('sherpa-onnx-online-punct-en-2024-08-06'),
+          modelSource: { kind: 'fs', path: modelPath },
         }),
       start: (native, iid, ids) =>
         native.startStreamingPunctuationPipeline(iid, ids[0], ids[1]),
@@ -1342,8 +1354,23 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
   for (const starter of cursorStarters()) {
     let engine: Awaited<ReturnType<CursorStarter['create']>> | undefined;
     try {
+      const modelPath = starter.providerModel
+        ? `${baseDir()}/../provider-models/${starter.providerModel}`
+        : '';
+      if (
+        starter.providerModel &&
+        !(await exists(modelPath).catch(() => false))
+      ) {
+        cases.push(
+          skippedCase(
+            `live_start_${starter.name}`,
+            `model not on the device (${starter.providerModel})`
+          )
+        );
+        continue;
+      }
       try {
-        engine = await starter.create();
+        engine = await starter.create(modelPath);
       } catch (e) {
         cases.push({
           name: `live_start_${starter.name}_setup`,
@@ -1432,6 +1459,62 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
           ok: code === last.notFound && extra?.ok === true,
           got: code,
           moveCode: extra?.moveCode,
+        });
+      }
+      if (starter.alreadyRunning) {
+        // A second start on the same instance fails after its buffers were checked and its
+        // cursor opened: the rejected start must give that cursor back, so its input still moves.
+        const cleanup: Array<() => Promise<unknown>> = [];
+        let code = 'resolved';
+        let moveCode: string | undefined;
+        let firstPid: string | undefined;
+        try {
+          const firstIds: string[] = [];
+          const secondIds: string[] = [];
+          for (const role of starter.roles) {
+            firstIds.push(
+              await prepareStarterBuffer(
+                role.kind,
+                'valid',
+                starter.rate,
+                cleanup
+              )
+            );
+            secondIds.push(
+              await prepareStarterBuffer(
+                role.kind,
+                'valid',
+                starter.rate,
+                cleanup
+              )
+            );
+          }
+          firstPid = (await starter.start(native, iid, firstIds)).pipelineId;
+          try {
+            await starter.start(native, iid, secondIds);
+          } catch (e) {
+            code = codeOf(e);
+          }
+          try {
+            const off = await appendAndMove(secondIds[0]!, starter.rate);
+            await releasePipelineAudioBuffer(off).catch(() => undefined);
+          } catch (e) {
+            moveCode = codeOf(e);
+          }
+        } catch (e) {
+          code = `setup:${codeOf(e)}`;
+        } finally {
+          if (firstPid) {
+            await starter.stop(native, firstPid).catch(() => undefined);
+          }
+          for (const c of cleanup.reverse()) await c().catch(() => undefined);
+        }
+        cases.push({
+          name: `live_start_${starter.name}_second_start_releases_its_cursor`,
+          ok: code === starter.alreadyRunning && moveCode === undefined,
+          expected: starter.alreadyRunning,
+          got: code,
+          moveCode,
         });
       }
       const { code } = await run(valid());
