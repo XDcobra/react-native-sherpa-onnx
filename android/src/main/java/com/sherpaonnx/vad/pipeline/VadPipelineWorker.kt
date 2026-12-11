@@ -138,22 +138,19 @@ class VadPipelineWorker internal constructor(
         val chunk = if (n == drainScratch.size) drainScratch else drainScratch.copyOf(n)
         processChunk(chunk)
       }
-      emitEvent(
-        "pipeline.completed",
-        mapOf(
-          "chunksProcessed" to chunksProcessed,
-          "unitsRead" to unitsRead,
-          "unitsWritten" to unitsWritten,
-          "segmentCount" to segmentCount,
-          "speechDurationUs" to speechDurationUs,
-        )
-      )
+      emitCompleted()
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
       val refusal = outputs.refusal(e)
       if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
+        // An output finalized under the pipeline ends it normally: the summary is sent like
+        // after any other normal end, so the JS handle does not wait for it.
+        try {
+          emitCompleted()
+        } catch (_: Throwable) {
+        }
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
           ?: PipelineFailures.classify(e, VadErrorCodes.OUT_OF_MEMORY, VadErrorCodes.INTERNAL_ERROR, "voice activity detection")
@@ -180,6 +177,19 @@ class VadPipelineWorker internal constructor(
       }
       executor.shutdown()
     }
+  }
+
+  private fun emitCompleted() {
+    emitEvent(
+      "pipeline.completed",
+      mapOf(
+        "chunksProcessed" to chunksProcessed,
+        "unitsRead" to unitsRead,
+        "unitsWritten" to unitsWritten,
+        "segmentCount" to segmentCount,
+        "speechDurationUs" to speechDurationUs,
+      )
+    )
   }
 
   private fun processChunk(chunk: FloatArray) {

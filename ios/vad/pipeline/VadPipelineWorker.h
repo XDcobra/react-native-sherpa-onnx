@@ -63,6 +63,7 @@ private:
   void runLoop();
   void processCommands();
   void drainRemainingCommands();
+  void emitCompleted();
   void processChunk(const std::vector<float> &chunk);
   void appendDetectedSegments();
   void flushInternal();

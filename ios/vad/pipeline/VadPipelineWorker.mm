@@ -93,22 +93,19 @@ void VadPipelineWorker::runLoop() {
       processChunk(chunk);
     }
 
-    emit(
-      "pipeline.completed",
-      {
-        {"chunksProcessed", static_cast<double>(chunksProcessed_)},
-        {"unitsRead", static_cast<double>(unitsRead_)},
-        {"unitsWritten", static_cast<double>(unitsWritten_)},
-        {"segmentCount", static_cast<double>(segmentCount_)},
-        {"speechDurationUs", static_cast<double>(speechDurationUs_)},
-      }
-    );
+    emitCompleted();
   } catch (const std::exception &e) {
     // A refused write: a finalized output ends the pipeline normally, a released one fails it.
     SoError gone;
     const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
     if (refusal == SoOutputRefusal::Finalized) {
       outputFinalized_.store(true);
+      // An output finalized under the pipeline ends it normally: the summary is sent like after
+      // any other normal end, so the JS handle does not wait for it.
+      try {
+        emitCompleted();
+      } catch (...) {
+      }
     } else {
       std::string error;
       std::string errorCode;
@@ -160,6 +157,19 @@ void VadPipelineWorker::runLoop() {
     }
     running.store(false);
   }
+}
+
+void VadPipelineWorker::emitCompleted() {
+  emit(
+    "pipeline.completed",
+    {
+      {"chunksProcessed", static_cast<double>(chunksProcessed_)},
+      {"unitsRead", static_cast<double>(unitsRead_)},
+      {"unitsWritten", static_cast<double>(unitsWritten_)},
+      {"segmentCount", static_cast<double>(segmentCount_)},
+      {"speechDurationUs", static_cast<double>(speechDurationUs_)},
+    }
+  );
 }
 
 void VadPipelineWorker::processChunk(const std::vector<float> &chunk) {
