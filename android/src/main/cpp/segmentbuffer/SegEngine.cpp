@@ -9,6 +9,8 @@
 #include "pyannote-segmentation-session.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #endif
+#include "../common/BufAccess.h"
+#include "../common/LiveStartCodes.h"
 #include "../ort/NativeRunGuard.h"
 
 #include <algorithm>
@@ -1515,24 +1517,16 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
       }
     }
 
-    if (d == SegEngineDomain::Text) {
-      auto live = txt_get_live_entry(bufferId);
-      if (!live || live->state != TxtLiveEntry::RECORDING) {
-        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
-                        "Live text buffer is not recording: " + bufferId);
-      }
-    } else {
-      auto live = pa_get_live_entry(bufferId);
-      if (!live && pa_is_live_invalidated(bufferId)) {
-        return seg_fail(errorCode, error, "AUDIO_BUFFER_INVALIDATED",
-                        "Input live audio buffer " + bufferId +
-                            " was moved into an offline buffer and is no longer valid");
-      }
-      if (!live || live->state != PaLiveEntry::RECORDING) {
-        return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
-                        "Live audio buffer is not recording: " + bufferId);
-      }
-    }
+    // The attached buffer, through the shared start check (lookup, moved, kind, state; no
+    // cursor): the engine evaluates on the writer's thread, it reads no cursor of its own.
+    const BufSpec spec{d == SegEngineDomain::Text ? sobuf::BufKind::LiveText
+                                                  : sobuf::BufKind::LiveAudio,
+                       sobuf::Role::In, sobuf::Need::Recording};
+    StartLease lease;
+    const SoError checked =
+        buf_acquire_start(so_start_codes_for(StartCodesId::Segmentation), &spec, &bufferId, 1,
+                          &lease);
+    if (checked) return seg_fail(errorCode, error, checked.code, checked.message);
 
     auto engine = std::make_shared<SegEngine>();
     engine->engineId = "seg_engine_" + seg_uuid();
@@ -1556,18 +1550,8 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
                         createErr.empty() ? "Failed to create live segment buffer" : createErr);
       }
       if (engine->policy.evaluator == "speech_vad_model") {
-        auto live = pa_get_live_entry(bufferId);
-        if (!live) {
-          seg_release_buffer(engine->segmentBufferId);
-          engine->segmentBufferId.clear();
-          if (pa_is_live_invalidated(bufferId)) {
-            return seg_fail(errorCode, error, "AUDIO_BUFFER_INVALIDATED",
-                            "Input live audio buffer " + bufferId +
-                                " was moved into an offline buffer and is no longer valid");
-          }
-          return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
-                          "Live audio buffer not found: " + bufferId);
-        }
+        // The checked entry: its rate is fixed, the lease keeps it alive.
+        auto live = lease.liveAudio(0);
         std::string vadError;
         std::string vadCode;
         if (!seg_init_vad_runtime(engine, live->sampleRate, &vadError, &vadCode, providerReport)) {

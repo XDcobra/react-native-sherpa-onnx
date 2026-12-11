@@ -138,10 +138,14 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
     expect(total).toBe(10);
   });
 
-  it('the shared segmentation engine and the PCM player use the same tail', () => {
+  it('the shared segmentation engine checks its buffer through the shared start check', () => {
     const seg = read('android/src/main/cpp/segmentbuffer/SegEngine.cpp');
-    expect(seg).toContain('"AUDIO_BUFFER_INVALIDATED"');
-    expect(seg).toContain(`"${MOVED_SUFFIX}"`);
+    expect(seg).toContain('buf_acquire_start(');
+    expect(seg).toContain('StartCodesId::Segmentation');
+    expect(seg).not.toContain('pa_is_live_invalidated(');
+  });
+
+  it('the PCM player uses the same tail', () => {
     const pcmIos = read('ios/pcm/SherpaOnnx+PcmPlayer.mm');
     expect(pcmIos).toContain(`@"Audio buffer %@${MOVED_SUFFIX}"`);
     const pcmAndroid = read(

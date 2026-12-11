@@ -1204,6 +1204,7 @@ add_executable(segengine_host_test
   "${AUDIOBUFFER_CPP_ROOT_SEG}/AudioRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
   "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
+  "${COMMON_CPP_ROOT}/BufAccess.cpp"
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
 )
 target_include_directories(segengine_host_test PRIVATE
