@@ -74,10 +74,12 @@ class KwsStreamingPipelineWorker : public StreamingPipelineWorker {
   int64_t unitsWritten_ = 0;
   std::string error_;
   std::string errorCode_;
+  StreamingPipelineErrorBuffer errorBuffer_;
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   std::atomic<bool> outputFinalized_{false};
-  bool isOutputFinalized() const { return so_output_finished(outputEntry_); }
+  /** The text output, looked at after a refused write (so_output_refusal). */
+  SoLiveOutputs outputs_;
   int hitCount_ = 0;
 
   std::once_flag stopOnce_;

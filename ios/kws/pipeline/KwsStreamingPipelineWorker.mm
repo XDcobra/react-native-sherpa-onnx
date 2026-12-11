@@ -37,6 +37,8 @@ KwsStreamingPipelineWorker::KwsStreamingPipelineWorker(
       outputEntry_(std::move(outputEntry)),
       chunkSize_(std::max(1, chunkSize)) {
   cursorId_ = inputCursorId;
+  outputs_ = SoLiveOutputs(StartCodesId::Kws)
+                 .add(SoInputKind::Text, outputEntry_ ? outputEntry_->bufferId : std::string());
   pipelineId = std::string("kws_") +
       std::to_string(
           std::chrono::steady_clock::now().time_since_epoch().count());
@@ -120,13 +122,18 @@ void KwsStreamingPipelineWorker::runLoop() {
       }
     }
   } catch (const std::exception &e) {
+    // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+    SoError gone;
+    const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
     std::lock_guard<std::mutex> sLock(statusMtx_);
-    if (so_is_output_write_error(e) && isOutputFinalized()) {
-      // A write into a finalized output: the pipeline ends normally.
+    if (refusal == SoOutputRefusal::Finalized) {
       outputFinalized_.store(true);
+    } else if (refusal == SoOutputRefusal::Gone) {
+      so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
     } else {
       error_ = e.what();
       errorCode_ = so_streaming_pipeline_error_code(e, "KWS_OUT_OF_MEMORY", "KWS_INTERNAL_ERROR");
+      errorBuffer_ = so_error_buffer_of(e);
     }
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
@@ -335,7 +342,8 @@ StreamingPipelineStatus KwsStreamingPipelineWorker::getStatus() {
       unitsWritten_,
       error_,
       errorCode_,
-      outputFinalized_.load()};
+      outputFinalized_.load(),
+      errorBuffer_};
 }
 
 void KwsStreamingPipelineWorker::release() {

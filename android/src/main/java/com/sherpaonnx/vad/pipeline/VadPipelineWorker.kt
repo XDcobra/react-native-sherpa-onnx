@@ -20,6 +20,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
+import com.sherpaonnx.livePipeline.OutputRefusal
 
 /**
  * Live VAD worker aligned with iOS: rebuffer to windowSize → AcceptWaveform →
@@ -67,16 +73,13 @@ class VadPipelineWorker internal constructor(
   @Volatile private var unitsWritten = 0L
   @Volatile private var error: String? = null
   @Volatile private var errorCode: String? = null
+  @Volatile private var errorBuffer: PipelineErrorBuffer? = null
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   @Volatile private var outputFinalized = false
 
-  private fun isOutputFinalized(): Boolean =
-    try {
-      outputEntry.state == LiveSegmentEntry.State.FINISHED
-    } catch (_: Throwable) {
-      false
-    }
+  /** The segment output, looked at after a refused write (released: fail; finalized: end normally). */
+  private val outputs = LiveOutputs(StartCodesId.Vad, listOf(LiveOutput(LiveBufKind.LIVE_SEG, outputEntry.bufferId)))
   @Volatile private var speech = false
 
   private var speechDurationUs = 0L
@@ -147,13 +150,16 @@ class VadPipelineWorker internal constructor(
       )
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
-        // A write into a finalized output: the pipeline ends normally.
+      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+      val refusal = outputs.refusal(e)
+      if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
       } else {
-        val failure = PipelineFailures.classify(e, VadErrorCodes.OUT_OF_MEMORY, VadErrorCodes.INTERNAL_ERROR, "voice activity detection")
+        val failure = (refusal as? OutputRefusal.Gone)?.failure
+          ?: PipelineFailures.classify(e, VadErrorCodes.OUT_OF_MEMORY, VadErrorCodes.INTERNAL_ERROR, "voice activity detection")
         error = failure.message
         errorCode = failure.code
+        errorBuffer = failure.errorBuffer
         emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
       }
     } finally {
@@ -342,6 +348,7 @@ class VadPipelineWorker internal constructor(
       error = error,
       errorCode = errorCode,
       outputFinalized = outputFinalized,
+      errorBuffer = errorBuffer,
     )
   }
 

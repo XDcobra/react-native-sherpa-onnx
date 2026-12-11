@@ -10,6 +10,7 @@
 #include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 
+#include "LiveOutputState.h"
 #include "LiveStartWire.h"
 
 #include <array>
@@ -107,6 +108,48 @@ Java_com_sherpaonnx_livePipeline_LiveStartNative_nativeAcquire(JNIEnv *env, jcla
     sherpaonnx::JniThrowCoded(env, kStartFailedCode, "Failed to check the buffers");
   }
   return nullptr;
+}
+
+/**
+ * The look after a refused write into a pipeline's live output (LiveOutputState.h
+ * so_live_output_look): throws NativeCodedException with the module's code and the buffer (role
+ * `output`) when the output went away (released, or a moved audio buffer); otherwise returns
+ * whether the output is finalized (the pipeline ends normally) or still records (false).
+ * @param kind LiveBufKind of the output (live audio 0, live text 2, live segment 4).
+ */
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_livePipeline_LiveStartNative_nativeOutputLook(JNIEnv *env, jclass,
+                                                                   jint codesId, jint kind,
+                                                                   jstring bufferId) {
+  try {
+    const StartCodes *codes = so_start_codes_for(static_cast<int>(codesId));
+    if (codes == nullptr) {
+      sherpaonnx::JniThrowCoded(env, kStartFailedCode, "Invalid start code table");
+      return JNI_FALSE;
+    }
+    SoInputKind outputKind = SoInputKind::Audio;
+    if (kind == 2) {
+      outputKind = SoInputKind::Text;
+    } else if (kind == 4) {
+      outputKind = SoInputKind::Segment;
+    } else if (kind != 0) {
+      return JNI_FALSE;  // not a live output kind
+    }
+    const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    bool finished = false;
+    if (so_throw_coded(env, so_live_output_look(*codes, outputKind, id, &finished))) {
+      return JNI_FALSE;
+    }
+    return finished ? JNI_TRUE : JNI_FALSE;
+  } catch (const std::bad_alloc &) {
+    sherpaonnx::JniThrowCoded(env, kStartFailedCode, "Not enough memory to look at the output");
+  } catch (const std::exception &e) {
+    sherpaonnx::JniThrowCoded(env, kStartFailedCode, e.what());
+  } catch (...) {
+    sherpaonnx::JniThrowCoded(env, kStartFailedCode, "Failed to look at the output");
+  }
+  return JNI_FALSE;
 }
 
 }  // extern "C"

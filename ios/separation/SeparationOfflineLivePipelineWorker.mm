@@ -24,7 +24,13 @@ SeparationOfflineLivePipelineWorker::SeparationOfflineLivePipelineWorker(
     ),
     audioOutputs_(std::move(audioOutputs)),
     separationInstanceId_(std::move(separationInstanceId))
-{}
+{
+  SoLiveOutputs outputs(StartCodesId::Separation);
+  for (const auto &out : audioOutputs_) {
+    if (out) outputs.add(SoInputKind::Audio, out->bufferId);
+  }
+  setLiveOutputs(std::move(outputs));
+}
 
 void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegmentRef &segment) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) {
@@ -103,7 +109,7 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
       PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Separation)
     );
     if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
-      endOnOutputFinalized();
+      endOnRefusedOutput();
       return;
     }
     if (appendResult == PaLiveEntry::AppendResult::APPENDED && i == 0) {

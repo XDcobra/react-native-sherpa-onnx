@@ -19,6 +19,12 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
+import com.sherpaonnx.livePipeline.OutputRefusal
 
 class EnhancementPipelineWorker internal constructor(
   private val instanceId: String,
@@ -60,16 +66,30 @@ class EnhancementPipelineWorker internal constructor(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
+  @Volatile private var errorBuffer: PipelineErrorBuffer? = null
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   @Volatile private var outputFinalized = false
 
-  private fun isOutputFinalized(): Boolean =
-    try {
-      outputEntry.state == LiveEntry.State.FINISHED
-    } catch (_: Throwable) {
-      false
+  /** The audio output, looked at after a refused write (released: fail; finalized: end normally). */
+  private val outputs = LiveOutputs(StartCodesId.Enhancement, listOf(LiveOutput(LiveBufKind.LIVE_AUDIO, outputEntry.bufferId)))
+
+  /**
+   * Ends the pipeline after an append into the output answered BUFFER_FINALIZED: a released (or
+   * moved) output fails it with the module's code, a finalized one ends it normally.
+   */
+  private fun endOnRefusedOutput() {
+    val refusal = outputs.look()
+    if (refusal is OutputRefusal.Gone) {
+      error = refusal.failure.message
+      errorCode = refusal.failure.code
+      errorBuffer = refusal.failure.errorBuffer
+    } else {
+      // Finalized (or a refusal that found the output still recording: as before, a normal end).
+      outputFinalized = true
     }
+    loopActive = false
+  }
 
   private val lock = ReentrantLock()
   private val dataAvailable = lock.newCondition()
@@ -134,8 +154,7 @@ class EnhancementPipelineWorker internal constructor(
                       unitsWritten += flushed.samples.size
                     }
                     LiveEntry.AppendResult.BUFFER_FINALIZED -> {
-                      outputFinalized = true
-                      loopActive = false
+                      endOnRefusedOutput()
                       break
                     }
                   }
@@ -174,8 +193,7 @@ class EnhancementPipelineWorker internal constructor(
               unitsWritten += denoised.samples.size
             }
             LiveEntry.AppendResult.BUFFER_FINALIZED -> {
-              outputFinalized = true
-              loopActive = false
+              endOnRefusedOutput()
               break
             }
           }
@@ -186,13 +204,16 @@ class EnhancementPipelineWorker internal constructor(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
-        // A write into a finalized output: the pipeline ends normally.
+      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+      val refusal = outputs.refusal(e)
+      if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
       } else {
-        val failure = PipelineFailures.classify(e, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, EnhancementErrorCodes.ENHANCEMENT_FAILED, "speech enhancement")
+        val failure = (refusal as? OutputRefusal.Gone)?.failure
+          ?: PipelineFailures.classify(e, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, EnhancementErrorCodes.ENHANCEMENT_FAILED, "speech enhancement")
         error = failure.message
         errorCode = failure.code
+        errorBuffer = failure.errorBuffer
       }
     } finally {
       input.close()
@@ -238,10 +259,7 @@ class EnhancementPipelineWorker internal constructor(
                   LiveEntry.AppendResult.APPENDED -> {
                     unitsWritten += flushed.samples.size
                   }
-                  LiveEntry.AppendResult.BUFFER_FINALIZED -> {
-                    outputFinalized = true
-                    loopActive = false
-                  }
+                  LiveEntry.AppendResult.BUFFER_FINALIZED -> endOnRefusedOutput()
                 }
               }
               cmd.completion.complete(Unit)
@@ -325,6 +343,7 @@ class EnhancementPipelineWorker internal constructor(
     error = error,
     errorCode = errorCode,
     outputFinalized = outputFinalized,
+    errorBuffer = errorBuffer,
   )
 
   override fun release() {

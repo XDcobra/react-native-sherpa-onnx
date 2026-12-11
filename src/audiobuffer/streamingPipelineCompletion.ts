@@ -10,6 +10,7 @@ export { providerFailure } from './streamingPipelineControl';
 import type {
   StreamingPipelineCompletion,
   StreamingPipelineCompletionReason,
+  StreamingPipelineErrorBuffer,
   StreamingPipelineStatus,
 } from './streamingPipelineTypes';
 
@@ -88,6 +89,7 @@ function normalizeCompletionEvent(
       ? raw.errorCode
       : null;
 
+  const errorBuffer = normalizeErrorBuffer(raw.errorBuffer);
   return {
     pipelineId,
     reason,
@@ -96,6 +98,23 @@ function normalizeCompletionEvent(
     unitsWritten: toSafeNumber(raw.unitsWritten),
     error,
     errorCode,
+    ...(errorBuffer ? { errorBuffer } : {}),
+  };
+}
+
+/** The buffer a native failure names (`{ bufferId, bufferRole, bufferKind }`), else null. */
+function normalizeErrorBuffer(
+  value: unknown
+): StreamingPipelineErrorBuffer | null {
+  const raw = value as Record<string, unknown> | null | undefined;
+  if (raw == null || typeof raw !== 'object') return null;
+  const role = raw.bufferRole;
+  if (role !== 'input' && role !== 'output' && role !== 'auxiliary')
+    return null;
+  return {
+    bufferId: typeof raw.bufferId === 'string' ? raw.bufferId : '',
+    bufferRole: role,
+    bufferKind: typeof raw.bufferKind === 'string' ? raw.bufferKind : '',
   };
 }
 
@@ -110,6 +129,9 @@ function statusToCompletion(
     unitsWritten: status.unitsWritten,
     error: status.error,
     errorCode: status.errorCode ?? null,
+    ...(status.error && status.errorBuffer
+      ? { errorBuffer: normalizeErrorBuffer(status.errorBuffer) }
+      : {}),
   };
 }
 

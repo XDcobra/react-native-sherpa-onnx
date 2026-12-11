@@ -95,27 +95,18 @@ protected:
   virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
 
   /**
-   * True when one of the module's live output buffers is finalized. A segment that fails while
-   * this holds ends the pipeline normally (status outputFinalized, completion reason
-   * `outputFinalized`) instead of failing it.
+   * The module's live outputs (set once in the subclass constructor). After a refused write
+   * (SoOutputWriteError, or an append that answered BUFFER_FINALIZED) the worker looks at them:
+   * a released (or moved) output fails the pipeline with the module's code and the buffer in
+   * userInfo (fatal), a finalized one ends it normally (status outputFinalized, completion reason
+   * `outputFinalized`), the same rule as every other pipeline (SoOutputState.h).
    */
-  virtual bool isOutputFinalized() const { return false; }
+  void setLiveOutputs(SoLiveOutputs outputs) { outputs_ = std::move(outputs); }
   /**
-   * Ends the pipeline because an output buffer is finalized (an append answered
-   * BUFFER_FINALIZED): no error, the remaining segments are not processed.
+   * Ends the pipeline after an append into an output answered BUFFER_FINALIZED: failed when the
+   * output went away, else normally (outputFinalized); the remaining segments are not processed.
    */
-  void endOnOutputFinalized();
-
-  static bool isFinished(const std::shared_ptr<PaLiveEntry> &entry) {
-    return so_output_finished(entry);
-  }
-  static bool isFinished(const std::shared_ptr<TxtLiveEntry> &entry) {
-    return so_output_finished(entry);
-  }
-  /** A live segment buffer by id (read under its lock); false for an empty or unknown id. */
-  static bool isSegmentBufferFinished(const std::string &bufferId) {
-    return so_segment_output_finished(bufferId);
-  }
+  void endOnRefusedOutput();
 
 private:
   struct PipelineCommand {
@@ -138,6 +129,10 @@ private:
    * later segments would fail the same way.
    */
   void recordFailure(const std::exception *e);
+  /** Ends the pipeline with the failure of an output that went away (fatal, no later segment). */
+  void failOutputGone(const SoError &gone);
+  /** Ends the pipeline because an output is finalized: no error. */
+  void endOnOutputFinalized();
   /** Runs one segment and counts it; a failure is recorded (or ends on a finalized output). */
   void processSegment(const DrainedSegment &drained);
   void processCommands();
@@ -185,8 +180,10 @@ private:
   int64_t unitsWritten_ = 0;
   std::string error_;
   std::string errorCode_;
+  StreamingPipelineErrorBuffer errorBuffer_;
   std::atomic<bool> failedFatally_{false};
   std::atomic<bool> outputFinalized_{false};
+  SoLiveOutputs outputs_;
 
   int audioCursorId_ = -1;
   int textCursorId_ = -1;

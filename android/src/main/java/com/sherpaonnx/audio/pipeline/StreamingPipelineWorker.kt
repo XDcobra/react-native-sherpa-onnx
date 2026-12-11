@@ -2,6 +2,16 @@ package com.sherpaonnx.audio.pipeline
 
 import java.util.concurrent.CompletableFuture
 
+/**
+ * The buffer a pipeline failure names (a live output that went away); the completion hands it to
+ * JS as the rejection's `userInfo` (`bufferId`, `bufferRole`, `bufferKind`).
+ */
+data class PipelineErrorBuffer(
+  val bufferId: String,
+  val bufferRole: String,
+  val bufferKind: String,
+)
+
 data class StreamingPipelineStatus(
   val isRunning: Boolean,
   val chunksProcessed: Long,
@@ -15,6 +25,8 @@ data class StreamingPipelineStatus(
    * (completion reason `outputFinalized`), not a failure.
    */
   val outputFinalized: Boolean = false,
+  /** The buffer [error] names (an output that went away), null when none. */
+  val errorBuffer: PipelineErrorBuffer? = null,
 )
 
 data class StreamingPipelineCompletion(
@@ -25,6 +37,8 @@ data class StreamingPipelineCompletion(
   val unitsWritten: Long,
   val error: String? = null,
   val errorCode: String? = null,
+  /** The buffer the failure names (reason `error` only), null when none. */
+  val errorBuffer: PipelineErrorBuffer? = null,
 )
 
 interface StreamingPipelineWorker {

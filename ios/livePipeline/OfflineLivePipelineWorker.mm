@@ -158,6 +158,7 @@ StreamingPipelineStatus OfflineLivePipelineWorker::getStatus() {
     error_,
     errorCode_,
     outputFinalized_.load(),
+    errorBuffer_,
   };
 }
 
@@ -215,18 +216,21 @@ void OfflineLivePipelineWorker::processSegment(const DrainedSegment &drained) {
     unitsRead_ += drained.unitsRead;
     return;
   } catch (const std::exception &e) {
-    // Only a failed write into a finalized output ends the pipeline normally; any other
-    // exception (out of memory, an engine failure) keeps its own reason.
-    if (!so_is_output_write_error(e) || (!outputFinalized_.load() && !isOutputFinalized())) {
+    // A refused write: a released output fails the pipeline, a finalized one ends it normally;
+    // any other exception (out of memory, an engine failure) keeps its own reason.
+    SoError gone;
+    const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
+    if (refusal == SoOutputRefusal::Gone) {
+      failOutputGone(gone);
+    } else if (refusal == SoOutputRefusal::Finalized ||
+               (so_is_output_write_error(e) && outputFinalized_.load())) {
+      endOnOutputFinalized();
+    } else {
       recordFailure(&e);
-      return;
     }
   } catch (...) {
     recordFailure(nullptr);
-    return;
   }
-  // A write into a finalized output: the pipeline ends normally.
-  endOnOutputFinalized();
 }
 
 void OfflineLivePipelineWorker::endOnOutputFinalized() {
@@ -234,7 +238,48 @@ void OfflineLivePipelineWorker::endOnOutputFinalized() {
   stop();
 }
 
+void OfflineLivePipelineWorker::endOnRefusedOutput() {
+  bool finalized = false;
+  SoError gone = outputs_.look(&finalized);
+  if (gone) {
+    failOutputGone(gone);
+    return;
+  }
+  // Finalized (or a refusal that found the output still recording: as before, a normal end).
+  endOnOutputFinalized();
+}
+
+void OfflineLivePipelineWorker::failOutputGone(const SoError &gone) {
+  {
+    std::lock_guard<std::mutex> statusLock(statusMtx_);
+    so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
+  }
+  failedFatally_.store(true);
+  stop();
+}
+
 void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
+  // A coded failure (an input or reference buffer that is gone, an engine that is not ready, a
+  // module out-of-memory code) keeps its code, as in the streaming workers and on Android; one
+  // that names a buffer, out of memory and a fatal module code stop the pipeline.
+  if (const auto *coded = dynamic_cast<const SoCodedError *>(e)) {
+    const std::string oom = outOfMemoryCode();
+    const auto fatalCodes = fatalFailureCodes();
+    const bool fatal =
+        coded->bufferRole() != nullptr || (!oom.empty() && coded->code() == oom) ||
+        std::find(fatalCodes.begin(), fatalCodes.end(), coded->code()) != fatalCodes.end();
+    {
+      std::lock_guard<std::mutex> statusLock(statusMtx_);
+      errorCode_ = coded->code();
+      error_ = coded->what();
+      errorBuffer_ = so_error_buffer_of(*coded);
+    }
+    if (fatal) {
+      failedFatally_.store(true);
+      stop();
+    }
+    return;
+  }
   const std::string oomCode = outOfMemoryCode();
   const std::string what = e != nullptr ? e->what() : "";
   // sherpa_onnx::ClassifyPipelineFailure (ort/ProviderError.h): out of memory by type or

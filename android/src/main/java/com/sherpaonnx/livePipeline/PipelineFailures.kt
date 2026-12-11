@@ -1,5 +1,7 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
@@ -14,6 +16,9 @@ import com.sherpaonnx.text.pipeline.TextPipelineException
  * failure with the module's out-of-memory code, on every execution provider. A run that failed under a provider
  * other than cpu becomes a fatal `<MODULE>_PROVIDER_FAILED`: a segment-based pipeline stops at once and completes
  * with that code (later segments would fail on the same provider), so the app can re-create the engine on cpu.
+ * A coded native failure ([NativeCodedException]) keeps its code, as iOS keeps a `SoCodedError`'s
+ * code (for example `LANGUAGE_ID_NOT_INITIALIZED`, `TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND`,
+ * `AUDIO_BUFFER_SOURCE_MODIFIED`); one that names a buffer is fatal.
  * Any other exception becomes a non-fatal failure with the module's run code; any other [Error] is fatal.
  */
 internal object PipelineFailures {
@@ -32,6 +37,7 @@ internal object PipelineFailures {
     var depth = 0
     while (t != null && depth < MAX_CAUSE_DEPTH) {
       if (t is OutOfMemoryError || t is NativeOutOfMemoryException) return true
+      if (t is NativeCodedException && t.code == outOfMemoryCode) return true
       val message = t.message
       // Native wrappers report a failed allocation as text: "<operation> failed: std::bad_alloc".
       if (message != null && (message.startsWith(outOfMemoryCode) || NativeFailures.isAllocationFailureText(message))) {
@@ -43,6 +49,18 @@ internal object PipelineFailures {
     return false
   }
 
+  /** The failure of a coded native exception: its code, message and the buffer it names. */
+  fun coded(e: NativeCodedException, fatal: Boolean = e.bufferRole != null): PipelineFailureException {
+    val role = e.bufferRole
+    return PipelineFailureException(
+      code = e.code,
+      message = e.message ?: e.code,
+      fatal = fatal,
+      cause = e,
+      errorBuffer = if (role != null) PipelineErrorBuffer(e.bufferId.orEmpty(), role, e.bufferKind.orEmpty()) else null,
+    )
+  }
+
   fun classify(
     e: Throwable,
     outOfMemoryCode: String,
@@ -51,6 +69,10 @@ internal object PipelineFailures {
     outOfMemory: Boolean = isOutOfMemory(e, outOfMemoryCode),
   ): PipelineFailureException {
     if (e is PipelineFailureException) return e
+    // A provider failure keeps its own handling below (fatal, provider in the text).
+    if (e is NativeCodedException && !outOfMemory && ProviderErrors.providerFailureOf(e) == null) {
+      return coded(e)
+    }
     if (!outOfMemory) {
       // A run that failed under a provider other than cpu: `<MODULE>_PROVIDER_FAILED`, fatal, and
       // the text keeps the code and the provider for the JS completion (`userInfo`).

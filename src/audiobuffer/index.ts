@@ -1736,6 +1736,7 @@ export { isJsiAvailable } from './jsi';
 export type {
   StreamingPipelineCompletion,
   StreamingPipelineCompletionReason,
+  StreamingPipelineErrorBuffer,
   StreamingPipelineStatus,
   StreamingPipelineHandle,
 } from './streamingPipelineTypes';

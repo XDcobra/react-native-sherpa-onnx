@@ -15,6 +15,12 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
+import com.sherpaonnx.livePipeline.OutputRefusal
 
 internal class PunctuationPipelineWorker(
   override val pipelineId: String,
@@ -45,16 +51,13 @@ internal class PunctuationPipelineWorker(
   @Volatile private var unitsWritten = 0L
   @Volatile private var error: String? = null
   @Volatile private var errorCode: String? = null
+  @Volatile private var errorBuffer: PipelineErrorBuffer? = null
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   @Volatile private var outputFinalized = false
 
-  private fun isOutputFinalized(): Boolean =
-    try {
-      outputEntry.state == LiveTextEntry.State.FINISHED
-    } catch (_: Throwable) {
-      false
-    }
+  /** The text output, looked at after a refused write (released: fail; finalized: end normally). */
+  private val outputs = LiveOutputs(StartCodesId.Punctuation, listOf(LiveOutput(LiveBufKind.LIVE_TEXT, outputEntry.bufferId)))
 
   private var textCursorId: Int = inputCursorId
   private var appendListenerToken: Int = -1
@@ -115,13 +118,16 @@ internal class PunctuationPipelineWorker(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
-        // A write into a finalized output: the pipeline ends normally.
+      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+      val refusal = outputs.refusal(e)
+      if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
       } else {
-        val failure = PipelineFailures.classify(e, PunctuationErrorCodes.OUT_OF_MEMORY, PunctuationErrorCodes.PIPELINE_FAILED, "punctuation")
+        val failure = (refusal as? OutputRefusal.Gone)?.failure
+          ?: PipelineFailures.classify(e, PunctuationErrorCodes.OUT_OF_MEMORY, PunctuationErrorCodes.PIPELINE_FAILED, "punctuation")
         error = failure.message
         errorCode = failure.code
+        errorBuffer = failure.errorBuffer
       }
     } finally {
       if (textCursorId >= 0) inputEntry.releaseSegmentCursor(textCursorId)
@@ -278,6 +284,7 @@ internal class PunctuationPipelineWorker(
     error = error,
     errorCode = errorCode,
     outputFinalized = outputFinalized,
+    errorBuffer = errorBuffer,
   )
 
   override fun release() {

@@ -15,6 +15,31 @@
 #include "ort/NativeRunGuard.h"
 #include "SoError.h"
 
+/**
+ * The buffer a pipeline failure names (a live output that went away, LiveOutputState.h); the
+ * completion hands it to JS as the rejection's `userInfo` (bufferId, bufferRole, bufferKind).
+ * Empty (no role) when the failure names none.
+ */
+struct StreamingPipelineErrorBuffer {
+  std::string bufferId;
+  std::string bufferRole;
+  std::string bufferKind;
+  bool empty() const { return bufferRole.empty(); }
+};
+
+/** The buffer a caught worker failure names (a SoCodedError made from a buffer check), else empty. */
+inline StreamingPipelineErrorBuffer so_error_buffer_of(const std::exception &e) {
+  StreamingPipelineErrorBuffer out;
+  if (const auto *coded = dynamic_cast<const SoCodedError *>(&e)) {
+    if (coded->bufferRole() != nullptr) {
+      out.bufferId = coded->bufferId();
+      out.bufferRole = coded->bufferRole();
+      out.bufferKind = coded->bufferKind() != nullptr ? coded->bufferKind() : "";
+    }
+  }
+  return out;
+}
+
 struct StreamingPipelineStatus {
   bool isRunning = false;
   int64_t chunksProcessed = 0;
@@ -28,6 +53,8 @@ struct StreamingPipelineStatus {
    * (completion reason `outputFinalized`), not a failure.
    */
   bool outputFinalized = false;
+  /** The buffer `error` names (an output that went away), empty when none. */
+  StreamingPipelineErrorBuffer errorBuffer;
 };
 
 /**
@@ -81,6 +108,7 @@ extern std::mutex g_streaming_pipeline_mutex;
 struct StreamingPipelineStopRequest {
   std::string errorBeforeStop;
   std::string errorCodeBeforeStop;
+  StreamingPipelineErrorBuffer errorBufferBeforeStop;
 };
 extern std::unordered_map<std::string, StreamingPipelineStopRequest> g_streaming_pipeline_stop_requests;
 extern std::mutex g_streaming_pipeline_stop_requests_mutex;

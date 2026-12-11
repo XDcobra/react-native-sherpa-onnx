@@ -1,11 +1,14 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.text.pipeline.TextPipelineException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -66,5 +69,37 @@ class PipelineFailuresTest {
     assertTrue(PipelineFailures.isOutputWriteFailure(SegmentPipelineException("SEGMENT_ALREADY_FINALIZED", "finalized")))
     assertFalse(PipelineFailures.isOutputWriteFailure(OutOfMemoryError("heap")))
     assertFalse(PipelineFailures.isOutputWriteFailure(RuntimeException("engine failed")))
+  }
+
+  @Test
+  fun aCodedNativeFailureKeepsItsCode() {
+    for (code in listOf(
+      "LANGUAGE_ID_NOT_INITIALIZED",
+      "TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+      "AUDIO_BUFFER_SOURCE_MODIFIED",
+    )) {
+      val failure = classify(NativeCodedException(code, "native failure"))
+      assertEquals(code, failure.code)
+      assertEquals("native failure", failure.message)
+      assertFalse(failure.fatal)
+      assertNull(failure.errorBuffer)
+    }
+  }
+
+  @Test
+  fun aCodedFailureThatNamesABufferIsFatalAndKeepsTheBuffer() {
+    val failure = classify(
+      NativeCodedException("X_BUFFER_NOT_FOUND", "Output live text buffer t was released", "t", "output", "liveText"),
+    )
+    assertEquals("X_BUFFER_NOT_FOUND", failure.code)
+    assertTrue(failure.fatal)
+    assertEquals(PipelineErrorBuffer("t", "output", "liveText"), failure.errorBuffer)
+  }
+
+  @Test
+  fun aCodedOutOfMemoryFailureKeepsTheModuleOutOfMemoryCode() {
+    val failure = classify(NativeCodedException("X_OUT_OF_MEMORY", "no memory"))
+    assertEquals("X_OUT_OF_MEMORY", failure.code)
+    assertTrue(failure.fatal)
   }
 }

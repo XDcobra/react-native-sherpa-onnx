@@ -7,6 +7,10 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.separation.core.SeparationErrorCodes
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 internal class SeparationOfflineLivePipelineWorker(
   pipelineId: String,
@@ -26,7 +30,11 @@ internal class SeparationOfflineLivePipelineWorker(
   override val failureCode = SeparationErrorCodes.SEPARATION_FAILED
   override val featureName = "source separation"
 
-  override fun isOutputFinalized(): Boolean = audioOutputEntries.any { it.state == LiveEntry.State.FINISHED }
+  private val outputs = LiveOutputs(
+    StartCodesId.Separation,
+    audioOutputEntries.map { LiveOutput(LiveBufKind.LIVE_AUDIO, it.bufferId) },
+  )
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech
@@ -72,7 +80,7 @@ internal class SeparationOfflineLivePipelineWorker(
         origin = LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.SEPARATION),
       )
       if (result == LiveEntry.AppendResult.BUFFER_FINALIZED) {
-        endOnOutputFinalized()
+        endOnRefusedOutput()
         return
       }
       if (result == LiveEntry.AppendResult.APPENDED && i == 0) {

@@ -3,6 +3,15 @@
 #import "../../SherpaOnnx.h"
 #include "../core/SherpaOnnx+StreamingPipeline.h"
 
+/** `{ bufferId, bufferRole, bufferKind }` of a failure that names a buffer (event and status). */
+static inline NSDictionary *so_error_buffer_dictionary(const StreamingPipelineErrorBuffer &buffer) {
+  return @{
+    @"bufferId" : [NSString stringWithUTF8String:buffer.bufferId.c_str()] ?: @"",
+    @"bufferRole" : [NSString stringWithUTF8String:buffer.bufferRole.c_str()] ?: @"",
+    @"bufferKind" : [NSString stringWithUTF8String:buffer.bufferKind.c_str()] ?: @"",
+  };
+}
+
 void so_start_streaming_pipeline_completion_watcher(
     SherpaOnnx *module,
     const std::string &pipelineId,

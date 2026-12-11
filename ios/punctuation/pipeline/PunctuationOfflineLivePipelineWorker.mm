@@ -28,7 +28,10 @@ PunctuationOfflineLivePipelineWorker::PunctuationOfflineLivePipelineWorker(
     textOutput_(std::move(textOutput)),
     punctuationInstanceId_(std::move(punctuationInstanceId)),
     textInputNormalization_(std::move(textInputNormalization))
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::Punctuation)
+                     .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string()));
+}
 
 void PunctuationOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment

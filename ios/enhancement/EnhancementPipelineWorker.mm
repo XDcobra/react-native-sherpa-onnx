@@ -15,6 +15,8 @@ EnhancementPipelineWorker::EnhancementPipelineWorker(
     outputEntry_(std::move(outputEntry))
 {
   cursorId_ = inputCursorId;
+  outputs_ = SoLiveOutputs(StartCodesId::Enhancement)
+                 .add(SoInputKind::Audio, outputEntry_ ? outputEntry_->bufferId : std::string());
   pipelineId = std::string("enhancement_") +
     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 }
@@ -85,8 +87,7 @@ void EnhancementPipelineWorker::runLoop() {
               std::lock_guard<std::mutex> sLock(statusMtx_);
               unitsWritten_ += (int64_t)flushed.samples.size();
             } else {
-              outputFinalized_.store(true);
-              running.store(false);
+              endOnRefusedOutput();
             }
           }
           break;
@@ -108,8 +109,7 @@ void EnhancementPipelineWorker::runLoop() {
         PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Enhancement)
       );
       if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
-        outputFinalized_.store(true);
-        running.store(false);
+        endOnRefusedOutput();
         break;
       }
 
@@ -124,6 +124,7 @@ void EnhancementPipelineWorker::runLoop() {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = e.what();
     errorCode_ = so_streaming_pipeline_error_code(e, "ENHANCEMENT_OUT_OF_MEMORY", "ENHANCEMENT_FAILED");
+    errorBuffer_ = so_error_buffer_of(e);
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
     error_ = "Unknown error in enhancement pipeline";
@@ -177,8 +178,7 @@ void EnhancementPipelineWorker::processCommands() {
               std::lock_guard<std::mutex> sLock(statusMtx_);
               unitsWritten_ += (int64_t)flushed.samples.size();
             } else {
-              outputFinalized_.store(true);
-              running.store(false);
+              endOnRefusedOutput();
             }
           }
           cmd.completion.set_value();
@@ -277,7 +277,21 @@ StreamingPipelineStatus EnhancementPipelineWorker::getStatus() {
     error_,
     errorCode_,
     outputFinalized_.load(),
+    errorBuffer_,
   };
+}
+
+void EnhancementPipelineWorker::endOnRefusedOutput() {
+  bool finalized = false;
+  SoError gone = outputs_.look(&finalized);
+  if (gone) {
+    std::lock_guard<std::mutex> sLock(statusMtx_);
+    so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
+  } else {
+    // Finalized (or a refusal that found the output still recording: as before, a normal end).
+    outputFinalized_.store(true);
+  }
+  running.store(false);
 }
 
 void EnhancementPipelineWorker::release() {

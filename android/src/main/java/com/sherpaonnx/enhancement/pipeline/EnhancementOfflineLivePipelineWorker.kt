@@ -6,6 +6,10 @@ import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 internal class EnhancementOfflineLivePipelineWorker(
   pipelineId: String,
@@ -25,7 +29,8 @@ internal class EnhancementOfflineLivePipelineWorker(
   override val failureCode = EnhancementErrorCodes.ENHANCEMENT_FAILED
   override val featureName = "speech enhancement"
 
-  override fun isOutputFinalized(): Boolean = audioOutputEntry.state == com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED
+  private val outputs = LiveOutputs(StartCodesId.Enhancement, listOf(LiveOutput(LiveBufKind.LIVE_AUDIO, audioOutputEntry.bufferId)))
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech
@@ -60,7 +65,7 @@ internal class EnhancementOfflineLivePipelineWorker(
         ),
       )
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.BUFFER_FINALIZED) {
-        endOnOutputFinalized()
+        endOnRefusedOutput()
         return
       }
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED) {

@@ -11,6 +11,10 @@ import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.tts.core.TtsEngineInstance
 import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 /**
  * TTS offline live pipeline worker — batch generate per committed segment via shared CXX.
@@ -72,7 +76,8 @@ internal class TtsOfflineLivePipelineWorker(
     if (isStopRequested) 0 else 1
   }
 
-  override fun isOutputFinalized(): Boolean = audioOutputEntry.state == com.sherpaonnx.audio.pipeline.LiveEntry.State.FINISHED
+  private val outputs = LiveOutputs(StartCodesId.Tts, listOf(LiveOutput(LiveBufKind.LIVE_AUDIO, audioOutputEntry.bufferId)))
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return
@@ -192,7 +197,7 @@ internal class TtsOfflineLivePipelineWorker(
         LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.TTS),
       )
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.BUFFER_FINALIZED) {
-        endOnOutputFinalized()
+        endOnRefusedOutput()
         return
       }
       if (result == com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED) {

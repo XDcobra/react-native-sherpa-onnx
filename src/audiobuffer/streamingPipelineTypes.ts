@@ -7,6 +7,16 @@
  * types (audio samples, text characters, …).
  */
 
+/**
+ * The buffer a pipeline failure names: a live output that was released (or a live audio output
+ * moved into an offline buffer) while the pipeline ran. The rejection carries it as `userInfo`.
+ */
+export interface StreamingPipelineErrorBuffer {
+  bufferId: string;
+  bufferRole: 'input' | 'output' | 'auxiliary';
+  bufferKind: string;
+}
+
 export interface StreamingPipelineStatus {
   pipelineId: string;
   isRunning: boolean;
@@ -18,6 +28,8 @@ export interface StreamingPipelineStatus {
   error: string | null;
   /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
   errorCode?: string | null;
+  /** The buffer `error` names (an output that went away), when it names one. */
+  errorBuffer?: StreamingPipelineErrorBuffer | null;
 }
 
 /**
@@ -45,6 +57,8 @@ export interface StreamingPipelineCompletion {
   error: string | null;
   /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
   errorCode?: string | null;
+  /** The buffer `error` names (an output that went away), when it names one. */
+  errorBuffer?: StreamingPipelineErrorBuffer | null;
 }
 
 export interface StreamingPipelineHandle {
@@ -65,6 +79,10 @@ export interface StreamingPipelineHandle {
    *   `TEXT_BUFFER_NOT_FOUND` (live text input released) or `SEGMENT_BUFFER_NOT_FOUND` (the segment
    *   buffer an overload reads, released) when an input goes away while the pipeline runs: it never
    *   waits for a gone input. A finalized live audio input is read to its end first.
+   * - Rejects with the module's `<MODULE>_BUFFER_NOT_FOUND` (for example `STT_BUFFER_NOT_FOUND`;
+   *   a moved live audio output `AUDIO_BUFFER_INVALIDATED`) when a live output is released while
+   *   the pipeline writes it; `userInfo` names it (`bufferId`, `bufferRole: 'output'`,
+   *   `bufferKind`). A finalized output ends the pipeline normally (`'outputFinalized'`).
    */
   readonly completed: Promise<StreamingPipelineCompletion>;
   stop(): Promise<void>;

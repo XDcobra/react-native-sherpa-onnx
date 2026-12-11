@@ -21,7 +21,10 @@ SttOfflineLivePipelineWorker::SttOfflineLivePipelineWorker(
     ),
     textOutput_(std::move(textOutput)),
     wrapper_(std::move(wrapper))
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::Stt)
+                     .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string()));
+}
 
 void SttOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment

@@ -23,7 +23,10 @@ EnhancementOfflineLivePipelineWorker::EnhancementOfflineLivePipelineWorker(
     ),
     audioOutput_(std::move(audioOutput)),
     enhancementInstanceId_(std::move(enhancementInstanceId))
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::Enhancement)
+                     .add(SoInputKind::Audio, audioOutput_ ? audioOutput_->bufferId : std::string()));
+}
 
 void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegmentRef &segment) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) {

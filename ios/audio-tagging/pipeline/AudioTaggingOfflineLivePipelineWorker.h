@@ -26,8 +26,6 @@ protected:
   std::string failureCode() const override { return "AUDIO_TAGGING_TAG_FAILED"; }
 
 protected:
-  bool isOutputFinalized() const override { return isFinished(textOutput_) || isSegmentBufferFinished(targetSegmentsOutBufferId_); }
-
 private:
   std::string audioInBufferId_;
   std::shared_ptr<TxtLiveEntry> textOutput_;

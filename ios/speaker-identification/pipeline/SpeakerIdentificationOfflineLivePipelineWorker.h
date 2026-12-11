@@ -26,8 +26,6 @@ protected:
   std::string failureCode() const override { return "SPEAKER_EMBEDDING_COMPUTE_FAILED"; }
 
 protected:
-  bool isOutputFinalized() const override { return isSegmentBufferFinished(segmentsOutBufferId_); }
-
 private:
   std::string audioInBufferId_;
   std::string segmentsOutBufferId_;

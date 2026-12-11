@@ -9,6 +9,7 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import <React/RCTLog.h>
+#import "SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../core/SherpaOnnx+StreamingPipeline.h"
 #include <string>
 
@@ -20,7 +21,31 @@ static void SherpaOnnxRejectFinishedPipelineControl(
     std::string code, message;
     so_finished_streaming_pipeline_rejection(std::string([pipelineId UTF8String]), finished, &code, &message);
     reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
-           [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished", nil);
+           [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished",
+           finished.error.empty() || finished.errorBuffer.empty()
+               ? nil
+               : [NSError errorWithDomain:@"SherpaOnnx"
+                                     code:0
+                                 userInfo:so_error_buffer_dictionary(finished.errorBuffer)]);
+}
+
+/** The JS status of a pipeline (getStreamingPipelineStatus); `errorBuffer` only when the error names one. */
+static NSDictionary *so_streaming_pipeline_status_dictionary(NSString *pipelineId,
+                                                             const StreamingPipelineStatus &status)
+{
+    NSMutableDictionary *out = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"pipelineId": pipelineId,
+        @"isRunning": @(status.isRunning),
+        @"chunksProcessed": @((double)status.chunksProcessed),
+        @"unitsRead": @((double)status.unitsRead),
+        @"unitsWritten": @((double)status.unitsWritten),
+        @"error": status.error.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.error.c_str()] ?: [NSNull null]),
+        @"errorCode": status.errorCode.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]),
+    }];
+    if (!status.error.empty() && !status.errorBuffer.empty()) {
+        out[@"errorBuffer"] = so_error_buffer_dictionary(status.errorBuffer);
+    }
+    return out;
 }
 
 @implementation SherpaOnnx (StreamingPipelineControl)
@@ -164,15 +189,7 @@ static void SherpaOnnxRejectFinishedPipelineControl(
         if (it == g_streaming_pipelines.end()) {
             StreamingPipelineStatus finished;
             if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
-                resolve(@{
-                    @"pipelineId": pipelineId,
-                    @"isRunning": @NO,
-                    @"chunksProcessed": @((double)finished.chunksProcessed),
-                    @"unitsRead": @((double)finished.unitsRead),
-                    @"unitsWritten": @((double)finished.unitsWritten),
-                    @"error": finished.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.error.c_str()],
-                    @"errorCode": finished.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.errorCode.c_str()],
-                });
+                resolve(so_streaming_pipeline_status_dictionary(pipelineId, finished));
                 return;
             }
             reject(@"PIPELINE_NOT_FOUND",
@@ -182,16 +199,7 @@ static void SherpaOnnxRejectFinishedPipelineControl(
         worker = it->second;
     }
 
-    auto status = worker->getStatus();
-    resolve(@{
-        @"pipelineId": pipelineId,
-        @"isRunning": @(status.isRunning),
-        @"chunksProcessed": @((double)status.chunksProcessed),
-        @"unitsRead": @((double)status.unitsRead),
-        @"unitsWritten": @((double)status.unitsWritten),
-        @"error": status.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()],
-        @"errorCode": status.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.errorCode.c_str()],
-    });
+    resolve(so_streaming_pipeline_status_dictionary(pipelineId, worker->getStatus()));
 }
 
 @end

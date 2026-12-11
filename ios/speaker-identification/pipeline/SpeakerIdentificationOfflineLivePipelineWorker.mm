@@ -50,7 +50,10 @@ SpeakerIdentificationOfflineLivePipelineWorker::SpeakerIdentificationOfflineLive
     extractor_(std::move(extractor)),
     manager_(std::move(manager)),
     threshold_(threshold)
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::SpeakerIdentification)
+                     .add(SoInputKind::Segment, segmentsOutBufferId_));
+}
 
 void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment

@@ -49,7 +49,11 @@ SlidOfflineLivePipelineWorker::SlidOfflineLivePipelineWorker(
     textOutput_(std::move(textOutput)),
     targetSegmentsOutBufferId_(std::move(targetSegmentsOutBufferId)),
     slidState_(std::move(slidState))
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::LanguageId)
+                     .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string())
+                     .add(SoInputKind::Segment, targetSegmentsOutBufferId_));
+}
 
 void SlidOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment

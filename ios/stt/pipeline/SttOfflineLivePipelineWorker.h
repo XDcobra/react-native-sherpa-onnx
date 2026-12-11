@@ -22,8 +22,6 @@ protected:
   std::string failureCode() const override { return "STT_TRANSCRIBE_FAILED"; }
 
 protected:
-  bool isOutputFinalized() const override { return isFinished(textOutput_); }
-
 private:
   std::shared_ptr<TxtLiveEntry> textOutput_;
   std::shared_ptr<sherpaonnx::SttWrapper> wrapper_;

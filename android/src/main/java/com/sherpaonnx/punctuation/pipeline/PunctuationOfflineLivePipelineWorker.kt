@@ -7,6 +7,10 @@ import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.punctuation.facade.SherpaOnnxPunctuationHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 internal class PunctuationOfflineLivePipelineWorker(
   pipelineId: String,
@@ -28,7 +32,8 @@ internal class PunctuationOfflineLivePipelineWorker(
   override val failureCode = PunctuationErrorCodes.PUNCTUATE_FAILED
   override val featureName = "punctuation"
 
-  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED
+  private val outputs = LiveOutputs(StartCodesId.Punctuation, listOf(LiveOutput(LiveBufKind.LIVE_TEXT, textOutputEntry.bufferId)))
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val text = segment as? CommittedSegmentRef.Text ?: return

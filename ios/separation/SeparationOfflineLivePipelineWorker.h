@@ -25,13 +25,6 @@ protected:
   void onRelease() override;
 
 protected:
-  bool isOutputFinalized() const override {
-    for (const auto &out : audioOutputs_) {
-      if (isFinished(out)) return true;
-    }
-    return false;
-  }
-
 private:
   std::vector<std::shared_ptr<PaLiveEntry>> audioOutputs_;
   std::string separationInstanceId_;

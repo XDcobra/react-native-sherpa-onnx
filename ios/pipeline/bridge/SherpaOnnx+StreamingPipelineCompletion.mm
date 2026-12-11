@@ -41,6 +41,7 @@ void so_start_streaming_pipeline_completion_watcher(
       reason = "error";
       status.error = stopRequest.errorBeforeStop;
       status.errorCode = stopRequest.errorCodeBeforeStop;
+      status.errorBuffer = stopRequest.errorBufferBeforeStop;
     } else if (stopRequested) {
       reason = "stopped";
     } else if (!status.error.empty()) {
@@ -76,6 +77,10 @@ void so_start_streaming_pipeline_completion_watcher(
       payload[@"errorCode"] = status.errorCode.empty()
           ? [NSNull null]
           : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]);
+      // The buffer the failure names (an output that went away): the rejection's userInfo.
+      if (reason == "error" && !status.errorBuffer.empty()) {
+        payload[@"errorBuffer"] = so_error_buffer_dictionary(status.errorBuffer);
+      }
 
       [strongModule sendEventWithName:@"streamingPipelineCompleted" body:payload];
     });
@@ -88,6 +93,7 @@ void so_start_streaming_pipeline_completion_watcher(
       if (reason != "error") {
         finalStatus.error.clear();
         finalStatus.errorCode.clear();
+        finalStatus.errorBuffer = StreamingPipelineErrorBuffer{};
       }
       so_record_finished_streaming_pipeline(pipelineId, finalStatus, true);
     }

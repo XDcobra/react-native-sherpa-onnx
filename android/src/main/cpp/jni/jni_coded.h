@@ -158,7 +158,17 @@ inline bool so_throw_coded(JNIEnv *env, const SoError &error) {
   return true;
 }
 
-/** Same for a caught `SoCodedError`. */
+/** Same for a caught `SoCodedError` (with the buffer it names, if any). */
 inline void so_throw_coded(JNIEnv *env, const SoCodedError &error) {
-  sherpaonnx::JniThrowCoded(env, error.code().c_str(), error.message());
+  if (error.bufferRole() == nullptr) {
+    sherpaonnx::JniThrowCoded(env, error.code().c_str(), error.message());
+    return;
+  }
+  SoError coded;
+  coded.code = error.code().c_str();
+  coded.message = error.message();
+  coded.bufferId = error.bufferId();
+  coded.bufferRole = error.bufferRole();
+  coded.bufferKind = error.bufferKind();
+  so_throw_coded(env, coded);
 }

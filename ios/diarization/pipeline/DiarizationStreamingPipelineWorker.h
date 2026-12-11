@@ -92,8 +92,10 @@ private:
   int64_t segmentCount_ = 0;
   std::string error_;
   std::string errorCode_;
+  StreamingPipelineErrorBuffer errorBuffer_;
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   std::atomic<bool> outputFinalized_{false};
-  bool isOutputFinalized() const { return so_segment_output_finished(config_.segmentOutBufferId); }
+  /** The segment output, looked at after a refused write (so_output_refusal). */
+  SoLiveOutputs outputs_;
 };

@@ -20,6 +20,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
+import com.sherpaonnx.livePipeline.OutputRefusal
 
 class DiarizationStreamingPipelineWorker internal constructor(
   private val instanceId: String,
@@ -65,16 +71,13 @@ class DiarizationStreamingPipelineWorker internal constructor(
   @Volatile private var segmentCount = 0
   @Volatile private var error: String? = null
   @Volatile private var errorCode: String? = null
+  @Volatile private var errorBuffer: PipelineErrorBuffer? = null
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   @Volatile private var outputFinalized = false
 
-  private fun isOutputFinalized(): Boolean =
-    try {
-      outputEntry.state == LiveSegmentEntry.State.FINISHED
-    } catch (_: Throwable) {
-      false
-    }
+  /** The segment output, looked at after a refused write (released: fail; finalized: end normally). */
+  private val outputs = LiveOutputs(StartCodesId.Diarization, listOf(LiveOutput(LiveBufKind.LIVE_SEG, outputEntry.bufferId)))
 
   private sealed class Cmd {
     class Flush(val done: CompletableFuture<Unit>) : Cmd()
@@ -131,13 +134,16 @@ class DiarizationStreamingPipelineWorker internal constructor(
       )
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
-        // A write into a finalized output: the pipeline ends normally.
+      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+      val refusal = outputs.refusal(e)
+      if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
       } else {
-        val failure = PipelineFailures.classify(e, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, DiarizationErrorCodes.DIARIZATION_FAILED, "diarization")
+        val failure = (refusal as? OutputRefusal.Gone)?.failure
+          ?: PipelineFailures.classify(e, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, DiarizationErrorCodes.DIARIZATION_FAILED, "diarization")
         error = failure.message
         errorCode = failure.code
+        errorBuffer = failure.errorBuffer
         emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
       }
     } finally {
@@ -288,6 +294,7 @@ class DiarizationStreamingPipelineWorker internal constructor(
       error = error,
       errorCode = errorCode,
       outputFinalized = outputFinalized,
+      errorBuffer = errorBuffer,
     )
   }
 

@@ -96,8 +96,20 @@ static inline BOOL SoRejectIfFailed(const SoError &error, RCTPromiseRejectBlock 
   return YES;
 }
 
-/** Rejects a caught `SoCodedError` with its code and message. */
+/** The userInfo NSError of a caught `SoCodedError` that names a buffer; nil otherwise. */
+static inline NSError *SoBufferErrorOf(const SoCodedError &error) {
+  if (error.bufferRole() == nullptr) return nil;
+  return [NSError errorWithDomain:@"SherpaOnnx"
+                             code:0
+                         userInfo:@{
+                           @"bufferId" : SoNSString(error.bufferId().c_str(), @""),
+                           @"bufferRole" : SoNSString(error.bufferRole(), @""),
+                           @"bufferKind" : SoNSString(error.bufferKind(), @""),
+                         }];
+}
+
+/** Rejects a caught `SoCodedError` with its code and message (and the buffer it names). */
 static inline void SoRejectCoded(const SoCodedError &error, RCTPromiseRejectBlock reject) {
   reject(SoNSString(error.code().c_str(), @"PIPELINE_FAILED"),
-         SoNSString(error.message(), @"Native error"), nil);
+         SoNSString(error.message(), @"Native error"), SoBufferErrorOf(error));
 }

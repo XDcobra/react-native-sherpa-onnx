@@ -6,6 +6,10 @@ import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.speakerembedding.facade.SherpaOnnxSpeakerEmbeddingHelper
 import org.json.JSONObject
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 internal class SpeakerIdentificationOfflineLivePipelineWorker(
   pipelineId: String,
@@ -28,7 +32,8 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
   override val failureCode = "SPEAKER_EMBEDDING_COMPUTE_FAILED"
   override val featureName = "speaker identification"
 
-  override fun isOutputFinalized(): Boolean = segmentsOutEntry.state == LiveSegmentEntry.State.FINISHED
+  private val outputs = LiveOutputs(StartCodesId.SpeakerIdentification, listOf(LiveOutput(LiveBufKind.LIVE_SEG, segmentsOutEntry.bufferId)))
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return

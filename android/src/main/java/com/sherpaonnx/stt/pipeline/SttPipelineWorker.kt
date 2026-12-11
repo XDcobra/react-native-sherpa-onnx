@@ -21,6 +21,13 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
+import com.sherpaonnx.livePipeline.OutputRefusal
 
 class SttPipelineWorker internal constructor(
   override val pipelineId: String,
@@ -73,16 +80,14 @@ class SttPipelineWorker internal constructor(
   private var error: String? = null
   @Volatile
   private var errorCode: String? = null
+  @Volatile
+  private var errorBuffer: PipelineErrorBuffer? = null
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   @Volatile private var outputFinalized = false
 
-  private fun isOutputFinalized(): Boolean =
-    try {
-      outputEntry.state == LiveTextEntry.State.FINISHED
-    } catch (_: Throwable) {
-      false
-    }
+  /** The text output, looked at after a refused write (released: fail; finalized: end normally). */
+  private val outputs = LiveOutputs(StartCodesId.Stt, listOf(LiveOutput(LiveBufKind.LIVE_TEXT, outputEntry.bufferId)))
   private val drainScratch = FloatArray(chunkSize)
 
   private val lock = ReentrantLock()
@@ -251,18 +256,30 @@ class SttPipelineWorker internal constructor(
       // A coded end (the input went away while the pipeline ran): its code as it is.
       errorCode = e.code
       error = e.message
+      errorBuffer = e.errorBuffer
     } catch (e: Exception) {
-      if (PipelineFailures.isOutputWriteFailure(e) && isOutputFinalized()) {
+      when (val refusal = outputs.refusal(e)) {
         // A write into a finalized output: the pipeline ends normally.
-        outputFinalized = true
-      } else if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {
-        // A native wrapper reported the allocation failure as text.
-        failOutOfMemory(e.message)
-      } else {
-        // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the native wrapper.
-        val providerFailure = ProviderErrors.providerFailureOf(e)
-        errorCode = providerFailure?.code ?: SttErrorCodes.TRANSCRIBE_FAILED
-        error = ProviderErrors.completionError(e, "Unknown error in STT pipeline")
+        OutputRefusal.Finalized -> outputFinalized = true
+        // A released output: the pipeline fails with STT_BUFFER_NOT_FOUND (the buffer in userInfo).
+        is OutputRefusal.Gone -> {
+          errorCode = refusal.failure.code
+          error = refusal.failure.message
+          errorBuffer = refusal.failure.errorBuffer
+        }
+        OutputRefusal.None -> if (PipelineFailures.isOutOfMemory(e, SttErrorCodes.STT_OUT_OF_MEMORY)) {
+          // A native wrapper reported the allocation failure.
+          failOutOfMemory(e.message)
+        } else if (e is NativeCodedException && ProviderErrors.providerFailureOf(e) == null) {
+          // A coded native failure keeps its code, as everywhere (PipelineFailures.classify).
+          errorCode = e.code
+          error = e.message
+        } else {
+          // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED` from the native wrapper.
+          val providerFailure = ProviderErrors.providerFailureOf(e)
+          errorCode = providerFailure?.code ?: SttErrorCodes.TRANSCRIBE_FAILED
+          error = ProviderErrors.completionError(e, "Unknown error in STT pipeline")
+        }
       }
     } catch (e: Error) {
       // No Error may end the worker unreported.
@@ -460,6 +477,7 @@ class SttPipelineWorker internal constructor(
     error = error,
     errorCode = errorCode,
     outputFinalized = outputFinalized,
+    errorBuffer = errorBuffer,
   )
 
   override fun release() {

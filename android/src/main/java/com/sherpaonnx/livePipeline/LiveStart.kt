@@ -130,6 +130,14 @@ internal object LiveStartNative {
    * @throws NativeCodedException with the module's code when a buffer does not qualify.
    */
   @JvmStatic external fun nativeAcquire(codesId: Int, specs: LongArray, ids: Array<String>): LongArray
+
+  /**
+   * The look after a refused write into a pipeline's live output of [kind] ([LiveBufKind]):
+   * true when it is finalized, false while it still records.
+   * @throws NativeCodedException with the module's code and the buffer (role `output`) when the
+   *   output went away (released, or a moved audio buffer).
+   */
+  @JvmStatic external fun nativeOutputLook(codesId: Int, kind: Int, bufferId: String): Boolean
 }
 
 /**

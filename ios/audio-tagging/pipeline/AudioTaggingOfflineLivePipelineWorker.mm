@@ -89,7 +89,11 @@ AudioTaggingOfflineLivePipelineWorker::AudioTaggingOfflineLivePipelineWorker(
     targetSegmentsOutBufferId_(std::move(targetSegmentsOutBufferId)),
     taggingState_(std::move(taggingState)),
     topK_(std::max<int32_t>(1, topK))
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::AudioTagging)
+                     .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string())
+                     .add(SoInputKind::Segment, targetSegmentsOutBufferId_));
+}
 
 void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment

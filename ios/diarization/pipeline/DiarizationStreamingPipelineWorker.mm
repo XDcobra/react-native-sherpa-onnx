@@ -17,6 +17,8 @@ DiarizationStreamingPipelineWorker::DiarizationStreamingPipelineWorker(
       config_(std::move(config)),
       emitEvent_(std::move(emitEvent)) {
   cursorId_ = inputCursorId;
+  outputs_ = SoLiveOutputs(StartCodesId::Diarization)
+                 .add(SoInputKind::Segment, config_.segmentOutBufferId);
 }
 
 DiarizationStreamingPipelineWorker::~DiarizationStreamingPipelineWorker() {
@@ -125,6 +127,7 @@ StreamingPipelineStatus DiarizationStreamingPipelineWorker::getStatus() {
   status.error = error_;
   status.errorCode = errorCode_;
   status.outputFinalized = outputFinalized_.load();
+  status.errorBuffer = errorBuffer_;
   return status;
 }
 
@@ -168,16 +171,27 @@ void DiarizationStreamingPipelineWorker::runLoop() {
       }
     );
   } catch (const std::exception &e) {
-    if (so_is_output_write_error(e) && isOutputFinalized()) {
-      // A write into a finalized output: the pipeline ends normally.
+    // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+    SoError gone;
+    const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
+    if (refusal == SoOutputRefusal::Finalized) {
       outputFinalized_.store(true);
     } else {
+      std::string error;
+      std::string errorCode;
       {
         std::lock_guard<std::mutex> lock(statusMutex_);
-        error_ = e.what();
-        errorCode_ = so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED");
+        if (refusal == SoOutputRefusal::Gone) {
+          so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
+        } else {
+          error_ = e.what();
+          errorCode_ = so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED");
+          errorBuffer_ = so_error_buffer_of(e);
+        }
+        error = error_;
+        errorCode = errorCode_;
       }
-      emit("pipeline.error", {}, {{"error", e.what()}, {"errorCode", so_streaming_pipeline_error_code(e, "DIARIZATION_OUT_OF_MEMORY", "DIARIZATION_FAILED")}});
+      emit("pipeline.error", {}, {{"error", error}, {"errorCode", errorCode}});
     }
   } catch (...) {
     {
@@ -281,7 +295,9 @@ void DiarizationStreamingPipelineWorker::handleSegments(
       std::lock_guard<std::mutex> lock(statusMutex_);
       segmentCount_++;
       unitsWritten_++;
-    } else if (isOutputFinalized()) {
+    } else {
+      // Refused: finalized (ends normally), released (fails) or another failure (fails), as
+      // every other output and Android.
       throw SoOutputWriteError(err.empty() ? "Failed to append diarization segment" : err);
     }
   }

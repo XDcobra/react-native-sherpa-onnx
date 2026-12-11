@@ -7,6 +7,10 @@ import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.facade.SherpaOnnxSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 internal class SttOfflineLivePipelineWorker(
   pipelineId: String,
@@ -30,7 +34,8 @@ internal class SttOfflineLivePipelineWorker(
 
   override fun isModuleOutOfMemory(e: Throwable) = e is SttOutOfMemoryException
 
-  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED
+  private val outputs = LiveOutputs(StartCodesId.Stt, listOf(LiveOutput(LiveBufKind.LIVE_TEXT, textOutputEntry.bufferId)))
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return

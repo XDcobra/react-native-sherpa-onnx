@@ -34,7 +34,10 @@ TtsOfflineLivePipelineWorker::TtsOfflineLivePipelineWorker(
     defaultNumSteps_(std::move(defaultNumSteps)),
     defaultPhonemeCodepoints_(std::move(defaultPhonemeCodepoints)),
     defaultTokens_(std::move(defaultTokens))
-{}
+{
+  setLiveOutputs(SoLiveOutputs(StartCodesId::Tts)
+                     .add(SoInputKind::Audio, audioOutput_ ? audioOutput_->bufferId : std::string()));
+}
 
 void TtsOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
@@ -147,7 +150,7 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     PaLiveAppendOrigin::pipeline(PaLivePipelineWriter::Tts)
   );
   if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
-    endOnOutputFinalized();
+    endOnRefusedOutput();
     return;
   }
   if (appendResult != PaLiveEntry::AppendResult::APPENDED) return;

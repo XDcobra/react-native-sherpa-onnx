@@ -27,6 +27,7 @@ VadPipelineWorker::VadPipelineWorker(
     emitEvent_(std::move(emitEvent))
 {
   cursorId_ = inputCursorId;
+  outputs_ = SoLiveOutputs(StartCodesId::Vad).add(SoInputKind::Segment, config_.segmentOutBufferId);
   config_.chunkSize = std::max(1, config_.chunkSize);
   config_.sampleRate = std::max(1, config_.sampleRate);
   pipelineId = MakePipelineId();
@@ -103,16 +104,27 @@ void VadPipelineWorker::runLoop() {
       }
     );
   } catch (const std::exception &e) {
-    if (so_is_output_write_error(e) && isOutputFinalized()) {
-      // A write into a finalized output: the pipeline ends normally.
+    // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+    SoError gone;
+    const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
+    if (refusal == SoOutputRefusal::Finalized) {
       outputFinalized_.store(true);
     } else {
+      std::string error;
+      std::string errorCode;
       {
         std::lock_guard<std::mutex> lock(statusMutex_);
-        error_ = e.what();
-        errorCode_ = so_streaming_pipeline_error_code(e, "VAD_OUT_OF_MEMORY", "VAD_INTERNAL_ERROR");
+        if (refusal == SoOutputRefusal::Gone) {
+          so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
+        } else {
+          error_ = e.what();
+          errorCode_ = so_streaming_pipeline_error_code(e, "VAD_OUT_OF_MEMORY", "VAD_INTERNAL_ERROR");
+          errorBuffer_ = so_error_buffer_of(e);
+        }
+        error = error_;
+        errorCode = errorCode_;
       }
-      emit("pipeline.error", {}, {{"error", e.what()}, {"errorCode", so_streaming_pipeline_error_code(e, "VAD_OUT_OF_MEMORY", "VAD_INTERNAL_ERROR")}});
+      emit("pipeline.error", {}, {{"error", error}, {"errorCode", errorCode}});
     }
   } catch (...) {
     {
@@ -348,6 +360,7 @@ StreamingPipelineStatus VadPipelineWorker::getStatus() {
     error_,
     errorCode_,
     outputFinalized_.load(),
+    errorBuffer_,
   };
 }
 

@@ -41,6 +41,8 @@ SttPipelineWorker::SttPipelineWorker(
     chunkSize_(std::max(1, chunkSize))
 {
   cursorId_ = inputCursorId;
+  outputs_ = SoLiveOutputs(StartCodesId::Stt)
+                 .add(SoInputKind::Text, outputEntry_ ? outputEntry_->bufferId : std::string());
   pipelineId = std::string("stt_") +
     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 }
@@ -171,14 +173,19 @@ void SttPipelineWorker::runLoop() {
       }
     }
   } catch (const std::exception &e) {
+    // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+    SoError gone;
+    const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
     std::lock_guard<std::mutex> sLock(statusMtx_);
-    if (so_is_output_write_error(e) && isOutputFinalized()) {
-      // A write into a finalized output: the pipeline ends normally.
+    if (refusal == SoOutputRefusal::Finalized) {
       outputFinalized_.store(true);
+    } else if (refusal == SoOutputRefusal::Gone) {
+      so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
     } else {
       // A decode that failed off cpu arrives as `STT_PROVIDER_FAILED: ...` from the wrapper.
       error_ = e.what();
       errorCode_ = so_streaming_pipeline_error_code(e, "STT_OUT_OF_MEMORY", "STT_TRANSCRIBE_FAILED");
+      errorBuffer_ = so_error_buffer_of(e);
     }
   } catch (...) {
     std::lock_guard<std::mutex> sLock(statusMtx_);
@@ -420,6 +427,7 @@ StreamingPipelineStatus SttPipelineWorker::getStatus() {
     error_,
     errorCode_,
     outputFinalized_.load(),
+    errorBuffer_,
   };
 }
 

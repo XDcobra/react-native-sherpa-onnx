@@ -13,6 +13,10 @@ import com.sherpaonnx.slid.core.LanguageIdInstance
 import com.sherpaonnx.slid.facade.SherpaOnnxLanguageIdHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import org.json.JSONObject
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveOutput
+import com.sherpaonnx.livePipeline.LiveOutputs
 
 /**
  * Live-overload worker: on each speech commit, run Whisper SLID via shared C API
@@ -49,8 +53,14 @@ internal class SlidOfflineLivePipelineWorker(
   override val failureCode = LanguageIdErrorCodes.IDENTIFY_FAILED
   override val featureName = "language identification"
 
-  override fun isOutputFinalized(): Boolean = textOutputEntry.state == LiveTextEntry.State.FINISHED ||
-    segmentsOutEntry?.state == LiveSegmentEntry.State.FINISHED
+  private val outputs = LiveOutputs(
+    StartCodesId.LanguageId,
+    listOf(
+      LiveOutput(LiveBufKind.LIVE_TEXT, textOutputEntry.bufferId),
+      LiveOutput(LiveBufKind.LIVE_SEG, segmentsOutEntry?.bufferId.orEmpty()),
+    ),
+  )
+  override fun liveOutputs(): LiveOutputs = outputs
 
   override fun onSegmentCommitted(segment: CommittedSegmentRef) {
     val speech = segment as? CommittedSegmentRef.Speech ?: return

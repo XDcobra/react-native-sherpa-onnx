@@ -24,8 +24,6 @@ protected:
   void onRelease() override;
 
 protected:
-  bool isOutputFinalized() const override { return isFinished(audioOutput_); }
-
 private:
   std::shared_ptr<PaLiveEntry> audioOutput_;
   std::string enhancementInstanceId_;

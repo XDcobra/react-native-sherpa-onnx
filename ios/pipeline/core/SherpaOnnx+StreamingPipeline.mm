@@ -24,6 +24,7 @@ void so_mark_streaming_pipeline_stop_requested(
 			}
 			request.errorBeforeStop = status.error;
 			request.errorCodeBeforeStop = status.errorCode;
+			request.errorBufferBeforeStop = status.errorBuffer;
 		} catch (...) {
 		}
 	}
@@ -148,6 +149,8 @@ StreamingPipelineStatus so_streaming_pipeline_final_status(
 	if (it != g_streaming_pipeline_stop_requests.end()) {
 		status.error = it->second.errorBeforeStop;
 		status.errorCode = status.error.empty() ? std::string() : it->second.errorCodeBeforeStop;
+		status.errorBuffer = status.error.empty() ? StreamingPipelineErrorBuffer{}
+		                                          : it->second.errorBufferBeforeStop;
 	}
 	return status;
 }

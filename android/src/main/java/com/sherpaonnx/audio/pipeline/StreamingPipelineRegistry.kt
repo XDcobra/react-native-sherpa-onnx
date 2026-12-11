@@ -19,6 +19,8 @@ class PipelineNotRunningException(
   pipelineId: String,
   val failure: String?,
   val errorCode: String?,
+  /** The buffer the stored failure names (an output that went away), null when none. */
+  val errorBuffer: PipelineErrorBuffer? = null,
 ) : IllegalStateException(failure ?: "Streaming pipeline '$pipelineId' already finished") {
   /** The code a rejected control promise carries. */
   val code: String
@@ -55,7 +57,11 @@ object StreamingPipelineRegistry {
    * Stop requests with the worker error that existed when the stop was requested.
    * An error recorded before the stop wins over "stopped" in the completion.
    */
-  private data class StopRequest(val errorBeforeStop: String?, val errorCodeBeforeStop: String?)
+  private data class StopRequest(
+    val errorBeforeStop: String?,
+    val errorCodeBeforeStop: String?,
+    val errorBufferBeforeStop: PipelineErrorBuffer? = null,
+  )
 
   /**
    * Final status of pipelines that left the registry (completed, stopped or removed), newest
@@ -183,6 +189,11 @@ object StreamingPipelineRegistry {
         unitsWritten = status.unitsWritten,
         error = if (failedBeforeStop) errorBeforeStop else status.error,
         errorCode = if (failedBeforeStop) codeBeforeStop else status.errorCode,
+        errorBuffer = when {
+          failedBeforeStop -> stopRequest?.errorBufferBeforeStop
+          reason == "error" -> status.errorBuffer
+          else -> null
+        },
       )
 
       val callback = completionCallbacks.remove(worker.pipelineId)
@@ -191,6 +202,7 @@ object StreamingPipelineRegistry {
         isRunning = false,
         error = completion.error.takeIf { reason == "error" },
         errorCode = completion.errorCode.takeIf { reason == "error" },
+        errorBuffer = completion.errorBuffer,
       )
       completionPoster {
         try {
@@ -222,7 +234,7 @@ object StreamingPipelineRegistry {
     }
     // A worker that already ended (waiting for its removal) never reads the request again.
     if (before?.isRunning != false) {
-      stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode))
+      stopRequested.putIfAbsent(pipelineId, StopRequest(before?.error, before?.errorCode, before?.errorBuffer))
       // The completion cleanup may have finished between the snapshot and the insert; nothing
       // would remove the request again then. Only that case drops it: a worker that left the
       // registry (release, clear) but still runs still reads the request when it ends.
@@ -261,7 +273,12 @@ object StreamingPipelineRegistry {
   private fun rejectFinished(pipelineId: String, finished: StreamingPipelineStatus): CompletableFuture<Unit> =
     CompletableFuture<Unit>().also {
       it.completeExceptionally(
-        PipelineNotRunningException(pipelineId, finished.error?.takeIf { e -> e.isNotBlank() }, finished.errorCode),
+        PipelineNotRunningException(
+          pipelineId,
+          finished.error?.takeIf { e -> e.isNotBlank() },
+          finished.errorCode,
+          finished.errorBuffer.takeIf { !finished.error.isNullOrBlank() },
+        ),
       )
     }
 
@@ -278,7 +295,11 @@ object StreamingPipelineRegistry {
         live
       } else {
         val before = stop.errorBeforeStop?.takeIf { it.isNotBlank() }
-        live.copy(error = before, errorCode = if (before != null) stop.errorCodeBeforeStop else null)
+        live.copy(
+          error = before,
+          errorCode = if (before != null) stop.errorCodeBeforeStop else null,
+          errorBuffer = if (before != null) stop.errorBufferBeforeStop else null,
+        )
       }
     } catch (_: Exception) {
       StreamingPipelineStatus(

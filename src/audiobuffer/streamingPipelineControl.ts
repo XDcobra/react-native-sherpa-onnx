@@ -34,7 +34,8 @@ export function providerFailure(
  * The error a failed pipeline reports: `code` is the module code, `completion`
  * the terminal state. A run that failed under a provider other than cpu has
  * `<MODULE>_PROVIDER_FAILED` and `userInfo.provider`; out of memory keeps its
- * `<MODULE>_OUT_OF_MEMORY` code on every provider.
+ * `<MODULE>_OUT_OF_MEMORY` code on every provider; an output that went away has
+ * the module's `<MODULE>_BUFFER_NOT_FOUND` and the buffer in `userInfo`.
  */
 export function pipelineFailureError(completion: StreamingPipelineCompletion) {
   const message =
@@ -53,12 +54,22 @@ export function pipelineFailureError(completion: StreamingPipelineCompletion) {
               'unknown',
           }
         : undefined);
+  const buffer = completion.errorBuffer ?? undefined;
   return Object.assign(new Error(message), {
     // The module code of the failure; PIPELINE_FAILED only when native sent none.
     code: provider?.code ?? code ?? 'PIPELINE_FAILED',
     completion,
     ...(provider
       ? { userInfo: { provider: provider.provider, phase: 'run' as const } }
+      : buffer
+      ? {
+          // An output that went away: the buffer, like a start rejection's userInfo.
+          userInfo: {
+            bufferId: buffer.bufferId,
+            bufferRole: buffer.bufferRole,
+            bufferKind: buffer.bufferKind,
+          },
+        }
       : {}),
   });
 }

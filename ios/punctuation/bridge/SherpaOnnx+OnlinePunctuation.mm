@@ -108,6 +108,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
         textInputNormalization_(std::move(textInputNormalization)) {
     // The input segment cursor the start opened (StartLease); release() gives it back.
     cursorId_ = inputCursorId;
+    outputs_ = SoLiveOutputs(StartCodesId::Punctuation)
+                   .add(SoInputKind::Text, output_ ? output_->bufferId : std::string());
     pipelineId = "punct_pipeline_" + punct_uuid();
   }
 
@@ -184,6 +186,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     status.error = error_;
     status.errorCode = errorCode_;
     status.outputFinalized = outputFinalized_.load();
+    status.errorBuffer = errorBuffer_;
     return status;
   }
 
@@ -225,12 +228,17 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
         }
       }
     } catch (const std::exception &e) {
-      if (so_is_output_write_error(e) && so_output_finished(output_)) {
-        // A write into a finalized output: the pipeline ends normally.
+      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
+      SoError gone;
+      const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
+      if (refusal == SoOutputRefusal::Finalized) {
         outputFinalized_.store(true);
+      } else if (refusal == SoOutputRefusal::Gone) {
+        so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
       } else {
         error_ = e.what();
         errorCode_ = so_streaming_pipeline_error_code(e, "PUNCTUATION_OUT_OF_MEMORY", "PUNCTUATION_PIPELINE_FAILED");
+        errorBuffer_ = so_error_buffer_of(e);
       }
     } catch (...) {
       error_ = "Unknown error in punctuation pipeline";
@@ -367,8 +375,11 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   int64_t unitsWritten_ = 0;
   std::string error_;
   std::string errorCode_;
+  StreamingPipelineErrorBuffer errorBuffer_;
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   std::atomic<bool> outputFinalized_{false};
+  /** The text output, looked at after a refused write (so_output_refusal). */
+  SoLiveOutputs outputs_;
   /// After input is FINISHED, runLoop exits only once a Flush has completed
   /// while the input is still finished (single worker thread).
   bool postFinishFlushCompleted_ = false;

@@ -68,10 +68,17 @@ private:
   int64_t unitsWritten_ = 0;
   std::string error_;
   std::string errorCode_;
+  StreamingPipelineErrorBuffer errorBuffer_;
 
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
   std::atomic<bool> outputFinalized_{false};
-  bool isOutputFinalized() const { return so_output_finished(outputEntry_); }
+  /** The audio output, looked at after a refused append. */
+  SoLiveOutputs outputs_;
+  /**
+   * Ends the pipeline after a refused append into the output: a released (or moved) output fails
+   * it with the module's code, a finalized one ends it normally.
+   */
+  void endOnRefusedOutput();
 
   std::once_flag stopOnce_;
 };

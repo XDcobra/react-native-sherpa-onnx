@@ -1,6 +1,7 @@
 package com.sherpaonnx.livePipeline
 
 import com.sherpaonnx.audio.pipeline.LiveEntry
+import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.segment.engine.SegmentationEngineRegistry
@@ -49,6 +50,8 @@ internal class PipelineFailureException(
   message: String,
   val fatal: Boolean = false,
   cause: Throwable? = null,
+  /** The buffer the failure names (an output that went away), for the completion's userInfo. */
+  val errorBuffer: PipelineErrorBuffer? = null,
 ) : RuntimeException(message, cause)
 
 internal abstract class OfflineLivePipelineWorker(
@@ -97,6 +100,8 @@ internal abstract class OfflineLivePipelineWorker(
   @Volatile
   private var errorCode: String? = null
   @Volatile
+  private var errorBuffer: PipelineErrorBuffer? = null
+  @Volatile
   private var failedFatally = false
   /** An output buffer was finalized while the pipeline ran: it ends normally (reason outputFinalized). */
   @Volatile
@@ -133,17 +138,36 @@ internal abstract class OfflineLivePipelineWorker(
   protected abstract fun onSegmentCommitted(segment: CommittedSegmentRef)
 
   /**
-   * True when one of the module's live output buffers is finalized. A segment that fails while
-   * this holds ends the pipeline normally (reason `outputFinalized`) instead of failing it.
+   * The module's live outputs. After a refused write ([PipelineFailures.isOutputWriteFailure], or
+   * an append that answered BUFFER_FINALIZED) the worker looks at them: a released (or moved)
+   * output fails the pipeline with the module's code and the buffer in userInfo (fatal), a
+   * finalized one ends it normally (reason `outputFinalized`), the same rule as every pipeline.
    */
-  protected open fun isOutputFinalized(): Boolean = false
+  protected abstract fun liveOutputs(): LiveOutputs
+
+  /** Ends the pipeline because an output is finalized: no error, no later segment. */
+  private fun endOnOutputFinalized() {
+    outputFinalized = true
+    stop()
+  }
 
   /**
-   * Ends the pipeline because an output buffer is finalized (an append answered
-   * BUFFER_FINALIZED): no error, the remaining segments are not processed.
+   * Ends the pipeline after an append into an output answered BUFFER_FINALIZED: failed when the
+   * output went away, else normally (reason `outputFinalized`); no later segment runs.
    */
-  protected fun endOnOutputFinalized() {
-    outputFinalized = true
+  protected fun endOnRefusedOutput() {
+    val refusal = liveOutputs().look()
+    if (refusal is OutputRefusal.Gone) {
+      failFatally(refusal.failure)
+    } else {
+      // Finalized (or a refusal that found the output still recording: as before, a normal end).
+      endOnOutputFinalized()
+    }
+  }
+
+  private fun failFatally(failure: PipelineFailureException) {
+    recordFailure(failure)
+    failedFatally = true
     stop()
   }
 
@@ -266,6 +290,7 @@ internal abstract class OfflineLivePipelineWorker(
     error = error,
     errorCode = errorCode,
     outputFinalized = outputFinalized,
+    errorBuffer = errorBuffer,
   )
 
   override fun release() {
@@ -391,10 +416,20 @@ internal abstract class OfflineLivePipelineWorker(
       chunksProcessed += 1
       unitsRead += drained.unitsRead
     } catch (e: Throwable) {
-      if (PipelineFailures.isOutputWriteFailure(e) && (outputFinalized || outputFinalizedNow())) {
-        // A write into a finalized output: the pipeline ends normally.
-        endOnOutputFinalized()
-        return
+      // A refused write: a released output fails the pipeline, a finalized one ends it normally.
+      when (val refusal = liveOutputs().refusal(e)) {
+        is OutputRefusal.Gone -> {
+          failFatally(refusal.failure)
+          return
+        }
+        OutputRefusal.Finalized -> {
+          endOnOutputFinalized()
+          return
+        }
+        OutputRefusal.None -> if (PipelineFailures.isOutputWriteFailure(e) && outputFinalized) {
+          endOnOutputFinalized()
+          return
+        }
       }
       val failure = classify(e)
       recordFailure(failure)
@@ -404,13 +439,6 @@ internal abstract class OfflineLivePipelineWorker(
       }
     }
   }
-
-  private fun outputFinalizedNow(): Boolean =
-    try {
-      isOutputFinalized()
-    } catch (_: Throwable) {
-      false
-    }
 
   private fun classify(e: Throwable): PipelineFailureException = PipelineFailures.classify(
     e,
@@ -423,6 +451,7 @@ internal abstract class OfflineLivePipelineWorker(
   private fun recordFailure(failure: PipelineFailureException) {
     errorCode = failure.code
     error = failure.message
+    errorBuffer = failure.errorBuffer
   }
 
   private fun drainNextSegment(): DrainedSegment? {
