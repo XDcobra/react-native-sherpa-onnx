@@ -328,12 +328,20 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
 #endif
 
 // Splits a native "SEGMENT_X: message" error (same strict match as android); anything else is
-// SEGMENT_INTERNAL_ERROR with the whole text as message.
+// SEGMENT_INTERNAL_ERROR with the whole text as message. A nil message (native text that is not
+// valid UTF-8) becomes a generic message instead of raising.
 static NSString *segSplitCodedError(NSString **message) {
-  NSRegularExpression *re = [NSRegularExpression
-      regularExpressionWithPattern:@"^(SEGMENT_[A-Z0-9_]+): (.*)$"
-                           options:NSRegularExpressionDotMatchesLineSeparators
-                             error:nil];
+  static NSRegularExpression *re = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    re = [NSRegularExpression regularExpressionWithPattern:@"^(SEGMENT_[A-Z0-9_]+): (.*)$"
+                                                   options:NSRegularExpressionDotMatchesLineSeparators
+                                                     error:nil];
+  });
+  if (*message == nil) {
+    *message = @"Native segment buffer error";
+    return @"SEGMENT_INTERNAL_ERROR";
+  }
   NSTextCheckingResult *m = [re firstMatchInString:*message options:0 range:NSMakeRange(0, (*message).length)];
   if (m == nil) return @"SEGMENT_INTERNAL_ERROR";
   NSString *code = [*message substringWithRange:[m rangeAtIndex:1]];
