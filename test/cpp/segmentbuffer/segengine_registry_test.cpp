@@ -7,6 +7,7 @@
  * Build: cmake -S test/cpp -B test/cpp/build && cmake --build test/cpp/build --target segengine_host_test
  */
 #include "AudioRegistry.h"
+#include "PaResample.h"
 #include "SegEngine.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -90,6 +91,34 @@ TEST_F(SegEngineFixture, AttachDetachAndRejectDuplicate) {
   ASSERT_TRUE(seg_engine_get_info(info.engineId, &fetched, &code, &error));
   EXPECT_EQ(fetched.state, "detached");
   EXPECT_FALSE(seg_engine_detach(info.engineId, false, &error));
+}
+
+TEST_F(SegEngineFixture, AttachToMovedLiveAudioIdAnswersInvalidated) {
+  const std::string bufferId = makeLiveAudio();
+  ASSERT_FALSE(bufferId.empty());
+  std::string code;
+  std::string error;
+  std::string offlineId;
+  std::vector<float> samples(1600, 0.1f);
+  ASSERT_TRUE(pa_append_samples_to_live(bufferId, samples.data(), samples.size(), 16000, &code,
+                                        &error))
+      << error;
+  ASSERT_TRUE(pa_finalize_live(bufferId, &code, &error)) << error;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(bufferId, 0, &offlineId, &code, &error)) << error;
+  ASSERT_TRUE(pa_is_live_invalidated(bufferId));
+
+  SegEnginePolicy policy;
+  policy.evaluator = "speech_energy_silence";
+  SegEngineInfoSnapshot info;
+  EXPECT_FALSE(seg_engine_attach(bufferId, "speech", policy, &info, &code, &error));
+  EXPECT_EQ(code, "AUDIO_BUFFER_INVALIDATED");
+  // seg_fail prefixes the code; the bridges strip it before it reaches JS.
+  EXPECT_EQ(error, "AUDIO_BUFFER_INVALIDATED: Input live audio buffer " + bufferId +
+                       " was moved into an offline buffer and is no longer valid");
+
+  SegEngineInfoSnapshot unknown;
+  EXPECT_FALSE(seg_engine_attach("live_unknown", "speech", policy, &unknown, &code, &error));
+  EXPECT_EQ(code, "SEGMENTATION_BUFFER_STATE_INVALID");
 }
 
 TEST_F(SegEngineFixture, TextSyntheticCommitsOnLength) {

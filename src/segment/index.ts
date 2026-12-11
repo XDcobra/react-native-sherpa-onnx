@@ -669,7 +669,8 @@ async function resolveSpeechSegmentBufferRef(
  * @throws {Error} `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` — VAD or pyannote model could not be resolved.
  * @throws {Error} `SEGMENTATION_POLICY_INVALID` — native rejected the policy.
  * @throws {Error} `SEGMENTATION_ENGINE_ALREADY_ATTACHED` — an engine is already attached to this buffer.
- * @throws {Error} `SEGMENTATION_BUFFER_STATE_INVALID` — buffer cannot accept an engine in its current state.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — the live audio buffer was moved into an offline buffer.
+ * @throws {Error} `SEGMENTATION_BUFFER_STATE_INVALID` — buffer is unknown, finalized or cannot accept an engine in its current state.
  */
 export async function attachSegmentationEngine(
   buffer: PipelineTextBufferIdSource | PipelineAudioBufferIdSource,

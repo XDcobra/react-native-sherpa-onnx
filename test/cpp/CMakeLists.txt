@@ -1184,6 +1184,7 @@ add_executable(segengine_host_test
   "${SEGMENTBUFFER_CPP_ROOT}/SegPayloadValidate.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/AudioRegistry.cpp"
+  "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
   "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
 )
 target_include_directories(segengine_host_test PRIVATE

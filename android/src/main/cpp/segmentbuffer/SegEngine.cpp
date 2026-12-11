@@ -1404,6 +1404,11 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
       }
     } else {
       auto live = pa_get_live_entry(bufferId);
+      if (!live && pa_is_live_invalidated(bufferId)) {
+        return seg_fail(errorCode, error, "AUDIO_BUFFER_INVALIDATED",
+                        "Input live audio buffer " + bufferId +
+                            " was moved into an offline buffer and is no longer valid");
+      }
       if (!live || live->state != PaLiveEntry::RECORDING) {
         return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                         "Live audio buffer is not recording: " + bufferId);
@@ -1436,6 +1441,11 @@ bool seg_engine_attach(const std::string &bufferId, const std::string &domain,
         if (!live) {
           seg_release_buffer(engine->segmentBufferId);
           engine->segmentBufferId.clear();
+          if (pa_is_live_invalidated(bufferId)) {
+            return seg_fail(errorCode, error, "AUDIO_BUFFER_INVALIDATED",
+                            "Input live audio buffer " + bufferId +
+                                " was moved into an offline buffer and is no longer valid");
+          }
           return seg_fail(errorCode, error, "SEGMENTATION_BUFFER_STATE_INVALID",
                           "Live audio buffer not found: " + bufferId);
         }
