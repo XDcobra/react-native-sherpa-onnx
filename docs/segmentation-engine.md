@@ -573,6 +573,9 @@ import {
 | `SEGMENT_LINK_INVALID` | Invalid or unsupported link payload (for example invalid `linkType`) |
 | `SEGMENT_LINK_MAP_NOT_FOUND` | Link-map handle was released or never existed |
 | `SEGMENT_INTERNAL_ERROR` | Native contract failure or unexpected internal state |
+| `AUDIO_BUFFER_INVALIDATED` | `attachSegmentationEngine`: the live audio buffer was moved into an offline buffer |
+| `SEGMENTATION_BUFFER_STATE_INVALID` | `attachSegmentationEngine`: the buffer is unknown, finalized or cannot accept an engine in its current state |
+| `SEGMENTATION_ENGINE_ALREADY_ATTACHED` | `attachSegmentationEngine`: an engine is already attached to this buffer |
 | `SEGMENTATION_POLICY_INVALID` | Feature-level mode/policy combination is invalid |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | Streaming enhancement segmentation config is invalid |
 

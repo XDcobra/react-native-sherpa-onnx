@@ -43,6 +43,12 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
       for (const m of src.matchAll(GET_LIVE)) {
         const rest = src.slice(m.index! + m[0].length);
         const branch = new RegExp(`if \\(${m[1]} == null[^{]*\\{`).exec(rest);
+        // A lookup without a null branch must fail here, not be skipped silently.
+        expect({ file, lookup: m[0] + m[1], branch: !!branch }).toEqual({
+          file,
+          lookup: m[0] + m[1],
+          branch: true,
+        });
         if (!branch) continue;
         sites += 1;
         const body = rest.slice(
@@ -96,14 +102,18 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
         if (!new RegExp(IOS_LOOKUP.source).test(line)) return;
         if (!/^\s*(auto|std::shared_ptr)[^=]*=|find\(/.test(line)) return;
         const window = lines.slice(i, i + 12).join('\n');
-        // Lookups that never feed a start (cheap queries) have no reject in reach.
-        if (!window.includes('reject(')) return;
         // The offline-buffer probe of the STT bridge is not a live start lookup.
         if (window.includes('Offline audio buffer not found')) return;
         sites += 1;
-        expect(window).toMatch(
-          /pa_is_live_invalidated\(|g_pa_invalidated_live_ids/
-        );
+        // A lookup with no invalidated check in reach fails, whatever else it does.
+        expect({ file, line: i + 1, text: line.trim(), window }).toEqual({
+          file,
+          line: i + 1,
+          text: line.trim(),
+          window: expect.stringMatching(
+            /pa_is_live_invalidated\(|g_pa_invalidated_live_ids/
+          ),
+        });
       });
       expect(sites).toBeGreaterThan(0);
       expect(src).toContain('AUDIO_BUFFER_INVALIDATED');
@@ -114,6 +124,26 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
       }
     }
   );
+
+  it('iOS reports the number of live lookups it checks', () => {
+    let total = 0;
+    for (const file of iosStarters) {
+      const lines = read(`ios/${file}`).split('\n');
+      lines.forEach((line, i) => {
+        if (!new RegExp(IOS_LOOKUP.source).test(line)) return;
+        if (!/^\s*(auto|std::shared_ptr)[^=]*=|find\(/.test(line)) return;
+        if (
+          lines
+            .slice(i, i + 12)
+            .join('\n')
+            .includes('Offline audio buffer not found')
+        )
+          return;
+        total += 1;
+      });
+    }
+    expect(total).toBe(16);
+  });
 
   it('the shared segmentation engine and the PCM player use the same tail', () => {
     const seg = read('android/src/main/cpp/segmentbuffer/SegEngine.cpp');
