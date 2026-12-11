@@ -453,6 +453,7 @@ The file is always decoded (and resampled) to the live buffer's own sample rate,
 `options.forceMono` can only be `true` (the default): live buffers are mono-only, so the file is always downmixed. `forceMono: false` rejects with `AUDIO_INVALID_ARGUMENT`.
 
 - Source kind: any `FileSource`
+- One ingest per live buffer: starting a second one into the same buffer while the first runs rejects with `AUDIO_INVALID_STATE`
 - Buffer state: live buffer must still be `recording`
 - Progress: `options.onProgress` receives `DecodeProgressEvent`
 - Cancellation: `ingest.cancel()` or `options.signal`

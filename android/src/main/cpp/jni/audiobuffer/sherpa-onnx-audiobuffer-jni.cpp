@@ -218,7 +218,10 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWa
   const jsize n = env->GetArrayLength(samples);
   if (n <= 0) return JNI_FALSE;
   const std::string id = jstringToUtf8(env, bufferId);
-  std::vector<float> copy(static_cast<size_t>(n));
+  // One buffer per decode thread, reused chunk after chunk (an ingest appends thousands of
+  // equal-sized chunks): no allocation per call.
+  thread_local std::vector<float> copy;
+  copy.resize(static_cast<size_t>(n));
   env->GetFloatArrayRegion(samples, 0, n, copy.data());
   const auto *abort = reinterpret_cast<const std::atomic<bool> *>(abortFlagAddr);
   std::string errCode, errMsg;

@@ -2441,7 +2441,7 @@ async function pcmLiveReleaseChecks(): Promise<CaseResult[]> {
       sampleRate: 16000,
       ringMs: 500,
     });
-    // The player's cursor first, so the ingest blocks behind it (ring of 0.5 s). The source is
+    // The player's cursor first, so the ingest blocks behind it (the ring is clamped to its 1 s minimum, so ringMs 500 gives 1 s). The source is
     // the ~57 s four-speaker wav, far longer than the ring, so the ingest cannot finish before
     // the player has consumed most of it.
     const player = await createPcmPlayer(live, { volume: 0 });
