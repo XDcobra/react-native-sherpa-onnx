@@ -362,8 +362,8 @@ export interface CreateEmptyLiveAudioBufferOptions {
   /** Number of channels. Only 1 (mono) is supported. */
   channelCount?: number;
   /**
-   * Duration of the in-memory ring cache in ms. Default: 60 000.
-   * Samples older than this may still be readable via spool.
+   * Duration of the in-memory ring cache in ms. Default: 60 000. The ring holds at least
+   * one second. Samples older than this may still be readable via spool.
    */
   ringMs?: number;
   /**
@@ -657,8 +657,11 @@ export interface FileIngestOptions extends AudioDecodeOptions {
 
   /**
    * Producer backpressure mode.
-   * - 'block' (default for file ingest): decoder waits until slowest cursor has room.
-   * - 'none': decoder runs at full speed; spool holds all data.
+   * - 'block' (default for file ingest): the decoder stays at most the ring (`ringMs`) ahead
+   *   of the slowest reader of the buffer (a PCM player, a pipeline), so it runs at the
+   *   reader's pace and waits while a reader is paused. With no reader it does not wait.
+   *   `cancel()`, the reader ending or the buffer being released ends the wait.
+   * - 'none': decoder runs at full speed; readers behind the ring read from the spool.
    */
   backpressure?: AppendBackpressure;
 }

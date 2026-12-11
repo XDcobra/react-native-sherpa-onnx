@@ -113,6 +113,8 @@ For file ingest, the `backpressure` option controls how the producer interacts w
 | `'block'` (default for file ingest) | Decoder thread blocks/waits when the slowest cursor hasn't consumed enough room in the ring. Prevents ring overwrite without spool dependency. |
 | `'none'` | Decoder runs at full speed; ring may overwrite; spool captures all data. |
 
+The wait lives in `PaLiveEntry::tryAppendSamples(..., backpressure, abort)` and is shared by both platforms: iOS's ingest calls the entry, Android's calls `pa_append_samples_to_live_waiting` through `AudioBufferNative.nativeAppendSamplesToLiveWaiting` (a copy, not a pinned array, since it blocks). Every open cursor counts as a reader (PCM player, pipelines), from where its next read starts. With no cursor there is no wait. An append longer than the ring goes in ring-sized parts. The ingest's cancel flag is passed as `abort`, so `cancel()` ends a wait behind a reader that stopped (a paused player); finalize, release and move end it too, and closing or seeking a cursor wakes it. iOS runs ingests on their own concurrent queue, so a waiting ingest never holds up other decodes.
+
 ---
 
 ## 3. State Machine
