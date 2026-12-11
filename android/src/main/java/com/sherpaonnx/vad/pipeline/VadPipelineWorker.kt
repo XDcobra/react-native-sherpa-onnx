@@ -9,6 +9,7 @@ import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.vad.core.VadErrorCodes
 import com.sherpaonnx.vad.core.VadInstanceConfig
+import com.sherpaonnx.vad.core.toSegmentSample
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -186,8 +187,8 @@ class VadPipelineWorker(
       outputEntry.appendSegment(
         kind = "speech",
         sourceAudioBufferId = inputEntry.bufferId,
-        startSample = segment.startSample,
-        endSample = segment.endSample,
+        startSample = segment.startSample.toSegmentSample(),
+        endSample = segment.endSample.toSegmentSample(),
         sampleRate = config.sampleRate,
         durationUs = segment.durationUs,
         confidence = confidence,
@@ -203,9 +204,8 @@ class VadPipelineWorker(
     if (!NativeInstanceGate.beginUse(gateKey)) return
     try {
       if (pendingVadSamples.isNotEmpty()) {
-        val tail = FloatArray(vadFrameSize)
-        pendingVadSamples.copyInto(tail, 0, 0, pendingVadSamples.size)
-        config.runtime.acceptWaveform(tail)
+        // The detector keeps a partial window and its flush adds it to the open segment.
+        config.runtime.acceptWaveform(pendingVadSamples)
         pendingVadSamples = FloatArray(0)
       }
       config.runtime.flush()

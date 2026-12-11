@@ -23,11 +23,23 @@ struct VadEngineInitializeResult {
 };
 
 struct VadEngineSegment {
-  int32_t startSample = 0;
-  int32_t endSample = 0;
+  /** Sample positions in the stream (int64 like sherpa-onnx's SpeechSegment.start). */
+  int64_t startSample = 0;
+  int64_t endSample = 0;
   /** Segment length in µs (int64: long recordings overflow 32 bits). */
   int64_t durationUs = 0;
 };
+
+/**
+ * A segment position as the 32-bit sample index the segment buffer stores. The VAD itself
+ * keeps 64-bit positions; a position beyond INT32_MAX (a live session of about 37 h at
+ * 16 kHz) saturates instead of wrapping to a negative or earlier value.
+ */
+inline int32_t VadPositionToSegmentSample(int64_t position) {
+  if (position < 0) return 0;
+  if (position > INT32_MAX) return INT32_MAX;
+  return static_cast<int32_t>(position);
+}
 
 struct VadEngineConfig {
   std::string modelType;  // "silero_vad" | "ten_vad"
