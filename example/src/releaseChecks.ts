@@ -1128,15 +1128,18 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
 /** A buffer kind a live starter takes. */
 type StarterBufKind = 'audio' | 'text' | 'seg';
 
-/** One buffer role of a starter and the codes it answers today. */
+/**
+ * One buffer role of a starter. Its codes follow from the starter's module (one code per
+ * condition: `<MODULE>_BUFFER_NOT_FOUND`, `_BUFFER_KIND_MISMATCH`, `_BUFFER_NOT_RECORDING`,
+ * `_SAMPLE_RATE_MISMATCH`); a moved live audio buffer is `AUDIO_BUFFER_INVALIDATED`.
+ */
 type StarterRole = {
   slot: string;
   kind: StarterBufKind;
-  notFound: string;
-  /** Unset for a role whose state the starter does not check: a finished buffer starts. */
-  notRecording?: string;
-  /** Set for the role whose sample rate the starter checks against the model. */
-  rateMismatch?: string;
+  /** The role needs a recording buffer; unset: a finished buffer starts. */
+  mustRecord?: boolean;
+  /** The role's sample rate is checked: against the model, or against the first (input) role. */
+  rate?: 'model' | 'input';
   /** Set for a live audio role that also takes an offline audio buffer (the PCM player). */
   acceptsOffline?: boolean;
 };
@@ -1151,9 +1154,11 @@ type StarterEngine = {
   destroy: () => Promise<void>;
 };
 
-/** A cursor starter driven straight through the native module (no JS-side checks). */
+/** A pipeline starter driven straight through the native module (no JS-side checks). */
 type CursorStarter = {
   name: string;
+  /** The module prefix of its start codes (the C++ start table, LiveStartCodes.h). */
+  module: string;
   /** Sample rate of a valid audio buffer (the model's). */
   rate: number;
   roles: StarterRole[];
@@ -1162,8 +1167,11 @@ type CursorStarter = {
    * only a missing model directory skips the starter's cases.
    */
   providerModel?: string;
-  /** Set for a starter that refuses a second start on the same instance. */
-  alreadyRunning?: string;
+  /**
+   * Busy policy on the same instance: `reject` (`<MODULE>_PIPELINE_ALREADY_RUNNING`), `replace`
+   * (the running pipeline stops, the new one starts), `none` (not checked here).
+   */
+  busy: 'reject' | 'replace' | 'none';
   /** The engine; its instanceId goes to the native starter. `modelPath` is set for `providerModel`. */
   create: (modelPath: string) => Promise<StarterEngine>;
   start: (
@@ -1190,7 +1198,8 @@ type BufferPrep =
   | 'moved'
   | 'finalized'
   | 'rate'
-  | 'offline';
+  | 'offline'
+  | 'wrongKind';
 
 function cursorStarters(): CursorStarter[] {
   const src = getBundledModelFileSource;
@@ -1199,24 +1208,14 @@ function cursorStarters(): CursorStarter[] {
   return [
     {
       name: 'stt_online',
+      module: 'STT',
+      busy: 'reject',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
-          notRecording: 'STT_PIPELINE_BUFFER_NOT_RECORDING',
-          rateMismatch: 'STT_PIPELINE_SAMPLE_RATE_MISMATCH',
-        },
-        {
-          slot: 'textOut',
-          kind: 'text',
-          notFound: 'STT_PIPELINE_TEXT_BUFFER_NOT_FOUND',
-          notRecording: 'STT_PIPELINE_BUFFER_NOT_RECORDING',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true, rate: 'model' },
+        { slot: 'textOut', kind: 'text', mustRecord: true },
       ],
       providerModel: 'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile',
-      alreadyRunning: 'STT_PIPELINE_ALREADY_RUNNING',
       create: (modelPath) =>
         createStreamingStt({
           modelSource: { kind: 'fs', path: modelPath },
@@ -1229,23 +1228,13 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'kws',
+      module: 'KWS',
+      busy: 'reject',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
-          notRecording: 'KWS_PIPELINE_BUFFER_NOT_RECORDING',
-          rateMismatch: 'KWS_PIPELINE_SAMPLE_RATE_MISMATCH',
-        },
-        {
-          slot: 'textOut',
-          kind: 'text',
-          notFound: 'KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND',
-          notRecording: 'KWS_PIPELINE_BUFFER_NOT_RECORDING',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true, rate: 'model' },
+        { slot: 'textOut', kind: 'text', mustRecord: true },
       ],
-      alreadyRunning: 'KWS_PIPELINE_ALREADY_RUNNING',
       create: () =>
         createKws({
           modelSource: src('sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'),
@@ -1255,20 +1244,12 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'vad',
+      module: 'VAD',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'VAD_BUFFER_NOT_FOUND',
-          notRecording: 'VAD_BUFFER_NOT_RECORDING',
-        },
-        {
-          slot: 'segmentOut',
-          kind: 'seg',
-          notFound: 'VAD_BUFFER_NOT_FOUND',
-          notRecording: 'VAD_BUFFER_NOT_RECORDING',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true, rate: 'model' },
+        { slot: 'segmentOut', kind: 'seg', mustRecord: true },
       ],
       create: () => createStreamingVad({ modelSource: src('silero_vad_v5') }),
       start: (native, iid, ids) =>
@@ -1277,20 +1258,12 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'diarization_streaming',
+      module: 'DIARIZATION',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'DIARIZATION_BUFFER_NOT_FOUND',
-          notRecording: 'DIARIZATION_BUFFER_NOT_RECORDING',
-        },
-        {
-          slot: 'segmentsOut',
-          kind: 'seg',
-          notFound: 'DIARIZATION_BUFFER_NOT_FOUND',
-          notRecording: 'DIARIZATION_BUFFER_NOT_RECORDING',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true, rate: 'model' },
+        { slot: 'segmentsOut', kind: 'seg', mustRecord: true },
       ],
       providerModel: 'diar_streaming_sortformer_4spk-v2.1',
       create: (modelPath) =>
@@ -1304,22 +1277,12 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'enhancement_online',
+      module: 'ENHANCEMENT',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
-          notRecording: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING',
-          // Android's code; iOS answered ENHANCEMENT_FAILED before the shared check.
-          rateMismatch: 'ENHANCEMENT_PIPELINE_SAMPLE_RATE_MISMATCH',
-        },
-        {
-          slot: 'audioOut',
-          kind: 'audio',
-          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
-          notRecording: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true, rate: 'model' },
+        { slot: 'audioOut', kind: 'audio', mustRecord: true },
       ],
       create: () =>
         createStreamingEnhancement({ modelSource: src('gtcrn_simple') }),
@@ -1329,20 +1292,12 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'punctuation_online',
+      module: 'PUNCTUATION',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'textIn',
-          kind: 'text',
-          notFound: 'TEXT_BUFFER_KIND_MISMATCH',
-          notRecording: 'TEXT_INVALID_STATE',
-        },
-        {
-          slot: 'textOut',
-          kind: 'text',
-          notFound: 'TEXT_BUFFER_KIND_MISMATCH',
-          notRecording: 'TEXT_INVALID_STATE',
-        },
+        { slot: 'textIn', kind: 'text', mustRecord: true },
+        { slot: 'textOut', kind: 'text', mustRecord: true },
       ],
       providerModel: 'sherpa-onnx-online-punct-en-2024-08-06',
       create: (modelPath) =>
@@ -1357,25 +1312,13 @@ function cursorStarters(): CursorStarter[] {
     // cursor. The attached segmentation engine id is not checked at start; any id does.
     {
       name: 'stt_offline_live',
+      module: 'STT',
+      busy: 'reject',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
-          notRecording: 'STT_INVALID_ARGUMENT',
-        },
-        {
-          slot: 'segmentIn',
-          kind: 'seg',
-          notFound: 'STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'textOut',
-          kind: 'text',
-          notFound: 'STT_PIPELINE_TEXT_BUFFER_NOT_FOUND',
-          notRecording: 'STT_INVALID_ARGUMENT',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true },
+        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'textOut', kind: 'text', mustRecord: true },
       ],
       create: () =>
         createStt({
@@ -1391,8 +1334,10 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'language_id_live',
+      module: 'LANGUAGE_ID',
+      busy: 'replace',
       rate: 16000,
-      roles: segmentStarterRoles('LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND'),
+      roles: segmentStarterRoles(),
       create: () =>
         createLanguageId({ modelSource: src('sherpa-onnx-whisper-tiny') }),
       start: (native, iid, ids) =>
@@ -1404,8 +1349,10 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'audio_tagging_live',
+      module: 'AUDIO_TAGGING',
+      busy: 'replace',
       rate: 16000,
-      roles: segmentStarterRoles('AUDIO_TAGGING_BUFFER_NOT_FOUND'),
+      roles: segmentStarterRoles(),
       create: () =>
         createAudioTagging({
           modelSource: src('sherpa-onnx-ced-mini-audio-tagging-2024-04-19'),
@@ -1419,23 +1366,13 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'speaker_identification_live',
+      module: 'SPEAKER_IDENTIFICATION',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'SPEAKER_IDENTIFICATION_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'segmentIn',
-          kind: 'seg',
-          notFound: 'SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'segmentsOut',
-          kind: 'seg',
-          notFound: 'SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true },
+        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'segmentsOut', kind: 'seg', mustRecord: true },
       ],
       create: () =>
         createSpeakerIdentification({
@@ -1457,23 +1394,13 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'enhancement_offline_live',
+      module: 'ENHANCEMENT',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'segmentIn',
-          kind: 'seg',
-          notFound: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED',
-        },
-        {
-          slot: 'audioOut',
-          kind: 'audio',
-          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true },
+        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'audioOut', kind: 'audio', mustRecord: true, rate: 'input' },
       ],
       create: () => createEnhancement({ modelSource: src('gtcrn_simple') }),
       start: (native, iid, ids) =>
@@ -1485,28 +1412,14 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'separation_live',
+      module: 'SEPARATION',
+      busy: 'replace',
       rate: 44100,
       roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'SEPARATION_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'segmentIn',
-          kind: 'seg',
-          notFound: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED',
-        },
-        {
-          slot: 'stem0Out',
-          kind: 'audio',
-          notFound: 'SEPARATION_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'stem1Out',
-          kind: 'audio',
-          notFound: 'SEPARATION_BUFFER_NOT_FOUND',
-        },
+        { slot: 'audioIn', kind: 'audio', mustRecord: true },
+        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'stem0Out', kind: 'audio', mustRecord: true, rate: 'input' },
+        { slot: 'stem1Out', kind: 'audio', mustRecord: true, rate: 'input' },
       ],
       create: () =>
         createSeparation({
@@ -1526,25 +1439,13 @@ function cursorStarters(): CursorStarter[] {
     },
     {
       name: 'punctuation_offline_live',
+      module: 'PUNCTUATION',
+      busy: 'replace',
       rate: 16000,
       roles: [
-        {
-          slot: 'textIn',
-          kind: 'text',
-          notFound: 'TEXT_BUFFER_NOT_FOUND',
-          notRecording: 'PUNCTUATION_INVALID_ARGUMENT',
-        },
-        {
-          slot: 'segmentIn',
-          kind: 'seg',
-          notFound: 'SEGMENT_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'textOut',
-          kind: 'text',
-          notFound: 'TEXT_BUFFER_NOT_FOUND',
-          notRecording: 'PUNCTUATION_INVALID_ARGUMENT',
-        },
+        { slot: 'textIn', kind: 'text', mustRecord: true },
+        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'textOut', kind: 'text', mustRecord: true },
       ],
       providerModel:
         'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8',
@@ -1561,26 +1462,13 @@ function cursorStarters(): CursorStarter[] {
     // rate; the segment buffer is optional.
     {
       name: 'tts_live',
+      module: 'TTS',
+      busy: 'reject',
       rate: 16000,
       roles: [
-        {
-          slot: 'textIn',
-          kind: 'text',
-          notFound: 'TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND',
-          notRecording: 'TTS_PIPELINE_BUFFER_NOT_RECORDING',
-        },
-        {
-          slot: 'segmentIn',
-          kind: 'seg',
-          notFound: 'SEGMENT_BUFFER_NOT_FOUND',
-        },
-        {
-          slot: 'audioOut',
-          kind: 'audio',
-          notFound: 'TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
-          notRecording: 'TTS_PIPELINE_BUFFER_NOT_RECORDING',
-          rateMismatch: 'TTS_PIPELINE_SAMPLE_RATE_MISMATCH',
-        },
+        { slot: 'textIn', kind: 'text', mustRecord: true },
+        { slot: 'segmentIn', kind: 'seg' },
+        { slot: 'audioOut', kind: 'audio', mustRecord: true, rate: 'model' },
       ],
       create: async () => {
         const tts = await createTts({
@@ -1607,15 +1495,10 @@ function cursorStarters(): CursorStarter[] {
     // The PCM player takes a live or an offline buffer in any state; a live one gets a cursor.
     {
       name: 'pcm_player',
+      module: 'PCM_PLAYER',
+      busy: 'none',
       rate: 16000,
-      roles: [
-        {
-          slot: 'audioIn',
-          kind: 'audio',
-          notFound: 'AUDIO_BUFFER_NOT_FOUND',
-          acceptsOffline: true,
-        },
-      ],
+      roles: [{ slot: 'audioIn', kind: 'audio', acceptsOffline: true }],
       create: async () => ({ instanceId: '', destroy: async () => {} }),
       start: async (native, _iid, ids) => {
         await native.createPcmPlayer(
@@ -1638,33 +1521,44 @@ const CONTRACT_SEG_ENGINE_ID = 'seg_engine_live_start_contract';
 const CONTRACT_PCM_PLAYER_ID = 'pcm_live_start_contract';
 
 /**
- * Audio in, segment in and text out of an offline-engine live overload that checks no state and
- * answers one not-found code for every role today.
+ * Audio in, segment in and text out of an offline-engine live overload (language ID, audio
+ * tagging): the audio in and the text out must record.
  */
-function segmentStarterRoles(notFound: string): StarterRole[] {
+function segmentStarterRoles(): StarterRole[] {
   return [
-    { slot: 'audioIn', kind: 'audio', notFound },
-    { slot: 'segmentIn', kind: 'seg', notFound },
-    { slot: 'textOut', kind: 'text', notFound },
+    { slot: 'audioIn', kind: 'audio', mustRecord: true },
+    { slot: 'segmentIn', kind: 'seg' },
+    { slot: 'textOut', kind: 'text', mustRecord: true },
   ];
 }
 
+/** The start codes of a module (one per condition, LiveStartCodes.h). */
+function startCodes(module: string) {
+  return {
+    notFound: `${module}_BUFFER_NOT_FOUND`,
+    kindMismatch: `${module}_BUFFER_KIND_MISMATCH`,
+    notRecording: `${module}_BUFFER_NOT_RECORDING`,
+    rate: `${module}_SAMPLE_RATE_MISMATCH`,
+    busy: `${module}_PIPELINE_ALREADY_RUNNING`,
+  };
+}
+
 /**
- * The start contract of the pipeline starters: the cursor starters (STT online, KWS, VAD,
- * streaming diarization, enhancement online, punctuation online), the segment-driven ones (STT,
- * language ID, audio tagging, speaker ID, enhancement, separation and punctuation live overloads),
- * the TTS live writer and the PCM player, each driven through the native module so no JS-side
- * check answers first: per buffer role an unknown, a released, a moved (live audio), a finalized
- * (rejected where the starter checks the state, else it starts), an offline (PCM) and (where the
- * starter checks it) a wrong-rate buffer answer today's codes; a valid start resolves; a start
- * that fails after its input check leaves no cursor on the input (the input moves into an
- * offline buffer afterwards).
+ * The start contract of every pipeline starter (the module registry test keeps this table in
+ * step with the native start tables and NativeSherpaOnnx.ts), driven through the native module
+ * so no JS-side check answers first. Per buffer role: an unknown, a released, a moved (live
+ * audio), a finalized (rejected where the role must record, else it starts), a wrong-kind (an id
+ * of another buffer kind), an offline (PCM) and (where the role's rate is checked) a wrong-rate
+ * buffer answer the module code; the rejection names the buffer in `userInfo`. Per starter: two
+ * failures at once answer the first buffer's (precedence), a failed start leaves no cursor on the
+ * input, the busy policy (a second start is refused or replaces the first) and a valid start.
  */
 async function cursorStarterContractChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
   for (const starter of cursorStarters()) {
     let engine: Awaited<ReturnType<CursorStarter['create']>> | undefined;
+    const codes = startCodes(starter.module);
     try {
       const modelPath = starter.providerModel
         ? `${baseDir()}/../provider-models/${starter.providerModel}`
@@ -1698,12 +1592,18 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
       const run = async (
         preps: BufferPrep[],
         after?: (ids: string[]) => Promise<CaseResult | null>
-      ): Promise<{ code: string; extra: CaseResult | null }> => {
+      ): Promise<{
+        code: string;
+        ids: string[];
+        userInfo: Record<string, unknown> | undefined;
+        extra: CaseResult | null;
+      }> => {
         const cleanup: Array<() => Promise<unknown>> = [];
         let code = 'resolved';
+        let userInfo: Record<string, unknown> | undefined;
         let extra: CaseResult | null = null;
+        const ids: string[] = [];
         try {
-          const ids: string[] = [];
           for (let i = 0; i < starter.roles.length; i++) {
             ids.push(
               await prepareStarterBuffer(
@@ -1726,43 +1626,66 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
               .catch(() => undefined);
           } catch (e) {
             code = codeOf(e);
+            userInfo = (e as { userInfo?: Record<string, unknown> })?.userInfo;
           }
           if (after) extra = await after(ids);
         } finally {
           for (const c of cleanup.reverse()) await c().catch(() => undefined);
         }
-        return { code, extra };
+        return { code, ids, userInfo, extra };
       };
       const valid = (): BufferPrep[] => starter.roles.map(() => 'valid');
+      const roleOf = (r: number) =>
+        r === 0 || starter.roles[r]!.slot.endsWith('In') ? 'input' : 'output';
       for (let r = 0; r < starter.roles.length; r++) {
         const role = starter.roles[r]!;
         const expectations: Array<[BufferPrep, string]> = [
-          ['unknown', role.notFound],
-          ['released', role.notFound],
+          ['unknown', codes.notFound],
+          ['released', codes.notFound],
           // A role whose state is not checked starts on a finished buffer.
-          ['finalized', role.notRecording ?? 'resolved'],
+          ['finalized', role.mustRecord ? codes.notRecording : 'resolved'],
+          ['wrongKind', codes.kindMismatch],
         ];
         if (role.kind === 'audio') {
           expectations.push(['moved', 'AUDIO_BUFFER_INVALIDATED']);
         }
         if (role.acceptsOffline) expectations.push(['offline', 'resolved']);
-        if (role.rateMismatch) expectations.push(['rate', role.rateMismatch]);
+        if (role.rate) expectations.push(['rate', codes.rate]);
         for (const [prep, expected] of expectations) {
           const preps = valid();
           preps[r] = prep;
-          const { code } = await run(preps);
+          const { code, ids, userInfo } = await run(preps);
+          // A rejection by the shared check names the failing buffer (prefix argument checks of
+          // VAD, diarization and separation answer before it and name none).
+          const named =
+            code === 'resolved' ||
+            userInfo?.bufferRole === undefined ||
+            (userInfo.bufferId === ids[r] && userInfo.bufferRole === roleOf(r));
           cases.push({
             name: `live_start_${starter.name}_${role.slot}_${prep}`,
-            ok: code === expected,
+            ok: code === expected && named,
             expected,
             got: code,
+            bufferRole: userInfo?.bufferRole as string | undefined,
           });
         }
+      }
+      // Two failures at once: the first buffer in spec order answers (inputs first).
+      if (starter.roles.length > 1 && starter.roles[0]!.mustRecord) {
+        const preps = valid();
+        preps[0] = 'finalized';
+        preps[preps.length - 1] = 'unknown';
+        const { code } = await run(preps);
+        cases.push({
+          name: `live_start_${starter.name}_precedence_first_buffer_first`,
+          ok: code === codes.notRecording,
+          expected: codes.notRecording,
+          got: code,
+        });
       }
       // The last role fails after the first one (the input) was checked and its cursor opened:
       // the failed start must leave no cursor behind, so the input still moves.
       const first = starter.roles[0]!;
-      const last = starter.roles[starter.roles.length - 1]!;
       if (first.kind === 'audio' && starter.roles.length > 1) {
         const preps = valid();
         preps[preps.length - 1] = 'unknown';
@@ -1777,57 +1700,15 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
         });
         cases.push({
           name: `live_start_${starter.name}_failed_start_leaves_no_input_cursor`,
-          ok: code === last.notFound && extra?.ok === true,
+          ok: code === codes.notFound && extra?.ok === true,
           got: code,
           moveCode: extra?.moveCode,
         });
       }
-      if (starter.alreadyRunning) {
-        // A second start on the same instance fails after its buffers were checked and its
-        // cursor opened: the rejected start must give that cursor back, so its input still moves.
-        const cleanup: Array<() => Promise<unknown>> = [];
-        let code = 'resolved';
-        let moveCode: string | undefined;
-        let firstPid: string | undefined;
-        try {
-          const firstIds: string[] = [];
-          const secondIds: string[] = [];
-          for (const role of starter.roles) {
-            firstIds.push(
-              await prepareStarterBuffer(role.kind, 'valid', rate, cleanup)
-            );
-            secondIds.push(
-              await prepareStarterBuffer(role.kind, 'valid', rate, cleanup)
-            );
-          }
-          firstPid = (await starter.start(native, iid, firstIds, startedEngine))
-            .pipelineId;
-          try {
-            await starter.start(native, iid, secondIds, startedEngine);
-          } catch (e) {
-            code = codeOf(e);
-          }
-          try {
-            const off = await appendAndMove(secondIds[0]!, rate);
-            await releasePipelineAudioBuffer(off).catch(() => undefined);
-          } catch (e) {
-            moveCode = codeOf(e);
-          }
-        } catch (e) {
-          code = `setup:${codeOf(e)}`;
-        } finally {
-          if (firstPid) {
-            await starter.stop(native, firstPid).catch(() => undefined);
-          }
-          for (const c of cleanup.reverse()) await c().catch(() => undefined);
-        }
-        cases.push({
-          name: `live_start_${starter.name}_second_start_releases_its_cursor`,
-          ok: code === starter.alreadyRunning && moveCode === undefined,
-          expected: starter.alreadyRunning,
-          got: code,
-          moveCode,
-        });
+      if (starter.busy !== 'none') {
+        cases.push(
+          await busyCase(starter, native, iid, rate, startedEngine, codes.busy)
+        );
       }
       const { code } = await run(valid());
       cases.push({
@@ -1849,6 +1730,84 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/**
+ * A second start on the same instance, after its buffers were checked: `reject` answers
+ * `<MODULE>_PIPELINE_ALREADY_RUNNING` and gives the second input's cursor back (it still moves);
+ * `replace` starts and the first pipeline is no longer running.
+ */
+async function busyCase(
+  starter: CursorStarter,
+  native: any,
+  iid: string,
+  rate: number,
+  engine: StarterEngine,
+  busyCode: string
+): Promise<CaseResult> {
+  const cleanup: Array<() => Promise<unknown>> = [];
+  let code = 'resolved';
+  let moveCode: string | undefined;
+  let firstRunning: unknown;
+  let firstPid: string | undefined;
+  let secondPid: string | undefined;
+  try {
+    const firstIds: string[] = [];
+    const secondIds: string[] = [];
+    for (const role of starter.roles) {
+      firstIds.push(
+        await prepareStarterBuffer(role.kind, 'valid', rate, cleanup)
+      );
+      secondIds.push(
+        await prepareStarterBuffer(role.kind, 'valid', rate, cleanup)
+      );
+    }
+    firstPid = (await starter.start(native, iid, firstIds, engine)).pipelineId;
+    try {
+      secondPid = (await starter.start(native, iid, secondIds, engine))
+        .pipelineId;
+    } catch (e) {
+      code = codeOf(e);
+    }
+    if (starter.busy === 'reject' && starter.roles[0]!.kind === 'audio') {
+      try {
+        const off = await appendAndMove(secondIds[0]!, rate);
+        await releasePipelineAudioBuffer(off).catch(() => undefined);
+      } catch (e) {
+        moveCode = codeOf(e);
+      }
+    }
+    if (starter.busy === 'replace') {
+      try {
+        const status = await native.getStreamingPipelineStatus(firstPid);
+        firstRunning = status?.isRunning;
+      } catch (e) {
+        firstRunning = codeOf(e);
+      }
+    }
+  } catch (e) {
+    code = `setup:${codeOf(e)}`;
+  } finally {
+    for (const pid of [secondPid, firstPid]) {
+      if (pid) await starter.stop(native, pid).catch(() => undefined);
+    }
+    for (const c of cleanup.reverse()) await c().catch(() => undefined);
+  }
+  if (starter.busy === 'reject') {
+    return {
+      name: `live_start_${starter.name}_second_start_refused_and_releases_its_cursor`,
+      ok: code === busyCode && moveCode === undefined,
+      expected: busyCode,
+      got: code,
+      moveCode,
+    };
+  }
+  return {
+    name: `live_start_${starter.name}_second_start_replaces_the_first`,
+    ok: code === 'resolved' && firstRunning !== true,
+    got: code,
+    firstRunning: String(firstRunning),
+  };
+}
+
 /** A buffer of one case; `cleanup` gets what releases it. Returns the id to start with. */
 async function prepareStarterBuffer(
   kind: StarterBufKind,
@@ -1857,6 +1816,12 @@ async function prepareStarterBuffer(
   cleanup: Array<() => Promise<unknown>>
 ): Promise<string> {
   if (prep === 'unknown') return NEVER_ID[kind];
+  if (prep === 'wrongKind') {
+    // An existing buffer of another kind: audio -> text, text -> segment, segment -> audio.
+    const other: StarterBufKind =
+      kind === 'audio' ? 'text' : kind === 'text' ? 'seg' : 'audio';
+    return prepareStarterBuffer(other, 'valid', rate, cleanup);
+  }
   if (kind === 'audio') {
     const live = await createEmptyLiveAudioBuffer({
       // A rate the model does not have.
