@@ -9,6 +9,13 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.stt.pipeline.SttOfflineLivePipelineWorker
@@ -28,35 +35,6 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
     promise: Promise,
   ) {
     try {
-      if (!sttHelper.hasNativeInstance(instanceId)) {
-        promise.reject("STT_INSTANCE_NOT_FOUND", "Offline STT instance not found: $instanceId")
-        return
-      }
-
-      val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (audioEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live audio buffer", "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-        )
-        return
-      }
-
-      if (audioEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-        promise.reject("STT_INVALID_ARGUMENT", "Input live audio buffer is not in recording state: $audioInLiveBufferId")
-        return
-      }
-
-      val textEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
-      if (textEntry == null) {
-        promise.reject("STT_PIPELINE_TEXT_BUFFER_NOT_FOUND", "Output live text buffer not found: $textOutLiveBufferId")
-        return
-      }
-
-      if (textEntry.state != com.sherpaonnx.text.pipeline.LiveTextEntry.State.RECORDING) {
-        promise.reject("STT_INVALID_ARGUMENT", "Output live text buffer is not in recording state: $textOutLiveBufferId")
-        return
-      }
-
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject("STT_INVALID_ARGUMENT", "attachedSegmentationEngineId is required")
@@ -69,31 +47,35 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         return
       }
 
-      val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-      if (segmentEntry == null) {
-        promise.reject("STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND", "Input live segment buffer not found: $segmentLiveBufferId")
+      if (!sttHelper.hasNativeInstance(instanceId)) {
+        promise.reject("STT_INSTANCE_NOT_FOUND", "Offline STT instance not found: $instanceId")
         return
       }
 
-      val worker = SttOfflineLivePipelineWorker(
-        pipelineId = java.util.UUID.randomUUID().toString(),
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        audioInputRef = OfflineLivePipelineWorker.AudioInput(
-          liveAudioEntry = audioEntry,
-          liveSegmentEntry = segmentEntry,
-        ),
-        instanceId = instanceId,
-        sttHelper = sttHelper,
-        textOutputEntry = textEntry,
-      )
+      promise.withLiveStart(
+        STT_OFFLINE_LIVE_START,
+        arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
+      ) { lease ->
+        val worker = SttOfflineLivePipelineWorker(
+          pipelineId = java.util.UUID.randomUUID().toString(),
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          audioInputRef = OfflineLivePipelineWorker.AudioInput(
+            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+          ),
+          instanceId = instanceId,
+          sttHelper = sttHelper,
+          textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
+        )
 
-      val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        emitPipelineCompletedEvent(completion)
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          emitPipelineCompletedEvent(completion)
+        }
+
+        val out = Arguments.createMap()
+        out.putString("pipelineId", pipelineId)
+        promise.resolve(out)
       }
-
-      val out = Arguments.createMap()
-      out.putString("pipelineId", pipelineId)
-      promise.resolve(out)
     } catch (e: Exception) {
       Log.e(logTag, "startSttOfflineLivePipeline failed: ${e.message}", e)
       promise.reject("STT_TRANSCRIBE_FAILED", "live offline STT failed: ${e.message}", e)
@@ -126,5 +108,24 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
     } catch (_: Exception) {
       // JS bridge might already be shutting down.
     }
+  }
+
+  companion object {
+    /**
+     * Live audio in and live text out, both recording; the live segment buffer the attached
+     * segmentation engine commits to. No cursor: the worker reads committed segments.
+     */
+    private val STT_OFFLINE_LIVE_START =
+      LiveStartSpec(
+        StartCodesId.SttOfflineLive,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN, codesId = StartCodesId.SttOfflineLiveSegment),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_TEXT,
+          LiveBufRole.OUT,
+          LiveBufNeed.RECORDING,
+          codesId = StartCodesId.SttOfflineLiveTextOut,
+        ),
+      )
   }
 }

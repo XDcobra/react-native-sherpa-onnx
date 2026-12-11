@@ -453,8 +453,9 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | `PUNCTUATION_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model or punctuating. The message keeps the native text. |
 | `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | `instanceId` does not match a loaded engine (e.g. wrong id or already **destroyed**). |
-| `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call. |
+| `PUNCTUATION_INVALID_ARGUMENT` | A missing `instanceId` on a native call; live overload: a live text buffer that is not recording. |
 | `TEXT_BUFFER_NOT_FOUND` | `textIn` or `textOut` id is missing from the text registry. |
+| `SEGMENT_BUFFER_NOT_FOUND` | Live overload: the live segment buffer of the attached segmentation engine is unknown or released. |
 | `TEXT_BUFFER_KIND_MISMATCH` | Not an **offline** buffer id (`txt_off_*` required). |
 | `TEXT_BUFFER_EMPTY` | `textIn` is not populated (input must have text). |
 | `TEXT_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |

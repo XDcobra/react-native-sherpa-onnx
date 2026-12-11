@@ -6,6 +6,12 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -38,23 +44,6 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         return
       }
 
-      val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (audioEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live audio buffer", ERR_AUDIO_NOT_FOUND,
-        )
-        return
-      }
-
-      val segmentsOutEntry = SegmentPipelineRegistry.getLive(segmentsOutLiveBufferId)
-      if (segmentsOutEntry == null) {
-        promise.reject(
-          ERR_SEGMENT_NOT_FOUND,
-          "Output live segment buffer not found: $segmentsOutLiveBufferId",
-        )
-        return
-      }
-
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
@@ -69,15 +58,6 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         return
       }
 
-      val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-      if (segmentEntry == null) {
-        promise.reject(
-          ERR_SEGMENT_NOT_FOUND,
-          "Input live segment buffer not found: $segmentLiveBufferId",
-        )
-        return
-      }
-
       if (!options.hasKey("threshold") || options.isNull("threshold")) {
         promise.reject(ERR_INVALID, "threshold is required")
         return
@@ -88,29 +68,34 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         return
       }
 
-      val pipelineId = "sid_live_" + java.util.UUID.randomUUID().toString()
-      val worker = SpeakerIdentificationOfflineLivePipelineWorker(
-        pipelineId = pipelineId,
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        audioInputRef = OfflineLivePipelineWorker.AudioInput(
-          liveAudioEntry = audioEntry,
-          liveSegmentEntry = segmentEntry,
-        ),
-        audioInBufferId = audioInLiveBufferId,
-        embeddingHelper = embeddingHelper,
-        instanceId = instanceId,
-        managerId = managerId,
-        threshold = threshold,
-        segmentsOutEntry = segmentsOutEntry,
-      )
+      promise.withLiveStart(
+        SPEAKER_IDENTIFICATION_START,
+        arrayOf(audioInLiveBufferId, segmentLiveBufferId, segmentsOutLiveBufferId),
+      ) { lease ->
+        val pipelineId = "sid_live_" + java.util.UUID.randomUUID().toString()
+        val worker = SpeakerIdentificationOfflineLivePipelineWorker(
+          pipelineId = pipelineId,
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          audioInputRef = OfflineLivePipelineWorker.AudioInput(
+            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+          ),
+          audioInBufferId = audioInLiveBufferId,
+          embeddingHelper = embeddingHelper,
+          instanceId = instanceId,
+          managerId = managerId,
+          threshold = threshold,
+          segmentsOutEntry = SegmentPipelineRegistry.liveHandle(segmentsOutLiveBufferId),
+        )
 
-      val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        emitPipelineCompletedEvent(completion)
+        val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          emitPipelineCompletedEvent(completion)
+        }
+
+        val out = Arguments.createMap()
+        out.putString("pipelineId", registeredId)
+        promise.resolve(out)
       }
-
-      val out = Arguments.createMap()
-      out.putString("pipelineId", registeredId)
-      promise.resolve(out)
     } catch (e: Exception) {
       Log.e(logTag, "startSpeakerIdentificationOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(ERR_START_FAILED, "live SID failed: ${e.message}", e)
@@ -147,8 +132,26 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
 
   companion object {
     private const val ERR_INVALID = "SPEAKER_IDENTIFICATION_INVALID_ARGUMENT"
-    private const val ERR_AUDIO_NOT_FOUND = "SPEAKER_IDENTIFICATION_PIPELINE_AUDIO_BUFFER_NOT_FOUND"
-    private const val ERR_SEGMENT_NOT_FOUND = "SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND"
+
+    /**
+     * Live audio in, the live segment buffer the attached segmentation engine commits to, and the
+     * live segments out. No cursor: the worker reads committed segments.
+     */
+    private val SPEAKER_IDENTIFICATION_START =
+      LiveStartSpec(
+        StartCodesId.SpeakerIdentification,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_SEG,
+          LiveBufRole.IN,
+          codesId = StartCodesId.SpeakerIdentificationSegment,
+        ),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_SEG,
+          LiveBufRole.OUT,
+          codesId = StartCodesId.SpeakerIdentificationSegment,
+        ),
+      )
     private const val ERR_START_FAILED = "SPEAKER_IDENTIFICATION_LABEL_FAILED"
   }
 }

@@ -10,7 +10,6 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
@@ -20,7 +19,13 @@ import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.separation.config.SeparationInitOptionsParser
 import com.sherpaonnx.separation.core.SeparationErrorCodes
@@ -498,15 +503,6 @@ internal class SherpaOnnxSeparationHelper(
         )
         return
       }
-      val liveAudioIn = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (liveAudioIn == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live buffer",
-          SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-        )
-        return
-      }
-
       if (audioOutLiveBufferIds.size() != expectedStems) {
         promise.reject(
           SeparationErrorCodes.SEPARATION_STEM_COUNT_MISMATCH,
@@ -515,7 +511,7 @@ internal class SherpaOnnxSeparationHelper(
         return
       }
 
-      val liveAudioOuts = ArrayList<LiveEntry>(expectedStems)
+      val audioOutIds = ArrayList<String>(expectedStems)
       for (i in 0 until audioOutLiveBufferIds.size()) {
         val outId = audioOutLiveBufferIds.getString(i)
         if (outId.isNullOrBlank()) {
@@ -532,51 +528,59 @@ internal class SherpaOnnxSeparationHelper(
           )
           return
         }
-        val liveAudioOut = PipelineAudioRegistry.getLive(outId)
-        if (liveAudioOut == null) {
-          PipelineAudioRegistry.rejectMissingBuffer(
-            promise, outId, "Output live buffer",
-            SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-          )
-          return
-        }
-        liveAudioOuts.add(liveAudioOut)
+        audioOutIds.add(outId)
       }
 
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
-        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge")
+        promise.reject(
+          SEGMENTATION_REQUIRED,
+          "$SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge",
+        )
+        return
       }
 
       val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
       if (segmentLiveBufferId.isEmpty()) {
-        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
+        promise.reject(SEGMENTATION_REQUIRED, "$SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
+        return
       }
 
-      val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-        ?: error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: Segment buffer not found: $segmentLiveBufferId")
-
-      val pipelineId = "live_offline_sep_${UUID.randomUUID()}"
-      stopActiveLivePipeline(instanceId)
-      val worker = SeparationOfflineLivePipelineWorker(
-        pipelineId = pipelineId,
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        audioInputRef = OfflineLivePipelineWorker.AudioInput(
-          liveAudioEntry = liveAudioIn,
-          liveSegmentEntry = segmentEntry,
-        ),
-        processSeparation = { samples, sampleRate ->
-          processSeparationGated(instanceId, samples, sampleRate)
-        },
-        audioOutputEntries = liveAudioOuts,
-        stemSampleRate = nativeGetSeparationSampleRate(instanceId),
-      )
-      activeLivePipelineByInstance[instanceId] = pipelineId
-      StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        activeLivePipelineByInstance.remove(instanceId, pipelineId)
-        emitPipelineCompletedEvent(completion)
+      // Audio in, the segment buffer the attached segmentation engine commits to, one audio out
+      // per stem: one shared check, no cursor (the worker reads committed segments).
+      val spec = separationStart(audioOutIds.size)
+      val ids = arrayOf(audioInLiveBufferId, segmentLiveBufferId, *audioOutIds.toTypedArray())
+      promise.withLiveStart(spec, ids) { lease ->
+        val pipelineId = "live_offline_sep_${UUID.randomUUID()}"
+        stopActiveLivePipeline(instanceId)
+        val worker = SeparationOfflineLivePipelineWorker(
+          pipelineId = pipelineId,
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          audioInputRef = OfflineLivePipelineWorker.AudioInput(
+            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+          ),
+          processSeparation = { samples, sampleRate ->
+            processSeparationGated(instanceId, samples, sampleRate)
+          },
+          audioOutputEntries = audioOutIds.mapIndexed { i, outId ->
+            PipelineAudioRegistry.liveHandle(outId, lease.sampleRate(2 + i))
+          },
+          stemSampleRate = nativeGetSeparationSampleRate(instanceId),
+        )
+        activeLivePipelineByInstance[instanceId] = pipelineId
+        try {
+          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+            activeLivePipelineByInstance.remove(instanceId, pipelineId)
+            emitPipelineCompletedEvent(completion)
+          }
+        } catch (e: Throwable) {
+          // A worker that did not start leaves no active pipeline behind for the instance.
+          activeLivePipelineByInstance.remove(instanceId, pipelineId)
+          throw e
+        }
+        promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
       }
-      promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation live overload failed", e)
       promise.reject(
@@ -592,13 +596,7 @@ internal class SherpaOnnxSeparationHelper(
         e,
       )
     } catch (e: Exception) {
-      val msg = e.message ?: "live offline separation failed"
-      val code = when {
-        msg.startsWith("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED") ->
-          "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
-        else -> SeparationErrorCodes.SEPARATION_FAILED
-      }
-      promise.reject(code, msg, e)
+      promise.reject(SeparationErrorCodes.SEPARATION_FAILED, e.message ?: "live offline separation failed", e)
     }
   }
 
@@ -732,6 +730,17 @@ internal class SherpaOnnxSeparationHelper(
   }
 
   private companion object {
+    const val SEGMENTATION_REQUIRED = "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
+
+    /** Live audio in, the live segment buffer, then [stems] live audio outs. */
+    fun separationStart(stems: Int): LiveStartSpec =
+      LiveStartSpec(
+        StartCodesId.Separation,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN, codesId = StartCodesId.SeparationSegment),
+        *Array(stems) { LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT) },
+      )
+
     @JvmStatic
     private external fun nativeInitializeSeparationAuto(
       instanceId: String,

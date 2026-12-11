@@ -116,30 +116,50 @@ describe('live pipeline starters require recording buffers', () => {
     expect(ios.indexOf('staleWorker->stop()')).toBeGreaterThan(iosCheck);
   });
 
-  it('Android offline STT and punctuation live overloads reject like iOS', () => {
-    const stt = read(
-      'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt'
+  it('offline STT and punctuation live overloads and TTS live need recording text and audio on both platforms', () => {
+    const J = 'android/src/main/java/com/sherpaonnx/';
+    // Same tables on both platforms: offline STT and punctuation keep their *_INVALID_ARGUMENT.
+    expect(tableOf('kSttOfflineLive')).toBe('STT_INVALID_ARGUMENT');
+    expect(tableOf('kSttOfflineLiveTextOut')).toBe('STT_INVALID_ARGUMENT');
+    expect(tableOf('kPunctuationOfflineLive')).toBe(
+      'PUNCTUATION_INVALID_ARGUMENT'
     );
-    expect(stt).toContain('audioEntry.state != ');
-    expect(stt).toContain('textEntry.state != ');
+    expect(tableOf('kTtsLive')).toBe('TTS_PIPELINE_BUFFER_NOT_RECORDING');
+    expect(tableOf('kTtsLiveAudioOut')).toBe(
+      'TTS_PIPELINE_BUFFER_NOT_RECORDING'
+    );
     expect(
-      stt.match(
-        /"STT_INVALID_ARGUMENT", "(Input|Output) live .* is not in recording state/g
+      kotlinNeeds(
+        read(`${J}stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt`),
+        'STT_OFFLINE_LIVE_START'
       )
-    ).toHaveLength(2);
-    const punct = read(
-      'android/src/main/java/com/sherpaonnx/punctuation/facade/SherpaOnnxOfflinePunctuationLivePipelineHelper.kt'
-    );
-    expect(punct).toContain('textInEntry.state != ');
-    expect(punct).toContain('textOutEntry.state != ');
-    expect(punct.match(/is not in recording state/g)).toHaveLength(2);
-
-    const iosStt = read('ios/stt/bridge/SherpaOnnx+STT.mm');
-    expect(iosStt.match(/is not in recording state/g)).toHaveLength(2);
-    const iosPunct = read(
-      'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm'
-    );
-    expect(iosPunct.match(/is not in recording state/g)).toHaveLength(2);
+    ).toBe(2);
+    expect(
+      kotlinNeeds(
+        read(
+          `${J}punctuation/facade/SherpaOnnxOfflinePunctuationLivePipelineHelper.kt`
+        ),
+        'PUNCTUATION_OFFLINE_LIVE_START'
+      )
+    ).toBe(2);
+    expect(
+      kotlinNeeds(
+        read(`${J}tts/core/SherpaOnnxTtsCoordinator.kt`),
+        'TTS_LIVE_START'
+      )
+    ).toBe(2);
+    expect(
+      iosNeeds(read('ios/stt/bridge/SherpaOnnx+STT.mm'), 'kSttOfflineLive')
+    ).toBe(2);
+    expect(
+      iosNeeds(
+        read('ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm'),
+        'kPunctuationOfflineLive'
+      )
+    ).toBe(2);
+    expect(
+      iosNeeds(read('ios/tts/bridge/SherpaOnnx+TTSOnline.mm'), 'kTtsLive')
+    ).toBe(2);
   });
 
   it('documents the new codes and the contract', () => {

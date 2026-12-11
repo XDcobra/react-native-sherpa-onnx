@@ -64,6 +64,13 @@ private class LiveDrainHandles(
   }
 }
 
+/**
+ * A pin and a cursor of the live buffer that the create's shared start check already opened (the
+ * cursor placed at the start position). [PcmPlayerSession.startLiveDrain] owns them from the call
+ * on, also when it does not drain.
+ */
+internal class AcquiredLiveCursor(val pin: Long, val cursorId: Int)
+
 internal class PcmPlayerSession(
   val playerId: String,
   val bufferId: String,
@@ -463,21 +470,43 @@ internal class PcmPlayerSession(
     }
   }
 
-  /** Drain a live buffer cursor and play chunks as soon as they are appended. */
-  fun startLiveDrain(startAbsolutePos: Long = -1, chunkSize: Int = DEFAULT_DRAIN_CHUNK_SIZE) {
-    val entry = liveEntry ?: return
-    if (destroyed) return
+  /**
+   * Drain a live buffer cursor and play chunks as soon as they are appended. A seek opens its own
+   * pin and cursor at [startAbsolutePos]; the create hands over the ones its start check opened
+   * ([acquired]).
+   */
+  fun startLiveDrain(
+    startAbsolutePos: Long = -1,
+    chunkSize: Int = DEFAULT_DRAIN_CHUNK_SIZE,
+    acquired: AcquiredLiveCursor? = null,
+  ) {
+    val entry = liveEntry
+    if (entry == null || destroyed) {
+      // Nothing drains: give back what the create handed over.
+      acquired?.let {
+        runCatching { AudioBufferNative.nativeReleaseCursor(bufferId, it.cursorId) }
+        runCatching { AudioBufferNative.nativeUnpinLive(it.pin) }
+      }
+      return
+    }
     val gen = drainGeneration.get()
 
-    val pin = AudioBufferNative.nativePinLive(entry.bufferId)
-    if (pin == 0L) throw liveBufferGone(entry)
-    val cursorId = try {
-      entry.createCursorHandle().also { cursor ->
-        if (startAbsolutePos >= 0) entry.seekCursor(cursor, startAbsolutePos)
+    val pin: Long
+    val cursorId: Int
+    if (acquired != null) {
+      pin = acquired.pin
+      cursorId = acquired.cursorId
+    } else {
+      pin = AudioBufferNative.nativePinLive(entry.bufferId)
+      if (pin == 0L) throw liveBufferGone(entry)
+      cursorId = try {
+        entry.createCursorHandle().also { cursor ->
+          if (startAbsolutePos >= 0) entry.seekCursor(cursor, startAbsolutePos)
+        }
+      } catch (e: Throwable) {
+        AudioBufferNative.nativeUnpinLive(pin)
+        throw e
       }
-    } catch (e: Throwable) {
-      AudioBufferNative.nativeUnpinLive(pin)
-      throw e
     }
     val listener: (LiveFramesAppendedEvent) -> Unit = {
       drainLock.withLock { drainDataAvailable.signal() }

@@ -6,6 +6,12 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -34,32 +40,6 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
         return
       }
 
-      val instance = audioTaggingHelper.getInstance(instanceId)
-      if (instance == null || !audioTaggingHelper.hasInstance(instanceId)) {
-        promise.reject(
-          AudioTaggingErrorCodes.NOT_INITIALIZED,
-          "Audio tagging instance not found: $instanceId",
-        )
-        return
-      }
-
-      val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (audioEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live audio buffer", AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
-        )
-        return
-      }
-
-      val textEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
-      if (textEntry == null) {
-        promise.reject(
-          AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
-          "Output live text buffer not found: $textOutLiveBufferId",
-        )
-        return
-      }
-
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
@@ -80,15 +60,6 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
         return
       }
 
-      val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-      if (segmentEntry == null) {
-        promise.reject(
-          AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
-          "Input live segment buffer not found: $segmentLiveBufferId",
-        )
-        return
-      }
-
       val targetSegmentLiveBufferId =
         if (options.hasKey("targetSegmentLiveBufferId") && !options.isNull("targetSegmentLiveBufferId")) {
           options.getString("targetSegmentLiveBufferId")?.trim().orEmpty()
@@ -96,55 +67,56 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
           ""
         }
 
-      val segmentsOutEntry = if (targetSegmentLiveBufferId.isNotEmpty()) {
-        val entry = SegmentPipelineRegistry.getLive(targetSegmentLiveBufferId)
-        if (entry == null) {
-          promise.reject(
-            AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
-            "Output live segment buffer not found: $targetSegmentLiveBufferId",
-          )
-          return
-        }
-        entry
-      } else {
-        null
+      val instance = audioTaggingHelper.getInstance(instanceId)
+      if (instance == null || !audioTaggingHelper.hasInstance(instanceId)) {
+        promise.reject(
+          AudioTaggingErrorCodes.NOT_INITIALIZED,
+          "Audio tagging instance not found: $instanceId",
+        )
+        return
       }
 
-      val topKOverride =
-        if (options.hasKey("topK") && !options.isNull("topK")) {
-          options.getDouble("topK").toInt()
-        } else {
-          null
+      promise.withLiveStart(
+        AUDIO_TAGGING_START,
+        arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId, targetSegmentLiveBufferId),
+      ) { lease ->
+        val topKOverride =
+          if (options.hasKey("topK") && !options.isNull("topK")) {
+            options.getDouble("topK").toInt()
+          } else {
+            null
+          }
+        val effectiveTopK = (topKOverride ?: instance.defaultTopK).coerceAtLeast(1)
+
+        audioTaggingHelper.stopActiveLivePipeline(instanceId)
+
+        val pipelineId = "at_live_" + java.util.UUID.randomUUID().toString()
+        val worker = AudioTaggingOfflineLivePipelineWorker(
+          pipelineId = pipelineId,
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          audioInputRef = OfflineLivePipelineWorker.AudioInput(
+            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+          ),
+          audioInBufferId = audioInLiveBufferId,
+          audioTaggingHelper = audioTaggingHelper,
+          taggingInstance = instance,
+          topK = effectiveTopK,
+          textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
+          segmentsOutEntry =
+            targetSegmentLiveBufferId.takeIf { it.isNotEmpty() }?.let { SegmentPipelineRegistry.liveHandle(it) },
+        )
+
+        val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          audioTaggingHelper.clearLivePipeline(instanceId, completion.pipelineId)
+          emitPipelineCompletedEvent(completion)
         }
-      val effectiveTopK = (topKOverride ?: instance.defaultTopK).coerceAtLeast(1)
+        audioTaggingHelper.trackLivePipeline(instanceId, registeredId)
 
-      audioTaggingHelper.stopActiveLivePipeline(instanceId)
-
-      val pipelineId = "at_live_" + java.util.UUID.randomUUID().toString()
-      val worker = AudioTaggingOfflineLivePipelineWorker(
-        pipelineId = pipelineId,
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        audioInputRef = OfflineLivePipelineWorker.AudioInput(
-          liveAudioEntry = audioEntry,
-          liveSegmentEntry = segmentEntry,
-        ),
-        audioInBufferId = audioInLiveBufferId,
-        audioTaggingHelper = audioTaggingHelper,
-        taggingInstance = instance,
-        topK = effectiveTopK,
-        textOutputEntry = textEntry,
-        segmentsOutEntry = segmentsOutEntry,
-      )
-
-      val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        audioTaggingHelper.clearLivePipeline(instanceId, completion.pipelineId)
-        emitPipelineCompletedEvent(completion)
+        val out = Arguments.createMap()
+        out.putString("pipelineId", registeredId)
+        promise.resolve(out)
       }
-      audioTaggingHelper.trackLivePipeline(instanceId, registeredId)
-
-      val out = Arguments.createMap()
-      out.putString("pipelineId", registeredId)
-      promise.resolve(out)
     } catch (e: Exception) {
       Log.e(logTag, "startAudioTaggingOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(
@@ -181,5 +153,21 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
     } catch (_: Exception) {
       // JS bridge might already be shutting down.
     }
+  }
+
+  companion object {
+    /**
+     * Live audio in, the live segment buffer the attached segmentation engine commits to, live
+     * text out and the optional target segments out. No cursor: the worker reads committed
+     * segments. One not-found code for every role (today's).
+     */
+    private val AUDIO_TAGGING_START =
+      LiveStartSpec(
+        StartCodesId.AudioTagging,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, optional = true),
+      )
   }
 }

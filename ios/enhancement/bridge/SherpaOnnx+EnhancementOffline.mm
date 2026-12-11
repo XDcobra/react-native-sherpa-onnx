@@ -5,6 +5,8 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
 #include "../EnhancementOfflineLivePipelineWorker.h"
@@ -445,57 +447,42 @@ static NSString *const kOfflineEnhancementOomMessage =
     reject(@"ENHANCEMENT_FAILED", @"Missing required buffer IDs", nil);
     return;
   }
-
-  std::string instanceIdStr = [instanceId UTF8String];
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() || it->second->wrapper == nullptr) {
-      reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
-      return;
-    }
-  }
-
-  std::string audioInId = [audioInLiveBufferId UTF8String];
-  std::string audioOutId = [audioOutLiveBufferId UTF8String];
-
-  auto liveAudioIn = pa_get_live_entry(audioInId);
-  if (!liveAudioIn) {
-    if (pa_is_live_invalidated(audioInId)) {
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
-             nil);
-      return;
-    }
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Input live buffer not found: %@", audioInLiveBufferId], nil);
-    return;
-  }
-  auto liveAudioOut = pa_get_live_entry(audioOutId);
-  if (!liveAudioOut) {
-    if (pa_is_live_invalidated(audioOutId)) {
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", audioOutLiveBufferId],
-             nil);
-      return;
-    }
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Output live buffer not found: %@", audioOutLiveBufferId], nil);
-    return;
-  }
-
-
   if (!attachedSegmentationEngineId || !segmentLiveBufferId) {
     reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Missing attachedSegmentationEngineId or segmentLiveBufferId", nil);
     return;
   }
 
+  std::string instanceIdStr = [instanceId UTF8String];
+  bool hasInstance = false;
+  {
+    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
+    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
+    hasInstance = it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
+                  it->second->wrapper != nullptr;
+  }
+  if (!hasInstance) {
+    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
+    return;
+  }
+
+  std::string audioInId = [audioInLiveBufferId UTF8String];
+  std::string audioOutId = [audioOutLiveBufferId UTF8String];
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
-  auto liveSegmentEntry = seg_get_live_entry(segmentBufferIdStr);
-  if (!liveSegmentEntry) {
-    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Segment buffer not found", nil);
+  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
+  // segments). In-roles first: audio in, segment in, audio out.
+  const BufSpec specs[] = {
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
+     &so_start_codes::kEnhancementOfflineLiveSegment},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::Out},
+  };
+  const std::string ids[] = {audioInId, segmentBufferIdStr, audioOutId};
+  StartLease lease;
+  if (SoRejectIfFailed(
+          buf_acquire_start(so_start_codes::kEnhancementOfflineLive, specs, ids, 3, &lease),
+          reject)) {
     return;
   }
 
@@ -507,9 +494,9 @@ static NSString *const kOfflineEnhancementOomMessage =
   auto worker = std::make_shared<EnhancementOfflineLivePipelineWorker>(
     pipelineId,
     attachedEngineIdStr,
-    liveAudioIn,
+    lease.liveAudio(0),
     segmentBufferIdStr,
-    liveAudioOut,
+    lease.liveAudio(2),
     instanceIdStr
   );
 
@@ -521,12 +508,19 @@ static NSString *const kOfflineEnhancementOomMessage =
     }
   }
 
-  {
-    std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-    g_streaming_pipelines[pipelineId] = worker;
+  try {
+    // A start() that throws leaves no registered pipeline behind.
+    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+  } catch (...) {
+    // Nor an active pipeline id on the instance.
+    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
+    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
+    if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
+        it->second->activeLivePipelineId == pipelineId) {
+      it->second->activeLivePipelineId.clear();
+    }
+    throw;
   }
-  worker->start();
-  so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   });

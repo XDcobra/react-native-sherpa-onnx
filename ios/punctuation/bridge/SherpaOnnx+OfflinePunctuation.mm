@@ -1,4 +1,6 @@
 #import "../../SherpaOnnx.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "ort/ProviderError.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
@@ -525,45 +527,21 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     }
   }
 
-  auto textInputEntry = txt_get_live_entry(textInIdStr);
-  if (!textInputEntry) {
-    reject(kTxtNotFound,
-           [NSString stringWithFormat:@"Input live text buffer not found: %@", textInLiveBufferId],
-           nil);
+  // Buffers, in one shared check (lookup, kind, state; no cursor: the worker reads committed
+  // segments). In-roles first: text in, segment in, text out.
+  const BufSpec specs[] = {
+    {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
+     &so_start_codes::kPunctuationOfflineLiveSegment},
+    {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
+  };
+  const std::string ids[] = {textInIdStr, segmentBufferIdStr, textOutIdStr};
+  StartLease lease;
+  if (SoRejectIfFailed(
+          buf_acquire_start(so_start_codes::kPunctuationOfflineLive, specs, ids, 3, &lease),
+          reject)) {
     return;
   }
-
-  if (!txt_live_is_recording(textInputEntry)) {
-    reject(kInvalidArg,
-           [NSString stringWithFormat:@"Input live text buffer is not in recording state: %@", textInLiveBufferId],
-           nil);
-    return;
-  }
-
-  auto textOutputEntry = txt_get_live_entry(textOutIdStr);
-  if (!textOutputEntry) {
-    reject(kTxtNotFound,
-           [NSString stringWithFormat:@"Output live text buffer not found: %@", textOutLiveBufferId],
-           nil);
-    return;
-  }
-
-  if (!txt_live_is_recording(textOutputEntry)) {
-    reject(kInvalidArg,
-           [NSString stringWithFormat:@"Output live text buffer is not in recording state: %@", textOutLiveBufferId],
-           nil);
-    return;
-  }
-
-  auto segmentInputEntry = seg_get_live_entry(segmentBufferIdStr);
-  if (!segmentInputEntry) {
-    reject(kInvalidArg,
-           [NSString stringWithFormat:@"Input live segment buffer not found: %@", segmentLiveBufferId],
-           nil);
-    return;
-  }
-
-  (void)segmentInputEntry;
 
   try {
     std::string pipelineId = std::string("punct_offline_live_") +
@@ -572,20 +550,15 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     auto worker = std::make_shared<PunctuationOfflineLivePipelineWorker>(
       pipelineId,
       attachedEngineIdStr,
-      textInputEntry,
+      lease.liveText(0),
       segmentBufferIdStr,
-      textOutputEntry,
+      lease.liveText(2),
       instanceIdStr,
       textInputNormalizationMode
     );
 
-    {
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines[pipelineId] = worker;
-    }
-
-    worker->start();
-    so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
+    // A start() that throws leaves no registered pipeline behind.
+    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {

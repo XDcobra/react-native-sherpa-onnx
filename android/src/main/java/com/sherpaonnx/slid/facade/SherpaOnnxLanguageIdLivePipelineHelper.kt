@@ -6,6 +6,13 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -34,32 +41,6 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         return
       }
 
-      val slidInstance = languageIdHelper.getInstance(instanceId)
-      if (slidInstance == null || !languageIdHelper.hasInstance(instanceId)) {
-        promise.reject(
-          LanguageIdErrorCodes.NOT_INITIALIZED,
-          "SLID instance not found: $instanceId",
-        )
-        return
-      }
-
-      val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (audioEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live audio buffer", LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-        )
-        return
-      }
-
-      val textEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
-      if (textEntry == null) {
-        promise.reject(
-          LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-          "Output live text buffer not found: $textOutLiveBufferId",
-        )
-        return
-      }
-
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
@@ -80,15 +61,6 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
         return
       }
 
-      val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-      if (segmentEntry == null) {
-        promise.reject(
-          LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-          "Input live segment buffer not found: $segmentLiveBufferId",
-        )
-        return
-      }
-
       val targetSegmentLiveBufferId =
         if (options.hasKey("targetSegmentLiveBufferId") && !options.isNull("targetSegmentLiveBufferId")) {
           options.getString("targetSegmentLiveBufferId")?.trim().orEmpty()
@@ -96,42 +68,43 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
           ""
         }
 
-      val segmentsOutEntry = if (targetSegmentLiveBufferId.isNotEmpty()) {
-        val entry = SegmentPipelineRegistry.getLive(targetSegmentLiveBufferId)
-        if (entry == null) {
-          promise.reject(
-            LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-            "Output live segment buffer not found: $targetSegmentLiveBufferId",
-          )
-          return
+      val slidInstance = languageIdHelper.getInstance(instanceId)
+      if (slidInstance == null || !languageIdHelper.hasInstance(instanceId)) {
+        promise.reject(
+          LanguageIdErrorCodes.NOT_INITIALIZED,
+          "SLID instance not found: $instanceId",
+        )
+        return
+      }
+
+      promise.withLiveStart(
+        LANGUAGE_ID_START,
+        arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId, targetSegmentLiveBufferId),
+      ) { lease ->
+        val pipelineId = "slid_live_" + java.util.UUID.randomUUID().toString()
+        val worker = SlidOfflineLivePipelineWorker(
+          pipelineId = pipelineId,
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          audioInputRef = OfflineLivePipelineWorker.AudioInput(
+            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+          ),
+          audioInBufferId = audioInLiveBufferId,
+          languageIdHelper = languageIdHelper,
+          slidInstance = slidInstance,
+          textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
+          segmentsOutEntry =
+            targetSegmentLiveBufferId.takeIf { it.isNotEmpty() }?.let { SegmentPipelineRegistry.liveHandle(it) },
+        )
+
+        val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          emitPipelineCompletedEvent(completion)
         }
-        entry
-      } else {
-        null
+
+        val out = Arguments.createMap()
+        out.putString("pipelineId", registeredId)
+        promise.resolve(out)
       }
-
-      val pipelineId = "slid_live_" + java.util.UUID.randomUUID().toString()
-      val worker = SlidOfflineLivePipelineWorker(
-        pipelineId = pipelineId,
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        audioInputRef = OfflineLivePipelineWorker.AudioInput(
-          liveAudioEntry = audioEntry,
-          liveSegmentEntry = segmentEntry,
-        ),
-        audioInBufferId = audioInLiveBufferId,
-        languageIdHelper = languageIdHelper,
-        slidInstance = slidInstance,
-        textOutputEntry = textEntry,
-        segmentsOutEntry = segmentsOutEntry,
-      )
-
-      val registeredId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        emitPipelineCompletedEvent(completion)
-      }
-
-      val out = Arguments.createMap()
-      out.putString("pipelineId", registeredId)
-      promise.resolve(out)
     } catch (e: Exception) {
       Log.e(logTag, "startLanguageIdOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(
@@ -168,5 +141,21 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
     } catch (_: Exception) {
       // JS bridge might already be shutting down.
     }
+  }
+
+  companion object {
+    /**
+     * Live audio in, the live segment buffer the attached segmentation engine commits to, live
+     * text out and the optional target segments out. No cursor: the worker reads committed
+     * segments. One not-found code for every role (today's).
+     */
+    private val LANGUAGE_ID_START =
+      LiveStartSpec(
+        StartCodesId.LanguageId,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, optional = true),
+      )
   }
 }

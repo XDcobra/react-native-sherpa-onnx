@@ -5,6 +5,8 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "PaAdoptProducerAudio.h"
 #include "sherpa-onnx-separation-wrapper.h"
 #include "../core/SeparationBridgeState.h"
@@ -549,15 +551,19 @@ static NSString *const kOfflineSeparationOomMessage =
 
   std::string instanceIdStr = [instanceId UTF8String];
   int expectedStems = 0;
+  bool hasInstance = false;
   {
     std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
     auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
-    if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
-        it->second->wrapper == nullptr) {
-      reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
-      return;
+    if (it != sherpaonnx::separation::bridge::g_separation_instances.end() &&
+        it->second->wrapper != nullptr) {
+      hasInstance = true;
+      expectedStems = it->second->wrapper->getNumStems();
     }
-    expectedStems = it->second->wrapper->getNumStems();
+  }
+  if (!hasInstance) {
+    reject(@"SEPARATION_INVALID_ARGUMENT", @"Separation instance not found", nil);
+    return;
   }
 
   if (static_cast<NSInteger>(expectedStems) != (NSInteger)audioOutLiveBufferIds.count) {
@@ -577,21 +583,8 @@ static NSString *const kOfflineSeparationOomMessage =
     return;
   }
 
-  auto liveAudioIn = pa_get_live_entry(audioInId);
-  if (!liveAudioIn) {
-    if (pa_is_live_invalidated(audioInId)) {
-      reject(@"AUDIO_BUFFER_INVALIDATED",
-             [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
-             nil);
-      return;
-    }
-    reject(@"SEPARATION_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Input live buffer not found: %@", audioInLiveBufferId], nil);
-    return;
-  }
-
-  std::vector<std::shared_ptr<PaLiveEntry>> liveAudioOuts;
-  liveAudioOuts.reserve(audioOutLiveBufferIds.count);
+  std::vector<std::string> audioOutIds;
+  audioOutIds.reserve(audioOutLiveBufferIds.count);
   for (NSString *outId in audioOutLiveBufferIds) {
     if (outId == nil || [outId length] == 0) {
       reject(@"SEPARATION_BUFFER_NOT_FOUND", @"Output buffer id is empty", nil);
@@ -604,21 +597,8 @@ static NSString *const kOfflineSeparationOomMessage =
              nil);
       return;
     }
-    auto liveAudioOut = pa_get_live_entry(outIdStr);
-    if (!liveAudioOut) {
-      if (pa_is_live_invalidated(outIdStr)) {
-        reject(@"AUDIO_BUFFER_INVALIDATED",
-               [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", outId],
-               nil);
-        return;
-      }
-      reject(@"SEPARATION_BUFFER_NOT_FOUND",
-             [NSString stringWithFormat:@"Output live buffer not found: %@", outId], nil);
-      return;
-    }
-    liveAudioOuts.push_back(liveAudioOut);
+    audioOutIds.push_back(std::move(outIdStr));
   }
-
 
   if (!attachedSegmentationEngineId || !segmentLiveBufferId) {
     reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Missing attachedSegmentationEngineId or segmentLiveBufferId", nil);
@@ -628,10 +608,29 @@ static NSString *const kOfflineSeparationOomMessage =
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
-  auto liveSegmentEntry = seg_get_live_entry(segmentBufferIdStr);
-  if (!liveSegmentEntry) {
-    reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Segment buffer not found", nil);
+  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
+  // segments). In-roles first: audio in, segment in, then one audio out per stem.
+  std::vector<BufSpec> specs;
+  std::vector<std::string> ids;
+  specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::In});
+  ids.push_back(audioInId);
+  specs.push_back({sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
+                   &so_start_codes::kSeparationSegment});
+  ids.push_back(segmentBufferIdStr);
+  for (const auto &outIdStr : audioOutIds) {
+    specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::Out});
+    ids.push_back(outIdStr);
+  }
+  StartLease lease;
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kSeparation, specs.data(), ids.data(),
+                                         specs.size(), &lease),
+                       reject)) {
     return;
+  }
+  std::vector<std::shared_ptr<PaLiveEntry>> liveAudioOuts;
+  liveAudioOuts.reserve(audioOutIds.size());
+  for (size_t i = 0; i < audioOutIds.size(); ++i) {
+    liveAudioOuts.push_back(lease.liveAudio(2 + i));
   }
 
   NSString *uuidString = [[NSUUID UUID] UUIDString];
@@ -642,7 +641,7 @@ static NSString *const kOfflineSeparationOomMessage =
   auto worker = std::make_shared<SeparationOfflineLivePipelineWorker>(
     pipelineId,
     attachedEngineIdStr,
-    liveAudioIn,
+    lease.liveAudio(0),
     segmentBufferIdStr,
     liveAudioOuts,
     instanceIdStr
@@ -656,12 +655,19 @@ static NSString *const kOfflineSeparationOomMessage =
     }
   }
 
-  {
-    std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-    g_streaming_pipelines[pipelineId] = worker;
+  try {
+    // A start() that throws leaves no registered pipeline behind.
+    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+  } catch (...) {
+    // Nor an active pipeline id on the instance.
+    std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
+    auto it = sherpaonnx::separation::bridge::g_separation_instances.find(instanceIdStr);
+    if (it != sherpaonnx::separation::bridge::g_separation_instances.end() &&
+        it->second->activeLivePipelineId == pipelineId) {
+      it->second->activeLivePipelineId.clear();
+    }
+    throw;
   }
-  worker->start();
-  so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   });

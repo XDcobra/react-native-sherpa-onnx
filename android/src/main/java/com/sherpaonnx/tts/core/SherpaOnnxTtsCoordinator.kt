@@ -7,13 +7,17 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufNeed
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
-import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
-import com.sherpaonnx.text.pipeline.LiveTextEntry
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import com.sherpaonnx.tts.pipeline.TtsOfflineLivePipelineWorker
 import com.sherpaonnx.tts.pipeline.TtsVoiceCloneConfig
@@ -108,36 +112,10 @@ internal class SherpaOnnxTtsCoordinator(
         return
       }
 
-      val textInEntry = TextPipelineRegistry.getLive(textInLiveBufferId)
-      if (textInEntry == null) {
-        promise.reject("TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND", "Input live text buffer not found: $textInLiveBufferId")
-        return
-      }
-
-      val audioOutEntry = PipelineAudioRegistry.getLive(audioOutLiveBufferId)
-      if (audioOutEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioOutLiveBufferId, "Output live audio buffer", "TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-        )
-        return
-      }
-
-      if (textInEntry.state != LiveTextEntry.State.RECORDING) {
-        promise.reject("TTS_PIPELINE_BUFFER_NOT_RECORDING", "Input text buffer is not in recording state")
-        return
-      }
-
-      if (audioOutEntry.state != LiveEntry.State.RECORDING) {
-        promise.reject("TTS_PIPELINE_BUFFER_NOT_RECORDING", "Output audio buffer is not in recording state")
-        return
-      }
-
+      // A rate of 0 never means "any rate": an engine without one is gone.
       val ttsSampleRate = inst.dispatchSampleRate()
-      if (audioOutEntry.sampleRate != ttsSampleRate) {
-        promise.reject(
-          "TTS_PIPELINE_SAMPLE_RATE_MISMATCH",
-          "Output buffer sample rate (${audioOutEntry.sampleRate}) does not match TTS model sample rate ($ttsSampleRate)"
-        )
+      if (ttsSampleRate <= 0) {
+        promise.reject("TTS_PIPELINE_INSTANCE_NOT_FOUND", "TTS engine instance not found: $instanceId")
         return
       }
 
@@ -147,16 +125,42 @@ internal class SherpaOnnxTtsCoordinator(
         promise.reject("TTS_INVALID_ARGUMENT", "attachedSegmentationEngineId is required")
         return
       }
-
       val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
-      if (segmentLiveBufferId.isNotEmpty()) {
-        val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-        if (segmentEntry == null) {
-          promise.reject("SEGMENT_BUFFER_NOT_FOUND", "Input live segment buffer not found: $segmentLiveBufferId")
-          return
-        }
-      }
 
+      promise.withLiveStart(
+        TTS_LIVE_START,
+        arrayOf(textInLiveBufferId, segmentLiveBufferId, audioOutLiveBufferId),
+        intArrayOf(0, 0, ttsSampleRate),
+      ) { lease ->
+        startTtsOfflineLiveWorker(
+          inst,
+          instanceId,
+          textInLiveBufferId,
+          audioOutLiveBufferId,
+          lease.sampleRate(2),
+          attachedSegmentationEngineId,
+          options,
+          promise,
+        )
+      }
+    } catch (e: Exception) {
+      promise.reject("TTS_OFFLINE_LIVE_PIPELINE_FAILED", "Failed to start offline live TTS pipeline: ${e.message}", e)
+    }
+  }
+
+  /** Busy, voice clone and worker of a TTS live start whose buffers passed the shared check. */
+  private fun startTtsOfflineLiveWorker(
+    inst: TtsEngineInstance,
+    instanceId: String,
+    textInLiveBufferId: String,
+    audioOutLiveBufferId: String,
+    audioOutSampleRate: Int,
+    attachedSegmentationEngineId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
+    try {
+      // Busy, after the buffers: a running pipeline of the instance refuses the start.
       val existingPipelineId = instanceToPipeline[instanceId]
       if (existingPipelineId != null) {
         val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
@@ -221,9 +225,11 @@ internal class SherpaOnnxTtsCoordinator(
       val worker = TtsOfflineLivePipelineWorker(
         pipelineId = UUID.randomUUID().toString(),
         attachedSegmentationEngineId = attachedSegmentationEngineId,
-        textInput = OfflineLivePipelineWorker.TextInput(liveTextEntry = textInEntry),
+        textInput = OfflineLivePipelineWorker.TextInput(
+          liveTextEntry = TextPipelineRegistry.liveHandle(textInLiveBufferId),
+        ),
         ttsInstance = inst,
-        audioOutputEntry = audioOutEntry,
+        audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, audioOutSampleRate),
         defaultSid = defaultSid,
         defaultSpeed = defaultSpeed,
         defaultLang = defaultLang,
@@ -272,5 +278,29 @@ internal class SherpaOnnxTtsCoordinator(
     } catch (_: Exception) {
       // JS bridge might already be shutting down.
     }
+  }
+
+  private companion object {
+    /**
+     * Live text in (recording), the optional live segment buffer, live audio out (recording, at
+     * the model's rate). No cursor: the worker reads committed text segments.
+     */
+    val TTS_LIVE_START =
+      LiveStartSpec(
+        StartCodesId.TtsLive,
+        LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.IN, LiveBufNeed.RECORDING),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_SEG,
+          LiveBufRole.IN,
+          optional = true,
+          codesId = StartCodesId.TtsLiveSegment,
+        ),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_AUDIO,
+          LiveBufRole.OUT,
+          LiveBufNeed.RECORDING,
+          codesId = StartCodesId.TtsLiveAudioOut,
+        ),
+      )
   }
 }

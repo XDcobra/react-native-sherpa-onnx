@@ -434,21 +434,21 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_MODEL_NOT_OFFLINE` | Reported inside an `STT_INIT_FAILED` rejection: the transducer is a streaming model (its encoder metadata has `decode_chunk_len` or `cache_last_channel_dim1`, or it takes cache inputs). It cannot run in the offline recognizer; use `createStreamingStt`. Models whose detect result has `isStreaming: true` belong there. |
 | `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`; iOS: a live buffer is not recording or the live segment buffer is unknown |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live+segmentation call missing a buffer id or `attachedSegmentationEngineId` / `segmentLiveBufferId`, or its input live audio or output live text buffer is not recording |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
 | `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |
 | `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
-| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer; iOS live path: input live audio buffer) |
+| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer) |
 | `STT_BUFFER_KIND_MISMATCH` | A live audio buffer was passed where an offline buffer is required |
 | `STT_BUFFER_EMPTY` | Android: the audio buffer has no samples |
-| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Android, live audio with segmentation: input live audio buffer is unknown |
-| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: output live text buffer is unknown |
-| `STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND` | Android, live audio with segmentation: live segment buffer is unknown |
+| `STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND` | Live audio with segmentation: input live audio buffer is unknown or released |
+| `STT_PIPELINE_TEXT_BUFFER_NOT_FOUND` | Live audio with segmentation: output live text buffer is unknown or released |
+| `STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND` | Live audio with segmentation: live segment buffer is unknown or released |
 | `AUDIO_BUFFER_INVALIDATED` | Live audio with segmentation: the input live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (both platforms). |
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
-| `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released **text** buffer id |
+| `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released offline **text** buffer id |
 | `TEXT_ALREADY_POPULATED` | iOS: `textOut` already filled; use a new empty buffer |
 | `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |

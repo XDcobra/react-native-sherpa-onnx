@@ -10,6 +10,8 @@
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
 #import <React/RCTLog.h>
@@ -595,51 +597,21 @@ static void FillSttModelPathsFromDict(
         wrapper = it->second->wrapper;
     }
 
-    auto inputEntry = pa_get_live_entry(audioInIdStr);
-    if (!inputEntry) {
-        if (pa_is_live_invalidated(audioInIdStr)) {
-            reject(@"AUDIO_BUFFER_INVALIDATED",
-                   [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
-                   nil);
-            return;
-        }
-        reject(kSttErrBufferNotFound,
-               [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInLiveBufferId],
-               nil);
+    // Buffers, in one shared check (lookup, moved, kind, state; no cursor: the worker reads
+    // committed segments). In-roles first: audio in, segment in, text out.
+    const BufSpec specs[] = {
+        {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording},
+        {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
+         &so_start_codes::kSttOfflineLiveSegment},
+        {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
+         &so_start_codes::kSttOfflineLiveTextOut},
+    };
+    const std::string ids[] = {audioInIdStr, segmentBufferIdStr, textOutIdStr};
+    StartLease lease;
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kSttOfflineLive, specs, ids, 3, &lease),
+                         reject)) {
         return;
     }
-
-    if (inputEntry->state != PaLiveEntry::RECORDING) {
-        reject(kSttErrInvalidArgument,
-               [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInLiveBufferId],
-               nil);
-        return;
-    }
-
-    auto textOutputEntry = txt_get_live_entry(textOutIdStr);
-    if (!textOutputEntry) {
-        reject(kSttErrTextBufferNotFound,
-               [NSString stringWithFormat:@"Output live text buffer not found: %@", textOutLiveBufferId],
-               nil);
-        return;
-    }
-
-    if (!txt_live_is_recording(textOutputEntry)) {
-        reject(kSttErrInvalidArgument,
-               [NSString stringWithFormat:@"Output live text buffer is not in recording state: %@", textOutLiveBufferId],
-               nil);
-        return;
-    }
-
-    auto segmentInputEntry = seg_get_live_entry(segmentBufferIdStr);
-    if (!segmentInputEntry) {
-        reject(kSttErrInvalidArgument,
-               [NSString stringWithFormat:@"Input live segment buffer not found: %@", segmentLiveBufferId],
-               nil);
-        return;
-    }
-
-    (void)segmentInputEntry;
 
     try {
         std::string pipelineId = std::string("stt_offline_live_") +
@@ -648,19 +620,14 @@ static void FillSttModelPathsFromDict(
         auto worker = std::make_shared<SttOfflineLivePipelineWorker>(
             pipelineId,
             attachedEngineIdStr,
-            inputEntry,
+            lease.liveAudio(0),
             segmentBufferIdStr,
-            textOutputEntry,
+            lease.liveText(2),
             std::move(wrapper)
         );
 
-        {
-            std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-            g_streaming_pipelines[pipelineId] = worker;
-        }
-
-        worker->start();
-        so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
+        // A start() that throws leaves no registered pipeline behind.
+        so_register_and_start_streaming_pipeline(self, pipelineId, worker);
 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
     } catch (const std::bad_alloc&) {

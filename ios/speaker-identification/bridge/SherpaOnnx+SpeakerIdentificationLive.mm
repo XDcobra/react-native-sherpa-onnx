@@ -3,6 +3,8 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "SegmentRegistry.h"
@@ -85,45 +87,22 @@
     return;
   }
 
-  auto inputEntry = pa_get_live_entry(audioInIdStr);
-  if (!inputEntry) {
-    if (pa_is_live_invalidated(audioInIdStr)) {
-      reject(
-        @"AUDIO_BUFFER_INVALIDATED",
-        [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInLiveBufferId],
-        nil
-      );
-      return;
-    }
-    reject(
-      @"SPEAKER_IDENTIFICATION_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-      [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInLiveBufferId],
-      nil
-    );
+  // Buffers, in one shared check (lookup, moved, kind; no cursor: the worker reads committed
+  // segments). In-roles first: audio in, segment in, segments out.
+  const BufSpec specs[] = {
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
+     &so_start_codes::kSpeakerIdentificationSegment},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Any, {}, false, false,
+     &so_start_codes::kSpeakerIdentificationSegment},
+  };
+  const std::string ids[] = {audioInIdStr, segmentBufferIdStr, segmentsOutIdStr};
+  StartLease lease;
+  if (SoRejectIfFailed(
+          buf_acquire_start(so_start_codes::kSpeakerIdentification, specs, ids, 3, &lease),
+          reject)) {
     return;
   }
-
-  auto segmentsOutEntry = seg_get_live_entry(segmentsOutIdStr);
-  if (!segmentsOutEntry) {
-    reject(
-      @"SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND",
-      [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentsOutLiveBufferId],
-      nil
-    );
-    return;
-  }
-  (void)segmentsOutEntry;
-
-  auto segmentInputEntry = seg_get_live_entry(segmentBufferIdStr);
-  if (!segmentInputEntry) {
-    reject(
-      @"SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND",
-      [NSString stringWithFormat:@"Input live segment buffer not found: %@", segmentLiveBufferId],
-      nil
-    );
-    return;
-  }
-  (void)segmentInputEntry;
 
   try {
     std::string pipelineId =
@@ -133,7 +112,7 @@
     auto worker = std::make_shared<SpeakerIdentificationOfflineLivePipelineWorker>(
       pipelineId,
       attachedEngineIdStr,
-      inputEntry,
+      lease.liveAudio(0),
       segmentBufferIdStr,
       audioInIdStr,
       segmentsOutIdStr,
@@ -142,13 +121,8 @@
       threshold
     );
 
-    {
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines[pipelineId] = worker;
-    }
-
-    worker->start();
-    so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
+    // A start() that throws leaves no registered pipeline behind.
+    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {

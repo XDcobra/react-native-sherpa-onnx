@@ -10,6 +10,8 @@
 
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "PcmPlayerRegistry.h"
 #import "../audio/session/PaAudioSessionCoordinator.h"
 
@@ -40,17 +42,24 @@ static int32_t pcm_compute_resume_buffered_frames(int32_t maxBufferedFrames) {
 
 class PcmLiveDrainWorker {
  public:
+    /**
+     * `cursorId` >= 0 is a cursor the create's shared start check already opened and placed at
+     * the start position; the worker owns it from construction (released even if it never runs).
+     * Otherwise (a seek) start() opens its own cursor at `startAbsolutePos`.
+     */
     PcmLiveDrainWorker(
             std::string playerId,
             std::shared_ptr<PcmPlayerSession> session,
             std::shared_ptr<PaLiveEntry> liveEntry,
             int32_t generation,
-            int64_t startAbsolutePos = -1)
+            int64_t startAbsolutePos = -1,
+            int cursorId = -1)
             : playerId_(std::move(playerId)),
                 session_(std::move(session)),
                 liveEntry_(std::move(liveEntry)),
                 generation_(generation),
-                startAbsolutePos_(startAbsolutePos) {}
+                startAbsolutePos_(startAbsolutePos),
+                cursorId_(cursorId) {}
 
     ~PcmLiveDrainWorker() {
         stop();
@@ -59,13 +68,15 @@ class PcmLiveDrainWorker {
     void start() {
         if (!liveEntry_ || !session_) return;
         running_.store(true);
-        cursorId_ = liveEntry_->createCursorHandle();
         if (cursorId_ < 0) {
-            running_.store(false);
-            throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
-        }
-        if (startAbsolutePos_ >= 0) {
-            liveEntry_->seekCursor(cursorId_, startAbsolutePos_);
+            cursorId_ = liveEntry_->createCursorHandle();
+            if (cursorId_ < 0) {
+                running_.store(false);
+                throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
+            }
+            if (startAbsolutePos_ >= 0) {
+                liveEntry_->seekCursor(cursorId_, startAbsolutePos_);
+            }
         }
         appendListenerToken_ = liveEntry_->addAppendListener([this]() { cv_.notify_one(); });
         workerThread_ = std::thread([this]() { runLoop(); });
@@ -409,75 +420,34 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     const float clampedVolume = std::max(0.0f, std::min(1.0f, (float)volume));
 
     std::string bufferId = [audioBufferId UTF8String];
-    auto liveEntry = pa_get_live_entry(bufferId);
-    int sampleRate = 0;
-    int offlineNumSamples = 0;
-    bool hasOfflineSource = false;
-
-    if (liveEntry) {
-        sampleRate = liveEntry->sampleRate;
-    } else {
-        if (pa_is_live_invalidated(bufferId)) {
-            reject(
-                @"AUDIO_BUFFER_INVALIDATED",
-                [NSString stringWithFormat:@"Audio buffer %@ was moved into an offline buffer and is no longer valid", audioBufferId],
-                nil
-            );
-            return;
-        }
-        hasOfflineSource = true;
-        std::string errorCode;
-        std::string errorMessage;
-        bool ok = pa_get_offline_metadata(
-            bufferId,
-            &sampleRate,
-            &offlineNumSamples,
-            &errorCode,
-            &errorMessage
-        );
-        if (!ok) {
-            reject(
-                @"AUDIO_BUFFER_NOT_FOUND",
-                [NSString stringWithFormat:@"Audio buffer not found: %@", audioBufferId],
-                nil
-            );
-            return;
-        }
+    // The buffer, in one shared check: a live or an offline audio buffer (classified first), not
+    // moved, mono (the player renders mono only: interleaved multi-channel slices would play as
+    // mono at twice the length). A live one gets its cursor here, at the create-time start
+    // position: negative (or NaN) means "not set" (offline starts at 0, live at the cursor's
+    // default); offline clamps to [0, numSamples], live to the retained ring window. A finished
+    // live buffer is accepted by design.
+    BufSpec spec{sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Any, {0, 1},
+                 /*openCursor=*/true};
+    spec.acceptOffline = true;
+    spec.startUs = startAtUs;
+    StartLease lease;
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kPcmPlayer, &spec, &bufferId, 1, &lease),
+                         reject)) {
+        return;
     }
+    auto liveEntry = lease.liveAudio(0);
+    auto offlineEntry = lease.offlineAudio(0);
+    const bool hasOfflineSource = offlineEntry != nullptr;
+    const int sampleRate = liveEntry ? liveEntry->sampleRate : offlineEntry->sampleRate;
+    const int offlineNumSamples = offlineEntry ? offlineEntry->numSamples() : 0;
 
     if (sampleRate <= 0) {
         reject(@"PCM_PLAYER_INVALID_CONFIG", @"sampleRate must be > 0", nil);
         return;
     }
 
-    // Same contract as Android: the player renders mono only. Interleaved multi-channel
-    // slices would otherwise be played as mono at twice the length.
-    int channelCount = 1;
-    if (liveEntry) {
-        channelCount = liveEntry->channelCount;
-    } else if (auto offlineEntry = pa_get_offline_entry(bufferId)) {
-        channelCount = offlineEntry->channelCount;
-    }
-    if (channelCount != 1) {
-        reject(@"PCM_PLAYER_INVALID_CONFIG", @"PCM playback supports mono only (channels=1)", nil);
-        return;
-    }
-
-    // Create-time start position. Negative (or NaN) means "not set": offline
-    // buffers start at 0, live buffers at the cursor's default position.
-    // Offline clamps to [0, numSamples], live to the retained ring window.
-    const bool hasStartPosition = startAtUs >= 0.0;
-    int64_t startSample = 0;
-    if (hasStartPosition) {
-        startSample = std::max<int64_t>(0, (int64_t)((startAtUs / 1e6) * (double)sampleRate));
-        if (liveEntry) {
-            const int64_t oldest = liveEntry->oldestAvailablePos();
-            const int64_t newest = std::max<int64_t>(oldest, liveEntry->totalSamplesWritten);
-            startSample = std::min(std::max(startSample, oldest), newest);
-        } else {
-            startSample = std::min<int64_t>(startSample, (int64_t)offlineNumSamples);
-        }
-    }
+    const bool hasStartPosition = lease.startSample(0) >= 0;
+    const int64_t startSample = hasStartPosition ? lease.startSample(0) : 0;
 
     // Unique per session: a reused player id replaces the old session, whose destroy() releases
     // only its own intent.
@@ -602,16 +572,12 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
                 g_pcm_live_entries[playerIdStr] = liveEntry;
             }
             int32_t gen = session->drainGeneration.load();
+            // The worker owns the create's cursor from here (it releases it even if it never runs).
             auto worker = std::make_shared<PcmLiveDrainWorker>(
-                playerIdStr, session, liveEntry, gen, hasStartPosition ? startSample : -1);
-            try {
-                worker->start();
-            } catch (const PaBufferInvalidatedError &e) {
-                // Moved or released since the lookup; the cleanup below runs for this return.
-                reject(@"AUDIO_BUFFER_INVALIDATED",
-                       [NSString stringWithUTF8String:e.what()] ?: @"Live buffer is invalidated", nil);
-                return;
-            }
+                playerIdStr, session, liveEntry, gen, hasStartPosition ? startSample : -1,
+                lease.claimCursor(0));
+            // The cursor exists already (a move or release can no longer refuse it here).
+            worker->start();
             std::lock_guard<std::mutex> lock(g_pcm_live_workers_mutex);
             g_pcm_live_workers[playerIdStr] = worker;
         } else if (session->hasOfflineSource) {

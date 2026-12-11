@@ -10,10 +10,15 @@ import android.os.Build
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
-import com.sherpaonnx.audio.pipeline.LiveEntry
-import com.sherpaonnx.audio.pipeline.OfflineEntry
+import com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.OfflineOomError
+import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.LiveBufKind
+import com.sherpaonnx.livePipeline.LiveBufRole
+import com.sherpaonnx.livePipeline.LiveBufferSpec
+import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.audio.session.PaAudioSessionCoordinator
 import java.util.concurrent.atomic.AtomicLong
 
@@ -54,120 +59,123 @@ internal class PcmPlayerService(
         return
       }
 
-      val liveEntry = PipelineAudioRegistry.getLive(audioBufferId)
-      val offlineEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-      if (liveEntry == null && offlineEntry == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioBufferId, "Audio buffer", "AUDIO_BUFFER_NOT_FOUND",
-        )
-        return
-      }
-
-      val sr = liveEntry?.sampleRate ?: offlineEntry!!.sampleRate
-      val ch = liveEntry?.channelCount ?: offlineEntry!!.channelCount
-      if (sr <= 0) {
-        promise.reject("PCM_PLAYER_INVALID_CONFIG", "sampleRate must be > 0")
-        return
-      }
-      if (ch != 1) {
-        promise.reject("PCM_PLAYER_INVALID_CONFIG", "PCM playback supports mono only (channels=1)")
-        return
-      }
-      val clampedVolume = volume.toFloat().coerceIn(0f, 1f)
-      val startSample = resolveStartSample(startAtUs, sr, offlineEntry, liveEntry)
-
-      val channelConfig = AudioFormat.CHANNEL_OUT_MONO
-      val audioFormat = AudioFormat.Builder()
-        .setSampleRate(sr)
-        .setChannelMask(channelConfig)
-        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-        .build()
-      val minBufferSize = AudioTrack.getMinBufferSize(sr, channelConfig, AudioFormat.ENCODING_PCM_FLOAT)
-      if (minBufferSize == AudioTrack.ERROR || minBufferSize == AudioTrack.ERROR_BAD_VALUE) {
-        promise.reject("PCM_PLAYER_INVALID_CONFIG", "Invalid buffer size for PCM player")
-        return
-      }
-      val attributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_MEDIA)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
-      val track = AudioTrack(
-        attributes, audioFormat, minBufferSize,
-        AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
-      )
-      createdTrack = track
-
-      track.setVolume(clampedVolume)
-
-      // One intent per session: a replaced player's late cleanup cannot drop the new player's.
-      intentId = "pcm:$playerId:${nextIntentOrdinal.incrementAndGet()}"
-      // Register PCM player intent with coordinator and apply preferred device
-      PaAudioSessionCoordinator.acquireIntent(
-        PaAudioSessionCoordinator.Intent(ownerId = intentId, needsInput = false, needsOutput = true)
-      )
-      intentAcquired = true
-      PaAudioSessionCoordinator.applyPreferredDevice(track)
-
-      val session = PcmPlayerSession(
-        playerId = playerId,
-        bufferId = audioBufferId,
-        sampleRate = sr,
-        channels = ch,
-        track = track,
-        intentId = intentId,
-        offlineEntry = offlineEntry,
-        liveEntry = liveEntry,
-      )
-      createdSession = session
-      // Wire up the onEnded callback to emit events to JS
-      session.onEnded = {
-        onPlayerEnded?.invoke(session.playerId, session.bufferId)
-      }
-      session.onPosition = { positionUs ->
-        onPlayerPosition?.invoke(session.playerId, session.bufferId, positionUs)
-      }
-      session.onTerminalError = fun(code, message) {
-        Log.e(TAG, "PCM player terminal error playerId=$playerId code=$code message=$message")
-        // The session stays registered with its error: later calls reject with the code and the
-        // app destroys the player. Playback resources are freed now, on their own thread: this
-        // callback runs on a drain thread, and destroy() waits for the drain threads to end.
-        Thread({
-          releaseSession(session)
-        }, "pcm-terminal-cleanup-$playerId").also {
-          it.isDaemon = true
-          it.start()
+      // The buffer, in one shared check (one native call): a live or an offline audio buffer
+      // (classified natively), not moved, mono (the player renders mono only). A live one gets its
+      // pin and cursor here, the cursor at the create-time start position: negative (or NaN)
+      // means "not set"; offline clamps to [0, numSamples], live to the retained window. A
+      // finished live buffer is accepted by design.
+      promise.withLiveStart(PCM_START, arrayOf(audioBufferId), startUs = doubleArrayOf(startAtUs)) { lease ->
+        val sr = lease.sampleRate(0)
+        val liveEntry =
+          if (lease.kind(0) == LiveBufKind.LIVE_AUDIO) PipelineAudioRegistry.liveHandle(audioBufferId, sr) else null
+        val offlineEntry = if (liveEntry == null) PipelineAudioRegistry.getOffline(audioBufferId) else null
+        if (liveEntry == null && offlineEntry == null) {
+          // Released right after the check.
+          promise.reject(PipelineAudioErrorCodes.BUFFER_NOT_FOUND, "Audio buffer not found: $audioBufferId")
+          return
         }
-      }
+        val ch = 1
+        if (sr <= 0) {
+          promise.reject("PCM_PLAYER_INVALID_CONFIG", "sampleRate must be > 0")
+          return
+        }
+        val clampedVolume = volume.toFloat().coerceIn(0f, 1f)
+        val startSample = lease.startSample(0).takeIf { it >= 0 }
 
-      // Replace an existing player with the same ID so its native resources are not leaked. The
-      // new intent is already held, so releasing the old one does not drop audio focus in between.
-      registry.put(session)?.let { releaseSession(it) }
-      // Set the start position before the first tick and the first write, so
-      // nothing from 0 is played or reported.
-      if (startSample != null) {
-        session.setStartPosition(startSample)
-      }
-      if (autoplay) {
-        track.play()
-        session.startPositionReporting()
-      }
-      // autoplay == false: the track stays stopped while the drain primes it;
-      // resume() re-seeks to the start position and starts playback.
+        val channelConfig = AudioFormat.CHANNEL_OUT_MONO
+        val audioFormat = AudioFormat.Builder()
+          .setSampleRate(sr)
+          .setChannelMask(channelConfig)
+          .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+          .build()
+        val minBufferSize = AudioTrack.getMinBufferSize(sr, channelConfig, AudioFormat.ENCODING_PCM_FLOAT)
+        if (minBufferSize == AudioTrack.ERROR || minBufferSize == AudioTrack.ERROR_BAD_VALUE) {
+          promise.reject("PCM_PLAYER_INVALID_CONFIG", "Invalid buffer size for PCM player")
+          return
+        }
+        val attributes = AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_MEDIA)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+          .build()
+        val track = AudioTrack(
+          attributes, audioFormat, minBufferSize,
+          AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
+        )
+        createdTrack = track
 
-      if (liveEntry != null) {
-        session.startLiveDrain(startAbsolutePos = startSample ?: -1L)
-      } else if (offlineEntry != null) {
-        session.startOfflineDrain(startSampleIndex = startSample ?: 0L)
-      }
+        track.setVolume(clampedVolume)
 
-      val createError = session.terminalErrorSnapshot()
-      if (createError != null) {
-        registry.remove(playerId)?.let { releaseSession(it) }
-        promise.reject(createError.first, createError.second, session.terminalErrorCause())
-        return
-      }
+        // One intent per session: a replaced player's late cleanup cannot drop the new player's.
+        intentId = "pcm:$playerId:${nextIntentOrdinal.incrementAndGet()}"
+        // Register PCM player intent with coordinator and apply preferred device
+        PaAudioSessionCoordinator.acquireIntent(
+          PaAudioSessionCoordinator.Intent(ownerId = intentId, needsInput = false, needsOutput = true)
+        )
+        intentAcquired = true
+        PaAudioSessionCoordinator.applyPreferredDevice(track)
 
-      promise.resolve(null)
+        val session = PcmPlayerSession(
+          playerId = playerId,
+          bufferId = audioBufferId,
+          sampleRate = sr,
+          channels = ch,
+          track = track,
+          intentId = intentId,
+          offlineEntry = offlineEntry,
+          liveEntry = liveEntry,
+        )
+        createdSession = session
+        // Wire up the onEnded callback to emit events to JS
+        session.onEnded = {
+          onPlayerEnded?.invoke(session.playerId, session.bufferId)
+        }
+        session.onPosition = { positionUs ->
+          onPlayerPosition?.invoke(session.playerId, session.bufferId, positionUs)
+        }
+        session.onTerminalError = fun(code, message) {
+          Log.e(TAG, "PCM player terminal error playerId=$playerId code=$code message=$message")
+          // The session stays registered with its error: later calls reject with the code and the
+          // app destroys the player. Playback resources are freed now, on their own thread: this
+          // callback runs on a drain thread, and destroy() waits for the drain threads to end.
+          Thread({
+            releaseSession(session)
+          }, "pcm-terminal-cleanup-$playerId").also {
+            it.isDaemon = true
+            it.start()
+          }
+        }
+
+        // Replace an existing player with the same ID so its native resources are not leaked. The
+        // new intent is already held, so releasing the old one does not drop audio focus in between.
+        registry.put(session)?.let { releaseSession(it) }
+        // Set the start position before the first tick and the first write, so
+        // nothing from 0 is played or reported.
+        if (startSample != null) {
+          session.setStartPosition(startSample)
+        }
+        if (autoplay) {
+          track.play()
+          session.startPositionReporting()
+        }
+        // autoplay == false: the track stays stopped while the drain primes it;
+        // resume() re-seeks to the start position and starts playback.
+
+        if (liveEntry != null) {
+          // The session owns the start's pin and cursor from here (the cursor is at the start).
+          session.startLiveDrain(acquired = AcquiredLiveCursor(lease.claimPin(0), lease.claimCursor(0)))
+        } else if (offlineEntry != null) {
+          session.startOfflineDrain(startSampleIndex = startSample ?: 0L)
+        }
+
+        val createError = session.terminalErrorSnapshot()
+        if (createError != null) {
+          registry.remove(playerId)?.let { releaseSession(it) }
+          promise.reject(createError.first, createError.second, session.terminalErrorCause())
+          return
+        }
+
+        promise.resolve(null)
+      }
     } catch (e: OutOfMemoryError) {
       try {
         val session = createdSession
@@ -432,24 +440,6 @@ internal class PcmPlayerService(
    * not set (negative or NaN). Offline buffers clamp to `[0, numSamples]`,
    * live buffers to the retained ring window `[oldest, totalSamplesWritten]`.
    */
-  private fun resolveStartSample(
-    startAtUs: Double,
-    sampleRate: Int,
-    offlineEntry: OfflineEntry?,
-    liveEntry: LiveEntry?,
-  ): Long? {
-    if (startAtUs.isNaN() || startAtUs < 0.0) return null
-    val requested = ((startAtUs / 1_000_000.0) * sampleRate).toLong().coerceAtLeast(0L)
-    if (liveEntry != null) {
-      val oldest = liveEntry.oldestAvailablePos()
-      val newest = maxOf(oldest, liveEntry.totalSamplesWritten)
-      return requested.coerceIn(oldest, newest)
-    }
-    if (offlineEntry != null) {
-      return requested.coerceAtMost(offlineEntry.numSamples.toLong())
-    }
-    return null
-  }
 
   private fun findOutputDeviceById(deviceId: Int): AudioDeviceInfo? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
@@ -524,5 +514,22 @@ internal class PcmPlayerService(
   private companion object {
     const val TAG = "PcmPlayerService"
     val nextIntentOrdinal = AtomicLong()
+
+    /**
+     * A live or an offline audio buffer, mono; a live one gets a pinned cursor at the start
+     * position. Any state: a finished recording plays too.
+     */
+    val PCM_START =
+      LiveStartSpec(
+        StartCodesId.PcmPlayer,
+        LiveBufferSpec(
+          LiveBufKind.LIVE_AUDIO,
+          LiveBufRole.IN,
+          openCursor = true,
+          pin = true,
+          acceptOffline = true,
+          channels = 1,
+        ),
+      )
   }
 }

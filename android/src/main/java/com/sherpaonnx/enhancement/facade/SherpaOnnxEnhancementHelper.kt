@@ -708,70 +708,54 @@ internal class SherpaOnnxEnhancementHelper(
     promise: Promise,
   ) {
     try {
+      val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
+      if (attachedSegmentationEngineId.isEmpty()) {
+        promise.reject(
+          SEGMENTATION_REQUIRED,
+          "$SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge",
+        )
+        return
+      }
+      val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
+      if (segmentLiveBufferId.isEmpty()) {
+        promise.reject(SEGMENTATION_REQUIRED, "$SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
+        return
+      }
       if (instances[instanceId] == null) {
         promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, "Enhancement instance not found: $instanceId")
         return
       }
-      val liveAudioIn = PipelineAudioRegistry.getLive(audioInLiveBufferId)
-      if (liveAudioIn == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioInLiveBufferId, "Input live buffer",
-          EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
+      promise.withLiveStart(
+        ENHANCEMENT_OFFLINE_LIVE_START,
+        arrayOf(audioInLiveBufferId, segmentLiveBufferId, audioOutLiveBufferId),
+      ) { lease ->
+        val pipelineId = "live_offline_enh_${UUID.randomUUID()}"
+        stopActiveLivePipeline(instanceId)
+        val worker = EnhancementOfflineLivePipelineWorker(
+          pipelineId = pipelineId,
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          audioInputRef = OfflineLivePipelineWorker.AudioInput(
+            liveAudioEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
+            liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
+          ),
+          instanceId = instanceId,
+          audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(2)),
         )
-        return
+        activeLivePipelineByInstance[instanceId] = pipelineId
+        try {
+          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+            activeLivePipelineByInstance.remove(instanceId, pipelineId)
+            emitPipelineCompletedEvent(completion)
+          }
+        } catch (e: Throwable) {
+          // A worker that did not start leaves no active pipeline behind for the instance.
+          activeLivePipelineByInstance.remove(instanceId, pipelineId)
+          throw e
+        }
+        promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
       }
-      val liveAudioOut = PipelineAudioRegistry.getLive(audioOutLiveBufferId)
-      if (liveAudioOut == null) {
-        PipelineAudioRegistry.rejectMissingBuffer(
-          promise, audioOutLiveBufferId, "Output live buffer",
-          EnhancementErrorCodes.ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND,
-        )
-        return
-      }
-
-      val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
-      if (attachedSegmentationEngineId.isEmpty()) {
-        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: attachedSegmentationEngineId missing on native bridge")
-      }
-
-      val segmentLiveBufferId = options.getString("segmentLiveBufferId")?.trim().orEmpty()
-      if (segmentLiveBufferId.isEmpty()) {
-        error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
-      }
-
-      val segmentEntry = SegmentPipelineRegistry.getLive(segmentLiveBufferId)
-        ?: error("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: Segment buffer not found: $segmentLiveBufferId")
-
-      val pipelineId = "live_offline_enh_${UUID.randomUUID()}"
-      stopActiveLivePipeline(instanceId)
-      val worker = EnhancementOfflineLivePipelineWorker(
-        pipelineId = pipelineId,
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        audioInputRef = OfflineLivePipelineWorker.AudioInput(
-          liveAudioEntry = liveAudioIn,
-          liveSegmentEntry = segmentEntry,
-        ),
-        instanceId = instanceId,
-        audioOutputEntry = liveAudioOut,
-      )
-      activeLivePipelineByInstance[instanceId] = pipelineId
-      StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        activeLivePipelineByInstance.remove(instanceId, pipelineId)
-        emitPipelineCompletedEvent(completion)
-      }
-      promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
     } catch (e: Exception) {
-      val msg = e.message ?: "live offline enhancement failed"
-      val code = if (msg.startsWith("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED")) {
-        "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
-      } else {
-        EnhancementErrorCodes.PIPELINE_FAILED
-      }
-      promise.reject(
-        code,
-        msg,
-        e,
-      )
+      promise.reject(EnhancementErrorCodes.PIPELINE_FAILED, e.message ?: "live offline enhancement failed", e)
     }
   }
 
@@ -804,6 +788,24 @@ internal class SherpaOnnxEnhancementHelper(
   }
 
   companion object {
+    private const val SEGMENTATION_REQUIRED = "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED"
+
+    /**
+     * Live audio in, the live segment buffer the attached segmentation engine commits to, and
+     * live audio out. No cursor: the worker reads committed segments.
+     */
+    private val ENHANCEMENT_OFFLINE_LIVE_START =
+      LiveStartSpec(
+        StartCodesId.EnhancementOfflineLive,
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
+        LiveBufferSpec(
+          LiveBufKind.LIVE_SEG,
+          LiveBufRole.IN,
+          codesId = StartCodesId.EnhancementOfflineLiveSegment,
+        ),
+        LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT),
+      )
+
     /** Live audio in (cursor, denoiser rate) and live audio out, both recording. */
     private val ENHANCEMENT_ONLINE_START =
       LiveStartSpec(

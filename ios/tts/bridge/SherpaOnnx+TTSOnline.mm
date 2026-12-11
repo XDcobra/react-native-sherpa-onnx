@@ -6,6 +6,8 @@
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "AudioRegistry.h"
+#include "LiveStartCodes.h"
+#include "SoReject.h"
 #include "TextRegistry.h"
 #include "SegmentRegistry.h"
 #include "PaLiveEntry.h"
@@ -108,57 +110,34 @@ static std::mutex g_tts_pipeline_mutex;
         inst = it->second;
     }
 
-    auto textInputEntry = txt_get_live_entry(textBufferKey);
-    if (!textInputEntry) {
-        reject(@"TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Input live text buffer not found: %@", textInLiveBufferId], nil);
-        return;
-    }
-    if (!txt_live_is_recording(textInputEntry)) {
-        reject(@"TTS_PIPELINE_BUFFER_NOT_RECORDING", @"Input text buffer is not in recording state", nil);
+    // A rate of 0 never means "any rate": an engine without one is gone.
+    const int ttsSampleRate = inst->wrapper->getSampleRate();
+    if (ttsSampleRate <= 0) {
+        reject(@"TTS_PIPELINE_INSTANCE_NOT_FOUND",
+               [NSString stringWithFormat:@"TTS engine instance not found: %@", instanceId], nil);
         return;
     }
 
-    std::shared_ptr<PaLiveEntry> outputEntry;
-    {
-        std::lock_guard<std::mutex> lock(g_pa_mutex);
-        auto it = g_pa_live.find(audioBufferKey);
-        if (it == g_pa_live.end() || !it->second) {
-            if (g_pa_invalidated_live_ids.find(audioBufferKey) != g_pa_invalidated_live_ids.end()) {
-                reject(@"AUDIO_BUFFER_INVALIDATED",
-                       [NSString stringWithFormat:@"Output live audio buffer %@ was moved into an offline buffer and is no longer valid", audioOutLiveBufferId], nil);
-                return;
-            }
-            reject(@"TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
-                   [NSString stringWithFormat:@"Output live audio buffer not found: %@", audioOutLiveBufferId], nil);
-            return;
-        }
-        outputEntry = it->second;
-    }
-    if (outputEntry->state != PaLiveEntry::RECORDING) {
-        reject(@"TTS_PIPELINE_BUFFER_NOT_RECORDING", @"Output audio buffer is not in recording state", nil);
+    // Buffers, in one shared check (lookup, moved, kind, state, output rate; no cursor: the
+    // worker reads committed text segments). In-roles first: text in, the optional segment
+    // buffer, audio out.
+    const BufSpec specs[] = {
+        {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording},
+        {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false,
+         /*optional=*/true, &so_start_codes::kTtsLiveSegment},
+        {sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording, {ttsSampleRate, 0},
+         false, false, &so_start_codes::kTtsLiveAudioOut},
+    };
+    const std::string ids[] = {textBufferKey, segmentBufferKey, audioBufferKey};
+    StartLease lease;
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kTtsLive, specs, ids, 3, &lease),
+                         reject)) {
         return;
     }
 
-    if (!segmentBufferKey.empty()) {
-        auto segmentInputEntry = seg_get_live_entry(segmentBufferKey);
-        if (!segmentInputEntry) {
-            reject(@"SEGMENT_BUFFER_NOT_FOUND",
-                   [NSString stringWithFormat:@"Input live segment buffer not found: %@", segmentLiveBufferId ?: @""],
-                   nil);
-            return;
-        }
-        (void)segmentInputEntry;
-    }
-
-    int ttsSampleRate = inst->wrapper->getSampleRate();
-    if (outputEntry->sampleRate != ttsSampleRate) {
-        reject(@"TTS_PIPELINE_SAMPLE_RATE_MISMATCH",
-               [NSString stringWithFormat:@"Output buffer sample rate (%d) does not match TTS model sample rate (%d)",
-                outputEntry->sampleRate, ttsSampleRate], nil);
-        return;
-    }
-
+    // Busy, after the buffers: a running pipeline of the instance refuses the start; a finished
+    // one is dropped. The reject runs with no lock held.
+    bool alreadyRunning = false;
     {
         std::lock_guard<std::mutex> tpLock(g_tts_pipeline_mutex);
         auto pit = g_tts_instance_to_pipeline.find(instanceKey);
@@ -170,21 +149,27 @@ static std::mutex g_tts_pipeline_mutex;
                 auto it = g_streaming_pipelines.find(existingPipelineId);
                 if (it != g_streaming_pipelines.end()) {
                     if (it->second && it->second->isRunning()) {
-                        reject(@"TTS_PIPELINE_ALREADY_RUNNING",
-                               [NSString stringWithFormat:@"TTS pipeline already running for instance %@", instanceId],
-                               nil);
-                        return;
+                        alreadyRunning = true;
+                    } else {
+                        staleWorker = it->second;
+                        g_streaming_pipelines.erase(it);
                     }
-                    staleWorker = it->second;
-                    g_streaming_pipelines.erase(it);
                 }
             }
-            if (staleWorker) {
-                so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
-                staleWorker->release();
+            if (!alreadyRunning) {
+                if (staleWorker) {
+                    so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
+                    staleWorker->release();
+                }
+                g_tts_instance_to_pipeline.erase(pit);
             }
-            g_tts_instance_to_pipeline.erase(pit);
         }
+    }
+    if (alreadyRunning) {
+        reject(@"TTS_PIPELINE_ALREADY_RUNNING",
+               [NSString stringWithFormat:@"TTS pipeline already running for instance %@", instanceId],
+               nil);
+        return;
     }
 
     int32_t defaultSid = 0;
@@ -270,8 +255,8 @@ static std::mutex g_tts_pipeline_mutex;
         auto worker = std::make_shared<TtsOfflineLivePipelineWorker>(
           pipelineId,
           attachedEngineKey,
-          textInputEntry,
-          outputEntry,
+          lease.liveText(0),
+          lease.liveAudio(2),
           inst->wrapper,
           defaultSid,
           defaultSpeed,
@@ -282,12 +267,8 @@ static std::mutex g_tts_pipeline_mutex;
           TokensFromId(tokensValue)
         );
 
-        {
-            std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-            g_streaming_pipelines[pipelineId] = worker;
-        }
-        worker->start();
-        so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
+        // A start() that throws leaves no registered pipeline behind.
+        so_register_and_start_streaming_pipeline(self, pipelineId, worker);
 
         {
             std::lock_guard<std::mutex> tpLock(g_tts_pipeline_mutex);

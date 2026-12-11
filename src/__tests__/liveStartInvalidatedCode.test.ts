@@ -28,46 +28,14 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
     'pcm/PcmPlayerService.kt',
   ];
 
-  // Every `val x = PipelineAudioRegistry.getLive(...)` of a starter whose null branch rejects.
-  const GET_LIVE = /val (\w+) = PipelineAudioRegistry\.getLive\(/g;
-
-  it.each(androidStarters)(
-    'Android %s rejects every missing live lookup through rejectMissingBuffer',
-    (file) => {
-      const src = read(`android/src/main/java/com/sherpaonnx/${file}`);
-      let sites = 0;
-      for (const m of src.matchAll(GET_LIVE)) {
-        const rest = src.slice(m.index! + m[0].length);
-        const branch = new RegExp(`if \\(${m[1]} == null[^{]*\\{`).exec(rest);
-        // A lookup without a null branch must fail here, not be skipped silently.
-        expect({ file, lookup: m[0] + m[1], branch: !!branch }).toEqual({
-          file,
-          lookup: m[0] + m[1],
-          branch: true,
-        });
-        if (!branch) continue;
-        sites += 1;
-        const body = rest.slice(
-          branch.index,
-          branch.index + branch[0].length + 220
-        );
-        expect(body).toContain('rejectMissingBuffer(');
-      }
-      expect(sites).toBeGreaterThan(0);
-      expect(src).not.toContain('rejectMissingLive(');
-    }
-  );
-
-  it('Android reports the number of live lookups it checks', () => {
-    let total = 0;
-    for (const file of androidStarters) {
-      const src = read(`android/src/main/java/com/sherpaonnx/${file}`);
-      total += (src.match(/rejectMissingBuffer\(/g) ?? []).length;
-    }
-    // stt offline-live 1, slid 1, tagging 1, speaker 1, enhancement offline-live 2,
-    // separation 2, tts 1, pcm 1. The cursor starters check their buffers through the shared
-    // LiveStart (liveStartSharedAcquisition.test.ts).
-    expect(total).toBe(10);
+  // Every starter checks its buffers through the shared LiveStart (liveStartSharedAcquisition
+  // .test.ts): none looks a live buffer up or classifies a moved one on its own.
+  it.each(androidStarters)('Android %s has no own live lookup', (file) => {
+    const src = read(`android/src/main/java/com/sherpaonnx/${file}`);
+    expect(src).toContain('withLiveStart(');
+    expect(src).not.toContain('PipelineAudioRegistry.getLive(');
+    expect(src).not.toContain('rejectMissingBuffer(');
+    expect(src).not.toContain('rejectMissingLive(');
   });
 
   const iosStarters = [
@@ -81,62 +49,33 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
     'pcm/SherpaOnnx+PcmPlayer.mm',
   ];
 
-  // A live registry lookup that decides a start; the invalidated check must follow closely.
-  const IOS_LOOKUP = /pa_get_live_entry\(|g_pa_live\.find\(|getLiveEntry\w*\(/g;
+  // A live registry lookup that decides a start.
+  const IOS_LOOKUP =
+    /pa_get_live_entry\(|g_pa_live\.find\(|pa_is_live_invalidated\(/;
 
   it.each(iosStarters)(
-    'iOS %s checks the invalidated ids near every live lookup and shares the message tail',
+    'iOS %s checks its buffers with the shared buf_acquire_start',
     (file) => {
       const src = read(`ios/${file}`);
+      expect(src).toContain('buf_acquire_start(');
       const lines = src.split('\n');
-      let sites = 0;
       lines.forEach((line, i) => {
-        if (!new RegExp(IOS_LOOKUP.source).test(line)) return;
-        if (!/^\s*(auto|std::shared_ptr)[^=]*=|find\(/.test(line)) return;
+        if (!IOS_LOOKUP.test(line)) return;
         const window = lines.slice(i, i + 12).join('\n');
-        // The offline-buffer probe of the STT bridge is not a live start lookup.
-        if (window.includes('Offline audio buffer not found')) return;
-        sites += 1;
-        // A lookup with no invalidated check in reach fails, whatever else it does.
-        expect({ file, line: i + 1, text: line.trim(), window }).toEqual({
+        // The offline-buffer probe of the STT bridge and the PCM drain's liveness check are not
+        // start lookups.
+        const allowed =
+          window.includes('Offline audio buffer not found') ||
+          line.includes('session_->bufferId');
+        expect({ file, line: i + 1, text: line.trim(), allowed }).toEqual({
           file,
           line: i + 1,
           text: line.trim(),
-          window: expect.stringMatching(
-            /pa_is_live_invalidated\(|g_pa_invalidated_live_ids/
-          ),
+          allowed: true,
         });
       });
-      expect(sites).toBeGreaterThan(0);
-      expect(src).toContain('AUDIO_BUFFER_INVALIDATED');
-      expect(src).toContain(MOVED_SUFFIX);
-      // The text is "<label> %@ was moved ..." exactly like the Kotlin template.
-      for (const m of src.matchAll(/@"([^"]*)%@ was moved[^"]*"/g)) {
-        expect(m[0].endsWith(`${MOVED_SUFFIX}"`)).toBe(true);
-      }
     }
   );
-
-  it('iOS reports the number of live lookups it checks', () => {
-    let total = 0;
-    for (const file of iosStarters) {
-      const lines = read(`ios/${file}`).split('\n');
-      lines.forEach((line, i) => {
-        if (!new RegExp(IOS_LOOKUP.source).test(line)) return;
-        if (!/^\s*(auto|std::shared_ptr)[^=]*=|find\(/.test(line)) return;
-        if (
-          lines
-            .slice(i, i + 12)
-            .join('\n')
-            .includes('Offline audio buffer not found')
-        )
-          return;
-        total += 1;
-      });
-    }
-    // The cursor starters use the shared buf_acquire_start (liveStartSharedAcquisition.test.ts).
-    expect(total).toBe(10);
-  });
 
   it('the shared segmentation engine checks its buffer through the shared start check', () => {
     const seg = read('android/src/main/cpp/segmentbuffer/SegEngine.cpp');
@@ -145,13 +84,13 @@ describe('live pipeline starts report a moved live buffer as AUDIO_BUFFER_INVALI
     expect(seg).not.toContain('pa_is_live_invalidated(');
   });
 
-  it('the PCM player uses the same tail', () => {
+  it('the PCM player classifies live or offline audio in the shared start check', () => {
     const pcmIos = read('ios/pcm/SherpaOnnx+PcmPlayer.mm');
-    expect(pcmIos).toContain(`@"Audio buffer %@${MOVED_SUFFIX}"`);
+    expect(pcmIos).toContain('spec.acceptOffline = true;');
     const pcmAndroid = read(
       'android/src/main/java/com/sherpaonnx/pcm/PcmPlayerService.kt'
     );
-    expect(pcmAndroid).toContain('"Audio buffer"');
+    expect(pcmAndroid).toContain('acceptOffline = true');
   });
 
   it('older Android messages use the same tail', () => {

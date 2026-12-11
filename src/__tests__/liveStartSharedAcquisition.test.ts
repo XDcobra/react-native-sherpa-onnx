@@ -252,3 +252,196 @@ describe('cursor starters acquire their buffers through the shared C++', () => {
     expect(src).not.toContain('createSegmentCursor(');
   });
 });
+
+/**
+ * The segment-driven starters (offline-engine live overloads), the TTS live writer and the PCM
+ * player check their buffers through the same shared C++, without a cursor (the PCM player opens
+ * its pinned cursor in the check). They look nothing up, read no state and write no buffer code
+ * from the shared check on.
+ */
+const androidSegmentStarters: Array<[string, string]> = [
+  [
+    'stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt',
+    'startSttOfflineLivePipeline',
+  ],
+  [
+    'slid/facade/SherpaOnnxLanguageIdLivePipelineHelper.kt',
+    'startLanguageIdOfflineLivePipeline',
+  ],
+  [
+    'audiotagging/facade/SherpaOnnxAudioTaggingLivePipelineHelper.kt',
+    'startAudioTaggingOfflineLivePipeline',
+  ],
+  [
+    'speakeridentification/facade/SherpaOnnxSpeakerIdentificationLivePipelineHelper.kt',
+    'startSpeakerIdentificationOfflineLivePipeline',
+  ],
+  [
+    'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
+    'startEnhancementOfflineLivePipeline',
+  ],
+  [
+    'separation/facade/SherpaOnnxSeparationHelper.kt',
+    'startSeparationOfflineLivePipeline',
+  ],
+  ['tts/core/SherpaOnnxTtsCoordinator.kt', 'startTtsOfflineLivePipeline'],
+  [
+    'punctuation/facade/SherpaOnnxOfflinePunctuationLivePipelineHelper.kt',
+    'startPunctuationOfflineLivePipeline',
+  ],
+  ['pcm/PcmPlayerService.kt', 'create'],
+];
+
+const iosSegmentStarters: Array<[string, string]> = [
+  ['ios/stt/bridge/SherpaOnnx+STT.mm', 'startSttOfflineLivePipeline'],
+  [
+    'ios/slid/bridge/SherpaOnnx+LanguageIdLive.mm',
+    'startLanguageIdOfflineLivePipeline',
+  ],
+  [
+    'ios/audio-tagging/bridge/SherpaOnnx+AudioTaggingLive.mm',
+    'startAudioTaggingOfflineLivePipeline',
+  ],
+  [
+    'ios/speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
+    'startSpeakerIdentificationOfflineLivePipeline',
+  ],
+  [
+    'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm',
+    'startEnhancementOfflineLivePipeline',
+  ],
+  [
+    'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm',
+    'startSeparationOfflineLivePipeline',
+  ],
+  ['ios/tts/bridge/SherpaOnnx+TTSOnline.mm', 'startTtsOfflineLivePipeline'],
+  [
+    'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm',
+    'startPunctuationOfflineLivePipeline',
+  ],
+  ['ios/pcm/SherpaOnnx+PcmPlayer.mm', 'so_createPcmPlayer'],
+];
+
+describe('segment-driven starters, the TTS writer and the PCM player use the shared check', () => {
+  it.each(androidSegmentStarters)(
+    'Android %s %s checks its buffers in one LiveStart crossing',
+    (file, fn) => {
+      const body = kotlinFunction(read(J + file), fn);
+      expect(body).toContain('promise.withLiveStart(');
+      for (const needle of ANDROID_FORBIDDEN) {
+        expect({ fn, needle, found: body.includes(needle) }).toEqual({
+          fn,
+          needle,
+          found: false,
+        });
+      }
+      const shared = body.slice(body.indexOf('promise.withLiveStart('));
+      expect(shared).not.toMatch(BUFFER_CODE_LITERAL);
+      // No error text is parsed for a code.
+      expect(body).not.toContain(
+        'startsWith("PIPELINE_OFFLINE_SEGMENTATION_REQUIRED'
+      );
+    }
+  );
+
+  it.each(iosSegmentStarters)(
+    'iOS %s %s checks its buffers with buf_acquire_start and rejects under no lock',
+    (file, method) => {
+      const body = objcMethod(read(file), method);
+      expect(body).toMatch(/SoRejectIfFailed\(\s*buf_acquire_start\(/);
+      for (const needle of IOS_FORBIDDEN) {
+        expect({ method, needle, found: body.includes(needle) }).toEqual({
+          method,
+          needle,
+          found: false,
+        });
+      }
+      const shared = body.slice(body.indexOf('buf_acquire_start('));
+      expect(shared).not.toMatch(BUFFER_CODE_LITERAL);
+    }
+  );
+
+  it.each(iosSegmentStarters.filter(([, m]) => m !== 'so_createPcmPlayer'))(
+    'iOS %s %s leaves no registered pipeline behind when start() throws',
+    (file, method) => {
+      const body = objcMethod(read(file), method);
+      expect(body).toContain('so_register_and_start_streaming_pipeline(');
+      expect(body).not.toContain('worker->start();');
+    }
+  );
+
+  it('the PCM player hands the pinned, placed cursor of the check to its drain', () => {
+    const android = kotlinFunction(
+      read(J + 'pcm/PcmPlayerService.kt'),
+      'create'
+    );
+    expect(android).toContain('startUs = doubleArrayOf(startAtUs)');
+    expect(android).toContain(
+      'AcquiredLiveCursor(lease.claimPin(0), lease.claimCursor(0))'
+    );
+    const ios = objcMethod(
+      read('ios/pcm/SherpaOnnx+PcmPlayer.mm'),
+      'so_createPcmPlayer'
+    );
+    expect(ios).toContain('spec.startUs = startAtUs;');
+    expect(ios).toContain('lease.claimCursor(0)');
+  });
+
+  it.each([
+    [
+      'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
+      'startEnhancementOfflineLivePipeline',
+    ],
+    [
+      'separation/facade/SherpaOnnxSeparationHelper.kt',
+      'startSeparationOfflineLivePipeline',
+    ],
+  ])(
+    'Android %s %s drops its active pipeline id when the worker does not start',
+    (file, fn) => {
+      const body = kotlinFunction(read(J + file), fn);
+      expect(body).toMatch(
+        /catch \(e: Throwable\) \{[\s\S]*?activeLivePipelineByInstance\.remove\(instanceId, pipelineId\)[\s\S]*?throw e/
+      );
+    }
+  );
+});
+
+describe('a worker that started is not cleaned up by its starter', () => {
+  it.each([
+    ['stt/facade/SherpaOnnxOnlineSttHelper.kt', 'startSttPipeline'],
+    ['kws/facade/SherpaOnnxKwsHelper.kt', 'startKwsPipeline'],
+  ])(
+    'Android %s %s releases the stream only when the worker never started',
+    (file, fn) => {
+      const body = kotlinFunction(read(J + file), fn);
+      expect(body).toMatch(
+        /onStarted = \{\s*workerStarted = true\s*lease\.claimCursor\(0\)/
+      );
+      expect(body).toMatch(
+        /if \(!workerStarted\) \{[\s\S]*?nativeReleaseStream\(/
+      );
+    }
+  );
+
+  it('the Android registry stops a started worker it cannot watch', () => {
+    const src = read(J + 'audio/pipeline/StreamingPipelineRegistry.kt');
+    const fn = src.slice(
+      src.indexOf('fun registerAndStart('),
+      src.indexOf('private fun watchCompletion(')
+    );
+    expect(fn).toMatch(
+      /watchCompletion\(worker\)\s*\} catch \(e: Throwable\) \{[\s\S]*?worker\.stop\(\)/
+    );
+  });
+
+  it.each([
+    'android/src/main/java/com/sherpaonnx/livePipeline/OfflineLivePipelineWorker.kt',
+    'ios/livePipeline/OfflineLivePipelineWorker.mm',
+  ])('%s undoes its setup and clears running when start() fails', (file) => {
+    const src = read(file);
+    expect(src).toMatch(
+      /releaseCursors\(\)[;]?\s*running\.(set\(false\)|store\(false\);)/
+    );
+  });
+});
