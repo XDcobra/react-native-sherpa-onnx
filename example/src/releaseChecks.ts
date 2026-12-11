@@ -75,7 +75,10 @@ import {
   createEnhancement,
   createStreamingEnhancement,
 } from 'react-native-sherpa-onnx/enhancement';
-import { createStreamingPunctuation } from 'react-native-sherpa-onnx/punctuation';
+import {
+  createPunctuation,
+  createStreamingPunctuation,
+} from 'react-native-sherpa-onnx/punctuation';
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
 import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
@@ -1125,14 +1128,27 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
 /** A buffer kind a live starter takes. */
 type StarterBufKind = 'audio' | 'text' | 'seg';
 
-/** One buffer role of a cursor starter and the codes it answers today. */
+/** One buffer role of a starter and the codes it answers today. */
 type StarterRole = {
   slot: string;
   kind: StarterBufKind;
   notFound: string;
-  notRecording: string;
+  /** Unset for a role whose state the starter does not check: a finished buffer starts. */
+  notRecording?: string;
   /** Set for the role whose sample rate the starter checks against the model. */
   rateMismatch?: string;
+  /** Set for a live audio role that also takes an offline audio buffer (the PCM player). */
+  acceptsOffline?: boolean;
+};
+
+/** The engine of a starter's cases. */
+type StarterEngine = {
+  instanceId: string;
+  /** The speaker embedding manager (speaker identification only). */
+  managerId?: string;
+  /** The model's sample rate when the starter's `rate` is not fixed (TTS). */
+  sampleRate?: number;
+  destroy: () => Promise<void>;
 };
 
 /** A cursor starter driven straight through the native module (no JS-side checks). */
@@ -1149,13 +1165,12 @@ type CursorStarter = {
   /** Set for a starter that refuses a second start on the same instance. */
   alreadyRunning?: string;
   /** The engine; its instanceId goes to the native starter. `modelPath` is set for `providerModel`. */
-  create: (
-    modelPath: string
-  ) => Promise<{ instanceId: string; destroy: () => Promise<void> }>;
+  create: (modelPath: string) => Promise<StarterEngine>;
   start: (
     native: any,
     instanceId: string,
-    ids: string[]
+    ids: string[],
+    engine: StarterEngine
   ) => Promise<{ pipelineId: string }>;
   stop: (native: any, pipelineId: string) => Promise<void>;
 };
@@ -1174,7 +1189,8 @@ type BufferPrep =
   | 'released'
   | 'moved'
   | 'finalized'
-  | 'rate';
+  | 'rate'
+  | 'offline';
 
 function cursorStarters(): CursorStarter[] {
   const src = getBundledModelFileSource;
@@ -1337,16 +1353,312 @@ function cursorStarters(): CursorStarter[] {
         native.startStreamingPunctuationPipeline(iid, ids[0], ids[1]),
       stop: stopStreaming,
     },
+    // The segment-driven starters (offline-engine live overloads) read committed segments, no
+    // cursor. The attached segmentation engine id is not checked at start; any id does.
+    {
+      name: 'stt_offline_live',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
+          notRecording: 'STT_INVALID_ARGUMENT',
+        },
+        {
+          slot: 'segmentIn',
+          kind: 'seg',
+          notFound: 'STT_PIPELINE_SEGMENT_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'textOut',
+          kind: 'text',
+          notFound: 'STT_PIPELINE_TEXT_BUFFER_NOT_FOUND',
+          notRecording: 'STT_INVALID_ARGUMENT',
+        },
+      ],
+      create: () =>
+        createStt({
+          modelSource: src('sherpa-onnx-whisper-tiny'),
+          quantization: 'int8',
+        }),
+      start: (native, iid, ids) =>
+        native.startSttOfflineLivePipeline(iid, ids[0], ids[2], {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: ids[1],
+        }),
+      stop: stopStreaming,
+    },
+    {
+      name: 'language_id_live',
+      rate: 16000,
+      roles: segmentStarterRoles('LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND'),
+      create: () =>
+        createLanguageId({ modelSource: src('sherpa-onnx-whisper-tiny') }),
+      start: (native, iid, ids) =>
+        native.startLanguageIdOfflineLivePipeline(iid, ids[0], ids[2], {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: ids[1],
+        }),
+      stop: stopStreaming,
+    },
+    {
+      name: 'audio_tagging_live',
+      rate: 16000,
+      roles: segmentStarterRoles('AUDIO_TAGGING_BUFFER_NOT_FOUND'),
+      create: () =>
+        createAudioTagging({
+          modelSource: src('sherpa-onnx-ced-mini-audio-tagging-2024-04-19'),
+        }),
+      start: (native, iid, ids) =>
+        native.startAudioTaggingOfflineLivePipeline(iid, ids[0], ids[2], {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: ids[1],
+        }),
+      stop: stopStreaming,
+    },
+    {
+      name: 'speaker_identification_live',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'SPEAKER_IDENTIFICATION_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'segmentIn',
+          kind: 'seg',
+          notFound: 'SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'segmentsOut',
+          kind: 'seg',
+          notFound: 'SPEAKER_IDENTIFICATION_PIPELINE_SEGMENT_BUFFER_NOT_FOUND',
+        },
+      ],
+      create: () =>
+        createSpeakerIdentification({
+          modelSource: src('nemo_en_titanet_small'),
+        }),
+      start: (native, iid, ids, engine) =>
+        native.startSpeakerIdentificationOfflineLivePipeline(
+          iid,
+          engine.managerId,
+          ids[0],
+          ids[2],
+          {
+            attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+            segmentLiveBufferId: ids[1],
+            threshold: 0.5,
+          }
+        ),
+      stop: stopStreaming,
+    },
+    {
+      name: 'enhancement_offline_live',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'segmentIn',
+          kind: 'seg',
+          notFound: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED',
+        },
+        {
+          slot: 'audioOut',
+          kind: 'audio',
+          notFound: 'ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND',
+        },
+      ],
+      create: () => createEnhancement({ modelSource: src('gtcrn_simple') }),
+      start: (native, iid, ids) =>
+        native.startEnhancementOfflineLivePipeline(iid, ids[0], ids[2], {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: ids[1],
+        }),
+      stop: stopStreaming,
+    },
+    {
+      name: 'separation_live',
+      rate: 44100,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'SEPARATION_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'segmentIn',
+          kind: 'seg',
+          notFound: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED',
+        },
+        {
+          slot: 'stem0Out',
+          kind: 'audio',
+          notFound: 'SEPARATION_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'stem1Out',
+          kind: 'audio',
+          notFound: 'SEPARATION_BUFFER_NOT_FOUND',
+        },
+      ],
+      create: () =>
+        createSeparation({
+          modelSource: src('sherpa-onnx-spleeter-2stems-fp16'),
+        }),
+      start: (native, iid, ids) =>
+        native.startSeparationOfflineLivePipeline(
+          iid,
+          ids[0],
+          [ids[2], ids[3]],
+          {
+            attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+            segmentLiveBufferId: ids[1],
+          }
+        ),
+      stop: stopStreaming,
+    },
+    {
+      name: 'punctuation_offline_live',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'textIn',
+          kind: 'text',
+          notFound: 'TEXT_BUFFER_NOT_FOUND',
+          notRecording: 'PUNCTUATION_INVALID_ARGUMENT',
+        },
+        {
+          slot: 'segmentIn',
+          kind: 'seg',
+          notFound: 'SEGMENT_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'textOut',
+          kind: 'text',
+          notFound: 'TEXT_BUFFER_NOT_FOUND',
+          notRecording: 'PUNCTUATION_INVALID_ARGUMENT',
+        },
+      ],
+      providerModel:
+        'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8',
+      create: (modelPath) =>
+        createPunctuation({ modelSource: { kind: 'fs', path: modelPath } }),
+      start: (native, iid, ids) =>
+        native.startPunctuationOfflineLivePipeline(iid, ids[0], ids[2], {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: ids[1],
+        }),
+      stop: stopStreaming,
+    },
+    // The TTS live writer: text in and audio out must record, the audio out runs at the model's
+    // rate; the segment buffer is optional.
+    {
+      name: 'tts_live',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'textIn',
+          kind: 'text',
+          notFound: 'TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND',
+          notRecording: 'TTS_PIPELINE_BUFFER_NOT_RECORDING',
+        },
+        {
+          slot: 'segmentIn',
+          kind: 'seg',
+          notFound: 'SEGMENT_BUFFER_NOT_FOUND',
+        },
+        {
+          slot: 'audioOut',
+          kind: 'audio',
+          notFound: 'TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND',
+          notRecording: 'TTS_PIPELINE_BUFFER_NOT_RECORDING',
+          rateMismatch: 'TTS_PIPELINE_SAMPLE_RATE_MISMATCH',
+        },
+      ],
+      create: async () => {
+        const tts = await createTts({
+          modelSource: src('vits-piper-en_US-lessac-low'),
+          modelType: 'vits',
+        });
+        const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+        const sampleRate: number = await native.getTtsSampleRate(
+          tts.instanceId
+        );
+        return {
+          instanceId: tts.instanceId,
+          sampleRate,
+          destroy: () => tts.destroy(),
+        };
+      },
+      start: (native, iid, ids) =>
+        native.startTtsOfflineLivePipeline(iid, ids[0], ids[2], {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: ids[1],
+        }),
+      stop: stopStreaming,
+    },
+    // The PCM player takes a live or an offline buffer in any state; a live one gets a cursor.
+    {
+      name: 'pcm_player',
+      rate: 16000,
+      roles: [
+        {
+          slot: 'audioIn',
+          kind: 'audio',
+          notFound: 'AUDIO_BUFFER_NOT_FOUND',
+          acceptsOffline: true,
+        },
+      ],
+      create: async () => ({ instanceId: '', destroy: async () => {} }),
+      start: async (native, _iid, ids) => {
+        await native.createPcmPlayer(
+          CONTRACT_PCM_PLAYER_ID,
+          ids[0],
+          0,
+          -1,
+          false
+        );
+        return { pipelineId: CONTRACT_PCM_PLAYER_ID };
+      },
+      stop: (native, pid) => native.destroyPcmPlayer(pid) as Promise<void>,
+    },
+  ];
+}
+
+/** Segmentation engine id of the segment-driven contract rows (not checked at start). */
+const CONTRACT_SEG_ENGINE_ID = 'seg_engine_live_start_contract';
+/** Player id of the PCM contract row. */
+const CONTRACT_PCM_PLAYER_ID = 'pcm_live_start_contract';
+
+/**
+ * Audio in, segment in and text out of an offline-engine live overload that checks no state and
+ * answers one not-found code for every role today.
+ */
+function segmentStarterRoles(notFound: string): StarterRole[] {
+  return [
+    { slot: 'audioIn', kind: 'audio', notFound },
+    { slot: 'segmentIn', kind: 'seg', notFound },
+    { slot: 'textOut', kind: 'text', notFound },
   ];
 }
 
 /**
- * The start contract of the cursor starters (STT online, KWS, VAD, streaming diarization,
- * enhancement online, punctuation online), each driven through the native module so no JS-side
+ * The start contract of the pipeline starters: the cursor starters (STT online, KWS, VAD,
+ * streaming diarization, enhancement online, punctuation online), the segment-driven ones (STT,
+ * language ID, audio tagging, speaker ID, enhancement, separation and punctuation live overloads),
+ * the TTS live writer and the PCM player, each driven through the native module so no JS-side
  * check answers first: per buffer role an unknown, a released, a moved (live audio), a finalized
- * and (where the starter checks it) a wrong-rate buffer answer today's codes; a valid start
- * resolves; a start that fails after its input check leaves no cursor on the input (the input
- * moves into an offline buffer afterwards).
+ * (rejected where the starter checks the state, else it starts), an offline (PCM) and (where the
+ * starter checks it) a wrong-rate buffer answer today's codes; a valid start resolves; a start
+ * that fails after its input check leaves no cursor on the input (the input moves into an
+ * offline buffer afterwards).
  */
 async function cursorStarterContractChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
@@ -1381,6 +1693,8 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
         continue;
       }
       const iid = engine.instanceId;
+      const startedEngine = engine;
+      const rate = engine.sampleRate ?? starter.rate;
       const run = async (
         preps: BufferPrep[],
         after?: (ids: string[]) => Promise<CaseResult | null>
@@ -1395,13 +1709,18 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
               await prepareStarterBuffer(
                 starter.roles[i]!.kind,
                 preps[i]!,
-                starter.rate,
+                rate,
                 cleanup
               )
             );
           }
           try {
-            const started = await starter.start(native, iid, ids);
+            const started = await starter.start(
+              native,
+              iid,
+              ids,
+              startedEngine
+            );
             await starter
               .stop(native, started.pipelineId)
               .catch(() => undefined);
@@ -1420,11 +1739,13 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
         const expectations: Array<[BufferPrep, string]> = [
           ['unknown', role.notFound],
           ['released', role.notFound],
-          ['finalized', role.notRecording],
+          // A role whose state is not checked starts on a finished buffer.
+          ['finalized', role.notRecording ?? 'resolved'],
         ];
         if (role.kind === 'audio') {
           expectations.push(['moved', 'AUDIO_BUFFER_INVALIDATED']);
         }
+        if (role.acceptsOffline) expectations.push(['offline', 'resolved']);
         if (role.rateMismatch) expectations.push(['rate', role.rateMismatch]);
         for (const [prep, expected] of expectations) {
           const preps = valid();
@@ -1447,7 +1768,7 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
         preps[preps.length - 1] = 'unknown';
         const { code, extra } = await run(preps, async (ids) => {
           try {
-            const off = await appendAndMove(ids[0]!, starter.rate);
+            const off = await appendAndMove(ids[0]!, rate);
             await releasePipelineAudioBuffer(off).catch(() => undefined);
             return { name: '', ok: true };
           } catch (e) {
@@ -1473,30 +1794,21 @@ async function cursorStarterContractChecks(): Promise<CaseResult[]> {
           const secondIds: string[] = [];
           for (const role of starter.roles) {
             firstIds.push(
-              await prepareStarterBuffer(
-                role.kind,
-                'valid',
-                starter.rate,
-                cleanup
-              )
+              await prepareStarterBuffer(role.kind, 'valid', rate, cleanup)
             );
             secondIds.push(
-              await prepareStarterBuffer(
-                role.kind,
-                'valid',
-                starter.rate,
-                cleanup
-              )
+              await prepareStarterBuffer(role.kind, 'valid', rate, cleanup)
             );
           }
-          firstPid = (await starter.start(native, iid, firstIds)).pipelineId;
+          firstPid = (await starter.start(native, iid, firstIds, startedEngine))
+            .pipelineId;
           try {
-            await starter.start(native, iid, secondIds);
+            await starter.start(native, iid, secondIds, startedEngine);
           } catch (e) {
             code = codeOf(e);
           }
           try {
-            const off = await appendAndMove(secondIds[0]!, starter.rate);
+            const off = await appendAndMove(secondIds[0]!, rate);
             await releasePipelineAudioBuffer(off).catch(() => undefined);
           } catch (e) {
             moveCode = codeOf(e);
@@ -1547,7 +1859,8 @@ async function prepareStarterBuffer(
   if (prep === 'unknown') return NEVER_ID[kind];
   if (kind === 'audio') {
     const live = await createEmptyLiveAudioBuffer({
-      sampleRate: prep === 'rate' ? 8000 : rate,
+      // A rate the model does not have.
+      sampleRate: prep === 'rate' ? (rate === 8000 ? 16000 : 8000) : rate,
       ringMs: 1000,
     });
     if (prep === 'released') {
@@ -1562,6 +1875,11 @@ async function prepareStarterBuffer(
     if (prep === 'moved') {
       const off = await appendAndMove(live.bufferId, rate);
       cleanup.push(() => releasePipelineAudioBuffer(off));
+    }
+    if (prep === 'offline') {
+      const off = await appendAndMove(live.bufferId, rate);
+      cleanup.push(() => releasePipelineAudioBuffer(off));
+      return off.bufferId;
     }
     return live.bufferId;
   }
