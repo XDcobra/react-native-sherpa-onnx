@@ -4007,15 +4007,31 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         )
         return@runOffModuleThread
       }
-      if (sink.currentPauseReason != null &&
-        com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(sink.liveBufferId)?.state !=
-          com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING
-      ) {
-        promise.reject(
-          com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_RECORDING,
-          "Live buffer is finalized, cannot resume capture into it"
-        )
-        return@runOffModuleThread
+      if (sink.currentPauseReason != null) {
+        // A released or moved buffer answers its not-found / invalidated code; only a buffer
+        // that is still registered but finalized is not recording.
+        val live = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.getLive(sink.liveBufferId)
+        if (live == null) {
+          if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(sink.liveBufferId)) {
+            promise.reject(
+              com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
+              "Live audio buffer ${sink.liveBufferId} was moved into an offline buffer and is no longer valid"
+            )
+          } else {
+            promise.reject(
+              com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_FOUND,
+              "Live buffer not found: ${sink.liveBufferId}"
+            )
+          }
+          return@runOffModuleThread
+        }
+        if (live.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
+          promise.reject(
+            com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_NOT_RECORDING,
+            "Live buffer is finalized, cannot resume capture into it"
+          )
+          return@runOffModuleThread
+        }
       }
       try {
         sink.resume()

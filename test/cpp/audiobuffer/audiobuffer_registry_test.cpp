@@ -237,6 +237,38 @@ TEST_F(AudioRegistryFixture, AppendIntoFinalizedLive_AnswersNotRecording) {
   EXPECT_TRUE(pa_release_buffer(id));
 }
 
+TEST_F(AudioRegistryFixture, RefusedAppend_ReclassifiesAReleasedOrMovedBuffer) {
+  std::string id, errCode, errMsg;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;
+  const std::runtime_error refused("Live buffer is not recording");
+
+  // Still registered (a finalized buffer): not recording, with the entry's message.
+  pa_set_refused_append_error(id, refused, &errCode, &errMsg);
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_RECORDING");
+  EXPECT_EQ(errMsg, "Live buffer is not recording");
+
+  // Released between the lookup and the append: not found, not "not recording".
+  EXPECT_TRUE(pa_release_buffer(id));
+  errCode.clear();
+  pa_set_refused_append_error(id, refused, &errCode, &errMsg);
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_NOT_FOUND");
+
+  // Moved into an offline buffer: invalidated.
+  std::string movedId, offlineId;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &movedId, &errCode, &errMsg)) << errMsg;
+  std::vector<float> chunk(320, 0.5f);
+  ASSERT_TRUE(pa_append_samples_to_live(movedId, chunk.data(), chunk.size(), 16000, &errCode,
+                                        &errMsg))
+      << errMsg;
+  ASSERT_TRUE(pa_finalize_live(movedId, &errCode, &errMsg)) << errMsg;
+  ASSERT_TRUE(pa_move_live_to_offline_resampled(movedId, 0, &offlineId, &errCode, &errMsg))
+      << errMsg;
+  errCode.clear();
+  pa_set_refused_append_error(movedId, refused, &errCode, &errMsg);
+  EXPECT_EQ(errCode, "AUDIO_BUFFER_INVALIDATED");
+  EXPECT_TRUE(pa_release_buffer(offlineId));
+}
+
 TEST_F(AudioRegistryFixture, LiveCursorAtEnd_ReportsGoneNotAtEndAndFinishedAtEnd) {
   std::string id, errCode, errMsg;
   ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errCode, &errMsg)) << errMsg;

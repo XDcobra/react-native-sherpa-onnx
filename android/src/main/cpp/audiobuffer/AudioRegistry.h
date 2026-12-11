@@ -10,6 +10,7 @@
 #include "../common/SoError.h"
 
 #include <atomic>
+#include <exception>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -55,6 +56,14 @@ BufFail pa_classify_live(const std::string &bufferId, std::shared_ptr<PaLiveEntr
  */
 void pa_set_live_lookup_error(BufFail fail, const std::string &bufferId, std::string *errorCode,
                               std::string *errorMessage);
+
+/**
+ * A refused append (the entry threw): the id is classified again, so a buffer released or moved
+ * after the lookup answers `AUDIO_BUFFER_NOT_FOUND` / `AUDIO_BUFFER_INVALIDATED`; only an id still
+ * registered (finalized) answers `AUDIO_BUFFER_NOT_RECORDING` with the entry's message.
+ */
+void pa_set_refused_append_error(const std::string &bufferId, const std::exception &e,
+                                 std::string *errorCode, std::string *errorMessage);
 
 std::shared_ptr<PaOfflineEntry> pa_get_offline_entry(const std::string &bufferId);
 

@@ -2375,6 +2375,9 @@ static PaSaveError pa_encodeViaDecodeFile(
   int64_t selectedFramesEstimate = 0;  // progress total for the ranges path
   std::string encodeCreateError;
   std::string encodeCreateErrorCode;
+  // Set when a failure thrown through the decode callbacks came from the encode side (session
+  // create or feed), so it keeps its encode code instead of reading as a source failure.
+  bool encodeStageFailed = false;
   auto sumSpans = [](const std::vector<PaFrameSpan> &v) {
     int64_t n = 0;
     for (const auto &s : v) n += s.length();
@@ -2417,6 +2420,7 @@ static PaSaveError pa_encodeViaDecodeFile(
       const int take = (int)(to - from);
       if (take <= 0) continue;
       if (!ensureSession(srcRate, std::max<int64_t>(1, fedFrames + take))) {
+        encodeStageFailed = true;
         throw SoCodedError(
             encodeCreateErrorCode.empty() ? "AUDIO_SAVE_ENCODE_FAILED" : encodeCreateErrorCode,
             encodeCreateError.empty() ? "Failed to create encode session" : encodeCreateError);
@@ -2424,6 +2428,7 @@ static PaSaveError pa_encodeViaDecodeFile(
       const int localStart = (int)(from - chunkStart);
       std::string err = session->feedChunk(samples + localStart, take);
       if (!err.empty()) {
+        encodeStageFailed = true;
         throw SoCodedError(
             session->lastErrorCode().empty() ? "AUDIO_SAVE_ENCODE_FAILED" : session->lastErrorCode(),
             err);
@@ -2459,7 +2464,7 @@ static PaSaveError pa_encodeViaDecodeFile(
         cancelFlag);
   } catch (const SoCodedError &e) {
     PaSaveError fail;
-    if (e.code().compare(0, 11, "AUDIO_SAVE_") == 0) {
+    if (encodeStageFailed || e.code().compare(0, 11, "AUDIO_SAVE_") == 0) {
       fail = pa_saveFail(e.code(), e.message());
     } else {
       fail = pa_saveFail("AUDIO_SAVE_SOURCE_NOT_FOUND", e.message());

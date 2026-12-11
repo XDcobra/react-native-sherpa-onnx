@@ -359,6 +359,21 @@ void pa_set_live_lookup_error(BufFail fail, const std::string &bufferId, std::st
   }
 }
 
+/**
+ * A refused append: the entry is looked at again, so a buffer released or moved after the
+ * lookup answers its not-found / invalidated code; only a buffer still registered (finalized)
+ * is AUDIO_BUFFER_NOT_RECORDING.
+ */
+void pa_set_refused_append_error(const std::string &bufferId, const std::exception &e,
+                                        std::string *errorCode, std::string *errorMessage) {
+  if (const BufFail fail = pa_classify_live(bufferId, nullptr); fail != BufFail::None) {
+    pa_set_live_lookup_error(fail, bufferId, errorCode, errorMessage);
+    return;
+  }
+  if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
+  if (errorMessage) *errorMessage = e.what();
+}
+
 std::shared_ptr<PaOfflineEntry> pa_get_offline_entry(const std::string &bufferId) {
   std::lock_guard<std::mutex> lock(g_pa_mutex);
   auto it = g_pa_offline.find(bufferId);
@@ -653,8 +668,7 @@ bool pa_append_samples_to_live(const std::string &bufferId, const float *samples
                         PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), false);
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
-    if (errorMessage) *errorMessage = e.what();
+    pa_set_refused_append_error(bufferId, e, errorCode, errorMessage);
     return false;
   }
 }
@@ -691,8 +705,7 @@ bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t 
     }
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
-    if (errorMessage) *errorMessage = e.what();
+    pa_set_refused_append_error(bufferId, e, errorCode, errorMessage);
     return false;
   }
 }
@@ -732,8 +745,7 @@ bool pa_append_int16_samples_to_live_vdsp(const std::string &bufferId, const int
     }
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
-    if (errorMessage) *errorMessage = e.what();
+    pa_set_refused_append_error(bufferId, e, errorCode, errorMessage);
     return false;
   }
 }
@@ -775,8 +787,7 @@ bool pa_append_offline_to_live(const std::string &liveBufferId, const std::strin
     }
     return true;
   } catch (const std::runtime_error &e) {
-    if (errorCode) *errorCode = "AUDIO_BUFFER_NOT_RECORDING";
-    if (errorMessage) *errorMessage = e.what();
+    pa_set_refused_append_error(liveBufferId, e, errorCode, errorMessage);
     return false;
   }
 }
