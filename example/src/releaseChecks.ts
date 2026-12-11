@@ -922,6 +922,7 @@ async function audioRetentionChecks(): Promise<CaseResult[]> {
   });
   cases.push(...(await audioMoveResampleChecks()));
   cases.push(...(await movedLiveStartChecks()));
+  cases.push(...(await finalizedLiveStartChecks()));
   cases.push(...(await audioCallerSpoolChecks()));
   try {
     await createEmptyLiveAudioBuffer({
@@ -1024,6 +1025,58 @@ async function movedLiveStartChecks(): Promise<CaseResult[]> {
     if (textOut)
       await releasePipelineTextBuffer(textOut).catch(() => undefined);
     if (moved) await releasePipelineAudioBuffer(moved).catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * A streaming pipeline start with a live audio buffer that is already finalized answers the
+ * module's `*_BUFFER_NOT_RECORDING` code and starts nothing: here the VAD live starter.
+ */
+async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  let live: Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>> | undefined;
+  let segOut:
+    | Awaited<ReturnType<typeof createEmptyLiveSegmentBuffer>>
+    | undefined;
+  let vad: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+  try {
+    live = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 1000,
+      retention: { mode: 'maxDuration', maxMs: 60000 },
+    });
+    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
+    await finalizeLiveAudioBuffer(live);
+    segOut = await createEmptyLiveSegmentBuffer();
+    vad = await createStreamingVad({
+      modelSource: getBundledModelFileSource('silero_vad_v5'),
+    });
+    const audioIn = live;
+    const segmentOut = segOut;
+    let vadCode = 'resolved';
+    try {
+      await vad.process({ audioIn, segmentOut });
+    } catch (e) {
+      vadCode = codeOf(e);
+    }
+    cases.push({
+      name: 'finalized_live_input_vad_live_gives_not_recording',
+      ok: vadCode === 'VAD_BUFFER_NOT_RECORDING',
+      got: vadCode,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'finalized_live_input_checks_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await vad?.destroy().catch(() => undefined);
+    if (segOut)
+      await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
+    if (live) await releasePipelineAudioBuffer(live).catch(() => undefined);
   }
   return cases;
 }
