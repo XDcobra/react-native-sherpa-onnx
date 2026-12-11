@@ -282,9 +282,11 @@ class SttPipelineWorker(
     // The padding is silence: a token timestamp past the real input end is clamped to it.
     val result =
       if (endOfAudio && sampleRate > 0) {
+        // Token timestamps are relative to the segment start (startTimeUs on the session clock).
         val inputEndUs = unitsRead * 1_000_000L / sampleRate
+        val limitUs = maxOf(0L, inputEndUs - maxOf(0L, rawResult.startTimeUs ?: 0L))
         rawResult.copy(timestampsUs = LongArray(rawResult.timestampsUs.size) {
-          minOf(rawResult.timestampsUs[it], inputEndUs)
+          minOf(rawResult.timestampsUs[it], limitUs)
         })
       } else {
         rawResult

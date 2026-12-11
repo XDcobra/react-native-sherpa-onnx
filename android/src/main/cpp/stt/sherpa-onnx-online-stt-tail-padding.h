@@ -41,15 +41,18 @@ inline size_t OnlineSttTailPadSamples(int32_t sampleRate, int32_t encoderChunkFr
 
 /**
  * Clamps token timestamps (microseconds) to the end of the real input: the tail padding is
- * silence, so a token the recognizer places inside it ends at the input end.
+ * silence, so a token the recognizer places inside it ends at the input end. Token timestamps
+ * are relative to the current segment, which starts at `segmentStartUs` on the session clock
+ * (-1 when unknown, treated as 0); the limit is therefore inputEnd - segmentStart.
  * `samplesRead` counts the real input only (not the padding).
  */
 inline void ClampTimestampsToInputEnd(std::vector<int64_t>& timestampsUs, int64_t samplesRead,
-                                      int32_t sampleRate) {
+                                      int32_t sampleRate, int64_t segmentStartUs = -1) {
   if (sampleRate <= 0) return;
   const int64_t inputEndUs = samplesRead * 1000000LL / sampleRate;
+  const int64_t limitUs = std::max<int64_t>(0, inputEndUs - std::max<int64_t>(0, segmentStartUs));
   for (auto& ts : timestampsUs) {
-    if (ts > inputEndUs) ts = inputEndUs;
+    if (ts > limitUs) ts = limitUs;
   }
 }
 

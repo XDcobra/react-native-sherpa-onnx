@@ -45,6 +45,22 @@ TEST(ClampTimestampsToInputEnd, TokensInsideThePaddingEndAtTheInputEnd) {
   EXPECT_EQ(ts, expected);
 }
 
+TEST(ClampTimestampsToInputEnd, SegmentRelativeTimestampsClampToInputEndMinusSegmentStart) {
+  // Second segment starts at 10 s on the session clock; the input ends at 12 s, so the
+  // segment-relative limit is 2 s.
+  std::vector<int64_t> ts = {0, 1500000, 2000000, 2500000, 4000000};
+  sherpaonnx::ClampTimestampsToInputEnd(ts, 12 * 16000, 16000, 10000000);
+  const std::vector<int64_t> expected = {0, 1500000, 2000000, 2000000, 2000000};
+  EXPECT_EQ(ts, expected);
+}
+
+TEST(ClampTimestampsToInputEnd, SegmentStartPastInputEndClampsToZero) {
+  std::vector<int64_t> ts = {0, 300000};
+  sherpaonnx::ClampTimestampsToInputEnd(ts, 16000, 16000, 5000000);
+  const std::vector<int64_t> expected = {0, 0};
+  EXPECT_EQ(ts, expected);
+}
+
 TEST(ClampTimestampsToInputEnd, InvalidSampleRateLeavesTheTimestamps) {
   std::vector<int64_t> ts = {5, 2000000};
   sherpaonnx::ClampTimestampsToInputEnd(ts, 16000, 0);

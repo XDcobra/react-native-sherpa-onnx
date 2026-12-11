@@ -209,14 +209,14 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
 
   auto result = wrapper_->getResult(streamId_);
   if (endOfAudio) {
-    // The padding is silence: a token timestamp past the real input end is clamped to it.
+    // The padding is silence: a token timestamp past the real input end (relative to the segment start) is clamped to it.
     int64_t unitsForClamp = 0;
     {
       std::lock_guard<std::mutex> sLock(statusMtx_);
       unitsForClamp = unitsRead_;
     }
     sherpaonnx::ClampTimestampsToInputEnd(result.timestampsUs, unitsForClamp,
-                                          wrapper_->getSampleRate());
+                                          wrapper_->getSampleRate(), result.startTimeUs);
   }
   if (endOfAudio) {
     const std::string &ft = dbgFirstHypothesis_;
