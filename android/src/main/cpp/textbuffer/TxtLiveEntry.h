@@ -834,6 +834,7 @@ struct TxtLiveEntry {
 		std::string failureCode;
 		std::string failureMessage;
 		bool ready = false;
+		bool neverActivated = false;
 		std::string path;
 		{
 			std::lock_guard<std::mutex> lock(spoolMutex);
@@ -848,14 +849,29 @@ struct TxtLiveEntry {
 				);
 			}
 			if (!ready) {
-				throw makeCodedError("TEXT_SPOOL_UNAVAILABLE", "Text spool is not ready for " + bufferId);
+				// No spool file yet: healthy and empty when nothing was ever written (checked
+				// below under the state lock), else the spool is not usable.
+				if (spoolFile == nullptr) {
+					neverActivated = true;
+				} else {
+					throw makeCodedError("TEXT_SPOOL_UNAVAILABLE", "Text spool is not ready for " + bufferId);
+				}
 			}
-			if (path.empty()) {
+			if (!neverActivated && path.empty()) {
 				throw makeCodedError("TEXT_SPOOL_UNAVAILABLE", "Text spool path is missing for " + bufferId);
 			}
 			if (spoolFile != nullptr) {
 				flushSpoolJournalLocked();
 			}
+		}
+
+		if (neverActivated) {
+			// The state lock is taken only after the spool lock is released (no path holds both). Without a write
+			// nothing can have been evicted from the window, whatever the spool mode: the full
+			// text is the (empty) window. After a write the spool must exist.
+			std::lock_guard<std::mutex> lock(stateMutex);
+			if (totalCharsWritten == 0) return currentFullSnapshotLocked();
+			throw makeCodedError("TEXT_SPOOL_UNAVAILABLE", "Text spool is not ready for " + bufferId);
 		}
 
 		std::string cpPath = path + ".txtc";

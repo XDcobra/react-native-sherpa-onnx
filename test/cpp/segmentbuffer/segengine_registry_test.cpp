@@ -63,7 +63,7 @@ class SegEngineFixture : public ::testing::Test {
   std::string makeLiveText() {
     std::string id;
     std::string err;
-    EXPECT_TRUE(txt_create_live(4096, 64, false, 0, "off", "", false, &id, &err)) << err;
+    EXPECT_TRUE(txt_create_live(4096, 64, false, 0, "off", "", false, 0, &id, &err)) << err;
     return id;
   }
 

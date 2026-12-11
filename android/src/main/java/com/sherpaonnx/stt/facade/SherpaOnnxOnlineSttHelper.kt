@@ -501,6 +501,10 @@ internal class SherpaOnnxOnlineSttHelper(
       samples: FloatArray,
     )
 
+    /** Zero samples to append at the end of the audio, before nativeInputFinished. */
+    @JvmStatic
+    external fun nativeGetTailPadSamples(instanceId: String): Int
+
     @JvmStatic
     external fun nativeInputFinished(instanceId: String, streamId: String)
 

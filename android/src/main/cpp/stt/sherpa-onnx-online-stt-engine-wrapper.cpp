@@ -15,6 +15,7 @@
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "onnx-model-metadata.h"
 #include "sherpa-onnx-validate-online-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
 
@@ -48,6 +49,12 @@
 namespace sherpaonnx {
 
 using namespace model_detect;
+
+int32_t OnlineSttCtcEncoderChunkFrames(const std::string& modelType, const std::string& modelPath) {
+  if (modelType != "zipformer2_ctc" && modelType != "nemo_ctc") return 0;
+  return sherpaonnx::model_detect::ReadOnnxMetadataInt(
+      modelPath, modelType == "zipformer2_ctc" ? "T" : "window_size", 0);
+}
 
 namespace {
 
@@ -167,7 +174,7 @@ static bool applyHotwordsModelingUnit(
 
 static bool GuardOnlineTransducerPaths(
     const std::unordered_map<std::string, std::string>& paths,
-    std::string& error) {
+    std::string& error, int32_t& encoderChunkFrames) {
   SttModelPaths p;
   p.encoder = paths.at("encoder");
   p.decoder = paths.at("decoder");
@@ -179,6 +186,7 @@ static bool GuardOnlineTransducerPaths(
             guard.error;
     return false;
   }
+  encoderChunkFrames = guard.encoderChunkFrames;
   return true;
 }
 
@@ -227,7 +235,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     float rule3MinUtteranceLength, const std::string& modelingUnit,
     const std::string& bpeVocab,
     std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer>& recognizerOut,
-    int32_t& sampleRateOut) {
+    int32_t& sampleRateOut, int32_t& encoderChunkFramesOut) {
   OnlineSttInitResult result;
   sherpa_onnx::cxx::OnlineRecognizerConfig config;
   config.feat_config.sample_rate = 16000;
@@ -264,10 +272,16 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   }
   // Upstream calls exit(-1) when the encoder metadata does not match the model
   // class it picks. Check the metadata first and return a coded error instead.
+  int32_t encoderChunkFrames = 0;
   if ((modelType == "transducer" || modelType == "nemo_transducer") &&
-      !GuardOnlineTransducerPaths(paths, result.error)) {
+      !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
     LOGE("%s", result.error.c_str());
     return result;
+  }
+  // The CTC families pass no guard: their chunk size is a metadata integer read from the model
+  // file without ONNX Runtime (zipformer2 CTC: T, NeMo CTC: window_size). T-One has none.
+  if (modelType == "zipformer2_ctc" || modelType == "nemo_ctc") {
+    encoderChunkFrames = OnlineSttCtcEncoderChunkFrames(modelType, paths.at("model"));
   }
 
   const auto ladder = sherpa_onnx::RunProviderLadder(
@@ -302,6 +316,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     return result;
   }
   sampleRateOut = config.feat_config.sample_rate;
+  encoderChunkFramesOut = encoderChunkFrames;
   result.success = true;
   result.executionProvider = ladder.execution_provider;
   LOGI("[SherpaOnnx:init] online-stt Create Get() ok");
@@ -327,6 +342,8 @@ struct OnlineSttWrapper::Impl {
   std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer> recognizer;
   std::unordered_map<std::string, sherpa_onnx::cxx::OnlineStream> streams;
   int32_t sampleRate = 16000;
+  /** Encoder chunk size T (frames) from the encoder metadata; 0 when the family has none. */
+  int32_t encoderChunkFrames = 0;
   bool initialized = false;
   /** The execution provider that runs (the attempt that created the engine). */
   std::string executionProvider = "cpu";
@@ -377,7 +394,7 @@ OnlineSttInitResult OnlineSttWrapper::initialize(
       hotwordsFile, hotwordsScore, numThreads, provider, ruleFsts, ruleFars,
       dither, blankPenalty, debug, rule1MinTrailingSilence,
       rule2MinTrailingSilence, rule3MinUtteranceLength, modelingUnit, bpeVocab,
-      pImpl->recognizer, pImpl->sampleRate);
+      pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
   if (initResult.success) {
     pImpl->initialized = true;
     pImpl->executionProvider = initResult.executionProvider;
@@ -420,7 +437,7 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(
       maxActivePaths, hotwordsFile, hotwordsScore, numThreads, provider,
       ruleFsts, ruleFars, dither, blankPenalty, debug, rule1MinTrailingSilence,
       rule2MinTrailingSilence, rule3MinUtteranceLength, modelingUnit, bpeVocab,
-      pImpl->recognizer, pImpl->sampleRate);
+      pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
   if (initResult.success) {
     pImpl->initialized = true;
     pImpl->executionProvider = initResult.executionProvider;
@@ -516,6 +533,7 @@ void OnlineSttWrapper::releaseStream(const std::string& streamId) {
 void OnlineSttWrapper::unload() {
   pImpl->streams.clear();
   pImpl->recognizer.reset();
+  pImpl->encoderChunkFrames = 0;
   pImpl->initialized = false;
 }
 
@@ -528,5 +546,11 @@ bool OnlineSttWrapper::isInitialized() const {
 }
 
 int32_t OnlineSttWrapper::getSampleRate() const { return pImpl->sampleRate; }
+
+int32_t OnlineSttWrapper::encoderChunkFrames() const { return pImpl->encoderChunkFrames; }
+
+size_t OnlineSttWrapper::tailPadSamples() const {
+  return OnlineSttTailPadSamples(pImpl->sampleRate, pImpl->encoderChunkFrames);
+}
 
 }  // namespace sherpaonnx

@@ -56,14 +56,39 @@ object TextPipelineRegistry {
 
   fun createOfflineFromLive(liveBufferId: String, mode: String = "fullIfSpooled"): OfflineTextEntry {
     val id =
-      TextBufferNative.nativeCreateOfflineFromLive(liveBufferId, mode)
-        ?: throw TextPipelineException(
-          TextErrorCodes.INVALID_ARGUMENT,
-          "createOfflineFromLive failed for $liveBufferId mode=$mode",
-        )
+      try {
+        TextBufferNative.nativeCreateOfflineFromLive(liveBufferId, mode)
+      } catch (e: IllegalStateException) {
+        // The native core reports "TEXT_SPOOL_UNAVAILABLE: message" (same codes as iOS).
+        throw nativeCodedException(e.message, "createOfflineFromLive failed for $liveBufferId mode=$mode")
+      } ?: throw TextPipelineException(
+        TextErrorCodes.INVALID_ARGUMENT,
+        "createOfflineFromLive failed for $liveBufferId mode=$mode",
+      )
     val entry = OfflineTextEntry.wrap(id) ?: OfflineTextEntry(bufferId = id)
     offlineEntries[id] = entry
     return entry
+  }
+
+  private val nativeCodedMessage = Regex("^(TEXT_[A-Z0-9_]+): (.*)$", RegexOption.DOT_MATCHES_ALL)
+
+  /**
+   * Splits a native "CODE: message" error. An uncoded one is a not-found, a rejected argument
+   * (unknown mode) or any other native failure (TEXT_INTERNAL_ERROR).
+   */
+  private fun nativeCodedException(raw: String?, fallback: String): TextPipelineException {
+    val text = raw?.takeIf { it.isNotBlank() } ?: fallback
+    val coded = nativeCodedMessage.matchEntire(text)
+    if (coded != null) {
+      return TextPipelineException(coded.groupValues[1], coded.groupValues[2])
+    }
+    val code =
+      when {
+        text.startsWith("Live text buffer not found") -> TextErrorCodes.BUFFER_NOT_FOUND
+        text.startsWith("Unknown mode") -> TextErrorCodes.INVALID_ARGUMENT
+        else -> TextErrorCodes.INTERNAL_ERROR
+      }
+    return TextPipelineException(code, text)
   }
 
   private fun defaultSpoolPath(): String {
@@ -81,21 +106,25 @@ object TextPipelineRegistry {
     spoolingTemporary: Boolean? = null,
     spoolingThresholdBytes: Long = 0,
   ): LiveTextEntry {
-    @Suppress("UNUSED_VARIABLE")
-    val unusedThreshold = spoolingThresholdBytes
     val resolvedSpoolPath =
       if (spoolingMode == TextSpoolingMode.OFF) null else (spoolingPath ?: defaultSpoolPath())
     val resolvedTemporary = spoolingTemporary ?: spoolingPath.isNullOrEmpty()
     val id =
-      TextBufferNative.nativeCreateLive(
-        windowMaxChars,
-        maxSegments,
-        emitPartialEvents,
-        partialEventMinIntervalMs,
-        spoolingMode.rawValue(),
-        resolvedSpoolPath,
-        resolvedTemporary,
-      ) ?: throw IllegalStateException("Failed to create live text buffer")
+      try {
+        TextBufferNative.nativeCreateLive(
+          windowMaxChars,
+          maxSegments,
+          emitPartialEvents,
+          partialEventMinIntervalMs,
+          spoolingMode.rawValue(),
+          resolvedSpoolPath,
+          resolvedTemporary,
+          spoolingThresholdBytes,
+        )
+      } catch (e: IllegalStateException) {
+        // The native core reports "TEXT_SPOOL_...: message" (same codes as iOS).
+        throw nativeCodedException(e.message, "Failed to create live text buffer")
+      } ?: throw IllegalStateException("Failed to create live text buffer")
     val entry =
       LiveTextEntry(
         bufferId = id,
@@ -113,22 +142,27 @@ object TextPipelineRegistry {
   }
 
   fun createLiveFromOffline(offlineBufferId: String): LiveTextEntry {
-    if (!TextBufferNative.nativeIsOffline(offlineBufferId)) {
-      throw IllegalArgumentException("Offline text buffer not found: $offlineBufferId")
-    }
     val spoolingMode = TextSpoolingMode.ON
     val resolvedSpoolPath = defaultSpoolPath()
     val id =
-      TextBufferNative.nativeCreateLiveFromOffline(
-        offlineBufferId,
-        65536,
-        4096,
-        false,
-        0L,
-        spoolingMode.rawValue(),
-        resolvedSpoolPath,
-        true,
-      ) ?: throw IllegalArgumentException("Offline text buffer not found: $offlineBufferId")
+      try {
+        TextBufferNative.nativeCreateLiveFromOffline(
+          offlineBufferId,
+          65536,
+          4096,
+          false,
+          0L,
+          spoolingMode.rawValue(),
+          resolvedSpoolPath,
+          true,
+        )
+      } catch (e: IllegalStateException) {
+        // The native core reports "TEXT_BUFFER_NOT_FOUND: message" etc. (same codes as iOS).
+        throw nativeCodedException(e.message, "createLiveFromOffline failed for $offlineBufferId")
+      } ?: throw TextPipelineException(
+        TextErrorCodes.INTERNAL_ERROR,
+        "createLiveFromOffline failed for $offlineBufferId",
+      )
     val entry =
       LiveTextEntry(
         bufferId = id,

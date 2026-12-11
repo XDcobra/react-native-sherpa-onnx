@@ -119,6 +119,19 @@ bool txt_acquire_offline_text_view(const std::string &bufferId, bool allowEmpty,
   return true;
 }
 
+// Splits a coded "TEXT_X: message" error into code and message; false when it is not coded.
+static bool txt_split_coded_error(const std::string &raw, std::string *code, std::string *message) {
+  const size_t sep = raw.find(": ");
+  if (sep == std::string::npos || sep < 6 || raw.compare(0, 5, "TEXT_") != 0) return false;
+  for (size_t i = 0; i < sep; ++i) {
+    const char c = raw[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  }
+  *code = raw.substr(0, sep);
+  *message = raw.substr(sep + 2);
+  return true;
+}
+
 bool txt_create_live_from_offline(const std::string &offlineBufferId, int windowMaxChars,
                                   int maxSegments, bool emitPartialEvents,
                                   int64_t partialEventMinIntervalMs, const std::string &spoolMode,
@@ -133,9 +146,16 @@ bool txt_create_live_from_offline(const std::string &offlineBufferId, int window
   std::string liveId;
   std::string createErr;
   if (!txt_create_live(windowMaxChars, maxSegments, emitPartialEvents, partialEventMinIntervalMs,
-                       spoolMode, spoolPathOrEmpty, spoolTemporary, &liveId, &createErr)) {
-    if (errorCode) *errorCode = "TEXT_CREATE_LIVE_FAILED";
-    if (errorMessage) *errorMessage = createErr.empty() ? "Failed to create live text buffer" : createErr;
+                       spoolMode, spoolPathOrEmpty, spoolTemporary, /*spoolThresholdBytes=*/0, &liveId,
+                       &createErr)) {
+    // The create path reports coded errors ("TEXT_SPOOL_UNAVAILABLE: ..."); keep their code.
+    std::string code, message;
+    if (!txt_split_coded_error(createErr, &code, &message)) {
+      code = "TEXT_INTERNAL_ERROR";
+      message = createErr.empty() ? "Failed to create live text buffer" : createErr;
+    }
+    if (errorCode) *errorCode = code;
+    if (errorMessage) *errorMessage = message;
     return false;
   }
   if (view.bytes > 0 && view.data != nullptr) {
@@ -143,10 +163,13 @@ bool txt_create_live_from_offline(const std::string &offlineBufferId, int window
     std::string writeErr;
     if (!txt_live_write_partial(live, std::string(view.data, view.bytes), &writeErr)) {
       txt_release_buffer(liveId);
-      if (errorCode) *errorCode = "TEXT_WRITE_PARTIAL_FAILED";
-      if (errorMessage) {
-        *errorMessage = writeErr.empty() ? "Failed to seed live text from offline" : writeErr;
+      std::string code, message;
+      if (!txt_split_coded_error(writeErr, &code, &message)) {
+        code = "TEXT_INTERNAL_ERROR";
+        message = writeErr.empty() ? "Failed to seed live text from offline" : writeErr;
       }
+      if (errorCode) *errorCode = code;
+      if (errorMessage) *errorMessage = message;
       return false;
     }
   }
@@ -295,7 +318,7 @@ bool txt_copy_live_snapshot_utf16_slice(const std::string &liveBufferId, int utf
   }
   auto live = txt_get_live_entry(liveBufferId);
   if (!live) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "Live text buffer not found: " + liveBufferId;
     return false;
   }
   try {
@@ -334,7 +357,7 @@ bool txt_copy_live_snapshot_utf16_units(const std::string &liveBufferId, int utf
   }
   auto live = txt_get_live_entry(liveBufferId);
   if (!live) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "Live text buffer not found: " + liveBufferId;
     return false;
   }
   try {
@@ -455,7 +478,7 @@ bool txt_create_offline_from_text(const std::string &text, const std::string &la
 bool txt_create_live(int windowMaxChars, int maxSegments, bool emitPartialEvents,
                      int64_t partialEventMinIntervalMs, const std::string &spoolMode,
                      const std::string &spoolPathOrEmpty, bool spoolTemporary,
-                     std::string *bufferIdOut, std::string *error) {
+                     int64_t spoolThresholdBytes, std::string *bufferIdOut, std::string *error) {
   try {
     auto entry = std::make_shared<TxtLiveEntry>();
     entry->bufferId = txt_generate_id("txt_live_");
@@ -463,14 +486,16 @@ bool txt_create_live(int windowMaxChars, int maxSegments, bool emitPartialEvents
     entry->maxSegments = maxSegments > 0 ? maxSegments : 1000;
     entry->emitPartialEvents = emitPartialEvents;
     entry->partialEventMinIntervalMs = partialEventMinIntervalMs;
-    entry->spoolingMode = parseSpoolMode(spoolMode);
-    entry->spoolTemporary = spoolTemporary;
-    if (entry->spoolEnabled()) {
-      entry->spoolPath =
-          spoolPathOrEmpty.empty()
-              ? (txt_temp_dir() + "/txt_spool_" + makeUuidLike() + ".bin")
-              : spoolPathOrEmpty;
+    const TxtLiveEntry::SpoolingMode mode = parseSpoolMode(spoolMode);
+    std::string spoolPath;
+    if (mode != TxtLiveEntry::SPOOL_OFF) {
+      spoolPath = spoolPathOrEmpty.empty()
+                      ? (txt_temp_dir() + "/txt_spool_" + makeUuidLike() + ".bin")
+                      : spoolPathOrEmpty;
     }
+    // Same as the iOS create: the spool mode, path and threshold are set in one call, and a
+    // spool that is on opens its writer now (a failure rejects the create with its code).
+    entry->configureSpooling(mode, spoolPath, spoolTemporary, spoolThresholdBytes);
     {
       std::lock_guard<std::mutex> lock(g_txt_mutex);
       g_txt_live[entry->bufferId] = entry;
@@ -486,7 +511,7 @@ bool txt_create_live(int windowMaxChars, int maxSegments, bool emitPartialEvents
 bool txt_finalize_live(const std::string &liveBufferId, std::string *error) {
   auto entry = txt_get_live_entry(liveBufferId);
   if (!entry) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "Live text buffer not found: " + liveBufferId;
     return false;
   }
   try {
@@ -528,7 +553,7 @@ bool txt_create_offline_from_live(const std::string &liveBufferId, const std::st
                                   std::string *bufferIdOut, std::string *error) {
   auto live = txt_get_live_entry(liveBufferId);
   if (!live) {
-    if (error) *error = "Live text buffer not found";
+    if (error) *error = "Live text buffer not found: " + liveBufferId;
     return false;
   }
   std::string text;

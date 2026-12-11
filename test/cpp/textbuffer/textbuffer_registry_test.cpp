@@ -155,7 +155,7 @@ TEST_F(TextRegistryFixture, GeneratedIds_MatchTsDashedUuidPattern) {
     std::string liveId;
     std::string err;
     ASSERT_TRUE(txt_create_empty_offline(&offId, &err)) << err;
-    ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &liveId, &err)) << err;
+    ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &liveId, &err)) << err;
     EXPECT_TRUE(std::regex_match(offId, re)) << offId;
     EXPECT_TRUE(std::regex_match(liveId, re)) << liveId;
     EXPECT_TRUE(txt_release_buffer(offId));
@@ -259,7 +259,7 @@ TEST_F(TextRegistryFixture, OfflineUtf16Slice_MatchesFullOverlap) {
 TEST_F(TextRegistryFixture, LiveSnapshotUtf16Slice_AfterAppend) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "abcdef", &err)) << err;
@@ -382,7 +382,7 @@ TEST_F(TextRegistryFixture, SpatialSpanJsonRoundTrip) {
 TEST_F(TextRegistryFixture, LivePartialCommitFinalize) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "partial", &err)) << err;
@@ -395,7 +395,7 @@ TEST_F(TextRegistryFixture, LivePartialCommitFinalize) {
 TEST_F(TextRegistryFixture, LiveCommitStripsWindowAndKeepsRemainder) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "hello world", &err)) << err;
@@ -407,7 +407,7 @@ TEST_F(TextRegistryFixture, LiveCommitStripsWindowAndKeepsRemainder) {
 TEST_F(TextRegistryFixture, LiveAppendTextVsWritePartial) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "ab", &err)) << err;
@@ -420,7 +420,7 @@ TEST_F(TextRegistryFixture, LiveAppendTextVsWritePartial) {
 TEST_F(TextRegistryFixture, LiveCursorDrainOrderAndEmptySecondDrain) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_commit_segment(live, "one", {}, {}, "t", "", &err)) << err;
@@ -443,7 +443,7 @@ TEST_F(TextRegistryFixture, LiveCursorDrainOrderAndEmptySecondDrain) {
 TEST_F(TextRegistryFixture, LiveGetSegmentsBounds) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_commit_segment(live, "a", {}, {}, "t", "", &err)) << err;
@@ -459,7 +459,7 @@ TEST_F(TextRegistryFixture, LiveGetSegmentsBounds) {
 TEST_F(TextRegistryFixture, LiveCommitKeepsSegmentStartTime) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_commit_segment(live, "a", {"a"}, {0}, "stt_stream", "", &err, 1230000))
@@ -476,7 +476,7 @@ TEST_F(TextRegistryFixture, LiveCommitKeepsSegmentStartTime) {
 TEST_F(TextRegistryFixture, LiveMaxSegmentsEvictionAdjustsCursor) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 2, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 2, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   int cursor = live->createSegmentCursor();
@@ -502,7 +502,7 @@ TEST_F(TextRegistryFixture, LiveMaxSegmentsEvictionAdjustsCursor) {
 TEST_F(TextRegistryFixture, LiveFinalizeRejectsFurtherWrite) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
@@ -514,7 +514,7 @@ TEST_F(TextRegistryFixture, LiveFinalizeRejectsFurtherWrite) {
 TEST_F(TextRegistryFixture, LiveCommitTokensTimestampsRoundTrip) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   std::vector<std::string> tokens = {"hel", "lo"};
@@ -568,7 +568,7 @@ TEST_F(TextRegistryFixture, PartialEmit_PassesUtf16LengthNotFullString) {
 
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "hello", &err)) << err;
@@ -592,7 +592,7 @@ TEST_F(TextRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   std::string id;
   std::string err;
   std::string spool = (cacheDir_ / "spool.bin").string();
-  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "spooled text", &err)) << err;
@@ -604,13 +604,100 @@ TEST_F(TextRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   EXPECT_FALSE(text.empty());
 }
 
+// A spool that is on but never activated (nothing was written) is healthy and empty.
+TEST_F(TextRegistryFixture, Spool_OnWithoutWritesFullIfSpooledIsEmpty) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_never_written.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+  std::string offlineId;
+  ASSERT_TRUE(txt_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err)) << err;
+  auto off = txt_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_TRUE(off->text.empty());
+}
+
+// An auto spool that never got a write has nothing evicted: the full text is the empty window.
+TEST_F(TextRegistryFixture, Spool_AutoWithoutWritesFullIfSpooledIsEmpty) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_auto_unused.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "auto", spool, true, 1 << 20, &id, &err)) << err;
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+  std::string offlineId;
+  ASSERT_TRUE(txt_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err)) << err;
+  auto off = txt_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_TRUE(off->text.empty());
+}
+
+// An auto spool below its threshold that got a write keeps the strict contract.
+TEST_F(TextRegistryFixture, Spool_AutoBelowThresholdAfterWriteFullIfSpooledStaysUnavailable) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_auto_below.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "auto", spool, true, 1 << 20, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  ASSERT_TRUE(txt_live_write_partial(live, "short", &err)) << err;
+  EXPECT_FALSE(live->spoolReady);
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+  std::string offlineId;
+  EXPECT_FALSE(txt_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err));
+  EXPECT_NE(err.find("TEXT_SPOOL_UNAVAILABLE"), std::string::npos) << err;
+}
+
+// The threshold passed at create is honoured: an auto spool activates once the writes reach it.
+TEST_F(TextRegistryFixture, Spool_AutoActivatesAtTheThresholdPassedAtCreate) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_auto_threshold.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "auto", spool, true, 64, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  EXPECT_EQ(live->spoolThresholdBytes, 64);
+  ASSERT_TRUE(txt_live_write_partial(live, "tiny", &err)) << err;
+  EXPECT_FALSE(live->spoolReady);
+  ASSERT_TRUE(txt_live_write_partial(live, std::string(200, 'x'), &err)) << err;
+  EXPECT_TRUE(live->spoolReady);
+  ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
+  std::string offlineId;
+  ASSERT_TRUE(txt_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err)) << err;
+  auto off = txt_get_offline_entry(offlineId);
+  ASSERT_NE(off, nullptr);
+  EXPECT_EQ(off->text, std::string(200, 'x'));
+}
+
+// An on spool opens its writer at create (same as the iOS create), before any write.
+TEST_F(TextRegistryFixture, Spool_OnActivatesAtCreate) {
+  std::string id;
+  std::string err;
+  std::string spool = (cacheDir_ / "spool_on_create.bin").string();
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  EXPECT_TRUE(live->spoolReady);
+  EXPECT_EQ(live->spoolPath, spool);
+}
+
+// An on spool that fails to open rejects the create with its coded error.
+TEST_F(TextRegistryFixture, Spool_OnCreateFailureCarriesTheCodedError) {
+  std::string id;
+  std::string err;
+  const std::string spool = (cacheDir_ / "no_such_dir" / "deeper" / "spool.bin").string();
+  EXPECT_FALSE(txt_create_live(65536, 100, false, 0, "on", spool, true, 0, &id, &err));
+  EXPECT_NE(err.find("TEXT_SPOOL_"), std::string::npos) << err;
+  EXPECT_TRUE(id.empty());
+}
+
 // Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C1).
 // Also B — spool lossless (fullIfSpooled == RAM after APPEND/SET/commit).
 TEST_F(TextRegistryFixture, Spool_DeltaParityGrowRewriteCommit) {
   std::string id;
   std::string err;
   std::string spool = (cacheDir_ / "spool_delta.bin").string();
-  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
 
@@ -650,7 +737,7 @@ TEST_F(TextRegistryFixture, Spool_CheckpointRotateParity) {
   std::string id;
   std::string err;
   std::string spool = (cacheDir_ / "spool_ckpt.bin").string();
-  ASSERT_TRUE(txt_create_live(1 << 20, 100, false, 0, "on", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1 << 20, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
 
@@ -745,7 +832,7 @@ TEST_F(TextRegistryFixture, SegEngineHooks_FireOnWriteFinalizeRelease) {
   ResetSegHooks();
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
 
@@ -772,7 +859,7 @@ TEST_F(TextRegistryFixture, Spool_DeferredFlushParityMidSession) {
   std::string id;
   std::string err;
   std::string spool = (cacheDir_ / "spool_flush.bin").string();
-  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(65536, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
 
@@ -806,7 +893,7 @@ TEST_F(TextRegistryFixture, Spool_DeferredFlushParityMidSession) {
 TEST_F(TextRegistryFixture, LivePartialUtf16Length_MatchesWindow) {
   std::string id;
   std::string err;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
 
@@ -831,7 +918,7 @@ TEST_F(TextRegistryFixture, CommitWithSpoolOff_NoJournalFiles) {
   std::string id;
   std::string err;
   const std::string spool = (cacheDir_ / "should_not_appear.bin").string();
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", spool, true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
 
@@ -858,7 +945,7 @@ TEST_F(TextRegistryFixture, Spool_ConcurrentAppendWithLookup_NoDeadlock) {
   std::string id;
   std::string err;
   std::string spool = (cacheDir_ / "spool_conc.bin").string();
-  ASSERT_TRUE(txt_create_live(1 << 20, 100, false, 0, "on", spool, true, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1 << 20, 100, false, 0, "on", spool, true, 0, &id, &err)) << err;
 
   constexpr int kIters = 300;
   std::atomic<bool> appendDone{false};
@@ -978,7 +1065,7 @@ TEST_F(TextRegistryFixture, Utf16SliceUnits_ParityWithSliceReencode) {
   EXPECT_EQ(units, txt_utf16_from_utf8(emoji));
 
   std::string liveId;
-  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, &liveId, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &liveId, &err)) << err;
   auto live = txt_get_live_entry(liveId);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, mixed, &err)) << err;

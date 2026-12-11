@@ -2594,6 +2594,7 @@ if(_SLID_HAS_C_API)
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
     "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
     "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"
+    "${STT_ONLINE_DETECT_ROOT}/common/onnx-model-metadata.cpp"
   )
   target_include_directories(stt_online_host_test PRIVATE
     "${STT_ONLINE_CPP_ROOT}"
@@ -2714,6 +2715,16 @@ target_include_directories(stt_modeling_unit_host_test PRIVATE
 )
 target_link_libraries(stt_modeling_unit_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_modeling_unit_host_test COMMAND $<TARGET_FILE:stt_modeling_unit_host_test>)
+
+# Tail padding of a streaming STT session (header-only helper).
+add_executable(stt_online_tail_padding_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_tail_padding_test.cpp"
+)
+target_include_directories(stt_online_tail_padding_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
+)
+target_link_libraries(stt_online_tail_padding_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME stt_online_tail_padding_host_test COMMAND $<TARGET_FILE:stt_online_tail_padding_host_test>)
 
 # Which FFmpeg build is linked: a local prebuilt only when its version matches
 # the branch's (Android CMake), and an installed iOS framework only when its

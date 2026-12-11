@@ -550,10 +550,13 @@ static void txt_emit_live_text_segment_event(
         std::string errMsg;
         if (!txt_create_live_from_offline(offId, 65536, 4096, false, 0, "on", spoolPath, true,
                                           &bufferId, &errCode, &errMsg)) {
+            // Carry the native code (TEXT_BUFFER_NOT_FOUND, TEXT_SPOOL_UNAVAILABLE, ...) through.
+            NSString *code = errCode.empty() ? nil : [NSString stringWithUTF8String:errCode.c_str()];
+            if (code == nil || txtCodedErrorsMap()[code] == nil) code = kTxtErrInternalError;
             NSString *msg = errMsg.empty()
-                ? [NSString stringWithFormat:@"Offline text buffer not found: %@", offlineBufferId]
-                : [NSString stringWithUTF8String:errMsg.c_str()];
-            reject(kTxtErrBufferNotFound, msg, nil);
+                ? [NSString stringWithFormat:@"Failed to create live text buffer from %@", offlineBufferId]
+                : ([NSString stringWithUTF8String:errMsg.c_str()] ?: @"Failed to create live text buffer");
+            reject(code, msg, nil);
             return;
         }
 

@@ -92,6 +92,11 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateOfflineFrom
   std::string id, err;
   if (!seg_create_offline_from_live(jstringToUtf8(env, liveId), jstringToUtf8(env, mode), &id,
                                     &err)) {
+    // The coded error ("SEGMENT_SPOOL_UNAVAILABLE: ...") reaches the caller as the message.
+    jclass cls = env->FindClass("java/lang/IllegalStateException");
+    if (cls != nullptr) {
+      env->ThrowNew(cls, err.empty() ? "createOfflineFromLive failed" : err.c_str());
+    }
     return nullptr;
   }
   return utf8ToJstring(env, id);
@@ -101,11 +106,17 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativePopulateOfflineFromLive(
     JNIEnv *env, jclass, jstring offlineId, jstring liveId, jstring mode) {
   std::string err;
-  return seg_populate_offline_from_live_if_empty(jstringToUtf8(env, offlineId),
-                                                 jstringToUtf8(env, liveId),
-                                                 jstringToUtf8(env, mode), &err)
-             ? JNI_TRUE
-             : JNI_FALSE;
+  if (seg_populate_offline_from_live_if_empty(jstringToUtf8(env, offlineId),
+                                              jstringToUtf8(env, liveId),
+                                              jstringToUtf8(env, mode), &err)) {
+    return JNI_TRUE;
+  }
+  // The coded error reaches the caller as the message (a plain false stays for no error text).
+  if (!err.empty()) {
+    jclass cls = env->FindClass("java/lang/IllegalStateException");
+    if (cls != nullptr) env->ThrowNew(cls, err.c_str());
+  }
+  return JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL

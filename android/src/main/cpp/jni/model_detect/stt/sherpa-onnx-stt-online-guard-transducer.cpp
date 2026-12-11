@@ -59,6 +59,7 @@ OnlineGuardResult GuardConformerEncoder(
         out.error = "conformer encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -88,6 +89,7 @@ OnlineGuardResult GuardEbranchformerEncoder(
         out.error = "ebranchformer encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -111,6 +113,7 @@ OnlineGuardResult GuardLstmEncoder(
         out.error = "lstm encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -137,6 +140,7 @@ OnlineGuardResult GuardZipformerEncoder(
         out.error = "zipformer encoder: invalid metadata (empty vectors or non-positive scalars)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -166,6 +170,7 @@ OnlineGuardResult GuardZipformer2Encoder(
         out.error = "zipformer2 encoder: invalid metadata (empty vectors or non-positive scalars)";
         return out;
     }
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }
@@ -203,6 +208,8 @@ OnlineGuardResult GuardNemoTransducerEncoder(
         out.error = "NeMo transducer encoder: invalid metadata values (must be > 0)";
         return out;
     }
+    // The NeMo recognizer decodes in chunks of window_size frames (ChunkSize()).
+    out.encoderChunkFrames = windowSize;
     out.passed = true;
     return out;
 }
@@ -348,6 +355,8 @@ OnlineGuardResult GuardZapformerEncoder(
             return out;
         }
     }
+    // Upstream zapformer ChunkSize() is T.
+    out.encoderChunkFrames = T;
     out.passed = true;
     return out;
 }

@@ -405,6 +405,14 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetSampleRate(
   return inst->getSampleRate();
 }
 
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetTailPadSamples(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  auto inst = Lookup(CopyJstring(env, instanceId));
+  if (!inst) return 0;
+  return static_cast<jint>(inst->tailPadSamples());
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {

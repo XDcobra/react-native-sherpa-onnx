@@ -244,13 +244,32 @@ class SttPipelineWorker(
   }
 
   /**
+   * Feeds the end-of-audio zero padding: max(0.8 s, (T + 2) frames), T = encoder chunk
+   * size from the model metadata (0.8 s for families without one). InputFinished does not
+   * pad, so a short input would never fill one encoder chunk and a longer one would lose
+   * its last partial chunk. The padding is not counted in [unitsRead]. Returns its size.
+   */
+  private fun appendTailPaddingIfNeeded(): Int {
+    val padSamples = SherpaOnnxOnlineSttHelper.nativeGetTailPadSamples(instanceId)
+    if (padSamples <= 0) return 0
+    SherpaOnnxOnlineSttHelper.nativeAcceptWaveform(
+      instanceId, streamId, sampleRate, FloatArray(padSamples)
+    )
+    return padSamples
+  }
+
+  /**
    * Decode tail and optionally commit the final hypothesis.
    *
    * When [endOfAudio] is true (live input buffer finalized / file ingest done),
    * call InputFinished so sherpa-onnx can flush internal frames before the last
    * decode passes — omitting this often truncates the transcript.
+   *
+   * At end of audio, zeros are appended first (see [appendTailPaddingIfNeeded]). A
+   * mid-stream flush ([endOfAudio] false) is never padded.
    */
   private fun autoFlushAndCommit(endOfAudio: Boolean = false) {
+    val tailPadSamples = if (endOfAudio) appendTailPaddingIfNeeded() else 0
     if (endOfAudio) {
       SherpaOnnxOnlineSttHelper.nativeInputFinished(instanceId, streamId)
     }
@@ -259,7 +278,19 @@ class SttPipelineWorker(
       SherpaOnnxOnlineSttHelper.nativeDecode(instanceId, streamId)
       tailDecodePasses++
     }
-    val result = readResult()
+    val rawResult = readResult()
+    // The padding is silence: a token timestamp past the real input end is clamped to it.
+    val result =
+      if (endOfAudio && sampleRate > 0) {
+        // Token timestamps are relative to the segment start (startTimeUs on the session clock).
+        val inputEndUs = unitsRead * 1_000_000L / sampleRate
+        val limitUs = maxOf(0L, inputEndUs - maxOf(0L, rawResult.startTimeUs ?: 0L))
+        rawResult.copy(timestampsUs = LongArray(rawResult.timestampsUs.size) {
+          minOf(rawResult.timestampsUs[it], limitUs)
+        })
+      } else {
+        rawResult
+      }
     if (endOfAudio) {
       val firstLen = dbgFirstHypothesis?.length ?: 0
       val finalLen = result.text.length
@@ -270,7 +301,8 @@ class SttPipelineWorker(
       Log.i(
         LOG_TAG,
         "sessionEnd {pipelineId=$pipelineId, unitsRead=$unitsRead, chunks=$chunksProcessed, " +
-          "endpointCommits=$dbgEndpointCommits, tailDecodePasses=$tailDecodePasses, " +
+          "endpointCommits=$dbgEndpointCommits, tailPadSamples=$tailPadSamples, " +
+          "tailDecodePasses=$tailDecodePasses, " +
           "firstHypLen=$firstLen, finalLen=$finalLen, finalExtendsFirst=$finalExtendsFirstOpening, " +
           "preview=\"${previewForLog(result.text, 80)}\"}",
       )

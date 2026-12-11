@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cctype>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 std::string TrimCopy(const std::string &s) {
@@ -188,7 +189,16 @@ void SttPipelineWorker::runLoop() {
 }
 
 void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
+  // At end of audio, zeros go in first: InputFinished does not pad, so a short input would
+  // never fill one encoder chunk and a longer one would lose its last partial chunk. The
+  // padding is not counted in unitsRead_. A mid-stream flush is never padded.
+  size_t tailPadSamples = 0;
   if (endOfAudio && wrapper_) {
+    tailPadSamples = wrapper_->tailPadSamples();
+    if (tailPadSamples > 0) {
+      const std::vector<float> tail(tailPadSamples, 0.f);
+      wrapper_->acceptWaveform(streamId_, wrapper_->getSampleRate(), tail.data(), tail.size());
+    }
     wrapper_->inputFinished(streamId_);
   }
   int tailDecodePasses = 0;
@@ -198,6 +208,16 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
   }
 
   auto result = wrapper_->getResult(streamId_);
+  if (endOfAudio) {
+    // The padding is silence: a token timestamp past the real input end (relative to the segment start) is clamped to it.
+    int64_t unitsForClamp = 0;
+    {
+      std::lock_guard<std::mutex> sLock(statusMtx_);
+      unitsForClamp = unitsRead_;
+    }
+    sherpaonnx::ClampTimestampsToInputEnd(result.timestampsUs, unitsForClamp,
+                                          wrapper_->getSampleRate(), result.startTimeUs);
+  }
   if (endOfAudio) {
     const std::string &ft = dbgFirstHypothesis_;
     const std::string &rt = result.text;
@@ -214,11 +234,12 @@ void SttPipelineWorker::autoFlushAndCommit(bool endOfAudio) {
       unitsSnap = unitsRead_;
     }
     NSLog(
-      @"[SherpaOnnx:SttPipelineWorker] sessionEnd {pipelineId=%@, unitsRead=%lld, chunks=%lld, endpointCommits=%d, tailDecodePasses=%d, firstHypLen=%zu, finalLen=%zu, finalExtendsFirst=%d, preview=%@}",
+      @"[SherpaOnnx:SttPipelineWorker] sessionEnd {pipelineId=%@, unitsRead=%lld, chunks=%lld, endpointCommits=%d, tailPadSamples=%zu, tailDecodePasses=%d, firstHypLen=%zu, finalLen=%zu, finalExtendsFirst=%d, preview=%@}",
       NsUtf8(pipelineId),
       (long long)unitsSnap,
       (long long)chunksSnap,
       dbgEndpointCommits_,
+      tailPadSamples,
       tailDecodePasses,
       ft.size(),
       rt.size(),

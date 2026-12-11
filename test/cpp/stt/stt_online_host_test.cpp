@@ -1,4 +1,5 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-online-guard.h"
 
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
@@ -41,8 +42,9 @@ void PutBytes(std::string& out, int field, const std::string& data) {
   out += data;
 }
 
+// `pairs` Identity nodes (x, y / x1, y1 ...): a model with that many inputs and outputs.
 std::string MetadataOnlyOnnx(
-    const std::vector<std::pair<std::string, std::string>>& meta) {
+    const std::vector<std::pair<std::string, std::string>>& meta, int pairs = 1) {
   std::string m;
   PutVarint(m, (1u << 3) | 0);  // ir_version
   PutVarint(m, 8);
@@ -61,15 +63,24 @@ std::string MetadataOnlyOnnx(
     PutBytes(vi, 2, type);
     return vi;
   };
-  std::string node;
-  PutBytes(node, 1, "x");
-  PutBytes(node, 2, "y");
-  PutBytes(node, 4, "Identity");
   std::string graph;
-  PutBytes(graph, 1, node);
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    std::string node;
+    PutBytes(node, 1, "x" + suffix);
+    PutBytes(node, 2, "y" + suffix);
+    PutBytes(node, 4, "Identity");
+    PutBytes(graph, 1, node);
+  }
   PutBytes(graph, 2, "g");
-  PutBytes(graph, 11, value_info("x"));
-  PutBytes(graph, 12, value_info("y"));
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    PutBytes(graph, 11, value_info("x" + suffix));
+  }
+  for (int i = 0; i < pairs; ++i) {
+    const std::string suffix = i == 0 ? "" : std::to_string(i);
+    PutBytes(graph, 12, value_info("y" + suffix));
+  }
   PutBytes(m, 7, graph);
   for (const auto& kv : meta) {
     std::string e;
@@ -378,6 +389,29 @@ TEST(SttOnlineHost, ZapformerValidStatesPassTheGuard) {
   EXPECT_EQ(r.error.find("zapformer encoder"), std::string::npos) << r.error;
 }
 
+TEST(SttOnlineHost, ZapformerGuardReportsTAsTheEncoderChunkSize) {
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_zap_chunk";
+  std::filesystem::create_directories(dir);
+  const auto encoder = (dir / "encoder.onnx").string();
+  const auto plain = (dir / "plain.onnx").string();
+  {
+    std::ofstream f(encoder, std::ios::binary);
+    f << StatesOnnx(ZapMetaWith({{"norm_init_stats", "0.5,1.5"}, {"norm_init_len", "2"}}),
+                    {ZapX(), ZapState("cached_norm_stats_0"), ZapState("cached_norm_len_0", 7)});
+    std::ofstream p(plain, std::ios::binary);
+    p << MetadataOnlyOnnx({{"vocab_size", "500"}, {"context_size", "2"}});
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = encoder;
+  paths.decoder = plain;
+  paths.joiner = plain;
+  const auto r =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+  std::filesystem::remove_all(dir);
+  ASSERT_TRUE(r.passed) << r.error;
+  EXPECT_EQ(r.encoderChunkFrames, 45);
+}
+
 TEST(SttOnlineHost, ZapformerNormStateWithoutNormInitMetadataIsCodedError) {
   // Metadata-only model: a cached_norm_stats_0 input but no norm_init_stats key at all.
   const auto r = InitMetadataOnlyTransducer(
@@ -455,6 +489,91 @@ TEST(SttOnlineHost, UnknownTransducerModelTypeStaysRejected) {
                                             {{"model_type", "zapformer3"}});
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("unknown transducer encoder model_type"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, TransducerGuardReportsTheEncoderChunkSize) {
+  // The tail padding of a streaming session is sized from T in the encoder metadata.
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_guard_chunk";
+  std::filesystem::create_directories(dir);
+  const auto onnx = (dir / "m.onnx").string();
+  {
+    std::ofstream f(onnx, std::ios::binary);
+    f << MetadataOnlyOnnx({{"model_type", "zipformer2"},
+                           {"encoder_dims", "192,256"},
+                           {"query_head_dims", "32,32"},
+                           {"value_head_dims", "12,12"},
+                           {"num_heads", "4,4"},
+                           {"num_encoder_layers", "2,2"},
+                           {"cnn_module_kernels", "31,31"},
+                           {"left_context_len", "128,64"},
+                           {"T", "141"},
+                           {"decode_chunk_len", "128"},
+                           {"vocab_size", "500"},
+                           {"context_size", "2"}});
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = onnx;
+  paths.decoder = onnx;
+  paths.joiner = onnx;
+  const auto r =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+  std::filesystem::remove_all(dir);
+  ASSERT_TRUE(r.passed) << r.error;
+  EXPECT_EQ(r.encoderChunkFrames, 141);
+}
+
+TEST(SttOnlineHost, NemoTransducerGuardReportsWindowSizeAsTheEncoderChunkSize) {
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_guard_nemo_chunk";
+  std::filesystem::create_directories(dir);
+  const auto encoder = (dir / "encoder.onnx").string();
+  const auto decoder = (dir / "decoder.onnx").string();
+  {
+    std::ofstream f(encoder, std::ios::binary);
+    f << MetadataOnlyOnnx({{"vocab_size", "1025"},
+                           {"window_size", "17"},
+                           {"chunk_shift", "16"},
+                           {"subsampling_factor", "8"},
+                           {"pred_rnn_layers", "1"},
+                           {"pred_hidden", "640"},
+                           {"cache_last_channel_dim1", "24"},
+                           {"cache_last_channel_dim2", "70"},
+                           {"cache_last_channel_dim3", "1024"},
+                           {"cache_last_time_dim1", "24"},
+                           {"cache_last_time_dim2", "1024"},
+                           {"cache_last_time_dim3", "8"}});
+    std::ofstream d(decoder, std::ios::binary);
+    d << MetadataOnlyOnnx({}, 2);  // a NeMo decoder has more than one output
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.encoder = encoder;
+  paths.decoder = decoder;
+  paths.joiner = encoder;
+  const auto r =
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+  std::filesystem::remove_all(dir);
+  ASSERT_TRUE(r.passed) << r.error;
+  EXPECT_EQ(r.encoderChunkFrames, 17);
+}
+
+TEST(SttOnlineHost, CtcEncoderChunkFramesComeFromTheModelMetadata) {
+  const auto dir = std::filesystem::temp_directory_path() / "rnso_online_ctc_chunk";
+  std::filesystem::create_directories(dir);
+  const auto nemo = (dir / "nemo_ctc.onnx").string();
+  const auto zip = (dir / "zipformer2_ctc.onnx").string();
+  {
+    std::ofstream f(nemo, std::ios::binary);
+    f << MetadataOnlyOnnx({{"window_size", "17"}, {"subsampling_factor", "8"}});
+    std::ofstream g(zip, std::ios::binary);
+    g << MetadataOnlyOnnx({{"T", "45"}, {"decode_chunk_len", "32"}});
+  }
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("nemo_ctc", nemo), 17);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("zipformer2_ctc", zip), 45);
+  // The key of the other family is not read; a missing key and other types give 0.
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("zipformer2_ctc", nemo), 0);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("nemo_ctc", zip), 0);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("tone_ctc", nemo), 0);
+  EXPECT_EQ(sherpaonnx::OnlineSttCtcEncoderChunkFrames("nemo_ctc", (dir / "none.onnx").string()), 0);
+  std::filesystem::remove_all(dir);
 }
 
 TEST(SttOnlineHost, UnloadSafeWhenUninitialized) {
