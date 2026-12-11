@@ -12,7 +12,7 @@ export function nextSeparationProgressOperationId(): string {
  * Forwards native `separationProgress` events of one run (matched by
  * `operationId`) to `onProgress`. `currentSegment` / `totalSegments` are
  * upstream's chunk counts (UVR chunks, Spleeter 512-frame chunks); the fraction
- * never goes back. `lastTotal()` is the chunk count of the last event (1 when
+ * never goes back and stays below 1 (only the final whole-run event reports 1). `lastTotal()` is the chunk count of the last event (1 when
  * none arrived).
  */
 export function subscribeSeparationProgress(
@@ -38,7 +38,8 @@ export function subscribeSeparationProgress(
       }
       const total = Math.trunc(event.total);
       const done = Math.min(total, Math.max(0, Math.trunc(event.done)));
-      const fraction = Math.max(last, done / total);
+      // Below 1: the whole-run end event is the only one that reports 1.
+      const fraction = Math.max(last, (done / total) * 0.99);
       last = fraction;
       lastTotal = total;
       try {

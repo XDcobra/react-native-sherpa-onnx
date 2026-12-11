@@ -268,7 +268,7 @@ flowchart LR
 
 | Callback | Payload | Fires when | Notes |
 | --- | --- | --- | --- |
-| `onProgress` | `OrchestrationProgress` | start of each segment and of each retry | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`), then while the model runs about one event per percent (`currentSegment` / `totalSegments` are upstream's chunk counts), then once at the end (`fraction: 1`) |
+| `onProgress` | `OrchestrationProgress` | `mode: 'auto'`: start of each segment and of each retry; `mode: 'off'`: at the start, about once per percent while the model runs, and at the end | segmented (`mode: 'auto'`): per segment; `currentSegmentStartUs` / `currentSegmentEndUs` give the segment position in the input audio (µs). Single pass (`mode: 'off'`): once at the start (`fraction: 0`), then while the model runs about one event per percent (`currentSegment` / `totalSegments` are upstream's chunk counts), then once at the end (`fraction: 1`) |
 
 Shapes: [Types](#types).
 
@@ -279,7 +279,7 @@ const result = await sep.separate(mixed, [vocalsOut, accompOut], {
 });
 ```
 
-**Progress inside one pass.** With `segmentation.mode: 'off'` the model runs in one native call and `onProgress` follows upstream's chunk progress: UVR reports per chunk, Spleeter per 512-frame chunk. `currentSegment` / `totalSegments` count these chunks (not audio segments) and `fraction` never goes back; events come at most about once per percent. A final event with `fraction: 1` follows when the call finishes.
+**Progress inside one pass.** With `segmentation.mode: 'off'` the model runs in one native call and `onProgress` follows upstream's chunk progress: UVR reports per chunk, Spleeter per 512-frame chunk. `currentSegment` / `totalSegments` count these chunks (not audio segments) and `fraction` never goes back; events come at most about once per percent. Chunk events stay below `fraction: 1`; the final event with `fraction: 1` follows when the call finishes. In this mode `currentSegment` / `totalSegments` change within a run: the start event is `0/1`, chunk events are `k/N`, and the end event is `N/N`. On iOS the last chunk events can arrive after the native call has resolved; the SDK drops those, and the final event always comes last.
 
 ```ts
 await sep.separate(mixed, [vocalsOut, accompOut], {

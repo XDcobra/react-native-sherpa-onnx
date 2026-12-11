@@ -460,6 +460,22 @@ TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
   EXPECT_TRUE(ok.success) << ok.error;
 }
 
+TEST_F(NativeRunExceptionTest, SeparationProgressSinkThrowDoesNotFailTheRun) {
+  sherpaonnx::SeparationWrapper sep;
+  sherpaonnx::SeparationModelPaths paths;
+  paths.vocals = "/m/vocals.onnx";
+  paths.accompaniment = "/m/accompaniment.onnx";
+  ASSERT_TRUE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).success);
+  std::vector<std::pair<int32_t, int32_t>> steps;
+  const auto r = sep.processMonoSamples(kPcm, 44100, [&](int32_t done, int32_t total) {
+    steps.emplace_back(done, total);
+    throw std::runtime_error("sink failed");
+  });
+  EXPECT_TRUE(r.success) << r.error;
+  EXPECT_EQ(r.stems.size(), 2u);
+  EXPECT_EQ(steps.size(), 2u);
+}
+
 // ---- init attempts: a failure forced at each provider ------------------------
 // The fake engine reads the step from the provider string the ladder hands
 // over (`coreml` -> `coreml/NeuralNetwork`, `coreml:<config file>` ->

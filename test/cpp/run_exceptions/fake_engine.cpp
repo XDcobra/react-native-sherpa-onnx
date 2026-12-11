@@ -459,10 +459,15 @@ int32_t SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(
     const SherpaOnnxOfflineSourceSeparation*) {
   return 44100;
 }
-const SherpaOnnxSourceSeparationOutput* SherpaOnnxOfflineSourceSeparationProcess(
+const SherpaOnnxSourceSeparationOutput* SherpaOnnxOfflineSourceSeparationProcessWithCallback(
     const SherpaOnnxOfflineSourceSeparation*, const float* const*, int32_t, int32_t num_samples,
-    int32_t sample_rate) {
+    int32_t sample_rate, SherpaOnnxOfflineSourceSeparationProgressCallback callback, void* arg) {
   fake_engine::MaybeThrowRun();
+  // Two chunks, like upstream: the callback runs inside the engine call.
+  if (callback != nullptr) {
+    callback(1, 2, arg);
+    callback(2, 2, arg);
+  }
   ++fake_engine::S().liveResults;
   auto* stems = new SherpaOnnxSourceSeparationStem[2];
   for (int i = 0; i < 2; ++i) {

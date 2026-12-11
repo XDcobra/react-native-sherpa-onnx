@@ -10,7 +10,7 @@ namespace {
 
 using Steps = std::vector<std::pair<int32_t, int32_t>>;
 
-sherpaonnx::SeparationProgressSink Collect(Steps* out) {
+sherpaonnx::SeparationProgressFn Collect(Steps* out) {
   return [out](int32_t done, int32_t total) { out->emplace_back(done, total); };
 }
 
@@ -65,4 +65,14 @@ TEST(SeparationProgressThrottle, SwallowsExceptionsOfTheSink) {
 TEST(SeparationProgressThrottle, EmptySinkIsANoOp) {
   sherpaonnx::SeparationProgressThrottle t(nullptr);
   EXPECT_NO_THROW(t.Report(1, 2));
+}
+
+TEST(SeparationProgressThrottle, IgnoresStepsThatGoBackwards) {
+  Steps steps;
+  sherpaonnx::SeparationProgressThrottle t(Collect(&steps));
+  t.Report(3, 4);
+  t.Report(2, 4);
+  t.Report(1, 4);
+  t.Report(4, 4);
+  EXPECT_EQ(steps, (Steps{{3, 4}, {4, 4}}));
 }

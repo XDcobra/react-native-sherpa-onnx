@@ -414,14 +414,19 @@ export async function createSeparation(
         // progress callback's return value.
         const onProgress = (separateOptions as SeparateOptions | undefined)
           ?.onProgress;
-        const emitWhole = (fraction: number, total: number) =>
-          onProgress?.({
-            currentSegment: fraction >= 1 ? total : 0,
-            totalSegments: total,
-            fraction,
-            currentSegmentDurationUs: 0,
-            elapsedMs: Date.now() - startedAtMs,
-          });
+        const emitWhole = (fraction: number, total: number) => {
+          try {
+            onProgress?.({
+              currentSegment: fraction >= 1 ? total : 0,
+              totalSegments: total,
+              fraction,
+              currentSegmentDurationUs: 0,
+              elapsedMs: Date.now() - startedAtMs,
+            });
+          } catch {
+            // Errors thrown by the callback are ignored.
+          }
+        };
         emitWhole(0, 1);
         const operationId = onProgress
           ? nextSeparationProgressOperationId()
@@ -432,20 +437,12 @@ export async function createSeparation(
             : null;
         let finalTotal = 1;
         try {
-          if (operationId) {
-            await runOfflineSeparationDirect(
-              instanceId,
-              audioIn as OfflineAudioBufferIdSource,
-              audioOuts as readonly OfflineAudioBufferIdSource[],
-              operationId
-            );
-          } else {
-            await runOfflineSeparationDirect(
-              instanceId,
-              audioIn as OfflineAudioBufferIdSource,
-              audioOuts as readonly OfflineAudioBufferIdSource[]
-            );
-          }
+          await runOfflineSeparationDirect(
+            instanceId,
+            audioIn as OfflineAudioBufferIdSource,
+            audioOuts as readonly OfflineAudioBufferIdSource[],
+            operationId
+          );
           finalTotal = progressSubscription?.lastTotal() ?? 1;
         } finally {
           // Native events are posted asynchronously; drop late ones so the

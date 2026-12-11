@@ -7,8 +7,13 @@
 
 namespace sherpaonnx {
 
-/** See SeparationProgressFn in sherpa-onnx-separation-wrapper.h. */
-using SeparationProgressSink = std::function<void(int32_t done, int32_t total)>;
+/**
+ * Progress of one separation pass: `done` of `total` upstream steps (UVR: chunks, Spleeter:
+ * 512-frame chunks). Called on the thread that runs the pass, at most about once per percent and
+ * always for the last step. The pass cannot be cancelled from here: upstream ignores the
+ * callback's return value.
+ */
+using SeparationProgressFn = std::function<void(int32_t done, int32_t total)>;
 
 /**
  * Thins upstream's per-chunk separation progress: forwards a step when it reaches a new whole
@@ -17,7 +22,7 @@ using SeparationProgressSink = std::function<void(int32_t done, int32_t total)>;
  */
 class SeparationProgressThrottle {
  public:
-  explicit SeparationProgressThrottle(const SeparationProgressSink& sink) : sink_(sink) {}
+  explicit SeparationProgressThrottle(const SeparationProgressFn& sink) : sink_(sink) {}
 
   void Report(int32_t done, int32_t total) noexcept {
     if (!sink_ || total <= 0 || finished_) return;
@@ -37,7 +42,7 @@ class SeparationProgressThrottle {
   }
 
  private:
-  SeparationProgressSink sink_;
+  SeparationProgressFn sink_;
   int32_t lastPercent_ = -1;
   bool finished_ = false;
 };
