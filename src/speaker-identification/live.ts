@@ -127,11 +127,19 @@ function mapAppendedEventToLabeled(
   return labeled;
 }
 
+/**
+ * The pipeline that owns a segments-out buffer: the newest start that claimed it. A start that
+ * replaces a running pipeline on the same buffer stops the old one, whose completion must not
+ * finalize the buffer the new pipeline now writes to.
+ */
+const segmentsOutOwners = new Map<string, symbol>();
+
 function createSpeakerIdentificationPipelineHandle(
   instanceId: string,
   pipelineId: string,
   attachedEngineId: string,
   segmentsOutId: string,
+  ownerToken: symbol,
   onLabeled?: (event: SpeakerIdentificationLiveLabeledSegmentEvent) => void
 ): SpeakerIdentificationPipelineHandle {
   let unsubEvents: (() => void) | null = null;
@@ -157,7 +165,12 @@ function createSpeakerIdentificationPipelineHandle(
     await detachSegmentationEngine(attachedEngineId, { flushFinal }).catch(
       () => undefined
     );
-    await finalizeLiveSegmentBuffer(segmentsOutId).catch(() => undefined);
+    // A pipeline that a newer start on the same segments-out buffer replaced leaves the buffer
+    // open: the newer pipeline writes to it.
+    if (segmentsOutOwners.get(segmentsOutId) === ownerToken) {
+      segmentsOutOwners.delete(segmentsOutId);
+      await finalizeLiveSegmentBuffer(segmentsOutId).catch(() => undefined);
+    }
   };
 
   const rawCompleted = createStreamingPipelineCompletionPromise(pipelineId);
@@ -261,6 +274,11 @@ export async function labelLiveSegments(
     );
   }
 
+  // Claim the segments-out buffer before the native start (it stops a pipeline it replaces, whose
+  // completion can arrive before the start resolves).
+  const ownerToken = Symbol(segmentsOutId);
+  const previousOwner = segmentsOutOwners.get(segmentsOutId);
+  segmentsOutOwners.set(segmentsOutId, ownerToken);
   let pipelineId: string;
   try {
     const result =
@@ -277,6 +295,10 @@ export async function labelLiveSegments(
       );
     pipelineId = result.pipelineId;
   } catch (err) {
+    if (segmentsOutOwners.get(segmentsOutId) === ownerToken) {
+      if (previousOwner) segmentsOutOwners.set(segmentsOutId, previousOwner);
+      else segmentsOutOwners.delete(segmentsOutId);
+    }
     await detachSegmentationEngine(attached.engineId, {
       flushFinal: false,
     }).catch(() => undefined);
@@ -288,6 +310,7 @@ export async function labelLiveSegments(
     pipelineId,
     attached.engineId,
     segmentsOutId,
+    ownerToken,
     options.onLabeled
   );
 }

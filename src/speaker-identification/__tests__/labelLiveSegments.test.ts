@@ -468,6 +468,52 @@ describe('labelLiveSegments', () => {
     expect(segs.finalizeLiveSegmentBuffer).toHaveBeenCalledWith(SEGS_OUT);
   });
 
+  it('a replaced pipeline leaves a shared segmentsOut open for the newer one', async () => {
+    const sid = await createSpeakerIdentification({
+      modelSource: { kind: 'fs', path: '/models/speaker-embedding' },
+    });
+    const firstCompletion: Array<(value: unknown) => void> = [];
+    mockCreateStreamingPipelineCompletionPromise.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          firstCompletion.push(resolve);
+        })
+    );
+    native.startSpeakerIdentificationOfflineLivePipeline
+      .mockResolvedValueOnce({ pipelineId: 'sid_live_old' })
+      .mockResolvedValueOnce({ pipelineId: 'sid_live_new' });
+
+    const oldHandle = await sid.labelLiveSegments(AUDIO_LIVE, SEGS_OUT, {
+      segmentation: { policy: defaultPolicy },
+    });
+    // The second start replaces the first on the same instance and the same segmentsOut.
+    const newHandle = await sid.labelLiveSegments(AUDIO_LIVE, SEGS_OUT, {
+      segmentation: { policy: defaultPolicy },
+    });
+    firstCompletion[0]!({
+      pipelineId: 'sid_live_old',
+      reason: 'stopped',
+      chunksProcessed: 0,
+      unitsRead: 0,
+      unitsWritten: 0,
+      error: null,
+    });
+    await oldHandle.completed;
+    expect(segs.finalizeLiveSegmentBuffer).not.toHaveBeenCalled();
+
+    firstCompletion[1]!({
+      pipelineId: 'sid_live_new',
+      reason: 'completed',
+      chunksProcessed: 0,
+      unitsRead: 0,
+      unitsWritten: 0,
+      error: null,
+    });
+    await newHandle.completed;
+    expect(segs.finalizeLiveSegmentBuffer).toHaveBeenCalledTimes(1);
+    expect(segs.finalizeLiveSegmentBuffer).toHaveBeenCalledWith(SEGS_OUT);
+  });
+
   it('detaches segmentation engine when segmentBufferId is missing', async () => {
     seg.getSegmentationEngineInfo.mockResolvedValue({
       engineId: ENGINE_ID,
