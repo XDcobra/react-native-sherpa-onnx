@@ -1695,9 +1695,9 @@ TEST(PipelineFailureKindTest, OtherFailuresStayNonFatal) {
 }
 
 TEST(PipelineFailureKindTest, AFatalModuleCodeKeepsItsCodeAndStopsThePipeline) {
-  const std::runtime_error e("TTS_LEXICON_MISSING: No lexicon is loaded");
-  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", "TTS_",
-                                                         {"TTS_LEXICON_MISSING"});
+  const SoCodedError e("TTS_LEXICON_MISSING", "No lexicon is loaded");
+  const auto kind =
+      sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", {"TTS_LEXICON_MISSING"});
   EXPECT_EQ(kind.module_code, "TTS_LEXICON_MISSING");
   EXPECT_TRUE(kind.module_code_fatal);
   EXPECT_TRUE(kind.fatal());
@@ -1706,14 +1706,20 @@ TEST(PipelineFailureKindTest, AFatalModuleCodeKeepsItsCodeAndStopsThePipeline) {
 }
 
 TEST(PipelineFailureKindTest, ANonFatalModuleCodeIsKeptButTheNextSegmentStillRuns) {
-  const std::runtime_error e("TTS_NOT_INITIALIZED: TTS not initialized");
-  const auto kind = sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", "TTS_",
-                                                         {"TTS_LEXICON_MISSING"});
+  const SoCodedError e("TTS_NOT_INITIALIZED", "TTS not initialized");
+  const auto kind =
+      sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", {"TTS_LEXICON_MISSING"});
   EXPECT_EQ(kind.module_code, "TTS_NOT_INITIALIZED");
   EXPECT_FALSE(kind.fatal());
-  const std::runtime_error plain("Decode failed: bad input");
-  EXPECT_TRUE(sherpa_onnx::ClassifyPipelineFailure(&plain, "TTS_OUT_OF_MEMORY", "TTS_",
-                                                   {"TTS_LEXICON_MISSING"}).module_code.empty());
+}
+
+TEST(PipelineFailureKindTest, AnUncodedFailureNeverYieldsAModuleCodeFromItsMessageText) {
+  const std::runtime_error plain("TTS_LEXICON_MISSING: No lexicon is loaded");
+  const auto kind =
+      sherpa_onnx::ClassifyPipelineFailure(&plain, "TTS_OUT_OF_MEMORY", {"TTS_LEXICON_MISSING"});
+  EXPECT_TRUE(kind.module_code.empty());
+  EXPECT_FALSE(kind.module_code_fatal);
+  EXPECT_FALSE(kind.fatal());
 }
 
 // ---- the attempt report travels with the init result ------------------------------

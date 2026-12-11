@@ -2816,6 +2816,7 @@ target_sources(native_run_exception_test PRIVATE ${PRODUCTION_SOURCES})
 target_include_directories(native_run_exception_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions"
   "${RUN_EXC_REAL_ROOT}"
+  "${RUN_EXC_REAL_ROOT}/common"
   "${RUN_EXC_WRAPPER_ROOT}/punctuation"
   "${RUN_EXC_WRAPPER_ROOT}/enhancement"
   "${RUN_EXC_WRAPPER_ROOT}/audio_tagging"
