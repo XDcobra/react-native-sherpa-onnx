@@ -2510,7 +2510,7 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
 
 /**
  * Control calls on a streaming pipeline that already completed (a stop that raced the
- * completion): stop, flush, reset and status resolve instead of PIPELINE_NOT_FOUND on both
+ * completion): stop and status resolve, flush and reset reject with PIPELINE_NOT_RUNNING on both
  * platforms; an id that never existed still answers PIPELINE_NOT_FOUND.
  */
 async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
@@ -2559,14 +2559,16 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
         (await outcome(() => native.stopStreamingPipeline(id))) === 'resolved',
     });
     cases.push({
-      name: 'pipeline_control_after_complete_flush_resolves',
+      name: 'pipeline_control_after_complete_flush_not_running',
       ok:
-        (await outcome(() => native.flushStreamingPipeline(id))) === 'resolved',
+        (await outcome(() => native.flushStreamingPipeline(id))) ===
+        'PIPELINE_NOT_RUNNING',
     });
     cases.push({
-      name: 'pipeline_control_after_complete_reset_resolves',
+      name: 'pipeline_control_after_complete_reset_not_running',
       ok:
-        (await outcome(() => native.resetStreamingPipeline(id))) === 'resolved',
+        (await outcome(() => native.resetStreamingPipeline(id))) ===
+        'PIPELINE_NOT_RUNNING',
     });
     let running: unknown = 'unset';
     const statusOutcome = await outcome(async () => {
@@ -2582,6 +2584,7 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
     for (const [name, run] of [
       ['stop', () => native.stopStreamingPipeline(unknown)],
       ['flush', () => native.flushStreamingPipeline(unknown)],
+      ['reset', () => native.resetStreamingPipeline(unknown)],
       ['status', () => native.getStreamingPipelineStatus(unknown)],
     ] as Array<[string, () => Promise<unknown>]>) {
       // Android stop on an unknown id has always been a no-op; only iOS rejects it.

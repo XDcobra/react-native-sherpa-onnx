@@ -406,7 +406,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `AUDIO_BUFFER_NOT_FOUND` | Input live audio buffer id is invalid or released |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
 | `TEXT_BUFFER_NOT_FOUND` | Output live text buffer id is invalid or released |
-| `PIPELINE_NOT_FOUND` | Unknown pipeline handle id (a pipeline that already completed or stopped answers stop, flush, reset and status as a no-op) |
+| `PIPELINE_NOT_FOUND` | Unknown pipeline handle id. A pipeline that already completed or stopped answers stop and status (final state) as a no-op; flush and reset reject with `PIPELINE_NOT_RUNNING` (or the error code of a pipeline that failed) |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
 | `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
 

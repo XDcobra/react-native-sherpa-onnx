@@ -342,7 +342,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
 | `TEXT_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing or released |
 | `TEXT_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
-| `PIPELINE_NOT_FOUND` | Pipeline id is unknown (never started). Control calls on a pipeline that already completed or was stopped resolve as a no-op; status returns its final state |
+| `PIPELINE_NOT_FOUND` | Pipeline id is unknown (never started). On a pipeline that already completed or was stopped, stop is a no-op and status returns its final state; flush and reset reject with `PIPELINE_NOT_RUNNING` (or the error code of a pipeline that failed) |
 | `PUNCTUATION_PIPELINE_FAILED` | Streaming pipeline runtime failure; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
 
 Additional `FILEIO_*` errors can occur during model path/source resolution before native init.
