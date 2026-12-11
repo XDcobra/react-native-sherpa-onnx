@@ -78,6 +78,20 @@ internal object AudioBufferNative {
   ): Boolean
 
   /**
+   * Float append from a producer that waits for room behind the slowest cursor (backpressure
+   * 'block', e.g. a file ingest). Copies [samples] first: it can block, so no array stays pinned.
+   * [abortFlagAddr]: a native cancel flag (`nativeAllocateCancelFlag`) that ends the wait, or 0.
+   * Returns false when the buffer is finalized, released or moved, or when the flag was set.
+   */
+  @JvmStatic
+  external fun nativeAppendSamplesToLiveWaiting(
+    bufferId: String,
+    samples: FloatArray,
+    sampleRate: Int,
+    abortFlagAddr: Long,
+  ): Boolean
+
+  /**
    * Int16 append via JNI Critical; C converts ÷32768 (no Kotlin FloatArray).
    * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — Int16 Critical JNI).
    */

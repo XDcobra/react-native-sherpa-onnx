@@ -100,17 +100,29 @@ class LiveEntry(
     return map
   }
 
+  /**
+   * [backpressure]: wait until the slowest cursor (a player, a pipeline) has room for the
+   * samples in the ring, as the C++ entry does for every producer that asks for it (file ingest
+   * with backpressure 'block'). [abortFlagAddr] (a native cancel flag, or 0) ends that wait;
+   * a cancelled append writes nothing and answers BUFFER_FINALIZED, so the caller stops feeding.
+   */
   fun tryAppendSamples(
     samples: FloatArray,
     inputSampleRate: Int = sampleRate,
     origin: LiveAppendOrigin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.APPEND),
     backpressure: Boolean = false,
+    abortFlagAddr: Long = 0L,
   ): AppendResult {
-    @Suppress("UNUSED_VARIABLE")
-    val unusedBp = backpressure
     if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
     val before = totalSamplesWritten
-    val ok = AudioBufferNative.nativeAppendSamplesToLive(bufferId, samples, inputSampleRate)
+    val ok =
+      if (backpressure) {
+        AudioBufferNative.nativeAppendSamplesToLiveWaiting(
+          bufferId, samples, inputSampleRate, abortFlagAddr,
+        )
+      } else {
+        AudioBufferNative.nativeAppendSamplesToLive(bufferId, samples, inputSampleRate)
+      }
     if (!ok) {
       return AppendResult.BUFFER_FINALIZED
     }
@@ -124,10 +136,7 @@ class LiveEntry(
     samples: ShortArray,
     inputSampleRate: Int = sampleRate,
     origin: LiveAppendOrigin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.APPEND),
-    backpressure: Boolean = false,
   ): AppendResult {
-    @Suppress("UNUSED_VARIABLE")
-    val unusedBp = backpressure
     if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
     if (samples.isEmpty()) return AppendResult.APPENDED
     val before = totalSamplesWritten
@@ -143,9 +152,8 @@ class LiveEntry(
     samples: FloatArray,
     inputSampleRate: Int = sampleRate,
     origin: LiveAppendOrigin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.APPEND),
-    blockIfFull: Boolean = false,
   ) {
-    val result = tryAppendSamples(samples, inputSampleRate, origin, blockIfFull)
+    val result = tryAppendSamples(samples, inputSampleRate, origin)
     check(result == AppendResult.APPENDED) { "Cannot append to finalized LiveBuffer" }
   }
 

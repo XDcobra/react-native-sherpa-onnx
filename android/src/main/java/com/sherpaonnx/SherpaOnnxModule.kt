@@ -2568,7 +2568,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
                   com.sherpaonnx.audio.pipeline.LiveAppendOrigin.Ingress(
                     com.sherpaonnx.audio.pipeline.LiveAudioIngressSource.FILE_INGEST,
                   ),
-                  backpressure = useBackpressure
+                  backpressure = useBackpressure,
+                  // A cancel ends a wait behind a reader that stopped (a paused player).
+                  abortFlagAddr = cancelFlagAddr,
                 )
               ) {
                 com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED -> {

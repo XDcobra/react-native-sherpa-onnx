@@ -209,6 +209,33 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLive(
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWaiting(
+    JNIEnv *env, jclass, jstring bufferId, jfloatArray samples, jint sampleRate,
+    jlong abortFlagAddr) {
+  // A copy, not a Critical pin: the append can wait for a reader, and a pinned array must not
+  // be held across a blocking call.
+  if (!samples) return JNI_FALSE;
+  const jsize n = env->GetArrayLength(samples);
+  if (n <= 0) return JNI_FALSE;
+  const std::string id = jstringToUtf8(env, bufferId);
+  std::vector<float> copy(static_cast<size_t>(n));
+  env->GetFloatArrayRegion(samples, 0, n, copy.data());
+  const auto *abort = reinterpret_cast<const std::atomic<bool> *>(abortFlagAddr);
+  std::string errCode, errMsg;
+  bool cancelled = false;
+  bool ok = false;
+  {
+    // The Kotlin caller sends the frames-appended event with its own origin.
+    CallerSendsAppendEvent callerSends;
+    ok = pa_append_samples_to_live_waiting(
+        id, copy.data(), copy.size(), sampleRate,
+        PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), abort, &cancelled, &errCode,
+        &errMsg);
+  }
+  return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendInt16SamplesToLive(
     JNIEnv *env, jclass, jstring bufferId, jshortArray samples, jint sampleRate) {
   // Pin short[] via Critical (no GetShortArrayRegion + heap vector).
