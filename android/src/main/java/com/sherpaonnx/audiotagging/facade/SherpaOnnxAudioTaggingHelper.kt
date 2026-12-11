@@ -1,5 +1,6 @@
 package com.sherpaonnx.audiotagging.facade
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -422,6 +423,9 @@ internal class SherpaOnnxAudioTaggingHelper(
         result.putDouble("elapsedMs", elapsedMs)
         result.putInt("topK", effectiveTopK)
         promise.resolve(result)
+      } catch (e: NativeCodedException) {
+        // The audio buffer itself failed (missing, file changed in place, bad range).
+        promise.reject(e.code, e.message, e)
       } catch (e: OutOfMemoryError) {
         Log.e(AudioTaggingErrorCodes.TAG, "OOM during audio tagging", e)
         promise.reject(

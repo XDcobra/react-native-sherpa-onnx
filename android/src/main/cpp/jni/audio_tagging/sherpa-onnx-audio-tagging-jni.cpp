@@ -260,14 +260,10 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   }
 
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, startSample, endSampleExclusive, &view,
-                            &errCode, &errMsg)) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", errMsg);
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", errCode);
-    return map;
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
+                                   "AUDIO_TAGGING_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
 
   std::optional<int32_t> topKOpt;

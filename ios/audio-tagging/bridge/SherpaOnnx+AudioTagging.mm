@@ -3,6 +3,8 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
+#include "OfflineAudioViewError.h"
+#include "SoReject.h"
 #include "SegTypes.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
@@ -322,12 +324,13 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
                                           &sliceErrMsg) ||
           pcmView.count == 0 || pcmView.data == nullptr) {
-        if (!sliceErrCode.empty() && sliceErrCode != "AUDIO_BUFFER_NOT_FOUND") {
-          reject([NSString stringWithUTF8String:sliceErrCode.c_str()],
-                 sliceErrMsg.empty()
-                     ? @"Failed to read offline audio slice"
-                     : [NSString stringWithUTF8String:sliceErrMsg.c_str()],
-                 nil);
+        // A view that failed is the buffer's coded error (missing: the module's not-found code;
+        // a file changed in place or a bad range keep their audio code); a good view without
+        // samples is an empty buffer.
+        if (!sliceErrCode.empty()) {
+          SoRejectIfFailed(so_offline_audio_view_error("AUDIO_TAGGING_BUFFER_NOT_FOUND", audioInId, sliceErrCode,
+                                                       sliceErrMsg),
+                           reject);
           return;
         }
         reject(@"AUDIO_TAGGING_BUFFER_EMPTY",
