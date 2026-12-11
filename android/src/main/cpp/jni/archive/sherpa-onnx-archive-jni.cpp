@@ -5,6 +5,7 @@
  * nativeCancelOperation, nativeComputeFileSha256.
  */
 #include <jni.h>
+#include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 #include <string>
 #include <algorithm>
@@ -19,6 +20,9 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
   if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
     return -1;
   }
+  // Cache the coded exception class here, on a thread with the app class loader. A missing
+  // class must not fail the load: the first throw tries again and reports the lookup error.
+  if (!sherpaonnx::JniCodedInit(env) && env->ExceptionCheck()) env->ExceptionClear();
   return JNI_VERSION_1_6;
 }
 

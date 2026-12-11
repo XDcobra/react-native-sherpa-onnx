@@ -16,11 +16,57 @@
 
 #include <string>
 
-/** NSString of native UTF-8 text; text that is not valid UTF-8 becomes `fallback`. */
+/**
+ * NSString of native UTF-8 text. Text that is not valid UTF-8 (a model name, a path or a message
+ * built from user data) keeps all valid characters and gets U+FFFD per invalid byte, so the
+ * message is never dropped; `fallback` is only for a null pointer.
+ */
 static inline NSString *SoNSString(const char *utf8, NSString *fallback) {
   if (utf8 == nullptr) return fallback;
   NSString *s = [NSString stringWithUTF8String:utf8];
-  return s != nil ? s : fallback;
+  if (s != nil) return s;
+  NSMutableString *lossy = [NSMutableString string];
+  const unsigned char *p = reinterpret_cast<const unsigned char *>(utf8);
+  while (*p != 0) {
+    // Length and range of the sequence starting here (RFC 3629: no overlong, no surrogates).
+    size_t len = 0;
+    unsigned char lo2 = 0x80, hi2 = 0xBF;
+    if (*p < 0x80) {
+      len = 1;
+    } else if (*p >= 0xC2 && *p <= 0xDF) {
+      len = 2;
+    } else if (*p >= 0xE0 && *p <= 0xEF) {
+      len = 3;
+      if (*p == 0xE0) lo2 = 0xA0;
+      if (*p == 0xED) hi2 = 0x9F;
+    } else if (*p >= 0xF0 && *p <= 0xF4) {
+      len = 4;
+      if (*p == 0xF0) lo2 = 0x90;
+      if (*p == 0xF4) hi2 = 0x8F;
+    }
+    bool valid = len > 0;
+    for (size_t k = 1; valid && k < len; ++k) {
+      if (p[k] == 0) {
+        valid = false;
+      } else if (k == 1) {
+        valid = p[k] >= lo2 && p[k] <= hi2;
+      } else {
+        valid = (p[k] & 0xC0) == 0x80;
+      }
+    }
+    NSString *piece = valid ? [[NSString alloc] initWithBytes:p
+                                                       length:len
+                                                     encoding:NSUTF8StringEncoding]
+                            : nil;
+    if (piece != nil) {
+      [lossy appendString:piece];
+      p += len;
+    } else {
+      [lossy appendString:@"\uFFFD"];
+      ++p;
+    }
+  }
+  return lossy;
 }
 
 /** Rejects with the error's code and message and returns YES; returns NO on success. */

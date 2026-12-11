@@ -6,12 +6,15 @@
  * `promise.reject(e.code, e.message)` and never parses error text. A success throws nothing
  * and costs nothing.
  *
- * Call it on the JNI entry thread (FindClass resolves the app class loader there), then return
- * from the entry point at once.
+ * The class is looked up once (JniCodedInit, from JNI_OnLoad) and kept as a global ref, so a
+ * throw from a native-attached thread cannot hit NoClassDefFoundError. Return from the entry
+ * point at once after a throw.
  */
 
 #include <jni.h>
 
+#include <atomic>
+#include <mutex>
 #include <string>
 
 #include "../common/SoError.h"
@@ -21,9 +24,78 @@ namespace sherpaonnx {
 
 inline constexpr const char *kNativeCodedExceptionClass = "com/sherpaonnx/errors/NativeCodedException";
 
+namespace jni_coded_detail {
+inline std::atomic<bool> g_ready{false};
+inline std::mutex g_initMutex;
+inline jclass g_class = nullptr;  // global ref
+inline jmethodID g_ctor = nullptr;
+}  // namespace jni_coded_detail
+
 /**
- * Throws `new <exceptionClass>(String code, String message)`. Does nothing when an exception is
- * already pending; when the class or constructor cannot be found that lookup error stays pending.
+ * Caches a global ref of the exception class and its `(String, String)` constructor, so a throw
+ * does no lookup. Call it from JNI_OnLoad (the loading class's loader sees the app class); a
+ * throw that finds the cache empty tries it once more on the entry thread. Returns false, with
+ * the lookup error pending, when the class or constructor is missing.
+ */
+inline bool JniCodedInit(JNIEnv *env) {
+  using namespace jni_coded_detail;
+  if (g_ready.load(std::memory_order_acquire)) return true;
+  if (env == nullptr) return false;
+  std::lock_guard<std::mutex> lock(g_initMutex);
+  if (g_ready.load(std::memory_order_relaxed)) return true;
+  jclass local = env->FindClass(kNativeCodedExceptionClass);
+  if (local == nullptr) return false;  // NoClassDefFoundError is pending
+  jmethodID ctor = env->GetMethodID(local, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
+  if (ctor == nullptr) {
+    env->DeleteLocalRef(local);
+    return false;  // NoSuchMethodError is pending
+  }
+  jclass global = static_cast<jclass>(env->NewGlobalRef(local));
+  env->DeleteLocalRef(local);
+  if (global == nullptr) return false;
+  g_class = global;
+  g_ctor = ctor;
+  g_ready.store(true, std::memory_order_release);
+  return true;
+}
+
+namespace jni_coded_detail {
+/** Builds and throws `new <cls>(code, message)`; cleans up and leaves the error pending on failure. */
+inline void NewAndThrow(JNIEnv *env, jclass cls, jmethodID ctor, const char *code,
+                        const std::string &message) {
+  jstring jcode = NewJStringUtf8(env, code != nullptr ? code : "");
+  if (jcode == nullptr) return;  // OutOfMemoryError is pending
+  jstring jmsg = NewJStringUtf8(env, message);
+  if (jmsg == nullptr) {
+    env->DeleteLocalRef(jcode);
+    return;
+  }
+  jobject ex = env->NewObject(cls, ctor, jcode, jmsg);
+  if (ex != nullptr) {
+    env->Throw(static_cast<jthrowable>(ex));
+    env->DeleteLocalRef(ex);
+  }
+  env->DeleteLocalRef(jcode);
+  env->DeleteLocalRef(jmsg);
+}
+}  // namespace jni_coded_detail
+
+/**
+ * Throws `new NativeCodedException(String code, String message)`. Does nothing when an
+ * exception is already pending. With the class cached (JniCodedInit) the failure path does no
+ * lookup, so it is safe on any attached thread.
+ */
+inline void JniThrowCoded(JNIEnv *env, const char *code, const std::string &message) {
+  if (env == nullptr || env->ExceptionCheck()) return;
+  if (!JniCodedInit(env)) return;
+  jni_coded_detail::NewAndThrow(env, jni_coded_detail::g_class, jni_coded_detail::g_ctor, code,
+                                message);
+}
+
+/**
+ * Same for another exception class with a `(String, String)` constructor. Looks the class up on
+ * each call, so call it on a JNI entry thread (FindClass resolves the app class loader there).
+ * When the class or constructor cannot be found that lookup error stays pending.
  */
 inline void JniThrowCodedAs(JNIEnv *env, const char *exceptionClass, const char *code,
                             const std::string &message) {
@@ -31,15 +103,7 @@ inline void JniThrowCodedAs(JNIEnv *env, const char *exceptionClass, const char 
   jclass cls = env->FindClass(exceptionClass);
   if (cls == nullptr) return;  // NoClassDefFoundError is pending
   jmethodID ctor = env->GetMethodID(cls, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
-  if (ctor != nullptr) {
-    jstring jcode = NewJStringUtf8(env, code != nullptr ? code : "");
-    jstring jmsg = NewJStringUtf8(env, message);
-    jobject ex = env->NewObject(cls, ctor, jcode, jmsg);
-    if (ex != nullptr) env->Throw(static_cast<jthrowable>(ex));
-    if (jcode) env->DeleteLocalRef(jcode);
-    if (jmsg) env->DeleteLocalRef(jmsg);
-    if (ex) env->DeleteLocalRef(ex);
-  }
+  if (ctor != nullptr) jni_coded_detail::NewAndThrow(env, cls, ctor, code, message);
   env->DeleteLocalRef(cls);
 }
 
@@ -48,13 +112,11 @@ inline void JniThrowCodedAs(JNIEnv *env, const char *exceptionClass, const char 
 /** Throws `NativeCodedException(code, message)`; returns false (nothing thrown) on success. */
 inline bool so_throw_coded(JNIEnv *env, const SoError &error) {
   if (!error) return false;
-  sherpaonnx::JniThrowCodedAs(env, sherpaonnx::kNativeCodedExceptionClass, error.code,
-                              error.message);
+  sherpaonnx::JniThrowCoded(env, error.code, error.message);
   return true;
 }
 
 /** Same for a caught `SoCodedError`. */
 inline void so_throw_coded(JNIEnv *env, const SoCodedError &error) {
-  sherpaonnx::JniThrowCodedAs(env, sherpaonnx::kNativeCodedExceptionClass, error.code().c_str(),
-                              error.message());
+  sherpaonnx::JniThrowCoded(env, error.code().c_str(), error.message());
 }
