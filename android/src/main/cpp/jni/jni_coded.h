@@ -29,10 +29,12 @@ inline std::atomic<bool> g_ready{false};
 inline std::mutex g_initMutex;
 inline jclass g_class = nullptr;  // global ref
 inline jmethodID g_ctor = nullptr;
+/** `(code, message, bufferId, bufferRole, bufferKind)`: a failed buffer check of a start. */
+inline jmethodID g_ctorBuffer = nullptr;
 }  // namespace jni_coded_detail
 
 /**
- * Caches a global ref of the exception class and its `(String, String)` constructor, so a throw
+ * Caches a global ref of the exception class and its two constructors, so a throw
  * does no lookup. Call it from JNI_OnLoad (the loading class's loader sees the app class); a
  * throw that finds the cache empty tries it once more on the entry thread. Returns false, with
  * the lookup error pending, when the class or constructor is missing.
@@ -46,7 +48,13 @@ inline bool JniCodedInit(JNIEnv *env) {
   jclass local = env->FindClass(kNativeCodedExceptionClass);
   if (local == nullptr) return false;  // NoClassDefFoundError is pending
   jmethodID ctor = env->GetMethodID(local, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V");
-  if (ctor == nullptr) {
+  jmethodID ctorBuffer =
+      ctor == nullptr
+          ? nullptr
+          : env->GetMethodID(local, "<init>",
+                             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+                             "Ljava/lang/String;Ljava/lang/String;)V");
+  if (ctor == nullptr || ctorBuffer == nullptr) {
     env->DeleteLocalRef(local);
     return false;  // NoSuchMethodError is pending
   }
@@ -55,6 +63,7 @@ inline bool JniCodedInit(JNIEnv *env) {
   if (global == nullptr) return false;
   g_class = global;
   g_ctor = ctor;
+  g_ctorBuffer = ctorBuffer;
   g_ready.store(true, std::memory_order_release);
   return true;
 }
@@ -77,6 +86,30 @@ inline void NewAndThrow(JNIEnv *env, jclass cls, jmethodID ctor, const char *cod
   }
   env->DeleteLocalRef(jcode);
   env->DeleteLocalRef(jmsg);
+}
+
+/** Throws `new NativeCodedException(code, message, bufferId, bufferRole, bufferKind)`. */
+inline void NewAndThrowBuffer(JNIEnv *env, const SoError &error) {
+  jstring parts[5] = {};
+  parts[0] = NewJStringUtf8(env, error.code != nullptr ? error.code : "");
+  if (parts[0] != nullptr) parts[1] = NewJStringUtf8(env, error.message);
+  if (parts[1] != nullptr) parts[2] = NewJStringUtf8(env, error.bufferId);
+  if (parts[2] != nullptr) parts[3] = NewJStringUtf8(env, error.bufferRole);
+  if (parts[3] != nullptr) {
+    parts[4] = NewJStringUtf8(env, error.bufferKind != nullptr ? error.bufferKind : "");
+  }
+  // A null part means OutOfMemoryError is pending.
+  if (parts[4] != nullptr) {
+    jobject ex =
+        env->NewObject(g_class, g_ctorBuffer, parts[0], parts[1], parts[2], parts[3], parts[4]);
+    if (ex != nullptr) {
+      env->Throw(static_cast<jthrowable>(ex));
+      env->DeleteLocalRef(ex);
+    }
+  }
+  for (jstring p : parts) {
+    if (p != nullptr) env->DeleteLocalRef(p);
+  }
 }
 }  // namespace jni_coded_detail
 
@@ -109,10 +142,19 @@ inline void JniThrowCodedAs(JNIEnv *env, const char *exceptionClass, const char 
 
 }  // namespace sherpaonnx
 
-/** Throws `NativeCodedException(code, message)`; returns false (nothing thrown) on success. */
+/**
+ * Throws `NativeCodedException(code, message)`, with the failing buffer (id, role, kind) when a
+ * start check failed; returns false (nothing thrown) on success.
+ */
 inline bool so_throw_coded(JNIEnv *env, const SoError &error) {
   if (!error) return false;
-  sherpaonnx::JniThrowCoded(env, error.code, error.message);
+  if (error.bufferRole == nullptr) {
+    sherpaonnx::JniThrowCoded(env, error.code, error.message);
+    return true;
+  }
+  if (env == nullptr || env->ExceptionCheck()) return true;
+  if (!sherpaonnx::JniCodedInit(env)) return true;
+  sherpaonnx::jni_coded_detail::NewAndThrowBuffer(env, error);
   return true;
 }
 

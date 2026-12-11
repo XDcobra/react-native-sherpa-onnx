@@ -47,7 +47,7 @@ enum class BufKind : uint8_t {
   OfflineSeg,
   Invalid
 };
-/** Only for the message (and later userInfo). */
+/** Only for the message and SoError::bufferRole (userInfo.bufferRole). */
 enum class Role : uint8_t { In, Out, Aux };
 
 }  // namespace sherpaonnx::buf
@@ -92,7 +92,10 @@ BufFail txt_open_live_cursor(const std::string &id, sobuf::Need need,
 // Start validation: one spec per buffer, one code table per module.
 // ---------------------------------------------------------------------------------------------
 
-/** The codes of one module (or of one role of a module while today's codes differ per role). */
+/**
+ * The codes of one module: one code per condition, whatever buffer failed (the role travels in
+ * the message and in SoError::bufferRole / bufferKind / bufferId).
+ */
 struct StartCodes {
   const char *notFound;
   const char *kindMismatch;
@@ -127,10 +130,10 @@ struct BufSpec {
   /** An empty id skips the buffer (the lease slot stays empty). */
   bool optional = false;
   /**
-   * Codes for this buffer instead of the module table. Only for keeping today's per-role codes
-   * while starters migrate; the code rename drops it.
+   * Audio only: the index of an earlier audio spec whose buffer's sample rate this buffer must
+   * have (an output that follows its input's rate); -1 = none. Replaces expect.sampleRate.
    */
-  const StartCodes *codes = nullptr;
+  int rateOf = -1;
   /**
    * Live audio only: a role that takes a live or an offline audio buffer. The id is classified
    * first; when it names an offline audio buffer the slot is acquired as offline audio (no
@@ -221,8 +224,8 @@ class StartLease {
  * is reported (with specIndex) and the lease is reset. On success `*lease` holds every buffer.
  * A required spec with an empty id is NotFound. A malformed spec (cursor on a kind without
  * cursors, a state need on offline audio or segments, acceptOffline off live audio, a start
- * position without a live cursor or an offline buffer, more than kMaxSpecs) is Internal
- * (`PIPELINE_FAILED`). Success allocates nothing (no message, no code string).
+ * position without a live cursor or an offline buffer, a rateOf that names no earlier audio
+ * spec, more than kMaxSpecs) is Internal (`PIPELINE_FAILED`). Success allocates nothing (no message, no code string).
  */
 SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const std::string *ids,
                           size_t n, StartLease *lease);

@@ -149,12 +149,22 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
     return;
   }
 
-  if (audioInBufferId == nil || ![audioInBufferId hasPrefix:@"live_"]) {
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"audioInBufferId must be a live audio buffer (live_*)", nil);
+  // An id of another kind is DIARIZATION_BUFFER_KIND_MISMATCH (an existing buffer of another kind
+  // gets the same code from the shared check below), an empty one DIARIZATION_BUFFER_NOT_FOUND.
+  if (audioInBufferId == nil || audioInBufferId.length == 0) {
+    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"audioInBufferId is required", nil);
     return;
   }
-  if (segmentsOutBufferId == nil || ![segmentsOutBufferId hasPrefix:@"seg_live_"]) {
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"segmentsOutBufferId must be a live segment buffer (seg_live_*)", nil);
+  if (![audioInBufferId hasPrefix:@"live_"]) {
+    reject(@"DIARIZATION_BUFFER_KIND_MISMATCH", @"audioInBufferId must be a live audio buffer (live_*)", nil);
+    return;
+  }
+  if (segmentsOutBufferId == nil || segmentsOutBufferId.length == 0) {
+    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"segmentsOutBufferId is required", nil);
+    return;
+  }
+  if (![segmentsOutBufferId hasPrefix:@"seg_live_"]) {
+    reject(@"DIARIZATION_BUFFER_KIND_MISMATCH", @"segmentsOutBufferId must be a live segment buffer (seg_live_*)", nil);
     return;
   }
 

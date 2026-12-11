@@ -1,6 +1,8 @@
 package com.sherpaonnx.livePipeline
 
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxNativeLoader
 import com.sherpaonnx.audio.pipeline.AudioBufferNative
 import com.sherpaonnx.errors.NativeCodedException
@@ -41,8 +43,11 @@ internal data class LiveBufferSpec(
   val openCursor: Boolean = false,
   /** An empty id skips the buffer. */
   val optional: Boolean = false,
-  /** [com.sherpaonnx.errors.StartCodesId] of this buffer's codes; -1 = the start's table. */
-  val codesId: Int = -1,
+  /**
+   * Audio only: the index of an earlier audio buffer of the start whose sample rate this one must
+   * have (an output that follows its input's rate); -1 = none.
+   */
+  val rateOf: Int = -1,
   /** Expected channel count; 0 accepts any. */
   val channels: Int = 0,
   /** Live audio with a cursor: the lease also carries a pin of the entry for pinned drains. */
@@ -56,7 +61,8 @@ internal data class LiveBufferSpec(
 
 /**
  * The buffers of one starter, built once per feature. Its codes come from the C++ table of
- * [codesId]; no code string lives in Kotlin.
+ * [codesId] (one per module, [com.sherpaonnx.errors.StartCodesId]); no code string lives in
+ * Kotlin.
  */
 internal class LiveStartSpec(val codesId: Int, vararg buffers: LiveBufferSpec) {
   val buffers: List<LiveBufferSpec> = buffers.toList()
@@ -79,7 +85,7 @@ internal class LiveStartSpec(val codesId: Int, vararg buffers: LiveBufferSpec) {
       out[row + 3] = (sampleRates?.get(i) ?: 0).toLong()
       out[row + 4] = b.channels.toLong()
       out[row + 5] = flagsOf(b).toLong()
-      out[row + 6] = b.codesId.toLong()
+      out[row + 6] = b.rateOf.toLong()
       out[row + 7] = (startUs?.get(i) ?: NO_START_US).toRawBits()
     }
     return out
@@ -232,6 +238,23 @@ internal object LiveStart {
   @Volatile
   internal var native: Native = Jni
 
+  /** Builds the `userInfo` of a rejection; tests replace it (the RN map needs the native runtime). */
+  @Volatile
+  internal var newMap: () -> WritableMap = { Arguments.createMap() }
+
+  /**
+   * The `userInfo` of a failed buffer check: `bufferId`, `bufferRole` (`input`, `output`,
+   * `auxiliary`) and `bufferKind` (`liveAudio`, `liveText`, ...); null when [e] names no buffer.
+   */
+  fun userInfoOf(e: NativeCodedException): WritableMap? {
+    val role = e.bufferRole ?: return null
+    return newMap().apply {
+      putString("bufferId", e.bufferId ?: "")
+      putString("bufferRole", role)
+      putString("bufferKind", e.bufferKind ?: "")
+    }
+  }
+
   /**
    * Checks the buffers [ids] (one per [spec] buffer) and opens their cursors and pins, in one
    * native call. [sampleRates] holds the expected rate per buffer (0 = any), [startUs] the start
@@ -261,7 +284,8 @@ internal object LiveStart {
 /**
  * Runs [block] with the lease of a start whose buffers qualify, and closes the lease after it
  * (cursors not claimed by then are released). A buffer that does not qualify rejects [this]
- * with its code and message; [block] does not run.
+ * with its code and message and the buffer in `userInfo` ([LiveStart.userInfoOf]); [block] does
+ * not run.
  */
 internal inline fun Promise.withLiveStart(
   spec: LiveStartSpec,
@@ -274,7 +298,8 @@ internal inline fun Promise.withLiveStart(
     try {
       LiveStart.acquire(spec, ids, sampleRates, startUs)
     } catch (e: NativeCodedException) {
-      reject(e.code, e.message, e)
+      val userInfo = LiveStart.userInfoOf(e)
+      if (userInfo != null) reject(e.code, e.message, e, userInfo) else reject(e.code, e.message, e)
       return
     }
   try {

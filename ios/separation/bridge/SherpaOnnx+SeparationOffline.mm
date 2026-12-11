@@ -624,8 +624,7 @@ static NSString *const kOfflineSeparationOomMessage =
   std::vector<std::string> ids;
   specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::In});
   ids.push_back(audioInId);
-  specs.push_back({sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
-                   &so_start_codes::kSeparationSegment});
+  specs.push_back({sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any});
   ids.push_back(segmentBufferIdStr);
   for (const auto &outIdStr : audioOutIds) {
     specs.push_back({sobuf::BufKind::LiveAudio, sobuf::Role::Out});

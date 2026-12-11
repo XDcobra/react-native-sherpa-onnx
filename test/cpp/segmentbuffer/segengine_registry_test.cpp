@@ -134,7 +134,7 @@ TEST_F(SegEngineFixture, AttachToMovedLiveAudioIdAnswersInvalidated) {
 
   SegEngineInfoSnapshot unknown;
   EXPECT_FALSE(seg_engine_attach("live_unknown", "speech", policy, &unknown, &code, &error));
-  EXPECT_EQ(code, "SEGMENTATION_BUFFER_STATE_INVALID");
+  EXPECT_EQ(code, "SEGMENTATION_BUFFER_NOT_FOUND");
 
   // The moved id and the offline buffer it became are both released here.
   pa_release_buffer(bufferId);

@@ -426,7 +426,6 @@ internal class SherpaOnnxKwsHelper(
           LiveBufKind.LIVE_TEXT,
           LiveBufRole.OUT,
           LiveBufNeed.RECORDING,
-          codesId = StartCodesId.KwsTextOut,
         ),
       )
 

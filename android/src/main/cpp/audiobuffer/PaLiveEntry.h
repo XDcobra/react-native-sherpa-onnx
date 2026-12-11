@@ -194,11 +194,6 @@ inline thread_local bool pa_live_append_event_from_caller = false;
 
 // ==================== PaLiveEntry ====================
 
-/** Thrown by a worker that finds its live buffer moved or released (AUDIO_BUFFER_INVALIDATED). */
-struct PaBufferInvalidatedError : std::runtime_error {
-  using std::runtime_error::runtime_error;
-};
-
 struct PaLiveEntry {
   enum State { RECORDING, FINISHED };
   // Set once the storage is freed. Read and written under cursorMutex where it gates cursors.

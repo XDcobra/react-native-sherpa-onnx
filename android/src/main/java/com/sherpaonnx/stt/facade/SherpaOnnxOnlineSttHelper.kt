@@ -411,13 +411,12 @@ internal class SherpaOnnxOnlineSttHelper(
     /** Live audio in (cursor, recognizer rate) and live text out, both recording. */
     private val STT_START =
       LiveStartSpec(
-        StartCodesId.SttOnline,
+        StartCodesId.Stt,
         LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
         LiveBufferSpec(
           LiveBufKind.LIVE_TEXT,
           LiveBufRole.OUT,
           LiveBufNeed.RECORDING,
-          codesId = StartCodesId.SttOnlineTextOut,
         ),
       )
 

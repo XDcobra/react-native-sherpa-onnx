@@ -58,7 +58,7 @@
   }
   if (inputBufferId == nil || [inputBufferId length] == 0 ||
       outputBufferId == nil || [outputBufferId length] == 0) {
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND", @"inputBufferId and outputBufferId are required", nil);
+    reject(@"ENHANCEMENT_BUFFER_NOT_FOUND", @"inputBufferId and outputBufferId are required", nil);
     return;
   }
 
@@ -92,7 +92,7 @@
   };
   const std::string ids[] = {inputIdStr, outputIdStr};
   StartLease lease;
-  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kEnhancementOnline, specs, ids, 2, &lease),
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kEnhancement, specs, ids, 2, &lease),
                        reject)) {
     return;
   }

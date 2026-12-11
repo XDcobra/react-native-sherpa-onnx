@@ -601,14 +601,12 @@ static void FillSttModelPathsFromDict(
     // committed segments). In-roles first: audio in, segment in, text out.
     const BufSpec specs[] = {
         {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording},
-        {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
-         &so_start_codes::kSttOfflineLiveSegment},
-        {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
-         &so_start_codes::kSttOfflineLiveTextOut},
+        {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any},
+        {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
     };
     const std::string ids[] = {audioInIdStr, segmentBufferIdStr, textOutIdStr};
     StartLease lease;
-    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kSttOfflineLive, specs, ids, 3, &lease),
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kStt, specs, ids, 3, &lease),
                          reject)) {
         return;
     }

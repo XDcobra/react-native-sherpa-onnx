@@ -8,8 +8,7 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 /**
  * A streaming pipeline starts on a recording live input and a recording live output; a
  * finalized buffer rejects the start with the module's `*_BUFFER_NOT_RECORDING` code on both
- * platforms. The offline-engine live overloads (STT, punctuation) reject with the module's
- * `*_INVALID_ARGUMENT` on both platforms.
+ * platforms.
  */
 describe('live pipeline starters require recording buffers', () => {
   it('exposes the diarization code', () => {
@@ -49,9 +48,10 @@ describe('live pipeline starters require recording buffers', () => {
   it('the start tables carry the module codes', () => {
     expect(tableOf('kVad')).toBe('VAD_BUFFER_NOT_RECORDING');
     expect(tableOf('kDiarization')).toBe('DIARIZATION_BUFFER_NOT_RECORDING');
-    expect(tableOf('kEnhancementOnline')).toBe(
-      'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING'
-    );
+    expect(tableOf('kEnhancement')).toBe('ENHANCEMENT_BUFFER_NOT_RECORDING');
+    expect(tableOf('kStt')).toBe('STT_BUFFER_NOT_RECORDING');
+    expect(tableOf('kPunctuation')).toBe('PUNCTUATION_BUFFER_NOT_RECORDING');
+    expect(tableOf('kTts')).toBe('TTS_BUFFER_NOT_RECORDING');
   });
 
   it('Android VAD, streaming diarization and enhancement need a recording input and output', () => {
@@ -84,7 +84,7 @@ describe('live pipeline starters require recording buffers', () => {
     expect(
       iosNeeds(
         read('ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm'),
-        'kEnhancementOnline'
+        'kEnhancement'
       )
     ).toBe(2);
     // The shared check reads a segment buffer's state under the entry lock.
@@ -118,16 +118,6 @@ describe('live pipeline starters require recording buffers', () => {
 
   it('offline STT and punctuation live overloads and TTS live need recording text and audio on both platforms', () => {
     const J = 'android/src/main/java/com/sherpaonnx/';
-    // Same tables on both platforms: offline STT and punctuation keep their *_INVALID_ARGUMENT.
-    expect(tableOf('kSttOfflineLive')).toBe('STT_INVALID_ARGUMENT');
-    expect(tableOf('kSttOfflineLiveTextOut')).toBe('STT_INVALID_ARGUMENT');
-    expect(tableOf('kPunctuationOfflineLive')).toBe(
-      'PUNCTUATION_INVALID_ARGUMENT'
-    );
-    expect(tableOf('kTtsLive')).toBe('TTS_PIPELINE_BUFFER_NOT_RECORDING');
-    expect(tableOf('kTtsLiveAudioOut')).toBe(
-      'TTS_PIPELINE_BUFFER_NOT_RECORDING'
-    );
     expect(
       kotlinNeeds(
         read(`${J}stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt`),
@@ -148,17 +138,15 @@ describe('live pipeline starters require recording buffers', () => {
         'TTS_LIVE_START'
       )
     ).toBe(2);
-    expect(
-      iosNeeds(read('ios/stt/bridge/SherpaOnnx+STT.mm'), 'kSttOfflineLive')
-    ).toBe(2);
+    expect(iosNeeds(read('ios/stt/bridge/SherpaOnnx+STT.mm'), 'kStt')).toBe(2);
     expect(
       iosNeeds(
         read('ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm'),
-        'kPunctuationOfflineLive'
+        'kPunctuation'
       )
     ).toBe(2);
     expect(
-      iosNeeds(read('ios/tts/bridge/SherpaOnnx+TTSOnline.mm'), 'kTtsLive')
+      iosNeeds(read('ios/tts/bridge/SherpaOnnx+TTSOnline.mm'), 'kTts')
     ).toBe(2);
   });
 

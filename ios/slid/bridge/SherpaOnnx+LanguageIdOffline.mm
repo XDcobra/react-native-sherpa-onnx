@@ -112,7 +112,7 @@ namespace {
     return;
   }
   if (audioBufferId == nil || [audioBufferId length] == 0) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND", @"audioBufferId is required", nil);
+    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND", @"audioBufferId is required", nil);
     return;
   }
 
@@ -148,7 +148,7 @@ namespace {
   std::string errCode;
   std::string errMsg;
   if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND",
+    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
            [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
            nil);
     return;
@@ -268,15 +268,15 @@ namespace {
     return;
   }
   if (audioInId == nil || [audioInId length] == 0) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND", @"audioInId is required", nil);
+    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND", @"audioInId is required", nil);
     return;
   }
   if (segmentsInId == nil || [segmentsInId length] == 0) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND", @"segmentsInId is required", nil);
+    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND", @"segmentsInId is required", nil);
     return;
   }
   if (segmentsOutId == nil || [segmentsOutId length] == 0) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND", @"segmentsOutId is required", nil);
+    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND", @"segmentsOutId is required", nil);
     return;
   }
 
@@ -317,7 +317,7 @@ namespace {
   std::string errCode;
   std::string errMsg;
   if (!pa_get_offline_metadata(audioInIdStr, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND",
+    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
            [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInId],
            nil);
     return;
@@ -334,7 +334,7 @@ namespace {
     std::lock_guard<std::mutex> lock(g_seg_mutex);
     auto itIn = g_seg_offline.find(segmentsInIdStr);
     if (itIn == g_seg_offline.end() || !itIn->second) {
-      reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND",
+      reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
              [NSString stringWithFormat:@"Offline segment buffer not found: %@", segmentsInId],
              nil);
       return;
@@ -343,7 +343,7 @@ namespace {
 
     auto itOut = g_seg_offline.find(segmentsOutIdStr);
     if (itOut == g_seg_offline.end() || !itOut->second) {
-      reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND",
+      reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
              [NSString stringWithFormat:@"Offline segment buffer not found: %@", segmentsOutId],
              nil);
       return;
@@ -471,7 +471,7 @@ namespace {
         std::lock_guard<std::mutex> lock(g_seg_mutex);
         auto itOut = g_seg_offline.find(segmentsOutIdStr);
         if (itOut == g_seg_offline.end() || !itOut->second) {
-          reject(@"LANGUAGE_ID_AUDIO_BUFFER_NOT_FOUND",
+          reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
                  [NSString stringWithFormat:@"Offline segment buffer not found: %@", segmentsOutId],
                  nil);
           return;

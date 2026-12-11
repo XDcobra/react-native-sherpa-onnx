@@ -216,12 +216,12 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
   if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
-    reject(@"KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
+    reject(@"KWS_BUFFER_NOT_FOUND",
            @"Input live audio buffer id is required", nil);
     return;
   }
   if (textOutLiveBufferId == nil || [textOutLiveBufferId length] == 0) {
-    reject(@"KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND",
+    reject(@"KWS_BUFFER_NOT_FOUND",
            @"Output live text buffer id is required", nil);
     return;
   }
@@ -250,8 +250,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   const BufSpec specs[] = {
       {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
        {modelSampleRate, 0}, /*openCursor=*/true},
-      {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
-       &so_start_codes::kKwsTextOut},
+      {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
   };
   const std::string ids[] = {inputBufferKey, outputBufferKey};
   StartLease lease;

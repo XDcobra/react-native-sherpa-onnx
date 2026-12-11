@@ -126,7 +126,7 @@ describe('LiveStart row ABI between C++ and Kotlin', () => {
     expect(kotlinConst('FLAG_ACCEPT_OFFLINE')).toBe(
       wireConst('kFlagAcceptOffline')
     );
-    // Column order: kind, role, need, rate, channels, flags, codes id, start time bits.
+    // Column order: kind, role, need, rate, channels, flags, rate-of, start time bits.
     const cols = [
       'kColKind',
       'kColRole',
@@ -134,10 +134,11 @@ describe('LiveStart row ABI between C++ and Kotlin', () => {
       'kColSampleRate',
       'kColChannels',
       'kColFlags',
-      'kColCodes',
+      'kColRateOf',
       'kColStartUs',
     ].map(wireConst);
     expect(cols).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(wireSource).not.toContain('kColCodes');
     const pack = /out\[row\] = b\.kind[\s\S]*?out\[row \+ 7\] = [^\n]+/.exec(
       liveStartKotlin
     )?.[0];
@@ -152,7 +153,7 @@ describe('LiveStart row ABI between C++ and Kotlin', () => {
     expect(order[3]![1]).toContain('sampleRates');
     expect(order[4]![1]).toBe('b.channels.toLong()');
     expect(order[5]![1]).toContain('flagsOf(b)');
-    expect(order[6]![1]).toBe('b.codesId.toLong()');
+    expect(order[6]![1]).toBe('b.rateOf.toLong()');
     expect(order[7]![1]).toContain('toRawBits()');
     // Result columns: cursor, rate, kind, pin, start sample.
     expect(

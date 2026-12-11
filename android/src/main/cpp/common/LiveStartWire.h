@@ -9,9 +9,10 @@
  *
  * Row: kind (sobuf::BufKind), role (sobuf::Role), need (sobuf::Need), expected sample rate
  * (0 = any), expected channels (0 = any), flags (kFlagCursor | kFlagOptional | kFlagPin |
- * kFlagAcceptOffline), codes id (StartCodesId of this buffer, -1 = the start's own table), start
- * position (the IEEE-754 bits of BufSpec::startUs, a double in microseconds; negative or NaN =
- * none).
+ * kFlagAcceptOffline), rate-of (BufSpec::rateOf: the index of an earlier audio buffer whose
+ * sample rate this one must have, -1 = none), start position (the IEEE-754 bits of
+ * BufSpec::startUs, a double in microseconds; negative or NaN = none). The codes are the start's
+ * module table (one per start).
  *
  * Result: one row of kResultStride int64 per buffer: the cursor id (-1 when none), the sample
  * rate of an audio buffer (0 for other kinds or an empty optional slot), the kind the slot
@@ -47,7 +48,7 @@ inline constexpr size_t kColNeed = 2;
 inline constexpr size_t kColSampleRate = 3;
 inline constexpr size_t kColChannels = 4;
 inline constexpr size_t kColFlags = 5;
-inline constexpr size_t kColCodes = 6;
+inline constexpr size_t kColRateOf = 6;
 inline constexpr size_t kColStartUs = 7;
 
 /** Column indices of a result row. */
@@ -75,7 +76,8 @@ using UnpinLiveFn = void (*)(int64_t handle);
 /**
  * Decodes `n` rows of `packed` (packedLen values) into `out`. Returns an Internal error
  * (`PIPELINE_FAILED`, specIndex set) for a malformed row: a wrong length, an enum value out of
- * range, unknown flags, a negative or oversized rate or channel count, or an unknown codes id.
+ * range, unknown flags, a negative or oversized rate or channel count, or a rate-of below -1 or
+ * not before its own row.
  * kFlagPin is a bridge flag: it is checked by Acquire, not stored in BufSpec.
  */
 SoError DecodeSpecs(const int64_t *packed, size_t packedLen, size_t n, BufSpec *out);

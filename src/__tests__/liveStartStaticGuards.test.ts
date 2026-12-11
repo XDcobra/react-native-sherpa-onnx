@@ -1,0 +1,241 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
+const root = path.resolve(__dirname, '..', '..');
+const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(path.join(root, dir), {
+    withFileTypes: true,
+  })) {
+    const p = `${dir}/${e.name}`;
+    if (e.isDirectory()) walk(p, out);
+    else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
+
+const J = 'android/src/main/java/com/sherpaonnx';
+
+/**
+ * The bridge layers a pipeline start lives in: Kotlin facades, the TTS coordinator, the PCM
+ * player, the iOS bridges and the iOS PCM player.
+ */
+const BRIDGE_FILES = [
+  ...walk(J).filter(
+    (f) =>
+      f.endsWith('.kt') &&
+      (/\/facade\//.test(f) ||
+        f.startsWith(`${J}/tts/core/`) ||
+        f.startsWith(`${J}/pcm/`))
+  ),
+  ...walk('ios').filter(
+    (f) =>
+      /\.(mm|h)$/.test(f) && (/\/bridge\//.test(f) || f.startsWith('ios/pcm/'))
+  ),
+].sort();
+
+/** An own live lookup, state read or buffer code literal: the shared C++ check owns these. */
+const FORBIDDEN = [
+  'PipelineAudioRegistry.getLive(',
+  'TextPipelineRegistry.getLive(',
+  'SegmentPipelineRegistry.getLive(',
+  '.state != ',
+  'pa_get_live_entry(',
+  'g_pa_live.find(',
+  'txt_get_live_entry(',
+  'seg_get_live_entry(',
+  'rejectMissingBuffer(',
+  '_BUFFER_NOT_FOUND"',
+];
+
+/**
+ * The uses that stay, per file and token: APIs that are not pipeline starts (offline features,
+ * the generic audio / text / segment buffer API, alignment, the PCM drain's liveness check) and
+ * the argument checks of a start (an empty or wrongly prefixed id, ahead of the shared check).
+ * The numbers may only go down: a new use fails here.
+ */
+const ALLOWED: Record<string, Record<string, number>> = {
+  [`${J}/alignment/facade/SherpaOnnxAlignmentHelper.kt`]: {
+    'PipelineAudioRegistry.getLive(': 1,
+    'TextPipelineRegistry.getLive(': 1,
+  },
+  [`${J}/pcm/PcmPlayerService.kt`]: { '_BUFFER_NOT_FOUND"': 1 },
+  [`${J}/speakerembedding/facade/SherpaOnnxSpeakerEmbeddingHelper.kt`]: {
+    '_BUFFER_NOT_FOUND"': 1,
+  },
+  [`${J}/stt/facade/SherpaOnnxSttHelper.kt`]: {
+    'PipelineAudioRegistry.getLive(': 1,
+  },
+  [`${J}/vad/facade/SherpaOnnxVadHelper.kt`]: {
+    'SegmentPipelineRegistry.getLive(': 1,
+  },
+  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': {
+    'g_pa_live.find(': 1,
+    '_BUFFER_NOT_FOUND"': 3,
+  },
+  'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': {
+    'pa_get_live_entry(': 1,
+    'g_pa_live.find(': 6,
+    '_BUFFER_NOT_FOUND"': 4,
+  },
+  'ios/audio/bridge/SherpaOnnx+PipelineAudioMic.mm': {
+    'g_pa_live.find(': 1,
+    '_BUFFER_NOT_FOUND"': 1,
+  },
+  'ios/audio-tagging/bridge/SherpaOnnx+AudioTagging.mm': {
+    '_BUFFER_NOT_FOUND"': 3,
+  },
+  'ios/diarization/bridge/SherpaOnnx+DiarizationOffline.mm': {
+    '_BUFFER_NOT_FOUND"': 4,
+  },
+  'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm': {
+    '_BUFFER_NOT_FOUND"': 4,
+  },
+  'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm': {
+    '_BUFFER_NOT_FOUND"': 6,
+  },
+  'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm': {
+    '_BUFFER_NOT_FOUND"': 1,
+  },
+  'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm': { '_BUFFER_NOT_FOUND"': 2 },
+  'ios/pcm/SherpaOnnx+PcmPlayer.mm': {
+    'pa_get_live_entry(': 1,
+    '_BUFFER_NOT_FOUND"': 1,
+  },
+  'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm': {
+    '_BUFFER_NOT_FOUND"': 2,
+  },
+  'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': {
+    'seg_get_live_entry(': 2,
+    '_BUFFER_NOT_FOUND"': 5,
+  },
+  'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm': {
+    '_BUFFER_NOT_FOUND"': 6,
+  },
+  'ios/slid/bridge/SherpaOnnx+LanguageIdOffline.mm': {
+    '_BUFFER_NOT_FOUND"': 10,
+  },
+  'ios/speaker-embedding/bridge/SherpaOnnx+SpeakerEmbeddingInference.mm': {
+    '_BUFFER_NOT_FOUND"': 11,
+  },
+  'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm': { '_BUFFER_NOT_FOUND"': 2 },
+  'ios/stt/bridge/SherpaOnnx+STT.mm': {
+    'pa_get_live_entry(': 1,
+    '_BUFFER_NOT_FOUND"': 2,
+  },
+  'ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm': {
+    'txt_get_live_entry(': 1,
+    '_BUFFER_NOT_FOUND"': 1,
+  },
+  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 4 },
+  'ios/tts/bridge/SherpaOnnx+TTSOnline.mm': { '_BUFFER_NOT_FOUND"': 2 },
+  'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 2 },
+};
+
+/** Error-text parsing (a code read out of a message); only CodedSplit may do it. */
+const PARSERS = [
+  'Regex("^(',
+  'NSRegularExpression',
+  'substringBefore(":")',
+  "find(':')",
+];
+/** Today's parsers outside CodedSplit, per file (the buffer API and offline sites, P6). */
+const PARSERS_ALLOWED: Record<string, number> = {
+  [`${J}/SherpaOnnxModule.kt`]: 17,
+  [`${J}/audio/pipeline/StreamingPipelineRegistry.kt`]: 1,
+  [`${J}/audiomix/AudioMixService.kt`]: 1,
+  [`${J}/audiopeaks/AudioPeaksService.kt`]: 1,
+  [`${J}/errors/ProviderErrors.kt`]: 1,
+  [`${J}/segment/pipeline/SegmentPipelineRegistry.kt`]: 1,
+  [`${J}/text/pipeline/TextPipelineRegistry.kt`]: 1,
+  'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': 7,
+  'ios/livePipeline/OfflineLivePipelineWorker.mm': 1,
+  'ios/pcm/SherpaOnnx+PcmPlayer.mm': 1,
+  'ios/pipeline/core/SherpaOnnx+StreamingPipeline.h': 1,
+  'ios/provider/SherpaProviderErrors.h': 1,
+  'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': 4,
+  'ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm': 1,
+};
+
+const count = (src: string, needle: string) => src.split(needle).length - 1;
+
+describe('pipeline starts leave buffer checks to the shared C++', () => {
+  it('no bridge looks a live buffer up or writes a buffer code beyond the listed uses', () => {
+    const found: Record<string, Record<string, number>> = {};
+    for (const file of BRIDGE_FILES) {
+      const src = read(file);
+      const hits: Record<string, number> = {};
+      for (const needle of FORBIDDEN) {
+        const n = count(src, needle);
+        if (n > 0) hits[needle] = n;
+      }
+      if (Object.keys(hits).length > 0) found[file] = hits;
+    }
+    expect(found).toEqual(ALLOWED);
+  });
+
+  it('no Kotlin or iOS code parses error text for a code beyond the listed uses', () => {
+    const found: Record<string, number> = {};
+    const files = [...walk(J), ...walk('ios')].filter((f) =>
+      /\.(kt|mm|h|cpp)$/.test(f)
+    );
+    for (const file of files) {
+      const src = read(file);
+      const n = PARSERS.reduce((sum, p) => sum + count(src, p), 0);
+      if (n > 0) found[file] = n;
+    }
+    expect(found).toEqual(PARSERS_ALLOWED);
+  });
+
+  it('the old per-starter helpers are gone', () => {
+    expect(
+      fs.existsSync(path.join(root, `${J}/audio/pipeline/LiveLookupFailure.kt`))
+    ).toBe(false);
+    expect(read(`${J}/audio/pipeline/PipelineAudioRegistry.kt`)).not.toContain(
+      'fun rejectMissingBuffer('
+    );
+    expect(
+      read('android/src/main/cpp/audiobuffer/PaLiveEntry.h')
+    ).not.toContain('PaBufferInvalidatedError');
+  });
+
+  it('the segmentation engine checks its buffer through the shared start check', () => {
+    const seg = read('android/src/main/cpp/segmentbuffer/SegEngine.cpp');
+    expect(seg).toContain('buf_acquire_start(');
+    expect(seg).toContain('StartCodesId::Segmentation');
+    expect(seg).not.toContain('pa_is_live_invalidated(');
+  });
+
+  it('a moved live buffer has one message tail on every path', () => {
+    const tail = ' was moved into an offline buffer and is no longer valid';
+    expect(read('android/src/main/cpp/common/SoError.h')).toContain(tail);
+    for (const file of [
+      `${J}/SherpaOnnxModule.kt`,
+      `${J}/audio/pipeline/PipelineAudioRegistry.kt`,
+    ]) {
+      const src = read(file);
+      expect(src).not.toContain('was transferred and is invalidated');
+      expect(src).toContain(tail);
+    }
+  });
+
+  it.each([
+    'stt/streamingTypes.ts',
+    'stt/types.ts',
+    'kws/types.ts',
+    'language-identification/types.ts',
+    'audio-tagging/types.ts',
+    'speaker-identification/types.ts',
+    'enhancement/types.ts',
+    'enhancement/streamingTypes.ts',
+    'separation/types.ts',
+    'vad/types.ts',
+    'diarization/streamingTypes.ts',
+    'tts/types.ts',
+    'pcm/pcmPlayer.ts',
+    'segment/index.ts',
+  ])('documents the moved code in %s', (file) => {
+    expect(read(`src/${file}`)).toContain('`AUDIO_BUFFER_INVALIDATED`');
+  });
+});

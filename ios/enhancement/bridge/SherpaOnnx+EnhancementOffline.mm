@@ -474,14 +474,13 @@ static NSString *const kOfflineEnhancementOomMessage =
   // segments). In-roles first: audio in, segment in, audio out.
   const BufSpec specs[] = {
     {sobuf::BufKind::LiveAudio, sobuf::Role::In},
-    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
-     &so_start_codes::kEnhancementOfflineLiveSegment},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any},
     {sobuf::BufKind::LiveAudio, sobuf::Role::Out},
   };
   const std::string ids[] = {audioInId, segmentBufferIdStr, audioOutId};
   StartLease lease;
   if (SoRejectIfFailed(
-          buf_acquire_start(so_start_codes::kEnhancementOfflineLive, specs, ids, 3, &lease),
+          buf_acquire_start(so_start_codes::kEnhancement, specs, ids, 3, &lease),
           reject)) {
     return;
   }

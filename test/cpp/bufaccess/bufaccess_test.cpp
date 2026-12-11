@@ -323,23 +323,28 @@ TEST(StartCodesTest, MovedIsAlwaysInvalidatedAndSpecErrorsArePipelineFailed) {
   EXPECT_STREQ(so_start_code(kTestCodes, BufFail::Internal), "PIPELINE_FAILED");
 }
 
-TEST(StartCodesTest, TodaysTablesAreCompleteAndIndexable) {
+TEST(StartCodesTest, ModuleTablesAreCompleteAndIndexable) {
   for (int i = 0; i < static_cast<int>(StartCodesId::Count); ++i) {
     const StartCodes *t = so_start_codes_for(i);
     ASSERT_NE(t, nullptr) << i;
     EXPECT_TRUE(so_start_codes_complete(*t)) << i;
+    // One module per table: every code carries the same <MODULE>_ prefix.
+    const std::string nf(t->notFound);
+    const std::string module = nf.substr(0, nf.size() - std::string("_BUFFER_NOT_FOUND").size());
+    EXPECT_EQ(nf, module + "_BUFFER_NOT_FOUND") << i;
+    EXPECT_EQ(std::string(t->kindMismatch), module + "_BUFFER_KIND_MISMATCH") << i;
+    EXPECT_EQ(std::string(t->notRecording), module + "_BUFFER_NOT_RECORDING") << i;
+    EXPECT_EQ(std::string(t->sampleRate), module + "_SAMPLE_RATE_MISMATCH") << i;
+    EXPECT_EQ(std::string(t->channels), module + "_CHANNEL_COUNT_MISMATCH") << i;
+    EXPECT_EQ(module.find("_PIPELINE"), std::string::npos) << i;
   }
   EXPECT_EQ(so_start_codes_for(-1), nullptr);
   EXPECT_EQ(so_start_codes_for(static_cast<int>(StartCodesId::Count)), nullptr);
-  // Spot checks against today's starters.
-  EXPECT_STREQ(so_start_codes_for(StartCodesId::Vad).notRecording, "VAD_BUFFER_NOT_RECORDING");
-  EXPECT_STREQ(so_start_codes_for(StartCodesId::SttOnline).notFound,
-               "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND");
-  EXPECT_STREQ(so_start_codes_for(StartCodesId::SttOnlineTextOut).notFound,
-               "STT_PIPELINE_TEXT_BUFFER_NOT_FOUND");
-  EXPECT_STREQ(so_start_codes_for(StartCodesId::PunctuationOnline).notFound,
-               "TEXT_BUFFER_KIND_MISMATCH");
-  EXPECT_STREQ(so_start_codes_for(StartCodesId::PcmPlayer).channels, "PCM_PLAYER_INVALID_CONFIG");
+  EXPECT_STREQ(so_start_codes_for(StartCodesId::Stt).notFound, "STT_BUFFER_NOT_FOUND");
+  EXPECT_STREQ(so_start_codes_for(StartCodesId::PcmPlayer).channels,
+               "PCM_PLAYER_CHANNEL_COUNT_MISMATCH");
+  EXPECT_STREQ(so_start_codes_for(StartCodesId::Segmentation).notFound,
+               "SEGMENTATION_BUFFER_NOT_FOUND");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -514,17 +519,43 @@ TEST_F(BufAccessFixture, PrecedenceIsSpecOrderThenNotFoundKindStateRateChannels)
   }
 }
 
-TEST_F(BufAccessFixture, PerSpecCodesOverrideTheModuleTable) {
+TEST_F(BufAccessFixture, AFailureNamesTheBufferAndItsRole) {
+  const std::string in = LiveAudio();
   const BufSpec specs[] = {
       {BufKind::LiveAudio, Role::In, Need::Recording},
-      {BufKind::LiveText, Role::Out, Need::Recording, {}, false, false,
-       &so_start_codes_for(StartCodesId::SttOnlineTextOut)},
+      {BufKind::LiveText, Role::Out, Need::Recording},
   };
-  const std::string ids[] = {LiveAudio(), "txt_missing"};
+  const std::string ids[] = {in, "txt_missing"};
   StartLease lease;
-  const SoError err = buf_acquire_start(so_start_codes_for(StartCodesId::SttOnline), specs, ids, 2,
+  const SoError err = buf_acquire_start(so_start_codes_for(StartCodesId::Stt), specs, ids, 2,
                                         &lease);
-  EXPECT_STREQ(err.code, "STT_PIPELINE_TEXT_BUFFER_NOT_FOUND");
+  // One code per condition: the text output answers the module's not-found code too.
+  EXPECT_STREQ(err.code, "STT_BUFFER_NOT_FOUND");
+  EXPECT_EQ(err.specIndex, 1);
+  EXPECT_EQ(err.bufferId, "txt_missing");
+  EXPECT_STREQ(err.bufferRole, "output");
+  EXPECT_STREQ(err.bufferKind, "liveText");
+  EXPECT_EQ(err.message, "Output live text buffer not found: txt_missing");
+
+  const std::string missing[] = {"live_missing", "txt_missing"};
+  const SoError first = buf_acquire_start(so_start_codes_for(StartCodesId::Stt), specs, missing,
+                                          2, &lease);
+  EXPECT_STREQ(first.code, "STT_BUFFER_NOT_FOUND");
+  EXPECT_STREQ(first.bufferRole, "input");
+  EXPECT_STREQ(first.bufferKind, "liveAudio");
+  EXPECT_EQ(first.bufferId, "live_missing");
+
+  // A spec error names no buffer.
+  const BufSpec bad{BufKind::OfflineSeg, Role::Aux, Need::Recording};
+  const SoError spec = buf_acquire_start(kTestCodes, &bad, &in, 1, &lease);
+  EXPECT_STREQ(spec.code, "PIPELINE_FAILED");
+  EXPECT_EQ(spec.bufferRole, nullptr);
+  EXPECT_TRUE(spec.bufferId.empty());
+
+  // Success names none either.
+  const SoError ok = buf_acquire_start(kTestCodes, specs, &in, 1, &lease);
+  EXPECT_FALSE(ok);
+  EXPECT_EQ(ok.bufferRole, nullptr);
 }
 
 TEST_F(BufAccessFixture, OptionalEmptyIdIsSkippedRequiredEmptyIdIsNotFound) {

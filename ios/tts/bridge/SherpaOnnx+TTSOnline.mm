@@ -76,11 +76,11 @@ static std::mutex g_tts_pipeline_mutex;
         return;
     }
     if (!textInLiveBufferId || [textInLiveBufferId length] == 0) {
-        reject(@"TTS_PIPELINE_TEXT_BUFFER_NOT_FOUND", @"Input live text buffer id is required", nil);
+        reject(@"TTS_BUFFER_NOT_FOUND", @"Input live text buffer id is required", nil);
         return;
     }
     if (!audioOutLiveBufferId || [audioOutLiveBufferId length] == 0) {
-        reject(@"TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND", @"Output live audio buffer id is required", nil);
+        reject(@"TTS_BUFFER_NOT_FOUND", @"Output live audio buffer id is required", nil);
         return;
     }
 
@@ -124,13 +124,12 @@ static std::mutex g_tts_pipeline_mutex;
     const BufSpec specs[] = {
         {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording},
         {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false,
-         /*optional=*/true, &so_start_codes::kTtsLiveSegment},
-        {sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording, {ttsSampleRate, 0},
-         false, false, &so_start_codes::kTtsLiveAudioOut},
+         /*optional=*/true},
+        {sobuf::BufKind::LiveAudio, sobuf::Role::Out, sobuf::Need::Recording, {ttsSampleRate, 0}},
     };
     const std::string ids[] = {textBufferKey, segmentBufferKey, audioBufferKey};
     StartLease lease;
-    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kTtsLive, specs, ids, 3, &lease),
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kTts, specs, ids, 3, &lease),
                          reject)) {
         return;
     }

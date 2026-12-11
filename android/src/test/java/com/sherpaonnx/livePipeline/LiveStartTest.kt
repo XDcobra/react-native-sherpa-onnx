@@ -4,6 +4,7 @@ import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.StartCodesId
 import org.junit.After
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.JavaOnlyMap
 import com.facebook.react.bridge.WritableMap
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -14,8 +15,11 @@ import org.junit.Test
 
 /** The packed start, and which cursors the lease gives back (with a fake native side). */
 class LiveStartTest {
-  private class FakeNative(private val result: LongArray?, private val failCode: String? = null) :
-    LiveStart.Native {
+  private class FakeNative(
+    private val result: LongArray?,
+    private val failCode: String? = null,
+    private val failRole: String? = null,
+  ) : LiveStart.Native {
     var codesId = -1
     var specs = LongArray(0)
     var ids = emptyArray<String>()
@@ -27,7 +31,13 @@ class LiveStartTest {
       this.codesId = codesId
       this.specs = specs
       this.ids = ids
-      if (failCode != null) throw NativeCodedException(failCode, "no such buffer")
+      if (failCode != null) {
+        throw if (failRole == null) {
+          NativeCodedException(failCode, "no such buffer")
+        } else {
+          NativeCodedException(failCode, "no such buffer", ids[0], failRole, "liveAudio")
+        }
+      }
       return result!!
     }
 
@@ -52,7 +62,7 @@ class LiveStartTest {
 
   private val spec =
     LiveStartSpec(
-      StartCodesId.SttOnline,
+      StartCodesId.Stt,
       LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
       LiveBufferSpec(
         LiveBufKind.LIVE_TEXT,
@@ -60,21 +70,23 @@ class LiveStartTest {
         LiveBufNeed.RECORDING,
         openCursor = true,
         optional = true,
-        codesId = StartCodesId.SttOnlineTextOut,
         channels = 1,
       ),
     )
 
   private lateinit var saved: LiveStart.Native
+  private lateinit var savedMap: () -> WritableMap
 
   @Before
   fun keepNative() {
     saved = LiveStart.native
+    savedMap = LiveStart.newMap
   }
 
   @After
   fun restoreNative() {
     LiveStart.native = saved
+    LiveStart.newMap = savedMap
   }
 
   @Test
@@ -82,14 +94,14 @@ class LiveStartTest {
     val fake = FakeNative(audioText)
     LiveStart.native = fake
     LiveStart.acquire(spec, arrayOf("live_a", "txt_b"), intArrayOf(16000, 0))
-    assertEquals(StartCodesId.SttOnline, fake.codesId)
+    assertEquals(StartCodesId.Stt, fake.codesId)
     val none = (-1.0).toRawBits()
     assertArrayEquals(
       longArrayOf(
         LiveBufKind.LIVE_AUDIO.toLong(), LiveBufRole.IN.toLong(), LiveBufNeed.RECORDING.toLong(),
         16000, 0, 1, -1, none,
         LiveBufKind.LIVE_TEXT.toLong(), LiveBufRole.OUT.toLong(), LiveBufNeed.RECORDING.toLong(),
-        0, 1, 3, StartCodesId.SttOnlineTextOut.toLong(), none,
+        0, 1, 3, -1, none,
       ),
       fake.specs,
     )
@@ -125,12 +137,12 @@ class LiveStartTest {
 
   @Test
   fun aBufferThatDoesNotQualifyThrowsTheNativeCode() {
-    LiveStart.native = FakeNative(null, failCode = "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND")
+    LiveStart.native = FakeNative(null, failCode = "STT_BUFFER_NOT_FOUND")
     try {
       LiveStart.acquire(spec, arrayOf("live_x", "txt_b"))
       fail("expected a coded failure")
     } catch (e: NativeCodedException) {
-      assertEquals("STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND", e.code)
+      assertEquals("STT_BUFFER_NOT_FOUND", e.code)
     }
   }
 
@@ -167,7 +179,7 @@ class LiveStartTest {
   fun theSpecKeepsItsBuffersInOrder() {
     assertEquals(2, spec.buffers.size)
     assertEquals(LiveBufKind.LIVE_AUDIO, spec.buffers[0].kind)
-    assertEquals(StartCodesId.SttOnlineTextOut, spec.buffers[1].codesId)
+    assertEquals(LiveBufRole.OUT, spec.buffers[1].role)
   }
 
   private val pcmSpec =
@@ -238,6 +250,8 @@ class LiveStartTest {
   /** Records what a start answers its caller. */
   private class RecordingPromise : Promise {
     val rejectCodes = ArrayList<String?>()
+    /** The userInfo of each coded rejection (null when none was given). */
+    val userInfos = ArrayList<WritableMap?>()
     var resolved = false
 
     override fun resolve(value: Any?) {
@@ -254,6 +268,7 @@ class LiveStartTest {
 
     override fun reject(code: String, message: String?, throwable: Throwable?) {
       rejectCodes.add(code)
+      userInfos.add(null)
     }
 
     override fun reject(throwable: Throwable) {
@@ -278,6 +293,7 @@ class LiveStartTest {
 
     override fun reject(code: String?, message: String?, throwable: Throwable?, userInfo: WritableMap?) {
       rejectCodes.add(code)
+      userInfos.add(userInfo)
     }
 
     @Deprecated("Prefer passing a module-specific error code to JS.")
@@ -288,12 +304,26 @@ class LiveStartTest {
 
   @Test
   fun withLiveStartRejectsOnACodedFailureAndRunsNothing() {
-    LiveStart.native = FakeNative(null, failCode = "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND")
+    LiveStart.native = FakeNative(null, failCode = "STT_BUFFER_NOT_FOUND")
     val promise = RecordingPromise()
     var ran = false
     promise.withLiveStart(spec, arrayOf("live_x", "txt_b")) { ran = true }
-    assertEquals(listOf<String?>("STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND"), promise.rejectCodes)
+    assertEquals(listOf<String?>("STT_BUFFER_NOT_FOUND"), promise.rejectCodes)
+    assertEquals(listOf<WritableMap?>(null), promise.userInfos)
     assertTrue(!ran)
+  }
+
+  @Test
+  fun withLiveStartPutsTheFailingBufferIntoUserInfo() {
+    LiveStart.native = FakeNative(null, failCode = "STT_BUFFER_NOT_FOUND", failRole = "input")
+    LiveStart.newMap = { JavaOnlyMap() }
+    val promise = RecordingPromise()
+    promise.withLiveStart(spec, arrayOf("live_x", "txt_b")) { fail("must not run") }
+    assertEquals(listOf<String?>("STT_BUFFER_NOT_FOUND"), promise.rejectCodes)
+    val info = promise.userInfos.single()!!
+    assertEquals("live_x", info.getString("bufferId"))
+    assertEquals("input", info.getString("bufferRole"))
+    assertEquals("liveAudio", info.getString("bufferKind"))
   }
 
   @Test

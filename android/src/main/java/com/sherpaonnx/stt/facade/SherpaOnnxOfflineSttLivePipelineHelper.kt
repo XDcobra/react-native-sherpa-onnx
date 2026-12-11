@@ -117,14 +117,13 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
      */
     private val STT_OFFLINE_LIVE_START =
       LiveStartSpec(
-        StartCodesId.SttOfflineLive,
+        StartCodesId.Stt,
         LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN, LiveBufNeed.RECORDING),
-        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN, codesId = StartCodesId.SttOfflineLiveSegment),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         LiveBufferSpec(
           LiveBufKind.LIVE_TEXT,
           LiveBufRole.OUT,
           LiveBufNeed.RECORDING,
-          codesId = StartCodesId.SttOfflineLiveTextOut,
         ),
       )
   }

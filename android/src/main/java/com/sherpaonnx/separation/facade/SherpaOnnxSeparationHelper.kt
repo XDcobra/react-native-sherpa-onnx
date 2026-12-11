@@ -748,7 +748,7 @@ internal class SherpaOnnxSeparationHelper(
       LiveStartSpec(
         StartCodesId.Separation,
         LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.IN),
-        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN, codesId = StartCodesId.SeparationSegment),
+        LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         *Array(stems) { LiveBufferSpec(LiveBufKind.LIVE_AUDIO, LiveBufRole.OUT) },
       )
 

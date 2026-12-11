@@ -34,7 +34,6 @@ SoError DecodeSpecs(const int64_t *packed, size_t packedLen, size_t n, BufSpec *
     const int64_t role = row[kColRole];
     const int64_t need = row[kColNeed];
     const int64_t flags = row[kColFlags];
-    const int64_t codesId = row[kColCodes];
     if (kind < 0 || kind >= static_cast<int64_t>(BufKind::Invalid)) {
       return WireError(i, "unknown buffer kind");
     }
@@ -46,12 +45,9 @@ SoError DecodeSpecs(const int64_t *packed, size_t packedLen, size_t n, BufSpec *
     if (!IntInRange(row[kColSampleRate]) || !IntInRange(row[kColChannels])) {
       return WireError(i, "negative or oversized sample rate or channel count");
     }
-    const StartCodes *codes = nullptr;
-    if (codesId != -1) {
-      codes = codesId < 0 || codesId > std::numeric_limits<int>::max()
-                  ? nullptr
-                  : so_start_codes_for(static_cast<int>(codesId));
-      if (codes == nullptr) return WireError(i, "unknown codes id");
+    const int64_t rateOf = row[kColRateOf];
+    if (rateOf < -1 || rateOf >= static_cast<int64_t>(i)) {
+      return WireError(i, "rate-of must name an earlier buffer");
     }
     BufSpec spec{static_cast<BufKind>(kind), static_cast<Role>(role), static_cast<Need>(need)};
     spec.expect.sampleRate = static_cast<int>(row[kColSampleRate]);
@@ -59,7 +55,7 @@ SoError DecodeSpecs(const int64_t *packed, size_t packedLen, size_t n, BufSpec *
     spec.openCursor = (flags & kFlagCursor) != 0;
     spec.optional = (flags & kFlagOptional) != 0;
     spec.acceptOffline = (flags & kFlagAcceptOffline) != 0;
-    spec.codes = codes;
+    spec.rateOf = static_cast<int>(rateOf);
     std::memcpy(&spec.startUs, &row[kColStartUs], sizeof spec.startUs);
     out[i] = spec;
   }

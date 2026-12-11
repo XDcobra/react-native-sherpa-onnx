@@ -42,7 +42,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     /** Live text in (segment cursor) and live text out, both recording. */
     private val PUNCTUATION_ONLINE_START =
       LiveStartSpec(
-        StartCodesId.PunctuationOnline,
+        StartCodesId.Punctuation,
         LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.IN, LiveBufNeed.RECORDING, openCursor = true),
         LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )

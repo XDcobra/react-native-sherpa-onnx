@@ -1,6 +1,6 @@
 /**
  * The packed start of the Android bridge (common/LiveStartWire.h): row decoding, its malformed
- * rows, and Acquire with the starter tables the cursor starters use (today's codes per role, the
+ * rows, and Acquire with the module tables of the starters (one code per condition, the
  * moved code, the rate check, the cursors handed out and the ones left behind).
  */
 #include "AudioRegistry.h"
@@ -34,10 +34,10 @@ constexpr int64_t Id(StartCodesId id) { return static_cast<int64_t>(id); }
 /** One packed row (LiveStartWire.h column order). */
 std::array<int64_t, kSpecStride> Row(BufKind kind, Role role, Need need, int64_t rate = 0,
                                      int64_t channels = 0, int64_t flags = 0,
-                                     int64_t codes = -1, double startUs = -1.0) {
+                                     double startUs = -1.0, int64_t rateOf = -1) {
   int64_t start = 0;
   std::memcpy(&start, &startUs, sizeof start);
-  return {K(kind), R(role), N(need), rate, channels, flags, codes, start};
+  return {K(kind), R(role), N(need), rate, channels, flags, rateOf, start};
 }
 
 std::vector<int64_t> Pack(std::initializer_list<std::array<int64_t, kSpecStride>> rows) {
@@ -109,8 +109,7 @@ class LiveStartWireFixture : public ::testing::Test {
 TEST(LiveStartWireDecode, DecodesEveryColumn) {
   const auto packed = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Recording, 16000, 1, kFlagCursor),
-      Row(BufKind::LiveText, Role::Out, Need::Any, 0, 0, kFlagOptional,
-          Id(StartCodesId::SttOnlineTextOut)),
+      Row(BufKind::LiveText, Role::Out, Need::Any, 0, 0, kFlagOptional),
   });
   BufSpec specs[2];
   ASSERT_FALSE(DecodeSpecs(packed.data(), packed.size(), 2, specs));
@@ -121,21 +120,19 @@ TEST(LiveStartWireDecode, DecodesEveryColumn) {
   EXPECT_EQ(specs[0].expect.channels, 1);
   EXPECT_TRUE(specs[0].openCursor);
   EXPECT_FALSE(specs[0].optional);
-  EXPECT_EQ(specs[0].codes, nullptr);
   EXPECT_EQ(specs[1].kind, BufKind::LiveText);
   EXPECT_EQ(specs[1].role, Role::Out);
   EXPECT_EQ(specs[1].need, Need::Any);
   EXPECT_FALSE(specs[1].openCursor);
   EXPECT_TRUE(specs[1].optional);
-  EXPECT_EQ(specs[1].codes, &so_start_codes::kSttOnlineTextOut);
 }
 
 TEST(LiveStartWireDecode, DecodesAcceptOfflineAndTheExactStartTime) {
   const auto packed = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 1,
-          kFlagCursor | kFlagPin | kFlagAcceptOffline, -1, 62.5),
+          kFlagCursor | kFlagPin | kFlagAcceptOffline, 62.5),
       Row(BufKind::LiveAudio, Role::In, Need::Any),
-      Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 0, 0, -1, std::nan("")),
+      Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 0, 0, std::nan("")),
   });
   BufSpec specs[3];
   ASSERT_FALSE(DecodeSpecs(packed.data(), packed.size(), 3, specs));
@@ -162,9 +159,8 @@ TEST(LiveStartWireDecode, RejectsMalformedRows) {
       {"rate", {0, 0, 0, -1, 0, 0, -1, 0}},
       {"rate above int", {0, 0, 0, int64_t{1} << 40, 0, 0, -1, 0}},
       {"channels", {0, 0, 0, 0, -2, 0, -1, 0}},
-      {"codes id", {0, 0, 0, 0, 0, 0, Id(StartCodesId::Count), 0}},
-      {"codes id below -1", {0, 0, 0, 0, 0, 0, -2, 0}},
-      {"codes id above int", {0, 0, 0, 0, 0, 0, int64_t{1} << 40, 0}},
+      {"rate-of below -1", {0, 0, 0, 0, 0, 0, -2, 0}},
+      {"rate-of not before its row", {0, 0, 0, 0, 0, 0, 1, 0}},
   };
   for (const auto &c : cases) {
     const auto ok = Row(BufKind::LiveAudio, Role::In, Need::Any);
@@ -188,7 +184,7 @@ TEST(LiveStartWireDecode, RejectsALengthThatDoesNotMatchTheIds) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Acquire with the cursor starters' tables
+// Acquire with the module tables
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(LiveStartWireFixture, AcquireReturnsCursorAndRateAndLeavesTheCursorWithTheLease) {
@@ -196,8 +192,7 @@ TEST_F(LiveStartWireFixture, AcquireReturnsCursorAndRateAndLeavesTheCursorWithTh
   const std::string out = LiveText();
   const auto packed = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Recording, 16000, 0, kFlagCursor),
-      Row(BufKind::LiveText, Role::Out, Need::Recording, 0, 0, 0,
-          Id(StartCodesId::SttOnlineTextOut)),
+      Row(BufKind::LiveText, Role::Out, Need::Recording),
   });
   const std::string ids[] = {in, out};
   int64_t result[2 * kResultStride] = {};
@@ -205,7 +200,7 @@ TEST_F(LiveStartWireFixture, AcquireReturnsCursorAndRateAndLeavesTheCursorWithTh
   ASSERT_NE(live, nullptr);
   {
     StartLease lease;
-    ASSERT_FALSE(Acquire(Id(StartCodesId::SttOnline), packed.data(), packed.size(), ids, 2, &lease,
+    ASSERT_FALSE(Acquire(Id(StartCodesId::Stt), packed.data(), packed.size(), ids, 2, &lease,
                          result));
     EXPECT_GE(result[kResCursor], 0);
     EXPECT_EQ(result[kResSampleRate], 16000);
@@ -245,12 +240,11 @@ TEST_F(LiveStartWireFixture, AClaimedCursorOutlivesTheLease) {
   EXPECT_TRUE(Move(in, &code)) << code;
 }
 
-TEST_F(LiveStartWireFixture, PerRoleCodesKeepTodaysStrings) {
+TEST_F(LiveStartWireFixture, EveryRoleAnswersTheModuleCodeAndNamesItself) {
   const std::string in = LiveAudio(16000);
   const auto stt = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Recording, 16000, 0, kFlagCursor),
-      Row(BufKind::LiveText, Role::Out, Need::Recording, 0, 0, 0,
-          Id(StartCodesId::SttOnlineTextOut)),
+      Row(BufKind::LiveText, Role::Out, Need::Recording),
   });
   int64_t result[2 * kResultStride] = {};
   struct Case {
@@ -258,11 +252,16 @@ TEST_F(LiveStartWireFixture, PerRoleCodesKeepTodaysStrings) {
     std::string inId;
     std::string outId;
     const char *code;
+    const char *role;
+    const char *kind;
   };
   const Case cases[] = {
-      {StartCodesId::SttOnline, "live_missing", "txt_live_missing",
-       "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND"},
-      {StartCodesId::SttOnline, in, "txt_live_missing", "STT_PIPELINE_TEXT_BUFFER_NOT_FOUND"},
+      {StartCodesId::Stt, "live_missing", "txt_live_missing", "STT_BUFFER_NOT_FOUND", "input",
+       "liveAudio"},
+      {StartCodesId::Stt, in, "txt_live_missing", "STT_BUFFER_NOT_FOUND", "output", "liveText"},
+      {StartCodesId::Kws, in, "txt_live_missing", "KWS_BUFFER_NOT_FOUND", "output", "liveText"},
+      // An id of another kind: the text out role names a live audio buffer.
+      {StartCodesId::Kws, in, in, "KWS_BUFFER_KIND_MISMATCH", "output", "liveText"},
   };
   for (const auto &c : cases) {
     const std::string ids[] = {c.inId, c.outId};
@@ -270,17 +269,10 @@ TEST_F(LiveStartWireFixture, PerRoleCodesKeepTodaysStrings) {
     const SoError err =
         Acquire(Id(c.table), stt.data(), stt.size(), ids, 2, &lease, result);
     EXPECT_STREQ(err.code, c.code) << c.inId << " / " << c.outId;
+    EXPECT_STREQ(err.bufferRole, c.role) << c.inId << " / " << c.outId;
+    EXPECT_STREQ(err.bufferKind, c.kind) << c.inId << " / " << c.outId;
     EXPECT_EQ(pa_get_live_entry(in)->activeCursorCount(), 0);
   }
-  // KWS: the text out role has its own not-found code, like STT.
-  const auto kws = Pack({
-      Row(BufKind::LiveAudio, Role::In, Need::Recording, 16000, 0, kFlagCursor),
-      Row(BufKind::LiveText, Role::Out, Need::Recording, 0, 0, 0, Id(StartCodesId::KwsTextOut)),
-  });
-  const std::string ids[] = {in, "txt_live_missing"};
-  StartLease lease;
-  EXPECT_STREQ(Acquire(Id(StartCodesId::Kws), kws.data(), kws.size(), ids, 2, &lease, result).code,
-               "KWS_PIPELINE_TEXT_BUFFER_NOT_FOUND");
 }
 
 TEST_F(LiveStartWireFixture, RateStateAndMovedUseTheTable) {
@@ -288,16 +280,15 @@ TEST_F(LiveStartWireFixture, RateStateAndMovedUseTheTable) {
   const std::string out = LiveText();
   const auto stt = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Recording, 16000, 0, kFlagCursor),
-      Row(BufKind::LiveText, Role::Out, Need::Recording, 0, 0, 0,
-          Id(StartCodesId::SttOnlineTextOut)),
+      Row(BufKind::LiveText, Role::Out, Need::Recording),
   });
   int64_t result[2 * kResultStride] = {};
   {
     const std::string ids[] = {wrongRate, out};
     StartLease lease;
-    const SoError err = Acquire(Id(StartCodesId::SttOnline), stt.data(), stt.size(), ids, 2,
+    const SoError err = Acquire(Id(StartCodesId::Stt), stt.data(), stt.size(), ids, 2,
                                 &lease, result);
-    EXPECT_STREQ(err.code, "STT_PIPELINE_SAMPLE_RATE_MISMATCH");
+    EXPECT_STREQ(err.code, "STT_SAMPLE_RATE_MISMATCH");
     EXPECT_EQ(pa_get_live_entry(wrongRate)->activeCursorCount(), 0);
   }
   const std::string finished = LiveAudio(16000);
@@ -305,23 +296,23 @@ TEST_F(LiveStartWireFixture, RateStateAndMovedUseTheTable) {
   {
     const std::string ids[] = {finished, out};
     StartLease lease;
-    EXPECT_STREQ(Acquire(Id(StartCodesId::SttOnline), stt.data(), stt.size(), ids, 2, &lease,
+    EXPECT_STREQ(Acquire(Id(StartCodesId::Stt), stt.data(), stt.size(), ids, 2, &lease,
                          result)
                      .code,
-                 "STT_PIPELINE_BUFFER_NOT_RECORDING");
+                 "STT_BUFFER_NOT_RECORDING");
   }
   std::string code;
   ASSERT_TRUE(Move(finished, &code)) << code;
   {
     const std::string ids[] = {finished, out};
     StartLease lease;
-    const SoError err = Acquire(Id(StartCodesId::SttOnline), stt.data(), stt.size(), ids, 2,
+    const SoError err = Acquire(Id(StartCodesId::Stt), stt.data(), stt.size(), ids, 2,
                                 &lease, result);
     EXPECT_STREQ(err.code, "AUDIO_BUFFER_INVALIDATED");
     EXPECT_EQ(err.message, "Input live audio buffer " + finished +
                                " was moved into an offline buffer and is no longer valid");
   }
-  // Enhancement online reports a rate mismatch with its own code on both platforms.
+  // Enhancement reports a rate mismatch with its module code.
   const auto enh = Pack({
       Row(BufKind::LiveAudio, Role::In, Need::Recording, 16000, 0, kFlagCursor),
       Row(BufKind::LiveAudio, Role::Out, Need::Recording),
@@ -329,10 +320,10 @@ TEST_F(LiveStartWireFixture, RateStateAndMovedUseTheTable) {
   const std::string audioOut = LiveAudio(16000);
   const std::string ids[] = {wrongRate, audioOut};
   StartLease lease;
-  EXPECT_STREQ(Acquire(Id(StartCodesId::EnhancementOnline), enh.data(), enh.size(), ids, 2, &lease,
+  EXPECT_STREQ(Acquire(Id(StartCodesId::Enhancement), enh.data(), enh.size(), ids, 2, &lease,
                        result)
                    .code,
-               "ENHANCEMENT_PIPELINE_SAMPLE_RATE_MISMATCH");
+               "ENHANCEMENT_SAMPLE_RATE_MISMATCH");
 }
 
 TEST_F(LiveStartWireFixture, SegmentAndTextCursorStarters) {
@@ -356,8 +347,8 @@ TEST_F(LiveStartWireFixture, SegmentAndTextCursorStarters) {
                          result));
     EXPECT_GE(result[0], 0);
   }
-  // Punctuation online: a missing text buffer is a kind mismatch today, a finalized one an
-  // invalid state; the input gets a segment cursor.
+  // Punctuation online: the module's not-found and not-recording codes; the input gets a
+  // segment cursor.
   const std::string tin = LiveText();
   const std::string tout = LiveText();
   const auto punct = Pack({
@@ -367,15 +358,15 @@ TEST_F(LiveStartWireFixture, SegmentAndTextCursorStarters) {
   {
     const std::string ids[] = {tin, "txt_live_missing"};
     StartLease lease;
-    EXPECT_STREQ(Acquire(Id(StartCodesId::PunctuationOnline), punct.data(), punct.size(), ids, 2,
+    EXPECT_STREQ(Acquire(Id(StartCodesId::Punctuation), punct.data(), punct.size(), ids, 2,
                          &lease, result)
                      .code,
-                 "TEXT_BUFFER_KIND_MISMATCH");
+                 "PUNCTUATION_BUFFER_NOT_FOUND");
   }
   {
     const std::string ids[] = {tin, tout};
     StartLease lease;
-    ASSERT_FALSE(Acquire(Id(StartCodesId::PunctuationOnline), punct.data(), punct.size(), ids, 2,
+    ASSERT_FALSE(Acquire(Id(StartCodesId::Punctuation), punct.data(), punct.size(), ids, 2,
                          &lease, result));
     EXPECT_GE(result[0], 0);
     EXPECT_EQ(result[1], 0);
@@ -384,10 +375,10 @@ TEST_F(LiveStartWireFixture, SegmentAndTextCursorStarters) {
   ASSERT_TRUE(txt_finalize_live(tout, &err)) << err;
   const std::string ids[] = {tin, tout};
   StartLease lease;
-  EXPECT_STREQ(Acquire(Id(StartCodesId::PunctuationOnline), punct.data(), punct.size(), ids, 2,
+  EXPECT_STREQ(Acquire(Id(StartCodesId::Punctuation), punct.data(), punct.size(), ids, 2,
                        &lease, result)
                    .code,
-               "TEXT_INVALID_STATE");
+               "PUNCTUATION_BUFFER_NOT_RECORDING");
 }
 
 TEST_F(LiveStartWireFixture, AnUnknownStartTableIsAnInternalError) {
@@ -420,7 +411,7 @@ void TestUnpin(int64_t handle) {
 
 std::array<int64_t, kSpecStride> PcmRow(double startUs = -1.0) {
   return Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 1,
-             kFlagCursor | kFlagPin | kFlagAcceptOffline, -1, startUs);
+             kFlagCursor | kFlagPin | kFlagAcceptOffline, startUs);
 }
 
 }  // namespace
@@ -520,7 +511,7 @@ TEST_F(LiveStartWireFixture, AMovedOrUnknownIdKeepsTheLiveCodes) {
   EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), packed.data(), packed.size(), &unknown, 1,
                        &lease, result, &TestPin, &TestUnpin)
                    .code,
-               "AUDIO_BUFFER_NOT_FOUND");
+               "PCM_PLAYER_BUFFER_NOT_FOUND");
   EXPECT_EQ(g_pins, 0);
 }
 
@@ -544,7 +535,7 @@ TEST_F(LiveStartWireFixture, AFinishedLiveIdIsAcceptedAndAChannelMismatchIsRefus
   EXPECT_STREQ(Acquire(Id(StartCodesId::PcmPlayer), stereo.data(), stereo.size(), &id, 1, &lease,
                        result, &TestPin, &TestUnpin)
                    .code,
-               "PCM_PLAYER_INVALID_CONFIG");
+               "PCM_PLAYER_CHANNEL_COUNT_MISMATCH");
   EXPECT_EQ(g_pins, 0);
   EXPECT_EQ(pa_get_live_entry(id)->activeCursorCount(), 0);
 }
@@ -586,7 +577,7 @@ TEST_F(LiveStartWireFixture, AFailedPinLeavesNoCursorBehind) {
 TEST_F(LiveStartWireFixture, AStartPositionNeedsALiveCursorOrAnOfflineBuffer) {
   const std::string in = LiveAudio(16000);
   const auto packed =
-      Pack({Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 0, 0, -1, 1000.0)});
+      Pack({Row(BufKind::LiveAudio, Role::In, Need::Any, 0, 0, 0, 1000.0)});
   int64_t result[kResultStride] = {};
   StartLease lease;
   EXPECT_STREQ(
@@ -596,5 +587,50 @@ TEST_F(LiveStartWireFixture, AStartPositionNeedsALiveCursorOrAnOfflineBuffer) {
   const std::string tin = LiveText();
   EXPECT_STREQ(
       Acquire(Id(StartCodesId::Vad), text.data(), text.size(), &tin, 1, &lease, result).code,
+      "PIPELINE_FAILED");
+}
+
+TEST_F(LiveStartWireFixture, AnOutputFollowsTheRateOfItsInput) {
+  const std::string in = LiveAudio(16000);
+  const std::string seg = LiveSeg();
+  const std::string same = LiveAudio(16000);
+  const std::string other = LiveAudio(48000);
+  // Separation-like: audio in, segment in, audio out at the input's rate (rate-of 0).
+  const auto packed = Pack({
+      Row(BufKind::LiveAudio, Role::In, Need::Recording),
+      Row(BufKind::LiveSeg, Role::In, Need::Any),
+      Row(BufKind::LiveAudio, Role::Out, Need::Recording, 0, 0, 0, -1.0, 0),
+  });
+  BufSpec specs[3];
+  ASSERT_FALSE(DecodeSpecs(packed.data(), packed.size(), 3, specs));
+  EXPECT_EQ(specs[0].rateOf, -1);
+  EXPECT_EQ(specs[2].rateOf, 0);
+  int64_t result[3 * kResultStride] = {};
+  {
+    const std::string ids[] = {in, seg, same};
+    StartLease lease;
+    EXPECT_FALSE(Acquire(Id(StartCodesId::Separation), packed.data(), packed.size(), ids, 3, &lease,
+                         result));
+  }
+  {
+    const std::string ids[] = {in, seg, other};
+    StartLease lease;
+    const SoError err = Acquire(Id(StartCodesId::Separation), packed.data(), packed.size(), ids, 3,
+                                &lease, result);
+    EXPECT_STREQ(err.code, "SEPARATION_SAMPLE_RATE_MISMATCH");
+    EXPECT_STREQ(err.bufferRole, "output");
+    EXPECT_EQ(err.message, "Output live audio buffer " + other +
+                               " has sample rate 48000 Hz, expected 16000 Hz");
+  }
+  // A rate-of that names the segment buffer is a malformed start.
+  const auto bad = Pack({
+      Row(BufKind::LiveAudio, Role::In, Need::Recording),
+      Row(BufKind::LiveSeg, Role::In, Need::Any),
+      Row(BufKind::LiveAudio, Role::Out, Need::Recording, 0, 0, 0, -1.0, 1),
+  });
+  const std::string ids[] = {in, seg, same};
+  StartLease lease;
+  EXPECT_STREQ(
+      Acquire(Id(StartCodesId::Separation), bad.data(), bad.size(), ids, 3, &lease, result).code,
       "PIPELINE_FAILED");
 }

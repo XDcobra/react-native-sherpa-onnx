@@ -605,7 +605,7 @@ extern "C" bool sherpaonnx_punct_online_has_instance(
   };
   const std::string ids[] = {inputBufferId.UTF8String ?: "", outputBufferId.UTF8String ?: ""};
   StartLease lease;
-  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kPunctuationOnline, specs, ids, 2, &lease),
+  if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kPunctuation, specs, ids, 2, &lease),
                        reject)) {
     return;
   }

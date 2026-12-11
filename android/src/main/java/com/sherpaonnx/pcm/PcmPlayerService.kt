@@ -10,7 +10,6 @@ import android.os.Build
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
-import com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.errors.StartCodesId
@@ -72,7 +71,7 @@ internal class PcmPlayerService(
         if (liveEntry == null && offlineEntry == null) {
           // Only an offline buffer can be missing here (released right after the check): a live one is
           // pinned by the lease and its handle is always found.
-          promise.reject(PipelineAudioErrorCodes.BUFFER_NOT_FOUND, "Audio buffer not found: $audioBufferId")
+          promise.reject(BUFFER_NOT_FOUND, "Audio buffer not found: $audioBufferId")
           return
         }
         val ch = 1
@@ -514,6 +513,8 @@ internal class PcmPlayerService(
 
   private companion object {
     const val TAG = "PcmPlayerService"
+    /** An offline buffer released between the shared check and the player (the check's code). */
+    const val BUFFER_NOT_FOUND = "PCM_PLAYER_BUFFER_NOT_FOUND"
     val nextIntentOrdinal = AtomicLong()
 
     /**

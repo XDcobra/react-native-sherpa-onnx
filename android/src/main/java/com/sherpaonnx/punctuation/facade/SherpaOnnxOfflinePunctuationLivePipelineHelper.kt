@@ -139,12 +139,11 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
      */
     private val PUNCTUATION_OFFLINE_LIVE_START =
       LiveStartSpec(
-        StartCodesId.PunctuationOfflineLive,
+        StartCodesId.Punctuation,
         LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.IN, LiveBufNeed.RECORDING),
         LiveBufferSpec(
           LiveBufKind.LIVE_SEG,
           LiveBufRole.IN,
-          codesId = StartCodesId.PunctuationOfflineLiveSegment,
         ),
         LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )

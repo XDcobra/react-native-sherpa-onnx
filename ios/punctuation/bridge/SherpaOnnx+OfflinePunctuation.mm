@@ -531,14 +531,13 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   // segments). In-roles first: text in, segment in, text out.
   const BufSpec specs[] = {
     {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording},
-    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
-     &so_start_codes::kPunctuationOfflineLiveSegment},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any},
     {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
   };
   const std::string ids[] = {textInIdStr, segmentBufferIdStr, textOutIdStr};
   StartLease lease;
   if (SoRejectIfFailed(
-          buf_acquire_start(so_start_codes::kPunctuationOfflineLive, specs, ids, 3, &lease),
+          buf_acquire_start(so_start_codes::kPunctuation, specs, ids, 3, &lease),
           reject)) {
     return;
   }

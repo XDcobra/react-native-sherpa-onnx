@@ -290,6 +290,39 @@ const char *RoleLabel(Role role) {
   return "Auxiliary";
 }
 
+// SoError::bufferRole / bufferKind (userInfo of the rejection): stable names for JS.
+const char *RoleName(Role role) {
+  switch (role) {
+    case Role::In:
+      return "input";
+    case Role::Out:
+      return "output";
+    case Role::Aux:
+      break;
+  }
+  return "auxiliary";
+}
+
+const char *KindName(BufKind kind) {
+  switch (kind) {
+    case BufKind::LiveAudio:
+      return "liveAudio";
+    case BufKind::OfflineAudio:
+      return "offlineAudio";
+    case BufKind::LiveText:
+      return "liveText";
+    case BufKind::OfflineText:
+      return "offlineText";
+    case BufKind::LiveSeg:
+      return "liveSegment";
+    case BufKind::OfflineSeg:
+      return "offlineSegment";
+    case BufKind::Invalid:
+      break;
+  }
+  return "invalid";
+}
+
 const char *KindLabel(BufKind kind) {
   switch (kind) {
     case BufKind::LiveAudio:
@@ -418,6 +451,24 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
       lease->reset();
       return SpecError(i, "offline audio and segment buffers have no state to require");
     }
+    if (spec.rateOf >= 0) {
+      // The rate of an earlier audio buffer of this start (an output that follows its input).
+      const bool audio = spec.kind == BufKind::LiveAudio || spec.kind == BufKind::OfflineAudio;
+      const size_t ref = static_cast<size_t>(spec.rateOf);
+      int refRate = 0;
+      if (audio && ref < i) {
+        if (auto live = lease->liveAudio(ref)) {
+          refRate = live->sampleRate;
+        } else if (auto offline = lease->offlineAudio(ref)) {
+          refRate = offline->sampleRate;
+        }
+      }
+      if (refRate <= 0) {
+        lease->reset();
+        return SpecError(i, "rateOf names no earlier audio buffer");
+      }
+      spec.expect.sampleRate = refRate;
+    }
 
     BufFail fail = BufFail::None;
     int rate = 0;
@@ -489,10 +540,14 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
     if (fail != BufFail::None) {
       SoError err;
       err.fail = fail;
-      err.code = so_start_code(spec.codes ? *spec.codes : codes, fail);
+      err.code = so_start_code(codes, fail);
       err.message = fail == BufFail::Internal ? std::string("Could not open a cursor on ") + id
                                               : FailureMessage(spec, id, fail, rate, channels);
       err.specIndex = static_cast<int>(i);
+      err.bufferId = id;
+      err.bufferRole = RoleName(spec.role);
+      // The kind the role asked for (an accept-offline role reports live audio).
+      err.bufferKind = KindName(specs[i].kind);
       lease->reset();
       return err;
     }

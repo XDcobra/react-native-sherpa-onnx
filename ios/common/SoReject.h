@@ -69,11 +69,30 @@ static inline NSString *SoNSString(const char *utf8, NSString *fallback) {
   return lossy;
 }
 
-/** Rejects with the error's code and message and returns YES; returns NO on success. */
+/**
+ * The NSError of a failed buffer check of a start: its userInfo reaches JS as `userInfo`
+ * (`bufferId`, `bufferRole` `input` / `output` / `auxiliary`, `bufferKind` `liveAudio` / ...).
+ * nil when the error names no buffer.
+ */
+static inline NSError *SoBufferError(const SoError &error) {
+  if (error.bufferRole == nullptr) return nil;
+  return [NSError errorWithDomain:@"SherpaOnnx"
+                             code:0
+                         userInfo:@{
+                           @"bufferId" : SoNSString(error.bufferId.c_str(), @""),
+                           @"bufferRole" : SoNSString(error.bufferRole, @""),
+                           @"bufferKind" : SoNSString(error.bufferKind, @""),
+                         }];
+}
+
+/**
+ * Rejects with the error's code and message (and the failing buffer in userInfo) and returns
+ * YES; returns NO on success.
+ */
 static inline BOOL SoRejectIfFailed(const SoError &error, RCTPromiseRejectBlock reject) {
   if (!error) return NO;
   reject(SoNSString(error.code, @"PIPELINE_FAILED"),
-         SoNSString(error.message.c_str(), @"Native error"), nil);
+         SoNSString(error.message.c_str(), @"Native error"), SoBufferError(error));
   return YES;
 }
 

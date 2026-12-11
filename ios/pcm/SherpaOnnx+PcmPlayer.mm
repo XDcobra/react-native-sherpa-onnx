@@ -72,7 +72,8 @@ class PcmLiveDrainWorker {
             cursorId_ = liveEntry_->createCursorHandle();
             if (cursorId_ < 0) {
                 running_.store(false);
-                throw PaBufferInvalidatedError("AUDIO_BUFFER_INVALIDATED: the live buffer was moved or released");
+                throw SoCodedError(kSoBufferInvalidatedCode,
+                                   "Live audio buffer " + session_->bufferId + " was moved or released");
             }
             if (startAbsolutePos_ >= 0) {
                 liveEntry_->seekCursor(cursorId_, startAbsolutePos_);
@@ -413,7 +414,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
     }
 
     if (audioBufferId == nil || [audioBufferId length] == 0) {
-        reject(@"AUDIO_BUFFER_NOT_FOUND", @"audioBufferId is required", nil);
+        reject(@"PCM_PLAYER_BUFFER_NOT_FOUND", @"audioBufferId is required", nil);
         return;
     }
 
@@ -910,9 +911,8 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         auto worker = std::make_shared<PcmLiveDrainWorker>(playerIdStr, session, liveEntry, gen, sampleIndex);
         try {
             worker->start();
-        } catch (const PaBufferInvalidatedError &e) {
-            reject(@"AUDIO_BUFFER_INVALIDATED",
-                   [NSString stringWithUTF8String:e.what()] ?: @"Live buffer is invalidated", nil);
+        } catch (const SoCodedError &e) {
+            SoRejectCoded(e, reject);
             return;
         }
         {

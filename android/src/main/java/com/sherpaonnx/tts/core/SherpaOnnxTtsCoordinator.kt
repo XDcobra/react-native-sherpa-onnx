@@ -287,19 +287,17 @@ internal class SherpaOnnxTtsCoordinator(
      */
     val TTS_LIVE_START =
       LiveStartSpec(
-        StartCodesId.TtsLive,
+        StartCodesId.Tts,
         LiveBufferSpec(LiveBufKind.LIVE_TEXT, LiveBufRole.IN, LiveBufNeed.RECORDING),
         LiveBufferSpec(
           LiveBufKind.LIVE_SEG,
           LiveBufRole.IN,
           optional = true,
-          codesId = StartCodesId.TtsLiveSegment,
         ),
         LiveBufferSpec(
           LiveBufKind.LIVE_AUDIO,
           LiveBufRole.OUT,
           LiveBufNeed.RECORDING,
-          codesId = StartCodesId.TtsLiveAudioOut,
         ),
       )
   }

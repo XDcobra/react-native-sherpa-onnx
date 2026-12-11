@@ -48,6 +48,16 @@ struct SoError {
   std::string message;
   /** Index of the failing spec in a multi-buffer check (buf_acquire_start), else -1. */
   int specIndex = -1;
+  /**
+   * The buffer a start check failed on (buf_acquire_start), else empty / nullptr. The bridges
+   * hand them to JS as `userInfo.bufferId`, `userInfo.bufferRole` (`input`, `output`,
+   * `auxiliary`) and `userInfo.bufferKind` (`liveAudio`, `offlineAudio`, `liveText`,
+   * `offlineText`, `liveSegment`, `offlineSegment`): one code per condition and module, the
+   * role says which buffer.
+   */
+  std::string bufferId;
+  const char *bufferRole = nullptr;
+  const char *bufferKind = nullptr;
 
   explicit operator bool() const { return code != nullptr; }
 };

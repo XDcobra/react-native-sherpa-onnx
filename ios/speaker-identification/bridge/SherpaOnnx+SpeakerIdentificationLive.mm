@@ -91,10 +91,8 @@
   // segments). In-roles first: audio in, segment in, segments out.
   const BufSpec specs[] = {
     {sobuf::BufKind::LiveAudio, sobuf::Role::In},
-    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any, {}, false, false,
-     &so_start_codes::kSpeakerIdentificationSegment},
-    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Any, {}, false, false,
-     &so_start_codes::kSpeakerIdentificationSegment},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::In, sobuf::Need::Any},
+    {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Any},
   };
   const std::string ids[] = {audioInIdStr, segmentBufferIdStr, segmentsOutIdStr};
   StartLease lease;

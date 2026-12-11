@@ -253,11 +253,11 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         return;
     }
     if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
-        reject(@"STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND", @"Input live audio buffer id is required", nil);
+        reject(@"STT_BUFFER_NOT_FOUND", @"Input live audio buffer id is required", nil);
         return;
     }
     if (textOutLiveBufferId == nil || [textOutLiveBufferId length] == 0) {
-        reject(@"STT_PIPELINE_TEXT_BUFFER_NOT_FOUND", @"Output live text buffer id is required", nil);
+        reject(@"STT_BUFFER_NOT_FOUND", @"Output live text buffer id is required", nil);
         return;
     }
 
@@ -283,12 +283,11 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     const BufSpec specs[] = {
         {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording,
          {modelSampleRate, 0}, /*openCursor=*/true},
-        {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording, {}, false, false,
-         &so_start_codes::kSttOnlineTextOut},
+        {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
     };
     const std::string ids[] = {inputBufferKey, outputBufferKey};
     StartLease lease;
-    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kSttOnline, specs, ids, 2, &lease), reject)) {
+    if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kStt, specs, ids, 2, &lease), reject)) {
         return;
     }
 

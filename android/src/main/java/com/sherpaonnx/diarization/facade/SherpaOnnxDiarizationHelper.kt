@@ -734,16 +734,27 @@ internal class SherpaOnnxDiarizationHelper(
       )
       return
     }
-    if (audioInBufferId.isBlank() || !audioInBufferId.startsWith("live_")) {
+    // An id of another kind is DIARIZATION_BUFFER_KIND_MISMATCH (an existing buffer of another
+    // kind gets the same code from the shared check below), an empty one
+    // DIARIZATION_BUFFER_NOT_FOUND.
+    if (audioInBufferId.isBlank()) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND, "audioInBufferId is required")
+      return
+    }
+    if (!audioInBufferId.startsWith("live_")) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
+        DiarizationErrorCodes.DIARIZATION_BUFFER_KIND_MISMATCH,
         "Expected live audio buffer (live_*) for audioIn, got: $audioInBufferId",
       )
       return
     }
-    if (segmentsOutBufferId.isBlank() || !segmentsOutBufferId.startsWith("seg_live_")) {
+    if (segmentsOutBufferId.isBlank()) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND, "segmentsOutBufferId is required")
+      return
+    }
+    if (!segmentsOutBufferId.startsWith("seg_live_")) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
+        DiarizationErrorCodes.DIARIZATION_BUFFER_KIND_MISMATCH,
         "Expected live segment buffer (seg_live_*) for segmentsOut, got: $segmentsOutBufferId",
       )
       return

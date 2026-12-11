@@ -144,12 +144,10 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         LiveBufferSpec(
           LiveBufKind.LIVE_SEG,
           LiveBufRole.IN,
-          codesId = StartCodesId.SpeakerIdentificationSegment,
         ),
         LiveBufferSpec(
           LiveBufKind.LIVE_SEG,
           LiveBufRole.OUT,
-          codesId = StartCodesId.SpeakerIdentificationSegment,
         ),
       )
     private const val ERR_START_FAILED = "SPEAKER_IDENTIFICATION_LABEL_FAILED"
