@@ -106,3 +106,20 @@ void so_start_streaming_pipeline_completion_watcher(
     worker->release();
   }).detach();
 }
+
+void so_register_and_start_streaming_pipeline(
+    SherpaOnnx *module,
+    const std::string &pipelineId,
+    const std::shared_ptr<StreamingPipelineWorker> &worker) {
+  {
+    std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+    g_streaming_pipelines[pipelineId] = worker;
+  }
+  try {
+    worker->start();
+  } catch (...) {
+    so_drop_streaming_pipeline(pipelineId, worker);
+    throw;
+  }
+  so_start_streaming_pipeline_completion_watcher(module, pipelineId, worker);
+}

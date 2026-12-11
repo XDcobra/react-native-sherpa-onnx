@@ -112,6 +112,7 @@ private:
   bool drainNextSegment(DrainedSegment *out);
 
   void attachCommitListener();
+  void startWorkerThread();
   void detachCommitListener();
   void releaseCursors();
   void drainRemainingCommands();

@@ -138,10 +138,21 @@ internal abstract class OfflineLivePipelineWorker(
   override fun start() {
     if (!running.compareAndSet(false, true)) return
 
-    audioCursorId = audioInput?.liveSegmentEntry?.createSegmentCursor()
-    textCursorId = textInput?.liveTextEntry?.createSegmentCursor()
-    attachCommitListeners()
+    try {
+      audioCursorId = audioInput?.liveSegmentEntry?.createSegmentCursor()
+      textCursorId = textInput?.liveTextEntry?.createSegmentCursor()
+      attachCommitListeners()
+      startWorkerThread()
+    } catch (e: Throwable) {
+      // A start that failed leaves nothing running: no cursor, no listener, not running.
+      detachCommitListeners()
+      releaseCursors()
+      running.set(false)
+      throw e
+    }
+  }
 
+  private fun startWorkerThread() {
     workerThread = thread(name = "OfflineLivePipelineWorker-$pipelineId", isDaemon = true) {
       try {
         runLoop()

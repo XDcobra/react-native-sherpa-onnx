@@ -34,20 +34,31 @@ void OfflineLivePipelineWorker::start() {
 
   stopRequested_.store(false);
 
-  if (!audioSegmentInputBufferId_.empty()) {
-    std::string err;
-    audioCursorId_ = seg_live_create_cursor(audioSegmentInputBufferId_, &err);
-    if (audioCursorId_ < 0) {
-      throw std::runtime_error(err.empty() ? "Failed to create audio segment cursor" : err);
+  try {
+    if (!audioSegmentInputBufferId_.empty()) {
+      std::string err;
+      audioCursorId_ = seg_live_create_cursor(audioSegmentInputBufferId_, &err);
+      if (audioCursorId_ < 0) {
+        throw std::runtime_error(err.empty() ? "Failed to create audio segment cursor" : err);
+      }
     }
+
+    if (textInput_) {
+      textCursorId_ = textInput_->createSegmentCursor();
+    }
+
+    attachCommitListener();
+    startWorkerThread();
+  } catch (...) {
+    // A start that failed leaves nothing running: no cursor, no listener, not running.
+    detachCommitListener();
+    releaseCursors();
+    running.store(false);
+    throw;
   }
+}
 
-  if (textInput_) {
-    textCursorId_ = textInput_->createSegmentCursor();
-  }
-
-  attachCommitListener();
-
+void OfflineLivePipelineWorker::startWorkerThread() {
   workerThread_ = std::thread([this]() {
     try {
       runLoop();
