@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -195,7 +196,7 @@ internal class TtsBatchGenerationService(
             }
           }
           if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
-            promise.reject("TTS_GENERATE_FAILED", "Reference audio buffer is empty: $refBufferId")
+            promise.reject("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
             return
           }
           val silenceScale = TtsGenerationOptionsParser.getSilenceScale(options)
@@ -329,6 +330,9 @@ internal class TtsBatchGenerationService(
       PipelineAudioRegistry.upgradeToMmapIfNeeded(audioOutBufferId)
 
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      // The text or reference buffer itself failed (missing, file changed in place).
+      promise.reject(e.code, e.message, e)
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "synthesizeTts OOM", e)
       promise.reject(

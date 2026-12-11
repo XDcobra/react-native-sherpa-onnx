@@ -10,6 +10,8 @@
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "AudioRegistry.h"
+#include "OfflineAudioViewError.h"
+#include "SoReject.h"
 #include "TextRegistry.h"
 
 #include <atomic>
@@ -315,10 +317,17 @@ static dispatch_queue_t TtsSynthesisQueue() {
             PaOfflineSampleView refView;
             std::string refErrCode;
             std::string refErrMsg;
-            if (!pa_acquire_offline_sample_view(refBufferId, -1, -1, &refView, &refErrCode, &refErrMsg) ||
-                refView.count == 0 || refView.data == nullptr) {
+            if (!pa_acquire_offline_sample_view(refBufferId, -1, -1, &refView, &refErrCode, &refErrMsg)) {
+                // Missing: TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND; a file changed in place keeps
+                // its audio code.
+                SoRejectIfFailed(so_offline_audio_view_error("TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
+                                                             refBufferId, refErrCode, refErrMsg),
+                                 reject);
+                return;
+            }
+            if (refView.count == 0 || refView.data == nullptr) {
                 reject(@"TTS_REFERENCE_AUDIO_BUFFER_NOT_FOUND",
-                       [NSString stringWithFormat:@"Reference audio buffer not found: %@", refBufferIdNS], nil);
+                       [NSString stringWithFormat:@"Reference audio buffer is empty: %@", refBufferIdNS], nil);
                 return;
             }
             const int32_t refSampleRate = refView.sampleRate;
