@@ -165,7 +165,8 @@ void VadPipelineWorker::processChunk(const std::vector<float> &chunk) {
 
 void VadPipelineWorker::flushInternal() {
   if (!pendingVadSamples_.empty()) {
-    // The detector keeps a partial window and its flush adds it to the open segment.
+    // The detector keeps a partial window. The flush adds it to an open segment; without one
+    // the engine wrapper scores it in a zero-padded window (positions clamped to the real input).
     config_.runtime->acceptWaveform(
       pendingVadSamples_.data(),
       static_cast<int32_t>(pendingVadSamples_.size())

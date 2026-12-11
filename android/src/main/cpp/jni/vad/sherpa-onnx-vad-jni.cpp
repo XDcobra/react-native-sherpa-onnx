@@ -223,8 +223,9 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
         while (idx < n) {
           const int32_t end = std::min(idx + frame, n);
           const int32_t count = end - idx;
-          // The last window may be partial: the detector keeps the leftover samples and
-          // its Flush adds them to the open segment, so they are not padded.
+          // The last window may be partial: the detector keeps the leftover samples. Flush adds
+          // them to an open segment; without one the engine wrapper's flush scores them in a
+          // zero-padded window, so speech starting there is kept.
           if (data != nullptr) inst->acceptWaveform(data + idx, count);
           chunks += 1;
           idx = end;

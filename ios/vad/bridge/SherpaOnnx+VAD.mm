@@ -667,8 +667,9 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
           pcmIndex += frameSize;
         }
         if (pcmData != nullptr && pcmIndex < pcmCount) {
-          // A partial last window: the detector keeps it and its flush adds it to the
-          // open segment, so it is not padded.
+          // A partial last window: the detector keeps it. The flush adds it to an open segment;
+          // without one the engine wrapper scores it in a zero-padded window (positions clamped
+          // to the real input), so speech starting there is kept.
           cfg.runtime->acceptWaveform(pcmData + pcmIndex, pcmCount - pcmIndex);
           chunksProcessed += 1;
           appendSegments(cfg.runtime->popSegments());

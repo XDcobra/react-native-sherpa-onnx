@@ -34,7 +34,7 @@
 namespace sherpaonnx {
 namespace {
 
-int64_t SamplesToUs(int32_t samples, int32_t sampleRate) {
+int64_t SamplesToUs(int64_t samples, int32_t sampleRate) {
   if (samples <= 0 || sampleRate <= 0) return 0;
   return (static_cast<int64_t>(samples) * 1000000LL + sampleRate / 2) / sampleRate;
 }
@@ -139,18 +139,55 @@ class VadEngineWrapper::Impl {
       SHERPAONNX_INJECT_OOM("vad", kRun);
       SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, samples, n);
     });
+    fedSamples_ += n;
+    realSinceFlush_ += n;
   }
 
   void flush() {
     if (handle_ == nullptr) return;
+    // The detector scores a window only once it holds window_size (+ a model specific overlap)
+    // samples, so the last samples of the input are still unscored. Its Flush adds them to an
+    // open segment but returns early without one: speech starting in them would be dropped.
+    // Then one window of zeros completes them (the overlap is internal to the model, so a whole
+    // window is fed; it scores once). The padding is mapped out of the segment positions again.
+    if (VadFlushNeedsPadWindow(isSpeechDetected(), realSinceFlush_)) {
+      const std::vector<float> zeros(static_cast<size_t>(windowSize_), 0.0f);
+      sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {
+        SHERPAONNX_INJECT_OOM("vad", kRun);
+        SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, zeros.data(),
+                                                      static_cast<int32_t>(zeros.size()));
+      });
+      pads_.push_back({fedSamples_, static_cast<int64_t>(zeros.size())});
+      fedSamples_ += static_cast<int64_t>(zeros.size());
+    }
+    realSinceFlush_ = 0;
     sherpa_onnx::RunEngine("VAD", executionProvider_, [&] {
       SHERPAONNX_INJECT_OOM("vad", kRun);
       SherpaOnnxVoiceActivityDetectorFlush(handle_);
     });
   }
 
+  // Detector position -> real stream position: padding windows are removed, a position inside
+  // one clamps to the real input end at that point.
+  int64_t MapPosition(int64_t x) const {
+    int64_t removed = 0;
+    for (const auto& p : pads_) {
+      if (x >= p.detectorStart + p.length) {
+        removed += p.length;
+      } else if (x >= p.detectorStart) {
+        return p.detectorStart - removed;
+      } else {
+        break;
+      }
+    }
+    return x - removed;
+  }
+
   void reset() {
     if (handle_ == nullptr) return;
+    fedSamples_ = 0;
+    realSinceFlush_ = 0;
+    pads_.clear();
     SherpaOnnxVoiceActivityDetectorReset(handle_);
     SherpaOnnxVoiceActivityDetectorClear(handle_);
   }
@@ -168,10 +205,11 @@ class VadEngineWrapper::Impl {
           SherpaOnnxVoiceActivityDetectorFront(handle_);
       if (segment != nullptr) {
         VadEngineSegment item;
-        item.startSample = segment->start;
-        item.endSample = segment->start + segment->n;
-        item.durationUs = SamplesToUs(segment->n, sampleRate_);
-        out.push_back(item);
+        item.startSample = MapPosition(segment->start);
+        item.endSample = MapPosition(static_cast<int64_t>(segment->start) + segment->n);
+        item.durationUs = SamplesToUs(item.endSample - item.startSample, sampleRate_);
+        // A segment that lies entirely in the padding is not real audio.
+        if (item.endSample > item.startSample) out.push_back(item);
         SherpaOnnxDestroySpeechSegment(segment);
       }
       SherpaOnnxVoiceActivityDetectorPop(handle_);
@@ -198,6 +236,13 @@ class VadEngineWrapper::Impl {
   std::string provider_;
   int32_t sampleRate_ = 16000;
   int32_t windowSize_ = 512;
+  struct Pad {
+    int64_t detectorStart;
+    int64_t length;
+  };
+  int64_t fedSamples_ = 0;  // detector position (real input plus padding) since the last reset
+  int64_t realSinceFlush_ = 0;  // input fed since the last flush or reset
+  std::vector<Pad> pads_;
 
  public:
   std::string requestedProvider_;

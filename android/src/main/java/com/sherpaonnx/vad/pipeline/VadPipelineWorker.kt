@@ -204,7 +204,8 @@ class VadPipelineWorker(
     if (!NativeInstanceGate.beginUse(gateKey)) return
     try {
       if (pendingVadSamples.isNotEmpty()) {
-        // The detector keeps a partial window and its flush adds it to the open segment.
+        // The detector keeps a partial window. The flush adds it to an open segment; without one the
+        // engine wrapper scores it in a zero-padded window (positions clamped to the real input).
         config.runtime.acceptWaveform(pendingVadSamples)
         pendingVadSamples = FloatArray(0)
       }
