@@ -440,17 +440,17 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
-| `STT_BUFFER_NOT_FOUND` | Invalid or released **audio** buffer id (Android also uses it for an unknown offline **text** buffer; iOS also for an empty audio buffer). Live overload: a live audio, text or segment buffer id is unknown or released |
+| `STT_BUFFER_NOT_FOUND` | Invalid or released audio buffer id or offline text buffer id. Live overload: a live audio, text or segment buffer id is unknown or released |
 | `STT_BUFFER_KIND_MISMATCH` | A live audio buffer was passed where an offline buffer is required, or a live-overload buffer is not the required kind |
 | `STT_BUFFER_NOT_RECORDING` | Live overload: the live audio input or the live text output is not recording |
 | `STT_PIPELINE_ALREADY_RUNNING` | Live overload: this engine already runs a live pipeline |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches |
-| `STT_BUFFER_EMPTY` | Android: the audio buffer has no samples |
+| `STT_BUFFER_EMPTY` | The audio buffer has no samples |
 | `AUDIO_BUFFER_INVALIDATED` | Live audio with segmentation: the input live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (both platforms). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
-| `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released offline **text** buffer id |
-| `TEXT_ALREADY_POPULATED` | iOS: `textOut` already filled; use a new empty buffer |
+| `TEXT_ALREADY_POPULATED` | `textOut` already filled; use a new empty buffer |
+| `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline audio buffer maps a file that was changed in place |
 | `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
 

@@ -280,7 +280,6 @@ export const SttErrorCode = {
   /** A pipeline start while a pipeline of this engine still runs (one stream per engine). */
   PIPELINE_ALREADY_RUNNING: 'STT_PIPELINE_ALREADY_RUNNING',
   BUFFER_EMPTY: 'STT_BUFFER_EMPTY',
-  TEXT_BUFFER_NOT_FOUND: 'TEXT_BUFFER_NOT_FOUND',
   TEXT_ALREADY_POPULATED: 'TEXT_ALREADY_POPULATED',
   STREAM_INSTANCE_NOT_FOUND: 'STT_STREAM_INSTANCE_NOT_FOUND',
   STREAM_NOT_FOUND: 'STT_STREAM_NOT_FOUND',
@@ -431,6 +430,8 @@ export interface SttEngine {
    * @throws {Error} `STT_BUFFER_NOT_FOUND` — audio or text buffer id is unknown.
    * @throws {Error} `STT_BUFFER_KIND_MISMATCH` — buffer is not the required offline/live kind.
    * @throws {Error} `STT_BUFFER_EMPTY` — input audio has no samples.
+   * @throws {Error} `TEXT_ALREADY_POPULATED` — the text output buffer is already filled.
+   * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — the offline audio buffer maps a file that was changed in place.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
    */
   transcribe(

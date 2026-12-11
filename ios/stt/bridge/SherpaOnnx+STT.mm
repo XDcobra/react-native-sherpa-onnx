@@ -11,6 +11,7 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
+#include "OfflineAudioViewError.h"
 #include "SoReject.h"
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "SegmentRegistry.h"
@@ -45,7 +46,7 @@ static NSString *const kSttErrConfigFailed = @"STT_CONFIG_FAILED";
 static NSString *const kSttErrInstanceNotFound = @"STT_INSTANCE_NOT_FOUND";
 static NSString *const kSttErrBufferNotFound = @"STT_BUFFER_NOT_FOUND";
 static NSString *const kSttErrBufferKindMismatch = @"STT_BUFFER_KIND_MISMATCH";
-static NSString *const kSttErrTextBufferNotFound = @"TEXT_BUFFER_NOT_FOUND";
+static NSString *const kSttErrBufferEmpty = @"STT_BUFFER_EMPTY";
 static NSString *const kSttErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
 static NSString *const kSttErrOfflineOom = @"STT_OUT_OF_MEMORY";
 static NSString *const kSttErrInternalError = @"STT_INTERNAL_ERROR";
@@ -724,21 +725,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     }
     SherpaOnnxRunInference(@"stt", instanceId, ^{
 
-    // Verify text output buffer exists and is currently empty
-    {
-        std::string existingText;
-        std::string textReadError;
-        if (txt_read_offline_text(textOutIdStr, &existingText, &textReadError)) {
-            reject(kSttErrAlreadyPopulated, @"Text buffer already populated", nil);
-            return;
-        }
-        if (textReadError.find("not found") != std::string::npos) {
-            reject(kSttErrTextBufferNotFound,
-                   [NSString stringWithFormat:@"Offline text buffer not found: %@", textOutBufferId], nil);
-            return;
-        }
-    }
-
+    // Buffers in order (as on Android): the audio input first, then the text output.
     PaOfflineSampleView pcmView;
     std::string pcmErrCode;
     std::string pcmErrMsg;
@@ -751,14 +738,36 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                 nil);
             return;
         }
-        reject(kSttErrBufferNotFound,
-               [NSString stringWithFormat:@"Offline audio buffer not found: %@", bufferId], nil);
+        // Missing: STT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
+        SoRejectIfFailed(so_offline_audio_view_error("STT_BUFFER_NOT_FOUND", bufferIdStr,
+                                                     pcmErrCode, pcmErrMsg),
+                         reject);
         return;
     }
 
     if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(kSttErrBufferNotFound, @"Audio buffer is empty", nil);
+        reject(kSttErrBufferEmpty,
+               [NSString stringWithFormat:@"Audio buffer is empty: %@", bufferId], nil);
         return;
+    }
+
+    {
+        auto textOut = txt_get_offline_entry(textOutIdStr);
+        if (textOut == nullptr) {
+            reject(kSttErrBufferNotFound,
+                   [NSString stringWithFormat:@"Offline text buffer not found: %@", textOutBufferId], nil);
+            return;
+        }
+        bool alreadyPopulated = false;
+        {
+            std::lock_guard<std::mutex> populateLock(textOut->populateMutex);
+            alreadyPopulated = textOut->populated;
+        }
+        if (alreadyPopulated) {
+            reject(kSttErrAlreadyPopulated,
+                   [NSString stringWithFormat:@"Text buffer already populated: %@", textOutBufferId], nil);
+            return;
+        }
     }
 
     try {

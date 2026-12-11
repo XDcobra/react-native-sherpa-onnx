@@ -358,13 +358,10 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
     return map;
   }
   PaOfflineSampleView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!JniAcquireOfflinePcm(env, bufferId, startSample, endSampleExclusive, &view,
-                            &errCode, &errMsg)) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", errMsg.empty() ? errCode : errMsg);
-    return map;
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
+                                   "STT_BUFFER_NOT_FOUND")) {
+    return nullptr;
   }
   sherpaonnx::SttNativeFailure failure;
   const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {

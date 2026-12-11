@@ -9,6 +9,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.stt.config.SttInitOptionsParser
@@ -17,6 +18,7 @@ import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.core.SttPathResolver
 import com.sherpaonnx.stt.core.normalizeQwen3HotwordsCsv
 import com.sherpaonnx.stt.core.supportsHotwords
+import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -345,6 +347,10 @@ internal class SherpaOnnxSttHelper(
         promise.reject(SttErrorCodes.BUFFER_NOT_FOUND, "Offline text buffer not found: $textOutBufferId")
         return
       }
+      if (textEntry.populated) {
+        promise.reject(TextErrorCodes.ALREADY_POPULATED, "Text buffer already populated: $textOutBufferId")
+        return
+      }
       val gateKey = "stt:$instanceId"
       if (!NativeInstanceGate.beginUse(gateKey)) {
         promise.reject(SttErrorCodes.NOT_INITIALIZED, "STT instance released: $instanceId")
@@ -352,19 +358,29 @@ internal class SherpaOnnxSttHelper(
       }
       try {
         val result = transcribeFromBuffer(instanceId, bufferId)
-        textEntry.populate(
-          text = result.text,
-          tokens = result.tokens,
-          timestampsUs = result.timestampsUs,
-          durationsUs = result.durationsUs,
-          lang = result.lang,
-          emotion = result.emotion,
-          event = result.event
-        )
+        try {
+          textEntry.populate(
+            text = result.text,
+            tokens = result.tokens,
+            timestampsUs = result.timestampsUs,
+            durationsUs = result.durationsUs,
+            lang = result.lang,
+            emotion = result.emotion,
+            event = result.event
+          )
+        } catch (e: Exception) {
+          // Filled by someone else while this run transcribed (as on iOS).
+          if (!textEntry.populated) throw e
+          promise.reject(TextErrorCodes.ALREADY_POPULATED, "Text buffer already populated: $textOutBufferId", e)
+          return
+        }
         promise.resolve(null)
       } finally {
         NativeInstanceGate.endUse(gateKey)
       }
+    } catch (e: NativeCodedException) {
+      // The audio buffer itself failed (missing, file changed in place, bad range).
+      promise.reject(e.code, e.message, e)
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "transcribe OOM", e)
       promise.reject(
