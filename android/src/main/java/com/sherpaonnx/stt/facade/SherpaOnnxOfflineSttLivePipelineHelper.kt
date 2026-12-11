@@ -41,14 +41,14 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         return
       }
 
-      val textEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
-      if (textEntry == null) {
-        promise.reject("STT_PIPELINE_TEXT_BUFFER_NOT_FOUND", "Output live text buffer not found: $textOutLiveBufferId")
+      if (audioEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
+        promise.reject("STT_INVALID_ARGUMENT", "Input live audio buffer is not in recording state: $audioInLiveBufferId")
         return
       }
 
-      if (audioEntry.state != com.sherpaonnx.audio.pipeline.LiveEntry.State.RECORDING) {
-        promise.reject("STT_INVALID_ARGUMENT", "Input live audio buffer is not in recording state: $audioInLiveBufferId")
+      val textEntry = TextPipelineRegistry.getLive(textOutLiveBufferId)
+      if (textEntry == null) {
+        promise.reject("STT_PIPELINE_TEXT_BUFFER_NOT_FOUND", "Output live text buffer not found: $textOutLiveBufferId")
         return
       }
 

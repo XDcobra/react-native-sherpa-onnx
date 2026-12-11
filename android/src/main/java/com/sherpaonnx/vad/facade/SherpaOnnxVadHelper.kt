@@ -491,10 +491,6 @@ class SherpaOnnxVadHelper(
       promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
       return
     }
-    val oldPid = instancePipeline[instanceId]
-    if (oldPid != null) {
-      stopAndRemovePipelineInternal(oldPid)
-    }
     if (!audioInBufferId.startsWith("live_")) {
       promise.reject(VadErrorCodes.BUFFER_KIND_MISMATCH, "audioInBufferId must be a live audio buffer")
       return
@@ -525,6 +521,10 @@ class SherpaOnnxVadHelper(
     }
     val chunkSize = options?.takeIf { it.hasKey("chunkSize") && !it.isNull("chunkSize") }?.getDouble("chunkSize")?.toInt()
       ?: 512
+    val oldPid = instancePipeline[instanceId]
+    if (oldPid != null) {
+      stopAndRemovePipelineInternal(oldPid)
+    }
     var workerRef: VadPipelineWorker? = null
     val worker = VadPipelineWorker(
       instanceId = instanceId,

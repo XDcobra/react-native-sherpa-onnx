@@ -171,6 +171,7 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
            [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInBufferId], nil);
     return;
   }
+  std::shared_ptr<SegLiveEntry> segEntry;
   {
     std::lock_guard<std::mutex> segLock(g_seg_mutex);
     auto segIt = g_seg_live.find(segmentsOutIdStr);
@@ -179,16 +180,22 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
              [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentsOutBufferId], nil);
       return;
     }
-    if (inEntry->state != PaLiveEntry::RECORDING) {
-      reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
-             [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
-      return;
-    }
-    if (segIt->second->state != SegLiveEntry::RECORDING) {
-      reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
-             [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentsOutBufferId], nil);
-      return;
-    }
+    segEntry = segIt->second;
+  }
+  if (inEntry->state != PaLiveEntry::RECORDING) {
+    reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
+           [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
+    return;
+  }
+  bool segRecording;
+  {
+    std::lock_guard<std::mutex> entryLock(segEntry->lock);
+    segRecording = segEntry->state == SegLiveEntry::RECORDING;
+  }
+  if (!segRecording) {
+    reject(@"DIARIZATION_BUFFER_NOT_RECORDING",
+           [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentsOutBufferId], nil);
+    return;
   }
 
   DiarizationStreamingPipelineWorker::Config config;

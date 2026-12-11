@@ -451,13 +451,6 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
       return;
     }
     cfg = it->second;
-    auto pit = g_vad_instance_to_pipeline.find(iid);
-    if (pit != g_vad_instance_to_pipeline.end()) {
-      staleWorker = DetachPipelineLocked(pit->second, nullptr);
-    }
-  }
-  if (staleWorker) {
-    staleWorker->stop();
   }
 
   auto liveAudio = pa_get_live_entry(aid);
@@ -472,6 +465,7 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
     }
     return;
   }
+  std::shared_ptr<SegLiveEntry> segEntry;
   {
     std::lock_guard<std::mutex> segLock(g_seg_mutex);
     auto segIt = g_seg_live.find(sid);
@@ -480,22 +474,39 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
              [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentOutBufferId], nil);
       return;
     }
-    if (liveAudio->state != PaLiveEntry::RECORDING) {
-      reject(@"VAD_BUFFER_NOT_RECORDING",
-             [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
-      return;
-    }
-    if (segIt->second->state != SegLiveEntry::RECORDING) {
-      reject(@"VAD_BUFFER_NOT_RECORDING",
-             [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentOutBufferId], nil);
-      return;
-    }
+    segEntry = segIt->second;
+  }
+  if (liveAudio->state != PaLiveEntry::RECORDING) {
+    reject(@"VAD_BUFFER_NOT_RECORDING",
+           [NSString stringWithFormat:@"Input live audio buffer is not in recording state: %@", audioInBufferId], nil);
+    return;
+  }
+  bool segRecording;
+  {
+    std::lock_guard<std::mutex> entryLock(segEntry->lock);
+    segRecording = segEntry->state == SegLiveEntry::RECORDING;
+  }
+  if (!segRecording) {
+    reject(@"VAD_BUFFER_NOT_RECORDING",
+           [NSString stringWithFormat:@"Output live segment buffer is not in recording state: %@", segmentOutBufferId], nil);
+    return;
   }
   const int chunkSize = ([options[@"chunkSize"] respondsToSelector:@selector(intValue)] ? MAX(1, [options[@"chunkSize"] intValue]) : 512);
   if (!cfg.runtime) {
     reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
     return;
   }
+  {
+    std::lock_guard<std::mutex> lock(g_vad_mutex);
+    auto pit = g_vad_instance_to_pipeline.find(iid);
+    if (pit != g_vad_instance_to_pipeline.end()) {
+      staleWorker = DetachPipelineLocked(pit->second, nullptr);
+    }
+  }
+  if (staleWorker) {
+    staleWorker->stop();
+  }
+
   auto worker = std::make_shared<VadPipelineWorker>(
     iid,
     liveAudio,
