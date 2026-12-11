@@ -86,7 +86,7 @@ class AudioTaggingWrapper::Impl {
             return false;
           }
           if (handle_ == nullptr) {
-            *error = "SherpaOnnxCreateAudioTagging returned null";
+            *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateAudioTagging");
             return false;
           }
           return true;

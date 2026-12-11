@@ -293,6 +293,54 @@ export function DiarizationModelInitPanel({
           </View>
 
           <View style={screenStyles.paramRow}>
+            <View style={screenStyles.flex1}>
+              <Text style={screenStyles.paramLabel}>
+                Min Clean Speech Ratio
+              </Text>
+              <Text style={screenStyles.cardSubtitle}>
+                Embeddings with less clean speech are assigned to the nearest
+                cluster instead of being clustered. 0 = off. Applied at
+                initialization.
+              </Text>
+            </View>
+            <View style={screenStyles.paramControls}>
+              <TouchableOpacity
+                style={screenStyles.paramStepButton}
+                onPress={() =>
+                  patchTuning({
+                    minActiveRatio: Math.max(
+                      0,
+                      Math.round((tuning.minActiveRatio - 0.05) * 100) / 100
+                    ),
+                  })
+                }
+                disabled={disabled}
+              >
+                <Text style={screenStyles.paramStepButtonText}>-</Text>
+              </TouchableOpacity>
+              <View style={screenStyles.paramValueBadge}>
+                <Text style={screenStyles.paramValueText}>
+                  {tuning.minActiveRatio.toFixed(2)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={screenStyles.paramStepButton}
+                onPress={() =>
+                  patchTuning({
+                    minActiveRatio: Math.min(
+                      1,
+                      Math.round((tuning.minActiveRatio + 0.05) * 100) / 100
+                    ),
+                  })
+                }
+                disabled={disabled}
+              >
+                <Text style={screenStyles.paramStepButtonText}>+</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={screenStyles.paramRow}>
             <Text style={screenStyles.paramLabel}>
               Min Speech Turn Duration
             </Text>

@@ -45,7 +45,11 @@ struct SetVoiceSampleResult {
     bool success = false;
     // The engine failed with a C++ std::bad_alloc (map to ENHANCEMENT_OUT_OF_MEMORY).
     bool outOfMemory = false;
+    /** The engine itself failed (not a rejected sample): ENHANCEMENT_FAILED unless errorCode is set. */
+    bool engineFailed = false;
     std::string error;
+    /** ENHANCEMENT_PROVIDER_FAILED when the online engine failed under a provider other than cpu, else "". */
+    std::string errorCode;
 };
 
 class EnhancementWrapper {

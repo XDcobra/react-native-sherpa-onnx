@@ -71,7 +71,7 @@ class OfflinePunctuationWrapper::Impl {
             return false;
           }
           if (handle_ == nullptr) {
-            *error = "SherpaOnnxCreateOfflinePunctuation returned null";
+            *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflinePunctuation");
             return false;
           }
           return true;
@@ -99,6 +99,7 @@ class OfflinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
+    (void)sherpa_onnx::TakeAllocationFailure();
     if (!GuardNativeRunResult("SherpaOfflinePunctuationAddPunct", &out, [&] {
           SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOfflinePunctuationAddPunct(handle_, text.c_str());
@@ -113,7 +114,18 @@ class OfflinePunctuationWrapper::Impl {
       return out;
     }
     if (result == nullptr) {
-      out.error = "SherpaOfflinePunctuationAddPunct returned null";
+      // sherpa-onnx catches the run's exception and returns null: an allocation that
+      // failed through operator new is out of memory, anything else a failed run.
+      if (sherpa_onnx::TakeAllocationFailure()) {
+        out.outOfMemory = true;
+        out.error = "SherpaOfflinePunctuationAddPunct failed: out of memory";
+      } else {
+        out.error = sherpaonnx::NativeRunNullMessage("SherpaOfflinePunctuationAddPunct");
+        out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+        if (!out.errorCode.empty()) {
+          out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
+        }
+      }
       PUNCT_LOGE("offline addPunct fail: %s", out.error.c_str());
       return out;
     }
@@ -214,7 +226,7 @@ class OnlinePunctuationWrapper::Impl {
             return false;
           }
           if (handle_ == nullptr) {
-            *error = "SherpaOnnxCreateOnlinePunctuation returned null";
+            *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOnlinePunctuation");
             return false;
           }
           return true;
@@ -243,6 +255,7 @@ class OnlinePunctuationWrapper::Impl {
       return out;
     }
     const char* result = nullptr;
+    (void)sherpa_onnx::TakeAllocationFailure();
     if (!GuardNativeRunResult("SherpaOnnxOnlinePunctuationAddPunct", &out, [&] {
           SHERPAONNX_INJECT_OOM("punctuation", kRun);
           result = SherpaOnnxOnlinePunctuationAddPunct(handle_, text.c_str());
@@ -257,7 +270,18 @@ class OnlinePunctuationWrapper::Impl {
       return out;
     }
     if (result == nullptr) {
-      out.error = "SherpaOnnxOnlinePunctuationAddPunct returned null";
+      // sherpa-onnx catches the run's exception and returns null: an allocation that
+      // failed through operator new is out of memory, anything else a failed run.
+      if (sherpa_onnx::TakeAllocationFailure()) {
+        out.outOfMemory = true;
+        out.error = "SherpaOnnxOnlinePunctuationAddPunct failed: out of memory";
+      } else {
+        out.error = sherpaonnx::NativeRunNullMessage("SherpaOnnxOnlinePunctuationAddPunct");
+        out.errorCode = sherpa_onnx::ProviderFailedCode("PUNCTUATION", executionProvider_);
+        if (!out.errorCode.empty()) {
+          out.error = sherpa_onnx::ProviderFailedMessage(out.error, executionProvider_);
+        }
+      }
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());
       return out;
     }

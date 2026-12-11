@@ -94,9 +94,9 @@ extern "C" bool sherpaonnx_punct_offline_add_punctuation_if_exists(
     return false;
   }
   if (outText != nullptr) {
-    const std::string normalized =
-        punct_text_input_normalization::normalize(text, "lower");
-    const auto result = state->wrapper->addPunctuation(normalized);
+    // Fed as given: callers normalise (the segmentation engine lowercases ASCII, the live
+    // pipeline worker applies the resolved textInputNormalization mode).
+    const auto result = state->wrapper->addPunctuation(text);
     if (!result.success) {
       // Off cpu the live pipeline ends with PUNCTUATION_PROVIDER_FAILED.
       if (sherpa_onnx::IsProviderFailureMessage(
@@ -330,7 +330,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     }
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization);
+      punct_text_input_normalization::resolve_mode(textInputNormalization, "none");
   const std::string normalizedPlain =
       punct_text_input_normalization::normalize(plain, normalization);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
@@ -411,7 +411,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
     }
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization);
+      punct_text_input_normalization::resolve_mode(textInputNormalization, "none");
   const std::string plainStr =
       punct_text_input_normalization::normalize([plain UTF8String], normalization);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
@@ -480,6 +480,7 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   // copy every field into an owned local before the block runs on another queue.
   NSString *attachedSegmentationEngineId = options.attachedSegmentationEngineId();
   NSString *segmentLiveBufferId = options.segmentLiveBufferId();
+  NSString *textInputNormalizationOption = options.textInputNormalization();
 
   SherpaOnnxRunPipelineStart(@"punctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
@@ -510,6 +511,8 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
   std::string textOutIdStr = [textOutLiveBufferId UTF8String];
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
+  const std::string textInputNormalizationMode =
+      punct_text_input_normalization::resolve_mode(textInputNormalizationOption, "none");
 
   {
     auto state =
@@ -572,7 +575,8 @@ extern "C" bool sherpaonnx_punct_offline_has_instance(
       textInputEntry,
       segmentBufferIdStr,
       textOutputEntry,
-      instanceIdStr
+      instanceIdStr,
+      textInputNormalizationMode
     );
 
     {

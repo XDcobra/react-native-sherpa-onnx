@@ -408,6 +408,7 @@ endif()
 
 add_executable(diarization_core_test
   "${DIARIZATION_TEST_DIR}/diarization_core_test.cpp"
+  "${DIARIZATION_TEST_DIR}/clean_speech_clustering_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_fbank_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_post_processing_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_cache_test.cpp"
@@ -416,6 +417,7 @@ add_executable(diarization_core_test
   "${DIARIZATION_CORE_DIR}/pyannote-segmentation-model.cpp"
   "${DIARIZATION_CORE_DIR}/powerset.cpp"
   "${DIARIZATION_CORE_DIR}/agglomerative-clustering.cpp"
+  "${DIARIZATION_CORE_DIR}/clean-speech-clustering.cpp"
   "${DIARIZATION_CORE_DIR}/speaker-timeline.cpp"
   "${DIARIZATION_CORE_DIR}/sortformer-fbank.cpp"
   "${DIARIZATION_CORE_DIR}/sortformer-post-processor.cpp"
@@ -454,6 +456,20 @@ add_test(NAME diarization_core_test COMMAND $<TARGET_FILE:diarization_core_test>
 set_tests_properties(diarization_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+# --- Separation progress throttle (header-only; no sherpa C-API) ---
+add_executable(separation_progress_throttle_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/separation/separation_progress_throttle_test.cpp"
+)
+target_include_directories(separation_progress_throttle_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+)
+if(GTest_FOUND)
+  target_link_libraries(separation_progress_throttle_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(separation_progress_throttle_test PRIVATE gtest_main)
+endif()
+add_test(NAME separation_progress_throttle_test COMMAND $<TARGET_FILE:separation_progress_throttle_test>)
 
 # --- Speaker-embedding core (registry key; no sherpa C-API) ---
 # Full Acquire/Compute/Manager coverage needs a host sherpa C-API build (future);

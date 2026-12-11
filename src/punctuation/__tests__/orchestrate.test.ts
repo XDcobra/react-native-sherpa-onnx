@@ -118,7 +118,7 @@ describe('runPunctuationPipeline', () => {
       'punc_off_1',
       'txt_seg_in',
       'txt_seg_out',
-      'lower'
+      'none'
     );
   });
 });

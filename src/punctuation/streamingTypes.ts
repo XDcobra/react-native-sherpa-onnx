@@ -56,7 +56,7 @@ export type StreamingPunctuationInitializeOptions =
 export type StreamingPunctuationOptions = {
   /**
    * Applied to each committed input segment before `OnlinePunctuation` inference.
-   * Default: `'lower'` (recommended for ASR uppercase output).
+   * Default: `'lower'`: CNN-BiLSTM is trained on lowercase text, so ALL-CAPS ASR output degrades it.
    */
   textInputNormalization?: TextInputNormalization;
   segmentation?: {

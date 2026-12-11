@@ -24,6 +24,7 @@ import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.separation.config.SeparationInitOptionsParser
 import com.sherpaonnx.separation.core.SeparationErrorCodes
+import com.sherpaonnx.separation.core.SeparationProgressCallback
 import com.sherpaonnx.separation.pipeline.SeparationOfflineLivePipelineWorker
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -67,11 +68,12 @@ internal class SherpaOnnxSeparationHelper(
   private fun processSeparationFromBufferGated(
     instanceId: String,
     bufferId: String,
+    progressCallback: SeparationProgressCallback?,
   ): Array<FloatArray>? {
     val gateKey = separationGateKey(instanceId)
     if (!NativeInstanceGate.beginUse(gateKey)) return null
     return try {
-      nativeProcessSeparationFromBuffer(instanceId, bufferId)
+      nativeProcessSeparationFromBuffer(instanceId, bufferId, progressCallback)
     } finally {
       NativeInstanceGate.endUse(gateKey)
     }
@@ -233,10 +235,33 @@ internal class SherpaOnnxSeparationHelper(
     }
   }
 
+  /** Forwards offline separation progress as `separationProgress` events. */
+  private fun makeOfflineProgressCallback(
+    instanceId: String,
+    operationId: String,
+  ): SeparationProgressCallback =
+    SeparationProgressCallback { done, total ->
+      try {
+        if (!context.hasActiveReactInstance()) return@SeparationProgressCallback
+        val payload = Arguments.createMap().apply {
+          putString("operationId", operationId)
+          putString("instanceId", instanceId)
+          putInt("done", done)
+          putInt("total", total)
+        }
+        context
+          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("separationProgress", payload)
+      } catch (_: Exception) {
+        // JS bridge might already be shutting down.
+      }
+    }
+
   fun separateOfflineAudioBuffers(
     instanceId: String,
     audioInBufferId: String,
     audioOutBufferIds: ReadableArray,
+    operationId: String?,
     promise: Promise,
   ) {
     if (instanceId.isBlank()) {
@@ -339,6 +364,7 @@ internal class SherpaOnnxSeparationHelper(
       val stems = processSeparationFromBufferGated(
         instanceId,
         audioInBufferId,
+        if (operationId.isNullOrEmpty()) null else makeOfflineProgressCallback(instanceId, operationId),
       )
       if (stems == null || stems.size != expectedStems) {
         Log.e(
@@ -737,6 +763,7 @@ internal class SherpaOnnxSeparationHelper(
     private external fun nativeProcessSeparationFromBuffer(
       instanceId: String,
       bufferId: String,
+      progressCallback: SeparationProgressCallback?,
     ): Array<FloatArray>?
 
     @JvmStatic

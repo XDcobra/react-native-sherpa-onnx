@@ -55,7 +55,8 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/jni/diagnostic/NativeDiagnosticIOS.mm",
     # Shared separation inference core. JNI bridge excluded below.
     "android/src/main/cpp/separation/sherpa-onnx-separation-wrapper.cpp",
-    "android/src/main/cpp/separation/sherpa-onnx-separation-wrapper.h",
+    "android/src/main/cpp/separation/*.h",
+    "android/src/main/cpp/jni/model_detect/separation/*.h",
     # Shared diarization core (decomposed pyannote + clustering; embedding via speaker-embedding/).
     "android/src/main/cpp/diarization/*.cpp",
     "android/src/main/cpp/diarization/*.h",

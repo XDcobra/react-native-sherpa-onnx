@@ -9,6 +9,7 @@
 #include "sherpa-onnx-validate-separation.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/OomInjection.h"
+#include "SeparationProgressThrottle.h"
 
 #include <cstdio>
 #include <cstring>
@@ -249,9 +250,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
                 return false;
             }
             if (pImpl->separation == nullptr) {
-                *error =
-                    "Failed to create offline source separation engine (Create returned null "
-                    "- check model paths exist and are readable)";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSourceSeparation");
                 return false;
             }
             return true;
@@ -337,9 +336,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
                 return false;
             }
             if (pImpl->separation == nullptr) {
-                *error =
-                    "Failed to create offline source separation engine (Create returned null "
-                    "- check model paths exist and are readable)";
+                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSourceSeparation");
                 return false;
             }
             return true;
@@ -370,7 +367,8 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
 SeparationProcessResult SeparationWrapper::processMonoSamples(
     const float* monoSamples,
     int32_t numSamples,
-    int32_t sampleRate
+    int32_t sampleRate,
+    const SeparationProgressFn& onProgress
 ) {
     SeparationProcessResult result;
     if (!pImpl->initialized || pImpl->separation == nullptr) {
@@ -396,7 +394,7 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
     } owner;
     bool nullOutput = false;
     const bool ran = GuardNativeRunResult(
-        "SherpaOnnxOfflineSourceSeparationProcess", &result, [&] {
+        "SherpaOnnxOfflineSourceSeparationProcessWithCallback", &result, [&] {
             SHERPAONNX_INJECT_OOM("separation", kRun);
             // Spleeter's native path always reads channel 0 and 1; mono input alone
             // triggers SHERPA_ONNX_EXIT inside sherpa-onnx. UVR tolerates missing ch1.
@@ -410,8 +408,16 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
                 sampleRate,
                 kNumChannels
             );
-            owner.output = SherpaOnnxOfflineSourceSeparationProcess(
-                pImpl->separation, channels, kNumChannels, numSamples, sampleRate
+            // Upstream reports per chunk (UVR) or per 512-frame chunk (Spleeter) and ignores the
+            // callback's return value: progress only, the pass cannot be cancelled from here.
+            SeparationProgressThrottle throttle(onProgress);
+            owner.output = SherpaOnnxOfflineSourceSeparationProcessWithCallback(
+                pImpl->separation, channels, kNumChannels, numSamples, sampleRate,
+                [](int32_t done, int32_t total, void* arg) -> int32_t {
+                    static_cast<SeparationProgressThrottle*>(arg)->Report(done, total);
+                    return 0;
+                },
+                &throttle
             );
             if (owner.output == nullptr) {
                 nullOutput = true;
@@ -455,10 +461,11 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
 
 SeparationProcessResult SeparationWrapper::processMonoSamples(
     const std::vector<float>& monoSamples,
-    int32_t sampleRate
+    int32_t sampleRate,
+    const SeparationProgressFn& onProgress
 ) {
     return processMonoSamples(monoSamples.empty() ? nullptr : monoSamples.data(),
-                              static_cast<int32_t>(monoSamples.size()), sampleRate);
+                              static_cast<int32_t>(monoSamples.size()), sampleRate, onProgress);
 }
 
 int32_t SeparationWrapper::getSampleRate() const {

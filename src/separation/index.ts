@@ -54,6 +54,10 @@ import type { SeparationPipelineHandle } from './streamingTypes';
 import { SeparationErrorCode } from './customConfig';
 import { buildSeparationInitBridgeOptions } from './separationNativeBridge';
 import {
+  nextSeparationProgressOperationId,
+  subscribeSeparationProgress,
+} from './progress';
+import {
   runOfflineSeparationDirect,
   runOfflineSeparationPipeline,
 } from './orchestrate';
@@ -405,25 +409,47 @@ export async function createSeparation(
           (separateOptions as SeparateOptions | undefined)?.signal
         );
         const startedAtMs = Date.now();
-        // One native call: the model runs over the whole input at once, so
-        // there is no progress inside it. Report its start and its end.
+        // One native call. Report its start, upstream's chunk progress while it
+        // runs and its end. The pass cannot be cancelled: upstream ignores the
+        // progress callback's return value.
         const onProgress = (separateOptions as SeparateOptions | undefined)
           ?.onProgress;
-        const emitWhole = (fraction: number) =>
-          onProgress?.({
-            currentSegment: fraction >= 1 ? 1 : 0,
-            totalSegments: 1,
-            fraction,
-            currentSegmentDurationUs: 0,
-            elapsedMs: Date.now() - startedAtMs,
-          });
-        emitWhole(0);
-        await runOfflineSeparationDirect(
-          instanceId,
-          audioIn as OfflineAudioBufferIdSource,
-          audioOuts as readonly OfflineAudioBufferIdSource[]
-        );
-        emitWhole(1);
+        const emitWhole = (fraction: number, total: number) => {
+          try {
+            onProgress?.({
+              currentSegment: fraction >= 1 ? total : 0,
+              totalSegments: total,
+              fraction,
+              currentSegmentDurationUs: 0,
+              elapsedMs: Date.now() - startedAtMs,
+            });
+          } catch {
+            // Errors thrown by the callback are ignored.
+          }
+        };
+        emitWhole(0, 1);
+        const operationId = onProgress
+          ? nextSeparationProgressOperationId()
+          : undefined;
+        const progressSubscription =
+          operationId && onProgress
+            ? subscribeSeparationProgress(operationId, startedAtMs, onProgress)
+            : null;
+        let finalTotal = 1;
+        try {
+          await runOfflineSeparationDirect(
+            instanceId,
+            audioIn as OfflineAudioBufferIdSource,
+            audioOuts as readonly OfflineAudioBufferIdSource[],
+            operationId
+          );
+          finalTotal = progressSubscription?.lastTotal() ?? 1;
+        } finally {
+          // Native events are posted asynchronously; drop late ones so the
+          // final event below stays the last one.
+          progressSubscription?.remove();
+        }
+        emitWhole(1, finalTotal);
         return {
           status: 'complete',
           totalSegments: 1,

@@ -355,7 +355,7 @@ export default function SeparationScreen() {
     setErrorSource(null);
     setSeparateResult(null);
     const batchUsesSegmentation = segBatchConfig.mode !== 'off';
-    setBatchPhase(batchUsesSegmentation ? 'separating' : 'idle');
+    setBatchPhase('separating');
     setBatchSeparationProgress(null);
     await clearStemResults();
 
@@ -373,15 +373,16 @@ export default function SeparationScreen() {
         outs.map((out) => out.bufferId),
         {
           segmentation: segOption,
+          // Per segment with segmentation, per upstream chunk inside the single pass without it.
+          onProgress: (progress) => {
+            setBatchSeparationProgress(
+              Math.min(100, (progress.fraction ?? 0) * 100)
+            );
+          },
           ...(batchUsesSegmentation
             ? {
                 errorRecovery: 'partial_result' as const,
                 overlapSamples: Math.round(sr * 0.02),
-                onProgress: (progress) => {
-                  setBatchSeparationProgress(
-                    Math.min(100, (progress.fraction ?? 0) * 100)
-                  );
-                },
               }
             : {}),
         }
@@ -409,10 +410,8 @@ export default function SeparationScreen() {
       setSeparateResult(
         `Mode: offline batch\nSegmentation: ${segBatchConfig.mode}\nStatus: ${result.status}\nSegments: ${result.completedSegments}/${result.totalSegments}\nSkipped: ${result.skippedSegments.length}\nInput duration: ~${durationSec} s\nProcessing: ${result.processingTimeMs} ms`
       );
-      if (batchUsesSegmentation) {
-        setBatchSeparationProgress(100);
-        setBatchPhase('separation_complete');
-      }
+      setBatchSeparationProgress(100);
+      setBatchPhase('separation_complete');
     } catch (batchErr) {
       setBatchPhase('idle');
       setBatchSeparationProgress(null);
@@ -976,7 +975,7 @@ export default function SeparationScreen() {
                 clearStemResults().catch(() => {});
               }}
             />
-            {segBatchConfig.mode !== 'off' && batchPhase !== 'idle' ? (
+            {batchPhase !== 'idle' ? (
               <View style={screenStyles.liveProgressList}>
                 <Text style={screenStyles.liveProgressStep}>✓ Input ready</Text>
                 <Text style={screenStyles.liveProgressStep}>

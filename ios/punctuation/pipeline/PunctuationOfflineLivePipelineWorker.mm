@@ -1,6 +1,7 @@
 #include "PunctuationOfflineLivePipelineWorker.h"
 
 #include "TxtMetaBridge.h"
+#include "../core/PunctuationTextInputNormalization.hpp"
 #include <stdexcept>
 
 extern "C" bool sherpaonnx_punct_offline_add_punctuation_if_exists(
@@ -14,7 +15,8 @@ PunctuationOfflineLivePipelineWorker::PunctuationOfflineLivePipelineWorker(
   std::shared_ptr<TxtLiveEntry> textInput,
   std::string textSegmentInputBufferId,
   std::shared_ptr<TxtLiveEntry> textOutput,
-  std::string punctuationInstanceId
+  std::string punctuationInstanceId,
+  std::string textInputNormalization
 )
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
@@ -24,7 +26,8 @@ PunctuationOfflineLivePipelineWorker::PunctuationOfflineLivePipelineWorker(
       textInput
     ),
     textOutput_(std::move(textOutput)),
-    punctuationInstanceId_(std::move(punctuationInstanceId))
+    punctuationInstanceId_(std::move(punctuationInstanceId)),
+    textInputNormalization_(std::move(textInputNormalization))
 {}
 
 void PunctuationOfflineLivePipelineWorker::onSegmentCommitted(
@@ -41,7 +44,7 @@ void PunctuationOfflineLivePipelineWorker::onSegmentCommitted(
   std::string punctuated;
   if (!sherpaonnx_punct_offline_add_punctuation_if_exists(
         punctuationInstanceId_,
-        textSeg.text,
+        punct_text_input_normalization::normalize(textSeg.text, textInputNormalization_),
         &punctuated
       )) {
     throw std::runtime_error("Offline punctuation instance not found during live pipeline processing");

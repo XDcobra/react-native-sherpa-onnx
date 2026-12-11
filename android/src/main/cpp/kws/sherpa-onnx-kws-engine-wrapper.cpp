@@ -91,7 +91,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
           return false;
         }
         if (spotter_ == nullptr) {
-          *error = "SherpaOnnxCreateKeywordSpotter returned null";
+          *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateKeywordSpotter");
           return false;
         }
         return true;

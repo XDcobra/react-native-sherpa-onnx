@@ -20,7 +20,7 @@ internal class PunctuationPipelineWorker(
   private val instanceId: String,
   private val inputEntry: LiveTextEntry,
   private val outputEntry: LiveTextEntry,
-  private val textInputNormalization: String = PunctuationTextInputNormalization.DEFAULT_MODE,
+  private val textInputNormalization: String = PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
 ) : StreamingPipelineWorker {
   @Volatile
   override var isRunning: Boolean = false
@@ -129,7 +129,11 @@ internal class PunctuationPipelineWorker(
 
   private fun punctuateSegment(text: String, meta: Map<String, Any?>?, closeSentence: Boolean) {
     val normalized =
-      PunctuationTextInputNormalization.normalize(text, textInputNormalization)
+      PunctuationTextInputNormalization.normalize(
+        text,
+        textInputNormalization,
+        PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
+      )
     unitsRead += normalized.length
     if (!NativeInstanceGate.beginUse(gateKey)) {
       throw IllegalStateException("Online punctuation instance released: $instanceId")

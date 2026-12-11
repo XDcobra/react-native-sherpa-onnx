@@ -137,6 +137,7 @@ NSDictionary *ProcessResultToDictWritten(
   // Policy thresholds cross the bridge in ms; sherpa takes seconds.
   const float minDurationOn = OptFloat(options.minDurationOnMs(), 300.0f) / 1000.0f;
   const float minDurationOff = OptFloat(options.minDurationOffMs(), 500.0f) / 1000.0f;
+  const float minActiveRatio = OptFloat(options.minActiveRatio(), 0.2f);
   const int32_t numThreads = std::max(1, OptInt32(options.numThreads(), 1));
   const auto provider = OptionalUtf8String(options.provider());
   bool debug = false;
@@ -160,6 +161,7 @@ NSDictionary *ProcessResultToDictWritten(
           computeConfidence,
           minDurationOn,
           minDurationOff,
+          minActiveRatio,
           numThreads,
           provider,
           debug);

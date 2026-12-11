@@ -156,6 +156,7 @@ export type DiarizationInitBridgeOptions = {
   computeConfidence?: boolean;
   minDurationOnMs?: number;
   minDurationOffMs?: number;
+  minActiveRatio?: number;
   numThreads?: number;
   provider?: string;
   debug?: boolean;
@@ -3020,10 +3021,16 @@ export interface Spec extends TurboModule {
     options: SeparationInitBridgeOptions
   ): Promise<SeparationInitializeNativeResult>;
 
+  /**
+   * @param operationId - When set, native emits `separationProgress` events
+   *   `{ operationId, instanceId, done, total }` while the pass runs (upstream chunk
+   *   counts, at most about one per percent). The pass itself cannot be cancelled.
+   */
   separateOfflineAudioBuffers(
     instanceId: string,
     audioInBufferId: string,
-    audioOutBufferIds: string[]
+    audioOutBufferIds: string[],
+    operationId?: string | null
   ): Promise<void>;
 
   getSeparationSampleRate(instanceId: string): Promise<number>;

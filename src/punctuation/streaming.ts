@@ -181,6 +181,7 @@ export async function createStreamingPunctuation(
       }
 
       const textInputNormalization = resolveTextInputNormalization(
+        'streaming',
         punctuateOptions?.textInputNormalization
       );
 

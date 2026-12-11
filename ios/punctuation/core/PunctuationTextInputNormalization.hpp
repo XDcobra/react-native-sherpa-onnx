@@ -6,15 +6,18 @@
 
 namespace punct_text_input_normalization {
 
-inline std::string resolve_mode(NSString *mode) {
+// Offline CT-Transformer looks tokens up in lowercase itself and keeps the input casing in its
+// output, so the offline default is "none". Online CNN-BiLSTM is trained on lowercase text, so the
+// online paths default to "lower" (see SherpaOnnx+OnlinePunctuation.mm).
+inline std::string resolve_mode(NSString *mode, const std::string &default_mode) {
   if (mode == nil || mode.length == 0) {
-    return "lower";
+    return default_mode;
   }
-  std::string resolved = mode.UTF8String ?: "lower";
-  if (resolved == "none") {
-    return "none";
+  std::string resolved = mode.UTF8String ?: default_mode;
+  if (resolved == "none" || resolved == "lower") {
+    return resolved;
   }
-  return "lower";
+  return default_mode;
 }
 
 inline std::string normalize(const std::string &text, const std::string &mode) {

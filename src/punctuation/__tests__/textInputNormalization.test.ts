@@ -1,18 +1,32 @@
 import {
-  DEFAULT_TEXT_INPUT_NORMALIZATION,
+  DEFAULT_OFFLINE_TEXT_INPUT_NORMALIZATION,
+  DEFAULT_STREAMING_TEXT_INPUT_NORMALIZATION,
+  defaultTextInputNormalization,
   normalizePunctuationInputText,
   resolveTextInputNormalization,
 } from '../textInputNormalization';
 
 describe('textInputNormalization', () => {
-  it('defaults to lower', () => {
-    expect(resolveTextInputNormalization()).toBe('lower');
-    expect(resolveTextInputNormalization(undefined)).toBe('lower');
-    expect(DEFAULT_TEXT_INPUT_NORMALIZATION).toBe('lower');
+  it('keeps the input casing by default for offline CT-Transformer', () => {
+    expect(resolveTextInputNormalization('offline')).toBe('none');
+    expect(resolveTextInputNormalization('offline', undefined)).toBe('none');
+    expect(resolveTextInputNormalization('offline', null)).toBe('none');
+    expect(DEFAULT_OFFLINE_TEXT_INPUT_NORMALIZATION).toBe('none');
+    expect(defaultTextInputNormalization('offline')).toBe('none');
   });
 
-  it('honors explicit none', () => {
-    expect(resolveTextInputNormalization('none')).toBe('none');
+  it('lowercases by default for streaming CNN-BiLSTM', () => {
+    expect(resolveTextInputNormalization('streaming')).toBe('lower');
+    expect(resolveTextInputNormalization('streaming', undefined)).toBe('lower');
+    expect(DEFAULT_STREAMING_TEXT_INPUT_NORMALIZATION).toBe('lower');
+    expect(defaultTextInputNormalization('streaming')).toBe('lower');
+  });
+
+  it('honors an explicit value for both families', () => {
+    expect(resolveTextInputNormalization('offline', 'lower')).toBe('lower');
+    expect(resolveTextInputNormalization('offline', 'none')).toBe('none');
+    expect(resolveTextInputNormalization('streaming', 'none')).toBe('none');
+    expect(resolveTextInputNormalization('streaming', 'lower')).toBe('lower');
   });
 
   it('lowercases ASR uppercase input', () => {

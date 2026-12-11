@@ -92,9 +92,28 @@ describe('offline punctuation segmentation', () => {
       expect.stringMatching(/^punc_off_/),
       'txt_off_11111111-1111-1111-1111-111111111111',
       'txt_off_22222222-2222-2222-2222-222222222222',
-      'lower'
+      'none'
     );
     expect(runOfflineTextPipeline).not.toHaveBeenCalled();
+  });
+
+  it('passes an explicit lower normalization through to native', async () => {
+    const punc = await createPunctuation({
+      modelSource: { kind: 'fs', path: '/models/punctuation-offline' },
+    });
+
+    await punc.punctuate(
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      'txt_off_22222222-2222-2222-2222-222222222222',
+      { textInputNormalization: 'lower' }
+    );
+
+    expect(native.punctuateOfflineTextBuffers).toHaveBeenCalledWith(
+      expect.stringMatching(/^punc_off_/),
+      'txt_off_11111111-1111-1111-1111-111111111111',
+      'txt_off_22222222-2222-2222-2222-222222222222',
+      'lower'
+    );
   });
 
   it('rejects one-shot punctuation when signal is already aborted', async () => {

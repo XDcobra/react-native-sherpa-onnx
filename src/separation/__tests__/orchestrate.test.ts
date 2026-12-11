@@ -6,13 +6,20 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
+jest.mock('../../audiobuffer', () => ({
+  resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
+}));
+
 jest.mock('../../pipeline/offlineOrchestrator', () => ({
   runOfflineAudioMultiOutputPipeline: jest.fn(),
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { runOfflineAudioMultiOutputPipeline } from '../../pipeline/offlineOrchestrator';
-import { runOfflineSeparationPipeline } from '../orchestrate';
+import {
+  runOfflineSeparationDirect,
+  runOfflineSeparationPipeline,
+} from '../orchestrate';
 
 describe('runOfflineSeparationPipeline', () => {
   const native = SherpaOnnx as unknown as {
@@ -72,7 +79,8 @@ describe('runOfflineSeparationPipeline', () => {
     expect(native.separateOfflineAudioBuffers).toHaveBeenCalledWith(
       'sep_1',
       'off_seg_in',
-      ['off_seg_out_0', 'off_seg_out_1']
+      ['off_seg_out_0', 'off_seg_out_1'],
+      null
     );
   });
 
@@ -135,5 +143,41 @@ describe('runOfflineSeparationPipeline', () => {
       })
     ).rejects.toThrow(/expects 2 output buffers, got 1/);
     expect(runOfflineAudioMultiOutputPipeline).not.toHaveBeenCalled();
+  });
+});
+
+describe('runOfflineSeparationDirect', () => {
+  const native = SherpaOnnx as unknown as {
+    separateOfflineAudioBuffers: jest.Mock;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    native.separateOfflineAudioBuffers.mockResolvedValue(null);
+  });
+
+  it('passes the operation id to native for progress events', async () => {
+    await runOfflineSeparationDirect(
+      'sep_1',
+      'off_in',
+      ['off_a', 'off_b'],
+      'sep_op'
+    );
+    expect(native.separateOfflineAudioBuffers).toHaveBeenCalledWith(
+      'sep_1',
+      'off_in',
+      ['off_a', 'off_b'],
+      'sep_op'
+    );
+  });
+
+  it('passes null when no operation id is given', async () => {
+    await runOfflineSeparationDirect('sep_1', 'off_in', ['off_a', 'off_b']);
+    expect(native.separateOfflineAudioBuffers).toHaveBeenCalledWith(
+      'sep_1',
+      'off_in',
+      ['off_a', 'off_b'],
+      null
+    );
   });
 });

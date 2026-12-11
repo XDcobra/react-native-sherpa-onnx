@@ -144,6 +144,44 @@ describe('createDiarization', () => {
     ).rejects.toThrow(DiarizationErrorCode.INVALID_ARGUMENT);
   });
 
+  it('passes clustering.minActiveRatio to the native init, 0 included', async () => {
+    const base = {
+      segmentation: {
+        modelSource: { kind: 'fs', path: '/models/seg/model.onnx' } as const,
+      },
+      embedding: {
+        modelSource: { kind: 'fs', path: '/models/emb/model.onnx' } as const,
+      },
+    };
+    await createDiarization({ ...base, clustering: { minActiveRatio: 0 } });
+    expect(native.initializeDiarization).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ minActiveRatio: 0 })
+    );
+    await createDiarization(base);
+    expect(
+      native.initializeDiarization.mock.calls.at(-1)?.[1]
+    ).not.toHaveProperty('minActiveRatio');
+  });
+
+  it.each([-0.1, 1.5, Number.NaN])(
+    'rejects clustering.minActiveRatio %p',
+    async (value) => {
+      await expect(
+        createDiarization({
+          segmentation: {
+            modelSource: { kind: 'fs', path: '/models/seg/model.onnx' },
+          },
+          embedding: {
+            modelSource: { kind: 'fs', path: '/models/emb/model.onnx' },
+          },
+          clustering: { minActiveRatio: value },
+        })
+      ).rejects.toThrow(DiarizationErrorCode.INVALID_ARGUMENT);
+      expect(native.initializeDiarization).not.toHaveBeenCalled();
+    }
+  );
+
   it('returns cluster embeddings', async () => {
     const engine = await createDiarization({
       segmentation: {

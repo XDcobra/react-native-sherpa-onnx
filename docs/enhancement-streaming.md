@@ -165,6 +165,8 @@ Locks a VoxLock engine to the speaker in the clip. Narrow with `modelType === 'v
 setVoiceSample(buffer: OfflineAudioBufferIdSource): Promise<void>;
 ```
 
+A clip shorter than the model requires after resample rejects `ENHANCEMENT_INVALID_ARGUMENT`; an engine failure rejects `ENHANCEMENT_PROVIDER_FAILED` (provider other than cpu), `ENHANCEMENT_OUT_OF_MEMORY` or `ENHANCEMENT_FAILED`.
+
 ```ts
 if (denoiser.modelType === 'voxlock') {
   await denoiser.setVoiceSample(voiceBuf);
@@ -295,7 +297,7 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 | `ENHANCEMENT_INIT_FAILED` | Offline or streaming engine initialization failed (e.g. invalid model path/type, missing ids, detection or native init failure). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `ENHANCEMENT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
-| `ENHANCEMENT_FAILED` | Offline or streaming enhancement runtime failure (e.g. missing online instance, unload conflict with an active pipeline). |
+| `ENHANCEMENT_FAILED` | Offline or streaming enhancement runtime failure (e.g. missing online instance, unload conflict with an active pipeline), or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Referenced audio buffer id was not found (missing or already released). |
 | `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` | A live buffer id passed to `startPipeline` is empty, unknown or already released (both platforms). |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. |

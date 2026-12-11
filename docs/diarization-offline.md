@@ -137,6 +137,12 @@ const result = await diar.diarize(audioIn, segmentOut, {
 console.log(result.numSpeakers, result.segmentCount);
 ```
 
+**Clustering.** Only speaker embeddings whose chunk has at least `clustering.minActiveRatio` (default 0.2, i.e. 20%) of the segmentation window as clean (single-speaker) speech are clustered; the others are assigned to the nearest cluster centroid, so short noisy chunks cannot take over a cluster. If every embedding qualifies, or no more than `max(2, numClusters)` do, all embeddings are clustered together. `recluster` applies the same rule to the cached embeddings, with the `minActiveRatio` given at create (recluster cannot change it). `minActiveRatio: 0` disables the filter and clusters every embedding; values outside [0, 1] are rejected with `DIARIZATION_INVALID_ARGUMENT`. The vectors from `getClusterEmbeddings()` are the mean of the L2-normalized embeddings that were clustered, normalized to unit length (like enrolled speaker embeddings). Embeddings that were only assigned to a cluster do not enter it.
+
+```ts
+const diar = await createDiarization({ segmentation, embedding, clustering: { minActiveRatio: 0.3 } });
+```
+
 **Progress.** `onProgress` gets `DiarizationProgress` events while native code runs: `phase` is `'segmentation'` (one step per analysis window), then `'embedding'` (one step per speaker embedding), then `'clustering'`. `currentSegment` / `totalSegments` count the steps of the current phase and `fraction` covers the whole run. Events come at most about once per percent, plus one at each phase end; a final event with `fraction: 1` and no `phase` follows when the call finishes.
 
 **Out of memory.** When native code runs out of memory, the call rejects with `code: 'DIARIZATION_OUT_OF_MEMORY'`. Running the same call again needs the same memory. Before a retry, lower the cost of the run, for example with a larger `segmentation.windowShiftRatio` (fewer windows, fewer embeddings) or by diarizing shorter parts of the audio, or stop.
@@ -263,7 +269,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `DiarizationEngine.providerAttempts` / `executionProvider` | The `provider` request is tried for both models. `providerAttempts` lists the attempts of both, segmentation first, each with `model: 'segmentation' \| 'embedding'`; a shared embedding model created earlier reports the attempts that created it. `executionProvider` is the segmentation model's provider when it is not `'cpu'`, else the embedding model's. |
 | `DiarizationSegmentationOptions` | `{ modelSource: FileSource; quantization?; windowShiftRatio? }` |
 | `DiarizationEmbeddingOptions` | `{ modelSource: FileSource; quantization? }` |
-| `DiarizationClusteringOptions` | `{ numClusters?; threshold?; computeConfidence? }` — when `numClusters > 0`, threshold is ignored; `computeConfidence` enables silhouette confidence per segment (default `false`) |
+| `DiarizationClusteringOptions` | `{ numClusters?; threshold?; computeConfidence?; minActiveRatio? }` — when `numClusters > 0`, threshold is ignored; `computeConfidence` enables silhouette confidence per segment (default `false`); `minActiveRatio` in [0, 1] is the minimum clean-speech share of the segmentation window for an embedding to be clustered (default `0.2`, `0` = off) |
 | `DiarizeOptions` | `{ onProgress?; signal?; includeOverlap? }` |
 | `DiarizationProgress` | `OrchestrationProgress` + `phase?: 'segmentation' \| 'embedding' \| 'clustering'` |
 | `DiarizeResult` | `{ status, numSpeakers, segmentCount, sampleRate, processingTimeMs, speakersPerFrame?, segments? }` |

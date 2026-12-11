@@ -38,9 +38,14 @@ export type {
   StreamingPunctuationOptions,
   PunctuationPipelineHandle,
 } from './streamingTypes';
-export type { TextInputNormalization } from './textInputNormalization';
+export type {
+  PunctuationModelFamily,
+  TextInputNormalization,
+} from './textInputNormalization';
 export {
-  DEFAULT_TEXT_INPUT_NORMALIZATION,
+  DEFAULT_OFFLINE_TEXT_INPUT_NORMALIZATION,
+  DEFAULT_STREAMING_TEXT_INPUT_NORMALIZATION,
+  defaultTextInputNormalization,
   normalizePunctuationInputText,
   resolveTextInputNormalization,
 } from './textInputNormalization';

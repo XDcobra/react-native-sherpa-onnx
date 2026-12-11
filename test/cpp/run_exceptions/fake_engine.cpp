@@ -18,6 +18,18 @@ State& S() {
 
 void Reset() { S() = State(); }
 
+int VoiceSampleRc() {
+  ++S().voiceSampleCalls;
+  if (S().voiceSampleAllocFailure) {
+    // Like the engine: the allocation fails (the SDK's new handler notes it), the C API swallows it.
+    try {
+      std::get_new_handler()();  // what operator new runs on a failed allocation
+    } catch (const std::bad_alloc&) {
+    }
+  }
+  return S().voiceSampleRc;
+}
+
 std::string StepOf(const char* provider) {
   const std::string p = provider != nullptr ? provider : "";
   if (p.empty()) return "cpu";
@@ -165,7 +177,7 @@ const SherpaOnnxDenoisedAudio* SherpaOnnxOfflineSpeechDenoiserRun(
 int32_t SherpaOnnxOfflineSpeechDenoiserSetVoiceSample(
     const SherpaOnnxOfflineSpeechDenoiser*, const float*, int32_t, int32_t) {
   fake_engine::MaybeThrowRun();
-  return 0;
+  return fake_engine::VoiceSampleRc();
 }
 const SherpaOnnxOnlineSpeechDenoiser* SherpaOnnxCreateOnlineSpeechDenoiser(
     const SherpaOnnxOnlineSpeechDenoiserConfig* c) {
@@ -198,7 +210,7 @@ void SherpaOnnxOnlineSpeechDenoiserReset(const SherpaOnnxOnlineSpeechDenoiser*) 
 int32_t SherpaOnnxOnlineSpeechDenoiserSetVoiceSample(
     const SherpaOnnxOnlineSpeechDenoiser*, const float*, int32_t, int32_t) {
   fake_engine::MaybeThrowRun();
-  return 0;
+  return fake_engine::VoiceSampleRc();
 }
 void SherpaOnnxDestroyDenoisedAudio(const SherpaOnnxDenoisedAudio* p) {
   if (p == nullptr) return;
@@ -459,10 +471,15 @@ int32_t SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(
     const SherpaOnnxOfflineSourceSeparation*) {
   return 44100;
 }
-const SherpaOnnxSourceSeparationOutput* SherpaOnnxOfflineSourceSeparationProcess(
+const SherpaOnnxSourceSeparationOutput* SherpaOnnxOfflineSourceSeparationProcessWithCallback(
     const SherpaOnnxOfflineSourceSeparation*, const float* const*, int32_t, int32_t num_samples,
-    int32_t sample_rate) {
+    int32_t sample_rate, SherpaOnnxOfflineSourceSeparationProgressCallback callback, void* arg) {
   fake_engine::MaybeThrowRun();
+  // Two chunks, like upstream: the callback runs inside the engine call.
+  if (callback != nullptr) {
+    callback(1, 2, arg);
+    callback(2, 2, arg);
+  }
   ++fake_engine::S().liveResults;
   auto* stems = new SherpaOnnxSourceSeparationStem[2];
   for (int i = 0; i < 2; ++i) {

@@ -8852,6 +8852,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     audioInBufferId: String,
     audioOutBufferIds: ReadableArray,
+    operationId: String?,
     promise: Promise
   ) {
     runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
@@ -8859,6 +8860,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         instanceId,
         audioInBufferId,
         audioOutBufferIds,
+        operationId,
         promise,
       )
     }

@@ -1,6 +1,11 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <iterator>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
@@ -51,7 +56,106 @@ sherpaonnx::VadEngineConfig MakeConfig(const std::string& type,
   return cfg;
 }
 
+// Reads a 16 kHz mono 16-bit PCM wav (44-byte header or longer: finds the data chunk).
+bool ReadWav16(const std::string& path, std::vector<float>* out) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in.good()) return false;
+  std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  size_t pos = 12;
+  while (pos + 8 <= bytes.size()) {
+    const uint32_t len = static_cast<uint8_t>(bytes[pos + 4]) |
+                         (static_cast<uint8_t>(bytes[pos + 5]) << 8) |
+                         (static_cast<uint8_t>(bytes[pos + 6]) << 16) |
+                         (static_cast<uint32_t>(static_cast<uint8_t>(bytes[pos + 7])) << 24);
+    if (bytes.compare(pos, 4, "data") == 0) {
+      const size_t n = std::min<size_t>(len, bytes.size() - pos - 8) / 2;
+      out->resize(n);
+      for (size_t i = 0; i < n; ++i) {
+        int16_t v;
+        std::memcpy(&v, bytes.data() + pos + 8 + 2 * i, 2);
+        (*out)[i] = static_cast<float>(v) / 32768.f;
+      }
+      return true;
+    }
+    pos += 8 + len + (len & 1);
+  }
+  return false;
+}
+
 }  // namespace
+
+TEST(VadHost, FlushPadsOnlyWithoutAnOpenSegmentAndNewInput) {
+  EXPECT_TRUE(sherpaonnx::VadFlushNeedsPadWindow(false, 100));
+  EXPECT_FALSE(sherpaonnx::VadFlushNeedsPadWindow(true, 100));   // open: the detector adds the tail
+  EXPECT_FALSE(sherpaonnx::VadFlushNeedsPadWindow(false, 0));    // nothing new since the last flush
+}
+
+TEST(VadHost, SpeechStartingInTheLastPartialWindowIsKeptAndClampedToTheInput) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  std::string model;
+  std::string modelType;
+  if (!HaveVadFixture(&model, &modelType)) {
+    GTEST_SKIP() << "Set SHERPA_VAD_MODEL (optional SHERPA_VAD_TYPE=silero_vad|ten_vad)";
+  }
+  const std::string wavPath = EnvOrEmpty("SHERPA_VAD_SPEECH_WAV");
+  std::vector<float> speech;
+  if (wavPath.empty() || !ReadWav16(wavPath, &speech)) {
+    GTEST_SKIP() << "Set SHERPA_VAD_SPEECH_WAV (16 kHz mono PCM16 wav with speech)";
+  }
+
+  sherpaonnx::VadEngineWrapper vad;
+  const auto cfg = MakeConfig(modelType, model);
+  ASSERT_TRUE(vad.initialize(cfg).success);
+  const int window = vad.windowSize();
+
+  // Whole windows of silence, then speech that ends in a partial window. The detector scores a
+  // window only once it holds window_size plus a model overlap of samples, so the last samples
+  // are unscored at flush time.
+  // Whether it fires depends on the audio, so every 500th offset is tried: some must fire, and
+  // no result may ever reach beyond the real input.
+  const int partial = window - 1;  // an input that ends inside a window
+  int fired = 0;
+  // The detector needs several windows of speech before it reports speech, and where that is
+  // depends on the audio: try inputs of n whole speech windows plus the partial one. Those that
+  // were not confirmed before the flush rely on the padded window.
+  for (size_t off = 0; off + 30 * static_cast<size_t>(window) < speech.size(); off += 500) {
+    for (size_t n = 1; n <= 24; ++n) {
+      const size_t speechLen = n * static_cast<size_t>(window) + partial;
+      vad.reset();
+      std::vector<float> pcm(static_cast<size_t>(window) * 20, 0.f);
+      pcm.insert(pcm.end(), speech.begin() + off, speech.begin() + off + speechLen);
+      // Like the offline buffer feed: one call per window, then the partial one.
+      for (size_t at = 0; at < pcm.size(); at += static_cast<size_t>(window)) {
+        const size_t count = std::min<size_t>(window, pcm.size() - at);
+        vad.acceptWaveform(pcm.data() + at, static_cast<int32_t>(count));
+      }
+      const bool openBeforeFlush = vad.isSpeechDetected();
+      vad.flush();
+      const auto segments = vad.popSegments();
+      for (const auto& seg : segments) {
+        EXPECT_GE(seg.startSample, 0);
+        EXPECT_LE(seg.endSample, static_cast<int64_t>(pcm.size()))
+            << "padding must not leak into positions";
+        EXPECT_GT(seg.endSample, seg.startSample);
+      }
+      if (!segments.empty() && !openBeforeFlush) {
+        ++fired;
+        EXPECT_EQ(segments.back().endSample, static_cast<int64_t>(pcm.size()));
+      }
+    }
+  }
+  EXPECT_GT(fired, 0) << "speech confirmed only by the unscored tail must be scored in a padded window, not dropped";
+
+  // After a reset the padding bookkeeping starts fresh: pure silence yields nothing.
+  vad.reset();
+  std::vector<float> quiet(static_cast<size_t>(window) * 5 + 100, 0.f);
+  vad.acceptWaveform(quiet.data(), static_cast<int32_t>(quiet.size()));
+  vad.flush();
+  EXPECT_TRUE(vad.popSegments().empty());
+  vad.release();
+}
 
 TEST(VadHost, InitRejectsEmptyPath) {
   sherpaonnx::VadEngineWrapper vad;

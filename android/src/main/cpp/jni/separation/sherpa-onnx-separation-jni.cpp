@@ -339,7 +339,8 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     JNIEnv* env,
     jclass /* clazz */,
     jstring instanceId,
-    jstring bufferId
+    jstring bufferId,
+    jobject progressCallback
 ) {
   try {
     const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
@@ -364,6 +365,30 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
         view.sampleRate
     );
 
+    // Progress runs on this thread (the process call is synchronous), so `env` and the
+    // local callback ref stay valid inside the lambda.
+    sherpaonnx::SeparationProgressFn onProgress;
+    jmethodID onProgressMethod = nullptr;
+    if (progressCallback != nullptr) {
+      jclass cls = env->GetObjectClass(progressCallback);
+      if (cls != nullptr) {
+        onProgressMethod = env->GetMethodID(cls, "onProgress", "(II)V");
+        env->DeleteLocalRef(cls);
+      }
+      if (onProgressMethod == nullptr && env->ExceptionCheck()) {
+        env->ExceptionClear();
+      }
+    }
+    if (onProgressMethod != nullptr) {
+      onProgress = [env, progressCallback, onProgressMethod](int32_t done, int32_t total) {
+        env->CallVoidMethod(progressCallback, onProgressMethod, static_cast<jint>(done),
+                            static_cast<jint>(total));
+        if (env->ExceptionCheck()) {
+          env->ExceptionClear();
+        }
+      };
+    }
+
     sherpaonnx::SeparationProcessResult result;
     {
       std::lock_guard<std::mutex> lock(g_separation_mutex);
@@ -372,7 +397,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
         LOGE("nativeProcessSeparationFromBuffer: instance not found: %s", instanceIdStr.c_str());
         return nullptr;
       }
-      result = it->second->processMonoSamples(view.data, n, view.sampleRate);
+      result = it->second->processMonoSamples(view.data, n, view.sampleRate, onProgress);
     }
     if (!result.success) {
       LOGE("nativeProcessSeparationFromBuffer failed: %s", result.error.c_str());

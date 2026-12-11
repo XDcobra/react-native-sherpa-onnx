@@ -1,3 +1,19 @@
+type MockProgressListener = (event: Record<string, unknown>) => void;
+const mockProgressListeners: MockProgressListener[] = [];
+const mockProgressRemove = jest.fn();
+
+jest.mock('react-native', () => ({
+  NativeEventEmitter: jest.fn().mockImplementation(() => ({
+    addListener: (eventName: string, handler: MockProgressListener) => {
+      if (eventName === 'separationProgress') {
+        mockProgressListeners.push(handler);
+      }
+      return { remove: mockProgressRemove };
+    },
+  })),
+  NativeModules: { SherpaOnnx: {} },
+}));
+
 jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
   createStreamingPipelineCompletionPromise: jest.fn(() =>
     Promise.resolve({ pipelineId: 'pipe_1', reason: 'completed' })
@@ -154,7 +170,8 @@ describe('createSeparation', () => {
     expect(runOfflineSeparationDirect).toHaveBeenCalledWith(
       sep.instanceId,
       'off_input',
-      ['off_vocals', 'off_accomp']
+      ['off_vocals', 'off_accomp'],
+      undefined
     );
     expect(runOfflineSeparationPipeline).not.toHaveBeenCalled();
     expect(native.populateOfflineAudioBufferIfEmpty).not.toHaveBeenCalled();
@@ -181,6 +198,60 @@ describe('createSeparation', () => {
       totalSegments: 1,
       fraction: 1,
     });
+  });
+
+  it('forwards native chunk progress of the direct batch path', async () => {
+    mockProgressListeners.length = 0;
+    mockProgressRemove.mockClear();
+    const sep = await createSeparation({
+      modelSource: { kind: 'fs', path: '/models/separation' },
+    });
+    const onProgress = jest.fn();
+    (runOfflineSeparationDirect as jest.Mock).mockImplementationOnce(
+      async (_id: string, _in: unknown, _outs: unknown, opId?: string) => {
+        const emit = (done: number, total: number, operationId = opId) =>
+          mockProgressListeners.forEach((l) =>
+            l({ operationId, instanceId: sep.instanceId, done, total })
+          );
+        emit(1, 4, 'sep_other_run');
+        emit(1, 4);
+        emit(3, 4);
+        emit(2, 4);
+        emit(4, 4);
+      }
+    );
+
+    await sep.separate('off_input', ['off_vocals', 'off_accomp'], {
+      onProgress,
+    });
+
+    const calls = (runOfflineSeparationDirect as jest.Mock).mock.calls;
+    expect(calls[calls.length - 1]?.[3]).toEqual(expect.any(String));
+    const events = onProgress.mock.calls.map((c) => c[0]);
+    // Chunk events stay below 1; only the final whole-run event reports 1.
+    const fractions = events.map((e) => e.fraction);
+    expect(fractions).toHaveLength(6);
+    [0, 0.2475, 0.7425, 0.7425, 0.99, 1].forEach((f, i) =>
+      expect(fractions[i]).toBeCloseTo(f, 10)
+    );
+    expect(fractions.slice(0, 5).every((f) => f < 1)).toBe(true);
+    expect(events[1]).toMatchObject({ currentSegment: 1, totalSegments: 4 });
+    // The final event keeps the chunk count of the pass.
+    expect(events[5]).toMatchObject({ currentSegment: 4, totalSegments: 4 });
+    expect(mockProgressRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores errors thrown by onProgress in the direct batch path', async () => {
+    const sep = await createSeparation({
+      modelSource: { kind: 'fs', path: '/models/separation' },
+    });
+    const onProgress = jest.fn(() => {
+      throw new Error('callback failed');
+    });
+    await expect(
+      sep.separate('off_input', ['off_vocals', 'off_accomp'], { onProgress })
+    ).resolves.toMatchObject({ status: 'complete' });
+    expect(onProgress).toHaveBeenCalledTimes(2);
   });
 
   it('rejects before the direct batch call when signal is already aborted', async () => {

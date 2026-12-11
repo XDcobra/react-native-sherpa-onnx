@@ -3,7 +3,9 @@
 
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "SeparationProgressThrottle.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -68,12 +70,14 @@ public:
     SeparationProcessResult processMonoSamples(
         const float* monoSamples,
         int32_t numSamples,
-        int32_t sampleRate
+        int32_t sampleRate,
+        const SeparationProgressFn& onProgress = nullptr
     );
 
     SeparationProcessResult processMonoSamples(
         const std::vector<float>& monoSamples,
-        int32_t sampleRate
+        int32_t sampleRate,
+        const SeparationProgressFn& onProgress = nullptr
     );
 
     int32_t getSampleRate() const;

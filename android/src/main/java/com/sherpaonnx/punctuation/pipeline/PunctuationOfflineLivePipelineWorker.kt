@@ -14,7 +14,7 @@ internal class PunctuationOfflineLivePipelineWorker(
   textInput: OfflineLivePipelineWorker.TextInput,
   private val instanceId: String,
   private val textOutputEntry: LiveTextEntry,
-  private val textInputNormalization: String = PunctuationTextInputNormalization.DEFAULT_MODE,
+  private val textInputNormalization: String = PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
 ) : OfflineLivePipelineWorker(
   pipelineId = pipelineId,
   attachedSegmentationEngineId = attachedSegmentationEngineId,
@@ -36,7 +36,11 @@ internal class PunctuationOfflineLivePipelineWorker(
 
     val punctuated = try {
       val normalized =
-        PunctuationTextInputNormalization.normalize(text.text, textInputNormalization)
+        PunctuationTextInputNormalization.normalize(
+          text.text,
+          textInputNormalization,
+          PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
+        )
       SherpaOnnxPunctuationHelper.addPunctuationOfflineOrThrow(instanceId, normalized)
     } finally {
       NativeInstanceGate.endUse(gateKey)

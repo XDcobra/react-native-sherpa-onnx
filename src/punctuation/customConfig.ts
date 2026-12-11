@@ -30,6 +30,12 @@ export const PunctuationErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'PUNCTUATION_OUT_OF_MEMORY',
+  /** A punctuation run or pipeline failed natively (not a provider or memory failure). */
+  FAILED: 'PUNCTUATION_FAILED',
+  /** The engine instance id is unknown or already destroyed. */
+  INSTANCE_NOT_FOUND: 'PUNCTUATION_INSTANCE_NOT_FOUND',
+  /** The model type could not be detected from the given files. */
+  DETECT_FAILED: 'PUNCTUATION_DETECT_FAILED',
 } as const;
 
 export type PunctuationCustomPathKey = 'ct_transformer';

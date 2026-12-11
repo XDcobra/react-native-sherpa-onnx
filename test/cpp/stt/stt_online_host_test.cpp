@@ -1,5 +1,4 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
-#include "sherpa-onnx-stt-online-guard.h"
 
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
@@ -42,9 +41,8 @@ void PutBytes(std::string& out, int field, const std::string& data) {
   out += data;
 }
 
-// `pairs` Identity nodes (x, y / x1, y1 ...): a model with that many inputs and outputs.
 std::string MetadataOnlyOnnx(
-    const std::vector<std::pair<std::string, std::string>>& meta, int pairs = 1) {
+    const std::vector<std::pair<std::string, std::string>>& meta) {
   std::string m;
   PutVarint(m, (1u << 3) | 0);  // ir_version
   PutVarint(m, 8);
@@ -63,24 +61,79 @@ std::string MetadataOnlyOnnx(
     PutBytes(vi, 2, type);
     return vi;
   };
+  std::string node;
+  PutBytes(node, 1, "x");
+  PutBytes(node, 2, "y");
+  PutBytes(node, 4, "Identity");
   std::string graph;
-  for (int i = 0; i < pairs; ++i) {
-    const std::string suffix = i == 0 ? "" : std::to_string(i);
+  PutBytes(graph, 1, node);
+  PutBytes(graph, 2, "g");
+  PutBytes(graph, 11, value_info("x"));
+  PutBytes(graph, 12, value_info("y"));
+  PutBytes(m, 7, graph);
+  for (const auto& kv : meta) {
+    std::string e;
+    PutBytes(e, 1, kv.first);
+    PutBytes(e, 2, kv.second);
+    PutBytes(m, 14, e);
+  }
+  return m;
+}
+
+struct GraphInput {
+  std::string name;
+  int elemType;               // 1 = float, 7 = int64, 11 = double
+  std::vector<int64_t> dims;  // -1 = dynamic axis
+};
+
+// ONNX model with one Identity node per input (x_i -> y_i) and the given metadata.
+std::string StatesOnnx(const std::vector<std::pair<std::string, std::string>>& meta,
+                       const std::vector<GraphInput>& inputs) {
+  std::string m;
+  PutVarint(m, (1u << 3) | 0);
+  PutVarint(m, 8);
+  std::string opset;
+  PutVarint(opset, (2u << 3) | 0);
+  PutVarint(opset, 13);
+  PutBytes(m, 8, opset);
+  auto value_info = [](const std::string& name, const GraphInput& in, bool withShape) {
+    std::string tensor;
+    PutVarint(tensor, (1u << 3) | 0);
+    PutVarint(tensor, static_cast<uint64_t>(in.elemType));
+    if (withShape) {
+      std::string shape;
+      for (size_t k = 0; k < in.dims.size(); ++k) {
+        const int64_t d = in.dims[k];
+        std::string dim;
+        if (d < 0) {
+          PutBytes(dim, 2, "n" + std::to_string(k));
+        } else {
+          PutVarint(dim, (1u << 3) | 0);
+          PutVarint(dim, static_cast<uint64_t>(d));
+        }
+        PutBytes(shape, 1, dim);
+      }
+      PutBytes(tensor, 2, shape);
+    }
+    std::string type;
+    PutBytes(type, 1, tensor);
+    std::string vi;
+    PutBytes(vi, 1, name);
+    PutBytes(vi, 2, type);
+    return vi;
+  };
+  std::string graph;
+  for (size_t i = 0; i < inputs.size(); ++i) {
     std::string node;
-    PutBytes(node, 1, "x" + suffix);
-    PutBytes(node, 2, "y" + suffix);
+    PutBytes(node, 1, inputs[i].name);
+    PutBytes(node, 2, "out_" + std::to_string(i));
     PutBytes(node, 4, "Identity");
     PutBytes(graph, 1, node);
   }
   PutBytes(graph, 2, "g");
-  for (int i = 0; i < pairs; ++i) {
-    const std::string suffix = i == 0 ? "" : std::to_string(i);
-    PutBytes(graph, 11, value_info("x" + suffix));
-  }
-  for (int i = 0; i < pairs; ++i) {
-    const std::string suffix = i == 0 ? "" : std::to_string(i);
-    PutBytes(graph, 12, value_info("y" + suffix));
-  }
+  for (const auto& in : inputs) PutBytes(graph, 11, value_info(in.name, in, true));
+  for (size_t i = 0; i < inputs.size(); ++i)
+    PutBytes(graph, 12, value_info("out_" + std::to_string(i), inputs[i], false));
   PutBytes(m, 7, graph);
   for (const auto& kv : meta) {
     std::string e;
@@ -249,6 +302,159 @@ TEST(SttOnlineHost, InitCustomTransducerWithIncompleteEncoderMetadataIsCodedErro
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("not compatible"), std::string::npos) << r.error;
   EXPECT_FALSE(stt.isInitialized());
+}
+
+namespace {
+// Runs the transducer guard (encoder = decoder = joiner = one metadata-only ONNX).
+sherpaonnx::OnlineSttInitResult InitMetadataOnlyTransducer(
+    const std::string& dirName,
+    const std::vector<std::pair<std::string, std::string>>& metadata,
+    const std::vector<GraphInput>& inputs = {}) {
+  const auto dir = std::filesystem::temp_directory_path() / dirName;
+  std::filesystem::create_directories(dir);
+  const auto onnx = (dir / "m.onnx").string();
+  {
+    std::ofstream f(onnx, std::ios::binary);
+    f << (inputs.empty() ? MetadataOnlyOnnx(metadata) : StatesOnnx(metadata, inputs));
+  }
+  // A multi-output encoder file must not double as the decoder (more than one decoder output
+  // selects the NeMo guard), so the states variant gets a single-output decoder/joiner.
+  const auto plain = (dir / "plain.onnx").string();
+  {
+    std::ofstream f(plain, std::ios::binary);
+    f << MetadataOnlyOnnx(metadata);
+  }
+  { std::ofstream(dir / "tokens.txt") << "<blk> 0\n"; }
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.encoder = onnx;
+  paths.decoder = inputs.empty() ? onnx : plain;
+  paths.joiner = inputs.empty() ? onnx : plain;
+  paths.tokens = (dir / "tokens.txt").string();
+  sherpaonnx::OnlineSttWrapper stt;
+  auto r = InitFakeTransducer(stt, paths, "", "");
+  std::filesystem::remove_all(dir);
+  return r;
+}
+}  // namespace
+
+TEST(SttOnlineHost, ZapformerTransducerPassesTheModelTypeGate) {
+  // "zapformer" is a known streaming transducer type (upstream #4332): the guard goes on to
+  // read its metadata and session shape instead of "unknown transducer encoder model_type".
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_online_guard_zapformer",
+      {{"model_type", "zapformer"}, {"T", "45"}, {"decode_chunk_len", "32"}});
+  EXPECT_FALSE(r.success);
+  EXPECT_EQ(r.error.find("unknown transducer encoder model_type"), std::string::npos) << r.error;
+  EXPECT_NE(r.error.find("zapformer encoder: unexpected 1 inputs"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerTransducerWithoutItsMetadataIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer("rnso_online_guard_zapformer_meta",
+                                            {{"model_type", "zapformer"}, {"T", "45"}});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("decode_chunk_len"), std::string::npos) << r.error;
+}
+
+namespace {
+const std::vector<std::pair<std::string, std::string>> kZapMeta = {
+    {"model_type", "zapformer"}, {"T", "45"}, {"decode_chunk_len", "32"}};
+std::vector<std::pair<std::string, std::string>> ZapMetaWith(
+    std::vector<std::pair<std::string, std::string>> extra) {
+  auto m = kZapMeta;
+  for (auto& e : extra) m.push_back(std::move(e));
+  return m;
+}
+GraphInput ZapX() { return {"x", 1, {1, 45, 80}}; }
+GraphInput ZapState(const std::string& name, int type = 1,
+                    std::vector<int64_t> dims = {-1, 4}) {
+  return {name, type, std::move(dims)};
+}
+}  // namespace
+
+TEST(SttOnlineHost, ZapformerValidStatesPassTheGuard) {
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_zap_ok", ZapMetaWith({{"norm_init_stats", "0.5,1.5"}, {"norm_init_len", "2"}}),
+      {ZapX(), ZapState("cached_norm_stats_0"), ZapState("cached_norm_len_0", 7)});
+  EXPECT_EQ(r.error.find("zapformer encoder"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerNormStateWithoutNormInitMetadataIsCodedError) {
+  // Metadata-only model: a cached_norm_stats_0 input but no norm_init_stats key at all.
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_zap_nokey", kZapMeta,
+      {ZapX(), ZapState("cached_norm_stats_0"), ZapState("cache_other")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("'norm_init_stats' has no entry for state cached_norm_stats_0"),
+            std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerNormListTooShortIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_zap_short", ZapMetaWith({{"norm_init_len", "1.0"}}),
+      {ZapX(), ZapState("cached_norm_len_0", 7), ZapState("cached_norm_len_1", 7)});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("'norm_init_len' has no entry for state cached_norm_len_1"),
+            std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerUnparsableNormListIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_zap_badlist", ZapMetaWith({{"norm_init_stats", "1.0,abc"}}),
+      {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("invalid norm_init_stats"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerWhitespaceOnlyNormListIsCodedErrorLikeUpstream) {
+  // Upstream only accepts an empty value as an empty list; "  " and "1, ,2" end in exit(-1).
+  auto r = InitMetadataOnlyTransducer("rnso_zap_blank", ZapMetaWith({{"norm_init_stats", "  "}}),
+                                      {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("invalid norm_init_stats"), std::string::npos) << r.error;
+  r = InitMetadataOnlyTransducer("rnso_zap_blankitem", ZapMetaWith({{"norm_init_len", "1, ,2"}}),
+                                 {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("invalid norm_init_len"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerNormListWithOnlyDelimitersIsAnEmptyListLikeUpstream) {
+  const auto r = InitMetadataOnlyTransducer("rnso_zap_commas",
+                                            ZapMetaWith({{"norm_init_stats", ",,"}}),
+                                            {ZapX(), ZapState("a"), ZapState("b")});
+  EXPECT_EQ(r.error.find("invalid norm_init_stats"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerStateIndexBeyondNineDigitsIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer(
+      "rnso_zap_bigidx", kZapMeta,
+      {ZapX(), ZapState("cached_norm_stats_12345678901"), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("index that is too large"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerStateWithoutOrWithTwoDynamicAxesIsCodedError) {
+  auto r = InitMetadataOnlyTransducer("rnso_zap_static", kZapMeta,
+                                      {ZapX(), ZapState("a", 1, {1, 4}), ZapState("b")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("state a has 0 dynamic axes"), std::string::npos) << r.error;
+  r = InitMetadataOnlyTransducer("rnso_zap_twodyn", kZapMeta,
+                                 {ZapX(), ZapState("a"), ZapState("b", 1, {-1, -1})});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("state b has 2 dynamic axes"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, ZapformerStateWithUnsupportedElementTypeIsCodedError) {
+  const auto r = InitMetadataOnlyTransducer("rnso_zap_double", kZapMeta,
+                                            {ZapX(), ZapState("a"), ZapState("b", 11)});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("state b has unsupported element type"), std::string::npos) << r.error;
+}
+
+TEST(SttOnlineHost, UnknownTransducerModelTypeStaysRejected) {
+  const auto r = InitMetadataOnlyTransducer("rnso_online_guard_unknown",
+                                            {{"model_type", "zapformer3"}});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("unknown transducer encoder model_type"), std::string::npos) << r.error;
 }
 
 TEST(SttOnlineHost, TransducerGuardReportsTheEncoderChunkSize) {

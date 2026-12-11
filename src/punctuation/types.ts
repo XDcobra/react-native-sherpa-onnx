@@ -49,7 +49,10 @@ export type PunctuateResult = {
 export type PunctuationSegmentationMode = 'off' | 'manual' | 'auto';
 
 export type PunctuateOptions = {
-  /** Default: `'lower'`. */
+  /**
+   * Input casing before inference. Default: `'none'`: offline CT-Transformer looks tokens up in
+   * lowercase itself and keeps the input casing in its output.
+   */
   textInputNormalization?: TextInputNormalization;
   segmentation?: {
     mode?: PunctuationSegmentationMode;
@@ -134,6 +137,8 @@ export type PunctuationEngine = {
    * @throws {Error} `PUNCTUATION_INTERNAL_ERROR` — segmented output was not an offline text buffer.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
    * @throws {Error} `PUNCTUATION_FAILED` — native punctuate failed.
+   * @throws {Error} `PUNCTUATION_OUT_OF_MEMORY` — the run ran out of memory.
+   * @throws {Error} `PUNCTUATION_PROVIDER_FAILED` — the run failed on a provider other than cpu (`error.userInfo.provider`).
    * @throws {Error} `PUNCTUATION_INSTANCE_NOT_FOUND` — engine was destroyed.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — text buffers or options are invalid.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
@@ -164,6 +169,8 @@ export type PunctuationEngine = {
    * @throws {Error} `PUNCTUATION_INTERNAL_ERROR` — segmented output was not an offline text buffer.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmentation policy fields are invalid.
    * @throws {Error} `PUNCTUATION_FAILED` — native punctuate failed.
+   * @throws {Error} `PUNCTUATION_OUT_OF_MEMORY` — the run ran out of memory.
+   * @throws {Error} `PUNCTUATION_PROVIDER_FAILED` — the run failed on a provider other than cpu (`error.userInfo.provider`).
    * @throws {Error} `PUNCTUATION_INSTANCE_NOT_FOUND` — engine was destroyed.
    * @throws {Error} `PUNCTUATION_INVALID_ARGUMENT` — `textOut` or options are invalid.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
@@ -178,7 +185,10 @@ export type PunctuationEngine = {
 
 export interface PunctuationLivePipelineOptions
   extends LiveOfflinePipelineBaseOptions {
-  /** Default: `'lower'`. */
+  /**
+   * Input casing before inference. Default: `'none'`: offline CT-Transformer looks tokens up in
+   * lowercase itself and keeps the input casing in its output.
+   */
   textInputNormalization?: TextInputNormalization;
   /**
    * Optional mirror callback for each committed punctuated output segment.

@@ -642,8 +642,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
              std::to_string(segment.endSample);
       r.kind = "speech";
       r.sourceAudioBufferId = [audioInBufferId UTF8String];
-      r.startSample = segment.startSample;
-      r.endSample = segment.endSample;
+      r.startSample = sherpaonnx::VadPositionToSegmentSample(segment.startSample);
+      r.endSample = sherpaonnx::VadPositionToSegmentSample(segment.endSample);
       r.sampleRate = cfg.sampleRate;
       r.durationUs = segment.durationUs;
       r.hasConfidence = true;
@@ -667,9 +667,10 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
           pcmIndex += frameSize;
         }
         if (pcmData != nullptr && pcmIndex < pcmCount) {
-          std::vector<float> tail(static_cast<size_t>(frameSize), 0.0f);
-          std::copy(pcmData + pcmIndex, pcmData + pcmCount, tail.begin());
-          cfg.runtime->acceptWaveform(tail.data(), frameSize);
+          // A partial last window: the detector keeps it. The flush adds it to an open segment;
+          // without one the engine wrapper scores it in a zero-padded window (positions clamped
+          // to the real input), so speech starting there is kept.
+          cfg.runtime->acceptWaveform(pcmData + pcmIndex, pcmCount - pcmIndex);
           chunksProcessed += 1;
           appendSegments(cfg.runtime->popSegments());
         }
@@ -694,8 +695,8 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
            std::to_string(segment.endSample);
     r.kind = "speech";
     r.sourceAudioBufferId = [audioInBufferId UTF8String];
-    r.startSample = segment.startSample;
-    r.endSample = segment.endSample;
+    r.startSample = sherpaonnx::VadPositionToSegmentSample(segment.startSample);
+    r.endSample = sherpaonnx::VadPositionToSegmentSample(segment.endSample);
     r.sampleRate = cfg.sampleRate;
     r.durationUs = segment.durationUs;
     r.hasConfidence = true;

@@ -275,6 +275,9 @@ export type EnhancementEngineOf<F extends EnhancementConcreteModelType> =
            * 30 seconds. Create still auto-enrolls from the input until this is called.
            * Also available at create as `voiceSample`; `customConfig` stays model files only.
            * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — clip shorter than 3s after resample.
+           * @throws {Error} `ENHANCEMENT_OUT_OF_MEMORY` — native ran out of memory preparing the clip.
+           * @throws {Error} `ENHANCEMENT_PROVIDER_FAILED` — the streaming engine failed on a provider other than cpu.
+           * @throws {Error} `ENHANCEMENT_FAILED` — the engine could not prepare the clip for another reason.
            * @throws {Error} `ENHANCEMENT_BUFFER_NOT_FOUND` — buffer is unknown.
            * @throws {Error} `ENHANCEMENT_BUFFER_KIND_MISMATCH` — buffer is not `off_*`.
            * @throws {Error} `ENHANCEMENT_BUFFER_EMPTY` — buffer has no samples.

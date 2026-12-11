@@ -1,5 +1,7 @@
 #include "diarization-session.h"
 
+#include "clean-speech-clustering.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -24,6 +26,7 @@ void DiarizationSession::Release() {
   embedding_sample_ranges_.clear();
   embedding_matrix_ = {};
   last_cluster_labels_.clear();
+  last_clustered_rows_.clear();
   last_segments_.clear();
   last_speaker_map_.clear();
   last_num_samples_ = 0;
@@ -54,6 +57,11 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   Release();
   clearCancel();
   provider_report_.clear();
+
+  if (!(config.min_active_ratio >= 0.f && config.min_active_ratio <= 1.f)) {
+    return Status::Fail(kErrInvalidArgument, "minActiveRatio must be in [0, 1]");
+  }
+  min_active_ratio_ = config.min_active_ratio;
 
   PyannoteLoadOptions seg_opts;
   seg_opts.model_path = config.segmentation_model;
@@ -168,6 +176,7 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
   chunk_speaker_keys_.clear();
   embedding_matrix_ = {};
   last_cluster_labels_.clear();
+  last_clustered_rows_.clear();
   last_segments_.clear();
   last_num_samples_ = n;
 
@@ -363,9 +372,13 @@ ProcessResult DiarizationSession::FinishFromCache(
   FloatMatrix features = embedding_matrix_;
   std::vector<float> silhouettes;
   const bool want_confidence = clusterer_.config().compute_confidence;
-  last_cluster_labels_ = clusterer_.Cluster(
-      features.data.data(), features.rows, features.cols,
-      want_confidence ? &silhouettes : nullptr);
+  // Like upstream: cluster only embeddings with enough clean speech, assign the rest to the
+  // nearest centroid.
+  last_cluster_labels_ = ClusterWithCleanSpeechFilter(
+      clusterer_, features.data.data(), features.rows, features.cols,
+      embedding_sample_ranges_, last_num_samples_,
+      timeline_config_.meta.window_size, min_active_ratio_,
+      want_confidence ? &silhouettes : nullptr, &last_clustered_rows_);
   if (last_cluster_labels_.empty()) {
     result.status = Status::Ok();
     return result;
@@ -451,25 +464,15 @@ std::vector<ClusterEmbedding> DiarizationSession::getClusterEmbeddings()
     max_c = std::max(max_c, c);
   }
   const int32_t num = max_c + 1;
-  std::vector<std::vector<float>> sums(static_cast<size_t>(num),
-                                       std::vector<float>(static_cast<size_t>(dim),
-                                                          0.f));
-  std::vector<int32_t> counts(static_cast<size_t>(num), 0);
-
-  for (int32_t i = 0; i < embedding_matrix_.rows; ++i) {
-    const int32_t c = last_cluster_labels_[static_cast<size_t>(i)];
-    if (c < 0 || c >= num) {
-      continue;
-    }
-    const float* row = embedding_matrix_.rowPtr(i);
-    for (int32_t d = 0; d < dim; ++d) {
-      sums[static_cast<size_t>(c)][static_cast<size_t>(d)] += row[d];
-    }
-    counts[static_cast<size_t>(c)] += 1;
-  }
+  // Mean of the L2-normalized rows the clustering ran on (rows that were only assigned to a
+  // centroid are left out), normalized to unit length like enrolled speaker embeddings.
+  std::vector<uint8_t> present;
+  const std::vector<float> centroids = ComputeLabelCentroids(
+      embedding_matrix_.data.data(), embedding_matrix_.rows, dim,
+      last_cluster_labels_, last_clustered_rows_, num, &present);
 
   for (int32_t c = 0; c < num; ++c) {
-    if (counts[static_cast<size_t>(c)] <= 0) {
+    if (present[static_cast<size_t>(c)] == 0) {
       continue;
     }
     int32_t spk_id = c;
@@ -482,12 +485,8 @@ std::vector<ClusterEmbedding> DiarizationSession::getClusterEmbeddings()
     }
     ClusterEmbedding ce;
     ce.speaker = spk_id;
-    ce.embedding.resize(static_cast<size_t>(dim));
-    const float inv = 1.f / static_cast<float>(counts[static_cast<size_t>(c)]);
-    for (int32_t d = 0; d < dim; ++d) {
-      ce.embedding[static_cast<size_t>(d)] =
-          sums[static_cast<size_t>(c)][static_cast<size_t>(d)] * inv;
-    }
+    const float* src = centroids.data() + static_cast<size_t>(c) * static_cast<size_t>(dim);
+    ce.embedding.assign(src, src + dim);
     out.push_back(std::move(ce));
   }
   std::sort(out.begin(), out.end(),

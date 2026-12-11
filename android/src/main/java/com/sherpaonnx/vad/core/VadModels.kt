@@ -26,9 +26,13 @@ sealed class VadRuntimeOptions {
   ) : VadRuntimeOptions()
 }
 
+/**
+ * A VAD segment. Positions are 64-bit like sherpa-onnx's (a long live session passes
+ * INT32_MAX samples); the segment buffer stores 32-bit ones, see [toSegmentSample].
+ */
 data class VadSegment(
-  val startSample: Int,
-  val endSample: Int,
+  val startSample: Long,
+  val endSample: Long,
   /** Segment length in µs (from samples, in the native VAD wrapper). */
   val durationUs: Long,
 )
@@ -139,3 +143,6 @@ data class VadSummary(
   /** Total detected speech, in µs. */
   val speechDurationUs: Long,
 )
+
+/** A VAD position as the 32-bit sample index the segment buffer stores (saturates, never wraps). */
+fun Long.toSegmentSample(): Int = coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()

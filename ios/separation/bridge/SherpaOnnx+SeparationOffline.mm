@@ -265,6 +265,7 @@ static NSString *const kOfflineSeparationOomMessage =
 - (void)separateOfflineAudioBuffers:(NSString *)instanceId
                     audioInBufferId:(NSString *)audioInBufferId
                  audioOutBufferIds:(NSArray<NSString *> *)audioOutBufferIds
+                       operationId:(NSString *)operationId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
@@ -396,10 +397,35 @@ static NSString *const kOfflineSeparationOomMessage =
         return;
       }
 
+      // With an operationId, forward the (throttled) chunk progress as `separationProgress`
+      // events; JS matches them by operationId.
+      sherpaonnx::SeparationProgressFn onProgress;
+      NSString *progressOpId =
+          (operationId != nil && [operationId length] > 0) ? [operationId copy] : nil;
+      if (progressOpId != nil) {
+        __weak SherpaOnnx *weakSelf = self;
+        NSString *progressInstanceId = [instanceId copy];
+        onProgress = [weakSelf, progressOpId, progressInstanceId](int32_t done, int32_t total) {
+          NSDictionary *body = @{
+            @"operationId": progressOpId,
+            @"instanceId": progressInstanceId,
+            @"done": @(done),
+            @"total": @(total),
+          };
+          dispatch_async(dispatch_get_main_queue(), ^{
+            SherpaOnnx *emitter = weakSelf;
+            if (!emitter) {
+              return;
+            }
+            [emitter sendEventWithName:@"separationProgress" body:body];
+          });
+        };
+      }
+
       {
         std::lock_guard<std::mutex> engineLock(*engineMutex);
         processResult = wrapperRef->processMonoSamples(
-            pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
+            pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate, onProgress);
         runProvider = wrapperRef->executionProvider();
       }
     } catch (const std::bad_alloc &) {

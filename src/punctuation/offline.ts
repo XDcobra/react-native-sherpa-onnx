@@ -141,6 +141,7 @@ async function punctuateLiveOverload(
   let pipelineId: string;
   try {
     const textInputNormalization = resolveTextInputNormalization(
+      'offline',
       options.textInputNormalization
     );
     const result = await SherpaOnnx.startPunctuationOfflineLivePipeline(
@@ -283,6 +284,7 @@ export async function createPunctuation(
       };
     }
     const textInputNormalization = resolveTextInputNormalization(
+      'offline',
       punctuateOptions?.textInputNormalization
     );
     throwIfOrchestrationAborted(punctuateOptions?.signal);
@@ -354,6 +356,7 @@ export async function createPunctuation(
         }
       }
       const textInputNormalization = resolveTextInputNormalization(
+        'offline',
         punctuateOptions?.textInputNormalization
       );
       const raw = await SherpaOnnx.punctuateOfflineString(

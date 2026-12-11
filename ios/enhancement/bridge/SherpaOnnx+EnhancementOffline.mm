@@ -338,16 +338,19 @@ static NSString *const kOfflineEnhancementOomMessage =
   const int inputSr = pcmView.sampleRate;
 
   sherpaonnx::SetVoiceSampleResult setResult;
+  std::string setProvider = "cpu";
   bool found = false;
   if (offlineRef != nullptr) {
     found = true;
     std::lock_guard<std::mutex> engineLock(*offlineEngineMutex);
     setResult = offlineRef->setVoiceSample(
         pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+    setProvider = offlineRef->executionProvider();
   } else if (onlineRef != nullptr) {
     found = true;
     setResult = onlineRef->setVoiceSample(
         pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+    setProvider = onlineRef->executionProvider();
   }
 
   if (!found) {
@@ -358,7 +361,15 @@ static NSString *const kOfflineEnhancementOomMessage =
     NSString *message = setResult.error.empty()
       ? @"Failed to set VoxLock voice sample"
       : [NSString stringWithUTF8String:setResult.error.c_str()];
-    reject(setResult.outOfMemory ? kOfflineOomCode : @"ENHANCEMENT_INVALID_ARGUMENT", message, nil);
+    if (setResult.outOfMemory) {
+      reject(kOfflineOomCode, message, nil);
+      return;
+    }
+    // A provider failure (errorCode) keeps its code, an engine failure is ENHANCEMENT_FAILED,
+    // else the sample was rejected.
+    SherpaRejectRun(reject,
+                    setResult.engineFailed ? @"ENHANCEMENT_FAILED" : @"ENHANCEMENT_INVALID_ARGUMENT",
+                    setResult.errorCode, message, setProvider);
     return;
   }
   resolve(nil);

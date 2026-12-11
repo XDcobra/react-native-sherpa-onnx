@@ -10,7 +10,8 @@ public:
     std::shared_ptr<TxtLiveEntry> textInput,
     std::string textSegmentInputBufferId,
     std::shared_ptr<TxtLiveEntry> textOutput,
-    std::string punctuationInstanceId
+    std::string punctuationInstanceId,
+    std::string textInputNormalization
   );
 
 protected:
@@ -21,4 +22,5 @@ protected:
 private:
   std::shared_ptr<TxtLiveEntry> textOutput_;
   std::string punctuationInstanceId_;
+  std::string textInputNormalization_;
 };

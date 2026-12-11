@@ -12,7 +12,7 @@
  *
  * Model type dispatch (Icefall only):
  *   encoder metadata "model_type" → conformer | ebranchformer | lstm |
- *   zipformer | zipformer2. Each sub-type has its own required metadata set.
+ *   zipformer | zipformer2 | zapformer. Each sub-type has its own required metadata set.
  *
  * NeMo transducer is identified when the decoder ONNX has >1 output
  * (the prediction network carries LSTM state outputs).
@@ -214,6 +214,151 @@ OnlineGuardResult GuardNemoTransducerEncoder(
     return out;
 }
 
+// Zapformer (upstream online-zapformer-transducer-model.cc): the encoder reads `T` and
+// `decode_chunk_len` with SHERPA_ONNX_READ_META_DATA (exit(-1) when missing); its states
+// are derived from the session: input 0 is the features, inputs 1.. are the states, and
+// the outputs mirror the inputs. A mismatch also ends in exit(-1) there. The same holds for
+// a state without exactly one dynamic (batch) axis, a state that is neither float nor int64,
+// an unparsable norm_init_stats/norm_init_len list, and a cached_norm_stats_<i> /
+// cached_norm_len_<i> state whose list has no entry i. All of these are checked here.
+// Returns i when name is prefix + "<digits>", else -1 (upstream LayerIndex). More than 9 digits
+// return kZapformerLayerIndexTooLarge: upstream's std::stoi would throw out_of_range there.
+constexpr int32_t kZapformerLayerIndexTooLarge = -2;
+int32_t ZapformerLayerIndex(const std::string& name, const std::string& prefix) {
+    if (name.compare(0, prefix.size(), prefix) != 0) return -1;
+    const std::string rest = name.substr(prefix.size());
+    if (rest.empty()) return -1;
+    for (char c : rest) {
+        if (c < '0' || c > '9') return -1;
+    }
+    if (rest.size() > 9) return kZapformerLayerIndexTooLarge;
+    return std::stoi(rest);
+}
+
+// Mirrors upstream (SplitStringToFloats, omit_empty_strings): only an absent/empty value is an
+// empty list; it is split at ',' and zero length entries are dropped, but every other entry,
+// a whitespace-only one included, must be a float (else upstream exits).
+bool ReadZapformerNormList(
+    const Ort::ModelMetadata& meta,
+    OrtAllocator* alloc,
+    const char* key,
+    std::vector<float>* out,
+    std::string* error
+) {
+    out->clear();
+    std::string text;
+    if (!ReadOptionalMetadataString(meta, alloc, key, &text) || text.empty()) return true;
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t comma = text.find(',', start);
+        const std::string token =
+            text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        if (!token.empty()) {
+            float value = 0.f;
+            if (!ParseFloatStrict(token, &value)) {
+                out->clear();
+                *error = std::string("zapformer encoder: invalid ") + key +
+                         " (not a comma separated float list)";
+                return false;
+            }
+            out->push_back(value);
+        }
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+    return true;
+}
+
+OnlineGuardResult GuardZapformerEncoder(
+    const Ort::ModelMetadata& meta,
+    OrtAllocator* alloc,
+    const Ort::Session& encoderSession
+) {
+    OnlineGuardResult out;
+    out.passed = false;
+
+    int32_t T, decodeChunkLen;
+    if (!ReadRequiredMetadataInt32(meta, alloc, "T", &T, &out.error) ||
+        !ReadRequiredMetadataInt32(meta, alloc, "decode_chunk_len", &decodeChunkLen, &out.error)) {
+        return out;
+    }
+    if (T <= 0 || decodeChunkLen <= 0) {
+        out.error = "zapformer encoder: invalid metadata (T and decode_chunk_len must be > 0)";
+        return out;
+    }
+    const size_t numInputs = encoderSession.GetInputCount();
+    const size_t numOutputs = encoderSession.GetOutputCount();
+    if (numInputs < 3 || numOutputs != numInputs) {
+        out.error = "zapformer encoder: unexpected " + std::to_string(numInputs) + " inputs and " +
+                    std::to_string(numOutputs) +
+                    " outputs (need at least 3 inputs and as many outputs)";
+        return out;
+    }
+
+    std::vector<float> normInitStats;
+    std::vector<float> normInitLen;
+    if (!ReadZapformerNormList(meta, alloc, "norm_init_stats", &normInitStats, &out.error) ||
+        !ReadZapformerNormList(meta, alloc, "norm_init_len", &normInitLen, &out.error)) {
+        return out;
+    }
+
+    for (size_t i = 1; i < numInputs; ++i) {
+        Ort::AllocatedStringPtr namePtr = encoderSession.GetInputNameAllocated(i, alloc);
+        const std::string name = namePtr ? namePtr.get() : "";
+        Ort::TypeInfo typeInfo = encoderSession.GetInputTypeInfo(i);
+        if (typeInfo.GetONNXType() != ONNX_TYPE_TENSOR) {
+            out.error = "zapformer encoder: input " + name + " is not a tensor";
+            return out;
+        }
+        auto info = typeInfo.GetTensorTypeAndShapeInfo();
+        const std::vector<int64_t> shape = info.GetShape();
+        size_t dynamicAxes = 0;
+        for (int64_t d : shape) {
+            if (d < 0) ++dynamicAxes;
+        }
+        if (dynamicAxes != 1) {
+            out.error = "zapformer encoder: state " + name + " has " + std::to_string(dynamicAxes) +
+                        " dynamic axes (need exactly one batch axis), shape " + ShapeToString(shape);
+            return out;
+        }
+        const ONNXTensorElementDataType type = info.GetElementType();
+        if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT && type != ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64) {
+            out.error = "zapformer encoder: state " + name + " has unsupported element type " +
+                        std::to_string(static_cast<int>(type)) + " (need float or int64)";
+            return out;
+        }
+        const std::vector<float>* list = nullptr;
+        const char* key = nullptr;
+        int32_t idx = ZapformerLayerIndex(name, "cached_norm_stats_");
+        if (idx == kZapformerLayerIndexTooLarge) {
+            out.error = "zapformer encoder: state " + name + " has an index that is too large";
+            return out;
+        }
+        if (idx >= 0) {
+            list = &normInitStats;
+            key = "norm_init_stats";
+        } else {
+            idx = ZapformerLayerIndex(name, "cached_norm_len_");
+            if (idx == kZapformerLayerIndexTooLarge) {
+                out.error = "zapformer encoder: state " + name + " has an index that is too large";
+                return out;
+            }
+            if (idx >= 0) {
+                list = &normInitLen;
+                key = "norm_init_len";
+            }
+        }
+        if (list && idx >= static_cast<int32_t>(list->size())) {
+            out.error = std::string("zapformer encoder: metadata '") + key + "' has no entry for state " +
+                        name + " (" + std::to_string(list->size()) +
+                        " entries); re-export the model with the latest zapformer export script";
+            return out;
+        }
+    }
+    out.passed = true;
+    return out;
+}
+
 // ── Icefall Transducer dispatcher ──────────────────────────────────────
 
 OnlineGuardResult GuardIcefallTransducer(
@@ -248,6 +393,8 @@ OnlineGuardResult GuardIcefallTransducer(
             out = GuardZipformerEncoder(encoderMeta, alloc);
         } else if (modelType == "zipformer2") {
             out = GuardZipformer2Encoder(encoderMeta, alloc);
+        } else if (modelType == "zapformer") {
+            out = GuardZapformerEncoder(encoderMeta, alloc, encoderSession);
         } else {
             out.error = "unknown transducer encoder model_type: '" + modelType + "'";
             return out;

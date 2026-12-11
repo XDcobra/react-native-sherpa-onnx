@@ -138,7 +138,7 @@ const run = engine.enhance(inBuf, outBuf, {
 
 Validate category: **`enhancement`**. Overview: [README — Speech Enhancement](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Enhancement`). Auto prefers `gtcrn` when both single-file stacks are present.
 
-VoxLock isolates a target speaker. Until `voiceSample` / `setVoiceSample`, create auto-enrolls from the input (loudest 3s in the first 15s). The clip is a populated `OfflineAudioBuffer` — not a file path, not a `customConfig` key. After resample, native keeps the loudest 3s in the first 30s; shorter clips reject `ENHANCEMENT_INVALID_ARGUMENT`.
+VoxLock isolates a target speaker. Until `voiceSample` / `setVoiceSample`, create auto-enrolls from the input (loudest 3s in the first 15s). The clip is a populated `OfflineAudioBuffer` — not a file path, not a `customConfig` key. After resample, native keeps the loudest 3s in the first 30s; shorter clips reject `ENHANCEMENT_INVALID_ARGUMENT`; an engine failure rejects `ENHANCEMENT_FAILED` (`ENHANCEMENT_PROVIDER_FAILED` for a streaming engine on a provider other than cpu, `ENHANCEMENT_OUT_OF_MEMORY` when memory runs out).
 
 ```ts
 import { createEnhancement } from 'react-native-sherpa-onnx/enhancement';
@@ -366,8 +366,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `ENHANCEMENT_INIT_FAILED` | Engine initialization failed (e.g. invalid model path/type or native init failure). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `ENHANCEMENT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
-| `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement. |
-| `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch. |
+| `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement, or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
+| `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch, or a `setVoiceSample` clip shorter than the model requires after resample. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). |
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`. |
