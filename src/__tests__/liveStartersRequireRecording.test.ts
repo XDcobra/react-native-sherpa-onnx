@@ -50,13 +50,61 @@ describe('live pipeline starters require recording buffers', () => {
     const vad = read('ios/vad/bridge/SherpaOnnx+VAD.mm');
     expect(vad.match(/@"VAD_BUFFER_NOT_RECORDING"/g)).toHaveLength(2);
     expect(vad).toContain('liveAudio->state != PaLiveEntry::RECORDING');
-    expect(vad).toContain('segIt->second->state != SegLiveEntry::RECORDING');
+    expect(vad).toContain('segEntry->state == SegLiveEntry::RECORDING');
     const diar = read(
       'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm'
     );
     expect(diar.match(/@"DIARIZATION_BUFFER_NOT_RECORDING"/g)).toHaveLength(2);
     expect(diar).toContain('inEntry->state != PaLiveEntry::RECORDING');
-    expect(diar).toContain('segIt->second->state != SegLiveEntry::RECORDING');
+    expect(diar).toContain('segEntry->state == SegLiveEntry::RECORDING');
+    // The segment state is read under the entry lock, outside g_seg_mutex.
+    for (const src of [vad, diar]) {
+      expect(src).toContain(
+        'std::lock_guard<std::mutex> entryLock(segEntry->lock)'
+      );
+      expect(src).not.toContain('segIt->second->state');
+    }
+  });
+
+  it('streaming enhancement rejects a finalized input and output with the same code on both platforms', () => {
+    const android = read(
+      'android/src/main/java/com/sherpaonnx/enhancement/facade/SherpaOnnxEnhancementHelper.kt'
+    );
+    expect(android).toContain('inputEntry.state != LiveEntry.State.RECORDING');
+    expect(android).toContain('outputEntry.state != LiveEntry.State.RECORDING');
+    expect(
+      android.match(
+        /ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING,\s+"(Input|Output) buffer is not in recording state"/g
+      )
+    ).toHaveLength(2);
+    const ios = read('ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm');
+    expect(ios).toContain('inputEntry->state != PaLiveEntry::RECORDING');
+    expect(ios).toContain('outputEntry->state != PaLiveEntry::RECORDING');
+    expect(
+      ios.match(
+        /@"ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING", @"(Input|Output) buffer is not in recording state"/g
+      )
+    ).toHaveLength(2);
+    expect(ios).not.toContain('Input buffer is already finalized');
+    expect(read('src/enhancement/streamingTypes.ts')).toContain(
+      'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING'
+    );
+    expect(read('docs/enhancement-streaming.md')).toContain(
+      'ENHANCEMENT_PIPELINE_BUFFER_NOT_RECORDING'
+    );
+  });
+
+  it('a rejected VAD start leaves the previous pipeline running', () => {
+    const android = read(
+      'android/src/main/java/com/sherpaonnx/vad/facade/SherpaOnnxVadHelper.kt'
+    );
+    expect(
+      android.indexOf('stopAndRemovePipelineInternal(oldPid)')
+    ).toBeGreaterThan(android.indexOf('VadErrorCodes.BUFFER_NOT_RECORDING'));
+    const ios = read('ios/vad/bridge/SherpaOnnx+VAD.mm');
+    expect(ios.indexOf('staleWorker->stop()')).toBeGreaterThan(
+      ios.indexOf('@"VAD_BUFFER_NOT_RECORDING"')
+    );
   });
 
   it('Android offline STT and punctuation live overloads reject like iOS', () => {

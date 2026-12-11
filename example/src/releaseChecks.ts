@@ -61,6 +61,7 @@ import {
 import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import {
   createEmptyLiveSegmentBuffer,
+  finalizeLiveSegmentBuffer,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import { createKws } from 'react-native-sherpa-onnx/kws';
@@ -1031,7 +1032,8 @@ async function movedLiveStartChecks(): Promise<CaseResult[]> {
 
 /**
  * A streaming pipeline start with a live audio buffer that is already finalized answers the
- * module's `*_BUFFER_NOT_RECORDING` code and starts nothing: here the VAD live starter.
+ * module's `*_BUFFER_NOT_RECORDING` code and starts nothing: here the VAD live starter, with a
+ * finalized input and with a finalized segment output.
  */
 async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
@@ -1039,6 +1041,8 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
   let segOut:
     | Awaited<ReturnType<typeof createEmptyLiveSegmentBuffer>>
     | undefined;
+  let liveRec: typeof live;
+  let segFinal: typeof segOut;
   let vad: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
   try {
     live = await createEmptyLiveAudioBuffer({
@@ -1065,6 +1069,27 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
       ok: vadCode === 'VAD_BUFFER_NOT_RECORDING',
       got: vadCode,
     });
+
+    liveRec = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      ringMs: 1000,
+      retention: { mode: 'maxDuration', maxMs: 60000 },
+    });
+    segFinal = await createEmptyLiveSegmentBuffer();
+    await finalizeLiveSegmentBuffer(segFinal);
+    const recordingIn = liveRec;
+    const finalSegmentOut = segFinal;
+    let segCode = 'resolved';
+    try {
+      await vad.process({ audioIn: recordingIn, segmentOut: finalSegmentOut });
+    } catch (e) {
+      segCode = codeOf(e);
+    }
+    cases.push({
+      name: 'finalized_segment_output_vad_live_gives_not_recording',
+      ok: segCode === 'VAD_BUFFER_NOT_RECORDING',
+      got: segCode,
+    });
   } catch (e) {
     cases.push({
       name: 'finalized_live_input_checks_setup',
@@ -1076,7 +1101,11 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
     await vad?.destroy().catch(() => undefined);
     if (segOut)
       await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
+    if (segFinal)
+      await releasePipelineSegmentBuffer(segFinal).catch(() => undefined);
     if (live) await releasePipelineAudioBuffer(live).catch(() => undefined);
+    if (liveRec)
+      await releasePipelineAudioBuffer(liveRec).catch(() => undefined);
   }
   return cases;
 }
