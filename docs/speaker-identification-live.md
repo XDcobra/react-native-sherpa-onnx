@@ -255,7 +255,7 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | `SPEAKER_IDENTIFICATION_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `SPEAKER_IDENTIFICATION_BUFFER_NOT_RECORDING` | The live audio input or live segment output is not recording. |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
-| `AUDIO_BUFFER_INVALIDATED` | The live audio buffer passed as input was moved into an offline buffer and is no longer valid when the pipeline starts; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
+| `AUDIO_BUFFER_INVALIDATED` | The live audio buffer passed as input was moved into an offline buffer and is no longer valid when the pipeline starts; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal labeling error when native sends no module code. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |

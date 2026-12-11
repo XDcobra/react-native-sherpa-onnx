@@ -75,6 +75,16 @@ Busy policy: STT (streaming and live overload), KWS and TTS reject a second star
 
 When an output buffer is finalized while a pipeline runs, the pipeline ends at its next write into it, normally, and `completed` resolves with `reason: 'outputFinalized'`. Only a failed write into the finalized output ends it this way; any other failure (out of memory, an engine error) keeps its own reason and error code.
 
+When an input buffer goes away while a pipeline runs, the pipeline ends instead of waiting for more input. `completed` rejects (`reason: 'error'`) with the input's code:
+
+| Input | Gone | Code |
+| --- | --- | --- |
+| Live audio | released while it still records | `AUDIO_BUFFER_INVALIDATED` |
+| Live text | released | `TEXT_BUFFER_NOT_FOUND` |
+| Live segment buffer an overload reads (`segmentLiveBufferId`) | released | `SEGMENT_BUFFER_NOT_FOUND` |
+
+A live audio input that was finalized first is read to its end: the pipeline completes normally, also when the id is released or moved into an offline buffer meanwhile. While a pipeline reads it through a cursor (STT, KWS, VAD, diarization and enhancement streaming), a move is refused with `AUDIO_TRANSFER_CURSORS_ACTIVE` until the pipeline is done. A text or segment input must stay until `completed` settles: its release ends the pipeline, finished or not.
+
 **Punctuation streaming** documents a **stricter** post-finalize `flush()` barrier on the punctuation worker; read [punctuation-streaming.md](punctuation-streaming.md).
 
 ## Where to read next

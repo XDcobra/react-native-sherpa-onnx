@@ -369,7 +369,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement, or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
 | `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch, or a `setVoiceSample` clip shorter than the model requires after resample. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). Live overload: a live audio or segment buffer id is unknown or released. |
-| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). |
+| `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`, or a live-overload buffer is not the required kind. |
 | `ENHANCEMENT_BUFFER_NOT_RECORDING` | Live overload: the live audio input or output is not recording. |
 | `ENHANCEMENT_SAMPLE_RATE_MISMATCH` | Live overload: the output sample rate differs from the input rate. |

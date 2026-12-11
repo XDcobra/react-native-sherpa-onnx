@@ -541,7 +541,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_INIT_FAILED` | Native model detection/init failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `VAD_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
-| `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs |
+| `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `VAD_PIPELINE_NOT_FOUND` | Pipeline id that never existed (or is no longer remembered) |
 | `PIPELINE_NOT_RUNNING` | `reset()` on a pipeline that already completed or was stopped (`flush()` resolves there); a pipeline that failed rejects both with its own error code instead |
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |

@@ -447,7 +447,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches |
 | `STT_BUFFER_EMPTY` | Android: the audio buffer has no samples |
-| `AUDIO_BUFFER_INVALIDATED` | Live audio with segmentation: the input live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (both platforms). |
+| `AUDIO_BUFFER_INVALIDATED` | Live audio with segmentation: the input live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (both platforms). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_BUFFER_NOT_FOUND` | iOS: invalid or released offline **text** buffer id |
 | `TEXT_ALREADY_POPULATED` | iOS: `textOut` already filled; use a new empty buffer |

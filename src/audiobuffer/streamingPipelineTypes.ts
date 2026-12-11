@@ -61,6 +61,10 @@ export interface StreamingPipelineHandle {
    * - Rejects when `reason: 'error'`. The thrown error's `code` is the module code of the failure
    *   (for example `STT_OUT_OF_MEMORY`, `KWS_INTERNAL_ERROR`); `PIPELINE_FAILED` only when native sends
    *   no code. The error details are attached as `completion`.
+   * - Rejects with `AUDIO_BUFFER_INVALIDATED` (live audio input released while it still records),
+   *   `TEXT_BUFFER_NOT_FOUND` (live text input released) or `SEGMENT_BUFFER_NOT_FOUND` (the segment
+   *   buffer an overload reads, released) when an input goes away while the pipeline runs: it never
+   *   waits for a gone input. A finalized live audio input is read to its end first.
    */
   readonly completed: Promise<StreamingPipelineCompletion>;
   stop(): Promise<void>;

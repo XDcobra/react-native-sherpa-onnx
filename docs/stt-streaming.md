@@ -381,7 +381,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
 | `STT_SAMPLE_RATE_MISMATCH` | The audio sample rate does not match the model |
 | `STT_PIPELINE_ALREADY_RUNNING` | A pipeline already runs on this engine; a second start is rejected |
-| `AUDIO_BUFFER_INVALIDATED` | Both platforms: the input live audio buffer was moved into an offline buffer before the pipeline could start; `startPipeline` rejects and nothing runs |
+| `AUDIO_BUFFER_INVALIDATED` | Both platforms: the input live audio buffer was moved into an offline buffer before the pipeline could start; `startPipeline` rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `PIPELINE_FAILED` | The native stream or worker could not be started; for a running pipeline `completed` rejects with the module code of the failure (`STT_OUT_OF_MEMORY`, `STT_TRANSCRIBE_FAILED`, `STT_INTERNAL_ERROR`) and with this `code` only when native sends none |
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id (flush, reset and status on both platforms; iOS also stop). A pipeline that already completed or was stopped answers stop and flush as a no-op and status with its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |

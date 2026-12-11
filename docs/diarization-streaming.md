@@ -484,7 +484,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_BUFFER_KIND_MISMATCH` | The audio input is not a `live_*` buffer, or the segment output is not a `seg_live_*` buffer. |
 | `DIARIZATION_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when `startPipeline` is called; a streaming pipeline needs both recording, so nothing starts. |
 | `DIARIZATION_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts. |
-| `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. |
+| `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
 | `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
