@@ -32,8 +32,7 @@ type StreamingEnhancementEngineCore<F extends EnhancementConcreteModelType> = {
    * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — `inputBufferId` is not a `live_*` audio buffer.
    * @throws {Error} `ENHANCEMENT_INVALID_SEGMENTATION` — segmentation policy is invalid for online enhance.
    * @throws {Error} `ENHANCEMENT_FAILED` — native online enhance failed.
-   * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — live buffer is unknown.
-   * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — audio buffer is not in the native registry.
+   * @throws {Error} `ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND` — a live buffer id is empty, unknown or already released.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was moved into an offline buffer before the pipeline started or while it ran.
    * @throws {Error} `ENHANCEMENT_OUT_OF_MEMORY` — native ran out of memory; the pipeline stops and `completed` rejects with it.
    * @throws {Error} `PIPELINE_FAILED` — the pipeline could not be started. A worker that fails later rejects `completed` with its module code (`ENHANCEMENT_FAILED`, `ENHANCEMENT_OUT_OF_MEMORY`); `PIPELINE_FAILED` is its fallback only when native sends no code.

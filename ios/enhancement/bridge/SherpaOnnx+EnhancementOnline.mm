@@ -56,7 +56,7 @@
   }
   if (inputBufferId == nil || [inputBufferId length] == 0 ||
       outputBufferId == nil || [outputBufferId length] == 0) {
-    reject(@"AUDIO_BUFFER_NOT_FOUND", @"inputBufferId and outputBufferId are required", nil);
+    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND", @"inputBufferId and outputBufferId are required", nil);
     return;
   }
 
