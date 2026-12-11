@@ -45,7 +45,7 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
 
       val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (audioEntry == null) {
-        PipelineAudioRegistry.rejectMissingLive(
+        PipelineAudioRegistry.rejectMissingBuffer(
           promise, audioInLiveBufferId, "Input live audio buffer", AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
         )
         return

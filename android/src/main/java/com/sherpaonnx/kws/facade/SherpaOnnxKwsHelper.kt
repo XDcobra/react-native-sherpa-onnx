@@ -163,7 +163,7 @@ internal class SherpaOnnxKwsHelper(
 
       val inputEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (inputEntry == null) {
-        PipelineAudioRegistry.rejectMissingLive(
+        PipelineAudioRegistry.rejectMissingBuffer(
           promise, audioInLiveBufferId, "Input live audio buffer", "KWS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
         )
         return

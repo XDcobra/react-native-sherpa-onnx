@@ -143,7 +143,7 @@ export interface KwsEngine {
    * @throws {Error} `KWS_PIPELINE_BUFFER_NOT_RECORDING` — live buffer is not recording.
    * @throws {Error} `KWS_PIPELINE_SAMPLE_RATE_MISMATCH` — audio sample rate does not match the model.
    * @throws {Error} `KWS_PIPELINE_ALREADY_RUNNING` — another spot pipeline is already active.
-   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was moved into an offline buffer or released before the pipeline started or while it ran.
+   * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was moved into an offline buffer before the pipeline started or while it ran.
    * @throws {Error} `KWS_OUT_OF_MEMORY` — native ran out of memory; the pipeline stops and `completed` rejects with it.
    * @throws {Error} `KWS_INTERNAL_ERROR` — the pipeline worker failed; `completed` rejects with it.
    * @throws {Error} `PIPELINE_FAILED` — the pipeline could not be started. It is also the `completed` fallback code, used only when native sends no code.

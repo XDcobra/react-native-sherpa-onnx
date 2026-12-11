@@ -35,7 +35,7 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
 
       val audioEntry = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (audioEntry == null) {
-        PipelineAudioRegistry.rejectMissingLive(
+        PipelineAudioRegistry.rejectMissingBuffer(
           promise, audioInLiveBufferId, "Input live audio buffer", "STT_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
         )
         return

@@ -558,7 +558,8 @@ static NSString *const kOfflineSeparationOomMessage =
              nil);
       return;
     }
-    reject(@"SEPARATION_BUFFER_NOT_FOUND", @"Input live buffer not found", nil);
+    reject(@"SEPARATION_BUFFER_NOT_FOUND",
+           [NSString stringWithFormat:@"Input live buffer not found: %@", audioInLiveBufferId], nil);
     return;
   }
 
@@ -584,7 +585,8 @@ static NSString *const kOfflineSeparationOomMessage =
                nil);
         return;
       }
-      reject(@"SEPARATION_BUFFER_NOT_FOUND", @"Output live buffer not found", nil);
+      reject(@"SEPARATION_BUFFER_NOT_FOUND",
+             [NSString stringWithFormat:@"Output live buffer not found: %@", outId], nil);
       return;
     }
     liveAudioOuts.push_back(liveAudioOut);

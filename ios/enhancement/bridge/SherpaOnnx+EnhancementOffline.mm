@@ -455,7 +455,8 @@ static NSString *const kOfflineEnhancementOomMessage =
              nil);
       return;
     }
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND", @"Input live buffer not found", nil);
+    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
+           [NSString stringWithFormat:@"Input live buffer not found: %@", audioInLiveBufferId], nil);
     return;
   }
   auto liveAudioOut = pa_get_live_entry(audioOutId);
@@ -466,7 +467,8 @@ static NSString *const kOfflineEnhancementOomMessage =
              nil);
       return;
     }
-    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND", @"Output live buffer not found", nil);
+    reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
+           [NSString stringWithFormat:@"Output live buffer not found: %@", audioOutLiveBufferId], nil);
     return;
   }
 

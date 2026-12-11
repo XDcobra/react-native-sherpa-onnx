@@ -467,14 +467,16 @@ std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
              [NSString stringWithFormat:@"Input live audio buffer %@ was moved into an offline buffer and is no longer valid", audioInBufferId],
              nil);
     } else {
-      reject(@"VAD_BUFFER_NOT_FOUND", @"Input live audio buffer not found", nil);
+      reject(@"VAD_BUFFER_NOT_FOUND",
+             [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInBufferId], nil);
     }
     return;
   }
   {
     std::lock_guard<std::mutex> segLock(g_seg_mutex);
     if (g_seg_live.find(sid) == g_seg_live.end()) {
-      reject(@"VAD_BUFFER_NOT_FOUND", @"Output live segment buffer not found", nil);
+      reject(@"VAD_BUFFER_NOT_FOUND",
+             [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentOutBufferId], nil);
       return;
     }
   }

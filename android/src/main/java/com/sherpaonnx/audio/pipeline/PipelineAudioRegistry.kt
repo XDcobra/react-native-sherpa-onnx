@@ -3,6 +3,7 @@ package com.sherpaonnx.audio.pipeline
 import android.content.Context
 import android.util.Log
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxNativeLoader
 import java.io.File
@@ -111,7 +112,7 @@ object PipelineAudioRegistry {
       getLive(liveBufferId)
         ?: if (isInvalidatedLiveBuffer(liveBufferId)) {
           throw BufferInvalidatedException(
-            "Live buffer was transferred and is invalidated: $liveBufferId",
+            "Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid",
           )
         } else {
           throw PipelineAudioException(
@@ -182,7 +183,7 @@ object PipelineAudioRegistry {
       if (isInvalidatedLiveBuffer(liveBufferId)) {
         throw TransferException(
           PipelineAudioErrorCodes.BUFFER_INVALIDATED,
-          "Live buffer was transferred and is invalidated: $liveBufferId",
+          "Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid",
         )
       }
       throw TransferException(
@@ -457,7 +458,7 @@ object PipelineAudioRegistry {
     // A live id that was moved into an offline buffer stays reported as invalidated, also
     // after the moved id was released (the native record outlives the release).
     if (isInvalidatedLiveBuffer(bufferId)) {
-      throw IllegalStateException("Live buffer was transferred and is invalidated: $bufferId")
+      throw IllegalStateException("Live audio buffer $bufferId was moved into an offline buffer and is no longer valid")
     }
     throw IllegalArgumentException("AUDIO_BUFFER_NOT_FOUND: $bufferId")
   }
@@ -494,8 +495,8 @@ object PipelineAudioRegistry {
    * Rejects [promise] for a live buffer id that failed to resolve: `AUDIO_BUFFER_INVALIDATED` when the
    * id was moved into an offline buffer, [notFoundCode] otherwise.
    */
-  fun rejectMissingLive(
-    promise: com.facebook.react.bridge.Promise,
+  fun rejectMissingBuffer(
+    promise: Promise,
     bufferId: String,
     label: String,
     notFoundCode: String,
@@ -536,7 +537,7 @@ object PipelineAudioRegistry {
       ?: if (isInvalidatedLiveBuffer(liveBufferId)) {
         throw PipelineAudioException(
           PipelineAudioErrorCodes.BUFFER_INVALIDATED,
-          "Live buffer was transferred and is invalidated: $liveBufferId",
+          "Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid",
         )
       } else {
         throw PipelineAudioException(

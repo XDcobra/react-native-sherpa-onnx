@@ -420,7 +420,7 @@ static BOOL so_reject_if_terminal_oom(const std::shared_ptr<PcmPlayerSession> &s
         if (pa_is_live_invalidated(bufferId)) {
             reject(
                 @"AUDIO_BUFFER_INVALIDATED",
-                [NSString stringWithFormat:@"Audio buffer is invalidated after transfer: %@", audioBufferId],
+                [NSString stringWithFormat:@"Audio buffer %@ was moved into an offline buffer and is no longer valid", audioBufferId],
                 nil
             );
             return;

@@ -87,8 +87,8 @@
                [NSString stringWithFormat:@"Input live buffer %@ was moved into an offline buffer and is no longer valid", inputBufferId],
                nil);
       } else {
-        reject(@"AUDIO_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Input live buffer '%@' not found", inputBufferId],
+        reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
+               [NSString stringWithFormat:@"Input live buffer not found: %@", inputBufferId],
                nil);
       }
       return;
@@ -102,8 +102,8 @@
                [NSString stringWithFormat:@"Output live buffer %@ was moved into an offline buffer and is no longer valid", outputBufferId],
                nil);
       } else {
-        reject(@"AUDIO_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Output live buffer '%@' not found", outputBufferId],
+        reject(@"ENHANCEMENT_PIPELINE_BUFFER_NOT_FOUND",
+               [NSString stringWithFormat:@"Output live buffer not found: %@", outputBufferId],
                nil);
       }
       return;

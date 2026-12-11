@@ -743,7 +743,7 @@ internal class SherpaOnnxDiarizationHelper(
     val inEntry = PipelineAudioRegistry.getLive(audioInBufferId)
     val outEntry = SegmentPipelineRegistry.getLive(segmentsOutBufferId)
     if (inEntry == null) {
-      PipelineAudioRegistry.rejectMissingLive(
+      PipelineAudioRegistry.rejectMissingBuffer(
         promise, audioInBufferId, "Input live audio buffer",
         DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
       )

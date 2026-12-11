@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
@@ -166,8 +167,17 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
              nil);
       return;
     }
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"Live audio buffer not found", nil);
+    reject(@"DIARIZATION_BUFFER_NOT_FOUND",
+           [NSString stringWithFormat:@"Input live audio buffer not found: %@", audioInBufferId], nil);
     return;
+  }
+  {
+    std::lock_guard<std::mutex> segLock(g_seg_mutex);
+    if (g_seg_live.find(segmentsOutIdStr) == g_seg_live.end()) {
+      reject(@"DIARIZATION_BUFFER_NOT_FOUND",
+             [NSString stringWithFormat:@"Output live segment buffer not found: %@", segmentsOutBufferId], nil);
+      return;
+    }
   }
 
   DiarizationStreamingPipelineWorker::Config config;

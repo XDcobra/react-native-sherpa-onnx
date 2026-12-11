@@ -116,7 +116,7 @@ internal class SherpaOnnxTtsCoordinator(
 
       val audioOutEntry = PipelineAudioRegistry.getLive(audioOutLiveBufferId)
       if (audioOutEntry == null) {
-        PipelineAudioRegistry.rejectMissingLive(
+        PipelineAudioRegistry.rejectMissingBuffer(
           promise, audioOutLiveBufferId, "Output live audio buffer", "TTS_PIPELINE_AUDIO_BUFFER_NOT_FOUND",
         )
         return

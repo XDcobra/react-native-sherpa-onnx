@@ -474,7 +474,7 @@ internal class SherpaOnnxSeparationHelper(
       }
       val liveAudioIn = PipelineAudioRegistry.getLive(audioInLiveBufferId)
       if (liveAudioIn == null) {
-        PipelineAudioRegistry.rejectMissingLive(
+        PipelineAudioRegistry.rejectMissingBuffer(
           promise, audioInLiveBufferId, "Input live buffer",
           SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
         )
@@ -508,7 +508,7 @@ internal class SherpaOnnxSeparationHelper(
         }
         val liveAudioOut = PipelineAudioRegistry.getLive(outId)
         if (liveAudioOut == null) {
-          PipelineAudioRegistry.rejectMissingLive(
+          PipelineAudioRegistry.rejectMissingBuffer(
             promise, outId, "Output live buffer",
             SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
           )

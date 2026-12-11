@@ -1855,7 +1855,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (live == null) {
       if (PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
         throw IllegalArgumentException(
-          "AUDIO_BUFFER_INVALIDATED: Live buffer was transferred and is invalidated: $liveBufferId"
+          "AUDIO_BUFFER_INVALIDATED: Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid"
         )
       }
       throw IllegalArgumentException("AUDIO_BUFFER_NOT_FOUND: Live buffer not found: $liveBufferId")
@@ -2476,7 +2476,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
         promise.reject(
           com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
-          "Live buffer was transferred and is invalidated: $liveBufferId"
+          "Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid"
         )
       } else {
         promise.reject("AUDIO_BUFFER_NOT_FOUND", "Live buffer not found: $liveBufferId")
@@ -3905,7 +3905,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           ?: if (com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.isInvalidatedLiveBuffer(liveBufferId)) {
             throw com.sherpaonnx.audio.pipeline.PipelineAudioException(
               com.sherpaonnx.audio.pipeline.PipelineAudioErrorCodes.BUFFER_INVALIDATED,
-              "Live buffer was transferred and is invalidated: $liveBufferId",
+              "Live audio buffer $liveBufferId was moved into an offline buffer and is no longer valid",
             )
           } else {
             throw com.sherpaonnx.audio.pipeline.PipelineAudioException(

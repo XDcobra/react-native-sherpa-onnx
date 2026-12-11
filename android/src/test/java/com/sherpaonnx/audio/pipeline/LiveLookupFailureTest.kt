@@ -1,6 +1,5 @@
-package com.sherpaonnx.audio
+package com.sherpaonnx.audio.pipeline
 
-import com.sherpaonnx.audio.pipeline.LiveLookupFailure
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

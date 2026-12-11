@@ -506,7 +506,7 @@ class SherpaOnnxVadHelper(
     val inEntry = PipelineAudioRegistry.getLive(audioInBufferId)
     val outEntry = SegmentPipelineRegistry.getLive(segmentOutBufferId)
     if (inEntry == null) {
-      PipelineAudioRegistry.rejectMissingLive(
+      PipelineAudioRegistry.rejectMissingBuffer(
         promise, audioInBufferId, "Input live audio buffer", VadErrorCodes.BUFFER_NOT_FOUND,
       )
       return

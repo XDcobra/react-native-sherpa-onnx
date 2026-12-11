@@ -74,6 +74,7 @@ function resolveStartOptions(options?: PcmPlayerOptions): {
  * @returns Promise resolving to a PcmPlayer handle
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — audio buffer id is malformed.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer is not in the native registry.
+ * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live buffer was moved into an offline buffer.
  * @throws {Error} `PCM_PLAYER_INVALID_CONFIG` — player config or backend setup is invalid
  *   (also: `startAtUs` is negative or not finite, `autoplay` is not a boolean).
  * @throws {Error} `PCM_PLAYER_FAILED` — native player create failed.
