@@ -1,4 +1,6 @@
 #include <jni.h>
+#include "CodedSplit.h"
+#include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 
 #include "TextRegistry.h"
@@ -22,6 +24,14 @@ std::string jstringToUtf8(JNIEnv *env, jstring s) {
 }
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &s) { return sherpaonnx::NewJStringUtf8(env, s); }
+
+/**
+ * Throws the coded failure of a text registry call (`NativeCodedException`): its TEXT_* code
+ * and message, or TEXT_INTERNAL_ERROR for an uncoded one.
+ */
+void throwTextError(JNIEnv *env, const std::string &error, const char *fallbackMessage) {
+  so_throw_coded(env, so_coded_error_of(error, {"TEXT_"}, "TEXT_INTERNAL_ERROR", fallbackMessage));
+}
 
 /** Text content — UTF-16 jchar hop without modified UTF-8. */
 std::string jstringToContentUtf8(JNIEnv *env, jstring s) {
@@ -187,11 +197,7 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCreateLive(
                        (int64_t)partialMinIntervalMs, jstringToUtf8(env, spoolMode),
                        jstringToUtf8(env, spoolPath), spoolTemporary == JNI_TRUE,
                        (int64_t)spoolThresholdBytes, &id, &err)) {
-    // The coded error ("TEXT_SPOOL_UNAVAILABLE: ...") reaches the caller as the message.
-    jclass cls = env->FindClass("java/lang/IllegalStateException");
-    if (cls != nullptr) {
-      env->ThrowNew(cls, err.empty() ? "createLive failed" : err.c_str());
-    }
+    throwTextError(env, err, "Failed to create live text buffer");
     return nullptr;
   }
   return utf8ToJstring(env, id);
@@ -207,50 +213,44 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCreateLiveFromOffline(
           jstringToUtf8(env, offlineBufferId), windowMaxChars, maxSegments,
           emitPartial == JNI_TRUE, (int64_t)partialMinIntervalMs, jstringToUtf8(env, spoolMode),
           jstringToUtf8(env, spoolPath), spoolTemporary == JNI_TRUE, &id, &code, &msg)) {
-    // The coded error reaches the caller as "CODE: message", like the other create paths.
-    jclass cls = env->FindClass("java/lang/IllegalStateException");
-    if (cls != nullptr) {
-      const std::string full =
-          code.empty() ? (msg.empty() ? "createLiveFromOffline failed" : msg) : code + ": " + msg;
-      env->ThrowNew(cls, full.c_str());
-    }
+    sherpaonnx::JniThrowCoded(env, code.empty() ? "TEXT_INTERNAL_ERROR" : code.c_str(),
+                              msg.empty() ? "Failed to create live text buffer from offline" : msg);
     return nullptr;
   }
   return utf8ToJstring(env, id);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeWritePartial(JNIEnv *env, jclass,
                                                                       jstring liveId,
                                                                       jstring text) {
-  auto live = txt_get_live_entry(jstringToUtf8(env, liveId));
   std::string err;
-  return txt_live_write_partial(live, jstringToContentUtf8(env, text), &err) ? JNI_TRUE : JNI_FALSE;
+  if (!txt_write_partial(jstringToUtf8(env, liveId), jstringToContentUtf8(env, text), &err)) {
+    throwTextError(env, err, "writePartial failed");
+  }
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeAppendText(JNIEnv *env, jclass,
                                                                     jstring liveId, jstring text) {
-  auto live = txt_get_live_entry(jstringToUtf8(env, liveId));
   std::string err;
-  return txt_live_append_text(live, jstringToContentUtf8(env, text), &err) ? JNI_TRUE : JNI_FALSE;
+  if (!txt_append_text(jstringToUtf8(env, liveId), jstringToContentUtf8(env, text), &err)) {
+    throwTextError(env, err, "appendText failed");
+  }
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCommitSegment(
     JNIEnv *env, jclass, jstring liveId, jstring text, jobjectArray tokens, jlongArray timestampsUs,
     jstring source, jstring metaJson, jlong startTimeUs) {
-  auto live = txt_get_live_entry(jstringToUtf8(env, liveId));
-  if (!live) return -1;
-  try {
-    return live->commitSegment(jstringToContentUtf8(env, text),
-                               jstringArrayToContentUtf8(env, tokens),
-                               jlongArrayToVector(env, timestampsUs), jstringToUtf8(env, source),
-                               jstringToContentUtf8(env, metaJson),
-                               static_cast<int64_t>(startTimeUs));
-  } catch (...) {
-    return -1;
-  }
+  std::string err;
+  const int index = txt_commit_segment(
+      jstringToUtf8(env, liveId), jstringToContentUtf8(env, text),
+      jstringArrayToContentUtf8(env, tokens), jlongArrayToVector(env, timestampsUs),
+      jstringToUtf8(env, source), jstringToContentUtf8(env, metaJson),
+      static_cast<int64_t>(startTimeUs), &err);
+  if (index < 0) throwTextError(env, err, "commitSegment failed");
+  return index;
 }
 
 JNIEXPORT jstring JNICALL
@@ -317,11 +317,13 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeReleaseSegmentCursor(JN
   return JNI_TRUE;
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeFinalizeLive(JNIEnv *env, jclass,
                                                                       jstring liveId) {
   std::string err;
-  return txt_finalize_live(jstringToUtf8(env, liveId), &err) ? JNI_TRUE : JNI_FALSE;
+  if (!txt_finalize_live(jstringToUtf8(env, liveId), &err)) {
+    throwTextError(env, err, "finalize failed");
+  }
 }
 
 JNIEXPORT jboolean JNICALL
@@ -474,11 +476,7 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeCreateOfflineFromLive(
   std::string id, err;
   if (!txt_create_offline_from_live(jstringToUtf8(env, liveId), jstringToUtf8(env, mode), &id,
                                     &err)) {
-    // The coded error ("TEXT_SPOOL_UNAVAILABLE: ...") reaches the caller as the message.
-    jclass cls = env->FindClass("java/lang/IllegalStateException");
-    if (cls != nullptr) {
-      env->ThrowNew(cls, err.empty() ? "createOfflineFromLive failed" : err.c_str());
-    }
+    throwTextError(env, err, "createOfflineFromLive failed");
     return nullptr;
   }
   return utf8ToJstring(env, id);
@@ -522,9 +520,7 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeOfflineUtf16Length(JNIE
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeLiveState(JNIEnv *env, jclass,
                                                                    jstring liveId) {
-  auto live = txt_get_live_entry(jstringToUtf8(env, liveId));
-  if (!live) return -1;
-  return live->state == TxtLiveEntry::FINISHED ? 1 : 0;
+  return txt_live_input_state(jstringToUtf8(env, liveId));
 }
 
 JNIEXPORT jlong JNICALL

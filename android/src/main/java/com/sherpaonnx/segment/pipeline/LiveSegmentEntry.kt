@@ -73,16 +73,12 @@ class LiveSegmentEntry(
         "kind must be one of speech, alignment, or diarization; received $kind",
       )
     }
-    if (state == State.FINISHED) {
-      throw SegmentPipelineException(
-        SegmentErrorCodes.ALREADY_FINALIZED,
-        "Live segment buffer is finalized: $bufferId",
-      )
-    }
     val effectiveDurationUs =
       durationUs ?: SegmentRecord.framesToUs((endSample - startSample).toLong(), sampleRate)
     val outIds = arrayOfNulls<String>(2)
-    val ok =
+    // A failure throws with the native code: SEGMENT_BUFFER_NOT_FOUND (released),
+    // SEGMENT_ALREADY_FINALIZED, SEGMENT_INVALID_ARGUMENT, SEGMENT_SPOOL_*.
+    segmentNative {
       SegmentBufferNative.nativeAppendSegment(
         bufferId,
         normalizedKind,
@@ -95,11 +91,6 @@ class LiveSegmentEntry(
         confidence ?: 0.0,
         payloadJson,
         outIds,
-      )
-    if (!ok) {
-      throw SegmentPipelineException(
-        SegmentErrorCodes.INVALID_STATE,
-        "nativeAppendSegment failed for $bufferId",
       )
     }
     val segmentId = outIds[0] ?: ""
@@ -155,18 +146,7 @@ class LiveSegmentEntry(
   }
 
   fun finalize_() {
-    if (state == State.FINISHED) {
-      throw SegmentPipelineException(
-        SegmentErrorCodes.ALREADY_FINALIZED,
-        "Already finalized: $bufferId",
-      )
-    }
-    if (!SegmentBufferNative.nativeFinalizeLive(bufferId)) {
-      throw SegmentPipelineException(
-        SegmentErrorCodes.ALREADY_FINALIZED,
-        "finalize failed for $bufferId",
-      )
-    }
+    segmentNative { SegmentBufferNative.nativeFinalizeLive(bufferId) }
   }
 
   fun snapshotWindow(): List<SegmentRecord> {

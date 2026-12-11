@@ -20,3 +20,14 @@ class SegmentPipelineException(
   override val message: String,
   cause: Throwable? = null,
 ) : RuntimeException(message, cause)
+
+/**
+ * Runs a native segment buffer call: its coded failure (`NativeCodedException`, the native
+ * SEGMENT_* code) becomes a [SegmentPipelineException] with that code.
+ */
+internal inline fun <T> segmentNative(block: () -> T): T =
+  try {
+    block()
+  } catch (e: com.sherpaonnx.errors.NativeCodedException) {
+    throw SegmentPipelineException(e.code, e.message ?: e.code, e)
+  }

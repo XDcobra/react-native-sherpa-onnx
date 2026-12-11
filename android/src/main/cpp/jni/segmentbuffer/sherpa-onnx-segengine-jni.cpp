@@ -5,6 +5,7 @@
 #include <android/log.h>
 #include "jni/jni_utf8.h"
 #include <jni.h>
+#include "CodedSplit.h"
 
 #include "SegEngine.h"
 #include "SegmentRegistry.h"
@@ -442,14 +443,6 @@ bool isVadInitFailure(const std::string &code, const std::string &report) {
   return code == "VAD_OUT_OF_MEMORY" || code == "SEGMENTATION_POLICY_MODEL_UNAVAILABLE";
 }
 
-std::string messageOnly(const std::string &code, const std::string &error) {
-  const std::string prefix = code + ": ";
-  if (!code.empty() && error.compare(0, prefix.size(), prefix) == 0) {
-    return error.substr(prefix.size());
-  }
-  return error;
-}
-
 bool ensureBridge(JNIEnv *env) {
   if (g_emit_from_native && g_bridge_class) return true;
   if (!g_vm) {
@@ -589,10 +582,10 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeDetach(JNIEnv 
                                                                         jboolean flushFinal) {
   std::string error;
   if (!seg_engine_detach(jstringToUtf8(env, engineId), flushFinal == JNI_TRUE, &error)) {
-    std::string code = "SEGMENTATION_ENGINE_DETACHED";
-    const auto colon = error.find(':');
-    if (colon != std::string::npos && colon > 0) code = error.substr(0, colon);
-    return utf8ToJstring(env, failJson(code, messageOnly(code, error)));
+    const SoCodedError coded = so_coded_error_of(error, {"SEGMENTATION_", "SEGMENT_"},
+                                                 "SEGMENTATION_ENGINE_DETACHED",
+                                                 "Segmentation engine not found");
+    return utf8ToJstring(env, failJson(coded.code(), coded.message()));
   }
   return utf8ToJstring(env, "{\"ok\":true}");
 }

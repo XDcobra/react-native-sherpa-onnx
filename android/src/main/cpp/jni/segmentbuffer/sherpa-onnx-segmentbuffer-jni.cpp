@@ -1,4 +1,6 @@
 #include <jni.h>
+#include "CodedSplit.h"
+#include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 
 #include "SegJson.h"
@@ -19,6 +21,15 @@ std::string jstringToUtf8(JNIEnv *env, jstring s) {
 }
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &s) { return sherpaonnx::NewJStringUtf8(env, s); }
+
+/**
+ * Throws the coded failure of a segment registry call (`NativeCodedException`): its SEGMENT_*
+ * code and message, or SEGMENT_INTERNAL_ERROR for an uncoded one.
+ */
+void throwSegmentError(JNIEnv *env, const std::string &error, const char *fallbackMessage) {
+  so_throw_coded(env,
+                 so_coded_error_of(error, {"SEGMENT_"}, "SEGMENT_INTERNAL_ERROR", fallbackMessage));
+}
 
 }  // namespace
 
@@ -49,12 +60,13 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateLive(
                        spoolTemporary == JNI_TRUE, (int64_t)spoolThresholdBytes,
                        emitSegmentAppended == JNI_TRUE, (int64_t)segmentEventMinIntervalMs, &id,
                        &err)) {
+    throwSegmentError(env, err, "Failed to create live segment buffer");
     return nullptr;
   }
   return utf8ToJstring(env, id);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeAppendSegment(
     JNIEnv *env, jclass, jstring liveId, jstring kind, jstring sourceAudioBufferId, jint startSample,
     jint endSample, jint sampleRate, jlong durationUs, jboolean hasConfidence, jdouble confidence,
@@ -66,18 +78,23 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeAppendSegment(
       jstringToUtf8(env, liveId), jstringToUtf8(env, kind), jstringToUtf8(env, sourceAudioBufferId),
       startSample, endSample, sampleRate, static_cast<int64_t>(durationUs), hasConfidence == JNI_TRUE, confidence,
       jstringToUtf8(env, payloadJson), &segId, &segIndex, &err);
-  if (ok && outIds && env->GetArrayLength(outIds) >= 2) {
+  if (!ok) {
+    throwSegmentError(env, err, "appendSegment failed");
+    return;
+  }
+  if (outIds && env->GetArrayLength(outIds) >= 2) {
     env->SetObjectArrayElement(outIds, 0, utf8ToJstring(env, segId));
     env->SetObjectArrayElement(outIds, 1, utf8ToJstring(env, std::to_string(segIndex)));
   }
-  return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeFinalizeLive(JNIEnv *env, jclass,
                                                                             jstring liveId) {
   std::string err;
-  return seg_finalize_live(jstringToUtf8(env, liveId), &err) ? JNI_TRUE : JNI_FALSE;
+  if (!seg_finalize_live(jstringToUtf8(env, liveId), &err)) {
+    throwSegmentError(env, err, "finalize failed");
+  }
 }
 
 JNIEXPORT jboolean JNICALL
@@ -92,31 +109,21 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateOfflineFrom
   std::string id, err;
   if (!seg_create_offline_from_live(jstringToUtf8(env, liveId), jstringToUtf8(env, mode), &id,
                                     &err)) {
-    // The coded error ("SEGMENT_SPOOL_UNAVAILABLE: ...") reaches the caller as the message.
-    jclass cls = env->FindClass("java/lang/IllegalStateException");
-    if (cls != nullptr) {
-      env->ThrowNew(cls, err.empty() ? "createOfflineFromLive failed" : err.c_str());
-    }
+    throwSegmentError(env, err, "createOfflineFromLive failed");
     return nullptr;
   }
   return utf8ToJstring(env, id);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativePopulateOfflineFromLive(
     JNIEnv *env, jclass, jstring offlineId, jstring liveId, jstring mode) {
   std::string err;
-  if (seg_populate_offline_from_live_if_empty(jstringToUtf8(env, offlineId),
-                                              jstringToUtf8(env, liveId),
-                                              jstringToUtf8(env, mode), &err)) {
-    return JNI_TRUE;
+  if (!seg_populate_offline_from_live_if_empty(jstringToUtf8(env, offlineId),
+                                               jstringToUtf8(env, liveId),
+                                               jstringToUtf8(env, mode), &err)) {
+    throwSegmentError(env, err, "populateOfflineFromLiveIfEmpty failed");
   }
-  // The coded error reaches the caller as the message (a plain false stays for no error text).
-  if (!err.empty()) {
-    jclass cls = env->FindClass("java/lang/IllegalStateException");
-    if (cls != nullptr) env->ThrowNew(cls, err.c_str());
-  }
-  return JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -144,10 +151,7 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSegmentCount(
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveState(JNIEnv *env, jclass,
                                                                          jstring liveId) {
-  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
-  if (!live) return -1;
-  std::lock_guard<std::mutex> lock(live->lock);
-  return live->state == SegLiveEntry::FINISHED ? 1 : 0;
+  return seg_live_input_state(jstringToUtf8(env, liveId));
 }
 
 JNIEXPORT jlong JNICALL

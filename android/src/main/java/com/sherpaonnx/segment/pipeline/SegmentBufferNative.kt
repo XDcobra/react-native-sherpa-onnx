@@ -1,7 +1,9 @@
 package com.sherpaonnx.segment.pipeline
 
 /**
- * JNI facade for shared C++ SegmentRegistry (Seg* offline/live SoT).
+ * JNI facade for shared C++ SegmentRegistry (Seg* offline/live SoT). The create, append,
+ * finalize and live-to-offline calls throw `NativeCodedException` with the native SEGMENT_* code
+ * (the callers turn it into a [SegmentPipelineException] with that code).
  */
 internal object SegmentBufferNative {
   @JvmStatic external fun nativeInit(cacheDir: String)
@@ -33,18 +35,18 @@ internal object SegmentBufferNative {
     confidence: Double,
     payloadJson: String?,
     outIds: Array<String?>,
-  ): Boolean
+  )
 
-  @JvmStatic external fun nativeFinalizeLive(liveId: String): Boolean
+  @JvmStatic external fun nativeFinalizeLive(liveId: String)
   @JvmStatic external fun nativeRelease(bufferId: String): Boolean
   @JvmStatic external fun nativeCreateOfflineFromLive(liveId: String, mode: String): String?
   @JvmStatic
-  external fun nativePopulateOfflineFromLive(offlineId: String, liveId: String, mode: String): Boolean
+  external fun nativePopulateOfflineFromLive(offlineId: String, liveId: String, mode: String)
 
   @JvmStatic external fun nativeIsLive(bufferId: String): Boolean
   @JvmStatic external fun nativeIsOffline(bufferId: String): Boolean
   @JvmStatic external fun nativeLiveSegmentCount(liveId: String): Int
-  /** 0 = recording, 1 = finished, -1 = missing. */
+  /** 0 = recording, 1 = finished, -1 = missing (shared `seg_live_input_state`). */
   @JvmStatic external fun nativeLiveState(liveId: String): Int
   @JvmStatic external fun nativeLiveTotalSegmentsWritten(liveId: String): Long
   @JvmStatic external fun nativeLiveSnapshotJson(liveId: String, mode: String): String?

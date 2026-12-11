@@ -41,9 +41,9 @@ internal object TextBufferNative {
     spoolTemporary: Boolean,
   ): String?
 
-  @JvmStatic external fun nativeWritePartial(liveId: String, text: String): Boolean
+  @JvmStatic external fun nativeWritePartial(liveId: String, text: String)
 
-  @JvmStatic external fun nativeAppendText(liveId: String, text: String): Boolean
+  @JvmStatic external fun nativeAppendText(liveId: String, text: String)
 
   @JvmStatic
   external fun nativeCommitSegment(
@@ -71,7 +71,7 @@ internal object TextBufferNative {
 
   @JvmStatic external fun nativeReleaseSegmentCursor(liveId: String, cursorId: Int): Boolean
 
-  @JvmStatic external fun nativeFinalizeLive(liveId: String): Boolean
+  @JvmStatic external fun nativeFinalizeLive(liveId: String)
   @JvmStatic external fun nativeRelease(bufferId: String): Boolean
   @JvmStatic external fun nativeReadOfflineText(bufferId: String): String?
 

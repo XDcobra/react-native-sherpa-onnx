@@ -4098,13 +4098,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(entry.toWritableMap())
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
-    } catch (e: IllegalArgumentException) {
-      val code = if ((e.message ?: "").startsWith("Live text buffer not found")) {
-        com.sherpaonnx.text.pipeline.TextErrorCodes.BUFFER_NOT_FOUND
-      } else {
-        com.sherpaonnx.text.pipeline.TextErrorCodes.INVALID_ARGUMENT
-      }
-      promise.reject(code, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.INTERNAL_ERROR, e.message, e)
     }
@@ -4174,10 +4167,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val maxSegments = if (options.hasKey("maxSegments")) options.getDouble("maxSegments").toInt() else 4096
       val emitPartialEvents = if (options.hasKey("emitPartialEvents")) options.getBoolean("emitPartialEvents") else false
       val partialEventMinIntervalMs = if (options.hasKey("partialEventMinIntervalMs")) options.getDouble("partialEventMinIntervalMs").toLong() else 0L
+      // Checked by the native create (TEXT_INVALID_ARGUMENT for an unknown mode).
       val spoolingMode = if (options.hasKey("spoolingMode") && !options.isNull("spoolingMode")) {
-        com.sherpaonnx.text.pipeline.TextSpoolingMode.fromRaw(options.getString("spoolingMode"))
+        options.getString("spoolingMode")
       } else {
-        com.sherpaonnx.text.pipeline.TextSpoolingMode.ON
+        null
       }
       val spoolingPath = if (options.hasKey("spoolingPath") && !options.isNull("spoolingPath")) {
         options.getString("spoolingPath")
@@ -4199,7 +4193,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         maxSegments = maxSegments,
         emitPartialEvents = emitPartialEvents,
         partialEventMinIntervalMs = partialEventMinIntervalMs,
-        spoolingMode = spoolingMode,
+        spoolingModeRaw = spoolingMode,
         spoolingPath = spoolingPath,
         spoolingTemporary = spoolingTemporary,
         spoolingThresholdBytes = spoolingThresholdBytes,
@@ -4233,8 +4227,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(entry.toWritableMap())
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
-    } catch (e: IllegalArgumentException) {
-      promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.BUFFER_NOT_FOUND, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.INTERNAL_ERROR, e.message, e)
     }
@@ -4251,8 +4243,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(null)
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
-    } catch (e: IllegalStateException) {
-      promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.ALREADY_FINALIZED, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.INTERNAL_ERROR, e.message, e)
     }
@@ -6730,8 +6720,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(null)
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
-    } catch (e: IllegalStateException) {
-      promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.ALREADY_FINALIZED, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.INTERNAL_ERROR, e.message, e)
     }
@@ -6756,8 +6744,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(null)
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
-    } catch (e: IllegalStateException) {
-      promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.ALREADY_FINALIZED, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.INTERNAL_ERROR, e.message, e)
     }
@@ -6811,8 +6797,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(out)
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
-    } catch (e: IllegalStateException) {
-      promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.ALREADY_FINALIZED, e.message, e)
     } catch (e: Exception) {
       promise.reject(com.sherpaonnx.text.pipeline.TextErrorCodes.INTERNAL_ERROR, e.message, e)
     }

@@ -70,11 +70,12 @@ class LiveTextEntry(
     return map
   }
 
+  /**
+   * Throws [TextPipelineException] with the native code: TEXT_BUFFER_NOT_FOUND (released),
+   * TEXT_ALREADY_FINALIZED, TEXT_SPOOL_* (same for [appendText], [commitSegment], [finalize_]).
+   */
   fun writePartial(text: String) {
-    check(state != State.FINISHED) { "Live text buffer is finalized: $bufferId" }
-    if (!TextBufferNative.nativeWritePartial(bufferId, text)) {
-      throw TextPipelineException(TextErrorCodes.INVALID_STATE, "writePartial failed for $bufferId")
-    }
+    textNative { TextBufferNative.nativeWritePartial(bufferId, text) }
     // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
     // "replace": the documented source of a partial overwrite (as iOS sends it).
     TextPipelineRegistry.notifyLivePartialWritten(this, "replace")
@@ -82,10 +83,7 @@ class LiveTextEntry(
   }
 
   fun appendText(text: String) {
-    check(state != State.FINISHED) { "Live text buffer is finalized: $bufferId" }
-    if (!TextBufferNative.nativeAppendText(bufferId, text)) {
-      throw TextPipelineException(TextErrorCodes.INVALID_STATE, "appendText failed for $bufferId")
-    }
+    textNative { TextBufferNative.nativeAppendText(bufferId, text) }
     // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
     TextPipelineRegistry.notifyLivePartialWritten(this, "append")
     notifyAppendListeners()
@@ -99,15 +97,13 @@ class LiveTextEntry(
     meta: Map<String, Any?>? = null,
     startTimeUs: Long? = null,
   ): Int {
-    check(state != State.FINISHED) { "Live text buffer is finalized: $bufferId" }
     val metaJson = meta?.let { JSONObject(it).toString() }
     val idx =
-      TextBufferNative.nativeCommitSegment(
-        bufferId, text, tokens, timestampsUs, source, metaJson, startTimeUs ?: -1L,
-      )
-    if (idx < 0) {
-      throw TextPipelineException(TextErrorCodes.INVALID_STATE, "commitSegment failed for $bufferId")
-    }
+      textNative {
+        TextBufferNative.nativeCommitSegment(
+          bufferId, text, tokens, timestampsUs, source, metaJson, startTimeUs ?: -1L,
+        )
+      }
     val segment =
       TextSegment(
         text = text,
@@ -124,10 +120,7 @@ class LiveTextEntry(
   }
 
   fun finalize_() {
-    check(state != State.FINISHED) { "Already finalized: $bufferId" }
-    if (!TextBufferNative.nativeFinalizeLive(bufferId)) {
-      throw TextPipelineException(TextErrorCodes.ALREADY_FINALIZED, "finalize failed for $bufferId")
-    }
+    textNative { TextBufferNative.nativeFinalizeLive(bufferId) }
     notifyAppendListeners()
     // Engine flush/detach: C finalize → seg_engine_on_buffer_finalized (SegEngine)
   }

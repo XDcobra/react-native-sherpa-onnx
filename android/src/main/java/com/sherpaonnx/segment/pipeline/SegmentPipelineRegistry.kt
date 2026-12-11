@@ -44,21 +44,29 @@ object SegmentPipelineRegistry {
     emitSegmentAppendedEvents: Boolean = false,
     segmentEventMinIntervalMs: Long = 0L,
   ): LiveSegmentEntry {
-    val mode = SegmentSpoolingMode.fromRaw(spoolingModeRaw)
-    val effectivePath =
-      if (mode == SegmentSpoolingMode.OFF) null else (spoolingPath ?: defaultSpoolPath())
+    // The native create checks the mode (the one parser, shared with iOS: an unknown one is
+    // SEGMENT_INVALID_ARGUMENT) and ignores the path when spooling is off.
+    val requestedPath = spoolingPath ?: defaultSpoolPath()
     val temporary = spoolingTemporary ?: spoolingPath.isNullOrEmpty()
     val id =
-      SegmentBufferNative.nativeCreateLive(
-        sourceAudioBufferId,
-        maxSegments.coerceAtLeast(1),
-        mode.rawValue(),
-        effectivePath,
-        temporary,
-        spoolingThresholdBytes ?: 0L,
-        emitSegmentAppendedEvents,
-        segmentEventMinIntervalMs,
-      ) ?: throw IllegalStateException("Failed to create live segment buffer")
+      segmentNative {
+        SegmentBufferNative.nativeCreateLive(
+          sourceAudioBufferId,
+          maxSegments.coerceAtLeast(1),
+          spoolingModeRaw ?: "",
+          requestedPath,
+          temporary,
+          spoolingThresholdBytes ?: 0L,
+          emitSegmentAppendedEvents,
+          segmentEventMinIntervalMs,
+        )
+      } ?: throw SegmentPipelineException(
+        SegmentErrorCodes.INTERNAL_ERROR,
+        "Failed to create live segment buffer",
+      )
+    // Accepted by the native parser, so this mapping cannot fail.
+    val mode = SegmentSpoolingMode.fromRaw(spoolingModeRaw)
+    val effectivePath = if (mode == SegmentSpoolingMode.OFF) null else requestedPath
     val entry =
       LiveSegmentEntry(
         bufferId = id,
@@ -84,32 +92,18 @@ object SegmentPipelineRegistry {
     return entry
   }
 
-  private val nativeCodedMessage = Regex("^(SEGMENT_[A-Z0-9_]+): (.*)$", RegexOption.DOT_MATCHES_ALL)
-
-  /** Splits a native "CODE: message" error; an uncoded one is a native failure (SEGMENT_INTERNAL_ERROR). */
-  private fun nativeCodedException(raw: String?, fallback: String): SegmentPipelineException {
-    val text = raw?.takeIf { it.isNotBlank() } ?: fallback
-    val coded = nativeCodedMessage.matchEntire(text)
-    return if (coded != null) {
-      SegmentPipelineException(coded.groupValues[1], coded.groupValues[2])
-    } else {
-      SegmentPipelineException(SegmentErrorCodes.INTERNAL_ERROR, text)
-    }
-  }
-
   fun createOfflineFromLive(
     liveBufferId: String,
     mode: String = "fullIfSpooled",
   ): OfflineSegmentEntry {
+    // A failure throws with the native code (SEGMENT_BUFFER_NOT_FOUND, SEGMENT_INVALID_ARGUMENT
+    // for an unknown mode, SEGMENT_SPOOL_*), the same codes as iOS.
     val id =
-      try {
-        SegmentBufferNative.nativeCreateOfflineFromLive(liveBufferId, mode)
-      } catch (e: IllegalStateException) {
-        throw nativeCodedException(e.message, "createOfflineFromLive failed for $liveBufferId mode=$mode")
-      } ?: throw SegmentPipelineException(
-        SegmentErrorCodes.INVALID_ARGUMENT,
-        "createOfflineFromLive failed for $liveBufferId mode=$mode",
-      )
+      segmentNative { SegmentBufferNative.nativeCreateOfflineFromLive(liveBufferId, mode) }
+        ?: throw SegmentPipelineException(
+          SegmentErrorCodes.INTERNAL_ERROR,
+          "createOfflineFromLive failed for $liveBufferId mode=$mode",
+        )
     val entry = OfflineSegmentEntry.wrap(id) ?: OfflineSegmentEntry(id, null)
     offlineMap[id] = entry
     return entry
@@ -120,17 +114,8 @@ object SegmentPipelineRegistry {
     liveBufferId: String,
     mode: String = "fullIfSpooled",
   ) {
-    val populated =
-      try {
-        SegmentBufferNative.nativePopulateOfflineFromLive(targetOfflineId, liveBufferId, mode)
-      } catch (e: IllegalStateException) {
-        throw nativeCodedException(e.message, "populateOfflineFromLiveIfEmpty failed target=$targetOfflineId live=$liveBufferId")
-      }
-    if (!populated) {
-      throw SegmentPipelineException(
-        SegmentErrorCodes.INVALID_ARGUMENT,
-        "populateOfflineFromLiveIfEmpty failed target=$targetOfflineId live=$liveBufferId",
-      )
+    segmentNative {
+      SegmentBufferNative.nativePopulateOfflineFromLive(targetOfflineId, liveBufferId, mode)
     }
   }
 
