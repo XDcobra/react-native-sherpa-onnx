@@ -29,18 +29,15 @@ enum class TextSpoolingMode {
     }
 
   companion object {
-    fun fromRaw(raw: String?): TextSpoolingMode {
-      return when (raw?.trim()?.lowercase()) {
-        "off" -> OFF
-        "auto" -> AUTO
-        "on" -> ON
-        null, "" -> ON
-        else ->
-          throw TextPipelineException(
-            TextErrorCodes.INVALID_ARGUMENT,
-            "Invalid text spooling mode: $raw. Use 'off', 'auto', or 'on'.",
-          )
+    /**
+     * The mode a native create took (`nativeLiveSpoolingMode`: 0 off, 1 auto, 2 on). The native
+     * create is the one parser of the mode string; Kotlin never parses it again.
+     */
+    fun fromNative(value: Int): TextSpoolingMode =
+      when (value) {
+        0 -> OFF
+        1 -> AUTO
+        else -> ON
       }
-    }
   }
 }

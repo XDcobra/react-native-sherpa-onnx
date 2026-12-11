@@ -33,16 +33,15 @@ enum class SegmentSpoolingMode {
   }
 
   companion object {
-    fun fromRaw(raw: String?): SegmentSpoolingMode {
-      return when (raw?.trim()?.lowercase()) {
-        "off" -> OFF
-        "auto" -> AUTO
-        "on", null, "" -> ON
-        else -> throw SegmentPipelineException(
-          SegmentErrorCodes.INVALID_ARGUMENT,
-          "Invalid segment spooling mode: $raw. Use 'off', 'auto', or 'on'."
-        )
+    /**
+     * The mode a native create took (`nativeLiveSpoolingMode`: 0 off, 1 auto, 2 on). The native
+     * create is the one parser of the mode string; Kotlin never parses it again.
+     */
+    fun fromNative(value: Int): SegmentSpoolingMode =
+      when (value) {
+        0 -> OFF
+        1 -> AUTO
+        else -> ON
       }
-    }
   }
 }

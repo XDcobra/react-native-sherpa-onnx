@@ -100,8 +100,8 @@ object TextPipelineRegistry {
           spoolingThresholdBytes,
         )
       } ?: throw TextPipelineException(TextErrorCodes.INTERNAL_ERROR, "Failed to create live text buffer")
-    // Accepted by the native parser, so this mapping cannot fail.
-    val spoolingMode = TextSpoolingMode.fromRaw(spoolingModeRaw)
+    // The mode the native create took (its parser is the one parser of the mode string).
+    val spoolingMode = TextSpoolingMode.fromNative(TextBufferNative.nativeLiveSpoolingMode(id))
     val resolvedSpoolPath = if (spoolingMode == TextSpoolingMode.OFF) null else requestedSpoolPath
     val entry =
       LiveTextEntry(

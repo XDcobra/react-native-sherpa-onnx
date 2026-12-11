@@ -64,8 +64,8 @@ object SegmentPipelineRegistry {
         SegmentErrorCodes.INTERNAL_ERROR,
         "Failed to create live segment buffer",
       )
-    // Accepted by the native parser, so this mapping cannot fail.
-    val mode = SegmentSpoolingMode.fromRaw(spoolingModeRaw)
+    // The mode the native create took (its parser is the one parser of the mode string).
+    val mode = SegmentSpoolingMode.fromNative(SegmentBufferNative.nativeLiveSpoolingMode(id))
     val effectivePath = if (mode == SegmentSpoolingMode.OFF) null else requestedPath
     val entry =
       LiveSegmentEntry(

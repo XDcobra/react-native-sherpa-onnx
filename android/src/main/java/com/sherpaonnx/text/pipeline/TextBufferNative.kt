@@ -126,6 +126,8 @@ internal object TextBufferNative {
   @JvmStatic external fun nativeIsLive(bufferId: String): Boolean
   @JvmStatic external fun nativeOfflineUtf16Length(bufferId: String): Int
   @JvmStatic external fun nativeLiveState(liveId: String): Int
+  /** The spooling mode the native create took: 0 off, 1 auto, 2 on; -1 for an unknown id. */
+  @JvmStatic external fun nativeLiveSpoolingMode(liveId: String): Int
   @JvmStatic external fun nativeLiveTotalChars(liveId: String): Long
   @JvmStatic external fun nativeLiveSegmentCount(liveId: String): Int
   @JvmStatic external fun nativeOfflinePopulated(bufferId: String): Boolean

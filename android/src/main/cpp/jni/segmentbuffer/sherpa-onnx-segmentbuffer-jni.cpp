@@ -148,6 +148,15 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSegmentCount(
   return static_cast<jint>(live->segments.size());
 }
 
+/** The spooling mode the native create took (0 off, 1 auto, 2 on); -1 for an unknown id. */
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSpoolingMode(JNIEnv *env,
+                                                                                jclass,
+                                                                                jstring liveId) {
+  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
+  return live ? static_cast<jint>(live->spoolingMode) : -1;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveState(JNIEnv *env, jclass,
                                                                          jstring liveId) {

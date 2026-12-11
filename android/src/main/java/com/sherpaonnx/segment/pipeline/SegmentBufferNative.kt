@@ -48,6 +48,8 @@ internal object SegmentBufferNative {
   @JvmStatic external fun nativeLiveSegmentCount(liveId: String): Int
   /** 0 = recording, 1 = finished, -1 = missing (shared `seg_live_input_state`). */
   @JvmStatic external fun nativeLiveState(liveId: String): Int
+  /** The spooling mode the native create took: 0 off, 1 auto, 2 on; -1 for an unknown id. */
+  @JvmStatic external fun nativeLiveSpoolingMode(liveId: String): Int
   @JvmStatic external fun nativeLiveTotalSegmentsWritten(liveId: String): Long
   @JvmStatic external fun nativeLiveSnapshotJson(liveId: String, mode: String): String?
 
