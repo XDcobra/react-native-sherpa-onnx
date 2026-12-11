@@ -196,7 +196,7 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
           return false;
         }
         if (extractor == nullptr) {
-          *error = "SherpaOnnxCreateSpeakerEmbeddingExtractor failed";
+          *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateSpeakerEmbeddingExtractor");
           return false;
         }
         return true;
