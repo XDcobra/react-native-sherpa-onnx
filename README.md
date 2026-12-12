@@ -598,7 +598,7 @@ Full guide: [Audio visualization](./docs/audio-visualization.md).
 
 ## Known issues
 
-- **[Pocket TTS (voice cloning)](docs/KNOWN_ISSUES.md#pocket-tts-voice-cloning-encoder-crop-and-unstable-end-of-speech)** — voice cloning: the bundled encoder only uses the first ~1 s of the reference audio, and very short inputs can stop early or run long.
+- **[Pocket TTS (voice cloning)](docs/KNOWN_ISSUES.md#pocket-tts-voice-cloning-encoder-crop-and-unstable-end-of-speech)** — voice cloning: the bundled encoder only uses the first ~1 s of the reference audio, and a sentence can occasionally run long as noise.
 
 ## Example Apps
 

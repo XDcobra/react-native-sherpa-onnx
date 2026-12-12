@@ -43,18 +43,14 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 
 **Not a platform difference.** With the same `seed` extra, Android and iOS produce sample-identical output. Differences between runs come from the default random seed (`seed` -1 draws new noise every run). Pass `extra: { seed: 42 }` (any fixed integer) for reproducible results.
 
-**Cause 1: the reference is cropped to about 1 s.** The `encoder.onnx` in the published Pocket bundles (`sherpa-onnx-pocket-tts-2026-01-26` and its int8 variant) only uses the first ~1.04 s of the reference audio (a bug in the traced model export). Anything after that does not influence the cloned voice, so cloning quality depends on the first second.
+**Cause 1: the reference is cropped to about 1 s.** The `encoder.onnx` in the published Pocket bundles (`sherpa-onnx-pocket-tts-2026-01-26` and its int8 variant) only uses the first ~1.04 s of the reference audio (a bug in the traced model export). Anything after that does not influence the cloned voice, so cloning quality depends on the first second, and the voice can change between the sentences of one text.
 
 - References that start with silence clone poorly. **Workaround:** trim leading silence so speech starts immediately.
 - A fixed encoder is pending upstream (re-export requested). It needs no SDK change.
 
-**Cause 2: end-of-speech logic differs from the reference implementation.** The upstream C++ stop logic in sherpa-onnx deviates from the reference Pocket TTS implementation:
+**Cause 2: gaps in the upstream stop logic.** sherpa-onnx misses an end of speech detected at the first step and always allows 500 frames (40 s) per sentence. A sentence whose end is never detected therefore produces up to 40 s of audio, mostly noise. This is rare and more likely with the cropped encoder. Short inputs such as "Yes." usually end after about half a second and sound complete. Upstream fix pending.
 
-- Very short inputs ("Yes.") can stop after a fraction of a second or, rarely, run far too long.
-- Occasional runaway sentences (a chunk many times longer than expected).
-- Upstream fix pending.
-
-**Workarounds:** avoid one-word inputs and end sentences with punctuation. Set the `max_frames` extra to cap the length of a chunk. A lower `temperature` extra (for example `0.3`, the reference default) gives more consistent lengths.
+**Workaround:** set the `max_frames` extra to cap the length of a chunk (12.5 frames per second of speech).
 
 **Upstream change:** sherpa-onnx v2.0.4 (k2-fsa/sherpa-onnx#4292) capitalizes each Pocket chunk and ends it with a period, which fixes garbled or repeated last words.
 

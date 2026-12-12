@@ -25,12 +25,14 @@ The published `encoder.onnx` only uses the first 24 960 samples (1.04 s at 24 kH
 In `GenerateSingleSentence` (`offline-tts-pocket-impl.h`):
 
 - The EOS guard is `eos_step > 0` (reference: `is not None`). EOS at step 0 never stops the loop and runs to `max_frames` (500 frames, about 40 s).
-- No "ignore EOS in the first 6 frames" rule.
+- No "ignore EOS in the first 6 frames" rule (reference PR #319).
 - Fixed `max_frames = 500` instead of a length derived from the token count.
 - No padding for chunks shorter than 5 words; `frames_after_eos` default 3 instead of the reference's value (5 for up to 4 words).
 - Default temperature 0.7 versus 0.3 in the reference.
 
-The EOS rule itself (`logit > -4`) and the noise model match the references. Effect: very short inputs ("Yes.") stop after 5 to 8 frames in most seeds; rare runaway chunks (about 1 in 180 on the host, 297 frames for one seed) appear with the default settings.
+The EOS rule itself (`logit > -4`) and the noise model match the references. Effect: rare runaway chunks (about 1 in 180 on the host; for one seed 297 frames, mostly noise by ear) and, for EOS at step 0, up to 40 s per chunk. Very short inputs ("Yes.") stop after 5 to 8 frames in most seeds, which sounds complete by ear.
+
+Listening check of the reference-style options on "Yes." (several seeds): padding with 8 spaces gave leading noise or a repeated word, and ignoring EOS in the first 6 frames pushed one output into growing noise with the published encoder. The prepared upstream fix therefore keeps both off by default (opt-in extras). Temperature 0.3 did not make short inputs more consistent.
 
 ```cpp
 // before
@@ -62,11 +64,10 @@ if (eos_step >= 0 && (step >= eos_step + frames_after_eos)) break;
 
 - Pass `extra.seed` for reproducible output.
 - Trim leading silence from the reference.
-- Avoid one-word inputs and use punctuation; cap chunk length with the `max_frames` extra.
-- Optionally use `temperature` 0.3 for more consistent lengths.
+- Cap chunk length with the `max_frames` extra.
 
 ## Upstream status
 
 - Encoder: a traceable export (or a dynamo export) with a self-test at 3 s and 10 s that asserts one latent frame per 1920 samples, then republishing both bundles. Re-export requested; fix prepared, not yet submitted.
-- C++ stop logic: `eos_step >= 0`, a minimum number of frames before EOS is honoured, a default `max_frames` from the token count, `frames_after_eos` by word count, padding for short chunks. Fix prepared, not yet submitted.
-- SDK: no resampler or bridge change is needed. Possible follow-ups once the encoder is fixed: consider temperature 0.3 as default after a listening check, detect broken encoder bundles, and revisit the README wording on iOS cloning.
+- C++ stop logic: `eos_step >= 0`, a default `max_frames` from the token count limited to the free KV cache positions, `frames_after_eos` by word count; minimum frames before EOS and short-input padding as opt-in extras. Fix prepared, not yet submitted.
+- SDK: no resampler or bridge change is needed. Possible follow-ups once the encoder is fixed: detect broken encoder bundles, and revisit the README wording on iOS cloning.
