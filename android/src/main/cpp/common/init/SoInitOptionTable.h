@@ -12,6 +12,9 @@
  *   rows) is kInvalidOption naming the key;
  * - kCount (a count, rate or size): a whole value below the row minimum takes the default
  *   (`numThreads: 0` is "the default", as in the inits not migrated yet);
+ * - kFloat: any finite value the float can hold, negative ones included (a score);
+ * - kSecondsFromMs: a time that crosses in milliseconds and is stored in seconds (converted
+ *   once, here); a negative value, and 0 when the row has no "off" (`zeroIsUnset`), takes the default;
  * - kText: trimmed; blank takes the default.
  *
  * A default that depends on the chosen model (the window of a VAD model kind) is a function of
@@ -38,6 +41,8 @@ enum class SoInitRowKind {
   kCount,             // whole int32; below `minimum` -> default
   kNonNegativeWhole,  // whole int32 >= 0 (durations in ms)
   kNonNegativeFloat,  // finite float >= 0 (thresholds)
+  kFloat,             // finite float, negative values kept (scores)
+  kSecondsFromMs,     // ms in, seconds out; negative (and 0 with zeroIsUnset) -> default
   kBool,
   kText,              // trimmed; blank -> default
 };
@@ -55,6 +60,8 @@ struct SoInitRow {
   float defaultFloat;
   bool defaultBool;
   const char* defaultText;
+  /** kSecondsFromMs: a value of 0 ms takes the default (the engine has no "off" for it). */
+  bool zeroIsUnset;
   /** Set: the default depends on the context (ApplyDeferredDefaults); kCount rows only. */
   int32_t (*defaultIntOf)(const Ctx&);
 };
@@ -93,6 +100,24 @@ struct SoInitRows {
     r.key = key;
     r.f32 = field;
     r.defaultFloat = dflt;
+    return r;
+  }
+  static constexpr Row Float(const char* key, float Config::* field, float dflt) {
+    Row r{};
+    r.kind = SoInitRowKind::kFloat;
+    r.key = key;
+    r.f32 = field;
+    r.defaultFloat = dflt;
+    return r;
+  }
+  static constexpr Row SecondsFromMs(const char* key, float Config::* field, float defaultSeconds,
+                                     bool zeroIsUnset) {
+    Row r{};
+    r.kind = SoInitRowKind::kSecondsFromMs;
+    r.key = key;
+    r.f32 = field;
+    r.defaultFloat = defaultSeconds;
+    r.zeroIsUnset = zeroIsUnset;
     return r;
   }
   static constexpr Row Bool(const char* key, bool Config::* field, bool dflt) {
@@ -156,6 +181,17 @@ SoInitError ReadInitRows(const SoInitRow<Config, Ctx> (&rows)[N], const OptionMa
       case SoInitRowKind::kNonNegativeFloat:
         config->*row.f32 = r.float32(row.key, /*nonNegative=*/true).value_or(row.defaultFloat);
         break;
+      case SoInitRowKind::kFloat:
+        config->*row.f32 = r.float32(row.key).value_or(row.defaultFloat);
+        break;
+      case SoInitRowKind::kSecondsFromMs: {
+        std::string message;
+        if (!so_init::SecondsOr(row.key, r.num(row.key), row.defaultFloat, row.zeroIsUnset, &(config->*row.f32),
+                                &message)) {
+          return SoInitError::Invalid(row.key, message);
+        }
+        break;
+      }
       case SoInitRowKind::kBool:
         config->*row.b = r.boolean(row.key).value_or(row.defaultBool);
         break;

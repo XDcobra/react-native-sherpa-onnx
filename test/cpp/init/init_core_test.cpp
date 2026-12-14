@@ -295,6 +295,62 @@ TEST(InitOptionTable, ErrorsNameTheKey) {
   }
 }
 
+// A signed float row (scores that keep negative values) and a seconds-from-ms row (rule times).
+namespace {
+struct SignedConfig {
+  float score = 0.f;
+  float trailing = 0.f;
+  float utterance = 0.f;
+};
+using SignedRows = SoInitRows<SignedConfig, int>;
+constexpr SignedRows::Row kSignedRows[] = {
+    SignedRows::Float("score", &SignedConfig::score, 1.5f),
+    SignedRows::SecondsFromMs("trailingMs", &SignedConfig::trailing, 2.4f, /*zeroIsUnset=*/true),
+    SignedRows::SecondsFromMs("utteranceMs", &SignedConfig::utterance, 0.f, /*zeroIsUnset=*/false),
+};
+}  // namespace
+
+TEST(InitOptionTable, FloatRowKeepsNegativeValuesAndRejectsNonFinite) {
+  SignedConfig c;
+  SoInitDeferred deferred = 0;
+  ASSERT_FALSE(ReadInitRows(kSignedRows, {}, &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.score, 1.5f);
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"score", N(-2.5)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.score, -2.5f);
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"score", N(0)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.score, 0.f);
+  SoInitError e = ReadInitRows(kSignedRows, Opts({{"score", N(kNaN)}}), &c, &deferred);
+  EXPECT_EQ(e.key, "score");
+  EXPECT_EQ(e.message, "option 'score' must be a finite number");
+  e = ReadInitRows(kSignedRows, Opts({{"score", N(1e39)}}), &c, &deferred);
+  EXPECT_EQ(e.message, "option 'score' is outside the float range");
+  e = ReadInitRows(kSignedRows, Opts({{"score", S("1")}}), &c, &deferred);
+  EXPECT_EQ(e.message, "option 'score' must be a number");
+}
+
+TEST(InitOptionTable, SecondsFromMsRowConvertsOnceAndTakesTheDefaultWhereUnset) {
+  SignedConfig c;
+  SoInitDeferred deferred = 0;
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"trailingMs", N(800)}, {"utteranceMs", N(1500)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.trailing, 0.8f);
+  EXPECT_FLOAT_EQ(c.utterance, 1.5f);
+  // Negative: the default; zero: the default only where the row says it has no "off".
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"trailingMs", N(-1)}, {"utteranceMs", N(-1)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.trailing, 2.4f);
+  EXPECT_FLOAT_EQ(c.utterance, 0.f);
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"trailingMs", N(0)}, {"utteranceMs", N(0)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.trailing, 2.4f);
+  EXPECT_FLOAT_EQ(c.utterance, 0.f);
+  SoInitError e = ReadInitRows(kSignedRows, Opts({{"trailingMs", N(kInf)}}), &c, &deferred);
+  EXPECT_EQ(e.key, "trailingMs");
+  EXPECT_EQ(e.message, "option 'trailingMs' must be a finite number");
+  e = ReadInitRows(kSignedRows, Opts({{"utteranceMs", N(1e43)}}), &c, &deferred);
+  EXPECT_EQ(e.key, "utteranceMs");
+  EXPECT_EQ(e.message, "option 'utteranceMs' is outside the float range");
+  e = ReadInitRows(kSignedRows, Opts({{"utteranceMs", S("x")}}), &c, &deferred);
+  EXPECT_EQ(e.message, "option 'utteranceMs' must be a number");
+}
+
 // ---- error kinds, codes, instance ids ------------------------------------------------------------
 
 TEST(InitError, CodeRowAndInstanceId) {
@@ -619,4 +675,134 @@ TEST(EngineRegistry, ALoadThatThrowsLeavesTheSlotUsable) {
   EXPECT_FALSE(reg.registered("a"));
   EXPECT_EQ(reg.reinit("a", Load("ok")), SoRegistryStatus::kOk);
   EXPECT_EQ(reg.acquire("a")->tag, "ok");
+}
+
+// ---- two engine registries of one module (offline + online STT) ----------------------------------
+
+namespace {
+struct OnlineFake {
+  static inline std::atomic<int> loadingNow{0};
+  static inline std::atomic<int> maxLoading{0};
+  static inline std::atomic<int> releases{0};
+  bool loaded = false;
+  bool load(std::chrono::milliseconds hold) {
+    const int now = ++loadingNow;
+    int prev = maxLoading.load();
+    while (now > prev && !maxLoading.compare_exchange_weak(prev, now)) {
+    }
+    std::this_thread::sleep_for(hold);
+    --loadingNow;
+    loaded = true;
+    return true;
+  }
+  void release() {
+    if (loaded) ++releases;
+    loaded = false;
+  }
+};
+}  // namespace
+
+// The offline and the streaming registry hold their own load mutex: two loads of different
+// registries overlap, two loads of one registry do not (peak RAM: one model per feature load).
+TEST(SttRegistries, EachRegistryHasItsOwnLoadMutex) {
+  FakeEngine::Reset();
+  OnlineFake::loadingNow = 0;
+  OnlineFake::maxLoading = 0;
+  SoEngineRegistry<FakeEngine> offline;
+  SoEngineRegistry<OnlineFake> online;
+  auto a = std::async(std::launch::async,
+                      [&] { return offline.reinit("x", Load("off", std::chrono::milliseconds(150))); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(online.reinit("y", [](OnlineFake& e) { return e.load(std::chrono::milliseconds(20)); }),
+            SoRegistryStatus::kOk);
+  // The online load did not wait for the offline one.
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(120));
+  EXPECT_EQ(a.get(), SoRegistryStatus::kOk);
+}
+
+// A live pipeline holds a lease for its whole run; the quiesce hook stops it, then the re-init
+// and the destroy go on. A pipeline that does not stop in time makes both answer busy and the
+// engine stays usable.
+TEST(SttRegistries, QuiesceStopsAPipelineThatHoldsALease) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(300));
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  std::atomic<bool> stop{false};
+  std::atomic<bool> usedAfterStop{false};
+  std::thread pipeline([&] {
+    Registry::Lease lease = reg.acquire("a");
+    ASSERT_TRUE(lease);
+    while (!stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    usedAfterStop = lease->loaded;  // still the old engine while the lease lives
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_EQ(reg.reinit("a", Load("two"), [&] { stop = true; }), SoRegistryStatus::kOk);
+  pipeline.join();
+  EXPECT_TRUE(usedAfterStop.load());
+  EXPECT_EQ(reg.acquire("a")->tag, "two");
+
+  // A pipeline that ignores the quiesce: busy, nothing released, the old engine still answers.
+  std::atomic<bool> release{false};
+  std::thread stubborn([&] {
+    Registry::Lease lease = reg.acquire("a");
+    while (!release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_EQ(reg.reinit("a", Load("three"), [] {}), SoRegistryStatus::kBusy);
+  EXPECT_EQ(reg.remove("a", [] {}), SoRegistryStatus::kBusy);
+  release = true;
+  stubborn.join();
+  EXPECT_EQ(reg.acquire("a")->tag, "two");
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
+}
+
+// Failed re-init: the id stays registered without an engine; every use is "no usable engine"
+// (STT_INSTANCE_NOT_FOUND) and a later init works - for the offline and the streaming registry.
+TEST(SttRegistries, FailedReinitMakesEveryUseInstanceNotFoundUntilTheNextInit) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.reinit("a", Fail()), SoRegistryStatus::kLoadFailed);
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  EXPECT_FALSE(reg.acquire("a", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  const SoInitError e = SoRegistryError(status, "STT", "a");
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInstance);
+  EXPECT_NE(e.message.find("no usable STT engine for instance 'a'"), std::string::npos) << e.message;
+  EXPECT_EQ(reg.reinit("a", Load("two")), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.acquire("a")->tag, "two");
+}
+
+// Concurrent use and re-init of one id: every use holds a lease, so a re-init never releases an
+// engine under a running use (the loaded count of FakeEngine never exceeds one).
+TEST(SttRegistries, ThreadedUsesAndReinitsNeverShareAReleasedEngine) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("a", Load("seed")), SoRegistryStatus::kOk);
+  std::atomic<bool> stop{false};
+  std::atomic<int> uses{0};
+  std::atomic<bool> bad{false};
+  std::vector<std::thread> users;
+  for (int i = 0; i < 4; ++i) {
+    users.emplace_back([&] {
+      while (!stop.load()) {
+        Registry::Lease lease = reg.acquire("a");
+        if (!lease) continue;  // between a release and the next publish: no usable engine
+        if (!lease->loaded) bad = true;
+        ++uses;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+        if (!lease->loaded) bad = true;
+      }
+    });
+  }
+  for (int round = 0; round < 20; ++round) {
+    const SoRegistryStatus s = reg.reinit("a", Load("next"));
+    EXPECT_TRUE(s == SoRegistryStatus::kOk || s == SoRegistryStatus::kBusy) << round;
+  }
+  stop = true;
+  for (auto& t : users) t.join();
+  EXPECT_FALSE(bad.load());
+  EXPECT_GT(uses.load(), 0);
+  EXPECT_LE(FakeEngine::loadedNow.load(), 1);
 }
