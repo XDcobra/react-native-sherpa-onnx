@@ -1429,6 +1429,33 @@ set_tests_properties(document_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# Archive extractor (the one libarchive extractor of Android and iOS): hostile archives, resume, SHA.
+# Needs libarchive; skipped when the host has none (the extractor's disabled stub has nothing to test).
+find_path(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR archive.h
+  HINTS /opt/homebrew/opt/libarchive/include /opt/homebrew/include /usr/local/include /usr/include)
+find_library(ARCHIVE_TEST_LIBARCHIVE_LIBRARY archive
+  HINTS /opt/homebrew/opt/libarchive/lib /opt/homebrew/lib /usr/local/lib /usr/lib)
+if(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR AND ARCHIVE_TEST_LIBARCHIVE_LIBRARY)
+  set(ARCHIVE_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
+  add_executable(archive_extract_security_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/archive/archive_extract_security_test.cpp"
+    "${ARCHIVE_CPP_ROOT}/archive/sherpa-onnx-archive-extractor.cpp"
+    "${ARCHIVE_CPP_ROOT}/crypto/sha256.cpp"
+  )
+  target_include_directories(archive_extract_security_test PRIVATE
+    "${ARCHIVE_CPP_ROOT}"
+    "${ARCHIVE_CPP_ROOT}/archive"
+    "${ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR}"
+  )
+  target_link_libraries(archive_extract_security_test PRIVATE
+    ${PDF_GTEST_LIBS} "${ARCHIVE_TEST_LIBARCHIVE_LIBRARY}")
+  target_compile_definitions(archive_extract_security_test PRIVATE HAVE_LIBARCHIVE=1)
+  add_test(NAME archive_extract_security_test COMMAND $<TARGET_FILE:archive_extract_security_test>)
+  message(STATUS "archive_extract_security_test: libarchive enabled")
+else()
+  message(STATUS "archive_extract_security_test: libarchive not found (skipped)")
+endif()
+
 # Reader core (structure → ReaderDocument, textHash, tracker); reuses the
 # document extractor for fixture-based tests.
 set(READER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
