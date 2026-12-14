@@ -58,6 +58,10 @@ internal class SherpaOnnxSttHelper(
     options: ReadableMap,
     promise: Promise
   ) {
+    if (instanceId.isEmpty()) {
+      promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+      return
+    }
     val parsed = SttInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
@@ -304,6 +308,10 @@ internal class SherpaOnnxSttHelper(
 
   fun transcribe(instanceId: String, bufferId: String, textOutBufferId: String, promise: Promise) {
     try {
+      if (instanceId.isEmpty()) {
+        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+        return
+      }
       val inst = getInstance(instanceId) ?: run {
         promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT instance not found: $instanceId")
         return
@@ -449,6 +457,10 @@ internal class SherpaOnnxSttHelper(
 
   fun setSttConfig(instanceId: String, options: ReadableMap, promise: Promise) {
     try {
+      if (instanceId.isEmpty()) {
+        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+        return
+      }
       val inst = getInstance(instanceId) ?: run {
         promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT instance not found: $instanceId")
         return
@@ -540,7 +552,7 @@ internal class SherpaOnnxSttHelper(
       }
       promise.resolve(null)
     } catch (e: Exception) {
-      promise.reject(SttErrorCodes.INTERNAL_ERROR, "Failed to release resources", e)
+      promise.reject(SttErrorCodes.DESTROY_FAILED, "Failed to release resources", e)
     }
   }
 

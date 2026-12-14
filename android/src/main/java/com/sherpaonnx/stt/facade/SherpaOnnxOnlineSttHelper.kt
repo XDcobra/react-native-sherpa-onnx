@@ -116,6 +116,10 @@ internal class SherpaOnnxOnlineSttHelper(
     options: ReadableMap,
     promise: Promise
   ) {
+    if (instanceId.isEmpty()) {
+      promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+      return
+    }
     val parsed = OnlineSttInitOptionsParser.parse(options)
     if (parsed == null) {
       promise.reject(
@@ -217,7 +221,7 @@ internal class SherpaOnnxOnlineSttHelper(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(logTag, "destroyStreamingStt failed: ${e.message}", e)
-      promise.reject(SttErrorCodes.INTERNAL_ERROR, "destroyStreamingStt failed: ${e.message}", e)
+      promise.reject(SttErrorCodes.DESTROY_FAILED, "destroyStreamingStt failed: ${e.message}", e)
     }
   }
 
@@ -229,6 +233,10 @@ internal class SherpaOnnxOnlineSttHelper(
     promise: Promise
   ) {
     try {
+      if (instanceId.isEmpty()) {
+        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+        return
+      }
       val inst = getInstance(instanceId)
       if (inst == null || !nativeHasInstance(instanceId)) {
         promise.reject("STT_PIPELINE_INSTANCE_NOT_FOUND", "Online STT instance not found: $instanceId")

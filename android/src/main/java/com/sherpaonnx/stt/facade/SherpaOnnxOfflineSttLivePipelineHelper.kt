@@ -21,6 +21,7 @@ import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
+import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.pipeline.SttOfflineLivePipelineWorker
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 
@@ -43,6 +44,10 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
     promise: Promise,
   ) {
     try {
+      if (instanceId.isEmpty()) {
+        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+        return
+      }
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
