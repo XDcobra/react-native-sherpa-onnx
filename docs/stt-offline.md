@@ -272,7 +272,7 @@ The shared native code (one C++ resolve for Android and iOS) applies every defau
 
 An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded) or outside the 32-bit range, a number that is not finite or beyond the float range, a negative `dither`, a malformed `modelOptions` value, or a value of the wrong type. So does an unknown `modelType`, a custom init without `modelType` or `customConfig`, a QNN context binary that is not a file, and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `STT_INIT_FAILED`, `STT_PROVIDER_FAILED` or `STT_OUT_OF_MEMORY`. `engine.setConfig` reads `decodingMethod`, `maxActivePaths`, `hotwordsScore`, `blankPenalty`, `hotwordsFile`, `ruleFsts` and `ruleFars` with the same rules (`maxActivePaths` below 1 is not applied; `hotwordsScore` and `blankPenalty` keep negative values).
 
-**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); a running live pipeline of that instance is stopped first. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (`transcribe`, `setConfig`, the live overload) rejects with `STT_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create or destroy of an id while another one of it runs, or while a running use of the old engine does not end within 10 s, rejects with `STT_INSTANCE_BUSY` and leaves the engine as it was.
+**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); a running live pipeline of that instance is stopped first. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (`transcribe`, `setConfig`, the live overload) rejects with `STT_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create of an id while another create of it runs, or while a running use of the old engine does not end within 10 s, rejects with `STT_INSTANCE_BUSY` and leaves the engine as it was. A destroy never waits and is never busy (see `engine.destroy()`).
 
 ### `engine.transcribe(audio, textOut, options?)`
 
@@ -332,7 +332,7 @@ await engine.setConfig({ decodingMethod: 'modified_beam_search', maxActivePaths:
 
 ### `engine.destroy()`
 
-Releases the native offline recognizer. Does not release pipeline buffers you still own.
+Stops the live pipeline of the engine, drops the instance at once (a later use of the id rejects with `STT_INSTANCE_NOT_FOUND`) and resolves without waiting; a `transcribe` that is still running finishes on its engine, and the native recognizer is released when that last use ends. Does not release pipeline buffers you still own.
 
 ```ts
 destroy(): Promise<void>;
@@ -472,7 +472,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_INVALID_ARGUMENT` | An init or `setConfig` option that is not usable (see `createStt`); custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId`; an empty or missing `instanceId` on any call (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
 | `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed, or its re-init failed (the id stays registered without an engine); the same on both platforms and on every use (`transcribe`, `setConfig`, a live start) |
-| `STT_INSTANCE_BUSY` | A create or destroy of the same instance id already runs, or a running use of its engine did not end within the wait: nothing was released or loaded, the engine is still usable |
+| `STT_INSTANCE_BUSY` | A create of the same instance id already runs, or a running use of its engine did not end within the wait of a re-create: nothing was released or loaded, the engine is still usable. A destroy is never busy |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
 | `STT_BUFFER_NOT_FOUND` | Invalid or released audio buffer id or offline text buffer id. Live overload: a live audio, text or segment buffer id is unknown or released |

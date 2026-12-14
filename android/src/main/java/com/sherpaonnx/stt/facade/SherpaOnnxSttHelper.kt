@@ -306,8 +306,8 @@ internal class SherpaOnnxSttHelper(
 
   fun destroyStt(instanceId: String, promise: Promise) {
     try {
-      // Native closes the id first (no new use), then runs the pipeline stop, waits for the uses
-      // and releases the engine; busy (an init of the id, or a use that did not end) keeps it.
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
       nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {

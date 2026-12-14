@@ -512,11 +512,36 @@ TEST(EngineRegistry, ConcurrentInitOfTheSameIdIsBusy) {
   });
   loading.get_future().wait();
   EXPECT_EQ(reg.reinit("a", Load("second")), SoRegistryStatus::kBusy);
-  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kBusy);  // a destroy during the init too
   finish.set_value();
   EXPECT_EQ(first.get(), SoRegistryStatus::kOk);
   EXPECT_EQ(reg.acquire("a")->tag, "first");
   EXPECT_EQ(FakeEngine::loadedNow.load(), 1);
+}
+
+// Threaded: a destroy while the init of the id loads is not busy: the id is gone at once, the
+// init finishes, releases what it loaded and answers kNotFound.
+TEST(EngineRegistry, DestroyDuringInitResolvesAtOnceAndTheInitDiscardsItsEngine) {
+  FakeEngine::Reset();
+  Registry reg;
+  std::promise<void> loading;
+  std::promise<void> finish;
+  auto first = std::async(std::launch::async, [&] {
+    return reg.reinit("a", [&](FakeEngine& e) {
+      loading.set_value();
+      finish.get_future().wait();
+      return e.load("first");
+    });
+  });
+  loading.get_future().wait();
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
+  EXPECT_FALSE(reg.registered("a"));
+  finish.set_value();
+  EXPECT_EQ(first.get(), SoRegistryStatus::kNotFound);
+  EXPECT_FALSE(reg.acquire("a"));
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
+  EXPECT_EQ(FakeEngine::releases.load(), 1);
+  EXPECT_EQ(reg.reinit("a", Load("again")), SoRegistryStatus::kOk);  // a later init works
 }
 
 // Threaded: a held lease makes the re-init wait; it goes on once the lease ends.
@@ -564,16 +589,18 @@ TEST(EngineRegistry, DrainTimeoutIsBusyAndKeepsTheOldEngine) {
   auto second = reg.acquire("a");
   ASSERT_TRUE(second);
   EXPECT_EQ(second->tag, "one");
-  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kBusy);  // still leased: busy, kept
-  EXPECT_TRUE(second->loaded);
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);  // a destroy never waits and is never busy
+  EXPECT_TRUE(second->loaded);                         // ... and the leased engine stays alive
+  EXPECT_EQ(FakeEngine::releases.load(), 0);
   lease.reset();
+  EXPECT_EQ(FakeEngine::releases.load(), 0);  // one lease still runs
   second.reset();
-  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
-  EXPECT_EQ(FakeEngine::releases.load(), 1);
+  EXPECT_EQ(FakeEngine::releases.load(), 1);  // the last one frees it
 }
 
-// Threaded: a destroy while a run holds the engine waits for the run, then releases.
-TEST(EngineRegistry, DestroyDuringUseWaitsForTheUse) {
+// Threaded: a destroy while a run holds the engine resolves at once; later acquires are
+// kNotFound; the engine is released exactly when the run's lease ends, never under it.
+TEST(EngineRegistry, DestroyDuringUseResolvesAtOnceAndFreesWhenTheLeaseEnds) {
   FakeEngine::Reset();
   Registry reg(std::chrono::milliseconds(5000));
   ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
@@ -583,20 +610,23 @@ TEST(EngineRegistry, DestroyDuringUseWaitsForTheUse) {
   auto run = std::async(std::launch::async, [&] {
     auto lease = reg.acquire("a");
     using_.set_value();
-    for (int i = 0; i < 20; ++i) {
-      if (!lease->loaded) releasedDuringUse = true;
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
     done.get_future().wait();
+    if (!lease->loaded) releasedDuringUse = true;
   });
   using_.get_future().wait();
-  auto destroy = std::async(std::launch::async, [&] { return reg.remove("a"); });
-  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  bool quiesced = false;
+  EXPECT_EQ(reg.remove("a", [&] { quiesced = true; }), SoRegistryStatus::kOk);  // no wait
+  EXPECT_TRUE(quiesced);
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  EXPECT_FALSE(reg.acquire("a", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(FakeEngine::releases.load(), 0);  // still in use
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kNotFound);
   done.set_value();
   run.get();
-  EXPECT_EQ(destroy.get(), SoRegistryStatus::kOk);
   EXPECT_FALSE(releasedDuringUse.load());
-  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(FakeEngine::releases.load(), 1);  // exactly once, by the last lease
   EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
 }
 
@@ -702,28 +732,37 @@ struct OnlineFake {
 };
 }  // namespace
 
-// The offline and the streaming registry hold their own load mutex: two loads of different
-// registries overlap, two loads of one registry do not (peak RAM: one model per feature load).
+// The offline and the streaming registry hold their own load mutex: a load of the online
+// registry finishes while a load of the offline registry is still running (latches, no clock).
+// With one shared mutex the online load would wait for the offline one and the wait below fails.
 TEST(SttRegistries, EachRegistryHasItsOwnLoadMutex) {
   FakeEngine::Reset();
   OnlineFake::loadingNow = 0;
   OnlineFake::maxLoading = 0;
   SoEngineRegistry<FakeEngine> offline;
   SoEngineRegistry<OnlineFake> online;
-  auto a = std::async(std::launch::async,
-                      [&] { return offline.reinit("x", Load("off", std::chrono::milliseconds(150))); });
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  auto start = std::chrono::steady_clock::now();
-  EXPECT_EQ(online.reinit("y", [](OnlineFake& e) { return e.load(std::chrono::milliseconds(20)); }),
-            SoRegistryStatus::kOk);
-  // The online load did not wait for the offline one.
-  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(120));
+  std::promise<void> offlineLoading;
+  std::promise<void> offlineMayFinish;
+  auto a = std::async(std::launch::async, [&] {
+    return offline.reinit("x", [&](FakeEngine& e) {
+      offlineLoading.set_value();
+      offlineMayFinish.get_future().wait();
+      return e.load("off");
+    });
+  });
+  offlineLoading.get_future().wait();  // the offline load now holds its load mutex
+  auto b = std::async(std::launch::async,
+                      [&] { return online.reinit("y", [](OnlineFake& e) { return e.load(std::chrono::milliseconds(0)); }); });
+  const bool onlineFinishedFirst = b.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+  offlineMayFinish.set_value();  // always let the offline load go, also when the check failed
+  EXPECT_TRUE(onlineFinishedFirst);
+  EXPECT_EQ(b.get(), SoRegistryStatus::kOk);
   EXPECT_EQ(a.get(), SoRegistryStatus::kOk);
 }
 
 // A live pipeline holds a lease for its whole run; the quiesce hook stops it, then the re-init
-// and the destroy go on. A pipeline that does not stop in time makes both answer busy and the
-// engine stays usable.
+// goes on. A pipeline that does not stop in time makes the re-init answer busy and the engine
+// stays usable (a destroy never waits: see DestroyDuringUseResolvesAtOnceAndFreesWhenTheLeaseEnds).
 TEST(SttRegistries, QuiesceStopsAPipelineThatHoldsALease) {
   FakeEngine::Reset();
   Registry reg(std::chrono::milliseconds(300));
@@ -750,7 +789,6 @@ TEST(SttRegistries, QuiesceStopsAPipelineThatHoldsALease) {
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   EXPECT_EQ(reg.reinit("a", Load("three"), [] {}), SoRegistryStatus::kBusy);
-  EXPECT_EQ(reg.remove("a", [] {}), SoRegistryStatus::kBusy);
   release = true;
   stubborn.join();
   EXPECT_EQ(reg.acquire("a")->tag, "two");

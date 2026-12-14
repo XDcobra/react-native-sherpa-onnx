@@ -824,9 +824,9 @@ void StopVadPipelinesForInstance(const std::string &iid) {
 {
     SherpaOnnxRunModelLifecycle(@"vad", ^{
   const std::string iid = VadInstanceIdOf(instanceId);
-  // The registry closes the id (no new use), stops its live pipelines, waits for the uses and
-  // releases the engine; an uninitialized id is dropped too, an unknown one is a no-op. Busy (an
-  // init of the id runs, or a use did not end in time) keeps the engine.
+  // Deferred-free: the id is gone at once (no new use), its live pipelines are stopped, and the
+  // engine is released when its last running use ends. Never waits, never busy; an uninitialized
+  // id is dropped too, an unknown one is a no-op.
   const sherpaonnx::SoRegistryStatus status =
       g_vad_engines.remove(iid, [&] { StopVadPipelinesForInstance(iid); });
   if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {

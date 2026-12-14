@@ -361,7 +361,7 @@ const speechNow = await engine.isSpeechDetected();
 
 ### `engine.destroy()`
 
-Stops the live pipeline of the engine first, then releases the native VAD instance once running uses of it ended. Concurrent calls share one native call; when the release fails (`VAD_INSTANCE_BUSY`: an init of the instance runs, or a running use did not end in time), calling it again retries it. Other calls after it reject with `VAD_DESTROYED`.
+Stops the live pipeline of the engine, drops the instance at once (a later use of the id rejects with `VAD_INSTANCE_NOT_FOUND`) and resolves without waiting; a run that is still using the engine finishes on it, and the native VAD instance is released when that last run ends. Concurrent calls share one native call. Other calls after it reject with `VAD_DESTROYED`.
 
 ```ts
 destroy(): Promise<void>;
@@ -556,7 +556,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |
 | `VAD_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (see `createStreamingVad`), or malformed inputs |
 | `VAD_INSTANCE_NOT_FOUND` | No usable engine for this instance id: never initialized, destroyed, or its re-init failed (the same on both platforms) |
-| `VAD_INSTANCE_BUSY` | An init or destroy of the same instance id is already running, or a running use of its engine (an offline run) did not end within the wait; the engine is unchanged and still usable, try again later |
+| `VAD_INSTANCE_BUSY` | An init of the same instance id is already running, or a running use of its engine (an offline run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy |
 | `VAD_DESTROYED` | A call on an engine after `destroy()` |
 | `VAD_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one); every init rejection carries `attempts`. |
 | `VAD_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
@@ -579,7 +579,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 - Early abort path: `await pipeline.stop()`
 - Do not call `pipeline.flush()` after finalize (redundant and race-prone)
 - Treat `VAD_PIPELINE_NOT_FOUND` and `PIPELINE_NOT_RUNNING` as real terminal-state signals, not as success
-- Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end, releases the engine and only then loads the new one, so two copies of the model never coexist (and one model of a feature loads at a time, which bounds the memory peak on small phones). When the load fails the id stays registered but has no engine: every call on it rejects with `VAD_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init or a destroy of the same id while one runs rejects with `VAD_INSTANCE_BUSY`; so does an init or destroy whose wait for a running use times out (nothing is released then)
+- Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end, releases the engine and only then loads the new one, so two copies of the model never coexist (and one model of a feature loads at a time, which bounds the memory peak on small phones). When the load fails the id stays registered but has no engine: every call on it rejects with `VAD_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `VAD_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). A destroy never waits and is never busy: the id is gone at once, a use that is already running finishes on its engine, and the engine is released when the last such use ends (an init that was still running when the destroy came releases what it loaded and rejects with `VAD_INSTANCE_NOT_FOUND`)
 
 ## Use case examples
 

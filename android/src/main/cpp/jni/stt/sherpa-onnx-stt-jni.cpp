@@ -309,10 +309,10 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeSetConfig(
   return map;
 }
 
-// Destroy: the registry closes the id, `quiesce.run()` stops its live pipeline, the uses drain,
-// the engine is released and the id dropped (an uninitialized id too). An unknown id is a no-op;
-// throws STT_INVALID_ARGUMENT for a blank id and STT_INSTANCE_BUSY when an init of the id runs or
-// a use did not end in time (the engine stays usable then).
+// Destroy, deferred-free: the id is gone at once (a new use is STT_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy. An unknown id is a no-op; throws
+// STT_INVALID_ARGUMENT for a blank id.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
