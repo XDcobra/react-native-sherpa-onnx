@@ -10,21 +10,18 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.tts.config.TtsGenerationOptionsParser
-import com.sherpaonnx.tts.core.TtsEngineRepository
+import com.sherpaonnx.tts.config.TtsGenerationOptionsBridge
 import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
 import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
 
 internal class TtsBatchGenerationService(
-  private val repository: TtsEngineRepository,
   private val reactContext: ReactApplicationContext,
   /**
    * Runs synthesis off the React Native module thread, so other SDK calls (buffers,
@@ -94,19 +91,14 @@ internal class TtsBatchGenerationService(
     promise: Promise,
     cancelLease: NativeCancel.Lease?,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
-      return
-    }
     try {
-      val inst = repository[instanceId] ?: run {
-        promise.reject("TTS_NOT_INITIALIZED", "TTS instance not found: $instanceId")
-        return
-      }
-      if (!inst.hasEngine()) {
-        promise.reject("TTS_NOT_INITIALIZED", "TTS not initialized")
-        return
-      }
+      // The instance first (blank id, no usable engine: coded), under a native lease.
+      val info = TtsNative.nativeInstanceInfo(instanceId)
+        ?: run {
+          promise.reject("TTS_GENERATE_FAILED", "native instance info returned null")
+          return
+        }
+      val modelSampleRate = (info["sampleRate"] as? Number)?.toInt() ?: 0
 
       // The one order of the offline runs: the text input (kind, existence, not empty), then the
       // audio output (an empty in-memory offline buffer, checked by the shared preflight).
@@ -119,8 +111,10 @@ internal class TtsBatchGenerationService(
         promise.reject("TTS_BUFFER_NOT_FOUND", "Offline text buffer not found: $textInBufferId")
         return
       }
+      val phonemeCodepoints = TtsGenerationOptionsBridge.phonemeCodepoints(options)
+      val tokens = TtsGenerationOptionsBridge.tokens(options)
       if (!textEntry.populated || textEntry.utf16Length <= 0) {
-        if (!TtsGenerationOptionsParser.hasPhonemeInput(options)) {
+        if (phonemeCodepoints == null && tokens == null) {
           promise.reject("TTS_BUFFER_EMPTY", "Text buffer is empty or not populated: $textInBufferId")
           return
         }
@@ -134,7 +128,6 @@ internal class TtsBatchGenerationService(
         return
       }
 
-      val modelSampleRate = TtsNative.nativeGetSampleRate(instanceId)
       if (modelSampleRate > 0 && audioEntry.sampleRate != modelSampleRate) {
         promise.reject(
           "TTS_SAMPLE_RATE_MISMATCH",
@@ -144,12 +137,6 @@ internal class TtsBatchGenerationService(
         return
       }
 
-      if (TtsGenerationOptionsParser.rejectNumStepsIfInvalid(inst, options, promise, "TTS_GENERATE_FAILED")) {
-        return
-      }
-
-      val sid = TtsGenerationOptionsParser.getSid(options)
-      val speed = TtsGenerationOptionsParser.getSpeed(options)
       val operationId = operationIdOf(options)
       if (cancelLease?.isCancelled == true) {
         rejectCancelled(promise)
@@ -157,145 +144,25 @@ internal class TtsBatchGenerationService(
       }
       val progressCallback = makeProgressCallback(operationId, cancelLease)
 
-      val gateKey = inst.gateKey()
-      if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject("TTS_NOT_INITIALIZED", "TTS instance released: $instanceId")
-        return
-      }
-      val audioPair: Pair<FloatArray, Int> = try {
-        if (TtsGenerationOptionsParser.hasVoiceCloneBuffer(options)) {
-          if (!inst.isZipvoice && !inst.isPocket) {
-            promise.reject("TTS_GENERATE_FAILED", "Reference audio is only supported for Zipvoice and Pocket TTS.")
-            return
-          }
-          val refBufferId = options?.getString("referenceAudioBufferId")
-          if (refBufferId.isNullOrEmpty()) {
-            promise.reject("TTS_BUFFER_NOT_FOUND", "referenceAudioBufferId is required for voice cloning")
-            return
-          }
-          // The reference audio is an input of the run: kind, existence, not empty (shared preflight).
-          OfflineRun.preflight(OfflineRun.TTS, refBufferId)
-          if (inst.isZipvoice) {
-            val refText = options?.getString("referenceText")?.trim().orEmpty()
-            if (refText.isEmpty()) {
-              promise.reject("TTS_GENERATE_FAILED", "Zipvoice voice cloning requires non-empty referenceText.")
-              return
-            }
-          }
-          val silenceScale = TtsGenerationOptionsParser.getSilenceScale(options)
-          val numSteps = TtsGenerationOptionsParser.getNumSteps(options)
-          val refText = options?.getString("referenceText") ?: ""
-          val raw = if (progressCallback != null) {
-            TtsNative.nativeGenerateWithOptionsWithProgress(
-              instanceId = instanceId,
-              text = "",
-              sid = sid,
-              speed = speed,
-              applyNumSteps = true,
-              numSteps = numSteps,
-              silenceScale = silenceScale,
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = refText,
-              extra = TtsGenerationOptionsParser.buildExtraMap(options),
-              phonemeCodepoints = TtsGenerationOptionsParser.parsePhonemeCodepoints(options),
-              tokens = TtsGenerationOptionsParser.parseTokens(options),
-              referenceBufferId = refBufferId,
-              textBufferId = textInBufferId,
-              progressCallback = progressCallback,
-            )
-          } else {
-            TtsNative.nativeGenerateWithOptions(
-              instanceId = instanceId,
-              text = "",
-              sid = sid,
-              speed = speed,
-              applyNumSteps = true,
-              numSteps = numSteps,
-              silenceScale = silenceScale,
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = refText,
-              referenceBufferId = refBufferId,
-              textBufferId = textInBufferId,
-              extra = TtsGenerationOptionsParser.buildExtraMap(options),
-              phonemeCodepoints = TtsGenerationOptionsParser.parsePhonemeCodepoints(options),
-              tokens = TtsGenerationOptionsParser.parseTokens(options),
-            )
-          }
-          TtsNative.readAudioResult(raw)
-            ?: run {
-              rejectGenerateError(promise, raw, cancelLease)
-              return
-            }
-        } else if (inst.isPocket) {
-          promise.reject("TTS_GENERATE_FAILED", "Pocket TTS requires reference audio for voice cloning. Pass voiceClone in options.")
+      // One native call under one lease for the whole run: the shared C++ parses the options
+      // (silenceScale and lang on every path, extra numbers as text), checks them against the
+      // model type, reads the reference audio and generates.
+      val raw = TtsNative.nativeGenerate(
+        instanceId = instanceId,
+        text = null,
+        textBufferId = textInBufferId,
+        options = TtsGenerationOptionsBridge.scalars(options),
+        extra = TtsGenerationOptionsBridge.extra(options),
+        phonemeCodepoints = phonemeCodepoints,
+        tokens = tokens,
+        live = false,
+        progressCallback = progressCallback,
+      )
+      val audioPair = TtsNative.readAudioResult(raw)
+        ?: run {
+          rejectGenerateError(promise, raw, cancelLease)
           return
-        } else if (TtsGenerationOptionsParser.needsGenerationOptions(options)) {
-          val raw = if (progressCallback != null) {
-            TtsNative.nativeGenerateWithOptionsWithProgress(
-              instanceId = instanceId,
-              text = "",
-              sid = sid,
-              speed = speed,
-              applyNumSteps = TtsGenerationOptionsParser.hasNumSteps(options),
-              numSteps = TtsGenerationOptionsParser.getNumSteps(options),
-              silenceScale = TtsGenerationOptionsParser.getSilenceScale(options),
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = null,
-              extra = TtsGenerationOptionsParser.buildExtraMap(options),
-              phonemeCodepoints = TtsGenerationOptionsParser.parsePhonemeCodepoints(options),
-              tokens = TtsGenerationOptionsParser.parseTokens(options),
-              referenceBufferId = null,
-              textBufferId = textInBufferId,
-              progressCallback = progressCallback,
-            )
-          } else {
-            TtsNative.nativeGenerateWithOptions(
-              instanceId = instanceId,
-              text = "",
-              sid = sid,
-              speed = speed,
-              applyNumSteps = TtsGenerationOptionsParser.hasNumSteps(options),
-              numSteps = TtsGenerationOptionsParser.getNumSteps(options),
-              silenceScale = TtsGenerationOptionsParser.getSilenceScale(options),
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = null,
-              textBufferId = textInBufferId,
-              extra = TtsGenerationOptionsParser.buildExtraMap(options),
-              phonemeCodepoints = TtsGenerationOptionsParser.parsePhonemeCodepoints(options),
-              tokens = TtsGenerationOptionsParser.parseTokens(options),
-            )
-          }
-          TtsNative.readAudioResult(raw)
-            ?: run {
-              rejectGenerateError(promise, raw, cancelLease)
-              return
-            }
-        } else {
-          val raw = if (progressCallback != null) {
-            TtsNative.nativeGenerateWithProgress(
-              instanceId,
-              "",
-              sid,
-              speed,
-              textInBufferId,
-              progressCallback,
-            )
-          } else {
-            TtsNative.nativeGenerate(instanceId, "", sid, speed, textInBufferId)
-          }
-          TtsNative.readAudioResult(raw)
-            ?: run {
-              rejectGenerateError(promise, raw, cancelLease)
-              return
-            }
         }
-      } finally {
-        NativeInstanceGate.endUse(gateKey)
-      }
 
       // A cancelled run may still return the chunks made before it stopped: drop them.
       if (cancelLease?.isCancelled == true) {
@@ -375,9 +242,4 @@ internal class TtsBatchGenerationService(
       // Bridge may already be tearing down.
     }
   }
-}
-
-internal object TtsSynthesisOptionsParser {
-  fun hasVoiceCloneBuffer(options: ReadableMap?): Boolean =
-    TtsGenerationOptionsParser.hasVoiceCloneBuffer(options)
 }

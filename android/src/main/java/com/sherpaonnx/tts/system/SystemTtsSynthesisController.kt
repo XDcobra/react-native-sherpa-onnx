@@ -101,7 +101,7 @@ class SystemTtsSynthesisController(
     if (text.isEmpty()) {
       try {
         ensureEngine(cfg)
-        val sampleRate = TtsNative.nativeGetSampleRate(instanceId)
+        val sampleRate = TtsNative.sampleRateOf(instanceId)
         if (sampleRate <= 0) {
           Log.e(TAG, "empty-text probe rejected: invalid sampleRate=$sampleRate")
           callback.error(TextToSpeech.ERROR_SYNTHESIS)
@@ -161,7 +161,7 @@ class SystemTtsSynthesisController(
 
     try {
       ensureEngine(cfg)
-      val sampleRate = TtsNative.nativeGetSampleRate(instanceId)
+      val sampleRate = TtsNative.sampleRateOf(instanceId)
       if (sampleRate <= 0) {
         Log.e(TAG, "synthesis rejected: invalid engine sampleRate=$sampleRate")
         callback.error(TextToSpeech.ERROR_SYNTHESIS)
@@ -172,30 +172,21 @@ class SystemTtsSynthesisController(
       }
 
       val extras = cfg.synthesisExtrasForLangHint(langHint)
+      // The shared C++ parses the options (defaults, ranges, extra as text) like any other call.
       val audioPair =
-        if (extras.isEmpty()) {
-          TtsNative.readAudioResult(
-            TtsNative.nativeGenerate(instanceId, text, sid, speed)
+        TtsNative.readAudioResult(
+          TtsNative.nativeGenerate(
+            instanceId = instanceId,
+            text = text,
+            textBufferId = null,
+            options = hashMapOf<String, Any>("sid" to sid.toDouble(), "speed" to speed.toDouble()),
+            extra = if (extras.isEmpty()) null else HashMap<String, Any>(extras),
+            phonemeCodepoints = null,
+            tokens = null,
+            live = false,
+            progressCallback = null,
           )
-        } else {
-          TtsNative.readAudioResult(
-            TtsNative.nativeGenerateWithOptions(
-              instanceId = instanceId,
-              text = text,
-              sid = sid,
-              speed = speed,
-              applyNumSteps = false,
-              numSteps = 5,
-              silenceScale = 0.2f,
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = null,
-              extra = HashMap(extras),
-              phonemeCodepoints = null,
-              tokens = null,
-            )
-          )
-        }
+        )
 
       if (audioPair == null) {
         Log.e(TAG, "Synthesis returned no audio samples")
@@ -218,7 +209,7 @@ class SystemTtsSynthesisController(
 
   fun release() {
     synchronized(initLock) {
-      TtsNative.nativeUnload(instanceId)
+      TtsNative.nativeUnload(instanceId, Runnable { })
       engineReady = false
     }
   }
@@ -227,7 +218,7 @@ class SystemTtsSynthesisController(
     val cfg = config ?: return
     try {
       ensureEngine(cfg)
-      Log.i(TAG, "Engine warmup complete sampleRate=${TtsNative.nativeGetSampleRate(instanceId)}")
+      Log.i(TAG, "Engine warmup complete sampleRate=${TtsNative.sampleRateOf(instanceId)}")
     } catch (e: Exception) {
       Log.e(TAG, "Engine warmup failed", e)
     }
@@ -259,35 +250,29 @@ class SystemTtsSynthesisController(
 
   private fun ensureEngine(cfg: SystemTtsConfig) {
     synchronized(initLock) {
-      if (engineReady && TtsNative.nativeHasInstance(instanceId)) {
+      if (engineReady && TtsNative.hasEngine(instanceId)) {
         return
       }
       Log.i(TAG, "Loading TTS modelType=${cfg.modelType} dir=${cfg.modelDir}")
-      val err = TtsNative.initError(
-        TtsNative.nativeInitializeCustom(
-          instanceId = instanceId,
-          modelType = cfg.modelType,
-          paths = HashMap(cfg.paths),
-          numThreads = cfg.numThreads,
-          debug = isDebugBuild(),
-          noiseScale = 0.667f,
-          noiseScaleW = 0.8f,
-          lengthScale = 1.0f,
-          ruleFsts = null,
-          ruleFars = null,
-          maxNumSentences = 1,
-          silenceScale = 0.2f,
-          provider = "cpu",
-        )
+      val result = TtsNative.nativeInitialize(
+        instanceId,
+        hashMapOf<String, Any>(
+          "initMode" to "custom",
+          "modelType" to cfg.modelType,
+          "numThreads" to cfg.numThreads.toDouble(),
+          "debug" to isDebugBuild(),
+        ),
+        HashMap<String, Any>(cfg.paths),
+        Runnable { },
       )
-      if (err != null) {
-        throw IllegalStateException("System TTS init failed: $err")
+      if (result == null || result["success"] as? Boolean != true) {
+        throw IllegalStateException("System TTS init failed: ${result?.get("error") ?: "native init returned null"}")
       }
       engineReady = true
       Log.i(
         TAG,
-        "TTS ready sampleRate=${TtsNative.nativeGetSampleRate(instanceId)} " +
-          "numSpeakers=${TtsNative.nativeGetNumSpeakers(instanceId)}",
+        "TTS ready sampleRate=${TtsNative.sampleRateOf(instanceId)} " +
+          "numSpeakers=${result["numSpeakers"]}",
       )
     }
   }

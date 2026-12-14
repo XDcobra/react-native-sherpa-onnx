@@ -7,8 +7,7 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.livePipeline.PipelineFailureException
-import com.sherpaonnx.lifecycle.NativeInstanceGate
-import com.sherpaonnx.tts.core.TtsEngineInstance
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
 import com.sherpaonnx.errors.StartCodesId
@@ -23,15 +22,13 @@ internal class TtsOfflineLivePipelineWorker(
   pipelineId: String,
   attachedSegmentationEngineId: String,
   textInput: OfflineLivePipelineWorker.TextInput,
-  private val ttsInstance: TtsEngineInstance,
+  private val instanceId: String,
   private val audioOutputEntry: LiveEntry,
-  private val defaultSid: Int = 0,
-  private val defaultSpeed: Float = 1.0f,
-  private val defaultLang: String? = null,
-  private val defaultNumSteps: Int? = null,
-  private val defaultPhonemeCodepoints: Array<IntArray>? = null,
-  private val defaultTokens: Array<Array<String>>? = null,
-  private val voiceClone: TtsVoiceCloneConfig? = null,
+  /** The scalar generation options of the start (sid, speed, silenceScale, numSteps, lang, the reference, ...). */
+  private val options: HashMap<String, Any>,
+  private val extra: HashMap<String, Any>?,
+  private val phonemeCodepoints: Array<IntArray>?,
+  private val tokens: Array<Array<String>>?,
 ) : OfflineLivePipelineWorker(
   pipelineId = pipelineId,
   attachedSegmentationEngineId = attachedSegmentationEngineId,
@@ -45,7 +42,7 @@ internal class TtsOfflineLivePipelineWorker(
 
   /**
    * Audio of a generate result. A failed result is reported with the native error code
-   * (`TTS_OUT_OF_MEMORY`, `TTS_NOT_INITIALIZED`, `TTS_GENERATE_FAILED`, ...) instead of dropping
+   * (`TTS_OUT_OF_MEMORY`, `TTS_INSTANCE_NOT_FOUND`, `TTS_GENERATE_FAILED`, ...) instead of dropping
    * the segment; a successful result or an empty-output result without audio stays silent.
    * Blank segments never reach this point: [onSegmentCommitted] skips them first.
    */
@@ -83,107 +80,34 @@ internal class TtsOfflineLivePipelineWorker(
     val text = segment as? CommittedSegmentRef.Text ?: return
     // A stopped pipeline does not start the committed spans that are still queued.
     if (isStopRequested) return
-    val hasPhonemes =
-      defaultPhonemeCodepoints != null ||
-        defaultTokens != null ||
-        voiceClone?.phonemeCodepoints != null ||
-        voiceClone?.tokens != null
+    val hasPhonemes = phonemeCodepoints != null || tokens != null
     if (text.text.isBlank() && !hasPhonemes) return
 
-    val effectiveSid = (text.meta?.get("sid") as? Number)?.toInt() ?: defaultSid
-    val effectiveSpeed = (text.meta?.get("speed") as? Number)?.toFloat() ?: defaultSpeed
+    // The options of the start; the sid and speed of the segment win. The shared C++ resolves
+    // them on every call (defaults, ranges, lang / extra, the model type policy).
+    val segmentOptions = HashMap(options)
+    (text.meta?.get("sid") as? Number)?.let { segmentOptions["sid"] = it.toDouble() }
+    (text.meta?.get("speed") as? Number)?.let { segmentOptions["speed"] = it.toDouble() }
 
-    if (!ttsInstance.hasEngine()) return
-    val gateKey = ttsInstance.gateKey()
-    if (!NativeInstanceGate.beginUse(gateKey)) return
-
+    // One native lease per call: a destroy or re-init stops this pipeline first (quiesce) and then
+    // waits for the call to end. A segment that fails because the engine is closing under a stop ends quietly.
     val audioPair = try {
-      when {
-        voiceClone != null -> {
-          readGenerated(
-            TtsNative.nativeGenerateWithOptionsWithProgress(
-              instanceId = ttsInstance.instanceId,
-              text = text.text,
-              sid = effectiveSid,
-              speed = effectiveSpeed,
-              applyNumSteps = true,
-              numSteps = voiceClone.numSteps,
-              silenceScale = voiceClone.silenceScale,
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = voiceClone.referenceText,
-              referenceBufferId = voiceClone.referenceBufferId,
-              extra = null,
-              phonemeCodepoints = voiceClone.phonemeCodepoints ?: defaultPhonemeCodepoints,
-              tokens = voiceClone.tokens ?: defaultTokens,
-              textBufferId = null,
-              progressCallback = continueUnlessStopped,
-            )
-          )
-        }
-        defaultNumSteps != null -> {
-          val extra =
-            if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          readGenerated(
-            TtsNative.nativeGenerateWithOptionsWithProgress(
-              instanceId = ttsInstance.instanceId,
-              text = text.text,
-              sid = effectiveSid,
-              speed = effectiveSpeed,
-              applyNumSteps = true,
-              numSteps = defaultNumSteps,
-              silenceScale = 0.2f,
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = null,
-              extra = extra,
-              phonemeCodepoints = defaultPhonemeCodepoints,
-              tokens = defaultTokens,
-              referenceBufferId = null,
-              textBufferId = null,
-              progressCallback = continueUnlessStopped,
-            )
-          )
-        }
-        !defaultLang.isNullOrBlank() ||
-          defaultPhonemeCodepoints != null ||
-          defaultTokens != null -> {
-          val extra =
-            if (!defaultLang.isNullOrBlank()) hashMapOf("lang" to defaultLang) else null
-          readGenerated(
-            TtsNative.nativeGenerateWithOptionsWithProgress(
-              instanceId = ttsInstance.instanceId,
-              text = text.text,
-              sid = effectiveSid,
-              speed = effectiveSpeed,
-              applyNumSteps = false,
-              numSteps = 5,
-              silenceScale = 0.2f,
-              referenceAudio = null,
-              referenceSampleRate = 0,
-              referenceText = null,
-              extra = extra,
-              phonemeCodepoints = defaultPhonemeCodepoints,
-              tokens = defaultTokens,
-              referenceBufferId = null,
-              textBufferId = null,
-              progressCallback = continueUnlessStopped,
-            )
-          )
-        }
-        else -> readGenerated(
-          TtsNative.nativeGenerateWithProgress(
-            ttsInstance.instanceId,
-            text.text,
-            effectiveSid,
-            effectiveSpeed,
-            null,
-            continueUnlessStopped,
-          )
+      readGenerated(
+        TtsNative.nativeGenerate(
+          instanceId = instanceId,
+          text = text.text,
+          textBufferId = null,
+          options = segmentOptions,
+          extra = extra,
+          phonemeCodepoints = phonemeCodepoints,
+          tokens = tokens,
+          live = true,
+          progressCallback = continueUnlessStopped,
         )
-      }
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
+      )
+    } catch (e: NativeCodedException) {
+      if (isStopRequested) return
+      throw e
     }
 
     // A run that ended because of a stop returned null above; one that finished just as the

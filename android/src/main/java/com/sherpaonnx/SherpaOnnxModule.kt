@@ -7929,7 +7929,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     lengthScale: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("tts:$instanceId", promise, "TTS_UPDATE_FAILED") {
+    runOffModuleThread("tts:$instanceId", promise, "TTS_INIT_FAILED") {
       offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
     }
   }

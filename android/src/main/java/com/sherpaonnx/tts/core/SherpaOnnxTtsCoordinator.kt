@@ -18,10 +18,13 @@ import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.withLiveStart
+import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.lifecycle.ActivePipelineStop
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
+import com.sherpaonnx.tts.nativeapi.TtsNative
 import com.sherpaonnx.tts.pipeline.TtsOfflineLivePipelineWorker
-import com.sherpaonnx.tts.pipeline.TtsVoiceCloneConfig
-import com.sherpaonnx.tts.config.TtsGenerationOptionsParser
+import com.sherpaonnx.tts.config.TtsGenerationOptionsBridge
 import com.sherpaonnx.tts.service.TtsBatchGenerationService
 import com.sherpaonnx.tts.service.TtsInitializationService
 import com.sherpaonnx.tts.service.TtsLifecycleService
@@ -35,26 +38,38 @@ internal class SherpaOnnxTtsCoordinator(
   detectTtsModel: (modelDir: String, assetName: String?, modelType: String?, quantization: String?) -> HashMap<String, Any>?,
 ) {
   private val reactContext = context
-  private val repository = TtsEngineRepository()
   private val mainHandler = Handler(Looper.getMainLooper())
 
-  private val initializationService = TtsInitializationService(
-    context,
-    repository,
-    detectTtsModel,
-    mainHandler,
-  )
+  // Instance -> active pipeline tracking (one pipeline per engine instance). The engine itself is
+  // owned by the native registry (leases); nothing about an engine is kept here.
+  private val instanceToPipeline = ConcurrentHashMap<String, String>()
+
+  /** The quiesce step of a re-init / destroy: the live pipeline of the instance stops first. */
+  private fun stopPipelineForInstance(instanceId: String) {
+    ActivePipelineStop.stopForInstance(
+      instanceId = instanceId,
+      activeByInstance = instanceToPipeline,
+      removeFromRegistry = true,
+    )
+  }
+
+  private fun stopAllPipelines() {
+    instanceToPipeline.keys.toList().forEach { stopPipelineForInstance(it) }
+  }
+
+  private val initializationService = TtsInitializationService(mainHandler, ::stopPipelineForInstance)
 
   private val ttsSynthesisExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "SherpaOnnx-tts-synthesis")
   }
 
   private val batchGenerationService =
-    TtsBatchGenerationService(repository, reactContext, ttsSynthesisExecutor)
+    TtsBatchGenerationService(reactContext, ttsSynthesisExecutor)
 
   private val lifecycleService = TtsLifecycleService(
-    repository,
-    detectTtsModel
+    detectTtsModel,
+    ::stopPipelineForInstance,
+    ::stopAllPipelines,
   )
 
   fun shutdown() {
@@ -95,9 +110,6 @@ internal class SherpaOnnxTtsCoordinator(
   fun detectTtsModel(modelDir: String, assetName: String?, modelType: String?, quantization: String?, promise: Promise) =
     lifecycleService.detectTtsModel(modelDir, assetName, modelType, quantization, promise)
 
-  // Instance → active pipeline tracking (one pipeline per engine instance)
-  private val instanceToPipeline = ConcurrentHashMap<String, String>()
-
   fun startTtsOfflineLivePipeline(
     instanceId: String,
     textInLiveBufferId: String,
@@ -124,18 +136,14 @@ internal class SherpaOnnxTtsCoordinator(
         return
       }
 
-      val inst = repository.get(instanceId)
-      if (inst == null || !inst.hasEngine()) {
-        promise.reject("TTS_PIPELINE_INSTANCE_NOT_FOUND", "TTS engine instance not found: $instanceId")
+      // The engine of the instance, from native code (a blank id or an id without a usable engine is a coded failure).
+      val info = try {
+        TtsNative.nativeInstanceInfo(instanceId)
+      } catch (e: NativeCodedException) {
+        rejectCoded(promise, e)
         return
       }
-
-      // A rate of 0 never means "any rate": an engine without one is gone.
-      val ttsSampleRate = inst.dispatchSampleRate()
-      if (ttsSampleRate <= 0) {
-        promise.reject("TTS_PIPELINE_INSTANCE_NOT_FOUND", "TTS engine instance not found: $instanceId")
-        return
-      }
+      val ttsSampleRate = (info?.get("sampleRate") as? Number)?.toInt() ?: 0
 
       promise.withLiveStart(
         TTS_LIVE_START,
@@ -143,7 +151,6 @@ internal class SherpaOnnxTtsCoordinator(
         intArrayOf(0, 0, ttsSampleRate),
       ) { lease ->
         startTtsOfflineLiveWorker(
-          inst,
           instanceId,
           textInLiveBufferId,
           audioOutLiveBufferId,
@@ -160,7 +167,6 @@ internal class SherpaOnnxTtsCoordinator(
 
   /** Busy, voice clone and worker of a TTS live start whose buffers passed the shared check. */
   private fun startTtsOfflineLiveWorker(
-    inst: TtsEngineInstance,
     instanceId: String,
     textInLiveBufferId: String,
     audioOutLiveBufferId: String,
@@ -182,53 +188,25 @@ internal class SherpaOnnxTtsCoordinator(
         instanceToPipeline.remove(instanceId)
       }
 
-      val defaultSid = if (options.hasKey("sid")) options.getDouble("sid").toInt() else 0
-      val defaultSpeed = if (options.hasKey("speed")) options.getDouble("speed").toFloat() else 1.0f
-      val defaultLang = options.getString("lang")?.trim()?.takeIf { it.isNotEmpty() }
+      val scalars = TtsGenerationOptionsBridge.scalars(options)
+      val extra = TtsGenerationOptionsBridge.extra(options)
 
-      var voiceCloneConfig: TtsVoiceCloneConfig? = null
       val refBufferId = options.getString("referenceAudioBufferId")?.trim().orEmpty()
-      if (refBufferId.isNotEmpty()) {
-        val refEntry = PipelineAudioRegistry.getOffline(refBufferId)
-        if (refEntry == null) {
-          promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
-          return
-        }
-        if (!inst.isPocket) {
-          promise.reject("TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED", "Voice cloning in pipeline mode is only supported for Pocket TTS")
-          return
-        }
-        if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
-          promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
-          return
-        }
-        voiceCloneConfig = TtsVoiceCloneConfig(
-          referenceBufferId = refBufferId,
-          referenceText = options.getString("referenceText") ?: "",
-          silenceScale = TtsGenerationOptionsParser.getSilenceScale(options),
-          numSteps = TtsGenerationOptionsParser.getNumSteps(options),
-          phonemeCodepoints = TtsGenerationOptionsParser.parsePhonemeCodepoints(options),
-          tokens = TtsGenerationOptionsParser.parseTokens(options),
-        )
+      val refEntry = if (refBufferId.isNotEmpty()) PipelineAudioRegistry.getOffline(refBufferId) else null
+      if (refBufferId.isNotEmpty() && refEntry == null) {
+        promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
+        return
       }
-
-      val defaultNumSteps =
-        if (TtsGenerationOptionsParser.hasNumSteps(options)) {
-          TtsGenerationOptionsParser.getNumSteps(options)
-        } else {
-          null
-        }
-
-      if (
-        defaultNumSteps != null &&
-        voiceCloneConfig == null &&
-        TtsGenerationOptionsParser.rejectNumStepsIfInvalid(
-          inst,
-          options,
-          promise,
-          "TTS_OFFLINE_LIVE_PIPELINE_FAILED"
-        )
-      ) {
+      // The options are resolved and checked against the model type of the engine by the shared C++
+      // (numSteps support, voice clone only for Pocket), the same parser every segment runs.
+      try {
+        TtsNative.nativeCheckGeneration(instanceId, scalars, extra, true)
+      } catch (e: NativeCodedException) {
+        rejectCoded(promise, e)
+        return
+      }
+      if (refEntry != null && (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0)) {
+        promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
         return
       }
 
@@ -238,21 +216,26 @@ internal class SherpaOnnxTtsCoordinator(
         textInput = OfflineLivePipelineWorker.TextInput(
           liveTextEntry = TextPipelineRegistry.liveHandle(textInLiveBufferId),
         ),
-        ttsInstance = inst,
+        instanceId = instanceId,
         audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, audioOutSampleRate),
-        defaultSid = defaultSid,
-        defaultSpeed = defaultSpeed,
-        defaultLang = defaultLang,
-        defaultNumSteps = defaultNumSteps,
-        defaultPhonemeCodepoints = TtsGenerationOptionsParser.parsePhonemeCodepoints(options),
-        defaultTokens = TtsGenerationOptionsParser.parseTokens(options),
-        voiceClone = voiceCloneConfig,
+        options = scalars,
+        extra = extra,
+        phonemeCodepoints = TtsGenerationOptionsBridge.phonemeCodepoints(options),
+        tokens = TtsGenerationOptionsBridge.tokens(options),
       )
 
-      val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-        StreamingPipelineEvents.emitCompleted(reactContext, completion)
+      // Tracked before it starts: a pipeline that ends (or is stopped) right away finds its entry
+      // and its completion removes it.
+      instanceToPipeline[instanceId] = worker.pipelineId
+      val pipelineId = try {
+        StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          instanceToPipeline.remove(instanceId, completion.pipelineId)
+          StreamingPipelineEvents.emitCompleted(reactContext, completion)
+        }
+      } catch (e: Throwable) {
+        instanceToPipeline.remove(instanceId, worker.pipelineId)
+        throw e
       }
-      instanceToPipeline[instanceId] = pipelineId
 
       val out = Arguments.createMap()
       out.putString("pipelineId", pipelineId)
