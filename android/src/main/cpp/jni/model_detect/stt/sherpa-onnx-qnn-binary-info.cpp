@@ -187,13 +187,14 @@ QnnBinaryInfo ReadOne(const SystemProvider* provider, const std::string& path) {
     const void* info_raw = nullptr;
     uint64_t info_size = 0;
     const ErrorHandle err = provider->impl.getBinaryInfo(handle, map.addr, map.size, &info_raw, &info_size);
-    constexpr uint64_t kNeeded = offsetof(BinaryInfo, v3) + offsetof(BinaryInfoV3, socModel) + sizeof(uint32_t);
     if (err != 0 || info_raw == nullptr) {
         out.status = "info_failed";
         out.detail = "QnnSystemContext_getBinaryInfo: error " + std::to_string(err);
     } else {
         const BinaryInfo* info = static_cast<const BinaryInfo*>(info_raw);
-        if (info->version == kBinaryInfoVersion3 && info_size >= kNeeded) {
+        // binaryInfoSize is the size of the binary's metadata, not of this struct (0 on 2.40), so
+        // the version field alone tells the layout.
+        if (info->version == kBinaryInfoVersion3) {
             out.status = "ok";
             out.socModelId = info->v3.socModel;  // copied before the handle is freed
         } else {

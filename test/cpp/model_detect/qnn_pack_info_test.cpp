@@ -83,6 +83,18 @@ TEST_F(QnnPackInfoTest, SocFromTheSystemApi) {
   EXPECT_EQ(b.socModelId.value_or(0), 57u);
 }
 
+TEST_F(QnnPackInfoTest, ZeroInfoSizeStillReadsV3) {
+  // binaryInfoSize is the metadata size, 0 on real 2.40 runtimes; the version decides.
+  TempDir d("zero");
+  WriteBinary(d.path / "model.bin", 57);
+  setenv("QNN_STUB_SYSTEM_MODE", "zero_info_size", 1);
+  const QnnBinaryInfo b = ReadQnnBinaryInfo((d.path / "model.bin").string());
+  unsetenv("QNN_STUB_SYSTEM_MODE");
+  EXPECT_EQ(b.status, "ok");
+  ASSERT_TRUE(b.socModelId.has_value());
+  EXPECT_EQ(*b.socModelId, 57u);
+}
+
 TEST_F(QnnPackInfoTest, EveryFailureIsAStatusNotACrash) {
   TempDir d("fail");
   WriteBinary(d.path / "model.bin", 57);
@@ -90,7 +102,6 @@ TEST_F(QnnPackInfoTest, EveryFailureIsAStatusNotACrash) {
   struct Case { const char* mode; const char* status; } cases[] = {
       {"no_providers", "no_provider"}, {"create_fails", "info_failed"},
       {"info_fails", "info_failed"},   {"v2", "soc_not_in_binary_info"},
-      {"short_info", "soc_not_in_binary_info"},
   };
   for (const auto& c : cases) {
     setenv("QNN_STUB_SYSTEM_MODE", c.mode, 1);
