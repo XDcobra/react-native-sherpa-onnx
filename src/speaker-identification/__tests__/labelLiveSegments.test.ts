@@ -75,7 +75,10 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import * as segment from '../../segment';
 import * as segmentbuffer from '../../segmentbuffer';
 import { createSpeakerIdentification } from '../index';
-import { PIPELINE_OFFLINE_SEGMENTATION_REQUIRED } from '../../livePipeline';
+import { PipelineErrorCode } from '../../errors/commonErrorCodes';
+
+const PIPELINE_OFFLINE_SEGMENTATION_REQUIRED =
+  PipelineErrorCode.OFFLINE_SEGMENTATION_REQUIRED;
 
 describe('labelLiveSegments', () => {
   const native = SherpaOnnx as unknown as {

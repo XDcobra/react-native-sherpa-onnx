@@ -90,16 +90,8 @@ static dispatch_queue_t SherpaAudioSaveQueue(void) {
 static NSString *const kPAErrBufferNotFound   = @"AUDIO_BUFFER_NOT_FOUND";
 static NSString *const kPAErrInvalidArgument  = @"AUDIO_INVALID_ARGUMENT";
 static NSString *const kPAErrInvalidState     = @"AUDIO_INVALID_STATE";
-// Set by the shared C++ registry (pa_create_offline_from_difference); listed for parity.
-static NSString *const kPAErrSampleRateMismatch = @"AUDIO_SAMPLE_RATE_MISMATCH";
-static NSString *const kPAErrChannelCountMismatch = @"AUDIO_CHANNEL_COUNT_MISMATCH";
 static NSString *const kPAErrFileNotFound     = @"AUDIO_FILE_NOT_FOUND";
-static NSString *const kPAErrFileReadError    = @"AUDIO_FILE_READ_FAILED";
-static NSString *const kPAErrFileWriteError   = @"AUDIO_FILE_WRITE_FAILED";
 static NSString *const kPAErrBufferNotRecording = @"AUDIO_BUFFER_NOT_RECORDING";
-static NSString *const kPAErrTransferInvalidState = @"AUDIO_TRANSFER_INVALID_STATE";
-static NSString *const kPAErrTransferSpoolUnavailable = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
-static NSString *const kPAErrTransferCursorsActive = @"AUDIO_TRANSFER_CURSORS_ACTIVE";
 static NSString *const kPAErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
 static NSString *const kPAErrSourceModified = @"AUDIO_BUFFER_SOURCE_MODIFIED";
 static NSString *const kPAErrSpoolUnavailable = @"AUDIO_SPOOL_UNAVAILABLE";

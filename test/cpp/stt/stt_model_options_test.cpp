@@ -221,18 +221,17 @@ TEST(SttModelOptions, FloatsBeyondTheFloatRangeAreRejected) {
   }
 }
 
-TEST(SttModelOptions, UnsupportedEntriesAreRejectedLikeIos) {
+TEST(SttModelOptions, UnsupportedKnownKeysAreRejectedAndUnknownOnesIgnored) {
   SttModelOptionBlocks b;
   b.cohereTranscribe["language"] = OptionValue::Unsupported();
   ParsedSttModelOptions p;
   std::string err;
   EXPECT_FALSE(Parse(b, &p, &err));
   EXPECT_EQ(err, "modelOptions.cohereTranscribe: option 'language' has an unsupported value type");
-  // A key the parser does not read is rejected too (the bridge could not type it).
+  // A key the parser does not read is ignored whatever its value (same on both platforms).
   SttModelOptionBlocks c;
   c.whisper["somethingElse"] = OptionValue::Unsupported();
-  EXPECT_FALSE(Parse(c, &p, &err));
-  EXPECT_NE(err.find("somethingElse"), std::string::npos) << err;
+  EXPECT_TRUE(Parse(c, &p, &err)) << err;
 }
 
 TEST(SttModelOptions, Qwen3HotwordsNormaliserTrimsUnicodeSpacesAndSplitsFullWidthComma) {

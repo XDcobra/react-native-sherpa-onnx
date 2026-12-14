@@ -1,4 +1,5 @@
-import type { DownloadErrorCode } from './sources/errors';
+import { sdkError } from '../sdkError';
+import { DOWNLOAD_ERROR_CODES, type DownloadErrorCode } from './sources/errors';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
 export enum ModelCategory {
@@ -246,7 +247,10 @@ export type DownloadOptions = SourceSelectorOptions & {
 
 export type ExtractOptions = Omit<DownloadOptions, 'overwrite'>;
 
+/** A paused download or extraction; `code` is `DOWNLOAD_PAUSED` (the message starts with it). */
 export class PauseError extends Error {
+  public readonly code: typeof DOWNLOAD_ERROR_CODES.PAUSED =
+    DOWNLOAD_ERROR_CODES.PAUSED;
   public readonly category: ModelCategory;
   public readonly modelId: string;
 
@@ -255,7 +259,7 @@ export class PauseError extends Error {
     modelId: string,
     message = 'Operation paused'
   ) {
-    super(message);
+    super(sdkError(DOWNLOAD_ERROR_CODES.PAUSED, message).message);
     this.name = 'PauseError';
     this.category = category;
     this.modelId = modelId;

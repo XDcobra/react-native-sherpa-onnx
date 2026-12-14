@@ -184,7 +184,6 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed as live input or output was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 | `SEPARATION_*` / `SEPARATION_DETECT_FAILED` / `SEPARATION_OUT_OF_MEMORY` | Same codes as [offline separation](separation-offline.md#error-codes) where applicable. |
-| `SEPARATION_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
 
 ## Use case examples
 

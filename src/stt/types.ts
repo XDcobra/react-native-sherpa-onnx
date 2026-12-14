@@ -282,7 +282,6 @@ export const SttErrorCode = {
   /** A pipeline start while a pipeline of this engine still runs (one stream per engine). */
   PIPELINE_ALREADY_RUNNING: 'STT_PIPELINE_ALREADY_RUNNING',
   BUFFER_EMPTY: 'STT_BUFFER_EMPTY',
-  TEXT_ALREADY_POPULATED: 'TEXT_ALREADY_POPULATED',
   INTERNAL_ERROR: 'STT_INTERNAL_ERROR',
   /**
    * The create call or a run failed under an execution provider other than cpu (Core ML,
@@ -299,7 +298,6 @@ export const SttErrorCode = {
   OUT_OF_MEMORY: 'STT_OUT_OF_MEMORY',
   DESTROY_FAILED: 'STT_DESTROY_FAILED',
   PIPELINE_INSTANCE_NOT_FOUND: 'STT_PIPELINE_INSTANCE_NOT_FOUND',
-  CHANNEL_COUNT_MISMATCH: 'STT_CHANNEL_COUNT_MISMATCH',
 } as const;
 
 export type SttErrorCodeValue =

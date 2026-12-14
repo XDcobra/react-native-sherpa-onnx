@@ -5,6 +5,7 @@ import {
   isDownloadErrorCode,
   isPauseCompatibleError,
 } from '../errors';
+import { ModelCategory, PauseError, isPauseError } from '../../types';
 
 describe('download source errors', () => {
   it('exposes the frozen error-code contract', () => {
@@ -48,6 +49,15 @@ describe('download source errors', () => {
   it('checks code literals safely', () => {
     expect(isDownloadErrorCode('DOWNLOAD_CANCELLED')).toBe(true);
     expect(isDownloadErrorCode('DOWNLOAD_NOT_A_REAL_CODE')).toBe(false);
+  });
+
+  it('gives the pause error the DOWNLOAD_PAUSED code', () => {
+    const err = new PauseError(ModelCategory.Stt, 'model-a', 'Download paused');
+    expect(err.code).toBe('DOWNLOAD_PAUSED');
+    expect(err.message).toBe('DOWNLOAD_PAUSED: Download paused');
+    expect(err.name).toBe('PauseError');
+    expect(isPauseError(err)).toBe(true);
+    expect(isPauseCompatibleError(err)).toBe(true);
   });
 
   it('keeps pause compatibility checks', () => {

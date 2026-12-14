@@ -569,11 +569,11 @@ NSDictionary *ProcessResultToDictWritten(
       // Destructor releases when last shared_ptr drops (after in-flight process).
       resolve(nil);
     } @catch (NSException *exception) {
-      reject(@"DIARIZATION_FAILED",
+      reject(@"DIARIZATION_DESTROY_FAILED",
              [NSString stringWithFormat:@"destroyDiarization failed: %@", exception.reason],
              nil);
     } @catch (...) {
-      reject(@"DIARIZATION_FAILED",
+      reject(@"DIARIZATION_DESTROY_FAILED",
              [NSString stringWithFormat:@"destroyDiarization failed: %@", @"unexpected native error"],
              nil);
     }

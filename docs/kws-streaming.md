@@ -414,8 +414,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id. A pipeline that already completed or stopped answers stop, flush and status (final state) as a no-op; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
 | `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
-| `KWS_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
-| `KWS_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `KWS_DESTROY_FAILED` | The native release (`destroy`) failed (both platforms). |
 | `KWS_DETECT_FAILED` | `detectKwsModel`: native model detection failed. |
 
 Additional `FILEIO_*` / detect errors can occur during model path resolution before native init.

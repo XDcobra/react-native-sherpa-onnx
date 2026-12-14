@@ -469,7 +469,7 @@ internal class SherpaOnnxDiarizationHelper(
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_FAILED,
+          DiarizationErrorCodes.DIARIZATION_DESTROY_FAILED,
           "Failed to unload diarization: ${e.message}",
           e,
         )
@@ -908,7 +908,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(null)
       } catch (e: Exception) {
         promise.reject(
-          DiarizationErrorCodes.DIARIZATION_FAILED,
+          DiarizationErrorCodes.DIARIZATION_DESTROY_FAILED,
           "Release failed: ${e.message}",
           e,
         )

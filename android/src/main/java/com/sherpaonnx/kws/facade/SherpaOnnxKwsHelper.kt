@@ -331,7 +331,7 @@ internal class SherpaOnnxKwsHelper(
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX unload failed instanceId=$instanceId: ${e.message}", e)
-      promise.reject(ERROR_INTERNAL, "Keyword spotting unload failed: ${e.message}", e)
+      promise.reject(KwsErrorCodes.DESTROY_FAILED, "Keyword spotting unload failed: ${e.message}", e)
     }
   }
 
@@ -390,7 +390,6 @@ internal class SherpaOnnxKwsHelper(
     private const val TAG = "SherpaOnnxKws"
     private const val PREFIX = "[SherpaOnnx:kws]"
     private const val ERROR_INIT = "KWS_INIT_FAILED"
-    private const val ERROR_INTERNAL = "KWS_INTERNAL_ERROR"
 
     /** The model paths of the init options; every other key is forwarded to the native init. */
     private val KWS_PATH_KEYS = setOf("encoder", "decoder", "joiner", "tokens", "keywords")

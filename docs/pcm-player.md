@@ -277,8 +277,6 @@ const player = await createPcmPlayer(audioBuffer, {
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | An offline buffer that maps your file (see [audiobuffer-offline.md](audiobuffer-offline.md)) was changed in place; playback ends, the player stays registered and every later call on it (`pause`, `resume`, `seekTo`, `restart`, `getStatus`) rejects with this code on both platforms until you call `destroy()` |
 | `AUDIO_INVALID_ARGUMENT` | Audio buffer id is malformed |
 | `PCM_PLAYER_OUT_OF_MEMORY` | Not enough memory for offline playback buffering. Use a streaming playback path for large audio inputs; for other large offline workloads, see the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
-| `PCM_PLAYER_BUFFER_NOT_RECORDING` | The live audio buffer is already finalized. |
-| `PCM_PLAYER_SAMPLE_RATE_MISMATCH` | The buffer has a sample rate the player does not accept. |
 
 Other error codes may surface from dependent audio/session layers when playback pipelines are composed with additional modules.
 

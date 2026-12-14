@@ -42,7 +42,7 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
   auto it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
   if (it != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() && it->second->wrapper != nullptr) {
     if (it->second->wrapper.use_count() > 1) {
-      reject(@"ENHANCEMENT_FAILED",
+      reject(@"ENHANCEMENT_DESTROY_FAILED",
              @"Online enhancement instance is currently used by an active streaming pipeline",
              nil);
       return;

@@ -44,7 +44,6 @@ export const SeparationErrorCode = {
   FAILED: 'SEPARATION_FAILED',
   OUTPUT_NOT_EMPTY: 'SEPARATION_OUTPUT_NOT_EMPTY',
   STEM_COUNT_MISMATCH: 'SEPARATION_STEM_COUNT_MISMATCH',
-  CHANNEL_COUNT_MISMATCH: 'SEPARATION_CHANNEL_COUNT_MISMATCH',
 } as const;
 
 export type SpleeterCustomPathKey = 'vocals' | 'accompaniment';

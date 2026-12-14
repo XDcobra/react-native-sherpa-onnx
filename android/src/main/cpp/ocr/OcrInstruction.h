@@ -104,8 +104,6 @@ inline constexpr const char* kOcrErrUnsupportedGranularity =
 inline constexpr const char* kOcrErrInvalidRecognizeSpec =
     "OCR_INVALID_RECOGNIZE_SPEC";
 inline constexpr const char* kOcrErrParseUnknownKind = "OCR_PARSE_UNKNOWN_KIND";
-inline constexpr const char* kOcrErrCapabilitiesMismatch =
-    "OCR_CAPABILITIES_MISMATCH";
 
 class OcrCodedError : public std::runtime_error {
  public:

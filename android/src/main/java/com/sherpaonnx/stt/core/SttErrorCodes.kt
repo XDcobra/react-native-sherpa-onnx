@@ -14,6 +14,7 @@ object SttErrorCodes {
   const val BUFFER_EMPTY = "STT_BUFFER_EMPTY"
   const val STT_OUT_OF_MEMORY = "STT_OUT_OF_MEMORY"
   const val INTERNAL_ERROR = "STT_INTERNAL_ERROR"
+  const val DESTROY_FAILED = "STT_DESTROY_FAILED"
 
   const val STT_DEFAULT_SLICE_COUNT = 1024
   const val STT_MAX_SLICE_COUNT = 16384

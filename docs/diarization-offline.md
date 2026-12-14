@@ -308,12 +308,10 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |
 | `DIARIZATION_OUT_OF_MEMORY` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or pack layout invalid |
-| `DIARIZATION_DESTROY_FAILED` | The native release (`destroy`) failed. |
-| `DIARIZATION_EMBEDDING_FAILED` | The embedding model failed while diarizing. |
+| `DIARIZATION_DESTROY_FAILED` | The native release (`destroy`) failed (both platforms, also the streaming engine). |
 | `DIARIZATION_INTERNAL_ERROR` | An unexpected native failure. |
 | `DIARIZATION_METADATA_READ_FAILED` | The model metadata could not be read. |
 | `DIARIZATION_MODEL_LOAD_FAILED` | A model of the diarization pipeline did not load. |
-| `DIARIZATION_NO_SPEAKERS` | The audio contains no speaker. |
 
 ## Architecture note
 

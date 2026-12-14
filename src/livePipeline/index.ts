@@ -1,5 +1,4 @@
 export {
-  PIPELINE_OFFLINE_SEGMENTATION_REQUIRED,
   LiveOfflinePipelineError,
   validateLiveOfflinePipelineOptions,
 } from './validation';

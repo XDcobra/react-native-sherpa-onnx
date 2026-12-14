@@ -455,7 +455,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_MODEL_NOT_OFFLINE` | Reported inside an `STT_INIT_FAILED` rejection: the transducer is a streaming model (its encoder metadata has `decode_chunk_len` or `cache_last_channel_dim1`, or it takes cache inputs). It cannot run in the offline recognizer; use `createStreamingStt`. Models whose detect result has `isStreaming: true` belong there. |
 | `STT_CONFIG_FAILED` | `setConfig` failed (hotwords unsupported or invalid, rule FST/FAR paths could not be applied) |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId`; an empty or missing `instanceId` on any call (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
 | `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance, or an engine that is not ready (uninitialized, or released during the call); the same on both platforms |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
@@ -479,7 +479,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ORCHESTRATION_INVALID_SEGMENT` | The orchestration received a segment of the wrong domain. |
 | `ORCHESTRATION_INVALID_STATE` | The orchestration was used in the wrong state. |
 | `ORCHESTRATION_TRANSFER_FAILED` | Moving the finished accumulator into the offline buffer failed. |
-| `STT_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `STT_DESTROY_FAILED` | The native release (`destroy`) failed (both platforms, also the streaming engine). |
 
 Text slice / validation errors are reported via the **textbuffer** pipeline; see **`PipelineTextErrorCode`** in [`src/textbuffer/types.ts`](../src/textbuffer/types.ts).
 

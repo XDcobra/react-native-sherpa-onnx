@@ -17,7 +17,7 @@ jest.mock('../detect/resolveModelInput', () => ({
 
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
-  PROVIDER_INVALID_REQUEST,
+  ProviderErrorCode,
   encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
@@ -92,7 +92,7 @@ describe('encodeProviderRequest', () => {
     ['a number', 3 as unknown as string],
   ])('rejects %s', (_name, value) => {
     expect(() => encodeProviderRequest(value as any)).toThrow(
-      expect.objectContaining({ code: PROVIDER_INVALID_REQUEST })
+      expect.objectContaining({ code: ProviderErrorCode.INVALID_REQUEST })
     );
   });
 });
@@ -203,7 +203,7 @@ describe('create* passes the request through', () => {
         modelType: 'ced',
         provider: [],
       } as any)
-    ).rejects.toMatchObject({ code: PROVIDER_INVALID_REQUEST });
+    ).rejects.toMatchObject({ code: ProviderErrorCode.INVALID_REQUEST });
     expect(SherpaOnnx.initializeAudioTagging).not.toHaveBeenCalled();
   });
 });

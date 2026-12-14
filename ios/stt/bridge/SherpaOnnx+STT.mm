@@ -53,7 +53,7 @@ static NSString *const kSttErrBufferKindMismatch = @"STT_BUFFER_KIND_MISMATCH";
 static NSString *const kSttErrBufferEmpty = @"STT_BUFFER_EMPTY";
 static NSString *const kSttErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
 static NSString *const kSttErrOfflineOom = @"STT_OUT_OF_MEMORY";
-static NSString *const kSttErrInternalError = @"STT_INTERNAL_ERROR";
+static NSString *const kSttErrDestroyFailed = @"STT_DESTROY_FAILED";
 static NSString *const kSttOfflineOomMessage =
     @"Not enough memory for offline speech-to-text. Please use a streaming mode for large inputs. "
     @"Alternatively, use the segmentation engine to process smaller segments with offline models "
@@ -141,7 +141,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
 
     SherpaOnnxRunModelLifecycle(@"stt", ^{
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
+        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
         return;
     }
 
@@ -454,7 +454,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
+        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];
@@ -537,7 +537,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
 
   SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInstanceNotFound, @"instanceId is required", nil);
+        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
         return;
     }
 
@@ -652,11 +652,11 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", exception.reason];
         NSLog(@"%@", errorMsg);
-        reject(kSttErrInternalError, errorMsg, nil);
+        reject(kSttErrDestroyFailed, errorMsg, nil);
     } @catch (...) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", @"unexpected native error"];
         NSLog(@"%@", errorMsg);
-        reject(kSttErrInternalError, errorMsg, nil);
+        reject(kSttErrDestroyFailed, errorMsg, nil);
     }
     });
 }
@@ -670,7 +670,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             reject:(RCTPromiseRejectBlock)reject
 {
     if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInstanceNotFound, @"instanceId is required", nil);
+        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
         return;
     }
     std::string instanceIdStr = [instanceId UTF8String];

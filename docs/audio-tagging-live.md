@@ -403,10 +403,3 @@ The monorepo example exposes **Audio tagging (live overload)** (`example/src/scr
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer**. Full details: [native-diagnostics.md](./native-diagnostics.md).
-
-## Error codes
-
-| Code | Meaning |
-| --- | --- |
-| `AUDIO_TAGGING_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
-| `AUDIO_TAGGING_SAMPLE_RATE_MISMATCH` | Live start: the live audio input has a sample rate the model does not accept. |

@@ -10,7 +10,7 @@ jest.mock('../NativeSherpaOnnx', () => ({
 
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
-  PROVIDER_INVALID_REQUEST,
+  ProviderErrorCode,
   getCoreMlSupport,
   getNnapiSupport,
   getQnnSupport,
@@ -71,17 +71,17 @@ describe.each(probes)('%s probe', (name, nativeName, probe) => {
   it('rejects an entry that names another provider', async () => {
     const other = 'cpu';
     await expect(probe(undefined, `${other}:/x`)).rejects.toMatchObject({
-      code: PROVIDER_INVALID_REQUEST,
+      code: ProviderErrorCode.INVALID_REQUEST,
     });
     expect(native[nativeName]).not.toHaveBeenCalled();
   });
 
   it('rejects an empty or multi-line entry', async () => {
     await expect(probe(undefined, '  ')).rejects.toMatchObject({
-      code: PROVIDER_INVALID_REQUEST,
+      code: ProviderErrorCode.INVALID_REQUEST,
     });
     await expect(probe(undefined, `${name}\n${name}`)).rejects.toMatchObject({
-      code: PROVIDER_INVALID_REQUEST,
+      code: ProviderErrorCode.INVALID_REQUEST,
     });
     expect(native[nativeName]).not.toHaveBeenCalled();
   });

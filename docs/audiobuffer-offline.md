@@ -646,7 +646,6 @@ Asynchronous functions reject with an `Error` that has a `code` string property.
 | `AUDIO_APPEND_CANCELLED` | An append that waited for room in the live buffer was cancelled. |
 | `AUDIO_CURSOR_LAG_EXCEEDED` | A cursor fell behind the data the live buffer still retains. |
 | `AUDIO_FILE_NOT_FOUND` | The file to ingest does not exist. |
-| `AUDIO_FILE_READ_FAILED` | The file to ingest could not be read. |
 | `AUDIO_INTERNAL_ERROR` | An unexpected native failure (for example when the microphone capture starts). |
 | `AUDIO_JSI_NOT_INSTALLED` | The JSI bindings are not available (the native module is not installed). |
 | `AUDIO_SPOOL_CREATE_FAILED` | The temporary spool for a file ingest could not be created. |

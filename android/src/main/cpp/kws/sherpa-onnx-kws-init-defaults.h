@@ -133,10 +133,9 @@ inline bool ResolveKwsInit(const KwsInitRequest& q, KwsInitSettings* out, std::s
 /**
  * Builds the request from an OptionMap (the Android bridge: only the keys the caller set are in
  * the map; keys it does not know, such as the model paths, are ignored). False with `error` set
- * on an unsupported or wrongly typed value.
+ * on an unsupported or wrongly typed value of a known key.
  */
 inline bool ParseKwsInitRequest(const OptionMap& map, KwsInitRequest* out, std::string* error) {
-  if (!RejectUnsupportedOptions(map, error)) return false;
   OptionReader r(map);
   KwsInitRequest q;
   q.keywordsScore = r.num("keywordsScore");

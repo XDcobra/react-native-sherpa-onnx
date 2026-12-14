@@ -2,11 +2,12 @@
  * Event-name contract guard.
  *
  * The event names are string literals in four places: the TS `addListener` calls, the Kotlin
- * `emit` calls, the Objective-C `sendEventWithName:` calls and the iOS `supportedEvents` list.
- * This test ties them together:
+ * `emit` calls (plus the `EVENT_NAME` constant of the memory monitor and the JNI emitters of the
+ * video and codec events), the Objective-C `sendEventWithName:` calls and the iOS
+ * `supportedEvents` list. This test ties them together:
  *
  * - everything iOS emits is in `supportedEvents`, and everything in `supportedEvents` is emitted,
- * - everything Android emits is in `supportedEvents`,
+ * - Android emits exactly the `supportedEvents` (every event has a source on both platforms),
  * - everything TS subscribes to on the native emitter is in `supportedEvents` (the video preview
  *   `player.addListener` events are local to the JS player),
  * - the two events nothing ever emitted (`pipelineLiveTextError`, `pipelineLiveSegmentError`)
@@ -49,6 +50,11 @@ const androidFiles = walk(
   /\.(kt|java)$/,
   SKIP
 );
+const androidJniFiles = walk(
+  path.join(ROOT, 'android', 'src', 'main', 'cpp'),
+  /\.(cpp|h)$/,
+  SKIP
+);
 const tsFiles = walk(path.join(ROOT, 'src'), /\.tsx?$/, SKIP);
 
 const supportedEventsSource =
@@ -68,18 +74,21 @@ const androidEmitted = collect(
   androidFiles,
   /(?:\.emit|emitDeviceEvent|emitForegroundDownloadEvent)\(\s*"([A-Za-z]+)"/g
 );
+// Kotlin constant of the memory monitor; C++ JNI emitters: `NewStringUTF("<name>Event")` and
+// `EmitVideoEvent("<name>", ...)`.
+for (const name of collect(androidFiles, /\bEVENT_NAME\s*=\s*"([A-Za-z]+)"/g)) {
+  androidEmitted.add(name);
+}
+for (const name of collect(
+  androidJniFiles,
+  /(?:NewStringUTF|EmitVideoEvent)\(\s*"((?:SherpaOnnx\w*Event))"/g
+)) {
+  androidEmitted.add(name);
+}
 const tsSubscribed = collect(
   tsFiles,
   /(?<!\bplayer)\.addListener\(\s*['"]([A-Za-z]+)['"]/g
 );
-
-/** Events only iOS has a source for (no Android emit exists). */
-const IOS_ONLY_EVENTS = [
-  'SherpaOnnxCodecEvent',
-  'SherpaOnnxVideoEvent',
-  'SherpaOnnxVideoPreviewEvent',
-  'sherpaMemoryPressure',
-];
 
 describe('event contract', () => {
   it('finds the three event sets', () => {
@@ -93,15 +102,8 @@ describe('event contract', () => {
     expect([...iosEmitted].sort()).toEqual([...supported].sort());
   });
 
-  it('has Android emit only declared events', () => {
-    expect([...androidEmitted].filter((e) => !supported.has(e)).sort()).toEqual(
-      []
-    );
-  });
-
-  it('has every event emitted on at least one platform, and the iOS-only ones are known', () => {
-    const iosOnly = [...supported].filter((e) => !androidEmitted.has(e));
-    expect(iosOnly.sort()).toEqual([...IOS_ONLY_EVENTS].sort());
+  it('has Android emit exactly the declared events', () => {
+    expect([...androidEmitted].sort()).toEqual([...supported].sort());
   });
 
   it('subscribes in TS only to declared events', () => {

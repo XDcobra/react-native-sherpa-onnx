@@ -519,7 +519,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_OUT_OF_MEMORY` | `createOcr`: the process ran out of memory while loading the model. It ends the attempt list. |
 | `PROVIDER_INVALID_REQUEST` | `createOcr`: the `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
-| `OCR_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `OCR_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
 
 ---
 

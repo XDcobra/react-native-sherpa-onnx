@@ -348,8 +348,6 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PUNCTUATION_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run) |
 | `PIPELINE_NOT_FOUND` | Pipeline id is unknown (never started). On a pipeline that already completed or was stopped, stop and flush are no-ops and status returns its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `PUNCTUATION_PIPELINE_FAILED` | Streaming pipeline runtime failure; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
-| `PUNCTUATION_CHANNEL_COUNT_MISMATCH` | Live start: a live input has a channel count the pipeline does not accept. |
-| `PUNCTUATION_SAMPLE_RATE_MISMATCH` | Live start: a live input has a sample rate the pipeline does not accept. |
 
 Additional `FILEIO_*` errors can occur during model path/source resolution before native init.
 
