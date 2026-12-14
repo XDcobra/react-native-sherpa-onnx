@@ -7,8 +7,10 @@
 
 #include "engine/TtsEngineStore.h"
 #include "options/TtsGenerationOptionsHelpers.h"
+#include "SoOptionMap.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
+#include "sherpa-onnx-tts-generation-options.h"
 #include "AudioRegistry.h"
 #include "OfflineRunCodes.h"
 #include "SoCancel.h"
@@ -132,10 +134,6 @@ static dispatch_queue_t TtsSynthesisQueue() {
         reject(kTtsCancelledCode, @"TTS synthesis was cancelled", nil);
         return;
     }
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
     if (textInBufferId == nil || [textInBufferId length] == 0) {
         reject(@"TTS_BUFFER_NOT_FOUND", @"textInBufferId is required", nil);
         return;
@@ -145,32 +143,14 @@ static dispatch_queue_t TtsSynthesisQueue() {
         return;
     }
 
-    std::string instanceIdStr = [instanceId UTF8String];
     std::string textInIdStr = [textInBufferId UTF8String];
     std::string audioOutIdStr = [audioOutBufferId UTF8String];
 
-    // 1. Resolve TTS engine. Keep our own references so unload cannot free the
-    // wrapper mid-run, and hold only this instance's engine lock while generating.
-    std::shared_ptr<sherpaonnx::TtsWrapper> wrapperRef;
-    std::shared_ptr<std::mutex> engineMutex;
-    {
-        std::lock_guard<std::mutex> ttsLock(g_tts_mutex);
-        auto ttsIt = g_tts_instances.find(instanceIdStr);
-        if (ttsIt != g_tts_instances.end() && ttsIt->second) {
-            wrapperRef = ttsIt->second->wrapper;
-            engineMutex = ttsIt->second->engineMutex;
-        }
-    }
-    if (wrapperRef == nullptr || engineMutex == nullptr) {
-        reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
-        return;
-    }
-    std::lock_guard<std::mutex> engineLock(*engineMutex);
-    if (!wrapperRef->isInitialized()) {
-        reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
-        return;
-    }
-    sherpaonnx::TtsWrapper *wrapper = wrapperRef.get();
+    // 1. Resolve the TTS engine: one lease for the whole run (a re-init or destroy of the id waits
+    // for it, or answers busy), so the engine is never released under the synthesis.
+    TtsLease engine = AcquireTtsOrReject(TtsInstanceIdOf(instanceId), reject);
+    if (!engine) return;
+    sherpaonnx::TtsWrapper *wrapper = engine.get();
 
     // 2. Resolve input text buffer
     if (textInIdStr.find("txt_off_") != 0) {
@@ -226,74 +206,47 @@ static dispatch_queue_t TtsSynthesisQueue() {
     }
 
     @try {
-        // 5. Parse generation options
-        double sid = 0;
-        double speed = 1.0;
-        if (options != nil) {
-            if (options[@"sid"] != nil) sid = [options[@"sid"] doubleValue];
-            if (options[@"speed"] != nil) speed = [options[@"speed"] doubleValue];
-        }
-
-        using Kind = sherpaonnx::TtsModelKind;
-        Kind kind = wrapper->getModelKind();
-
-        if (NSDictionaryHasNumSteps(options)) {
-            if (!TtsModelKindSupportsNumSteps(kind)) {
-                reject(@"TTS_NUM_STEPS_UNSUPPORTED",
-                       [NSString stringWithFormat:
-                        @"numSteps is not supported for model type \"%@\". Supported: supertonic, zipvoice, pocket.",
-                        @(sherpaonnx::TtsModelKindToString(kind))],
-                       nil);
-                return;
-            }
-            if (TtsModelKindRequiresVoiceCloneForNumSteps(kind) &&
-                !NSDictionaryHasVoiceCloneBuffer(options)) {
-                reject(@"TTS_NUM_STEPS_REQUIRES_VOICE_CLONE",
-                       [NSString stringWithFormat:
-                        @"numSteps for \"%@\" requires voiceClone.referenceAudio (referenceAudioBufferId).",
-                        @(sherpaonnx::TtsModelKindToString(kind))],
-                       nil);
-                return;
-            }
-        }
-
-        // 6. Handle voice cloning with OfflineAudioBuffer reference
-        std::optional<sherpaonnx::VoiceCloneOptions> cloneOpt;
-        if (NSDictionaryHasVoiceCloneBuffer(options)) {
-            if (kind != Kind::kZipvoice && kind != Kind::kPocket) {
-                reject(@"TTS_GENERATE_FAILED", @"Reference audio is only supported for Zipvoice and Pocket TTS.", nil);
-                return;
-            }
-            NSString *refBufferIdNS = options[@"referenceAudioBufferId"];
-            if (refBufferIdNS == nil || ![refBufferIdNS isKindOfClass:[NSString class]] || [refBufferIdNS length] == 0) {
-                reject(@"TTS_BUFFER_NOT_FOUND",
-                       @"referenceAudioBufferId is required for voice cloning", nil);
-                return;
-            }
-            std::string refBufferId = [refBufferIdNS UTF8String];
-            // The reference audio is an input of the run: kind, existence, not empty (shared).
-            PaOfflineSampleView refView;
-            if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kTts, refBufferId, -1, -1, &refView),
-                                 reject)) {
-                return;
-            }
-            const int32_t refSampleRate = refView.sampleRate;
-            if (kind == Kind::kZipvoice) {
-                NSString *rt = options[@"referenceText"];
-                NSString *trimmed = rt != nil ? [rt stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
-                if ([trimmed length] == 0) {
-                    reject(@"TTS_GENERATE_FAILED", @"Zipvoice voice cloning requires non-empty referenceText.", nil);
-                    return;
-                }
-            }
-            cloneOpt = VoiceCloneOptionsFromBuffer(
-                options, refView.data, static_cast<int32_t>(refView.count), refSampleRate,
-                kDefaultVoiceCloneNumSteps, refView.entry);
-        } else if (kind == Kind::kPocket) {
-            reject(@"TTS_GENERATE_FAILED", @"Pocket TTS requires reference audio for voice cloning. Pass voiceClone in options.", nil);
+        // 5. Resolve the generation options with the shared parser: the same defaults, ranges,
+        // silenceScale / lang / extra rules and model type policy as every other platform path.
+        sherpaonnx::OptionMap scalarMap;
+        sherpaonnx::OptionMap extraMap;
+        std::string mapError;
+        if (!TtsGenerationMapsFromDictionary(options, &scalarMap, &extraMap, &mapError)) {
+            reject([NSString stringWithUTF8String:sherpaonnx::kTtsCodes.invalidArgument],
+                   [NSString stringWithUTF8String:mapError.c_str()], nil);
             return;
-        } else {
-            cloneOpt = GenerationExtraFromOptions(options);
+        }
+        sherpaonnx::TtsGenerationOptions generation;
+        const sherpaonnx::TtsGenerationError resolveError = sherpaonnx::ResolveTtsGenerationOptions(
+            scalarMap, extraMap, wrapper->getModelKind(), sherpaonnx::TtsGenerationMode::kBatch, &generation);
+        if (resolveError.failed()) {
+            reject([NSString stringWithUTF8String:resolveError.code.c_str()],
+                   [NSString stringWithUTF8String:resolveError.message.c_str()], nil);
+            return;
+        }
+        if (options != nil) {
+            generation.phonemeCodepoints = PhonemeCodepointsFromId(options[@"phonemeCodepoints"]);
+            generation.tokens = TokensFromId(options[@"tokens"]);
+        }
+        const double sid = generation.sid;
+        const double speed = generation.speed;
+
+        // 6. Voice cloning: the reference audio is an input of the run (kind, existence, not
+        // empty: shared), kept alive by its keepalive for the whole generate.
+        std::optional<sherpaonnx::VoiceCloneOptions> cloneOpt =
+            sherpaonnx::MakeTtsVoiceCloneOptions(generation, wrapper->config().silenceScale);
+        if (generation.hasVoiceClone()) {
+            PaOfflineSampleView refView;
+            if (SoRejectIfFailed(
+                    so_acquire_offline_input(so_offline_run::kTts, generation.referenceAudioBufferId, -1, -1,
+                                             &refView),
+                    reject)) {
+                return;
+            }
+            cloneOpt->reference_pcm = refView.data;
+            cloneOpt->reference_pcm_count = static_cast<int32_t>(refView.count);
+            cloneOpt->reference_sample_rate = refView.sampleRate;
+            cloneOpt->reference_keepalive = refView.entry;
         }
 
         NSString *operationId = nil;
