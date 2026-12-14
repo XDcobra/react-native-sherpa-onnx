@@ -4,6 +4,10 @@
  * Offline batch separation via `createSeparation` + `engine.separate(audioIn, audioOuts)`.
  */
 
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
@@ -65,7 +69,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let separationInstanceCounter = 0;
+const nextSeparationInstanceId = createInstanceIdFactory('separation');
 
 function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
   if (typeof buffer === 'string') return buffer.startsWith('live_');
@@ -257,7 +261,7 @@ export async function detectSeparationModel(
 export async function createSeparation(
   options: SeparationInitializeOptions
 ): Promise<SeparationEngine> {
-  const instanceId = `separation_${++separationInstanceCounter}`;
+  const instanceId = nextSeparationInstanceId();
   const bridgeOptions = await buildSeparationInitBridgeOptions(options);
   const init = await SherpaOnnx.initializeSeparation(instanceId, bridgeOptions);
 
@@ -272,15 +276,12 @@ export async function createSeparation(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'SEPARATION_DESTROYED',
-        `Separation instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SeparationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Separation instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -316,11 +317,13 @@ export async function createSeparation(
             `separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
           );
         }
-        return separateLiveOverload(
-          instanceId,
-          audioIn as LiveAudioBufferIdSource,
-          audioOuts as readonly LiveAudioBufferIdSource[],
-          separateOptions as SeparationLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await separateLiveOverload(
+            instanceId,
+            audioIn as LiveAudioBufferIdSource,
+            audioOuts as readonly LiveAudioBufferIdSource[],
+            separateOptions as SeparationLivePipelineOptions
+          )
         );
       }
 
@@ -460,10 +463,10 @@ export async function createSeparation(
       guard();
       return SherpaOnnx.getSeparationNumStems(instanceId);
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroySeparation(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroySeparation(instanceId);
+      });
     },
   };
 }

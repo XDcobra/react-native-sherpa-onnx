@@ -1,4 +1,11 @@
-import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import {
+  createLivePipelineHandle,
+  assertNoActivePipeline,
+} from '../livePipeline/pipelineHandle';
 import { VadErrorCode } from './customConfig';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -58,7 +65,7 @@ import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 
-let vadInstanceCounter = 0;
+const nextVadInstanceId = createInstanceIdFactory('vad');
 const SEGMENT_PAGE_SIZE = 4096;
 /**
  * How long a live VAD handle whose native completion came first waits for the worker's own
@@ -288,21 +295,16 @@ export async function detectVadModel(
 export async function createStreamingVad(
   options: VadInitializeOptions
 ): Promise<VadEngine> {
-  const instanceId = `vad_${++vadInstanceCounter}`;
+  const instanceId = nextVadInstanceId();
   const bridgeOptions = await buildVadInitBridgeOptions(options);
   const vadInit = await SherpaOnnx.initializeVad(instanceId, bridgeOptions);
 
-  let destroyed = false;
-  let activePipelineId: string | null = null;
-
-  const ensureUsable = () => {
-    if (destroyed) {
-      throw sdkError(
-        VadErrorCode.DESTROYED,
-        `VAD engine ${instanceId} is destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: VadErrorCode.DESTROYED,
+    instanceId,
+    label: 'VAD engine',
+  });
+  const ensureUsable = lifecycle.guard;
 
   const engine: VadEngine = {
     get instanceId() {
@@ -320,18 +322,14 @@ export async function createStreamingVad(
       );
 
       if (audioInBufferId.startsWith('live_')) {
-        if (activePipelineId != null) {
-          const status = toStatus(
-            await SherpaOnnx.getVadPipelineStatus(activePipelineId)
-          );
-          if (status.isRunning) {
-            throw sdkError(
-              VadErrorCode.PIPELINE_ALREADY_RUNNING,
-              `VAD pipeline already running for ${instanceId}`
-            );
-          }
-          activePipelineId = null;
-        }
+        await assertNoActivePipeline({
+          code: VadErrorCode.PIPELINE_ALREADY_RUNNING,
+          instanceId,
+          activePipelineId: lifecycle.activePipelineId,
+          label: 'VAD',
+          getStatus: async (id) =>
+            toStatus(await SherpaOnnx.getVadPipelineStatus(id)),
+        });
         const liveOptions = (input as VadLiveProcessInput).options ?? {};
         const started = await SherpaOnnx.startVadPipeline(
           instanceId,
@@ -340,7 +338,6 @@ export async function createStreamingVad(
           liveOptions
         );
         const pipelineId = started.pipelineId;
-        activePipelineId = pipelineId;
 
         const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
         const speechStateMin = Math.max(
@@ -383,7 +380,6 @@ export async function createStreamingVad(
           let onSummary: ((summary: VadSummary) => void) | null = null;
           nativeCompletion.then(
             (completion) => {
-              if (activePipelineId === pipelineId) activePipelineId = null;
               if (settled) return;
               const finish = (summary: VadSummary) => {
                 onSummary = null;
@@ -403,7 +399,6 @@ export async function createStreamingVad(
             },
             (error: unknown) => {
               if (removeVadEvent) removeVadEvent();
-              if (activePipelineId === pipelineId) activePipelineId = null;
               reject(error);
             }
           );
@@ -437,7 +432,6 @@ export async function createStreamingVad(
                 } else {
                   sub.remove();
                 }
-                activePipelineId = null;
                 resolve(summary);
                 return;
               }
@@ -449,7 +443,6 @@ export async function createStreamingVad(
                 } else {
                   sub.remove();
                 }
-                activePipelineId = null;
                 // The same Error as the rejection of the native completion: module code, and
                 // userInfo.provider for a provider failure.
                 reject(
@@ -514,9 +507,6 @@ export async function createStreamingVad(
           },
           // The vadEvent listener stays until the worker's summary arrived (it is removed when
           // `completed` settles): stop() must not drop it.
-          onCleanup: () => {
-            if (activePipelineId === pipelineId) activePipelineId = null;
-          },
         });
         Object.defineProperty(handle, 'onSpeechStateChanged', {
           enumerable: true,
@@ -525,7 +515,7 @@ export async function createStreamingVad(
             onSpeechStateChanged = h;
           },
         });
-        return handle as VadPipelineHandle;
+        return lifecycle.trackPipeline(handle) as VadPipelineHandle;
       }
 
       const offlineOptions = (input as VadOfflineProcessInput).options ?? {};
@@ -814,18 +804,8 @@ export async function createStreamingVad(
       ensureUsable();
       return SherpaOnnx.isVadSpeechDetected(instanceId);
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      if (activePipelineId != null) {
-        try {
-          // Ignore already-removed pipeline races during destroy.
-          await SherpaOnnx.stopVadPipeline(activePipelineId);
-        } catch {
-          // Ignore teardown races.
-        }
-      }
-      await SherpaOnnx.destroyVad(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(() => SherpaOnnx.destroyVad(instanceId));
     },
   };
   return engine;

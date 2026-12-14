@@ -1,9 +1,15 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { SpeakerEmbeddingErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { SpeakerEmbeddingManager } from './types';
 import { sdkError } from '../sdkError';
 
-let speakerEmbeddingManagerCounter = 0;
+const nextSpeakerEmbeddingManagerId = createInstanceIdFactory(
+  'speakerEmbeddingManager'
+);
 
 function flattenEmbeddings(embeddings: Float32Array[], dim: number): number[] {
   const flat: number[] = [];
@@ -43,7 +49,7 @@ export async function createSpeakerEmbeddingManager(
       'Speaker embedding manager requires dim > 0'
     );
   }
-  const managerId = `speakerEmbeddingManager_${++speakerEmbeddingManagerCounter}`;
+  const managerId = nextSpeakerEmbeddingManagerId();
   const init = await SherpaOnnx.createSpeakerEmbeddingManager(managerId, dim);
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
@@ -55,15 +61,12 @@ export async function createSpeakerEmbeddingManager(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        SpeakerEmbeddingErrorCode.DESTROYED,
-        `Speaker embedding manager ${managerId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SpeakerEmbeddingErrorCode.DESTROYED,
+    instanceId: managerId,
+    label: 'Speaker embedding manager',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get managerId() {
@@ -156,10 +159,10 @@ export async function createSpeakerEmbeddingManager(
       }
       return new Float32Array(result.embedding);
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroySpeakerEmbeddingManager(managerId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(() =>
+        SherpaOnnx.destroySpeakerEmbeddingManager(managerId)
+      );
     },
   };
 }

@@ -1,3 +1,8 @@
+import { PunctuationErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
@@ -23,7 +28,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let streamingPunctuationInstanceCounter = 0;
+const nextStreamingPunctuationInstanceId = createInstanceIdFactory('punc_on');
 
 /**
  * Create an online punctuation engine. Call `destroy()` when finished.
@@ -33,7 +38,7 @@ let streamingPunctuationInstanceCounter = 0;
 export async function createStreamingPunctuation(
   options: StreamingPunctuationInitializeOptions
 ): Promise<StreamingPunctuationEngine> {
-  const instanceId = `punc_on_${++streamingPunctuationInstanceCounter}`;
+  const instanceId = nextStreamingPunctuationInstanceId();
   if (options.initMode !== 'custom') {
     const resolvedPath = await resolveFileSourceForModelInit(
       options.modelSource
@@ -62,15 +67,12 @@ export async function createStreamingPunctuation(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'PUNCTUATION_DESTROYED',
-        `Streaming punctuation instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: PunctuationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming punctuation instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -136,11 +138,13 @@ export async function createStreamingPunctuation(
           outputId,
           textInputNormalization
         );
-        return createLivePipelineHandle({
-          instanceId,
-          pipelineId: raw.pipelineId,
-          attachedEngineId: attachedSegmentationEngineId,
-        });
+        return lifecycle.trackPipeline(
+          createLivePipelineHandle({
+            instanceId,
+            pipelineId: raw.pipelineId,
+            attachedEngineId: attachedSegmentationEngineId,
+          })
+        );
       } catch (err) {
         if (attachedSegmentationEngineId) {
           await detachSegmentationEngine(attachedSegmentationEngineId, {
@@ -150,10 +154,10 @@ export async function createStreamingPunctuation(
         throw err;
       }
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyStreamingPunctuation(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyStreamingPunctuation(instanceId);
+      });
     },
   };
 }

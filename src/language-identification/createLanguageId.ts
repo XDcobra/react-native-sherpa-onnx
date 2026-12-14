@@ -1,3 +1,4 @@
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import SherpaOnnx, {
   type LanguageIdProcessNativeResult,
 } from '../NativeSherpaOnnx';
@@ -70,7 +71,12 @@ export async function createLanguageId(
     );
   }
 
-  let isDestroyed = false;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: LanguageIdErrorCode.DESTROYED,
+    instanceId,
+    label: 'Language identification engine instance',
+  });
+  const guard = lifecycle.guard;
 
   const identifyImpl = async (
     audioOrLive: OfflineAudioBufferIdSource | LiveAudioBufferIdSource,
@@ -82,12 +88,7 @@ export async function createLanguageId(
   ): Promise<
     LanguageIdResult | SegmentedLanguageIdResult | LanguageIdPipelineHandle
   > => {
-    if (isDestroyed) {
-      throw sdkError(
-        LanguageIdErrorCode.DESTROYED,
-        `Language identification engine instance ${instanceId} has been destroyed`
-      );
-    }
+    guard();
     if (audioOrLive == null) {
       throw sdkError(
         LanguageIdErrorCode.INVALID_ARGUMENT,
@@ -103,11 +104,13 @@ export async function createLanguageId(
           `live identify requires options with segmentation`
         );
       }
-      return identifyLiveOverload(
-        instanceId,
-        audioOrLive,
-        second,
-        third as LanguageIdLivePipelineOptions
+      return lifecycle.trackPipeline(
+        await identifyLiveOverload(
+          instanceId,
+          audioOrLive,
+          second,
+          third as LanguageIdLivePipelineOptions
+        )
       );
     }
 
@@ -184,12 +187,7 @@ export async function createLanguageId(
       segmentsOut: OfflineSegmentBufferIdSource,
       labelOptions?: LanguageIdLabelOptions
     ): Promise<LanguageIdLabelResult> {
-      if (isDestroyed) {
-        throw sdkError(
-          LanguageIdErrorCode.DESTROYED,
-          `Language identification engine instance ${instanceId} has been destroyed`
-        );
-      }
+      guard();
       if (audioIn == null) {
         throw sdkError(
           LanguageIdErrorCode.INVALID_ARGUMENT,
@@ -218,10 +216,10 @@ export async function createLanguageId(
       );
     },
 
-    async destroy(): Promise<void> {
-      if (isDestroyed) return;
-      isDestroyed = true;
-      await SherpaOnnx.destroyLanguageId(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyLanguageId(instanceId);
+      });
     },
   };
 }

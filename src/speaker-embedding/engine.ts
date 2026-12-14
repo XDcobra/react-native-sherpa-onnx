@@ -1,3 +1,8 @@
+import { SpeakerEmbeddingErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
@@ -12,14 +17,14 @@ import {
   runWithSpeakerEmbeddingCancel,
   speakerEmbeddingAbortError,
 } from './cancel';
-import { sdkError } from '../sdkError';
 import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
 
-let speakerEmbeddingInstanceCounter = 0;
+const nextSpeakerEmbeddingInstanceId =
+  createInstanceIdFactory('speakerEmbedding');
 
 function embeddingArrayToFloat32(values: number[]): Float32Array {
   const out = new Float32Array(values.length);
@@ -39,7 +44,7 @@ function embeddingArrayToFloat32(values: number[]): Float32Array {
 export async function createSpeakerEmbeddingEngine(
   options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerEmbeddingEngine> {
-  const instanceId = `speakerEmbedding_${++speakerEmbeddingInstanceCounter}`;
+  const instanceId = nextSpeakerEmbeddingInstanceId();
   const bridgeOptions = await buildSpeakerEmbeddingInitBridgeOptions(options);
   const init = await SherpaOnnx.initializeSpeakerEmbeddingExtractor(
     instanceId,
@@ -67,15 +72,12 @@ export async function createSpeakerEmbeddingEngine(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'SPEAKER_EMBEDDING_DESTROYED',
-        `Speaker embedding instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SpeakerEmbeddingErrorCode.DESTROYED,
+    instanceId,
+    label: 'Speaker embedding instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -131,10 +133,10 @@ export async function createSpeakerEmbeddingEngine(
         }
       );
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroySpeakerEmbeddingExtractor(instanceId);
+      });
     },
   };
 }

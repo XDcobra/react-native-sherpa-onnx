@@ -5,6 +5,10 @@
  * Detect for pyannote / reverb segmentation packs is also exported.
  */
 
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -78,7 +82,7 @@ export {
 
 export { mapDiarizationToNames } from './mapDiarizationToNames';
 
-let diarizationInstanceCounter = 0;
+const nextDiarizationInstanceId = createInstanceIdFactory('diarization');
 let diarizationProgressOpCounter = 0;
 
 const DIARIZATION_PROGRESS_PHASES: readonly DiarizationProgressPhase[] = [
@@ -301,7 +305,7 @@ export async function createDiarization(
 ): Promise<DiarizationEngine> {
   validateInitOptions(options);
 
-  const instanceId = `diarization_${++diarizationInstanceCounter}`;
+  const instanceId = nextDiarizationInstanceId();
   const bridgeOptions = await buildDiarizationInitBridgeOptions(options);
   const init = await SherpaOnnx.initializeDiarization(
     instanceId,
@@ -324,17 +328,14 @@ export async function createDiarization(
       ? init.sampleRate
       : 0;
 
-  let destroyed = false;
   /** Effective clustering confidence flag (init default false; recluster may override). */
   let computeConfidence = options.clustering?.computeConfidence === true;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'DIARIZATION_DESTROYED',
-        `Diarization instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: DiarizationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Diarization instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     instanceId,
@@ -475,10 +476,10 @@ export async function createDiarization(
       }));
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyDiarization(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyDiarization(instanceId);
+      });
     },
   };
 }

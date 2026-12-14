@@ -5,6 +5,7 @@
  * doc_vlm, nemotron_parse, paddleocr_vl.
  */
 
+import { createInstanceIdFactory } from '../engine/engineLifecycle';
 import {
   NativeEventEmitter,
   NativeModules,
@@ -70,7 +71,7 @@ type NativeSubscription = { remove: () => void };
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
-let ocrInstanceCounter = 0;
+const nextOcrInstanceId = createInstanceIdFactory('ocr');
 let opIdCounter = 0;
 
 function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
@@ -546,7 +547,7 @@ function readRecognizeResult(
 export async function createOcr<O extends OcrInitializeOptions>(
   options: O
 ): Promise<OcrEngineForInit<O>> {
-  const instanceId = `ocr_${++ocrInstanceCounter}`;
+  const instanceId = nextOcrInstanceId();
   const bridge = await buildOcrInitBridgeOptions(options);
   if (__DEV__) {
     console.log(

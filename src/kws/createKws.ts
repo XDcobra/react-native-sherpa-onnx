@@ -1,4 +1,8 @@
 import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import {
   createLivePipelineHandle,
   assertNoActivePipeline,
 } from '../livePipeline/pipelineHandle';
@@ -76,7 +80,8 @@ async function loadKeywordsPathOverride(
   }
 }
 
-let keywordSpottingInstanceCounter = 0;
+const nextKeywordSpottingInstanceId =
+  createInstanceIdFactory('keyword_spotting');
 
 function logKwsPipelineStart(args: {
   pipelineId: string;
@@ -191,7 +196,7 @@ export async function createKws(
     options.keywordsPath,
     detectedPaths.keywords
   );
-  const instanceId = `keyword_spotting_${++keywordSpottingInstanceCounter}`;
+  const instanceId = nextKeywordSpottingInstanceId();
   const result = await SherpaOnnx.initializeKws(instanceId, bridgeOptions);
   if (!result.success) {
     const error = result.error?.trim();
@@ -204,17 +209,12 @@ export async function createKws(
     );
   }
 
-  let destroyed = false;
-  let activePipelineId: string | null = null;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'KWS_DESTROYED',
-        `Keyword spotting engine ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: KwsErrorCode.DESTROYED,
+    instanceId,
+    label: 'Keyword spotting engine',
+  });
+  const guard = lifecycle.guard;
 
   const engine: KwsEngine = {
     get instanceId() {
@@ -233,7 +233,7 @@ export async function createKws(
       await assertNoActivePipeline({
         code: KwsErrorCode.PIPELINE_ALREADY_RUNNING,
         instanceId,
-        activePipelineId,
+        activePipelineId: lifecycle.activePipelineId,
         label: 'Keyword spotting',
       });
 
@@ -255,7 +255,6 @@ export async function createKws(
         audioInLiveBufferId,
         textOutLiveBufferId,
       });
-      activePipelineId = started.pipelineId;
 
       let unsubscribeKeyword: (() => void) | null = null;
       if (pipelineOptions?.onKeyword) {
@@ -283,43 +282,28 @@ export async function createKws(
       }
 
       const pipelineId = started.pipelineId;
-      return createLivePipelineHandle({
-        instanceId,
-        pipelineId,
-        removeListeners: unsubscribeKeyword ? [unsubscribeKeyword] : [],
-        beforeFlush: () => {
-          if (typeof __DEV__ !== 'undefined' && __DEV__) {
-            console.log('[SherpaOnnx:kws] flush', { pipelineId });
-          }
-        },
-        onCleanup: () => {
-          if (activePipelineId === pipelineId) activePipelineId = null;
-        },
-      });
+      return lifecycle.trackPipeline(
+        createLivePipelineHandle({
+          instanceId,
+          pipelineId,
+          removeListeners: unsubscribeKeyword ? [unsubscribeKeyword] : [],
+          beforeFlush: () => {
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+              console.log('[SherpaOnnx:kws] flush', { pipelineId });
+            }
+          },
+        })
+      );
     },
 
     async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
         console.log('[SherpaOnnx:kws] destroy begin', {
           instanceId,
-          activePipelineId,
+          activePipelineId: lifecycle.activePipelineId,
         });
       }
-
-      if (activePipelineId) {
-        try {
-          await SherpaOnnx.stopStreamingPipeline(activePipelineId);
-        } catch {
-          // Ignore teardown race if already removed.
-        }
-        activePipelineId = null;
-      }
-
-      await SherpaOnnx.destroyKws(instanceId);
-
+      await lifecycle.destroyOnce(() => SherpaOnnx.destroyKws(instanceId));
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
         console.log('[SherpaOnnx:kws] destroy done', { instanceId });
       }

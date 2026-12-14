@@ -1,3 +1,8 @@
+import { EnhancementErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
@@ -24,7 +29,9 @@ import {
   sdkInitError,
 } from '../provider';
 
-let streamingEnhancementInstanceCounter = 0;
+const nextStreamingEnhancementInstanceId = createInstanceIdFactory(
+  'streaming_enhancement'
+);
 
 /**
  * Create an online speech-enhancement engine. Call `destroy()` when finished.
@@ -37,7 +44,7 @@ let streamingEnhancementInstanceCounter = 0;
 export async function createStreamingEnhancement<
   O extends EnhancementInitializeOptions
 >(options: O): Promise<StreamingEnhancementEngineForInit<O>> {
-  const instanceId = `streaming_enhancement_${++streamingEnhancementInstanceCounter}`;
+  const instanceId = nextStreamingEnhancementInstanceId();
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);
   const result = await SherpaOnnx.initializeStreamingEnhancement(
     instanceId,
@@ -67,15 +74,12 @@ export async function createStreamingEnhancement<
     result.modelType
   );
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'ENHANCEMENT_DESTROYED',
-        `Streaming enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: EnhancementErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming enhancement instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -109,10 +113,10 @@ export async function createStreamingEnhancement<
         }
       : {}),
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyStreamingEnhancement(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyStreamingEnhancement(instanceId);
+      });
     },
 
     async enhance(
@@ -166,11 +170,13 @@ export async function createStreamingEnhancement<
           normalizedInputId,
           normalizedOutputId
         );
-        return createLivePipelineHandle({
-          instanceId,
-          pipelineId: raw.pipelineId,
-          attachedEngineId: attachedSegmentationEngineId,
-        });
+        return lifecycle.trackPipeline(
+          createLivePipelineHandle({
+            instanceId,
+            pipelineId: raw.pipelineId,
+            attachedEngineId: attachedSegmentationEngineId,
+          })
+        );
       } catch (err) {
         if (attachedSegmentationEngineId) {
           await detachSegmentationEngine(attachedSegmentationEngineId, {

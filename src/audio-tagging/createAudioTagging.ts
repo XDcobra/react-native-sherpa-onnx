@@ -1,3 +1,4 @@
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
@@ -79,7 +80,12 @@ export async function createAudioTagging(
     );
   }
 
-  let isDestroyed = false;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: AudioTaggingErrorCode.DESTROYED,
+    instanceId,
+    label: 'Audio tagging engine instance',
+  });
+  const guard = lifecycle.guard;
 
   const tagImpl = async (
     audioOrLive: OfflineAudioBufferIdSource | LiveAudioBufferIdSource,
@@ -93,12 +99,7 @@ export async function createAudioTagging(
     | SegmentedAudioTaggingResult
     | AudioTaggingPipelineHandle
   > => {
-    if (isDestroyed) {
-      throw sdkError(
-        AudioTaggingErrorCode.DESTROYED,
-        `Audio tagging engine instance ${instanceId} has been destroyed`
-      );
-    }
+    guard();
     if (audioOrLive == null) {
       throw sdkError(
         AudioTaggingErrorCode.INVALID_ARGUMENT,
@@ -114,11 +115,13 @@ export async function createAudioTagging(
           `live tag requires options with segmentation`
         );
       }
-      return tagLiveOverload(
-        instanceId,
-        audioOrLive,
-        second,
-        third as AudioTaggingLivePipelineOptions
+      return lifecycle.trackPipeline(
+        await tagLiveOverload(
+          instanceId,
+          audioOrLive,
+          second,
+          third as AudioTaggingLivePipelineOptions
+        )
       );
     }
 
@@ -197,10 +200,10 @@ export async function createAudioTagging(
 
     tag: tagImpl as AudioTaggingEngine['tag'],
 
-    async destroy(): Promise<void> {
-      if (isDestroyed) return;
-      isDestroyed = true;
-      await SherpaOnnx.destroyAudioTagging(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyAudioTagging(instanceId);
+      });
     },
   };
 }

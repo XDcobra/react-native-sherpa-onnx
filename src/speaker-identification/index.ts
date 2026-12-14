@@ -1,3 +1,4 @@
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import { SpeakerIdentificationErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
@@ -331,15 +332,12 @@ export async function createSpeakerIdentification(
   const engine = await createSpeakerEmbeddingEngine(options);
   const manager = await createSpeakerEmbeddingManager(engine.dim);
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'SPEAKER_IDENTIFICATION_DESTROYED',
-        `Speaker identification instance ${engine.instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SpeakerIdentificationErrorCode.DESTROYED,
+    instanceId: engine.instanceId,
+    label: 'Speaker identification instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -680,12 +678,14 @@ export async function createSpeakerIdentification(
       liveOptions: SpeakerIdentificationLiveLabelOptions
     ) {
       guard();
-      return labelLiveSegments(
-        engine,
-        manager,
-        audioIn,
-        segmentsOut,
-        liveOptions
+      return lifecycle.trackPipeline(
+        await labelLiveSegments(
+          engine,
+          manager,
+          audioIn,
+          segmentsOut,
+          liveOptions
+        )
       );
     },
     async verify(
@@ -870,11 +870,11 @@ export async function createSpeakerIdentification(
 
       return { imported, skipped };
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await manager.destroy();
-      await engine.destroy();
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await manager.destroy();
+        await engine.destroy();
+      });
     },
   };
 }

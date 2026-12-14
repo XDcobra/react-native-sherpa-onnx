@@ -1,11 +1,6 @@
 {
   "referenceText": "hello world this works",
-  "hypothesisTokens": [
-    "hello",
-    "world",
-    "this",
-    "works"
-  ],
+  "hypothesisTokens": ["hello", "world", "this", "works"],
   "anchors": [
     {
       "id": "seg_a",
@@ -26,11 +21,5 @@
       "durationUs": 1100000
     }
   ],
-  "hypothesisTimestampsUs": [
-    0,
-    300000,
-    700000,
-    1250000,
-    1700000
-  ]
+  "hypothesisTimestampsUs": [0, 300000, 700000, 1250000, 1700000]
 }

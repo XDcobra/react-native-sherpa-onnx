@@ -1,3 +1,8 @@
+import { PunctuationErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
@@ -43,7 +48,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let offlinePunctInstanceCounter = 0;
+const nextOfflinePunctInstanceId = createInstanceIdFactory('punc_off');
 
 function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
   if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
@@ -173,7 +178,7 @@ async function punctuateLiveOverload(
 export async function createPunctuation(
   options: PunctuationInitializeOptions
 ): Promise<PunctuationEngine> {
-  const instanceId = `punc_off_${++offlinePunctInstanceCounter}`;
+  const instanceId = nextOfflinePunctInstanceId();
   const bridgeOptions = await buildPunctuationInitBridgeOptions(options);
 
   const init = await SherpaOnnx.initializePunctuation(
@@ -192,15 +197,12 @@ export async function createPunctuation(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'PUNCTUATION_DESTROYED',
-        `Offline punctuation instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: PunctuationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Offline punctuation instance',
+  });
+  const guard = lifecycle.guard;
 
   const punctuateOffline = async (
     textIn: OfflineTextBufferIdSource,
@@ -286,11 +288,13 @@ export async function createPunctuation(
             'punctuate() overload mismatch. Use (OfflineText, OfflineText, options?) or (LiveText, LiveText, options).'
           );
         }
-        return punctuateLiveOverload(
-          instanceId,
-          textIn,
-          textOut,
-          punctuateOptions as PunctuationLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await punctuateLiveOverload(
+            instanceId,
+            textIn,
+            textOut,
+            punctuateOptions as PunctuationLivePipelineOptions
+          )
         );
       }
 
@@ -333,10 +337,10 @@ export async function createPunctuation(
       );
       return { processingTimeMs: raw.processingTimeMs };
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyPunctuation(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyPunctuation(instanceId);
+      });
     },
   };
 }

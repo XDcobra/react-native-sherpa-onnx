@@ -1,3 +1,7 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
@@ -30,7 +34,8 @@ import {
   sdkInitError,
 } from '../provider';
 
-let streamingDiarizationInstanceCounter = 0;
+const nextStreamingDiarizationInstanceId =
+  createInstanceIdFactory('diar_stream');
 
 /** A native result's code when it is one of this module's, else `fallback`. */
 function diarizationCode(code: unknown, fallback: string): string {
@@ -47,7 +52,7 @@ function diarizationCode(code: unknown, fallback: string): string {
 export async function createStreamingDiarization(
   options: StreamingDiarizationInitializeOptions
 ): Promise<StreamingDiarizationEngine> {
-  const instanceId = `diar_stream_${++streamingDiarizationInstanceCounter}`;
+  const instanceId = nextStreamingDiarizationInstanceId();
 
   let modelPath: string;
   let metadataPath: string | undefined;
@@ -121,16 +126,12 @@ export async function createStreamingDiarization(
     );
   }
 
-  let released = false;
-
-  const assertNotReleased = () => {
-    if (released) {
-      throw sdkError(
-        DiarizationErrorCode.DESTROYED,
-        `StreamingDiarizationEngine [${instanceId}] has already been destroyed`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: DiarizationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming diarization engine',
+  });
+  const assertNotReleased = lifecycle.guard;
 
   const executionProvider = executionProviderOf(initResult);
 
@@ -173,10 +174,12 @@ export async function createStreamingDiarization(
         pipelineOptions as unknown as Record<string, unknown>
       );
 
-      return createLivePipelineHandle({
-        instanceId,
-        pipelineId: res.pipelineId,
-      });
+      return lifecycle.trackPipeline(
+        createLivePipelineHandle({
+          instanceId,
+          pipelineId: res.pipelineId,
+        })
+      );
     },
 
     async feed(
@@ -221,10 +224,10 @@ export async function createStreamingDiarization(
       await SherpaOnnx.resetStreamingDiarization(instanceId);
     },
 
-    async destroy(): Promise<void> {
-      if (released) return;
-      released = true;
-      await SherpaOnnx.destroyStreamingDiarization(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(() =>
+        SherpaOnnx.destroyStreamingDiarization(instanceId)
+      );
     },
   };
 }

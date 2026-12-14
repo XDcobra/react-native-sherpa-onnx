@@ -1,3 +1,7 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { TtsErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -82,7 +86,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let ttsInstanceCounter = 0;
+const nextTtsInstanceId = createInstanceIdFactory('tts');
 
 function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
   if (typeof buffer === 'string') return buffer.startsWith('live_');
@@ -456,7 +460,7 @@ export async function detectTtsModel(
 export async function createTts(
   options: TtsInitializeOptions
 ): Promise<TtsEngine> {
-  const instanceId = `tts_${++ttsInstanceCounter}`;
+  const instanceId = nextTtsInstanceId();
 
   const bridgeOptions = await buildTtsInitBridgeOptions(options);
 
@@ -492,16 +496,12 @@ export async function createTts(
     );
   }
 
-  let destroyed = false;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'TTS_DESTROYED',
-        `TTS instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: TtsErrorCode.DESTROYED,
+    instanceId,
+    label: 'TTS instance',
+  });
+  const guard = lifecycle.guard;
 
   const engine: TtsEngine = {
     get instanceId() {
@@ -536,13 +536,15 @@ export async function createTts(
             'synthesize() overload mismatch. Use (OfflineText, OfflineAudio, options?) for batch or (LiveText, LiveAudio, options) for live pipeline.'
           );
         }
-        return synthesizeLiveOverload(
-          instanceId,
-          textIn as LiveTextBufferIdSource,
-          audioOut as LiveAudioBufferIdSource,
-          opts as TtsLivePipelineOptions,
-          effectiveModelType,
-          acceptsText
+        return lifecycle.trackPipeline(
+          await synthesizeLiveOverload(
+            instanceId,
+            textIn as LiveTextBufferIdSource,
+            audioOut as LiveAudioBufferIdSource,
+            opts as TtsLivePipelineOptions,
+            effectiveModelType,
+            acceptsText
+          )
         );
       }
 
@@ -748,10 +750,10 @@ export async function createTts(
       return SherpaOnnx.getTtsNumSpeakers(instanceId);
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyTts(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyTts(instanceId);
+      });
     },
   };
 

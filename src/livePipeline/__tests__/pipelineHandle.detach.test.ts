@@ -21,6 +21,7 @@ import { resetFinishedStreamingPipelinesForTests } from '../../audiobuffer/strea
 import {
   assertNoActivePipeline,
   createLivePipelineHandle,
+  type CreateLivePipelineHandleOptions,
 } from '../pipelineHandle';
 
 const native = SherpaOnnx as unknown as Record<string, jest.Mock>;
@@ -32,7 +33,7 @@ type Settle = {
   reject: (error: Error) => void;
 };
 
-function startHandle(options?: Parameters<typeof createLivePipelineHandle>[0]) {
+function startHandle(options?: CreateLivePipelineHandleOptions) {
   const settle = {} as Settle;
   completionOf.mockImplementationOnce(
     () =>

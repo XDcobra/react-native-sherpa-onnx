@@ -93,10 +93,16 @@ export type CreateLivePipelineHandleOptions<
  * behind. `completed` is marked as handled, so a failed pipeline whose handle nobody awaits
  * raises no unhandled rejection.
  */
-export function createLivePipelineHandle<
-  TCompletion = StreamingPipelineCompletion,
-  TStatus = StreamingPipelineStatus
->(
+export function createLivePipelineHandle(
+  options: CreateLivePipelineHandleOptions
+): LivePipelineHandle;
+/** A module with its own completion value and controls (the VAD pipeline). */
+export function createLivePipelineHandle<TCompletion, TStatus>(
+  options: CreateLivePipelineHandleOptions<TCompletion, TStatus> & {
+    completed: Promise<TCompletion>;
+  }
+): LivePipelineHandle<TCompletion, TStatus>;
+export function createLivePipelineHandle<TCompletion, TStatus>(
   options: CreateLivePipelineHandleOptions<TCompletion, TStatus>
 ): LivePipelineHandle<TCompletion, TStatus> {
   const { instanceId, pipelineId, attachedEngineId } = options;

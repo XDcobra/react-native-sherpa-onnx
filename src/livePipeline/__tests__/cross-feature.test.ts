@@ -376,4 +376,43 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
       );
     }
   });
+  it('X-5: destroy stops the running pipeline and detaches its segmentation engine', async () => {
+    const destroyers: Record<string, string> = {
+      STT: 'destroyStt',
+      Punctuation: 'destroyPunctuation',
+      TTS: 'destroyTts',
+      Enhancement: 'destroyEnhancement',
+      Separation: 'destroySeparation',
+    };
+    for (const { name, create } of factories) {
+      native.stopStreamingPipeline.mockClear();
+      native.detachSegmentationEngine.mockClear();
+      const engine: any = await create();
+      const { method, arg1, arg2, policy } = liveOverloadArgs(name);
+      native.attachSegmentationEngine.mockResolvedValueOnce({
+        engineId: `eng_${name}`,
+      } as any);
+
+      const handle = await engine[method](arg1, arg2, {
+        segmentation: { mode: 'auto', policy },
+      });
+
+      const destroying = engine.destroy();
+      // A second destroy shares the one in flight.
+      expect(engine.destroy()).toBe(destroying);
+      await destroying;
+
+      expect(native.stopStreamingPipeline).toHaveBeenCalledWith(
+        handle.pipelineId
+      );
+      expect(native.detachSegmentationEngine).toHaveBeenCalledWith(
+        `eng_${name}`,
+        true
+      );
+      expect((native as any)[destroyers[name]!]).toHaveBeenCalledTimes(1);
+      await expect(
+        engine[method](arg1, arg2, { segmentation: { mode: 'auto', policy } })
+      ).rejects.toMatchObject({ code: expect.stringMatching(/_DESTROYED$/) });
+    }
+  });
 });

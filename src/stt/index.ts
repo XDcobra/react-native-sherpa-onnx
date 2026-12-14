@@ -1,3 +1,7 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -79,7 +83,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let sttInstanceCounter = 0;
+const nextSttInstanceId = createInstanceIdFactory('stt');
 
 function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
   if (typeof buffer === 'string') return buffer.startsWith('live_');
@@ -363,7 +367,7 @@ function notifySttSegment(
 export async function createStt(
   options: SttInitializeOptions
 ): Promise<SttEngine> {
-  const instanceId = `stt_${++sttInstanceCounter}`;
+  const instanceId = nextSttInstanceId();
   const bridgeOptions = await buildSttInitBridgeOptions(options);
 
   const result = await SherpaOnnx.initializeStt(instanceId, bridgeOptions);
@@ -381,16 +385,12 @@ export async function createStt(
     );
   }
 
-  let destroyed = false;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'STT_DESTROYED',
-        `STT instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SttErrorCode.DESTROYED,
+    instanceId,
+    label: 'STT instance',
+  });
+  const guard = lifecycle.guard;
 
   const engine = {
     get instanceId() {
@@ -424,11 +424,13 @@ export async function createStt(
             'transcribe() overload mismatch. Use (OfflineAudio, OfflineText, options?) or (LiveAudio, LiveText, options).'
           );
         }
-        return transcribeLiveOverload(
-          instanceId,
-          buffer,
-          textOut,
-          transcribeOptions as SttLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await transcribeLiveOverload(
+            instanceId,
+            buffer,
+            textOut,
+            transcribeOptions as SttLivePipelineOptions
+          )
         );
       }
 
@@ -723,10 +725,10 @@ export async function createStt(
       return SherpaOnnx.setSttConfig(instanceId, map);
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyStt(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyStt(instanceId);
+      });
     },
   };
 

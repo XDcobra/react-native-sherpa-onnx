@@ -1,3 +1,8 @@
+import { EnhancementErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
@@ -53,7 +58,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let enhancementInstanceCounter = 0;
+const nextEnhancementInstanceId = createInstanceIdFactory('enhancement');
 
 function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
   if (typeof buffer === 'string') return buffer.startsWith('live_');
@@ -239,7 +244,7 @@ export async function detectEnhancementModel(
 export async function createEnhancement<O extends EnhancementInitializeOptions>(
   options: O
 ): Promise<EnhancementEngineForInit<O>> {
-  const instanceId = `enhancement_${++enhancementInstanceCounter}`;
+  const instanceId = nextEnhancementInstanceId();
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);
   const init = await SherpaOnnx.initializeEnhancement(
     instanceId,
@@ -265,15 +270,12 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
 
   const modelType = resolveEnhancementEngineModelType(options, init.modelType);
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'ENHANCEMENT_DESTROYED',
-        `Enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: EnhancementErrorCode.DESTROYED,
+    instanceId,
+    label: 'Enhancement instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -301,11 +303,13 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
             'enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
           );
         }
-        return enhanceLiveOverload(
-          instanceId,
-          audioIn as LiveAudioBufferIdSource,
-          audioOut as LiveAudioBufferIdSource,
-          enhanceOptions as EnhancementLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await enhanceLiveOverload(
+            instanceId,
+            audioIn as LiveAudioBufferIdSource,
+            audioOut as LiveAudioBufferIdSource,
+            enhanceOptions as EnhancementLivePipelineOptions
+          )
         );
       }
 
@@ -381,10 +385,10 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
           },
         }
       : {}),
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyEnhancement(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyEnhancement(instanceId);
+      });
     },
   } as EnhancementEngineForInit<O>;
 }

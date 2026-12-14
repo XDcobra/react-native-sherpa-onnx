@@ -1,4 +1,8 @@
 import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import {
   createLivePipelineHandle,
   assertNoActivePipeline,
 } from '../livePipeline/pipelineHandle';
@@ -14,14 +18,13 @@ import type {
 } from './streamingTypes';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolvePipelineTextBufferId } from '../textbuffer';
-import { sdkError } from '../sdkError';
 import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
 
-let streamingSttInstanceCounter = 0;
+const nextStreamingSttInstanceId = createInstanceIdFactory('streaming_stt');
 
 function logSttPipelineStart(args: {
   pipelineId: string;
@@ -81,7 +84,7 @@ function normalizeToOnlineType(
 export async function createStreamingStt(
   options: StreamingSttInitializeOptions
 ): Promise<StreamingSttEngine> {
-  const instanceId = `streaming_stt_${++streamingSttInstanceCounter}`;
+  const instanceId = nextStreamingSttInstanceId();
 
   let effectiveModelType: StreamingSttConcreteModelType;
   if (options.initMode === 'custom') {
@@ -136,17 +139,12 @@ export async function createStreamingStt(
     );
   }
 
-  let destroyed = false;
-  let activePipelineId: string | null = null;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'STT_DESTROYED',
-        `Streaming STT engine ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SttErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming STT engine',
+  });
+  const guard = lifecycle.guard;
 
   const engine: StreamingSttEngine = {
     get instanceId() {
@@ -165,7 +163,7 @@ export async function createStreamingStt(
       await assertNoActivePipeline({
         code: SttErrorCode.PIPELINE_ALREADY_RUNNING,
         instanceId,
-        activePipelineId,
+        activePipelineId: lifecycle.activePipelineId,
         label: 'STT',
       });
 
@@ -184,36 +182,24 @@ export async function createStreamingStt(
         audioInLiveBufferId,
         textOutLiveBufferId,
       });
-      activePipelineId = started.pipelineId;
       const pipelineId = started.pipelineId;
-      return createLivePipelineHandle({
-        instanceId,
-        pipelineId,
-        beforeFlush: () => {
-          if (typeof __DEV__ !== 'undefined' && __DEV__) {
-            console.warn('[SherpaOnnx:SttPipeline] flush', { pipelineId });
-          }
-        },
-        onCleanup: () => {
-          if (activePipelineId === pipelineId) activePipelineId = null;
-        },
-      });
+      return lifecycle.trackPipeline(
+        createLivePipelineHandle({
+          instanceId,
+          pipelineId,
+          beforeFlush: () => {
+            if (typeof __DEV__ !== 'undefined' && __DEV__) {
+              console.warn('[SherpaOnnx:SttPipeline] flush', { pipelineId });
+            }
+          },
+        })
+      );
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-
-      if (activePipelineId) {
-        try {
-          await SherpaOnnx.stopStreamingPipeline(activePipelineId);
-        } catch {
-          // Ignore teardown race if already removed.
-        }
-        activePipelineId = null;
-      }
-
-      await SherpaOnnx.destroyStreamingStt(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(() =>
+        SherpaOnnx.destroyStreamingStt(instanceId)
+      );
     },
   };
 

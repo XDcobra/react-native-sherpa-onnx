@@ -1,8 +1,12 @@
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import SherpaOnnx, {
   type AlignmentInitBridgeOptions,
 } from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { assertAlignmentCustomConfig } from './customConfig';
+import {
+  assertAlignmentCustomConfig,
+  AlignmentErrorCode,
+} from './customConfig';
 import { runAlignTextToAudio } from './alignTextToAudio';
 import {
   resolveAlignmentOnnxPath,
@@ -411,20 +415,16 @@ export async function createAlignment(
     bridgeOptions
   );
 
-  let destroyed = false;
-  let destroyPromise: Promise<void> | undefined;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: AlignmentErrorCode.DESTROYED,
+    instanceId,
+    label: 'Alignment engine',
+  });
   // The runs of this engine that have started: destroy() waits for them, so a run with several
   // native calls (segmentation.mode 'auto': one per anchor) is never cut off between two of them.
   const running = new Set<Promise<unknown>>();
 
-  const guardNotDestroyed = () => {
-    if (destroyed) {
-      throw sdkError(
-        'ALIGNMENT_DESTROYED',
-        'AlignmentEngine has been destroyed and cannot be reused.'
-      );
-    }
-  };
+  const guardNotDestroyed = lifecycle.guard;
 
   const alignTextToAudio: AlignTextToAudioFn = async (
     textIn: OfflineTextBufferIdSource,
@@ -462,21 +462,11 @@ export async function createAlignment(
     providerAttempts: resolved ? providerAttemptsOf(initResult) : [],
     alignTextToAudio,
     destroy(): Promise<void> {
-      if (destroyPromise === undefined) {
-        // New calls reject from here on; the runs that started finish, then the model is freed.
-        destroyed = true;
-        destroyPromise = (async () => {
-          await Promise.allSettled([...running]);
-          try {
-            await SherpaOnnx.destroyAlignment(instanceId);
-          } catch (error) {
-            // A failed free can be retried: the next destroy() asks the native side again.
-            destroyPromise = undefined;
-            throw error;
-          }
-        })();
-      }
-      return destroyPromise;
+      // New calls reject from here on; the runs that started finish, then the model is freed.
+      return lifecycle.destroyOnce(async () => {
+        await Promise.allSettled([...running]);
+        await SherpaOnnx.destroyAlignment(instanceId);
+      });
     },
   };
 }
