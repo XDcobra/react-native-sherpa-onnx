@@ -3,6 +3,7 @@
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-stt-native-guard.h"
+#include "sherpa-onnx-stt-text-options.h"
 #include "sherpa-onnx-stt-qnn.h"
 #include "sherpa-onnx-validate-stt.h"
 
@@ -43,11 +44,9 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
     FillSttModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const SttValidationResult validation = ValidateSttPaths(kind, config.paths, "modelPaths");
-    if (!validation.ok) {
-      // A QNN set that is not valid (mixed with ONNX keys, a missing role) names its paths.
-      return SoInitError::Of(config.paths.qnn.Empty() ? SoInitErrorKind::kModel : SoInitErrorKind::kInvalidOption,
-                             "modelPaths", validation.error);
-    }
+    // A missing required custom path (a QNN set mixed with ONNX keys or missing a role too) is an
+    // option the caller can fix: the same as the TS validation.
+    if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({SttModelKindToString(kind), "custom"});
     config.modelType = SttModelKindToString(kind);
   } else {
@@ -66,6 +65,18 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     config.modelDir = *envelope.modelDir;
     config.modelType = detect.detectedModels.empty() ? std::string(SttModelKindToString(kind))
                                                      : detect.detectedModels[0].type;
+  }
+  // Value and kind checks of the options, before an engine is released or loaded (the load keeps
+  // only what needs the model files' metadata).
+  if (!OfflineConfigSupportsKind(kind)) {
+    return custom ? SoInitError::Invalid("modelType", "Unsupported custom STT model kind: " +
+                                                          std::string(SttModelKindToString(kind)))
+                  : SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
+                                    "No compatible model type detected in " + config.modelDir);
+  }
+  if (const auto textError =
+          CheckSttTextOptions(kind, config.paths, config.hotwordsFile, config.modelingUnit, config.bpeVocab)) {
+    return SoInitError::Invalid(textError->key, textError->message);
   }
   // Context binaries that are no files fail here, before an engine is released or loaded.
   if (!config.paths.qnn.Empty()) {

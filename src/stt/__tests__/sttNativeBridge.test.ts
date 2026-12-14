@@ -163,6 +163,29 @@ describe('sttNativeBridge', () => {
     });
   });
 
+  it('buildStreamingSttInitBridgeOptions forwards quantization for auto init only when set', async () => {
+    const withQuantization = await buildStreamingSttInitBridgeOptions(
+      {
+        modelSource: { kind: 'fs', path: '/models/stream' },
+        modelType: 'transducer',
+        quantization: 'int8',
+      },
+      'transducer'
+    );
+    expect(withQuantization).toMatchObject({
+      initMode: 'auto',
+      quantization: 'int8',
+    });
+    const without = await buildStreamingSttInitBridgeOptions(
+      {
+        modelSource: { kind: 'fs', path: '/models/stream' },
+        modelType: 'transducer',
+      },
+      'transducer'
+    );
+    expect(without).not.toHaveProperty('quantization');
+  });
+
   it('buildStreamingSttInitBridgeOptions passes modelingUnit and bpeVocab for custom init', async () => {
     const bridge = await buildStreamingSttInitBridgeOptions(
       {

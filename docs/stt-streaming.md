@@ -229,9 +229,9 @@ All defaults and range rules are applied once in native code, identically on And
 | `dither` | number ≥ 0, default 0.0 (accepted, no runtime effect) |
 | `blankPenalty` | any number, negative values included, default 0.0 |
 
-An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched (see [Endpoint tuning](#endpoint-tuning) for the number rules). With `initMode: 'auto'`, `quantization` is honoured on both platforms.
+An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched (see [Endpoint tuning](#endpoint-tuning) for the number rules). With `initMode: 'auto'`, `quantization` is honoured on both platforms. The text options (`decodingMethod`, `provider`, `hotwordsFile`, `ruleFsts`, `ruleFars`, `modelingUnit`, `bpeVocab`) are trimmed of surrounding whitespace on both platforms; a blank value is an unset one (the default applies). A `modelingUnit` that is unknown, or a BPE unit without a `bpeVocab` (the option or the `bpe.vocab` of the model), is an invalid option as well.
 
-**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); its running pipeline is stopped first. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (a pipeline start) rejects with `STT_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create or destroy of an id while another one of it runs, or while a running use of the old engine does not end within 10 s, rejects with `STT_INSTANCE_BUSY` and leaves the engine as it was.
+**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); its running pipeline is stopped first. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (a pipeline start) rejects with `STT_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create of an id while another create of it runs, or while a running use of the old engine does not end within 10 s, rejects with `STT_INSTANCE_BUSY` and leaves the engine as it was. A destroy never waits and is never busy.
 
 ### `engine.transcribe(audioIn, textOut, options?)`
 
@@ -251,7 +251,7 @@ const pipeline = await engine.transcribe(audioIn, textOut, { chunkSize: 3200 });
 
 ### `engine.destroy()`
 
-Stops any active pipeline and unloads the native online engine instance.
+Stops any active pipeline, drops the instance at once (a later use of the id rejects with `STT_INSTANCE_NOT_FOUND`) and resolves without waiting; the native online engine is released when its last running use ends.
 
 ```ts
 destroy(): Promise<void>;
@@ -399,9 +399,9 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_OUT_OF_MEMORY` | Not enough memory to load the model at `createStreamingStt`, or while a pipeline runs. At create it ends the attempt list. |
-| `STT_INVALID_ARGUMENT` | An init option that is not usable (see `createStreamingStt`); custom model paths or `customConfig` values are incomplete or not file sources; a pipeline `chunkSize` that is not whole or too large; an empty or missing `instanceId` on create and on a pipeline start (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
+| `STT_INVALID_ARGUMENT` | An init option that is not usable (see `createStreamingStt`), among them a `modelingUnit` that is unknown or needs a `bpeVocab` that is missing (message prefix `STT_MODELING_UNIT_INVALID` / `STT_BPE_VOCAB_REQUIRED`); custom model paths or `customConfig` values are incomplete or not file sources; a pipeline `chunkSize` that is not whole or too large; an empty or missing `instanceId` on create and on a pipeline start (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
 | `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed, or its re-init failed (the id stays registered without an engine); a `transcribe` (pipeline start) on it rejects with this code on both platforms |
-| `STT_INSTANCE_BUSY` | A create or destroy of the same instance id already runs, or a running use of its engine did not end within the wait: nothing was released or loaded, the engine is still usable |
+| `STT_INSTANCE_BUSY` | A create of the same instance id already runs, or a running use of its engine did not end within the wait of a re-create: nothing was released or loaded, the engine is still usable. A destroy is never busy |
 | `STT_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is missing, unknown or released |
 | `STT_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
 | `STT_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |

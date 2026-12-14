@@ -282,3 +282,16 @@ TEST(SttOfflineConfig, OnlyTheOfflineKindsHaveAConfig) {
   EXPECT_FALSE(sherpaonnx::OfflineConfigSupportsKind(sherpaonnx::SttModelKind::kUnknown));
   EXPECT_FALSE(sherpaonnx::OfflineConfigSupportsKind(sherpaonnx::SttModelKind::kToneCtc));
 }
+
+// The resolve step asks OfflineConfigSupportsKind; the config build is the authority: for every
+// kind of the table the two agree (a kind the build refuses is a kind the resolve step refuses).
+TEST(SttOfflineConfig, SupportsKindAgreesWithTheConfigBuild) {
+  for (int k = 0; k < 64; ++k) {
+    const auto kind = static_cast<sherpaonnx::SttModelKind>(k);
+    sherpa_onnx::cxx::OfflineRecognizerConfig config;
+    const bool built = !sherpaonnx::FillOfflineModelConfig(kind, sherpaonnx::SttModelPaths{},
+                                                           sherpaonnx::SttOfflineConfigOptions{}, &config)
+                            .has_value();
+    EXPECT_EQ(sherpaonnx::OfflineConfigSupportsKind(kind), built) << k;
+  }
+}

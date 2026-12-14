@@ -51,9 +51,11 @@ OnlineSttLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
 }
 
 /**
- * The lease of a stream call, or none without a throw: a stream call of a live pipeline that
- * races a destroy (the registry has closed the id, the pipeline is being stopped) is a no-op
- * instead of an exception on the worker thread.
+ * The lease of a stream release, or none without a throw: the engine owns its streams, so a
+ * release after the destroy has nothing left to do. Every other stream call of a live pipeline
+ * uses AcquireOrThrow: a call that races a destroy or re-init (the registry has closed the id,
+ * the pipeline is being stopped) throws STT_INSTANCE_NOT_FOUND, which ends the worker quietly as
+ * stopped (SttPipelineWorker) instead of looping on no-ops.
  */
 OnlineSttLease LeaseOrNone(JNIEnv* env, jstring instanceId) {
   return g_online_stt.acquire(JStringToUtf8(env, instanceId));
@@ -203,7 +205,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jint sampleRate, jfloatArray samples) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
@@ -217,7 +219,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineStream InputFinished", [&] {
@@ -229,7 +231,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
   bool ready = false;
@@ -244,7 +246,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Decode", [&] {
@@ -256,13 +258,14 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;  // STT_INSTANCE_NOT_FOUND is pending
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
 
   sherpaonnx::OnlineSttStreamResult result;
-  if (inst) {
+  {
     const std::string sid = JStringToUtf8(env, streamId);
     if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer GetResult", [&] {
           result = inst->getResult(sid);
@@ -319,7 +322,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
   bool endpoint = false;
@@ -334,7 +337,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Reset", [&] {
@@ -353,15 +356,15 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeReleaseStream(
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetTailPadSamples(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = LeaseOrNone(env, instanceId);
+  auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return 0;
   return static_cast<jint>(inst->tailPadSamples());
 }
 
-// Destroy: the registry closes the id, `quiesce.run()` stops its live pipeline, the uses drain,
-// the engine is released and the id dropped (an uninitialized id too). An unknown id is a no-op;
-// throws STT_INVALID_ARGUMENT for a blank id and STT_INSTANCE_BUSY when an init of the id runs or
-// a use did not end in time (the engine stays usable then).
+// Destroy, deferred-free: the id is gone at once (a new use is STT_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy. An unknown id is a no-op; throws
+// STT_INVALID_ARGUMENT for a blank id.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {

@@ -2,6 +2,7 @@ package com.sherpaonnx.livePipeline
 
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.segment.engine.SegmentationEngineRegistry
@@ -134,6 +135,13 @@ internal abstract class OfflineLivePipelineWorker(
 
   /** True for a module-typed out-of-memory throwable beyond the shared native and Java cases. */
   protected open fun isModuleOutOfMemory(e: Throwable): Boolean = false
+
+  /**
+   * True when [e] says the engine of the pipeline is gone (destroyed or re-initialized under the
+   * worker: the registry closed the id before the stop reaches it). The worker then ends quietly
+   * as stopped (no error, completion reason `stopped`), the same as every live worker.
+   */
+  protected open fun isEngineGone(e: Throwable): Boolean = false
 
   protected abstract fun onSegmentCommitted(segment: CommittedSegmentRef)
 
@@ -416,6 +424,12 @@ internal abstract class OfflineLivePipelineWorker(
       chunksProcessed += 1
       unitsRead += drained.unitsRead
     } catch (e: Throwable) {
+      if (isEngineGone(e)) {
+        StreamingPipelineRegistry.noteStopped(pipelineId)
+        failedFatally = true  // no later segment runs; no error is recorded
+        stop()
+        return
+      }
       // A refused write: a released output fails the pipeline, a finalized one ends it normally.
       when (val refusal = liveOutputs().refusal(e)) {
         is OutputRefusal.Gone -> {

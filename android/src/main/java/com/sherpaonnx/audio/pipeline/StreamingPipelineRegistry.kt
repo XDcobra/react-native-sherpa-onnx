@@ -277,6 +277,17 @@ object StreamingPipelineRegistry {
     }
   }
 
+  /**
+   * A worker whose engine was destroyed or re-initialized under it ends by itself: this records
+   * the end as a stop (completion reason `stopped`, no error), without joining the worker (it is
+   * called from the worker's own thread). A no-op for a pipeline that is not registered.
+   */
+  fun noteStopped(pipelineId: String) {
+    val worker = pipelines[pipelineId] ?: return
+    stopRequested.putIfAbsent(pipelineId, StopRequest(null, null, null))
+    if (isCompletionHandled(worker)) stopRequested.remove(pipelineId)
+  }
+
   fun flush(pipelineId: String): CompletableFuture<Unit> {
     val worker = pipelines[pipelineId]
       ?: return notFoundOrFinished(pipelineId, forFlush = true)

@@ -83,13 +83,12 @@ static SttQnnPaths qnnPathsOf(const std::unordered_map<std::string, std::string>
 /**
  * Sets how hotwords are tokenized. A non-empty `bpeVocab` wins over the one in `paths`; the one in
  * `paths` (custom config or found in the model directory) is used only for a BPE modeling unit.
- * Returns false with `error` set when the unit is unknown or its BPE vocabulary is missing.
+ * The values were checked before (ResolveOnlineSttInit: CheckHotwordsModelingUnit).
  */
-static bool applyHotwordsModelingUnit(
+static void applyHotwordsModelingUnit(
     const std::unordered_map<std::string, std::string>& paths,
     const std::string& requestedUnit, const std::string& bpeVocab,
-    bool hasHotwords, sherpa_onnx::cxx::OnlineModelConfig& modelConfig,
-    std::string& error) {
+    bool hasHotwords, sherpa_onnx::cxx::OnlineModelConfig& modelConfig) {
   if (!bpeVocab.empty()) {
     modelConfig.bpe_vocab = bpeVocab;
   }
@@ -103,29 +102,15 @@ static bool applyHotwordsModelingUnit(
     modelingUnit = AutoHotwordsModelingUnit(modelConfig.tokens, vocab);
   }
   if (modelingUnit.empty()) {
-    return true;
+    return;
   }
   const bool needsBpe =
       modelingUnit == "bpe" || modelingUnit == "cjkchar+bpe";
-  if (!needsBpe && modelingUnit != "cjkchar") {
-    error =
-        "STT_MODELING_UNIT_INVALID: modelingUnit must be 'cjkchar', 'bpe' or "
-        "'cjkchar+bpe', got '" +
-        modelingUnit + "'";
-    return false;
-  }
   if (needsBpe && modelConfig.bpe_vocab.empty()) {
     auto it = paths.find("bpeVocab");
     if (it != paths.end()) modelConfig.bpe_vocab = it->second;
   }
-  if (needsBpe && modelConfig.bpe_vocab.empty()) {
-    error = "STT_BPE_VOCAB_REQUIRED: modelingUnit '" + modelingUnit +
-            "' needs bpeVocab (the model's bpe.vocab); none was given or "
-            "found in the model directory";
-    return false;
-  }
   modelConfig.modeling_unit = modelingUnit;
-  return true;
 }
 
 static bool GuardOnlineTransducerPaths(
@@ -234,12 +219,8 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   if (!applyOnlineModelPathsToConfig(paths, modelType, config, result.error)) {
     return result;
   }
-  if (!applyHotwordsModelingUnit(paths, settings.modelingUnit, settings.bpeVocab,
-                                 !hotwordsFile.empty(), config.model_config,
-                                 result.error)) {
-    LOGE("%s", result.error.c_str());
-    return result;
-  }
+  applyHotwordsModelingUnit(paths, settings.modelingUnit, settings.bpeVocab,
+                            !hotwordsFile.empty(), config.model_config);
   // Upstream calls exit(-1) when the encoder metadata does not match the model
   // class it picks. Check the metadata first and return a coded error instead.
   int32_t encoderChunkFrames = 0;
@@ -348,8 +329,8 @@ OnlineSttWrapper::~OnlineSttWrapper() { unload(); }
 OnlineSttInitResult OnlineSttWrapper::initialize(const OnlineSttEngineConfig& config) {
   OnlineSttInitResult result;
   if (const std::string broken = OnlineSttEngineConfigInvariants(config); !broken.empty()) {
+    // A broken invariant is an internal error (a caller built the config wrongly), not an option.
     result.error = broken;
-    result.errorCode = kSttErrorInvalidArgument;
     LOGE("%s", result.error.c_str());
     return result;
   }

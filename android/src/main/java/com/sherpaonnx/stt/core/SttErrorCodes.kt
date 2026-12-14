@@ -17,6 +17,12 @@ object SttErrorCodes {
   const val STT_OUT_OF_MEMORY = "STT_OUT_OF_MEMORY"
   const val INTERNAL_ERROR = "STT_INTERNAL_ERROR"
   const val DESTROY_FAILED = "STT_DESTROY_FAILED"
+  /**
+   * The native code of a use of an instance without a usable engine (the shared C++ code row).
+   * A live worker that gets it from a native call ends quietly: its engine was destroyed or
+   * re-initialized under it, and the pipeline is being stopped.
+   */
+  const val INSTANCE_NOT_FOUND = "STT_INSTANCE_NOT_FOUND"
 
   const val STT_DEFAULT_SLICE_COUNT = 1024
   const val STT_MAX_SLICE_COUNT = 16384

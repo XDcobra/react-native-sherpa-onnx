@@ -197,15 +197,16 @@ TEST(VadInitResolve, CustomInitRules) {
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   EXPECT_EQ(e.message, "option 'modelType' must be silero_vad or ten_vad");
   // Paths are required (an invalid option; a blank path is dropped, so none is left); a missing
-  // model path among others is a model error through the shared message.
+  // model path among others is an invalid option too (as the TS validation), with the shared message.
   e = ResolveVadInit(Custom("silero_vad"), {}, &c);
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   EXPECT_EQ(e.key, "modelPaths");
   e = ResolveVadInit(Custom("silero_vad"), Opts({{"model", S("   ")}}), &c);
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   e = ResolveVadInit(Custom("silero_vad"), Opts({{"tokens", S("/t")}}), &c);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kModel);
-  EXPECT_STREQ(kVadCodes.codeFor(e.kind), "VAD_INIT_FAILED");
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelPaths");
+  EXPECT_STREQ(kVadCodes.codeFor(e.kind), "VAD_INVALID_ARGUMENT");
   EXPECT_EQ(e.message, "Silero VAD: missing required paths in modelPaths: model");
   // The type is read with the kind table rule (case, spacing) and written canonically.
   e = ResolveVadInit(Custom(" TEN_VAD "), Opts({{"model", S(" /m/t.onnx ")}}), &c);

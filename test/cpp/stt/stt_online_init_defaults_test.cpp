@@ -275,10 +275,11 @@ TEST(OnlineSttInitResolve, CustomInitRules) {
   e = ResolveOnlineSttInit(Custom(), {}, &c);
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   EXPECT_EQ(e.key, "modelPaths");
-  // Missing paths among others: a model error through the shared message.
+  // Missing paths among others: an invalid option (as the TS validation) with the shared message.
   e = ResolveOnlineSttInit(Custom(), Opts({{"encoder", S("/e")}, {"tokens", S("/t")}}), &c);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kModel);
-  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INIT_FAILED");
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelPaths");
+  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INVALID_ARGUMENT");
   EXPECT_NE(e.message.find("missing required paths in modelPaths: "), std::string::npos) << e.message;
   // The type is read with the kind table rule and written canonically (ctc is zipformer2_ctc).
   e = ResolveOnlineSttInit(Custom({{"modelType", S(" CTC ")}}), Opts({{"model", S("/m/m.onnx")}, {"tokens", S("/t")}}),
@@ -392,4 +393,23 @@ TEST(OnlineSttInitResolve, ChunkSizeNonWholeOrTooLargeIsRejected) {
   EXPECT_FALSE(sherpaonnx::ResolveOnlineSttChunkSize(480001, 16000, &out));
   EXPECT_TRUE(sherpaonnx::ResolveOnlineSttChunkSize(480001, 24000, &out));
   EXPECT_NE(sherpaonnx::StreamingChunkSizeMessage(16000).find("480000"), std::string::npos);
+}
+
+// ---- hotwords tokenization: value checks at resolve time (no load, nothing released) ---------------
+
+TEST(OnlineSttInitResolve, ModelingUnitValuesAreChecked) {
+  SoInitError e = Error(Custom({{"modelingUnit", S("phone")}}));
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelingUnit");
+  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INVALID_ARGUMENT");
+  EXPECT_NE(e.message.find("STT_MODELING_UNIT_INVALID"), std::string::npos) << e.message;
+  e = Error(Custom({{"modelingUnit", S("bpe")}}));
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_NE(e.message.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << e.message;
+  // The option or the vocabulary of the model paths satisfies a BPE unit; a CJK unit needs none.
+  EXPECT_FALSE(Error(Custom({{"modelingUnit", S("cjkchar+bpe")}, {"bpeVocab", S("/m/b.vocab")}})).failed());
+  OptionMap withVocab = kTransducerPaths;
+  withVocab["bpeVocab"] = S("/m/b.vocab");
+  EXPECT_FALSE(Error(Custom({{"modelingUnit", S("bpe")}}), withVocab).failed());
+  EXPECT_FALSE(Error(Custom({{"modelingUnit", S("cjkchar")}})).failed());
 }

@@ -103,6 +103,11 @@ internal class SherpaOnnxOnlineSttHelper(
     options: ReadableMap,
     promise: Promise
   ) {
+    // The id rule first (the same as the shared C++): before a content URI is turned into a file.
+    if (instanceId.isBlank()) {
+      promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+      return
+    }
     val optionMap = typedOptionMap(options, setOf("modelPaths"))
     resolveUriOptions(optionMap)
     val modelPaths = options
@@ -120,7 +125,7 @@ internal class SherpaOnnxOnlineSttHelper(
         Runnable { livePipelines.stopActive(instanceId) },
       ) as? HashMap<String, Any>
       if (raw == null) {
-        promise.reject(SttErrorCodes.INTERNAL_ERROR, "Online STT init returned no result")
+        promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init returned no result")
         return
       }
       if (raw["success"] as? Boolean != true) {
@@ -128,7 +133,7 @@ internal class SherpaOnnxOnlineSttHelper(
         Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject $err")
         ProviderErrors.rejectInitFailure(
           promise,
-          raw["code"] as? String ?: SttErrorCodes.INTERNAL_ERROR,
+          raw["code"] as? String ?: SttErrorCodes.INIT_FAILED,
           err,
           ProviderErrors.reportOf(raw),
         )
@@ -147,14 +152,14 @@ internal class SherpaOnnxOnlineSttHelper(
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory to load the speech-to-text model", e)
     } catch (e: Exception) {
       Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject ${e.message}", e)
-      promise.reject(SttErrorCodes.INTERNAL_ERROR, "Online STT init failed: ${e.message}", e)
+      promise.reject(SttErrorCodes.INIT_FAILED, "Online STT init failed: ${e.message}", e)
     }
   }
 
   fun destroyStreamingStt(instanceId: String, promise: Promise) {
     try {
-      // Native closes the id first (no new use), then runs the pipeline stop, waits for the uses
-      // and releases the engine; busy (an init of the id, or a use that did not end) keeps it.
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
       nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {

@@ -5032,7 +5032,14 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
  *   (`setSttConfig`, `transcribe`, a live start, a streaming pipeline start) answers
  *   `STT_INSTANCE_NOT_FOUND` (the streaming start no longer `STT_PIPELINE_INSTANCE_NOT_FOUND`),
  *   and a later successful init of the same id works again;
- * - a blank id is `STT_INVALID_ARGUMENT`, an unknown id `STT_INSTANCE_NOT_FOUND`.
+ * - a blank id is `STT_INVALID_ARGUMENT` (on an init too), an unknown id `STT_INSTANCE_NOT_FOUND`;
+ * - `quantization` is honoured on an auto init (offline: the detect echoes the chosen files;
+ *   streaming: the option is forwarded and the model loads with each preference);
+ * - the effective options echo back (the offline init reports its decoding method), the offline
+ *   text options are checked at init (`hotwordsFile` on a kind without hotwords and an unknown
+ *   `modelingUnit` reject with `STT_INVALID_ARGUMENT`), `setConfig` rejects a value that is not
+ *   usable with `STT_INVALID_ARGUMENT` and keeps a negative `blankPenalty`;
+ * - every streaming option loads once.
  * The same codes on both platforms. The QNN rows (`qnn_engine_*`) keep their expectations.
  */
 async function sttInitChecks(): Promise<CaseResult[]> {
@@ -5130,6 +5137,240 @@ async function sttInitChecks(): Promise<CaseResult[]> {
       'STT_INVALID_ARGUMENT'
     );
   }
+
+  // quantization is honoured on an auto init: the detect (the one the init runs) echoes the files
+  // it picks; the init loads with each preference, offline and streaming.
+  for (const [quant, fragment] of [
+    ['int8', '.int8.'],
+    ['fp32', ''],
+  ] as const) {
+    try {
+      const detected = await detectSttModel(offlineSource, {
+        modelType: 'auto',
+        quantization: quant,
+      });
+      const encoder = String(
+        (detected.paths as Record<string, string> | undefined)
+          ?.whisperEncoder ?? ''
+      );
+      cases.push({
+        name: `stt_init_quantization_${quant}_is_honoured_on_auto_init`,
+        ok:
+          encoder.length > 0 &&
+          (quant === 'int8'
+            ? encoder.includes(fragment)
+            : !encoder.includes('.int8.')),
+        encoder,
+      });
+    } catch (e) {
+      cases.push({
+        name: `stt_init_quantization_${quant}_is_honoured_on_auto_init`,
+        ok: false,
+        code: codeOf(e),
+      });
+    }
+    await load(`stt_init_quantization_${quant}_loads`, { quantization: quant });
+    let streamEngine:
+      | Awaited<ReturnType<typeof createStreamingStt>>
+      | undefined;
+    try {
+      streamEngine = await createStreamingStt({
+        modelSource: streamingSource,
+        modelType: 'auto',
+        quantization: quant,
+      } as Parameters<typeof createStreamingStt>[0]);
+      cases.push({
+        name: `stt_stream_init_quantization_${quant}_loads`,
+        ok: true,
+      });
+    } catch (e) {
+      cases.push({
+        name: `stt_stream_init_quantization_${quant}_loads`,
+        ok: false,
+        code: codeOf(e),
+      });
+    } finally {
+      await streamEngine?.destroy().catch(() => undefined);
+    }
+  }
+
+  // Effective options: the offline init reports the decoding method it runs (no hotwords: greedy).
+  // Hotwords on a model kind without hotwords, and an unknown modeling unit, are invalid options.
+  const hotwordsFile = `${baseDir()}/stt-hotwords-check.txt`;
+  await writeFile(hotwordsFile, 'hello world\n', 'utf8');
+  try {
+    const detected = await detectSttModel(offlineSource, {
+      modelType: 'auto',
+      quantization: 'int8',
+    });
+    const whisperPaths = (detected.paths ?? {}) as Record<string, string>;
+    const echoOptions = (extra = {}) => ({
+      initMode: 'custom',
+      modelType: 'whisper',
+      modelPaths: whisperPaths,
+      ...extra,
+    });
+    const echoId = 'stt-init-echo-check';
+    const echo = await native.initializeStt(echoId, echoOptions()).then(
+      (r: { decodingMethod?: string }) => r,
+      (e: unknown) => ({ decodingMethod: codeOf(e) })
+    );
+    cases.push({
+      name: 'stt_init_effective_decoding_method_is_echoed',
+      ok: echo.decodingMethod === 'greedy_search',
+      got: echo.decodingMethod,
+    });
+    const hotwordsOnWhisper = await native
+      .initializeStt(echoId, echoOptions({ hotwordsFile }))
+      .then(
+        () => ({ code: 'resolved', message: '' }),
+        (e: unknown) => ({
+          code: codeOf(e),
+          message: String((e as { message?: unknown })?.message ?? ''),
+        })
+      );
+    // Resolved before any release: the engine of the id answers afterwards.
+    const keptAfterHotwords = await outcome(native.setSttConfig(echoId, {}));
+    cases.push({
+      name: 'stt_init_hotwords_on_a_kind_without_hotwords_rejects',
+      ok:
+        hotwordsOnWhisper.code === 'STT_INVALID_ARGUMENT' &&
+        hotwordsOnWhisper.message.includes('STT_HOTWORDS_UNSUPPORTED') &&
+        keptAfterHotwords === 'resolved',
+      hotwordsOnWhisper,
+      keptAfterHotwords,
+    });
+    const unknownUnit = await outcome(
+      native.initializeStt(echoId, echoOptions({ modelingUnit: 'phone' }))
+    );
+    cases.push({
+      name: 'stt_init_unknown_modeling_unit_rejects',
+      ok: unknownUnit === 'STT_INVALID_ARGUMENT',
+      got: unknownUnit,
+    });
+    const missingFst = await outcome(
+      native.initializeStt(
+        echoId,
+        echoOptions({ ruleFsts: '/nonexistent/stt-rule-check/itn.fst' })
+      )
+    );
+    cases.push({
+      name: 'stt_init_rule_fsts_missing_file_does_not_load',
+      ok: missingFst !== 'resolved',
+      got: missingFst,
+    });
+    // setConfig: a value that is not usable rejects; a negative blank penalty is a value.
+    const badConfig = await outcome(
+      native.setSttConfig(echoId, { maxActivePaths: 1.5 })
+    );
+    const negativeBlank = await outcome(
+      native.setSttConfig(echoId, { blankPenalty: -0.5 })
+    );
+    cases.push({
+      name: 'stt_set_config_invalid_value_rejects_and_negative_blank_penalty_passes',
+      ok: badConfig === 'STT_INVALID_ARGUMENT' && negativeBlank === 'resolved',
+      badConfig,
+      negativeBlank,
+    });
+    // A blank id on an init is an invalid argument (checked before the options).
+    const blankInit = await outcome(native.initializeStt('  ', echoOptions()));
+    cases.push({
+      name: 'stt_init_blank_id_is_invalid_argument',
+      ok: blankInit === 'STT_INVALID_ARGUMENT',
+      got: blankInit,
+    });
+    // A destroy resolves at once (never busy): the id is gone for every later use, and a second
+    // destroy of it is a no-op.
+    const destroyed = await outcome(native.destroyStt(echoId));
+    const afterDestroy = await outcome(native.setSttConfig(echoId, {}));
+    const destroyedAgain = await outcome(native.destroyStt(echoId));
+    cases.push({
+      name: 'stt_destroy_resolves_at_once_and_the_id_is_gone',
+      ok:
+        destroyed === 'resolved' &&
+        afterDestroy === 'STT_INSTANCE_NOT_FOUND' &&
+        destroyedAgain === 'resolved',
+      destroyed,
+      afterDestroy,
+      destroyedAgain,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_init_effective_options_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+
+  // Streaming: every public option once (the rule and the files that need a real FST are left out).
+  const streamingOptions: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['enable_endpoint', { enableEndpoint: false }],
+    ['decoding_method', { decodingMethod: 'greedy_search' }],
+    ['max_active_paths', { maxActivePaths: 6 }],
+    ['hotwords_score_negative', { hotwordsScore: -1.5 }],
+    ['blank_penalty_negative', { blankPenalty: -0.5 }],
+    ['dither', { dither: 0.5 }],
+    ['modeling_unit', { modelingUnit: 'cjkchar' }],
+    [
+      'endpoint_rules',
+      {
+        endpointConfig: {
+          rule1: {
+            mustContainNonSilence: false,
+            minTrailingSilenceMs: 2400,
+            minUtteranceLengthMs: 0,
+          },
+          rule2: {
+            mustContainNonSilence: true,
+            minTrailingSilenceMs: 1200,
+            minUtteranceLengthMs: 300,
+          },
+          rule3: {
+            mustContainNonSilence: false,
+            minTrailingSilenceMs: 0,
+            minUtteranceLengthMs: 15000,
+          },
+        },
+      },
+    ],
+    ['hotwords_file', { hotwordsFile, decodingMethod: 'modified_beam_search' }],
+  ];
+  for (const [name, extra] of streamingOptions) {
+    let streamEngine:
+      | Awaited<ReturnType<typeof createStreamingStt>>
+      | undefined;
+    try {
+      streamEngine = await createStreamingStt({
+        modelSource: streamingSource,
+        modelType: 'auto',
+        ...extra,
+      } as Parameters<typeof createStreamingStt>[0]);
+      cases.push({ name: `stt_stream_init_option_${name}_loads`, ok: true });
+    } catch (e) {
+      cases.push({
+        name: `stt_stream_init_option_${name}_loads`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await streamEngine?.destroy().catch(() => undefined);
+    }
+  }
+  await rejects(
+    'stt_stream_init_unknown_modeling_unit_rejects',
+    () =>
+      createStreamingStt({
+        modelSource: streamingSource,
+        modelType: 'auto',
+        modelingUnit: 'phone',
+      } as unknown as Parameters<typeof createStreamingStt>[0]),
+    'STT_INVALID_ARGUMENT'
+  );
 
   // Offline re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
   let engine: Awaited<ReturnType<typeof createStt>> | undefined;
@@ -5308,6 +5549,14 @@ async function sttInitChecks(): Promise<CaseResult[]> {
         0
       )
     );
+    const blankInit = await outcome(
+      native.initializeStreamingStt('  ', custom(modelPaths ?? {}))
+    );
+    cases.push({
+      name: 'stt_stream_init_blank_id_is_invalid_argument',
+      ok: blankInit === 'STT_INVALID_ARGUMENT',
+      got: blankInit,
+    });
     cases.push({
       name: 'stt_stream_instance_codes_blank_is_invalid_unknown_is_not_found',
       ok:

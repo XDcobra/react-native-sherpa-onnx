@@ -460,6 +460,32 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
+  fun aWorkerWhoseEngineWentAwayEndsAsStoppedWithoutAnError() {
+    val done = CountDownLatch(1)
+    val completions = CopyOnWriteArrayList<StreamingPipelineCompletion>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_engine_gone")
+    StreamingPipelineRegistry.registerAndStart(worker) { c ->
+      completions.add(c)
+      done.countDown()
+    }
+    // The worker's own thread notes the end (no join) and finishes with no error recorded.
+    StreamingPipelineRegistry.noteStopped("pipe_engine_gone")
+    worker.allowFinish()
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals(1, completions.size)
+    assertEquals("stopped", completions[0].reason)
+    assertNull(completions[0].error)
+    assertNull(completions[0].errorCode)
+  }
+
+  @Test
+  fun noteStoppedOfAnUnknownPipelineIsANoOp() {
+    StreamingPipelineRegistry.noteStopped("pipe_never_registered")
+    assertNull(StreamingPipelineRegistry.get("pipe_never_registered"))
+  }
+
+  @Test
   fun stopRequest_isDroppedOnceCompletionCleanupFinished() {
     val done = CountDownLatch(1)
     StreamingPipelineRegistry.completionPoster = { block -> block() }

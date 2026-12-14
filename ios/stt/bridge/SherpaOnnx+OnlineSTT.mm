@@ -220,7 +220,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
     int32_t resolvedChunkSize = 0;
     if (!sherpaonnx::ResolveOnlineSttChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0,
                                                modelSampleRate, &resolvedChunkSize)) {
-        reject(@"STT_INVALID_ARGUMENT",
+        reject([NSString stringWithUTF8String:sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption)],
                [NSString stringWithUTF8String:sherpaonnx::StreamingChunkSizeMessage(modelSampleRate).c_str()],
                nil);
         return;
@@ -359,9 +359,9 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
     SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
     const std::string key = OnlineSttInstanceIdOf(instanceId);
     @try {
-        // The registry closes the id (no new use), stops its live pipeline, waits for the uses and
-        // releases the engine; an uninitialized id is dropped too, an unknown one is a no-op. Busy
-        // (an init of the id runs, or a use did not end in time) keeps the engine.
+        // Deferred-free: the id is gone at once (no new use), its live pipeline is stopped, and the
+        // engine is released when its last running use ends. Never waits, never busy; an
+        // uninitialized id is dropped too, an unknown one is a no-op.
         const sherpaonnx::SoRegistryStatus status =
             g_online_stt_engines.remove(key, [&] { StopOnlineSttPipelineForInstance(key); });
         if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {

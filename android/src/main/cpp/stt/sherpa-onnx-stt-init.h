@@ -9,8 +9,10 @@
  * kSttCodes (sherpa-onnx-stt-codes.h) turns it into the public code. The bridges only convert,
  * call the registry (common/init/SoEngineRegistry.h) and reject with the code row.
  *
- * What stays in SttWrapper::initialize (the load): the provider attempt list, the QNN pre-check,
- * apply, library pin and prepare hint, the hotwords and modeling unit checks of the config build.
+ * The value and kind checks of the text options (modeling unit, BPE vocabulary, hotwords for the
+ * kind, the hotwords file; CheckSttTextOptions) also run here, as an invalid option. What stays in
+ * SttWrapper::initialize (the load): the provider attempt list, the QNN pre-check, apply, library
+ * pin and prepare hint, the transducer metadata guard.
  *
  * setConfig changes decodingMethod, maxActivePaths, hotwordsFile, hotwordsScore, blankPenalty,
  * ruleFsts and ruleFars after init; ResolveSttSetConfig reads them with the same scalar rules.
@@ -27,6 +29,7 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-init-defaults.h"
 #include "sherpa-onnx-stt-model-options.h"
+#include "sherpa-onnx-stt-text-options.h"
 
 #include <cstdint>
 #include <string>
@@ -94,6 +97,7 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
 /** What a resolved config must satisfy; "" when it does. The wrapper rejects a config that does not. */
 inline std::string SttEngineConfigInvariants(const SttEngineConfig& config) {
   if (config.kind == SttModelKind::kUnknown) return "the STT engine config has no model kind";
+  if (!OfflineConfigSupportsKind(config.kind)) return "the STT engine config has a model kind without an offline config";
   if (config.numThreads < 1) return "the STT engine config needs numThreads >= 1";
   if (config.provider.empty()) return "the STT engine config needs a provider";
   return "";

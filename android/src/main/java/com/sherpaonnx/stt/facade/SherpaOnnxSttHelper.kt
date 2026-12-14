@@ -2,7 +2,6 @@ package com.sherpaonnx.stt.facade
 
 import com.sherpaonnx.errors.ProviderErrors
 import android.content.Context
-import android.os.HandlerThread
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -32,9 +31,6 @@ internal class SherpaOnnxSttHelper(
    */
   val livePipelines = InstancePipelines()
 
-  private val initThread = HandlerThread("stt-init").also { it.start() }
-  private val initHandler = android.os.Handler(initThread.looper)
-
   private val pathResolver = SttPathResolver(context)
 
   /** Throws a coded STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND when the id has no usable engine. */
@@ -44,12 +40,19 @@ internal class SherpaOnnxSttHelper(
    * A converter only: the shared C++ checks the id, resolves the options (stt/sherpa-onnx-stt-init.h:
    * envelope, rows, model options, detect or validate), re-inits the id in the engine registry and
    * names the code of a failure (the STT code row). Only a content URI is turned into a file here.
+   * Runs on the instance runner of the module (a create queues behind the earlier calls of its
+   * instance, as the streaming one and iOS do), not on a thread of its own.
    */
   fun initializeStt(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
+    // The id rule first (the same as the shared C++): before a content URI is turned into a file.
+    if (instanceId.isBlank()) {
+      promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+      return
+    }
     val optionMap = typedOptionMap(options, INIT_SKIP_KEYS)
     try {
       resolveUriOptions(optionMap, SttErrorCodes.INIT_FAILED)
@@ -73,59 +76,57 @@ internal class SherpaOnnxSttHelper(
     val qwen3 = typedModelOptionsBlock(modelOptions?.blockOrNull("qwen3Asr"))
     val cohere = typedModelOptionsBlock(modelOptions?.blockOrNull("cohereTranscribe"))
 
-    initHandler.post {
-      try {
-        Log.i(logTag, "[SherpaOnnx:init] stt Create start")
-        @Suppress("UNCHECKED_CAST")
-        val raw = nativeInitialize(
-          instanceId,
-          optionMap,
-          modelPaths,
-          whisper,
-          senseVoice,
-          canary,
-          funasr,
-          qwen3,
-          cohere,
-          Runnable { livePipelines.stopActive(instanceId) },
-        ) as? HashMap<String, Any>
-        if (raw == null) {
-          promise.reject(SttErrorCodes.INIT_FAILED, "STT init returned no result")
-          return@post
-        }
-        if (raw["success"] as? Boolean != true) {
-          val err = raw["error"] as? String ?: "STT init failed"
-          Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
-          ProviderErrors.rejectInitFailure(
-            promise,
-            raw["code"] as? String ?: SttErrorCodes.INIT_FAILED,
-            err,
-            ProviderErrors.reportOf(raw),
-          )
-          return@post
-        }
-        Log.i(logTag, "[SherpaOnnx:init] stt Create ok")
-        val resultMap = Arguments.createMap()
-        resultMap.putBoolean("success", true)
-        resultMap.putString("executionProvider", ProviderErrors.executionProviderOf(raw))
-        ProviderErrors.putProviderAttempts(resultMap, ProviderErrors.reportOf(raw))
-        resultMap.putString("modelType", raw["modelType"] as? String ?: "")
-        resultMap.putString("decodingMethod", raw["decodingMethod"] as? String ?: "")
-        val detectedModelsArray = Arguments.createArray()
-        for (model in raw["detectedModels"] as? List<*> ?: emptyList<Any>()) {
-          val modelMap = model as? Map<*, *> ?: continue
-          val modelResultMap = Arguments.createMap()
-          modelResultMap.putString("type", modelMap["type"] as? String ?: "")
-          modelResultMap.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-          detectedModelsArray.pushMap(modelResultMap)
-        }
-        resultMap.putArray("detectedModels", detectedModelsArray)
-        promise.resolve(resultMap)
-      } catch (e: Exception) {
-        val errorMsg = "Exception creating recognizer: ${e.message ?: e.javaClass.simpleName}"
-        Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $errorMsg", e)
-        promise.reject(SttErrorCodes.INIT_FAILED, errorMsg, e)
+    try {
+      Log.i(logTag, "[SherpaOnnx:init] stt Create start")
+      @Suppress("UNCHECKED_CAST")
+      val raw = nativeInitialize(
+        instanceId,
+        optionMap,
+        modelPaths,
+        whisper,
+        senseVoice,
+        canary,
+        funasr,
+        qwen3,
+        cohere,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
+      if (raw == null) {
+        promise.reject(SttErrorCodes.INIT_FAILED, "STT init returned no result")
+        return
       }
+      if (raw["success"] as? Boolean != true) {
+        val err = raw["error"] as? String ?: "STT init failed"
+        Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          raw["code"] as? String ?: SttErrorCodes.INIT_FAILED,
+          err,
+          ProviderErrors.reportOf(raw),
+        )
+        return
+      }
+      Log.i(logTag, "[SherpaOnnx:init] stt Create ok")
+      val resultMap = Arguments.createMap()
+      resultMap.putBoolean("success", true)
+      resultMap.putString("executionProvider", ProviderErrors.executionProviderOf(raw))
+      ProviderErrors.putProviderAttempts(resultMap, ProviderErrors.reportOf(raw))
+      resultMap.putString("modelType", raw["modelType"] as? String ?: "")
+      resultMap.putString("decodingMethod", raw["decodingMethod"] as? String ?: "")
+      val detectedModelsArray = Arguments.createArray()
+      for (model in raw["detectedModels"] as? List<*> ?: emptyList<Any>()) {
+        val modelMap = model as? Map<*, *> ?: continue
+        val modelResultMap = Arguments.createMap()
+        modelResultMap.putString("type", modelMap["type"] as? String ?: "")
+        modelResultMap.putString("modelDir", modelMap["modelDir"] as? String ?: "")
+        detectedModelsArray.pushMap(modelResultMap)
+      }
+      resultMap.putArray("detectedModels", detectedModelsArray)
+      promise.resolve(resultMap)
+    } catch (e: Exception) {
+      val errorMsg = "Exception creating recognizer: ${e.message ?: e.javaClass.simpleName}"
+      Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $errorMsg", e)
+      promise.reject(SttErrorCodes.INIT_FAILED, errorMsg, e)
     }
   }
 
@@ -306,8 +307,8 @@ internal class SherpaOnnxSttHelper(
 
   fun destroyStt(instanceId: String, promise: Promise) {
     try {
-      // Native closes the id first (no new use), then runs the pipeline stop, waits for the uses
-      // and releases the engine; busy (an init of the id, or a use that did not end) keeps it.
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
       nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {

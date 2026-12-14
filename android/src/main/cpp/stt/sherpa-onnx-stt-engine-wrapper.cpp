@@ -278,19 +278,13 @@ SttInitializeResult SttWrapper::initialize(const SttEngineConfig& config) {
     result.success = false;
 
     if (const std::string broken = SttEngineConfigInvariants(config); !broken.empty()) {
+        // A broken invariant is an internal error (a caller built the config wrongly), not an option.
         result.error = broken;
-        result.errorCode = kSttErrorInvalidArgument;
         LOGE("%s", result.error.c_str());
         return result;
     }
 
     try {
-        if (!OfflineConfigSupportsKind(config.kind)) {
-            result.error = config.custom ? "Unsupported custom STT model kind"
-                                         : "No compatible model type detected in " + config.modelDir;
-            LOGE("%s", result.error.c_str());
-            return result;
-        }
         result = createFromPaths(config.kind, config.paths, MakeConfigOptions(config), config.provider,
                                  config.custom ? "stt custom" : "stt");
         if (!result.success) return result;

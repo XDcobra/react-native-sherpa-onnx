@@ -2,6 +2,7 @@
 #include "stt_online_test_init.h"
 #include "sherpa-onnx-stt-online-guard.h"
 
+#include "init/SoEngineRegistry.h"
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
 #include <cstdlib>
@@ -625,6 +626,68 @@ TEST(SttOnlineHost, InitStreamDecodeWithRealModel) {
   stt.releaseStream("host");
   stt.unload();
   EXPECT_FALSE(stt.isInitialized());
+}
+
+// The registry with the real model (see the offline test): busy under a held lease, replace on
+// re-init, uninitialized after a failed re-init, a destroy that resolves at once during a lease.
+TEST(SttOnlineHost, ReinitUnderLeasesWithTheRealModel) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  const std::string modelType = EnvOrEmpty("SHERPA_STT_ONLINE_TYPE");
+  const std::string tokens = EnvOrEmpty("SHERPA_STT_ONLINE_TOKENS");
+  if (modelType.empty() || tokens.empty() || !FileExists(tokens)) {
+    GTEST_SKIP() << "Set SHERPA_STT_ONLINE_TYPE + path env vars (see InitStreamDecodeWithRealModel)";
+  }
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.tokens = tokens;
+  paths.encoder = EnvOrEmpty("SHERPA_STT_ONLINE_ENCODER");
+  paths.decoder = EnvOrEmpty("SHERPA_STT_ONLINE_DECODER");
+  paths.joiner = EnvOrEmpty("SHERPA_STT_ONLINE_JOINER");
+  paths.model = EnvOrEmpty("SHERPA_STT_ONLINE_MODEL");
+
+  sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineSttWrapper> registry(std::chrono::milliseconds(200));
+  const auto load = [&](const sherpaonnx::OnlineSttModelPaths& p) {
+    return [&modelType, p](sherpaonnx::OnlineSttWrapper& engine) {
+      return online_test::InitCustom(engine, p, TestInitRequest(modelType, "greedy_search", "cpu", "", "")).success;
+    };
+  };
+  ASSERT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  const auto decodeSilence = [](sherpaonnx::OnlineSttWrapper& engine) {
+    ASSERT_TRUE(engine.createStream("host", ""));
+    std::vector<float> silence(1600, 0.f);
+    engine.acceptWaveform("host", 16000, silence.data(), silence.size());
+    while (engine.isReady("host")) engine.decode("host");
+    engine.releaseStream("host");
+  };
+  {
+    auto lease = registry.acquire("s");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kBusy);
+    EXPECT_TRUE(lease->isInitialized());
+    decodeSilence(*lease);
+  }
+  const sherpaonnx::OnlineSttWrapper* before = registry.acquire("s").get();
+  ASSERT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  EXPECT_NE(registry.acquire("s").get(), before);
+  sherpaonnx::OnlineSttModelPaths missing = paths;
+  missing.tokens = "/no/such/tokens.txt";
+  EXPECT_EQ(registry.reinit("s", load(missing)), sherpaonnx::SoRegistryStatus::kLoadFailed);
+  EXPECT_TRUE(registry.registered("s"));
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  EXPECT_FALSE(registry.acquire("s", &status));
+  EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+  ASSERT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  {
+    auto lease = registry.acquire("s");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.remove("s"), sherpaonnx::SoRegistryStatus::kOk);
+    EXPECT_FALSE(registry.acquire("s", &status));
+    EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+    EXPECT_TRUE(lease->isInitialized());
+    decodeSilence(*lease);
+  }
+  EXPECT_FALSE(registry.registered("s"));
 }
 
 // The attempt list: out of memory ends it and sets the code (see the offline test).
