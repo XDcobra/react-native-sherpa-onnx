@@ -70,6 +70,21 @@ Switches the debug OOM fault injection (see [memory-and-models.md](./memory-and-
 
 **Debug builds only.** The injection is not compiled into release builds: there the call does nothing and resolves `false`. It resolves `true` when the injection is available in this build.
 
+### `setDebugQnnSimulation(simulation)` and `getDebugQnnSimulation()`
+
+```ts
+function setDebugQnnSimulation(simulation: DebugQnnSimulation | null): Promise<boolean>;
+function getDebugQnnSimulation(): Promise<string>;
+```
+
+```ts
+await setDebugQnnSimulation({ soc: 'SM8650', manufacturer: 'QTI', api: 34, runtime: 'ok' });
+```
+
+Debug-only. Replaces the SoC facts `getQnnDeviceInfo` reads and the answer of `probeQnnRuntime` / `prepareQnnRuntime` (`soc`, `manufacturer`, `api`, `runtime`), so QNN code paths run without a Snapdragon. Resolves `true` when available (a debuggable Android app built without `NDEBUG`), `false` otherwise (release builds, iOS), and then nothing is simulated. `null` clears. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`, a native failure with `DIAGNOSTICS_QNN_SIMULATION_FAILED`. `getDebugQnnSimulation()` returns the spec in effect (`''` when off). See [execution-providers.md](./execution-providers.md#qnn-test-simulation).
+
+---
+
 ### `getDebugOomInjection()`
 
 ```ts

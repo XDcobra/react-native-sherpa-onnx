@@ -146,8 +146,18 @@ using GetProvidersFn = ErrorHandle (*)(const InterfaceProvider*** providers, uin
 // older tables may be shorter than the prefix above, so they are not read.
 constexpr uint32_t kMinCoreApiMinor = 24;
 
-#ifndef NDEBUG
+// The simulation is debug-only, the same rule as ort/OomInjection.h: never in a release build
+// (CMake defines SHERPAONNX_RELEASE_BUILD for those, and NDEBUG is set), on iOS only with DEBUG.
+#if !defined(NDEBUG) && (defined(__ANDROID__) || (defined(__APPLE__) && defined(DEBUG)) || \
+                         defined(SHERPAONNX_QNN_SIMULATION_HOST_TEST))
 #define SHERPAONNX_QNN_SIMULATION 1
+#endif
+
+#if defined(SHERPAONNX_QNN_SIMULATION) && defined(SHERPAONNX_RELEASE_BUILD)
+#error "The QNN simulation must not be compiled into a release build (NDEBUG is not defined)"
+#endif
+
+#ifdef SHERPAONNX_QNN_SIMULATION
 std::mutex g_sim_mutex;
 std::string g_sim_stage;
 #endif
@@ -162,6 +172,8 @@ std::string SimulationStage() {
 }
 
 std::mutex g_probe_mutex;
+// getenv/setenv of ADSP_LIBRARY_PATH are one read-modify-write: not interleaved with each other.
+std::mutex g_env_mutex;
 
 QnnRuntimeProbe Fail(const char* reason, const std::string& message) {
   QnnRuntimeProbe p;
@@ -321,12 +333,15 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
     return r;
   }
 
-  const std::string path =
-      ComposeAdspLibraryPath(options.skel_dir, options.native_library_dir, getenv("ADSP_LIBRARY_PATH"));
-  if (setenv("ADSP_LIBRARY_PATH", path.c_str(), 1) != 0) {
-    r.reason = "library_missing";
-    r.message = "ADSP_LIBRARY_PATH could not be set";
-    return r;
+  std::string path;
+  {
+    std::lock_guard<std::mutex> lock(g_env_mutex);
+    path = ComposeAdspLibraryPath(options.skel_dir, options.native_library_dir, getenv("ADSP_LIBRARY_PATH"));
+    if (setenv("ADSP_LIBRARY_PATH", path.c_str(), 1) != 0) {
+      r.reason = "adsp_path_failed";
+      r.message = "ADSP_LIBRARY_PATH could not be set";
+      return r;
+    }
   }
   r.adsp_library_path = path;
   LogInfo("QNN: ADSP_LIBRARY_PATH=%s", path);
@@ -340,9 +355,13 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
     r.message = options.backend_library + " cannot be loaded: " + error;
     return r;
   }
+  if (!r.system_loaded) {
+    r.reason = "system_library_missing";
+    r.message = options.system_library + " cannot be loaded: " + system_error;
+    return r;
+  }
   r.ok = true;
   r.reason = "ok";
-  if (!r.system_loaded) r.message = options.system_library + " cannot be loaded: " + system_error;
   return r;
 }
 
@@ -358,3 +377,26 @@ bool SetQnnRuntimeSimulation(const std::string& stage) {
 }
 
 }  // namespace sherpa_onnx
+
+// Optional layout check against the real headers: -DQNN_QAIRT_HEADERS and the QAIRT include/QNN
+// directory (test/cpp: -DSHERPA_ONNX_HOST_QAIRT_INCLUDE=...). Not built otherwise.
+#ifdef QNN_QAIRT_HEADERS
+#include <cstddef>
+
+#include "QnnInterface.h"
+namespace sherpa_onnx {
+namespace {
+static_assert(offsetof(InterfaceProvider, provider_name) == offsetof(QnnInterface_t, providerName), "providerName");
+static_assert(offsetof(InterfaceProvider, api_version) == offsetof(QnnInterface_t, apiVersion), "apiVersion");
+static_assert(offsetof(InterfaceProvider, v2) == offsetof(QnnInterface_t, QNN_INTERFACE_VER_NAME), "table");
+#define SHERPAONNX_ASSERT_QNN_OFFSET(field) \
+  static_assert(offsetof(InterfaceV2Prefix, field) == offsetof(QNN_INTERFACE_VER_TYPE, field), #field)
+SHERPAONNX_ASSERT_QNN_OFFSET(backendCreate);
+SHERPAONNX_ASSERT_QNN_OFFSET(backendGetBuildId);
+SHERPAONNX_ASSERT_QNN_OFFSET(backendFree);
+SHERPAONNX_ASSERT_QNN_OFFSET(deviceCreate);
+SHERPAONNX_ASSERT_QNN_OFFSET(deviceFree);
+#undef SHERPAONNX_ASSERT_QNN_OFFSET
+}  // namespace
+}  // namespace sherpa_onnx
+#endif

@@ -412,7 +412,14 @@ fi
 [ -n "$ORT_PREBUILT_ROOT" ] && [ -d "$ORT_PREBUILT_ROOT" ] && rm -rf "$ORT_PREBUILT_ROOT"
 
 # The Gradle build verifies this record (commit = the one the SDK records) before it uses the outputs.
-write_sherpa_build_info "$OUTPUT_BASE/BUILD_INFO.txt" "platform=android" "onnxruntime=$ONNXRUNTIME_VERSION" "qnn=$ENABLE_QNN"
+# With QNN, the QAIRT version the QNN support is compiled against (its sdk.yaml): the runtime
+# libraries the app ships must be this version or newer (and match the context binaries).
+QAIRT_INFO=()
+if [ "$ENABLE_QNN" = ON ]; then
+    QAIRT_VERSION="$(sed -n 's/^version: *//p' "$QNN_SDK_ROOT/sdk.yaml" 2>/dev/null | head -1)"
+    QAIRT_INFO=("qairt=${QAIRT_VERSION:-unknown}")
+fi
+write_sherpa_build_info "$OUTPUT_BASE/BUILD_INFO.txt" "platform=android" "onnxruntime=$ONNXRUNTIME_VERSION" "qnn=$ENABLE_QNN" "${QAIRT_INFO[@]}"
 echo "Build record: $OUTPUT_BASE/BUILD_INFO.txt"
 
 echo "Done. Prebuilts are in $OUTPUT_BASE/<abi>/lib/ and $OUTPUT_BASE/java/ (classes.jar [Kotlin] and/or classes-java.jar [Java])"

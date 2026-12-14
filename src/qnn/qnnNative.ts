@@ -28,6 +28,10 @@ export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
 /** Why the QNN runtime is or is not usable: the device reasons, then what the runtime itself says. */
 export type QnnRuntimeReason =
   | QnnDeviceReason
+  /** `ADSP_LIBRARY_PATH` could not be set. */
+  | 'adsp_path_failed'
+  /** `libQnnSystem.so` cannot be loaded (`libQnnHtp.so` is). */
+  | 'system_library_missing'
   /** `libQnnHtp.so` cannot be loaded: the app does not ship the Qualcomm libraries (or not this ABI). */
   | 'library_missing'
   /** The library loads but does not export `QnnInterface_getProviders`. */

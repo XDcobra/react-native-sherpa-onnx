@@ -53,6 +53,16 @@ class QnnDeviceTest {
   }
 
   @Test
+  fun simulation_belowApi31DoesNotReportTheRealSocFields() {
+    val sim = QnnDevice.Simulation.parse("api=30")!!
+    val f = QnnDevice.read(34, "QTI", "SM8650", sim)
+    assertEquals(30, f.androidApi)
+    assertNull(f.socManufacturer)
+    assertNull(f.socModel)
+    assertTrue(f.simulated)
+  }
+
+  @Test
   fun simulation_emptyIsNoSimulation() {
     assertNull(QnnDevice.Simulation.parse(null))
     assertNull(QnnDevice.Simulation.parse("  "))

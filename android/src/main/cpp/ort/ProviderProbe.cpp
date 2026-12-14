@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "ort/AcceleratorProbe.h"
-#include "ort/QnnRuntime.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"

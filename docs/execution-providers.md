@@ -42,7 +42,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
 | `coreml` | iOS 15.1+ | yes | `getCoreMlSupport` |
 | `nnapi` | Android API 27+ | yes | `getNnapiSupport` |
 | `xnnpack` | Android and iOS, wherever the ONNX Runtime build lists it | yes | `getXnnpackSupport` |
-| `qnn` | Android, Qualcomm Snapdragon with a Hexagon HTP | never creates an engine yet: in the sherpa-onnx speech recognizers that have a QNN implementation the attempt always ends `failed` / `create_failed`, because the sherpa-onnx C API the SDK links carries no QNN configuration (no backend library) and sherpa-onnx rejects `qnn` without one; the error text is generic and the sherpa-onnx log names the cause. `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions. See [QNN status](#qnn-status-and-runtime-libraries) | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
+| `qnn` | Android, Qualcomm Snapdragon with a Hexagon HTP | never creates an engine yet: in the sherpa-onnx speech recognizers that have a QNN implementation the attempt always ends `failed` / `create_failed`, because the sherpa-onnx C API the SDK links carries no QNN configuration (no backend library) and sherpa-onnx rejects `qnn` without one; the error text is generic and the sherpa-onnx log names the cause. `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions. See [QNN status](#qnn-status-and-runtime-libraries) | `getQnnSupport` (probes ONNX Runtime's QNN EP; its `hasAccelerator` is the [runtime probe](#probeqnnruntime)) |
 
 ```mermaid
 flowchart LR
@@ -335,7 +335,7 @@ function getQnnSupport(modelBase64?: string, provider?: string): Promise<Acceler
 const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
 ```
 
-Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. `hasAccelerator` is the answer of [`probeQnnRuntime`](#probeqnnruntime) (a backend and device can be created), not a symbol lookup. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
 
 ---
 
@@ -361,6 +361,8 @@ Reads what the device reports (Android 12+: `Build.SOC_MANUFACTURER` and `Build.
 | `androidApi` | Android API level, `null` on iOS |
 | `simulated` | `true` when a [test simulation](#qnn-test-simulation) replaced the values |
 
+Errors: `PROVIDER_QNN_DEVICE_INFO_FAILED` when the native read fails.
+
 The table (`QNN_SOCS`, exported) follows the SoCs upstream sherpa-onnx publishes QNN model packs for. The SDK has no manufacturer allow-list beyond Qualcomm (`QTI`, `Qualcomm`).
 
 ---
@@ -375,11 +377,11 @@ function prepareQnnRuntime(options?: { skelDir?: string }): Promise<QnnPrepareSt
 const prep = await prepareQnnRuntime({ skelDir: '/data/user/0/<app>/files/qnn' }); // ok, adspLibraryPath, ...
 ```
 
-Prepares the process for the QNN runtime, once per process. It sets `ADSP_LIBRARY_PATH` (your `skelDir`, then the app's native library directory, then the system entries; an entry already in it is not added again) and loads `libQnnHtp.so` and `libQnnSystem.so`, which then stay loaded (sherpa-onnx's own QNN code unloads its handle; the libraries register thread-exit code that crashes when the image goes away). Call it before `probeQnnRuntime` and before any QNN engine.
+Prepares the process for the QNN runtime, once per process. It sets `ADSP_LIBRARY_PATH` (your `skelDir`, then the app's native library directory, then the system entries; an entry already in it is not added again) and loads `libQnnHtp.so` and `libQnnSystem.so`, which then stay loaded (sherpa-onnx's own QNN code unloads its handle; the libraries register thread-exit code that crashes when the image goes away). Call it before `probeQnnRuntime` and before any QNN engine is created; it changes the process environment, so do not call it while engines are being created on other threads.
 
 - On a device that is not an eligible Qualcomm phone ([`getQnnDeviceInfo`](#getqnndeviceinfo)) it does nothing and answers the device reason (`ok: false`, `reason: 'not_qualcomm'`, `adspLibraryPath: null`).
-- A missing library is `ok: false`, `reason: 'library_missing'`; `adspLibraryPath` is still set.
-- `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir` (or the native library directory); FastRPC finds it only through this path.
+- A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails.
+- `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir` ; FastRPC finds it only through this path. The app's native library directory only helps when the Skel is stored there as a file, which needs `useLegacyPackaging = true` (extracted native libraries); with the default compressed-in-APK packaging, extract the Skel to a directory of your own and pass it as `skelDir`.
 
 ---
 
@@ -393,7 +395,7 @@ function probeQnnRuntime(): Promise<QnnRuntimeStatus>;
 const rt = await probeQnnRuntime(); // { ok: false, reason: 'library_missing', ... } without the libraries
 ```
 
-Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. Unlike sherpa-onnx's own QNN code it never ends the process: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). `buildId` names the QNN build of the loaded runtime. `getQnnSupport().hasAccelerator` is this same check.
+Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). This says nothing about sherpa-onnx's own QNN code, which can still end the process on an error. Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`. `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
 
 It tests that a device can be created, not that a model pack runs: a pack for another SoC or an older QNN version still fails.
 
@@ -406,7 +408,7 @@ import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 await setDebugQnnSimulation({ soc: 'SM8650', manufacturer: 'QTI', api: 34 }); // null clears
 ```
 
-Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the SoC facts `getQnnDeviceInfo` reads, and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. A field you leave out keeps the real value. `getDebugQnnSimulation()` returns the spec in effect.
+Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the SoC facts `getQnnDeviceInfo` reads, and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. A field you leave out keeps the real value. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`; `DIAGNOSTICS_QNN_SIMULATION_FAILED` is a native failure. An `api` below 31 hides the real SoC fields too. `getDebugQnnSimulation()` returns the spec in effect.
 
 ---
 

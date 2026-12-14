@@ -743,17 +743,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try {
       if (!isDebuggableApp()) {
         qnnSimulation = null
+        nativeSetQnnRuntimeSimulation("")
         promise.resolve(false)
         return
       }
       val sim = com.sherpaonnx.provider.QnnDevice.Simulation.parse(spec)
-      qnnSimulation = sim
       // The runtime part lives in native code (compiled out of release builds).
-      promise.resolve(nativeSetQnnRuntimeSimulation(sim?.runtime ?: ""))
+      val available = nativeSetQnnRuntimeSimulation(sim?.runtime ?: "")
+      // Without the native part there is no simulation at all: no half-simulated device.
+      qnnSimulation = if (available) sim else null
+      promise.resolve(available)
     } catch (e: IllegalArgumentException) {
-      promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
+      promise.reject("DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT", e.message, e)
     } catch (e: Exception) {
-      promise.reject("PROVIDER_QNN_SIMULATION_FAILED", e.message, e)
+      promise.reject("DIAGNOSTICS_QNN_SIMULATION_FAILED", e.message, e)
     }
   }
 

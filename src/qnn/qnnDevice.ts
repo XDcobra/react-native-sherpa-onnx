@@ -48,10 +48,11 @@ export type QnnDeviceInfo = {
 };
 
 /**
- * SoCs QNN model packs exist for (upstream sherpa-onnx `scripts/qnn/device_info.py`). `htpArch` is
- * `null` for a SoC upstream publishes packs for without stating its architecture.
+ * SoCs QNN model packs exist for, with their HTP generation (upstream sherpa-onnx
+ * `scripts/qnn/device_info.py`; the SoC ids of the pack reader in
+ * `sherpa-onnx-qnn-pack-info.cpp` are a subset of these names).
  */
-export const QNN_SOCS: Readonly<Record<string, QnnHtpArch | null>> = {
+export const QNN_SOCS: Readonly<Record<string, QnnHtpArch>> = {
   SM8350: 'V68',
   SM8450: 'V69',
   SM8475: 'V69',
@@ -59,7 +60,6 @@ export const QNN_SOCS: Readonly<Record<string, QnnHtpArch | null>> = {
   SM8650: 'V75',
   SM8750: 'V79',
   SM8850: 'V81',
-  SM8845: null,
   SA8295: 'V68',
   SA8255: 'V73',
   QCS9100: 'V73',

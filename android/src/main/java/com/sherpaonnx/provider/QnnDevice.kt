@@ -73,10 +73,13 @@ object QnnDevice {
     val realManufacturer = if (sdkInt >= 31) clean(socManufacturer) else null
     val realModel = if (sdkInt >= 31) clean(socModel) else null
     if (simulation == null) return Facts(sdkInt, realManufacturer, realModel, false)
+    // The SoC fields exist only from API 31: a simulated API below that hides the real ones too.
+    val api = simulation.androidApi ?: sdkInt
+    val keepReal = api >= 31
     return Facts(
-      androidApi = simulation.androidApi ?: sdkInt,
-      socManufacturer = clean(simulation.socManufacturer) ?: realManufacturer,
-      socModel = clean(simulation.socModel) ?: realModel,
+      androidApi = api,
+      socManufacturer = clean(simulation.socManufacturer) ?: if (keepReal) realManufacturer else null,
+      socModel = clean(simulation.socModel) ?: if (keepReal) realModel else null,
       simulated = true,
     )
   }

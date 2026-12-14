@@ -19,7 +19,11 @@
 //
 // Test simulation (debug builds only, like ort/OomInjection.h): SetQnnRuntimeSimulation makes the
 // probe and the prepare call answer a chosen outcome without touching any library, so the code
-// above them can be exercised on a phone without a Snapdragon. Compiled out when NDEBUG is set.
+// above them can be exercised on a phone without a Snapdragon. Never compiled into a release build.
+//
+// PrepareQnnRuntime changes the process environment: call it before any engine is created (the
+// environment is read by FastRPC when the first device is created, and setenv is not thread safe
+// against other code reading the environment).
 
 #include <string>
 
@@ -58,7 +62,7 @@ struct QnnPrepareOptions {
 struct QnnPrepareResult {
   // The backend library is loaded and ADSP_LIBRARY_PATH is set.
   bool ok = false;
-  // ok | library_missing
+  // ok | library_missing | system_library_missing | adsp_path_failed
   std::string reason;
   std::string message;
   // ADSP_LIBRARY_PATH as it is now.
@@ -77,7 +81,8 @@ std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::strin
                                    const char* existing);
 
 // Sets ADSP_LIBRARY_PATH (idempotent: an entry already present is not added again) and loads the
-// QNN libraries for the rest of the process. A missing library is a result, not an error.
+// QNN libraries for the rest of the process. A missing library is a result, not an error
+// (`library_missing`, or `system_library_missing` for libQnnSystem.so).
 QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options);
 
 // Debug-only: `stage` is one of the probe reasons (ok, library_missing, ...); "" clears. Returns
