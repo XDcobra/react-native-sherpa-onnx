@@ -11,8 +11,7 @@
 - Existing model meta: `src/download/types.ts` (`ModelMeta.archiveExt`, `ModelArchiveExt`).
 - Existing post-download fan-out: `src/download/postDownloadProcessing.ts`.
 - **Native runtime contract (the source of truth for which archive formats are accepted at all):**
-  - `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp` — function `ConfigureArchiveFormats(struct archive* a)`.
-  - `ios/archive/sherpa-onnx-archive-helper.mm` — function `ConfigureArchiveFormats(struct archive* a)`.
+  - `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` — function `ConfigureArchiveFormats(struct archive* a)`, the one extractor of both platforms (the Android JNI binding and the iOS wrapper `ios/archive/sherpa-onnx-archive-helper.mm` only convert arguments and results).
 - **Compile-time contract (the source of truth for which filters are actually linked into the prebuilt libarchive shipped with the SDK):**
   - `third_party/libarchive_prebuilt/build_libarchive_android.sh`.
   - `third_party/libarchive_prebuilt/build_libarchive_ios.sh`.
@@ -41,13 +40,25 @@ This sub-plan does **not** introduce multi-asset fan-out — that's sub-06. It o
 
 ---
 
+## Extraction safety (one place)
+
+The extractor (`android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp`) is shared by Android and iOS and refuses hostile archives instead of trusting the writer:
+
+- An entry may only be a regular file, a directory, a symlink or a hard link (device nodes and FIFOs are refused).
+- An absolute path or a `..` component is refused; the destination is resolved against the real file system (the nearest existing parent, so a symlink left on disk is followed) and must stay inside the target directory.
+- A symlink or hard link may not point outside the target directory (absolute targets and `..` escapes are refused); links inside the tree are kept.
+- The disk writer runs with `ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS`: nothing is written through a symlink, and no owner, ACL, file flags or special mode bits are replayed (file modes stay within the process umask). `ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS` is not set because every destination is passed to libarchive as an absolute path under the canonical target; the entry check refuses an absolute archive path before that.
+- A header read that ends on an error (a truncated or corrupt archive) fails the extraction instead of ending it as a success.
+
+A refusal by the entry checks reads `Blocked ...: <path>` in the result's `reason`; the download pipeline maps it to `DOWNLOAD_EXTRACT_FAILED`. Resume (`skipEntries`), progress, cancel and the SHA-256 are unchanged.
+
+---
+
 ## Supported formats (source of truth)
 
 The JS-side `SUPPORTED_ARCHIVE_FORMATS` constant **must mirror** the formats that are simultaneously:
 
-1. **Registered** by the native helper's `ConfigureArchiveFormats(struct archive* a)`:
-   - `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp`
-   - `ios/archive/sherpa-onnx-archive-helper.mm`
+1. **Registered** by the native helper's `ConfigureArchiveFormats(struct archive* a)` in `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` (the single implementation Android and iOS both compile; the iOS wrapper has no format list of its own).
 
    At the time this sub-plan was written the helper registers the POSIX `tar` format plus four filters:
 
@@ -236,8 +247,8 @@ import { DownloadError } from './errors';
 /**
  * Archive formats accepted by `extractArchive`. MUST match the intersection of:
  *   - filters registered by ConfigureArchiveFormats(...) in
- *     android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp
- *     and ios/archive/sherpa-onnx-archive-helper.mm
+ *     android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp
+ *     (compiled for both platforms)
  *   - decoders enabled by both libarchive build scripts in
  *     third_party/libarchive_prebuilt/.
  *
@@ -428,14 +439,13 @@ Folder fan-out is implemented in sub-06; this sub-plan only adjusts dispatching 
 
 ### `formats.parity.test.ts` (drift guard)
 
-This test ensures `SUPPORTED_ARCHIVE_FORMATS` doesn't silently drift from native + build-script reality. It reads the four source files at runtime (via `fs.readFileSync`) and re-derives the expected intersection.
+This test ensures `SUPPORTED_ARCHIVE_FORMATS` doesn't silently drift from native + build-script reality. It reads the three source files at runtime (via `fs.readFileSync`) and re-derives the expected intersection.
 
 | # | Source file | Extraction |
 |---|---|---|
-| 1 | `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp` | Grep `archive_read_support_filter_(\w+)` → set of registered filter names. |
-| 2 | `ios/archive/sherpa-onnx-archive-helper.mm` | Same; assert the set matches #1. |
-| 3 | `third_party/libarchive_prebuilt/build_libarchive_android.sh` | Grep `-DENABLE_(\w+)=ON` → set of enabled decoders. |
-| 4 | `third_party/libarchive_prebuilt/build_libarchive_ios.sh` | Same. |
+| 1 | `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` | Grep `archive_read_support_filter_(\w+)` → set of registered filter names. |
+| 2 | `third_party/libarchive_prebuilt/build_libarchive_android.sh` | Grep `-DENABLE_(\w+)=ON` → set of enabled decoders. |
+| 3 | `third_party/libarchive_prebuilt/build_libarchive_ios.sh` | Same. |
 
 Then assert `SUPPORTED_ARCHIVE_FORMATS` equals the intersection of:
 - filters registered in (#1 ∧ #2),

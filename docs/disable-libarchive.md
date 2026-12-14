@@ -47,7 +47,7 @@ When libarchive is disabled, the following APIs **in this SDK** are built but re
 
 | API | Description |
 |-----|-------------|
-| **`extractArchive(archive, targetPath, options?)`** (`react-native-sherpa-onnx/extraction`) | Extracts a `.tar.bz2` or `.tar.zst` archive (for example a downloaded model bundle) to a target folder. Implemented in native code via libarchive; when disabled, the native implementation is not linked and the promise is rejected with an error message. |
+| **`extractArchive(archive, targetPath, options?)`** (`react-native-sherpa-onnx/extraction`) | Extracts a `.tar.bz2` or `.tar.zst` archive (for example a downloaded model bundle) to a target folder. Implemented by one shared native extractor (`android/src/main/cpp/archive/`, used by Android and iOS) on libarchive; when disabled, the native implementation is not linked and the promise is rejected with an error message. |
 | **`extractArchive(…, { signal })`** cancel | Cancels an ongoing extraction through the `AbortSignal`. When libarchive is disabled, there is no extraction implementation to cancel. |
 | **`extractDocumentText` / `extractDocumentImages`** (`react-native-sherpa-onnx/document`) | EPUB, FB2.ZIP/FBZ, CBZ, and CBR go through libarchive (ZIP/RAR). MOBI/AZW3 does not use zip, but when libarchive is disabled both APIs still reject with **`DOCUMENT_ARCHIVE_DISABLED`** (same gate as uncompressed `.fb2`; no half-path). See [document-offline.md](document-offline.md). |
 
