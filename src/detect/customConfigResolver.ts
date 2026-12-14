@@ -1,4 +1,5 @@
 import type { FileSource } from '../fileio/types';
+import { sdkError } from '../sdkError';
 import { resolveModelFileSources } from './resolveModelInput';
 import { customModelPathFieldKeys } from './customModelPathRequirements';
 import {
@@ -19,11 +20,7 @@ export function createInvalidArgumentError(
   errorCode: string,
   message: string
 ): never {
-  const err = new Error(`${errorCode}: ${message}`) as Error & {
-    code?: string;
-  };
-  err.code = errorCode;
-  throw err;
+  throw sdkError(errorCode, message);
 }
 
 /**

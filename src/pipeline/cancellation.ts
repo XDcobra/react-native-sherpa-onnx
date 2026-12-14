@@ -22,13 +22,9 @@ export type OrchestrationCancelledError = Error & {
 
 /** Creates the error thrown when a run is stopped through `signal`. */
 export function createOrchestrationCancelledError(): OrchestrationCancelledError {
-  return Object.assign(
-    sdkError(OrchestrationErrorCode.CANCELLED, `operation cancelled`),
-    {
-      name: 'AbortError' as const,
-      code: OrchestrationErrorCode.CANCELLED,
-    }
-  );
+  return sdkError(OrchestrationErrorCode.CANCELLED, `operation cancelled`, {
+    assign: { name: 'AbortError' },
+  }) as OrchestrationCancelledError;
 }
 
 /** True when `err` is the error thrown for a run stopped through `signal`. */

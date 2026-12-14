@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
@@ -95,11 +96,9 @@ export async function copyFile(
   options?: CopyFileOptions
 ): Promise<CopyFileResult> {
   if (input.kind === 'auto') {
-    throw Object.assign(
-      new Error(
-        "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to copyFile."
-      ),
-      { code: FileIOErrorCode.INVALID_ARGUMENT }
+    throw sdkError(
+      FileIOErrorCode.INVALID_ARGUMENT,
+      "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to copyFile."
     );
   }
   assertFileLocationsSupportedOnPlatform(input, output);
@@ -132,9 +131,7 @@ export async function copyFile(
     // Set up AbortSignal
     if (options?.signal) {
       if (options.signal.aborted) {
-        throw Object.assign(new Error('Operation cancelled'), {
-          code: 'FILEIO_CANCELLED',
-        });
+        throw sdkError('FILEIO_CANCELLED', 'Operation cancelled');
       }
       abortHandler = () => {
         SherpaOnnx.cancelFileIO(operationId);
@@ -238,11 +235,9 @@ export async function saveText(
  */
 function assertShareable(input: FileSource): void {
   if (input.kind === 'auto') {
-    throw Object.assign(
-      new Error(
-        "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to shareFile."
-      ),
-      { code: FileIOErrorCode.INVALID_ARGUMENT }
+    throw sdkError(
+      FileIOErrorCode.INVALID_ARGUMENT,
+      "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to shareFile."
     );
   }
   assertFileSourceSupportedOnPlatform(input);

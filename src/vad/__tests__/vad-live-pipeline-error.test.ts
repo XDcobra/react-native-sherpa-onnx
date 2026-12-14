@@ -212,7 +212,7 @@ describe('VAD live pipeline errors', () => {
     });
     await expect(handle.completed).rejects.toMatchObject({
       code: 'VAD_OUT_OF_MEMORY',
-      message: 'Not enough memory',
+      message: 'VAD_OUT_OF_MEMORY: Not enough memory',
     });
   });
 

@@ -1,4 +1,5 @@
-import { sdkError } from '../../sdkError';
+import { sdkError, type SdkError } from '../../sdkError';
+import { mapNativeError } from '../../nativeBridge/nativeErrors';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { providerUserInfoOf, withoutCodePrefix } from '../providerFailure';
 import {
@@ -41,7 +42,6 @@ import {
 } from '../modelProfiles';
 import { runLinker } from '../linker/linker';
 import type {
-  AlignmentErrorCode,
   AlignmentWarning,
   AlignmentWarningCode,
   AlignTextToAudioWriteResult,
@@ -55,21 +55,6 @@ import type {
   AsrMediatedAnchorJob,
 } from './types';
 
-type AsrMediatedRuntimeError = Error & { code: AlignmentErrorCode };
-
-function createAsrMediatedError(
-  code: AlignmentErrorCode,
-  message: string,
-  cause?: unknown
-): AsrMediatedRuntimeError {
-  // `message` is often the native text, which already starts with the code.
-  const error = sdkError(code, message) as AsrMediatedRuntimeError;
-  if (cause instanceof Error) {
-    (error as Error & { cause?: unknown }).cause = cause;
-  }
-  return error;
-}
-
 function asOfflineTextBufferInfo(
   info: unknown,
   fieldName: string
@@ -81,7 +66,7 @@ function asOfflineTextBufferInfo(
   ) {
     return info as OfflineTextBufferInfo;
   }
-  throw createAsrMediatedError(
+  throw sdkError(
     'ALIGNMENT_OPTIONS_INVALID',
     `${fieldName} must resolve to an offline text buffer.`
   );
@@ -95,7 +80,7 @@ function asOfflineAudioBufferInfo(info: unknown): OfflineAudioBufferInfo {
   ) {
     return info as OfflineAudioBufferInfo;
   }
-  throw createAsrMediatedError(
+  throw sdkError(
     'ALIGNMENT_OPTIONS_INVALID',
     'audioIn must resolve to an offline audio buffer.'
   );
@@ -112,7 +97,7 @@ function asOfflineSegmentBufferInfo(
   ) {
     return info as OfflineSegmentBufferInfo;
   }
-  throw createAsrMediatedError(
+  throw sdkError(
     'ALIGNMENT_OPTIONS_INVALID',
     `${fieldName} must resolve to an offline segment buffer.`
   );
@@ -257,7 +242,7 @@ function assertAnchorRangeWithinAudio(
     anchor.endSample <= anchor.startSample ||
     anchor.endSample > audioInfo.numSamples
   ) {
-    throw createAsrMediatedError(
+    throw sdkError(
       'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
       `Anchor ${anchor.id} exceeds audio bounds (${anchor.startSample}-${anchor.endSample} over 0-${audioInfo.numSamples}).`
     );
@@ -351,67 +336,43 @@ function toAggregatedSegments(
   });
 }
 
-function mapNativeAsrMediatedError(error: unknown): AsrMediatedRuntimeError {
-  const errorObj =
-    typeof error === 'object' && error != null
-      ? (error as { code?: unknown; message?: unknown })
-      : undefined;
+const NATIVE_ALIGNMENT_CODES: ReadonlySet<string> = new Set([
+  'ALIGNMENT_OUT_OF_MEMORY',
+  'ALIGNMENT_MODEL_MISSING',
+  'ALIGNMENT_DESTROYED',
+  'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
+  'ALIGNMENT_NATIVE_ACCURATE_FAILED',
+  'ALIGNMENT_PROVIDER_FAILED',
+]);
 
-  const codeFromObject =
-    typeof errorObj?.code === 'string' ? errorObj.code.trim() : '';
-  const messageFromObject =
-    typeof errorObj?.message === 'string' ? errorObj.message.trim() : '';
-  const messageFromError =
-    error instanceof Error && typeof error.message === 'string'
-      ? error.message.trim()
-      : messageFromObject;
-
+function mapNativeAsrMediatedError(error: unknown): SdkError {
   // Native rejections carry their code apart (`error.code`); the message is never parsed.
-  const normalizedCode = codeFromObject;
-
-  if (normalizedCode === 'ALIGNMENT_OUT_OF_MEMORY') {
-    return createAsrMediatedError(
-      'ALIGNMENT_OUT_OF_MEMORY',
-      messageFromError ||
-        'ALIGNMENT_OUT_OF_MEMORY: Native alignment ran out of memory.',
-      error
-    );
-  }
-
-  if (
-    normalizedCode === 'ALIGNMENT_MODEL_MISSING' ||
-    normalizedCode === 'ALIGNMENT_DESTROYED' ||
-    normalizedCode === 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' ||
-    normalizedCode === 'ALIGNMENT_NATIVE_ACCURATE_FAILED'
-  ) {
-    return createAsrMediatedError(
-      normalizedCode,
-      messageFromError ||
-        `${normalizedCode}: Native accurate alignment failed.`,
-      error
-    );
-  }
-
-  if (normalizedCode === 'ALIGNMENT_PROVIDER_FAILED') {
+  const mapped = mapNativeError(error, {
+    knownCodes: NATIVE_ALIGNMENT_CODES,
+    fallbackCode: 'ALIGNMENT_NATIVE_UNKNOWN',
+    rewriteMessage: (code, message) => {
+      const text = message.trim();
+      if (code === 'ALIGNMENT_PROVIDER_FAILED') {
+        return (
+          withoutCodePrefix(text, code) ||
+          'Native alignment failed under an execution provider other than cpu.'
+        );
+      }
+      if (text) return text;
+      if (code === 'ALIGNMENT_OUT_OF_MEMORY') {
+        return 'ALIGNMENT_OUT_OF_MEMORY: Native alignment ran out of memory.';
+      }
+      if (code === 'ALIGNMENT_NATIVE_UNKNOWN') {
+        return 'ALIGNMENT_NATIVE_UNKNOWN: Native accurate alignment failed with an unknown error.';
+      }
+      return `${code}: Native accurate alignment failed.`;
+    },
+  });
+  if (mapped.code === 'ALIGNMENT_PROVIDER_FAILED') {
     // A run that failed off cpu keeps its code and userInfo.provider.
-    const failed = createAsrMediatedError(
-      'ALIGNMENT_PROVIDER_FAILED',
-      withoutCodePrefix(messageFromError, normalizedCode) ||
-        'Native alignment failed under an execution provider other than cpu.',
-      error
-    ) as ReturnType<typeof createAsrMediatedError> & {
-      userInfo?: { provider: string };
-    };
-    failed.userInfo = providerUserInfoOf(error);
-    return failed;
+    mapped.userInfo = providerUserInfoOf(error);
   }
-
-  return createAsrMediatedError(
-    'ALIGNMENT_NATIVE_UNKNOWN',
-    messageFromError ||
-      'ALIGNMENT_NATIVE_UNKNOWN: Native accurate alignment failed with an unknown error.',
-    error
-  );
+  return mapped;
 }
 
 interface RunAccurateAsrMediatedInput {
@@ -475,7 +436,7 @@ export async function runAccurateAsrMediated(
     'segmentOut'
   );
   if ((segmentOutInfo.segmentCount ?? 0) > 0) {
-    throw createAsrMediatedError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'segmentOut must be an empty offline segment buffer for asrMediated output materialization.'
     );
@@ -497,7 +458,7 @@ export async function runAccurateAsrMediated(
   try {
     throwIfOrchestrationAborted(signal);
     if (linkerResult.mappingUnits.length === 0) {
-      throw createAsrMediatedError(
+      throw sdkError(
         'ALIGNMENT_LINKER_NO_MAPPING',
         'Linker returned no usable mapping units for asrMediated.'
       );
@@ -510,7 +471,7 @@ export async function runAccurateAsrMediated(
     );
     const anchors = toSpeechAnchors(anchorsRaw);
     if (anchors.length === 0) {
-      throw createAsrMediatedError(
+      throw sdkError(
         'ALIGNMENT_LINKER_INPUT_INVALID',
         'Anchor segment buffer must contain at least one speech segment.'
       );
@@ -522,7 +483,7 @@ export async function runAccurateAsrMediated(
       linkerResult.mappingUnits
     );
     if (jobs.length === 0) {
-      throw createAsrMediatedError(
+      throw sdkError(
         'ALIGNMENT_LINKER_NO_MAPPING',
         'No anchor jobs could be materialized from linker units.'
       );
@@ -593,7 +554,7 @@ export async function runAccurateAsrMediated(
     }
 
     if (aggregatedSegments.length === 0) {
-      throw createAsrMediatedError(
+      throw sdkError(
         'ALIGNMENT_LINKER_NO_MAPPING',
         'asrMediated produced no aligned segments after per-anchor accurate runs.'
       );
@@ -630,10 +591,10 @@ export async function runAccurateAsrMediated(
           'fullIfSpooled'
         );
       } catch (error) {
-        throw createAsrMediatedError(
+        throw sdkError(
           'ALIGNMENT_OPTIONS_INVALID',
           'Failed to materialize asrMediated output into caller-provided segmentOut buffer.',
-          error
+          { cause: error }
         );
       }
 

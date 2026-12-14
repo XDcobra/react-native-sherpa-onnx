@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -137,9 +138,7 @@ export async function saveAudioAsFile(
     // AbortSignal → native cancel
     if (options?.signal) {
       if (options.signal.aborted) {
-        throw Object.assign(new Error('Operation cancelled'), {
-          code: 'AUDIO_SAVE_CANCELLED',
-        });
+        throw sdkError('AUDIO_SAVE_CANCELLED', 'Operation cancelled');
       }
       abortHandler = () => {
         SherpaOnnx.cancelAudioSave(operationId);

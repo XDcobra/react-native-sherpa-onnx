@@ -876,9 +876,7 @@ export async function createOfflineAudioBufferFromFile(
 
     if (options?.signal) {
       if (options.signal.aborted) {
-        throw Object.assign(new Error('Operation cancelled'), {
-          code: 'DECODE_CANCELLED',
-        });
+        throw sdkError('DECODE_CANCELLED', 'Operation cancelled');
       }
       abortHandler = () => {
         getNative().cancelDecode(operationId);
@@ -1550,11 +1548,9 @@ export async function ingestFileToLiveAudioBuffer(
   // 0 = the live buffer's own rate (known natively); an explicit rate has to equal it.
   const targetSampleRateHz = options?.targetSampleRateHz ?? 0;
   if (!Number.isFinite(targetSampleRateHz) || targetSampleRateHz < 0) {
-    throw Object.assign(
-      new Error(
-        'ingestFileToLiveAudioBuffer: targetSampleRateHz must be omitted or a positive sample rate.'
-      ),
-      { code: 'AUDIO_INVALID_ARGUMENT' }
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      'ingestFileToLiveAudioBuffer: targetSampleRateHz must be omitted or a positive sample rate.'
     );
   }
   const refRate =
@@ -1563,20 +1559,16 @@ export async function ingestFileToLiveAudioBuffer(
       ? liveBuffer.info.sampleRate
       : 0;
   if (targetSampleRateHz > 0 && refRate > 0 && targetSampleRateHz !== refRate) {
-    throw Object.assign(
-      new Error(
-        `ingestFileToLiveAudioBuffer: targetSampleRateHz (${targetSampleRateHz}) must equal the live buffer's sample rate (${refRate}). The file is always decoded to the buffer's rate.`
-      ),
-      { code: 'AUDIO_INVALID_ARGUMENT' }
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      `ingestFileToLiveAudioBuffer: targetSampleRateHz (${targetSampleRateHz}) must equal the live buffer's sample rate (${refRate}). The file is always decoded to the buffer's rate.`
     );
   }
   const forceMono = options?.forceMono ?? true;
   if (!forceMono) {
-    throw Object.assign(
-      new Error(
-        'ingestFileToLiveAudioBuffer: forceMono must be true. Live buffers are mono-only, so the file is always downmixed to mono.'
-      ),
-      { code: 'AUDIO_INVALID_ARGUMENT' }
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      'ingestFileToLiveAudioBuffer: forceMono must be true. Live buffers are mono-only, so the file is always downmixed to mono.'
     );
   }
   const autoFinalize = options?.autoFinalize ?? false;
@@ -1621,9 +1613,7 @@ export async function ingestFileToLiveAudioBuffer(
   if (options?.signal) {
     if (options.signal.aborted) {
       progressSubscription?.remove();
-      throw Object.assign(new Error('Operation cancelled'), {
-        code: 'DECODE_CANCELLED',
-      });
+      throw sdkError('DECODE_CANCELLED', 'Operation cancelled');
     }
     abortHandler = requestCancel;
     options.signal.addEventListener('abort', abortHandler);
@@ -1654,11 +1644,7 @@ export async function ingestFileToLiveAudioBuffer(
         }
       };
       const rejectCancelled = () => {
-        reject(
-          Object.assign(new Error('Operation cancelled'), {
-            code: 'DECODE_CANCELLED',
-          })
-        );
+        reject(sdkError('DECODE_CANCELLED', 'Operation cancelled'));
       };
       const sub = emitter.addListener('decodeComplete', (raw: unknown) => {
         const event = raw as {
@@ -1684,9 +1670,10 @@ export async function ingestFileToLiveAudioBuffer(
           });
         } else {
           reject(
-            Object.assign(new Error(event.error ?? 'File ingest failed'), {
-              code: event.errorCode ?? 'DECODE_INTERNAL_ERROR',
-            })
+            sdkError(
+              event.errorCode ?? 'DECODE_INTERNAL_ERROR',
+              event.error ?? 'File ingest failed'
+            )
           );
         }
       });

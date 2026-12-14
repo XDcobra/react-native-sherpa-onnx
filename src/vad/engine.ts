@@ -323,9 +323,9 @@ export async function createStreamingVad(
             await SherpaOnnx.getVadPipelineStatus(activePipelineId)
           );
           if (status.isRunning) {
-            throw Object.assign(
-              new Error(`VAD pipeline already running for ${instanceId}`),
-              { code: 'VAD_INVALID_STATE' }
+            throw sdkError(
+              'VAD_INVALID_STATE',
+              `VAD pipeline already running for ${instanceId}`
             );
           }
           activePipelineId = null;
@@ -536,24 +536,18 @@ export async function createStreamingVad(
         offlineOptions.onProgress != null &&
         typeof offlineOptions.onProgress !== 'function'
       ) {
-        throw Object.assign(
-          sdkError(
-            'VAD_INVALID_OPTIONS',
-            'options.onProgress must be a function'
-          ),
-          { code: 'VAD_INVALID_OPTIONS' }
+        throw sdkError(
+          'VAD_INVALID_OPTIONS',
+          'options.onProgress must be a function'
         );
       }
       if (
         offlineOptions.onSegment != null &&
         typeof offlineOptions.onSegment !== 'function'
       ) {
-        throw Object.assign(
-          sdkError(
-            'VAD_INVALID_OPTIONS',
-            'options.onSegment must be a function'
-          ),
-          { code: 'VAD_INVALID_OPTIONS' }
+        throw sdkError(
+          'VAD_INVALID_OPTIONS',
+          'options.onSegment must be a function'
         );
       }
 
@@ -581,9 +575,7 @@ export async function createStreamingVad(
         'offline VAD'
       );
       if (monoError) {
-        throw Object.assign(new Error(monoError), {
-          code: 'AUDIO_INVALID_ARGUMENT',
-        });
+        throw sdkError('AUDIO_INVALID_ARGUMENT', monoError);
       }
 
       const nativeOfflineOptions =
@@ -595,12 +587,9 @@ export async function createStreamingVad(
       if (segmentation.mode !== 'off') {
         const segmentationPolicy = segmentation.policy;
         if (!segmentationPolicy) {
-          throw Object.assign(
-            sdkError(
-              'SEGMENTATION_POLICY_INVALID',
-              'offline VAD requires segmentation.policy when segmentation.mode=auto'
-            ),
-            { code: 'SEGMENTATION_POLICY_INVALID' }
+          throw sdkError(
+            'SEGMENTATION_POLICY_INVALID',
+            'offline VAD requires segmentation.policy when segmentation.mode=auto'
           );
         }
         const speechSegments = await collectSpeechSegmentsForOfflineAudio(

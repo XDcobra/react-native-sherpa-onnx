@@ -25,6 +25,21 @@ describe('sdkError', () => {
     expect(e.message).toBe('ALIGNMENT_OUT_OF_MEMORY: no memory');
   });
 
+  it('carries cause, userInfo and extra fields', () => {
+    const cause = new Error('inner');
+    const e = sdkError('X_FAILED', 'went wrong', {
+      cause,
+      userInfo: { provider: 'cpu', phase: 'run' },
+      assign: { completion: { reason: 'error' } },
+    });
+    expect((e as Error & { cause?: unknown }).cause).toBe(cause);
+    expect(e.userInfo).toEqual({ provider: 'cpu', phase: 'run' });
+    expect((e as unknown as { completion: unknown }).completion).toEqual({
+      reason: 'error',
+    });
+    expect(Object.keys(sdkError('X_FAILED', 'plain'))).toEqual(['code']);
+  });
+
   it('is what the editor validation throws', async () => {
     await expect(
       exportVideo(

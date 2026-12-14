@@ -13,7 +13,6 @@ import type {
   AlignTextToAudioOptions,
   AlignTextToAudioWriteResult,
   AlignmentAccurateModelConfig,
-  AlignmentErrorCode,
 } from './types';
 import {
   encodeProviderRequest,
@@ -27,19 +26,8 @@ import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import { sdkError } from '../sdkError';
 
-type AlignmentEngineError = Error & { code: AlignmentErrorCode };
-
 const MODES = new Set(['proportional', 'estimated', 'accurate', 'vad']);
 const GRANULARITIES = new Set(['sentence', 'word', 'character']);
-
-function createAlignmentError(
-  code: AlignmentErrorCode,
-  message: string
-): AlignmentEngineError {
-  const error = new Error(`${code}: ${message}`) as AlignmentEngineError;
-  error.code = code;
-  return error;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null;
@@ -82,13 +70,13 @@ function validateGranularity(
     return;
   }
   if (typeof granularity !== 'string' || !GRANULARITIES.has(granularity)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_GRANULARITY_INVALID',
       `Unsupported granularity: ${String(granularity)}`
     );
   }
   if (granularity === 'character' && mode !== 'accurate') {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_GRANULARITY_INVALID',
       "Character granularity is only supported for mode='accurate'."
     );
@@ -103,20 +91,20 @@ function validateModelOptions(
   model: unknown
 ): asserts model is AlignmentAccurateModelConfig {
   if (!isRecord(model)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'options.model must be an object when provided.'
     );
   }
   if (model.initMode === 'custom') {
     if (model.modelType !== 'wav2vec2') {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         "Custom alignment model requires modelType: 'wav2vec2'."
       );
     }
     if (!isRecord(model.customConfig)) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         'Custom alignment model requires customConfig with model: FileSource.'
       );
@@ -124,13 +112,13 @@ function validateModelOptions(
     try {
       assertAlignmentCustomConfig(model.customConfig);
     } catch (error) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         error instanceof Error ? error.message : String(error)
       );
     }
   } else if (!isFileSource(model.modelSource)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_MODEL_PATH_INVALID',
       'The alignment model requires modelSource: FileSource.'
     );
@@ -144,7 +132,7 @@ function validateModelOptions(
       !Number.isInteger(n) ||
       n < 1
     ) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_OPTIONS_INVALID',
         'numThreads must be an integer >= 1.'
       );
@@ -158,7 +146,7 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
     return;
   }
   if (!isRecord(segmentation)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'options.segmentation must be an object when provided.'
     );
@@ -174,7 +162,7 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
     );
   }
   if (segmentation.mode !== 'auto') {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'accurate segmentation mode must be either off or auto.'
     );
@@ -182,14 +170,14 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
 
   const granularity = options.granularity;
   if (granularity === 'character') {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_GRANULARITY_INVALID',
       'Character granularity is not supported when accurate segmentation mode is auto.'
     );
   }
 
   if (segmentation.anchorSegmentBuffer == null) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'accurate segmentation mode=auto requires segmentation.anchorSegmentBuffer.'
     );
@@ -198,7 +186,7 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
   if (segmentation.mappingStrategy === 'asr_mediated') {
     const asr = segmentation.asr;
     if (!isRecord(asr) || asr.hypothesisTextBuffer == null) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_ASR_HYPOTHESIS_MISSING',
         'mappingStrategy=asr_mediated requires segmentation.asr.hypothesisTextBuffer.'
       );
@@ -208,7 +196,7 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
 
   if (segmentation.mappingStrategy === 'chunked_forced_ctc') {
     if (segmentation.asr != null) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_OPTIONS_INVALID',
         'mappingStrategy=chunked_forced_ctc does not accept segmentation.asr.'
       );
@@ -216,7 +204,7 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
     return;
   }
 
-  throw createAlignmentError(
+  throw sdkError(
     'ALIGNMENT_OPTIONS_INVALID',
     'segmentation.mappingStrategy must be asr_mediated or chunked_forced_ctc.'
   );
@@ -224,13 +212,13 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
 
 function validateEstimatedOptions(options: Record<string, unknown>): void {
   if (!isRecord(options.chunks)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'mode=estimated requires options.chunks.'
     );
   }
   if (!Array.isArray(options.chunks.segmentSampleCounts)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'mode=estimated requires chunks.segmentSampleCounts[].'
     );
@@ -240,13 +228,13 @@ function validateEstimatedOptions(options: Record<string, unknown>): void {
 function validateVadOptions(options: Record<string, unknown>): void {
   const segmentation = options.segmentation;
   if (!isRecord(segmentation)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'mode=vad requires options.segmentation.'
     );
   }
   if (segmentation.source !== 'vad' || segmentation.segmentBuffer == null) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'mode=vad requires segmentation.source="vad" and segmentation.segmentBuffer.'
     );
@@ -257,15 +245,12 @@ function validateAlignTextToAudioOptions(
   options: unknown
 ): asserts options is AlignTextToAudioOptions {
   if (!isRecord(options)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
-      'options must be an object.'
-    );
+    throw sdkError('ALIGNMENT_OPTIONS_INVALID', 'options must be an object.');
   }
 
   const mode = options.mode;
   if (typeof mode !== 'string' || !MODES.has(mode)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       `Unsupported alignment mode: ${String(mode)}`
     );
@@ -275,7 +260,7 @@ function validateAlignTextToAudioOptions(
     options.onProgress !== undefined &&
     typeof options.onProgress !== 'function'
   ) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'options.onProgress must be a function when provided.'
     );
@@ -292,7 +277,7 @@ function validateAlignTextToAudioOptions(
           'alignment does not support segmentation.mode=manual'
         );
       }
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_OPTIONS_INVALID',
         'mode=proportional does not accept segmentation.'
       );
@@ -309,7 +294,7 @@ function validateAlignTextToAudioOptions(
           'alignment does not support segmentation.mode=manual'
         );
       }
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_OPTIONS_INVALID',
         'mode=estimated does not accept segmentation.'
       );
@@ -325,7 +310,7 @@ function validateAlignTextToAudioOptions(
 
   if (mode === 'vad') {
     if (options.granularity === 'character') {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_GRANULARITY_INVALID',
         'mode=vad supports sentence or word granularity only.'
       );
@@ -392,7 +377,7 @@ export async function createAlignment(
   engineOptions?: AlignmentEngineOptions
 ): Promise<AlignmentEngine> {
   if (engineOptions != null && !isRecord(engineOptions)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_OPTIONS_INVALID',
       'createAlignment options must be an object.'
     );
@@ -434,7 +419,7 @@ export async function createAlignment(
 
   const guardNotDestroyed = () => {
     if (destroyed) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_DESTROYED',
         'AlignmentEngine has been destroyed and cannot be reused.'
       );
@@ -450,7 +435,7 @@ export async function createAlignment(
     guardNotDestroyed();
     validateAlignTextToAudioOptions(options);
     if (options.mode === 'accurate' && resolved === undefined) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_MISSING',
         "mode='accurate' needs the engine's model: pass createAlignment({ model })."
       );

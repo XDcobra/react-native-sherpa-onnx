@@ -59,6 +59,7 @@ import {
   type OfflineImageBufferFrameViewProps,
 } from './OfflineImageBufferFrameView';
 import { sdkError } from '../sdkError';
+import { nativeErrorMessage } from '../nativeBridge/nativeErrors';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -296,9 +297,7 @@ function toRef(info: OfflineImageBufferInfo): OfflineImageBufferRef {
 }
 
 function cancelledError(): Error {
-  return Object.assign(sdkError(ImageErrorCode.CANCELLED, `cancelled`), {
-    code: ImageErrorCode.CANCELLED,
-  });
+  return sdkError(ImageErrorCode.CANCELLED, `cancelled`);
 }
 
 /** Wire onProgress / AbortSignal; returns native `{ maxSide?, hotFrames?, operationId }` plus cleanup. */
@@ -375,24 +374,22 @@ function beginCreateProgressCancel(options?: CreateOfflineImageBufferOptions): {
 }
 
 function mapWebpDisabled(err: unknown): never {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = nativeErrorMessage(err);
   if (
     msg.includes(ImageErrorCode.WEBP_DISABLED) ||
     msg.includes('libwebp is not linked')
   ) {
-    throw Object.assign(
-      sdkError(
-        ImageErrorCode.WEBP_DISABLED,
-        `libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true (Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp prebuilts resolve.`
-      ),
-      { code: ImageErrorCode.WEBP_DISABLED, cause: err }
+    throw sdkError(
+      ImageErrorCode.WEBP_DISABLED,
+      `libwebp is not linked. Rebuild with sherpaOnnxEnableLibwebp=true (Android) or SHERPA_ONNX_ENABLE_LIBWEBP=1 (iOS) and ensure libwebp prebuilts resolve.`,
+      { cause: err }
     );
   }
   throw err;
 }
 
 function mapCreateError(err: unknown): never {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = nativeErrorMessage(err);
   if (
     msg.includes('IMAGE_CANCELLED') ||
     msg.includes(ImageErrorCode.CANCELLED) ||

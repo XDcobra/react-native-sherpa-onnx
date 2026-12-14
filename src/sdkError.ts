@@ -34,12 +34,36 @@ export type SdkError = Error & {
   } & Record<string, unknown>;
 };
 
-/** @internal builds an {@link SdkError}. */
-export function sdkError(code: string, message: string): SdkError {
+/** Optional parts of an {@link SdkError}. */
+export type SdkErrorExtras = {
+  /** The error this one wraps (`error.cause`). */
+  cause?: unknown;
+  /** Native details, see {@link SdkError.userInfo}. */
+  userInfo?: SdkError['userInfo'];
+  /** Extra fields copied onto the error (for example a pipeline `completion`). */
+  assign?: Record<string, unknown>;
+};
+
+/**
+ * @internal the one builder of a coded JS error: `sdkError(code, message, extras?)`.
+ * The message is `CODE: detail`; the code is not added twice when `message` already starts with it.
+ */
+export function sdkError(
+  code: string,
+  message: string,
+  extras?: SdkErrorExtras
+): SdkError {
   const prefix = `${code}:`;
   const text = message.startsWith(prefix) ? message : `${prefix} ${message}`;
   const err = new Error(text) as SdkError;
   err.code = code;
+  if (extras) {
+    if (extras.cause !== undefined) {
+      (err as Error & { cause?: unknown }).cause = extras.cause;
+    }
+    if (extras.userInfo !== undefined) err.userInfo = extras.userInfo;
+    if (extras.assign) Object.assign(err, extras.assign);
+  }
   return err;
 }
 

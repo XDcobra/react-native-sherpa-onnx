@@ -83,9 +83,10 @@ function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
   ) {
     return raw;
   }
-  throw Object.assign(new Error(`OCR family unresolved: ${raw ?? '(empty)'}`), {
-    code: OcrErrorCode.INTERNAL_ERROR,
-  });
+  throw sdkError(
+    OcrErrorCode.INTERNAL_ERROR,
+    `OCR family unresolved: ${raw ?? '(empty)'}`
+  );
 }
 
 function assertNativeCapabilities(
@@ -99,22 +100,18 @@ function assertNativeCapabilities(
   const knownTasks = new Set(known.tasks as readonly string[]);
   for (const task of reported.tasks ?? []) {
     if (!knownTasks.has(task)) {
-      throw Object.assign(
-        new Error(
-          `native reported unknown ${family} task ${task} (OCR_CAPABILITIES_MISMATCH)`
-        ),
-        { code: OcrErrorCode.CAPABILITIES_MISMATCH }
+      throw sdkError(
+        OcrErrorCode.CAPABILITIES_MISMATCH,
+        `native reported unknown ${family} task ${task} (OCR_CAPABILITIES_MISMATCH)`
       );
     }
   }
   const knownGran = new Set(known.granularities as readonly string[]);
   for (const gran of reported.granularities ?? []) {
     if (!knownGran.has(gran)) {
-      throw Object.assign(
-        new Error(
-          `native reported unknown ${family} granularity ${gran} (OCR_CAPABILITIES_MISMATCH)`
-        ),
-        { code: OcrErrorCode.CAPABILITIES_MISMATCH }
+      throw sdkError(
+        OcrErrorCode.CAPABILITIES_MISMATCH,
+        `native reported unknown ${family} granularity ${gran} (OCR_CAPABILITIES_MISMATCH)`
       );
     }
   }
@@ -391,9 +388,10 @@ const OCR_ELEMENT_KINDS = new Set<string>([
 ]);
 
 function missingExtras(): never {
-  throw Object.assign(new Error('OCR recognize result missing extras'), {
-    code: OcrErrorCode.INTERNAL_ERROR,
-  });
+  throw sdkError(
+    OcrErrorCode.INTERNAL_ERROR,
+    'OCR recognize result missing extras'
+  );
 }
 
 function readVlmBase(
@@ -431,11 +429,9 @@ function readInstruction<F extends OcrInstructionModelType>(
       : encodeOcrRecognizeSpec(family);
   const decoded = decodeOcrRecognizeSpec(spec);
   if (decoded.modelType !== family) {
-    throw Object.assign(
-      new Error(
-        `instructionSpec model type ${decoded.modelType} does not match ${family}`
-      ),
-      { code: OcrErrorCode.INSTRUCTION_MODEL_TYPE_MISMATCH }
+    throw sdkError(
+      OcrErrorCode.INSTRUCTION_MODEL_TYPE_MISMATCH,
+      `instructionSpec model type ${decoded.modelType} does not match ${family}`
     );
   }
   return decoded.instruction as OcrInstructionOf<F>;
@@ -479,9 +475,10 @@ function readElements(raw: OcrRecognizeNativeResult): OcrElement[] {
   if (!Array.isArray(raw.elements)) missingExtras();
   return raw.elements.map((item) => {
     if (!item || !OCR_ELEMENT_KINDS.has(item.kind)) {
-      throw Object.assign(new Error(`OCR parse unknown kind: ${item?.kind}`), {
-        code: OcrErrorCode.PARSE_UNKNOWN_KIND,
-      });
+      throw sdkError(
+        OcrErrorCode.PARSE_UNKNOWN_KIND,
+        `OCR parse unknown kind: ${item?.kind}`
+      );
     }
     const utf16Start =
       typeof item.utf16Start === 'number' ? item.utf16Start : null;
@@ -510,14 +507,16 @@ function readRecognizeResult(
     family !== 'nemotron_parse' &&
     family !== 'paddleocr_vl'
   ) {
-    throw Object.assign(new Error('OCR recognize result missing family'), {
-      code: OcrErrorCode.INTERNAL_ERROR,
-    });
+    throw sdkError(
+      OcrErrorCode.INTERNAL_ERROR,
+      'OCR recognize result missing family'
+    );
   }
   if (typeof raw.spanCount !== 'number' || !Number.isFinite(raw.spanCount)) {
-    throw Object.assign(new Error('OCR recognize result missing spanCount'), {
-      code: OcrErrorCode.INTERNAL_ERROR,
-    });
+    throw sdkError(
+      OcrErrorCode.INTERNAL_ERROR,
+      'OCR recognize result missing spanCount'
+    );
   }
   if (
     family === 'paddleocr_vl' ||
@@ -585,21 +584,16 @@ export async function createOcr<O extends OcrInitializeOptions>(
       recognizeOptions?: OcrRecognizeOptions
     ) {
       if (destroyed) {
-        throw Object.assign(new Error('OCR engine destroyed'), {
-          code: OcrErrorCode.INSTANCE_NOT_FOUND,
-        });
+        throw sdkError(OcrErrorCode.INSTANCE_NOT_FOUND, 'OCR engine destroyed');
       }
       const imageId = resolveOfflineImageBufferId(imageBuffer);
       const textId = resolveOfflineTextBufferId(textOut);
       if (imageId.startsWith('img_live_')) {
         const liveInfo = await getNative().getOfflineImageBufferInfo(imageId);
         if (liveInfo.state !== 'finished') {
-          throw Object.assign(
-            sdkError(
-              'IMAGE_INVALID_STATE',
-              `OCR requires a finished live image buffer`
-            ),
-            { code: 'IMAGE_INVALID_STATE' }
+          throw sdkError(
+            'IMAGE_INVALID_STATE',
+            `OCR requires a finished live image buffer`
           );
         }
       }
@@ -607,11 +601,9 @@ export async function createOcr<O extends OcrInitializeOptions>(
         const allowed = OCR_CAPABILITIES[resolvedFamily]
           .granularities as readonly string[];
         if (!allowed.includes(recognizeOptions.granularity)) {
-          throw Object.assign(
-            new Error(
-              `granularity is not produced by ${resolvedFamily}: ${recognizeOptions.granularity}`
-            ),
-            { code: OcrErrorCode.UNSUPPORTED_GRANULARITY }
+          throw sdkError(
+            OcrErrorCode.UNSUPPORTED_GRANULARITY,
+            `granularity is not produced by ${resolvedFamily}: ${recognizeOptions.granularity}`
           );
         }
       }
@@ -620,9 +612,9 @@ export async function createOcr<O extends OcrInitializeOptions>(
           .tasks as readonly string[];
         const task = recognizeOptions.instruction.task;
         if (!allowed.includes(task)) {
-          throw Object.assign(
-            new Error(`instruction.task is not enabled: ${task}`),
-            { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+          throw sdkError(
+            OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+            `instruction.task is not enabled: ${task}`
           );
         }
       }

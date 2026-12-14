@@ -197,10 +197,7 @@ export async function computeAudioPeaks(
   let destroyed = false;
   const live = () => {
     if (destroyed) {
-      throw Object.assign(
-        sdkError('AUDIO_PEAKS_NOT_FOUND', 'peaks were destroyed'),
-        { code: 'AUDIO_PEAKS_NOT_FOUND' }
-      );
+      throw sdkError('AUDIO_PEAKS_NOT_FOUND', 'peaks were destroyed');
     }
   };
   const peaks: AudioPeaks = {

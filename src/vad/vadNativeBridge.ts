@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 import type {
   VadAutoInitializeOptions,
   VadCustomInitializeOptions,
@@ -58,21 +59,17 @@ function resolveRuntimeTuningOptions(
     if ('sileroVad' in runtimeOptions) {
       return runtimeOptions.sileroVad;
     }
-    throw Object.assign(
-      new Error(
-        'VAD runtime options mismatch: expected sileroVad options for silero_vad model'
-      ),
-      { code: 'VAD_INVALID_OPTIONS' }
+    throw sdkError(
+      'VAD_INVALID_OPTIONS',
+      'VAD runtime options mismatch: expected sileroVad options for silero_vad model'
     );
   }
   if ('tenVad' in runtimeOptions) {
     return runtimeOptions.tenVad;
   }
-  throw Object.assign(
-    new Error(
-      'VAD runtime options mismatch: expected tenVad options for ten_vad model'
-    ),
-    { code: 'VAD_INVALID_OPTIONS' }
+  throw sdkError(
+    'VAD_INVALID_OPTIONS',
+    'VAD runtime options mismatch: expected tenVad options for ten_vad model'
   );
 }
 

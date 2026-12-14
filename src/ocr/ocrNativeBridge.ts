@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { encodeProviderRequest, type ProviderRequest } from '../provider';
 import type { OcrInitBridgeOptions } from '../NativeSherpaOnnx';
@@ -28,9 +29,7 @@ function canonicalOcrModelType(raw: string): string {
 }
 
 function invalidOcrArg(message: string): never {
-  throw Object.assign(new Error(message), {
-    code: OcrErrorCode.INVALID_ARGUMENT,
-  });
+  throw sdkError(OcrErrorCode.INVALID_ARGUMENT, message);
 }
 
 function appendOcrScalarBridgeFields(

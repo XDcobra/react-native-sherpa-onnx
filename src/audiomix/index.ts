@@ -76,12 +76,9 @@ function parseStatus(raw: Record<string, unknown>): AudioMixerStatus {
 function checkUs(v: number | undefined, what: string): number | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
-    throw Object.assign(
-      sdkError(
-        'AUDIO_MIX_INVALID_PLAN',
-        `${what} must be a finite number >= 0`
-      ),
-      { code: 'AUDIO_MIX_INVALID_PLAN' }
+    throw sdkError(
+      'AUDIO_MIX_INVALID_PLAN',
+      `${what} must be a finite number >= 0`
     );
   }
   return Math.round(v);
@@ -103,12 +100,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
   let destroyed = false;
   const live = () => {
     if (destroyed) {
-      throw Object.assign(
-        sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was destroyed'),
-        {
-          code: 'AUDIO_MIX_NOT_FOUND',
-        }
-      );
+      throw sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was destroyed');
     }
   };
   const command = async (cmd: string, arg = 0) => {
@@ -168,12 +160,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
     async measureLevels(ranges) {
       live();
       if (!Array.isArray(ranges)) {
-        throw Object.assign(
-          sdkError('AUDIO_MIX_INVALID_PLAN', 'ranges must be an array'),
-          {
-            code: 'AUDIO_MIX_INVALID_PLAN',
-          }
-        );
+        throw sdkError('AUDIO_MIX_INVALID_PLAN', 'ranges must be an array');
       }
       const flat: number[] = [];
       for (const r of ranges) {
@@ -206,12 +193,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
         volume < 0 ||
         volume > 1
       ) {
-        throw Object.assign(
-          sdkError('AUDIO_MIX_INVALID_PLAN', 'volume must be 0..1'),
-          {
-            code: 'AUDIO_MIX_INVALID_PLAN',
-          }
-        );
+        throw sdkError('AUDIO_MIX_INVALID_PLAN', 'volume must be 0..1');
       }
       return command('volume', volume);
     },

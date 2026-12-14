@@ -159,10 +159,7 @@ export async function createReadAloudTimeline(
   const slice = options.slice ?? null;
   const source = options.text ?? slice?.buffer;
   if (!source) {
-    throw Object.assign(
-      sdkError('READER_INVALID_ARGUMENT', 'pass `text` or `slice`'),
-      { code: 'READER_INVALID_ARGUMENT' }
-    );
+    throw sdkError('READER_INVALID_ARGUMENT', 'pass `text` or `slice`');
   }
   const base = slice ? 0 : Math.max(0, Math.trunc(options.textOffset ?? 0));
   const granularity = options.granularity ?? 'both';

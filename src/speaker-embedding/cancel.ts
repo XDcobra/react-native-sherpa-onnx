@@ -15,10 +15,9 @@ const speakerEmbeddingSession = `${Date.now().toString(36)}${Math.random()
 
 /** The error a `signal` cancel rejects with: `name: 'AbortError'`, like the other offline engines. */
 export function speakerEmbeddingAbortError(): Error {
-  return Object.assign(
-    sdkError(SpeakerEmbeddingErrorCode.CANCELLED, `operation cancelled`),
-    { name: 'AbortError', code: SpeakerEmbeddingErrorCode.CANCELLED }
-  );
+  return sdkError(SpeakerEmbeddingErrorCode.CANCELLED, `operation cancelled`, {
+    assign: { name: 'AbortError' },
+  });
 }
 
 function isNativeCancel(err: unknown): boolean {

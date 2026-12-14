@@ -205,10 +205,9 @@ export { detectDiarizationModel } from './detectDiarizationModel';
 
 /** A cancel through `signal`: `name: 'AbortError'`, like the other offline engines. */
 function diarizationAbortError(): Error {
-  return Object.assign(
-    sdkError(DiarizationErrorCode.CANCELLED, `operation cancelled`),
-    { name: 'AbortError', code: DiarizationErrorCode.CANCELLED }
-  );
+  return sdkError(DiarizationErrorCode.CANCELLED, `operation cancelled`, {
+    assign: { name: 'AbortError' },
+  });
 }
 
 async function finishDiarizeResult(params: {

@@ -11,6 +11,7 @@
 import { exists } from '@dr.pogodin/react-native-fs';
 import { Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import { sdkError } from '../sdkError';
 import {
   FileIOErrorCode,
   type FileSource,
@@ -74,9 +75,7 @@ function deriveAssetNameFromUri(uri: string): string | null {
 }
 
 function createFileIOError(code: string, message: string): never {
-  const err = new Error(message) as Error & { code?: string };
-  err.code = code;
-  throw err;
+  throw sdkError(code, message);
 }
 
 function platformOs(): string {
@@ -146,17 +145,16 @@ function toFileIOResolveError(error: unknown): Error {
       return error;
     }
 
-    const wrapped = new Error(error.message) as Error & { code?: string };
-    wrapped.code =
+    return sdkError(
       typeof code === 'string' && code.length > 0
         ? code
-        : FileIOErrorCode.RESOLVE_FAILED;
-    return wrapped;
+        : FileIOErrorCode.RESOLVE_FAILED,
+      error.message,
+      { cause: error }
+    );
   }
 
-  const wrapped = new Error(String(error)) as Error & { code?: string };
-  wrapped.code = FileIOErrorCode.RESOLVE_FAILED;
-  return wrapped;
+  return sdkError(FileIOErrorCode.RESOLVE_FAILED, String(error));
 }
 
 function fileSourceErrorCode(error: unknown): string | undefined {
