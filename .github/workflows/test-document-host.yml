@@ -1,5 +1,8 @@
 # Host e-document extractor tests (C++ GTest): EPUB/FB2/CBZ/CBR/MOBI, and the
 # reader core on those fixtures and on book.pdf (real PDFium, downloaded by CMake).
+# Also the libarchive-based model archive extractor (hostile archives, links, resume),
+# the no-follow delete, the punctuation input mode table and the JNI UTF-8 conversion:
+# the same job installs libarchive.
 
 name: Test – Document host (C++)
 
@@ -13,6 +16,12 @@ on:
       - 'android/src/main/cpp/pdf/**'
       - 'android/src/main/cpp/textbuffer/TxtStructure.h'
       - 'test/cpp/document/**'
+      - 'android/src/main/cpp/archive/**'
+      - 'android/src/main/cpp/punctuation/**'
+      - 'android/src/main/cpp/jni/utf8_lenient.h'
+      - 'test/cpp/archive/**'
+      - 'test/cpp/punctuation/**'
+      - 'test/cpp/jni_utf8/**'
       - 'test/cpp/reader/**'
       - 'test/cpp/CMakeLists.txt'
       - 'test/fixtures/document/**'
@@ -31,6 +40,12 @@ on:
       - 'android/src/main/cpp/pdf/**'
       - 'android/src/main/cpp/textbuffer/TxtStructure.h'
       - 'test/cpp/document/**'
+      - 'android/src/main/cpp/archive/**'
+      - 'android/src/main/cpp/punctuation/**'
+      - 'android/src/main/cpp/jni/utf8_lenient.h'
+      - 'test/cpp/archive/**'
+      - 'test/cpp/punctuation/**'
+      - 'test/cpp/jni_utf8/**'
       - 'test/cpp/reader/**'
       - 'test/cpp/CMakeLists.txt'
       - 'test/fixtures/document/**'
@@ -62,13 +77,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libgtest-dev libarchive-dev pkg-config
 
-      - name: Configure and build document_host_test and reader_host_test
+      - name: Configure and build the host tests
         run: |
           mkdir -p test/cpp/build && cd test/cpp/build
           cmake .. -DCMAKE_BUILD_TYPE=Release
-          cmake --build . --target document_host_test reader_host_test
+          cmake --build . --target document_host_test reader_host_test \
+            archive_extract_security_test archive_remove_tree_test \
+            punct_text_input_mode_test utf8_lenient_test
 
-      - name: Run document and reader host tests
+      - name: Run the host tests
         working-directory: ${{ github.workspace }}
         run: |
-          ctest --test-dir test/cpp/build -R "document_host_test|reader_host_test" --output-on-failure
+          ctest --test-dir test/cpp/build \
+            -R "^(document_host_test|reader_host_test|archive_extract_security_test|archive_remove_tree_test|punct_text_input_mode_test|utf8_lenient_test)$" \
+            --output-on-failure
