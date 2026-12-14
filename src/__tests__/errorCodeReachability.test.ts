@@ -429,6 +429,27 @@ const startCodes = [...startModuleOfId.values()].flatMap((module) =>
   )
 );
 
+/**
+ * `SO_OFFLINE_RUN_CODES("<PREFIX>", ...)` (`OfflineRunCodes.h`) builds NOT_FOUND, KIND_MISMATCH and
+ * EMPTY of an offline feature run by literal concatenation: every row delivers all three.
+ */
+const OFFLINE_RUN_CODES_FILE = 'android/src/main/cpp/common/OfflineRunCodes.h';
+const OFFLINE_RUN_SUFFIXES = [
+  '_BUFFER_NOT_FOUND',
+  '_BUFFER_KIND_MISMATCH',
+  '_BUFFER_EMPTY',
+];
+const offlineRunModules = [
+  ...read(path.join(ROOT, OFFLINE_RUN_CODES_FILE)).matchAll(
+    /SO_OFFLINE_RUN_CODES\("([A-Z_]+)"/g
+  ),
+]
+  .map((match) => match[1]!)
+  .filter((module) => module !== 'P');
+const offlineRunCodes = offlineRunModules.flatMap((module) =>
+  OFFLINE_RUN_SUFFIXES.map((suffix) => `${module}${suffix}`)
+);
+
 /** What the start specs of each module can produce, read from the Kotlin and iOS sources. */
 function deriveStartCodes(): Map<string, Set<string>> {
   const derived = new Map<string, Set<string>>();
@@ -547,6 +568,8 @@ const FFMPEG_GUARD = {
  * fails for one that is not registered here (and for a registered one that is gone), so a new
  * composed code cannot appear without its produced codes being accounted for:
  * - `start`: `<MODULE>` + suffix; the codes are START_CODES_BY_MODULE (derived from the specs),
+ * - `offline`: `<MODULE>` + suffix of an offline-run table (`OfflineRunCodes.h`); the codes are
+ *   `offlineRunCodes` (every row builds all three),
  * - `ffmpeg`: `<PREFIX>` + suffix; the codes are FFMPEG_GUARD,
  * - `provider`: `<MODULE>_PROVIDER_FAILED`; the modules are derived (ProviderFailedCode /
  *   RunEngine prefixes and the init codes that go through rejectInit),
@@ -555,6 +578,10 @@ const FFMPEG_GUARD = {
  * - `prefix`: recognises codes of a family that native code produced elsewhere (as literals).
  */
 const COMPOSING_LITERALS: Record<string, string> = {
+  'android/src/main/cpp/common/OfflineRunCodes.h _BUFFER_EMPTY': 'offline',
+  'android/src/main/cpp/common/OfflineRunCodes.h _BUFFER_KIND_MISMATCH':
+    'offline',
+  'android/src/main/cpp/common/OfflineRunCodes.h _BUFFER_NOT_FOUND': 'offline',
   'android/src/main/cpp/common/BufAccess.h _BUFFER_KIND_MISMATCH': 'start',
   'android/src/main/cpp/common/BufAccess.h _BUFFER_NOT_FOUND': 'start',
   'android/src/main/cpp/common/BufAccess.h _BUFFER_NOT_RECORDING': 'start',
@@ -794,6 +821,13 @@ describe('error code catalog', () => {
       if (!bufAccess.includes(`"${suffix}"`))
         stale.push(`start code suffix ${suffix}`);
     }
+    const offlineRunHeader = read(path.join(ROOT, OFFLINE_RUN_CODES_FILE));
+    for (const suffix of OFFLINE_RUN_SUFFIXES) {
+      if (!offlineRunHeader.includes(`"${suffix}`))
+        stale.push(`offline run code suffix ${suffix}`);
+    }
+    if (offlineRunModules.length < 9)
+      stale.push('too few SO_OFFLINE_RUN_CODES modules found');
     if (startCodes.length < 30)
       stale.push('too few SO_START_CODES modules found');
     for (const suffix of FFMPEG_GUARD.suffixes) {
@@ -854,6 +888,9 @@ describe('error code catalog', () => {
     for (const code of startCodes) {
       if (!catalog.has(code)) missing.push(code);
     }
+    for (const code of offlineRunCodes) {
+      if (!catalog.has(code)) missing.push(code);
+    }
     for (const prefix of FFMPEG_GUARD.prefixes) {
       for (const suffix of FFMPEG_GUARD.suffixes) {
         const code = `${prefix}_${suffix}`;
@@ -906,6 +943,7 @@ describe('error code catalog', () => {
         if (code in TS_ONLY_REACHABLE) return false;
         if (ffmpegComposed.has(code)) return false;
         if (startCodes.includes(code)) return false;
+        if (offlineRunCodes.includes(code)) return false;
         if (TEMPLATED_CODES.some(({ codes }) => codes.includes(code))) {
           return false;
         }

@@ -12,6 +12,7 @@ import {
   exists,
   mkdir,
   moveFile,
+  readDir,
   unlink,
   readFile,
   stat,
@@ -85,6 +86,7 @@ import {
 import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
 import {
   createEmptyLiveSegmentBuffer,
+  createEmptyOfflineSegmentBuffer,
   finalizeLiveSegmentBuffer,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -5795,6 +5797,292 @@ async function archiveChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/**
+ * One offline run of the shared preflight (common/OfflineRunCodes.h): the engine is created
+ * through the public API and the run is driven straight through the native module, so the code
+ * is the native one. A run never reaches the model: an input that fails the checks rejects first.
+ */
+type OfflineRunRow = {
+  name: string;
+  /** The module prefix of the codes (`<MODULE>_BUFFER_EMPTY`, ...). */
+  module: string;
+  /** The code of an empty input; language identification keeps the audio-qualified one. */
+  empty?: string;
+  create: () => Promise<{ instanceId: string; destroy: () => Promise<void> }>;
+  run: (
+    native: any,
+    instanceId: string,
+    audioIn: string,
+    outs: {
+      audio: () => Promise<string>;
+      text: () => Promise<string>;
+      seg: () => Promise<string>;
+    }
+  ) => Promise<unknown>;
+};
+
+function offlineRunRows(): OfflineRunRow[] {
+  const src = getBundledModelFileSource;
+  return [
+    {
+      name: 'stt',
+      module: 'STT',
+      create: () =>
+        createStt({
+          modelSource: src('sherpa-onnx-whisper-tiny'),
+          quantization: 'int8',
+        }),
+      run: async (native, iid, input, outs) =>
+        native.transcribe(iid, input, await outs.text()),
+    },
+    {
+      name: 'language_id',
+      module: 'LANGUAGE_ID',
+      empty: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
+      create: () =>
+        createLanguageId({ modelSource: src('sherpa-onnx-whisper-tiny') }),
+      run: (native, iid, input) =>
+        native.identifyLanguageOffline(iid, input, null, null),
+    },
+    {
+      name: 'audio_tagging',
+      module: 'AUDIO_TAGGING',
+      create: () =>
+        createAudioTagging({
+          modelSource: src('sherpa-onnx-ced-mini-audio-tagging-2024-04-19'),
+        }),
+      run: (native, iid, input) =>
+        native.tagAudioOffline(iid, input, null, null, null),
+    },
+    {
+      name: 'enhancement',
+      module: 'ENHANCEMENT',
+      create: () => createEnhancement({ modelSource: src('gtcrn_simple') }),
+      run: async (native, iid, input, outs) =>
+        native.enhanceOfflineAudioBuffers(iid, input, await outs.audio()),
+    },
+    {
+      name: 'separation',
+      module: 'SEPARATION',
+      create: () =>
+        createSeparation({
+          modelSource: src('sherpa-onnx-spleeter-2stems-fp16'),
+        }),
+      run: async (native, iid, input, outs) =>
+        native.separateOfflineAudioBuffers(
+          iid,
+          input,
+          [await outs.audio(), await outs.audio()],
+          null
+        ),
+    },
+    {
+      name: 'diarization',
+      module: 'DIARIZATION',
+      create: () =>
+        createDiarization({
+          segmentation: {
+            modelSource: src('sherpa-onnx-pyannote-segmentation-3-0'),
+          },
+          embedding: { modelSource: src('nemo_en_titanet_small') },
+        }),
+      run: async (native, iid, input, outs) =>
+        native.diarizeOffline(iid, input, await outs.seg(), false, null),
+    },
+  ];
+}
+
+/**
+ * The input checks of the offline runs: an empty buffer, a live buffer where an offline one is
+ * required and an unknown id give one code per condition, `<MODULE>_BUFFER_EMPTY` /
+ * `_BUFFER_KIND_MISMATCH` / `_BUFFER_NOT_FOUND`, the same on Android and iOS.
+ */
+async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const cases: CaseResult[] = [];
+  for (const row of offlineRunRows()) {
+    const cleanup: Array<() => Promise<unknown>> = [];
+    let engine: Awaited<ReturnType<OfflineRunRow['create']>> | undefined;
+    try {
+      engine = await row.create();
+    } catch (e) {
+      cases.push({
+        name: `offline_run_${row.name}_setup`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+      continue;
+    }
+    const iid = engine.instanceId;
+    const outs = {
+      audio: async () => {
+        const b = await createEmptyOfflineAudioBuffer(16000);
+        cleanup.push(() => releasePipelineAudioBuffer(b));
+        return b.bufferId;
+      },
+      text: async () => {
+        const b = await createEmptyOfflineTextBuffer();
+        cleanup.push(() => releasePipelineTextBuffer(b));
+        return b.bufferId;
+      },
+      seg: async () => {
+        const b = await createEmptyOfflineSegmentBuffer();
+        cleanup.push(() => releasePipelineSegmentBuffer(b));
+        return b.bufferId;
+      },
+    };
+    const codeOfRun = async (input: string) => {
+      try {
+        await row.run(native, iid, input, outs);
+        return 'resolved';
+      } catch (e) {
+        return codeOf(e);
+      }
+    };
+    try {
+      const emptyBuf = await createEmptyOfflineAudioBuffer(16000);
+      cleanup.push(() => releasePipelineAudioBuffer(emptyBuf));
+      const live = await createEmptyLiveAudioBuffer({
+        sampleRate: 16000,
+        ringMs: 1000,
+      });
+      cleanup.push(() => releasePipelineAudioBuffer(live));
+      const rows: Array<[string, string, string]> = [
+        ['empty', emptyBuf.bufferId, row.empty ?? `${row.module}_BUFFER_EMPTY`],
+        ['wrong_kind', live.bufferId, `${row.module}_BUFFER_KIND_MISMATCH`],
+        [
+          'not_found',
+          'off_00000000-0000-4000-8000-00000000c0de',
+          `${row.module}_BUFFER_NOT_FOUND`,
+        ],
+      ];
+      for (const [what, input, want] of rows) {
+        const got = await codeOfRun(input);
+        cases.push({
+          name: `offline_run_${row.name}_${what}`,
+          ok: got === want,
+          want,
+          got,
+        });
+      }
+    } catch (e) {
+      cases.push({
+        name: `offline_run_${row.name}_prepare`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      for (const c of cleanup) await c().catch(() => undefined);
+      await engine.destroy().catch(() => undefined);
+    }
+  }
+  return cases;
+}
+
+/** The names of the process's threads on Android (`/proc/self/task/<tid>/comm`), by tid. */
+async function androidThreadNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const tids = await readDir('/proc/self/task').catch(() => []);
+  for (const entry of tids) {
+    const comm = await readFile(`/proc/self/task/${entry.name}/comm`)
+      .then((v) => v.trim())
+      .catch(() => '');
+    if (comm) names.set(entry.name, comm);
+  }
+  return names;
+}
+
+/**
+ * Cancel of the native operations that a JS operationId stops (one native cancel registry on both
+ * platforms): a decode, a save and a video audio extract, each cancelled right after it started
+ * (the cancel overtakes the work that is still queued, so it always applies), and on Android that
+ * no thread polls for the cancel while a decode runs.
+ */
+async function nativeCancelChecks(video: FileSource): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const source = fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1);
+  const cancelled = async (
+    name: string,
+    want: string,
+    start: (signal: AbortSignal) => Promise<unknown>
+  ) => {
+    const controller = new AbortController();
+    const pending = start(controller.signal).then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+    controller.abort();
+    const got = await pending;
+    cases.push(
+      got === 'resolved'
+        ? skippedCase(name, 'the operation finished before the cancel')
+        : { name, ok: got === want, want, got }
+    );
+  };
+  await cancelled('cancel_decode', 'DECODE_CANCELLED', (signal) =>
+    createOfflineAudioBufferFromFile(source, {
+      targetSampleRateHz: 16000,
+      signal,
+    }).then((b) => releasePipelineAudioBuffer(b))
+  );
+  const clipBuf = await createOfflineAudioBufferFromFile(source, {
+    targetSampleRateHz: 16000,
+  });
+  try {
+    const path = `${baseDir()}/cancel_save.wav`;
+    await cancelled('cancel_save', 'AUDIO_SAVE_CANCELLED', (signal) =>
+      saveAudioAsFile(clipBuf, { kind: 'fs', path }, 'wav', { signal })
+    );
+    await unlink(path).catch(() => undefined);
+  } finally {
+    await releasePipelineAudioBuffer(clipBuf).catch(() => undefined);
+  }
+  const videoBuf = await createOfflineVideoBufferFromFile(video);
+  try {
+    await cancelled('cancel_video_extract', 'VIDEO_CANCELLED', (signal) =>
+      createOfflineAudioBufferFromVideo(videoBuf, {
+        targetSampleRateHz: 16000,
+        signal,
+      }).then((r) => releasePipelineAudioBuffer(r.audio))
+    );
+  } finally {
+    await releasePipelineVideoBuffer(videoBuf).catch(() => undefined);
+  }
+  if (Platform.OS === 'android') {
+    // The old poll bridge started one unnamed `Thread-<n>` per running decode; the pool workers
+    // and every other thread of the process have names of their own.
+    const before = await androidThreadNames();
+    const run = createOfflineAudioBufferFromFile(source, {
+      targetSampleRateHz: 16000,
+    });
+    const during = new Map<string, string>();
+    for (let i = 0; i < 20; i++) {
+      for (const [tid, name] of await androidThreadNames())
+        during.set(tid, name);
+      await sleep(5);
+    }
+    const buf = await run;
+    await releasePipelineAudioBuffer(buf).catch(() => undefined);
+    const pollers = [...during]
+      .filter(([tid, name]) => !before.has(tid) && /^Thread-\d+$/.test(name))
+      .map(([, name]) => name);
+    cases.push({
+      name: 'cancel_no_poll_thread_while_decoding',
+      ok: pollers.length === 0,
+      want: 0,
+      got: pollers.length,
+      pollers,
+    });
+  } else {
+    cases.push(
+      skippedCase('cancel_no_poll_thread_while_decoding', 'Android only')
+    );
+  }
+  return cases;
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -5964,6 +6252,26 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'offline_run') {
+      // The input checks of the offline runs and the native cancel of decode / save / video.
+      await step('offline_run_preflight', async () => {
+        cases.push(...(await offlineRunPreflightChecks()));
+      });
+      await step('native_cancel', async () => {
+        cases.push(...(await nativeCancelChecks(clip)));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'live_start') {
       // Just the start contract of the cursor starters.
       await step('live_start_contract', async () => {
@@ -6072,6 +6380,12 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('archive', async () => {
       cases.push(...(await archiveChecks()));
+    });
+    await step('offline_run_preflight', async () => {
+      cases.push(...(await offlineRunPreflightChecks()));
+    });
+    await step('native_cancel', async () => {
+      cases.push(...(await nativeCancelChecks(clip)));
     });
   } catch (e) {
     error = String(e);
