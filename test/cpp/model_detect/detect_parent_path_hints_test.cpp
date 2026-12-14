@@ -92,3 +92,18 @@ TEST(DetectParentPathHints, ParentKokoroFolderDoesNotDecideKittenPack) {
     EXPECT_NE(m.type, "kokoro") << "parent folder name leaked into the kokoro hint";
   }
 }
+
+TEST(DetectParentPathHints, LeafNameIgnoresTrailingSeparators) {
+  using sherpaonnx::model_detect::DirLeafName;
+  EXPECT_EQ(DirLeafName("/models/vad-cache/my-pack"), "my-pack");
+  EXPECT_EQ(DirLeafName("/models/vad-cache/my-pack/"), "my-pack");
+  EXPECT_EQ(DirLeafName("/models/vad-cache/my-pack//"), "my-pack");
+  EXPECT_EQ(DirLeafName("my-pack"), "my-pack");
+  EXPECT_EQ(DirLeafName("m/sherpa-onnx-asset.tar.bz2"), "sherpa-onnx-asset.tar.bz2");
+}
+
+TEST(DetectParentPathHints, TrailingSlashModelDirStillUsesLeafName) {
+  const std::string dir = "/models/nemo-models/icefall-zipformer/";
+  const auto r = sherpaonnx::DetectSttModelFromFileList(Files(dir, kTransducerFiles), dir, "auto");
+  EXPECT_EQ(r.selectedKind, sherpaonnx::SttModelKind::kTransducer) << r.error;
+}

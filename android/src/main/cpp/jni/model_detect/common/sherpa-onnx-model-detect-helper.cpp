@@ -11,6 +11,8 @@
 #include <cerrno>
 #include <fstream>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
 #include <filesystem>
@@ -47,6 +49,86 @@ std::string BaseName(const std::string& path) {
     size_t pos = path.find_last_of("/\\");
     if (pos == std::string::npos) return path;
     return path.substr(pos + 1);
+}
+
+std::string DirLeafName(const std::string& path) {
+    size_t end = path.size();
+    while (end > 0 && (path[end - 1] == '/' || path[end - 1] == '\\')) --end;
+    return BaseName(path.substr(0, end));
+}
+
+bool TokensLookLikeAsrVocabulary(const std::string& tokensPath) {
+    // At most 4 KiB or 64 non-empty lines of the file are looked at.
+    constexpr size_t kMaxBytes = 4096;
+    constexpr size_t kMaxLines = 64;
+    std::ifstream in(tokensPath, std::ios::binary);
+    if (!in) return false;
+    std::string buf(kMaxBytes, '\0');
+    in.read(&buf[0], static_cast<std::streamsize>(kMaxBytes));
+    buf.resize(static_cast<size_t>(in.gcount()));
+    // A cut at 4 KiB may end inside a line: drop that partial last line.
+    const bool cut = buf.size() == kMaxBytes && in.peek() != std::ifstream::traits_type::eof();
+    if (cut) {
+        const size_t lastNl = buf.rfind('\n');
+        buf.resize(lastNl == std::string::npos ? 0 : lastNl + 1);
+    }
+
+    struct Line {
+        std::string token;
+        std::string rest;
+    };
+    std::vector<Line> lines;
+    size_t pos = 0;
+    while (pos < buf.size() && lines.size() < kMaxLines) {
+        const size_t nl = buf.find('\n', pos);
+        std::string line = buf.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        pos = (nl == std::string::npos) ? buf.size() : nl + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t start = line.find_first_not_of(" \t");
+        if (start == std::string::npos) continue;
+        const size_t stop = line.find_first_of(" \t", start);
+        Line l;
+        l.token = line.substr(start, stop == std::string::npos ? std::string::npos : stop - start);
+        if (stop != std::string::npos) {
+            const size_t restStart = line.find_first_not_of(" \t", stop);
+            if (restStart != std::string::npos) l.rest = line.substr(restStart);
+        }
+        lines.push_back(std::move(l));
+    }
+
+    // Piper / melo symbol tables start with "_", "^", "$": TTS-shaped even when later lines look odd.
+    if (lines.size() >= 3 && lines[0].token == "_" && lines[1].token == "^" && lines[2].token == "$") {
+        return false;
+    }
+
+    static const char* const kSpecials[] = {"<blk>", "<blank>", "<sos/eos>", "<sos>", "<eos>",
+                                            "<s>", "</s>", "<unk>", "<pad>", "<eps>"};
+    for (const Line& l : lines) {
+        const std::string lower = ToLower(l.token);
+        for (const char* s : kSpecials) {
+            if (lower == s) return true;
+        }
+        if (l.token == "IQ==") return true;
+    }
+
+    // Whisper vocabulary shape: eight or more consecutive early lines of a base64 token (two or
+    // more characters, so single-letter symbol tables do not match) and an integer id.
+    auto isBase64Token = [](const std::string& t) {
+        if (t.size() < 2) return false;
+        for (unsigned char c : t) {
+            if (!(std::isalnum(c) || c == '+' || c == '/' || c == '=')) return false;
+        }
+        return true;
+    };
+    size_t run = 0;
+    for (const Line& l : lines) {
+        const bool idOk = !l.rest.empty() && std::all_of(l.rest.begin(), l.rest.end(), [](unsigned char c) {
+            return std::isdigit(c) != 0;
+        });
+        run = (isBase64Token(l.token) && idOk) ? run + 1 : 0;
+        if (run >= 8) return true;
+    }
+    return false;
 }
 
 std::string ChooseBestModelFile(

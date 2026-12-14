@@ -170,3 +170,19 @@ TEST(TtsAcceptsText, OtherEnginesNeedALexicon) {
     EXPECT_FALSE(sherpaonnx::TtsAcceptsText(kind, "", path));
   }
 }
+
+TEST(OnnxModelMetadata, CacheReadsAFileOnce) {
+  const fs::path dir = TempDir("cache");
+  const fs::path model = dir / "model.onnx";
+  WriteFile(model, fake_onnx::FakeOnnxModel({{"model_type", "vits"}, {"n_speakers", "7"}}));
+
+  sherpaonnx::model_detect::OnnxMetadataCache cache;
+  EXPECT_EQ(cache.Props(model.string()).at("model_type"), "vits");
+  // Removing the file proves later lookups come from the cache, not from disk.
+  fs::remove(model);
+  EXPECT_EQ(cache.Int(model.string(), "n_speakers", -1), 7);
+  EXPECT_EQ(cache.Int(model.string(), "missing", -1), -1);
+  EXPECT_TRUE(cache.Props("").empty());
+  EXPECT_TRUE(cache.Props((dir / "none.onnx").string()).empty());
+  fs::remove_all(dir);
+}

@@ -389,10 +389,11 @@ static SttCandidatePaths GatherSttCandidatePaths(
     return p;
 }
 
+/** Name hints come from the model folder name only; parent folders ("vad-cache", "nemo-models") must not decide the family. */
 static SttPathHints GetSttPathHints(const std::string& modelDir) {
     using namespace model_detect;
     SttPathHints h;
-    std::string lower = ToLower(modelDir);
+    std::string lower = ToLower(DirLeafName(modelDir));
     h.isLikelyNemo = lower.find("nemo") != std::string::npos || lower.find("parakeet") != std::string::npos ||
                      lower.find("nemotron") != std::string::npos;
     h.isLikelyTdt = lower.find("tdt") != std::string::npos;
@@ -489,17 +490,33 @@ static void QnnPathsForKind(SttModelKind kind, const model_detect::QnnPackInfo& 
 static const char* kHardwareSpecificUnsupportedMessage =
     "This model is built for hardware-specific acceleration (e.g. RK35xx, Ascend, CANN) and is not supported by the React Native SDK. Use an ONNX model for CPU/GPU or a QNN-capable model on supported devices.";
 
-/** True if model dir name indicates a hardware-specific build (e.g. RK3588, Ascend). Not runnable on generic host. QNN is supported by the SDK. */
-static bool IsHardwareSpecificModelDir(const std::string& modelDir) {
+/**
+ * True if the model folder name or a file name of the listing indicates a hardware-specific build
+ * (e.g. RK3588, Ascend), or a file has a vendor extension (.rknn, .om). Not runnable on generic
+ * host. QNN is supported by the SDK. Parent folders are not looked at.
+ */
+static bool IsHardwareSpecificModelDir(const std::string& modelDir,
+                                       const std::vector<model_detect::FileEntry>& files = {}) {
     using namespace model_detect;
-    std::string lower = ToLower(modelDir);
     const char* tokens[] = {
         "rk3588", "rk3576", "rk3568", "rk3566", "rk3562", "rknn",
         "ascend", "cann", "910b", "910b2", "310p3"
     };
-    for (const char* t : tokens) {
-        if (lower.find(t) != std::string::npos)
-            return true;
+    auto hasToken = [&tokens](const std::string& lower) {
+        for (const char* t : tokens) {
+            if (lower.find(t) != std::string::npos) return true;
+        }
+        return false;
+    };
+    if (hasToken(ToLower(DirLeafName(modelDir)))) return true;
+    for (const auto& f : files) {
+        const std::string& n = f.nameLower;
+        if (hasToken(n)) return true;
+        auto endsWith = [&n](const char* ext) {
+            const size_t len = std::char_traits<char>::length(ext);
+            return n.size() >= len && n.compare(n.size() - len, len, ext) == 0;
+        };
+        if (endsWith(".rknn") || endsWith(".om")) return true;
     }
     return false;
 }
@@ -958,7 +975,7 @@ static SttDetectResult DetectSttModelFromFiles(
     }
 
     if (result.selectedKind == SttModelKind::kUnknown) {
-        if (IsHardwareSpecificModelDir(modelDir)) {
+        if (IsHardwareSpecificModelDir(modelDir, files)) {
             result.ok = false;
             result.isHardwareSpecificUnsupported = true;
             result.error = kHardwareSpecificUnsupportedMessage;

@@ -26,6 +26,15 @@ std::vector<FileEntry> ListFiles(const std::string& path);
 std::vector<FileEntry> ListFilesRecursive(const std::string& path, int maxDepth = 2);
 std::string ToLower(std::string value);
 std::string BaseName(const std::string& path);
+/** Last path component with trailing separators ignored ("/a/b/" -> "b"). Name hints use this, never parent folders. */
+std::string DirLeafName(const std::string& path);
+
+/**
+ * True when the first lines of a `tokens.txt` look like an ASR vocabulary (blank / sos / eos /
+ * unk specials such as "<blk>", "<sos/eos>", or a Whisper base64 vocabulary) and not like a
+ * piper / melo TTS symbol table ("_", "^", "$" first). False for a missing or unreadable file.
+ */
+bool TokensLookLikeAsrVocabulary(const std::string& tokensPath);
 
 /** Find file in \p files whose name equals \p fileName (case-insensitive). Uses file tree only, no filesystem. */
 std::string FindFileByName(const std::vector<FileEntry>& files, const std::string& fileName);

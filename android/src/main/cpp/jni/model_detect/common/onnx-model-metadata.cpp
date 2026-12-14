@@ -8,6 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <utility>
 
 namespace sherpaonnx {
 namespace model_detect {
@@ -170,10 +171,8 @@ bool ReadOnnxMetadataProps(const std::string& path,
   return true;
 }
 
-int32_t ReadOnnxMetadataInt(const std::string& path, const std::string& key,
-                            int32_t fallback) {
-  std::unordered_map<std::string, std::string> props;
-  ReadOnnxMetadataProps(path, &props);
+int32_t MetadataPropsInt(const std::unordered_map<std::string, std::string>& props,
+                         const std::string& key, int32_t fallback) {
   auto it = props.find(key);
   if (it == props.end() || it->second.empty()) return fallback;
   errno = 0;
@@ -185,6 +184,27 @@ int32_t ReadOnnxMetadataInt(const std::string& path, const std::string& key,
     return fallback;
   }
   return static_cast<int32_t>(v);
+}
+
+int32_t ReadOnnxMetadataInt(const std::string& path, const std::string& key,
+                            int32_t fallback) {
+  std::unordered_map<std::string, std::string> props;
+  ReadOnnxMetadataProps(path, &props);
+  return MetadataPropsInt(props, key, fallback);
+}
+
+const std::unordered_map<std::string, std::string>& OnnxMetadataCache::Props(
+    const std::string& path) {
+  auto it = byPath_.find(path);
+  if (it != byPath_.end()) return it->second;
+  std::unordered_map<std::string, std::string> props;
+  if (!path.empty()) ReadOnnxMetadataProps(path, &props);
+  return byPath_.emplace(path, std::move(props)).first->second;
+}
+
+int32_t OnnxMetadataCache::Int(const std::string& path, const std::string& key,
+                               int32_t fallback) {
+  return MetadataPropsInt(Props(path), key, fallback);
 }
 
 int32_t ReadSupertonicVoiceStyleSpeakerCount(const std::string& path) {
