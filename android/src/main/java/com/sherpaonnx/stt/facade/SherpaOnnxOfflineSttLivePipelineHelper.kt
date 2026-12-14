@@ -9,19 +9,19 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.errors.StartCodesId
-import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
-import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.pipeline.SttOfflineLivePipelineWorker
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 
@@ -32,9 +32,10 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
 ) {
   /**
    * Busy policy: STT runs one live pipeline per instance; a second start while it runs is
-   * refused with STT_PIPELINE_ALREADY_RUNNING (after its buffer check).
+   * refused with STT_PIPELINE_ALREADY_RUNNING (after its buffer check). The registry's quiesce
+   * step of a re-init or destroy stops this pipeline through the same tracker.
    */
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = sttHelper.livePipelines
 
   fun startSttOfflineLivePipeline(
     instanceId: String,
@@ -44,10 +45,8 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
     promise: Promise,
   ) {
     try {
-      if (instanceId.isEmpty()) {
-        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-        return
-      }
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
+      sttHelper.requireInstance(instanceId)
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
@@ -66,10 +65,6 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         return
       }
 
-      if (!sttHelper.hasNativeInstance(instanceId)) {
-        promise.reject("STT_INSTANCE_NOT_FOUND", "Offline STT instance not found: $instanceId")
-        return
-      }
 
       promise.withLiveStart(
         STT_OFFLINE_LIVE_START,
@@ -108,6 +103,8 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(logTag, "startSttOfflineLivePipeline failed: ${e.message}", e)
       promise.reject("STT_TRANSCRIBE_FAILED", "live offline STT failed: ${e.message}", e)

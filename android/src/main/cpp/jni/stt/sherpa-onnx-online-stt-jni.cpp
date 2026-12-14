@@ -1,4 +1,7 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "sherpa-onnx-online-stt-init.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
@@ -8,18 +11,14 @@
 #include <android/log.h>
 #include <jni.h>
 
-#include <map>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
 
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
 using sherpaonnx::JStringToUtf8;
-using sherpaonnx::JavaHashMapToStringMap;
 
 #define ONLINE_STT_JNI_TAG "SherpaOnnx:online-stt"
 #define LOGI(...) \
@@ -29,9 +28,36 @@ using sherpaonnx::JavaHashMapToStringMap;
 
 namespace {
 
-std::mutex g_online_stt_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::OnlineSttWrapper>>
-    g_online_stt;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease for the one native call it makes; the stream calls of a live pipeline lease per
+// call, and the registry's quiesce (a re-init or destroy) stops the pipeline first.
+sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineSttWrapper> g_online_stt;
+using OnlineSttLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper>;
+
+/** Throws the coded error of a failure (the STT code row); returns false then. */
+bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
+  if (!error.failed()) return true;
+  sherpaonnx::JniThrowCoded(env, sherpaonnx::kSttCodes.codeFor(error.kind), error.message);
+  return false;
+}
+
+/** The lease of `instanceId`, or none after throwing STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND. */
+OnlineSttLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
+  const std::string id = JStringToUtf8(env, instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  OnlineSttLease lease = g_online_stt.acquire(id, &status);
+  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "STT", id));
+  return lease;
+}
+
+/**
+ * The lease of a stream call, or none without a throw: a stream call of a live pipeline that
+ * races a destroy (the registry has closed the id, the pipeline is being stopped) is a no-op
+ * instead of an exception on the worker thread.
+ */
+OnlineSttLease LeaseOrNone(JNIEnv* env, jstring instanceId) {
+  return g_online_stt.acquire(JStringToUtf8(env, instanceId));
+}
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -50,104 +76,87 @@ jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   return list;
 }
 
-std::shared_ptr<sherpaonnx::OnlineSttWrapper> Lookup(const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-  auto it = g_online_stt.find(id);
-  if (it == g_online_stt.end()) return nullptr;
-  return it->second;
-}
-
-jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  return map;
-}
-
 }  // namespace
 
 extern "C" {
 
-// Init options cross as one typed map of only the keys the caller set (String / Double / Boolean);
-// the defaults are applied once in C++ (sherpa-onnx-online-stt-init-defaults.h).
-static jobject InitFailure(JNIEnv* env, const std::string& message) {
-  sherpaonnx::OnlineSttInitResult result;
-  result.error = message;
-  return InitResultMap(env, result);
-}
-
-static bool ReadInitRequest(JNIEnv* env, jobject options, sherpaonnx::OnlineSttInitRequest* request,
-                     std::string* error) {
-  sherpaonnx::OptionMap map;
-  if (!sherpaonnx::JavaMapToOptionMap(env, options, &map, error)) return false;
-  return sherpaonnx::ParseOnlineSttInitRequest(map, request, error);
-}
-
+// One call for the whole init. The instance id, the option maps (JavaMapToOptionMap, only the
+// keys the caller set, typed) and the whole config (ResolveOnlineSttInit: envelope, rows, scan /
+// validate) are resolved first: a failure there leaves the old engine untouched. Then the
+// registry re-inits the id (busy check, close, `quiesce.run()` stops the live pipeline, drain,
+// release, load; common/init/SoEngineRegistry.h). Returns success, or `code` (the STT code row)
+// and `error`, with the provider fields either way.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
-    jobject options) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
   const std::string id = JStringToUtf8(env, instanceId);
-  sherpaonnx::OnlineSttInitRequest request;
-  std::string error;
-  if (!ReadInitRequest(env, options, &request, &error)) {
-    LOGE("nativeInitialize bad options id=%s: %s", id.c_str(), error.c_str());
-    return InitFailure(env, error);
-  }
-  sherpaonnx::OnlineSttInitResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-    g_online_stt.erase(id);
-    auto inst = std::make_shared<sherpaonnx::OnlineSttWrapper>();
-    result = inst->initialize(JStringToUtf8(env, modelDir), request);
-    if (result.success) {
-      g_online_stt[id] = std::move(inst);
-      LOGI("nativeInitialize ok id=%s", id.c_str());
+
+  sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
+  sherpaonnx::OnlineSttEngineConfig config;
+  sherpaonnx::OnlineSttInitResult load;
+  if (!error.failed()) {
+    sherpaonnx::OptionMap optionMap;
+    sherpaonnx::OptionMap pathMap;
+    std::string convert;
+    if (!sherpaonnx::JavaMapToOptionMap(env, options, &optionMap, &convert)) {
+      error = sherpaonnx::SoInitError::Invalid("options", convert);
+    } else if (!sherpaonnx::JavaMapToOptionMap(env, modelPaths, &pathMap, &convert)) {
+      error = sherpaonnx::SoInitError::Invalid("modelPaths", convert);
     } else {
-      LOGE("nativeInitialize failed id=%s: %s", id.c_str(),
-           result.error.c_str());
+      error = sherpaonnx::ResolveOnlineSttInit(optionMap, pathMap, &config);
     }
   }
-  return InitResultMap(env, result);
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = g_online_stt.reinit(
+        id,
+        [&](sherpaonnx::OnlineSttWrapper& engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
+    error = sherpaonnx::SoRegistryError(status, "STT", id, sherpaonnx::OnlineSttLoadError(load));
+  }
+  if (error.failed()) {
+    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
+  } else {
+    LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), config.modelType.c_str());
+  }
+
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
+  if (error.failed()) {
+    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kSttCodes.codeFor(error.kind));
+    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
+  }
+  return map;
 }
 
+// What the engine of an id runs with (sampleRate), under a lease; throws STT_INVALID_ARGUMENT /
+// STT_INSTANCE_NOT_FOUND. The Kotlin side keeps no copy of it.
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject pathsMap,
-    jobject options) {
-  const std::string id = JStringToUtf8(env, instanceId);
-  sherpaonnx::OnlineSttInitRequest request;
-  std::string error;
-  if (!ReadInitRequest(env, options, &request, &error)) {
-    LOGE("nativeInitializeCustom bad options id=%s: %s", id.c_str(), error.c_str());
-    return InitFailure(env, error);
+Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInstanceInfo(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  OnlineSttLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return nullptr;
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  jclass intClass = env->FindClass("java/lang/Integer");
+  jmethodID valueOf = intClass ? env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;") : nullptr;
+  if (valueOf) {
+    jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, static_cast<jint>(lease->getSampleRate()));
+    jstring key = env->NewStringUTF("sampleRate");
+    env->CallObjectMethod(map, mapPut, key, boxed);
+    env->DeleteLocalRef(key);
+    env->DeleteLocalRef(boxed);
   }
-  sherpaonnx::OnlineSttModelPaths paths;
-  sherpaonnx::FillOnlineSttModelPathsFromStringMap(
-      JavaHashMapToStringMap(env, pathsMap), paths);
-
-  sherpaonnx::OnlineSttInitResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-    g_online_stt.erase(id);
-    auto inst = std::make_shared<sherpaonnx::OnlineSttWrapper>();
-    result = inst->initializeCustom(paths, request);
-    if (result.success) {
-      g_online_stt[id] = std::move(inst);
-      LOGI("nativeInitializeCustom ok id=%s", id.c_str());
-    } else {
-      LOGE("nativeInitializeCustom failed id=%s: %s", id.c_str(),
-           result.error.c_str());
-    }
-  }
-  return InitResultMap(env, result);
+  if (intClass) env->DeleteLocalRef(intClass);
+  return map;
 }
 
 // The samples one pipeline worker drains per step (StreamingChunkSize.h): the raw request
@@ -170,7 +179,8 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeCreateStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jstring hotwords) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  // The start of a pipeline: the instance is checked first (blank id, no usable engine: coded).
+  auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
   const std::string hw = JStringToUtf8(env, hotwords);
@@ -193,7 +203,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jint sampleRate, jfloatArray samples) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
@@ -207,7 +217,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineStream InputFinished", [&] {
@@ -219,7 +229,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
   bool ready = false;
@@ -234,7 +244,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Decode", [&] {
@@ -246,7 +256,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -309,7 +319,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
   bool endpoint = false;
@@ -324,7 +334,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Reset", [&] {
@@ -336,66 +346,38 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeReleaseStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (inst) inst->releaseStream(JStringToUtf8(env, streamId));
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetSampleRate(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
-  if (!inst) return 16000;
-  return inst->getSampleRate();
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetTailPadSamples(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  auto inst = LeaseOrNone(env, instanceId);
   if (!inst) return 0;
   return static_cast<jint>(inst->tailPadSamples());
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeHasInstance(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-  return g_online_stt.count(JStringToUtf8(env, instanceId)) > 0 ? JNI_TRUE
-                                                              : JNI_FALSE;
-}
-
+// Destroy: the registry closes the id, `quiesce.run()` stops its live pipeline, the uses drain,
+// the engine is released and the id dropped (an uninitialized id too). An unknown id is a no-op;
+// throws STT_INVALID_ARGUMENT for a blank id and STT_INSTANCE_BUSY when an init of the id runs or
+// a use did not end in time (the engine stays usable then).
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeUnload(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
   const std::string id = JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::OnlineSttWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-    auto it = g_online_stt.find(id);
-    if (it != g_online_stt.end()) {
-      removed = std::move(it->second);
-      g_online_stt.erase(it);
-    }
-  }
-  if (removed) {
-    removed->unload();
-    LOGI("nativeUnload id=%s", id.c_str());
-  }
+  const sherpaonnx::SoRegistryStatus status =
+      g_online_stt.remove(id, [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
+  if (status == sherpaonnx::SoRegistryStatus::kOk) LOGI("nativeUnload id=%s", id.c_str());
+  if (status == sherpaonnx::SoRegistryStatus::kNotFound) return;
+  ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "STT", id));
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string, std::shared_ptr<sherpaonnx::OnlineSttWrapper>>
-      local;
-  {
-    std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-    local.swap(g_online_stt);
-  }
-  for (auto& entry : local) {
-    if (entry.second) entry.second->unload();
-  }
-  LOGI("nativeShutdownAll cleared=%zu", local.size());
+  const size_t removed = g_online_stt.removeAll();
+  LOGI("nativeShutdownAll removed=%zu", removed);
 }
 
 }  // extern "C"

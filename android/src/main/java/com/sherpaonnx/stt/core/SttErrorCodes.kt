@@ -1,11 +1,15 @@
 package com.sherpaonnx.stt.core
 
 /**
- * Unified STT error codes. Must match iOS and TypeScript.
+ * The STT codes the Kotlin bridge rejects with itself (buffers, pipelines, run failures, a content
+ * URI that cannot be resolved). The init and instance codes of the native side (invalid option,
+ * init failed, out of memory, provider failed, instance busy, instance not found) come from the
+ * shared C++ code row (stt/sherpa-onnx-stt-codes.h `kSttCodes`). Must match iOS and TypeScript.
  */
 object SttErrorCodes {
+  /** A pipeline start argument (the chunk size) and a blank-id check of a Kotlin-only call. */
   const val INVALID_ARGUMENT = "STT_INVALID_ARGUMENT"
-  const val INSTANCE_NOT_FOUND = "STT_INSTANCE_NOT_FOUND"
+  /** A content URI of an init option that cannot be resolved to a file (Kotlin only). */
   const val INIT_FAILED = "STT_INIT_FAILED"
   const val CONFIG_FAILED = "STT_CONFIG_FAILED"
   const val TRANSCRIBE_FAILED = "STT_TRANSCRIBE_FAILED"

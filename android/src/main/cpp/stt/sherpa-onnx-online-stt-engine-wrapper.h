@@ -100,6 +100,8 @@ public:
     void resetStream(const std::string& streamId);
     void releaseStream(const std::string& streamId);
     void unload();
+    /** The engine registry's name for unload (common/init/SoEngineRegistry.h). */
+    void release() { unload(); }
     int32_t getSampleRate() const;
     /** Encoder chunk size T (frames) read from the encoder metadata at init; 0 when the family has none. */
     int32_t encoderChunkFrames() const;

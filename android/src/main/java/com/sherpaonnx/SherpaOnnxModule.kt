@@ -179,13 +179,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   private val assetHelper = SherpaOnnxAssetHelper(reactApplicationContext, NAME)
-  private val sttHelper = SherpaOnnxSttHelper(
-    reactApplicationContext,
-    { modelDir, assetName, modelType, quantization, debug ->
-      Companion.nativeDetectSttModel(modelDir, assetName, modelType, quantization, debug)
-    },
-    NAME
-  )
+  private val sttHelper = SherpaOnnxSttHelper(reactApplicationContext, NAME)
   private val onlineSttHelper = SherpaOnnxOnlineSttHelper(reactApplicationContext, NAME)
   private val kwsHelper = SherpaOnnxKwsHelper(reactApplicationContext)
   private val offlineSttLivePipelineHelper = SherpaOnnxOfflineSttLivePipelineHelper(
@@ -442,6 +436,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.clearThrottleState()
     modelLifecycleRunner.shutdown()
     detectExecutor.shutdown()
+    sttHelper.shutdown()
     onlineSttHelper.shutdown()
     kwsHelper.shutdown()
     commonTtsHelper.shutdown()

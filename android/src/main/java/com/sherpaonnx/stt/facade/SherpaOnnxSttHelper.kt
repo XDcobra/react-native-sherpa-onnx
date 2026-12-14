@@ -1,6 +1,5 @@
 package com.sherpaonnx.stt.facade
 
-import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.ProviderErrors
 import android.content.Context
 import android.os.HandlerThread
@@ -8,295 +7,117 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.sherpaonnx.audio.pipeline.OfflineRun
-import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.NativeInstanceGate
-import com.sherpaonnx.stt.config.SttInitOptionsParser
 import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.core.SttPathResolver
 import com.sherpaonnx.stt.core.typedModelOptionsBlock
 import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import com.sherpaonnx.errors.NativeFailures
 
 internal class SherpaOnnxSttHelper(
   private val context: Context,
-  private val detectSttModel: (
-    modelDir: String?,
-    assetName: String?,
-    modelType: String,
-    quantization: String?,
-    debug: Boolean
-  ) -> HashMap<String, Any>?,
   private val logTag: String
 ) {
 
-  private data class SttEngineInstance(
-    @Volatile var ready: Boolean = false,
-    /** The execution provider that runs (the attempt that created the engine). */
-    @Volatile var executionProvider: String = "cpu",
-  )
-
-  private val instances = ConcurrentHashMap<String, SttEngineInstance>()
+  /**
+   * The offline live pipeline of each instance (busy policy of its start; stopped by the
+   * registry's quiesce step before a re-init or a destroy releases the engine).
+   */
+  val livePipelines = InstancePipelines()
 
   private val initThread = HandlerThread("stt-init").also { it.start() }
   private val initHandler = android.os.Handler(initThread.looper)
 
-  private fun getInstance(instanceId: String): SttEngineInstance? = instances[instanceId]
-
-  fun hasNativeInstance(instanceId: String): Boolean =
-    getInstance(instanceId)?.ready == true && nativeHasInstance(instanceId)
-
   private val pathResolver = SttPathResolver(context)
 
+  /** Throws a coded STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND when the id has no usable engine. */
+  fun requireInstance(instanceId: String) = nativeCheckInstance(instanceId)
+
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options (stt/sherpa-onnx-stt-init.h:
+   * envelope, rows, model options, detect or validate), re-inits the id in the engine registry and
+   * names the code of a failure (the STT code row). Only a content URI is turned into a file here.
+   */
   fun initializeStt(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    if (instanceId.isEmpty()) {
-      promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val parsed = SttInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        SttErrorCodes.INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        }
-      )
-      return
-    }
-
-    if (parsed.initMode == "custom") {
-      initializeSttCustom(instanceId, parsed, promise)
-      return
-    }
-
-    initializeSttAuto(instanceId, parsed, promise)
-  }
-
-  private fun initializeSttAuto(
-    instanceId: String,
-    parsed: SttInitOptionsParser.Parsed,
-    promise: Promise
-  ) {
-    val modelDir = parsed.modelDir.orEmpty()
+    val optionMap = typedOptionMap(options, INIT_SKIP_KEYS)
     try {
-      val modelDirFile = File(modelDir)
-      if (!modelDirFile.exists()) {
-        promise.reject(SttErrorCodes.INIT_FAILED, "Model directory does not exist: $modelDir")
-        return
-      }
-      if (!modelDirFile.isDirectory) {
-        promise.reject(SttErrorCodes.INIT_FAILED, "Model path is not a directory: $modelDir")
-        return
-      }
-
-      val result = detectSttModel(
-        modelDir,
-        null,
-        parsed.modelType ?: "auto",
-        parsed.quantization,
-        parsed.debug ?: false
-      )
-
-      if (result == null) {
-        promise.reject(SttErrorCodes.INIT_FAILED, "Failed to detect STT model. Check native logs for details.")
-        return
-      }
-
-      val success = result["success"] as? Boolean ?: false
-      val detectedModels = result["detectedModels"] as? ArrayList<*>
-        ?: arrayListOf<HashMap<String, String>>()
-
-      if (!success) {
-        val reason = result["error"] as? String
-        val errorMsg = if (!reason.isNullOrBlank()) {
-          "Failed to initialize sherpa-onnx: $reason"
-        } else {
-          "Failed to initialize sherpa-onnx. Check native logs for details."
-        }
-        promise.reject(SttErrorCodes.INIT_FAILED, errorMsg)
-        return
-      }
-
-      val paths = result["paths"] as? Map<*, *> ?: emptyMap<String, String>()
-      val pathStrings = paths.mapValues { (_, v) -> (v as? String).orEmpty() }.mapKeys { it.key.toString() }
-      val modelTypeStr = result["modelType"] as? String ?: "unknown"
-
-      finishInitializeWithPaths(
-        instanceId = instanceId,
-        pathStrings = pathStrings,
-        modelTypeStr = modelTypeStr,
-        detectedModels = detectedModels,
-        parsed = parsed,
-        promise = promise
-      )
-    } catch (e: Exception) {
-      val errorMsg = "Exception during initialization: ${e.message ?: e.javaClass.simpleName}"
-      Log.e(logTag, errorMsg, e)
-      promise.reject(SttErrorCodes.INIT_FAILED, errorMsg, e)
-    }
-  }
-
-  private fun initializeSttCustom(
-    instanceId: String,
-    parsed: SttInitOptionsParser.Parsed,
-    promise: Promise
-  ) {
-    try {
-      val modelTypeStr = parsed.modelType?.trim().orEmpty()
-      if (isAutoModelType(modelTypeStr)) {
-        promise.reject(SttErrorCodes.INIT_FAILED, "custom init requires a concrete modelType")
-        return
-      }
-
-      val pathStrings = parsed.modelPaths.orEmpty()
-      ModelPathValidationNative.validate("stt", modelTypeStr, pathStrings)?.let { errorMsg ->
-        Log.e(logTag, errorMsg)
-        promise.reject(SttErrorCodes.INIT_FAILED, errorMsg)
-        return
-      }
-
-      finishInitializeWithPaths(
-        instanceId = instanceId,
-        pathStrings = pathStrings,
-        modelTypeStr = modelTypeStr,
-        detectedModels = arrayListOf(
-          hashMapOf("type" to modelTypeStr, "modelDir" to "custom")
-        ),
-        parsed = parsed,
-        promise = promise
-      )
-    } catch (e: Exception) {
-      val errorMsg = "Exception during custom initialization: ${e.message ?: e.javaClass.simpleName}"
-      Log.e(logTag, errorMsg, e)
-      promise.reject(SttErrorCodes.INIT_FAILED, errorMsg, e)
-    }
-  }
-
-  private fun finishInitializeWithPaths(
-    instanceId: String,
-    pathStrings: Map<String, String>,
-    modelTypeStr: String,
-    detectedModels: ArrayList<*>,
-    parsed: SttInitOptionsParser.Parsed,
-    promise: Promise
-  ) {
-    // Hotword support and file validity are checked once, in the shared C++ (STT_HOTWORDS_UNSUPPORTED /
-    // STT_HOTWORDS_FILE_INVALID in the init error); only a content URI is resolved to a file here.
-    val hotwordsFileTrimmed = parsed.hotwordsFile?.trim().orEmpty()
-    val resolvedHotwordsPath = if (hotwordsFileTrimmed.isNotEmpty()) {
-      try {
-        pathResolver.resolveHotwordsPath(hotwordsFileTrimmed)
-      } catch (e: Exception) {
-        val errorMsg = e.message ?: "Hotwords file could not be resolved"
-        Log.e(logTag, errorMsg, e)
-        promise.reject(SttErrorCodes.INIT_FAILED, errorMsg, e)
-        return
-      }
-    } else ""
-
-    val resolvedRuleFsts = try {
-      pathResolver.resolveFilePaths(parsed.ruleFsts.orEmpty().trim(), "stt_rule_fst")
-    } catch (e: Exception) {
-      promise.reject(SttErrorCodes.INIT_FAILED, e.message ?: "Rule FST path(s) could not be resolved", e)
+      resolveUriOptions(optionMap, SttErrorCodes.INIT_FAILED)
+    } catch (e: UriResolveException) {
+      Log.e(logTag, e.message ?: "path could not be resolved", e)
+      promise.reject(e.code, e.message, e)
       return
     }
-    val resolvedRuleFars = try {
-      pathResolver.resolveFilePaths(parsed.ruleFars.orEmpty().trim(), "stt_rule_far")
-    } catch (e: Exception) {
-      promise.reject(SttErrorCodes.INIT_FAILED, e.message ?: "Rule FAR path(s) could not be resolved", e)
-      return
-    }
-
-    val resolvedBpeVocab = try {
-      pathResolver.resolveContentUriToFile(parsed.bpeVocab?.trim().orEmpty(), "stt_bpe_vocab")
-    } catch (e: Exception) {
-      promise.reject(SttErrorCodes.INIT_FAILED, e.message ?: "BPE vocab could not be resolved", e)
-      return
-    }
-
-    val paths = HashMap(pathStrings)
-
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
     // Typed per-model option blocks (String / Double / Boolean); the shared C++ parses them.
-    val whisper = typedModelOptionsBlock(parsed.modelOptions?.getMap("whisper"))
-    val senseVoice = typedModelOptionsBlock(parsed.modelOptions?.getMap("senseVoice"))
-    val canary = typedModelOptionsBlock(parsed.modelOptions?.getMap("canary"))
-    val funasr = typedModelOptionsBlock(parsed.modelOptions?.getMap("funasrNano"))
-    val qwen3 = typedModelOptionsBlock(parsed.modelOptions?.getMap("qwen3Asr"))
-    val cohere = typedModelOptionsBlock(parsed.modelOptions?.getMap("cohereTranscribe"))
-
-    val inst = instances.getOrPut(instanceId) { SttEngineInstance() }
-    inst.ready = false
+    val modelOptions = options
+      .takeIf { it.hasKey("modelOptions") && it.getType("modelOptions") == ReadableType.Map }
+      ?.getMap("modelOptions")
+    val whisper = typedModelOptionsBlock(modelOptions?.blockOrNull("whisper"))
+    val senseVoice = typedModelOptionsBlock(modelOptions?.blockOrNull("senseVoice"))
+    val canary = typedModelOptionsBlock(modelOptions?.blockOrNull("canary"))
+    val funasr = typedModelOptionsBlock(modelOptions?.blockOrNull("funasrNano"))
+    val qwen3 = typedModelOptionsBlock(modelOptions?.blockOrNull("qwen3Asr"))
+    val cohere = typedModelOptionsBlock(modelOptions?.blockOrNull("cohereTranscribe"))
 
     initHandler.post {
       try {
         Log.i(logTag, "[SherpaOnnx:init] stt Create start")
         @Suppress("UNCHECKED_CAST")
-        val raw = nativeInitializeCustom(
+        val raw = nativeInitialize(
           instanceId,
-          modelTypeStr,
-          paths,
-          parsed.debug ?: false,
-          resolvedHotwordsPath.ifEmpty { null },
-          parsed.hotwordsScore?.toFloat() ?: -1f,
-          parsed.numThreads?.toInt() ?: 0,
-          parsed.provider,
-          resolvedRuleFsts.ifEmpty { null },
-          resolvedRuleFars.ifEmpty { null },
-          parsed.dither?.toFloat() ?: -1f,
+          optionMap,
+          modelPaths,
           whisper,
           senseVoice,
           canary,
           funasr,
           qwen3,
           cohere,
-          parsed.modelingUnit?.trim()?.ifEmpty { null },
-          resolvedBpeVocab.ifEmpty { null },
+          Runnable { livePipelines.stopActive(instanceId) },
         ) as? HashMap<String, Any>
-        val ok = raw?.get("success") as? Boolean ?: false
-        if (!ok) {
-          val err = raw?.get("error") as? String ?: "Exception creating recognizer"
-          Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
-          if (NativeFailures.isOutOfMemory(raw)) {
-            ProviderErrors.rejectOutOfMemory(promise, raw, SttErrorCodes.STT_OUT_OF_MEMORY, err)
-          } else if (raw?.get("errorCode") == SttErrorCodes.INVALID_ARGUMENT) {
-            // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
-            promise.reject(SttErrorCodes.INVALID_ARGUMENT, err)
-          } else {
-            ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, err)
-          }
+        if (raw == null) {
+          promise.reject(SttErrorCodes.INIT_FAILED, "STT init returned no result")
           return@post
         }
-        inst.ready = true
-        inst.executionProvider = ProviderErrors.executionProviderOf(raw)
+        if (raw["success"] as? Boolean != true) {
+          val err = raw["error"] as? String ?: "STT init failed"
+          Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
+          ProviderErrors.rejectInitFailure(
+            promise,
+            raw["code"] as? String ?: SttErrorCodes.INIT_FAILED,
+            err,
+            ProviderErrors.reportOf(raw),
+          )
+          return@post
+        }
         Log.i(logTag, "[SherpaOnnx:init] stt Create ok")
         val resultMap = Arguments.createMap()
         resultMap.putBoolean("success", true)
-        resultMap.putString("executionProvider", inst.executionProvider)
+        resultMap.putString("executionProvider", ProviderErrors.executionProviderOf(raw))
         ProviderErrors.putProviderAttempts(resultMap, ProviderErrors.reportOf(raw))
-        resultMap.putString("modelType", raw?.get("modelType") as? String ?: modelTypeStr)
-        resultMap.putString("decodingMethod", raw?.get("decodingMethod") as? String ?: "")
+        resultMap.putString("modelType", raw["modelType"] as? String ?: "")
+        resultMap.putString("decodingMethod", raw["decodingMethod"] as? String ?: "")
         val detectedModelsArray = Arguments.createArray()
-        for (model in detectedModels) {
-          val modelMap = model as? HashMap<*, *>
-          if (modelMap != null) {
-            val modelResultMap = Arguments.createMap()
-            modelResultMap.putString("type", modelMap["type"] as? String ?: "")
-            modelResultMap.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-            detectedModelsArray.pushMap(modelResultMap)
-          }
+        for (model in raw["detectedModels"] as? List<*> ?: emptyList<Any>()) {
+          val modelMap = model as? Map<*, *> ?: continue
+          val modelResultMap = Arguments.createMap()
+          modelResultMap.putString("type", modelMap["type"] as? String ?: "")
+          modelResultMap.putString("modelDir", modelMap["modelDir"] as? String ?: "")
+          detectedModelsArray.pushMap(modelResultMap)
         }
         resultMap.putArray("detectedModels", detectedModelsArray)
         promise.resolve(resultMap)
@@ -308,20 +129,36 @@ internal class SherpaOnnxSttHelper(
     }
   }
 
+  private fun ReadableMap.blockOrNull(name: String): ReadableMap? =
+    if (hasKey(name) && getType(name) == ReadableType.Map) getMap(name) else null
+
+  private class UriResolveException(val code: String, message: String, cause: Throwable) :
+    Exception(message, cause)
+
+  /**
+   * Turns the content URIs of the file options into files (the one Android-only step): a path
+   * that is already a file path is kept as it is. Blank values stay blank for the shared C++.
+   */
+  private fun resolveUriOptions(options: HashMap<String, Any>, failureCode: String) {
+    fun resolve(key: String, defaultMessage: String, block: (String) -> String) {
+      val value = (options[key] as? String)?.trim().orEmpty()
+      if (value.isEmpty()) return
+      try {
+        options[key] = block(value)
+      } catch (e: Exception) {
+        throw UriResolveException(failureCode, e.message ?: defaultMessage, e)
+      }
+    }
+    resolve("hotwordsFile", "Hotwords file could not be resolved") { pathResolver.resolveHotwordsPath(it) }
+    resolve("ruleFsts", "Rule FST path(s) could not be resolved") { pathResolver.resolveFilePaths(it, "stt_rule_fst") }
+    resolve("ruleFars", "Rule FAR path(s) could not be resolved") { pathResolver.resolveFilePaths(it, "stt_rule_far") }
+    resolve("bpeVocab", "BPE vocab could not be resolved") { pathResolver.resolveContentUriToFile(it, "stt_bpe_vocab") }
+  }
+
   fun transcribe(instanceId: String, bufferId: String, textOutBufferId: String, promise: Promise) {
     try {
-      if (instanceId.isEmpty()) {
-        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-        return
-      }
-      val inst = getInstance(instanceId) ?: run {
-        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT instance not found: $instanceId")
-        return
-      }
-      if (!inst.ready || !nativeHasInstance(instanceId)) {
-        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT not initialized. Call initializeStt first.")
-        return
-      }
+      // The instance first (blank id, no usable engine: coded), then the one shared preflight.
+      nativeCheckInstance(instanceId)
       // One shared preflight (kind, existence, not empty), the same on both platforms.
       OfflineRun.preflight(OfflineRun.STT, bufferId)
       val textEntry = TextPipelineRegistry.getOffline(textOutBufferId)
@@ -333,33 +170,25 @@ internal class SherpaOnnxSttHelper(
         promise.reject(TextErrorCodes.ALREADY_POPULATED, "Text buffer already populated: $textOutBufferId")
         return
       }
-      val gateKey = "stt:$instanceId"
-      if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT instance released: $instanceId")
+      // The run holds a native lease on the engine from the buffer read to the result.
+      val result = transcribeFromBuffer(instanceId, bufferId)
+      try {
+        textEntry.populate(
+          text = result.text,
+          tokens = result.tokens,
+          timestampsUs = result.timestampsUs,
+          durationsUs = result.durationsUs,
+          lang = result.lang,
+          emotion = result.emotion,
+          event = result.event
+        )
+      } catch (e: Exception) {
+        // Filled by someone else while this run transcribed (as on iOS).
+        if (!textEntry.populated) throw e
+        promise.reject(TextErrorCodes.ALREADY_POPULATED, "Text buffer already populated: $textOutBufferId", e)
         return
       }
-      try {
-        val result = transcribeFromBuffer(instanceId, bufferId)
-        try {
-          textEntry.populate(
-            text = result.text,
-            tokens = result.tokens,
-            timestampsUs = result.timestampsUs,
-            durationsUs = result.durationsUs,
-            lang = result.lang,
-            emotion = result.emotion,
-            event = result.event
-          )
-        } catch (e: Exception) {
-          // Filled by someone else while this run transcribed (as on iOS).
-          if (!textEntry.populated) throw e
-          promise.reject(TextErrorCodes.ALREADY_POPULATED, "Text buffer already populated: $textOutBufferId", e)
-          return
-        }
-        promise.resolve(null)
-      } finally {
-        NativeInstanceGate.endUse(gateKey)
-      }
+      promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The audio buffer itself failed (missing, file changed in place, bad range).
       rejectCoded(promise, e)
@@ -443,80 +272,31 @@ internal class SherpaOnnxSttHelper(
     val event: String,
   )
 
+  /**
+   * The setConfig options as the caller sent them (typed; the shared C++ applies the same scalar
+   * rules as the init rows); only a content URI is turned into a file here.
+   */
   fun setSttConfig(instanceId: String, options: ReadableMap, promise: Promise) {
     try {
-      if (instanceId.isEmpty()) {
-        promise.reject(SttErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+      // The instance first (blank id, no usable engine: coded).
+      nativeCheckInstance(instanceId)
+      val optionMap = typedOptionMap(options)
+      try {
+        resolveUriOptions(optionMap, SttErrorCodes.CONFIG_FAILED)
+      } catch (e: UriResolveException) {
+        promise.reject(e.code, e.message, e)
         return
       }
-      val inst = getInstance(instanceId) ?: run {
-        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT instance not found: $instanceId")
-        return
-      }
-      if (!inst.ready || !nativeHasInstance(instanceId)) {
-        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT not initialized. Call initializeStt first.")
-        return
-      }
-
-      val decodingMethod =
-        if (options.hasKey("decodingMethod")) options.getString("decodingMethod") else null
-      val maxActivePaths =
-        if (options.hasKey("maxActivePaths")) options.getDouble("maxActivePaths").toInt() else 0
-      val blankPenalty =
-        if (options.hasKey("blankPenalty")) options.getDouble("blankPenalty").toFloat() else -1f
-      val hotwordsScore =
-        if (options.hasKey("hotwordsScore")) options.getDouble("hotwordsScore").toFloat() else -1f
-
-      var resolvedHotwordsPath: String? = null
-      if (options.hasKey("hotwordsFile")) {
-        val newHotwordsFile = options.getString("hotwordsFile")?.trim().orEmpty()
-        if (newHotwordsFile.isNotEmpty()) {
-          // Support and file validity are checked by the shared C++ setConfig.
-          resolvedHotwordsPath = try {
-            pathResolver.resolveHotwordsPath(newHotwordsFile)
-          } catch (e: Exception) {
-            promise.reject(SttErrorCodes.CONFIG_FAILED, e.message ?: "Hotwords file could not be resolved", e)
-            return
-          }
-        } else {
-          resolvedHotwordsPath = ""
-        }
-      }
-
-      val resolvedRuleFsts = if (options.hasKey("ruleFsts")) {
-        try {
-          pathResolver.resolveFilePaths(options.getString("ruleFsts")?.trim().orEmpty(), "stt_rule_fst")
-        } catch (e: Exception) {
-          promise.reject(SttErrorCodes.CONFIG_FAILED, e.message ?: "Rule FST path(s) could not be resolved", e)
-          return
-        }
-      } else null
-      val resolvedRuleFars = if (options.hasKey("ruleFars")) {
-        try {
-          pathResolver.resolveFilePaths(options.getString("ruleFars")?.trim().orEmpty(), "stt_rule_far")
-        } catch (e: Exception) {
-          promise.reject(SttErrorCodes.CONFIG_FAILED, e.message ?: "Rule FAR path(s) could not be resolved", e)
-          return
-        }
-      } else null
-
       @Suppress("UNCHECKED_CAST")
-      val raw = nativeSetConfig(
-        instanceId,
-        decodingMethod,
-        maxActivePaths,
-        resolvedHotwordsPath,
-        hotwordsScore,
-        blankPenalty,
-        resolvedRuleFsts,
-        resolvedRuleFars,
-      ) as? HashMap<String, Any>
+      val raw = nativeSetConfig(instanceId, optionMap) as? HashMap<String, Any>
       val ok = raw?.get("success") as? Boolean ?: false
       if (!ok) {
         promise.reject(SttErrorCodes.CONFIG_FAILED, raw?.get("error") as? String ?: "Failed to set STT config")
         return
       }
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       val message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to set STT config"
       Log.e(logTag, "setSttConfig error: $message", e)
@@ -526,47 +306,54 @@ internal class SherpaOnnxSttHelper(
 
   fun destroyStt(instanceId: String, promise: Promise) {
     try {
-      val inst = instances.remove(instanceId)
-      if (inst != null) {
-        val gateKey = "stt:$instanceId"
-        NativeInstanceGate.releaseWhenIdle(gateKey) {
-          try {
-            nativeUnload(instanceId)
-          } catch (e: Exception) {
-            Log.w(logTag, "Error releasing SttWrapper: ${e.message}")
-          }
-        }
-        inst.ready = false
-      }
+      // Native closes the id first (no new use), then runs the pipeline stop, waits for the uses
+      // and releases the engine; busy (an init of the id, or a use that did not end) keeps it.
+      nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(SttErrorCodes.DESTROY_FAILED, "Failed to release resources", e)
     }
   }
 
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
+  fun shutdown() {
+    livePipelines.stopAll()
+    nativeShutdownAll()
+  }
+
   companion object {
+    /** Keys of the init options the typed option map leaves out (they travel as their own maps). */
+    private val INIT_SKIP_KEYS = setOf("modelPaths", "modelOptions")
+
+    /**
+     * The whole init in one native call: `options` is the caller's option map as typed values
+     * (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+     * `modelPaths` the custom path map, the six blocks the per-model options. The native side
+     * resolves everything first (a failure leaves the old engine untouched), then re-inits the id
+     * in the engine registry and runs `quiesce` (stop the live pipeline of the id) before it
+     * waits for the uses of the old engine to end. Returns success with the model facts, or
+     * `code` (the STT code row of the shared C++) and `error`, with the provider fields.
+     */
     @JvmStatic
-    private external fun nativeInitializeCustom(
+    private external fun nativeInitialize(
       instanceId: String,
-      modelType: String,
-      paths: HashMap<String, String>,
-      debug: Boolean,
-      hotwordsFile: String?,
-      hotwordsScore: Float,
-      numThreads: Int,
-      provider: String?,
-      ruleFsts: String?,
-      ruleFars: String?,
-      dither: Float,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
       whisper: HashMap<String, Any>?,
       senseVoice: HashMap<String, Any>?,
       canary: HashMap<String, Any>?,
       funasr: HashMap<String, Any>?,
       qwen3: HashMap<String, Any>?,
       cohere: HashMap<String, Any>?,
-      modelingUnit: String?,
-      bpeVocab: String?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
+
+    // Every call below holds a native lease on the engine for its duration and throws a coded
+    // STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND when the id has no usable engine.
+    @JvmStatic
+    private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
     private external fun nativeTranscribeSamples(
@@ -575,6 +362,7 @@ internal class SherpaOnnxSttHelper(
       sampleRate: Int,
     ): HashMap<String, Any>?
 
+    /** The whole offline run under one lease. */
     @JvmStatic
     private external fun nativeTranscribeFromBuffer(
       instanceId: String,
@@ -583,23 +371,16 @@ internal class SherpaOnnxSttHelper(
       endSampleExclusive: Int,
     ): HashMap<String, Any>?
 
+    /** setConfig with the caller's typed options; { success, error } for a failed apply. */
     @JvmStatic
     private external fun nativeSetConfig(
       instanceId: String,
-      decodingMethod: String?,
-      maxActivePaths: Int,
-      hotwordsFile: String?,
-      hotwordsScore: Float,
-      blankPenalty: Float,
-      ruleFsts: String?,
-      ruleFars: String?,
+      options: HashMap<String, Any>,
     ): HashMap<String, Any>?
 
+    /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic
-    private external fun nativeHasInstance(instanceId: String): Boolean
-
-    @JvmStatic
-    private external fun nativeUnload(instanceId: String)
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()
