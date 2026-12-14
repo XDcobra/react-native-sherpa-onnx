@@ -58,6 +58,6 @@ jobs:
         # ppocr_host_test → test-ocr-host.yml; CtcAlignmentGolden → test-alignment-host.yml
         run: |
           ctest --test-dir test/cpp/build --output-on-failure -R \
-            '^(model_detect_test|diarization_core_test|speaker_embedding_core_test|audio_f32le_to_format_host_test)$'
+            '^(model_detect_test|qnn_runtime_host_test|diarization_core_test|speaker_embedding_core_test|audio_f32le_to_format_host_test)$'
           ./test/cpp/build/ctc_alignment_host_test \
             --gtest_filter='OrtSmoke*:WavFixture*:CtcAlignmentCore*:VocabProfile*'

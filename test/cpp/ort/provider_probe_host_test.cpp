@@ -689,7 +689,12 @@ TEST_F(ProviderProbeTest, QnnRefusesADeviceThatIsNoEligibleQualcommPhoneBeforeAn
   EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), "platform");
   SetHostFactsForTesting(AndroidSoc(34, "QTI", "SM8650"));
   EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), "ok");
-  // None of the refusals loaded or pinned a QNN library.
+  // None of the refusals loaded or pinned a QNN library. The positive control: the same check
+  // sees the stub when it is loaded, so the negative answer cannot pass for lack of a way to look.
+  void* control = dlopen(stub.c_str(), RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(control, nullptr) << dlerror();
+  EXPECT_TRUE(sherpa_onnx_test::IsImageMapped(stub));
+  dlclose(control);
   EXPECT_FALSE(sherpa_onnx_test::IsImageMapped(stub));
   SetQnnLibrariesForTesting("", "");
   std::filesystem::remove(stub);

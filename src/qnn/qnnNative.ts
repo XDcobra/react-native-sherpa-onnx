@@ -115,6 +115,8 @@ function notEligible(info: QnnDeviceInfo): QnnRuntimeStatus {
  * device (this needs the DSP library: call `prepareQnnRuntime` first). The call frees what it
  * creates and the library stays loaded. It never ends the process: every failure is a `reason`.
  *
+ * @throws {Error} `PROVIDER_QNN_DEVICE_INFO_FAILED` - the device check failed or the native side
+ * answered a device reason this SDK does not know (see `getQnnDeviceInfo`).
  * @throws {Error} `PROVIDER_QNN_RUNTIME_FAILED` - the native call failed.
  */
 export async function probeQnnRuntime(): Promise<QnnRuntimeStatus> {
@@ -139,6 +141,8 @@ export async function probeQnnRuntime(): Promise<QnnRuntimeStatus> {
  * `reason: 'library_missing'`, not an error.
  *
  * @throws {Error} `PROVIDER_INVALID_REQUEST` - `skelDir` is not an absolute path without `;` or a line break.
+ * @throws {Error} `PROVIDER_QNN_DEVICE_INFO_FAILED` - the device check failed or the native side
+ * answered a device reason this SDK does not know (see `getQnnDeviceInfo`).
  * @throws {Error} `PROVIDER_QNN_RUNTIME_FAILED` - the native call failed.
  */
 export async function prepareQnnRuntime(

@@ -127,12 +127,15 @@ TEST_F(QnnRuntimeProbeTest, SimulationAnswersWithoutTouchingALibrary) {
 }
 
 // ONNX Runtime's QNN EP dlcloses libQnnHtp.so once more than it opened it when its interface check
-// fails. A library the SDK loaded first is pinned (RTLD_NODELETE), so it stays mapped through that.
+// fails. A library the SDK loaded first is pinned (RTLD_NODELETE), so it stays mapped through that:
+// the one dlopen of the pin plus one dlclose is exactly "the EP closes once more", and without the
+// flag that close unloads the image.
 TEST_F(QnnRuntimeProbeTest, PinnedLibrarySurvivesAnExtraDlclose) {
 #ifdef __APPLE__
-  // dyld does not keep an image that a later plain dlopen shares with the RTLD_NODELETE one; the
-  // device loaders (bionic, glibc) do, and only they matter for the QNN libraries.
-  GTEST_SKIP() << "RTLD_NODELETE is not honoured like the Android loader on macOS";
+  // dyld does not honour RTLD_NODELETE (a plain dlopen with the flag, then one dlclose, unloads the
+  // image: checked), so this cannot tell a pinned library from an unpinned one here. The device
+  // loaders (bionic, glibc) honour it, and only they matter for the QNN libraries.
+  GTEST_SKIP() << "dyld unloads RTLD_NODELETE images on dlclose";
 #endif
   // A copy of the stub no other test in this process has opened.
   const std::filesystem::path copy =
@@ -141,11 +144,8 @@ TEST_F(QnnRuntimeProbeTest, PinnedLibrarySurvivesAnExtraDlclose) {
   std::string error;
   void* pinned = PinQnnLibrary(copy.string(), &error);
   ASSERT_NE(pinned, nullptr) << error;
-  void* second = dlopen(copy.c_str(), RTLD_NOW);
-  ASSERT_NE(second, nullptr);
-  // Every reference the SDK or anyone else holds is closed: without the pin the image is gone.
-  dlclose(second);
-  dlclose(pinned);
+  ASSERT_TRUE(sherpa_onnx_test::IsImageMapped(copy));
+  dlclose(pinned);  // the extra close of the EP
   EXPECT_TRUE(sherpa_onnx_test::IsImageMapped(copy)) << "the pinned library was unloaded";
   std::filesystem::remove(copy);
 }

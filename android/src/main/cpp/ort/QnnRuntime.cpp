@@ -61,6 +61,8 @@ std::string JsonString(const std::string& s) {
 // the image: it holds when the SDK is the first to load the library (every SDK path goes through
 // PinQnnLibrary before an engine is created), not when another party mapped it earlier without
 // the flag. The simulation (debug builds) answers without loading or pinning any library.
+// The cached handle is the one reference the SDK holds; PinQnnLibrary hands it out again for every
+// later request of the same name instead of opening the library a second time.
 std::mutex g_lib_mutex;
 std::map<std::string, void*> g_libs;
 
