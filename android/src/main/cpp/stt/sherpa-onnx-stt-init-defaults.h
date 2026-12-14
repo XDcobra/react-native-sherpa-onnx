@@ -22,7 +22,7 @@ struct SttInitDefaults {
   static constexpr const char* kProvider = "cpu";
   static constexpr bool kDebug = false;
   static constexpr float kHotwordsScore = 1.5f;
-  static constexpr float kDither = 0.f;
+  static constexpr float kDither = 0.0f;
 };
 
 }  // namespace sherpaonnx

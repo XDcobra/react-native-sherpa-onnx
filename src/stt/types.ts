@@ -61,8 +61,10 @@ export type SttConcreteModelType = Exclude<SttModelType, 'auto'>;
 
 /** Shared STT init fields for auto and custom modes. */
 export interface SttInitializeOptionsBase {
+  /** Enable debug logging. Default: false */
   debug?: boolean;
   hotwordsFile?: FileSource;
+  /** Hotwords score (any number, negative values included). Default: 1.5 */
   hotwordsScore?: number;
   /**
    * How hotword phrases are split into model tokens (transducer / nemo_transducer).
@@ -77,6 +79,7 @@ export interface SttInitializeOptionsBase {
    * Wins over `customConfig.bpeVocab` and over a `bpe.vocab` found in the model directory.
    */
   bpeVocab?: FileSource;
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -87,8 +90,9 @@ export interface SttInitializeOptionsBase {
   ruleFsts?: FileSource | readonly FileSource[];
   ruleFars?: FileSource | readonly FileSource[];
   /**
-   * Feature extraction dither. Accepted; currently has no effect on either platform (the
-   * sherpa-onnx C/CXX API has no `dither` on `FeatureConfig`).
+   * Feature extraction dither (number ≥ 0; negative rejects with STT_INVALID_ARGUMENT). Accepted;
+   * currently has no effect on either platform (the sherpa-onnx C/CXX API has no `dither` on
+   * `FeatureConfig`). Default: 0.0
    */
   dither?: number;
   modelOptions?: SttModelOptions;
@@ -269,8 +273,19 @@ export interface SttModelOptions {
 export const SttErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'STT_DESTROYED',
+  /** A blank instance id, an init or `setConfig` option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'STT_INVALID_ARGUMENT',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed). It is
+   * the one code of every use of such an id, offline and streaming, including a pipeline start.
+   */
   INSTANCE_NOT_FOUND: 'STT_INSTANCE_NOT_FOUND',
+  /**
+   * An init or destroy of the same instance id already runs, or a running use of its engine did
+   * not end within the wait: nothing was released or loaded, the engine is still usable.
+   */
+  INSTANCE_BUSY: 'STT_INSTANCE_BUSY',
   INIT_FAILED: 'STT_INIT_FAILED',
   DETECT_FAILED: 'STT_DETECT_FAILED',
   CONFIG_FAILED: 'STT_CONFIG_FAILED',
@@ -297,7 +312,6 @@ export const SttErrorCode = {
    */
   OUT_OF_MEMORY: 'STT_OUT_OF_MEMORY',
   DESTROY_FAILED: 'STT_DESTROY_FAILED',
-  PIPELINE_INSTANCE_NOT_FOUND: 'STT_PIPELINE_INSTANCE_NOT_FOUND',
 } as const;
 
 export type SttErrorCodeValue =

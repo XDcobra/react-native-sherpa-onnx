@@ -46,8 +46,8 @@ struct OnlineSttInitDefaults {
   static constexpr float kHotwordsScore = 1.5f;
   static constexpr int32_t kNumThreads = 1;
   static constexpr const char* kProvider = "cpu";
-  static constexpr float kDither = 0.f;
-  static constexpr float kBlankPenalty = 0.f;
+  static constexpr float kDither = 0.0f;
+  static constexpr float kBlankPenalty = 0.0f;
   static constexpr bool kDebug = false;
   static constexpr OnlineSttEndpointRuleDefaults kRule1 = {false, 2.4f, 0.f};
   static constexpr OnlineSttEndpointRuleDefaults kRule2 = {true, 1.4f, 0.f};

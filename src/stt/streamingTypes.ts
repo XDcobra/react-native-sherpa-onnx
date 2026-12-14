@@ -66,17 +66,17 @@ export interface EndpointConfig {
  * Options shared by auto and custom streaming STT initialization.
  */
 export interface StreamingSttInitializeOptionsBase {
-  /** Enable endpoint detection. Default: true. */
+  /** Enable endpoint detection. Default: true */
   enableEndpoint?: boolean;
   /** Endpoint rules. Native defaults, the same on both platforms (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). A negative time is unset; a non-finite one rejects the init. */
   endpointConfig?: EndpointConfig;
-  /** Decoding method. Default: "greedy_search". */
+  /** Decoding method. Default: 'greedy_search' */
   decodingMethod?: 'greedy_search' | 'modified_beam_search';
-  /** Max active paths for beam search. Default: 4. */
+  /** Max active paths for beam search (whole number, below 1 = the default). Default: 4 */
   maxActivePaths?: number;
   /** Path to hotwords file (transducer/nemo_transducer). */
   hotwordsFile?: string;
-  /** Hotwords score. Default: 1.5. */
+  /** Hotwords score (any number, negative values included). Default: 1.5 */
   hotwordsScore?: number;
   /**
    * How hotword phrases are split into model tokens (transducer / nemo_transducer).
@@ -92,7 +92,7 @@ export interface StreamingSttInitializeOptionsBase {
    * Wins over `customConfig.bpeVocab` and over a `bpe.vocab` found in the model directory.
    */
   bpeVocab?: FileSource;
-  /** Number of threads for inference. Default: 1. */
+  /** Number of threads for inference (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -105,13 +105,14 @@ export interface StreamingSttInitializeOptionsBase {
   /** Path(s) to rule FARs for ITN. */
   ruleFars?: string;
   /**
-   * Feature extraction dither. Accepted; currently has no effect on either platform (the
-   * sherpa-onnx C/CXX API has no `dither` on `FeatureConfig`, so the library default applies).
+   * Feature extraction dither (number ≥ 0; negative rejects with STT_INVALID_ARGUMENT).
+   * Accepted; currently has no effect on either platform (the sherpa-onnx C/CXX API has no
+   * `dither` on `FeatureConfig`, so the library default applies). Default: 0.0
    */
   dither?: number;
-  /** Blank penalty. */
+  /** Blank penalty (any number, negative values included). Default: 0.0 */
   blankPenalty?: number;
-  /** Enable debug logging. Default: false. */
+  /** Enable debug logging. Default: false */
   debug?: boolean;
 }
 
@@ -178,7 +179,7 @@ export interface StreamingSttEngine {
    * - drains audio from a live audio buffer
    * - runs online recognizer decode loop
    * - writes partials + committed segments to a live text buffer
-   * @throws {Error} `STT_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed.
+   * @throws {Error} `STT_INSTANCE_NOT_FOUND` — engine was destroyed, or its re-init failed.
    * @throws {Error} `STT_BUFFER_NOT_FOUND` — live audio or text buffer is unknown or released.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `STT_BUFFER_KIND_MISMATCH` — buffer is not the required live kind.
