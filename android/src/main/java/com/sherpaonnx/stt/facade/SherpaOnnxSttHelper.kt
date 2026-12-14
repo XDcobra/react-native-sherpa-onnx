@@ -16,8 +16,7 @@ import com.sherpaonnx.stt.config.SttInitOptionsParser
 import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.core.SttPathResolver
-import com.sherpaonnx.stt.core.normalizeQwen3HotwordsCsv
-import com.sherpaonnx.stt.core.supportsHotwords
+import com.sherpaonnx.stt.core.typedModelOptionsBlock
 import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.io.File
@@ -40,7 +39,6 @@ internal class SherpaOnnxSttHelper(
     @Volatile var ready: Boolean = false,
     /** The execution provider that runs (the attempt that created the engine). */
     @Volatile var executionProvider: String = "cpu",
-    @Volatile var currentSttModelType: String? = null,
   )
 
   private val instances = ConcurrentHashMap<String, SttEngineInstance>()
@@ -189,31 +187,19 @@ internal class SherpaOnnxSttHelper(
     parsed: SttInitOptionsParser.Parsed,
     promise: Promise
   ) {
+    // Hotword support and file validity are checked once, in the shared C++ (STT_HOTWORDS_UNSUPPORTED /
+    // STT_HOTWORDS_FILE_INVALID in the init error); only a content URI is resolved to a file here.
     val hotwordsFileTrimmed = parsed.hotwordsFile?.trim().orEmpty()
-    if (hotwordsFileTrimmed.isNotEmpty() && !supportsHotwords(modelTypeStr)) {
-      val errorMsg =
-        "Hotwords are only supported for transducer models (transducer, nemo_transducer). Current model type: $modelTypeStr"
-      Log.e(logTag, errorMsg)
-      promise.reject(SttErrorCodes.CONFIG_FAILED, errorMsg)
-      return
-    }
     val resolvedHotwordsPath = if (hotwordsFileTrimmed.isNotEmpty()) {
       try {
         pathResolver.resolveHotwordsPath(hotwordsFileTrimmed)
       } catch (e: Exception) {
         val errorMsg = e.message ?: "Hotwords file could not be resolved"
         Log.e(logTag, errorMsg, e)
-        promise.reject(SttErrorCodes.CONFIG_FAILED, errorMsg, e)
+        promise.reject(SttErrorCodes.INIT_FAILED, errorMsg, e)
         return
       }
     } else ""
-    if (resolvedHotwordsPath.isNotEmpty()) {
-      pathResolver.validateHotwordsFile(resolvedHotwordsPath)?.let { errorMsg ->
-        Log.e(logTag, errorMsg)
-        promise.reject(SttErrorCodes.CONFIG_FAILED, errorMsg)
-        return
-      }
-    }
 
     val resolvedRuleFsts = try {
       pathResolver.resolveFilePaths(parsed.ruleFsts.orEmpty().trim(), "stt_rule_fst")
@@ -237,20 +223,16 @@ internal class SherpaOnnxSttHelper(
 
     val paths = HashMap(pathStrings)
 
-    val whisper = stringOptionsMap(parsed.modelOptions?.getMap("whisper"))
-    val senseVoice = stringOptionsMap(parsed.modelOptions?.getMap("senseVoice"))
-    val canary = stringOptionsMap(parsed.modelOptions?.getMap("canary"))
-    val funasr = stringOptionsMap(parsed.modelOptions?.getMap("funasrNano"))
-    val qwen3 = stringOptionsMap(parsed.modelOptions?.getMap("qwen3Asr"))
-    val cohere = stringOptionsMap(parsed.modelOptions?.getMap("cohereTranscribe"))
-    if (modelTypeStr == "qwen3_asr" && qwen3 != null) {
-      val hw = normalizeQwen3HotwordsCsv(qwen3["hotwords"].orEmpty())
-      if (hw.isNotEmpty()) qwen3["hotwords"] = hw
-    }
+    // Typed per-model option blocks (String / Double / Boolean); the shared C++ parses them.
+    val whisper = typedModelOptionsBlock(parsed.modelOptions?.getMap("whisper"))
+    val senseVoice = typedModelOptionsBlock(parsed.modelOptions?.getMap("senseVoice"))
+    val canary = typedModelOptionsBlock(parsed.modelOptions?.getMap("canary"))
+    val funasr = typedModelOptionsBlock(parsed.modelOptions?.getMap("funasrNano"))
+    val qwen3 = typedModelOptionsBlock(parsed.modelOptions?.getMap("qwen3Asr"))
+    val cohere = typedModelOptionsBlock(parsed.modelOptions?.getMap("cohereTranscribe"))
 
     val inst = instances.getOrPut(instanceId) { SttEngineInstance() }
     inst.ready = false
-    inst.currentSttModelType = modelTypeStr
 
     initHandler.post {
       try {
@@ -489,24 +471,12 @@ internal class SherpaOnnxSttHelper(
       if (options.hasKey("hotwordsFile")) {
         val newHotwordsFile = options.getString("hotwordsFile")?.trim().orEmpty()
         if (newHotwordsFile.isNotEmpty()) {
-          val modelType = inst.currentSttModelType
-          if (modelType == null || !supportsHotwords(modelType)) {
-            promise.reject(
-              SttErrorCodes.CONFIG_FAILED,
-              "Hotwords are only supported for transducer models (transducer, nemo_transducer). Current model type: ${modelType ?: "unknown"}",
-            )
-            return
-          }
+          // Support and file validity are checked by the shared C++ setConfig.
           resolvedHotwordsPath = try {
             pathResolver.resolveHotwordsPath(newHotwordsFile)
           } catch (e: Exception) {
             promise.reject(SttErrorCodes.CONFIG_FAILED, e.message ?: "Hotwords file could not be resolved", e)
             return
-          }.also { path ->
-            pathResolver.validateHotwordsFile(path)?.let { errorMsg ->
-              promise.reject(SttErrorCodes.CONFIG_FAILED, errorMsg)
-              return
-            }
           }
         } else {
           resolvedHotwordsPath = ""
@@ -567,7 +537,6 @@ internal class SherpaOnnxSttHelper(
           }
         }
         inst.ready = false
-        inst.currentSttModelType = null
       }
       promise.resolve(null)
     } catch (e: Exception) {
@@ -576,25 +545,6 @@ internal class SherpaOnnxSttHelper(
   }
 
   companion object {
-    private fun stringOptionsMap(map: ReadableMap?): HashMap<String, String>? {
-      if (map == null) return null
-      val out = HashMap<String, String>()
-      val it = map.keySetIterator()
-      while (it.hasNextKey()) {
-        val key = it.nextKey()
-        when {
-          map.isNull(key) -> Unit
-          map.getType(key) == com.facebook.react.bridge.ReadableType.String ->
-            out[key] = map.getString(key).orEmpty()
-          map.getType(key) == com.facebook.react.bridge.ReadableType.Boolean ->
-            out[key] = if (map.getBoolean(key)) "true" else "false"
-          map.getType(key) == com.facebook.react.bridge.ReadableType.Number ->
-            out[key] = map.getDouble(key).toString()
-        }
-      }
-      return if (out.isEmpty()) null else out
-    }
-
     @JvmStatic
     private external fun nativeInitializeCustom(
       instanceId: String,
@@ -608,12 +558,12 @@ internal class SherpaOnnxSttHelper(
       ruleFsts: String?,
       ruleFars: String?,
       dither: Float,
-      whisper: HashMap<String, String>?,
-      senseVoice: HashMap<String, String>?,
-      canary: HashMap<String, String>?,
-      funasr: HashMap<String, String>?,
-      qwen3: HashMap<String, String>?,
-      cohere: HashMap<String, String>?,
+      whisper: HashMap<String, Any>?,
+      senseVoice: HashMap<String, Any>?,
+      canary: HashMap<String, Any>?,
+      funasr: HashMap<String, Any>?,
+      qwen3: HashMap<String, Any>?,
+      cohere: HashMap<String, Any>?,
       modelingUnit: String?,
       bpeVocab: String?,
     ): HashMap<String, Any>?

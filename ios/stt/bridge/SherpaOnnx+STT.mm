@@ -13,6 +13,7 @@
 #include "LiveStartCodes.h"
 #include "OfflineAudioViewError.h"
 #include "SoReject.h"
+#include "SoOptionMap.h"
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -22,6 +23,7 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../pipeline/SttOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "SttModelOptions.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-detect.h"
@@ -236,77 +238,42 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             bpeVocabOpt = [bpeVocab UTF8String];
         }
 
-        // Parse model-specific options (only the block for the loaded model type is applied in C++).
-        sherpaonnx::SttWhisperOptions whisperOpts;
-        sherpaonnx::SttSenseVoiceOptions senseVoiceOpts;
-        sherpaonnx::SttCanaryOptions canaryOpts;
-        sherpaonnx::SttFunAsrNanoOptions funasrNanoOpts;
-        sherpaonnx::SttQwen3AsrOptions qwen3AsrOpts;
-        sherpaonnx::SttCohereTranscribeOptions cohereTranscribeOpts;
-        const sherpaonnx::SttWhisperOptions *whisperOptsPtr = nullptr;
-        const sherpaonnx::SttSenseVoiceOptions *senseVoiceOptsPtr = nullptr;
-        const sherpaonnx::SttCanaryOptions *canaryOptsPtr = nullptr;
-        const sherpaonnx::SttFunAsrNanoOptions *funasrNanoOptsPtr = nullptr;
-        const sherpaonnx::SttQwen3AsrOptions *qwen3AsrOptsPtr = nullptr;
-        const sherpaonnx::SttCohereTranscribeOptions *cohereTranscribeOptsPtr = nullptr;
+        // The model-specific blocks go through the shared typed parse (same as Android); an empty
+        // block is an absent one, and only the block of the loaded model type is applied in C++.
+        sherpaonnx::SttModelOptionBlocks optionBlocks;
+        std::string optionError;
+        bool optionsRead = true;
         if (modelOptions != nil && [modelOptions isKindOfClass:[NSDictionary class]]) {
-            NSDictionary *w = modelOptions[@"whisper"];
-            if ([w isKindOfClass:[NSDictionary class]]) {
-                if (w[@"language"] != nil) whisperOpts.language = std::string([(NSString *)w[@"language"] UTF8String]);
-                if (w[@"task"] != nil) whisperOpts.task = std::string([(NSString *)w[@"task"] UTF8String]);
-                if (w[@"tailPaddings"] != nil) whisperOpts.tail_paddings = [(NSNumber *)w[@"tailPaddings"] intValue];
-                if (w[@"enableTokenTimestamps"] != nil) {
-                    whisperOpts.enable_token_timestamps = [(NSNumber *)w[@"enableTokenTimestamps"] boolValue];
+            NSDictionary *blocksDict = (NSDictionary *)modelOptions;
+            struct BlockRef { NSString *name; sherpaonnx::OptionMap *map; };
+            const BlockRef blockRefs[] = {
+                {@"whisper", &optionBlocks.whisper},
+                {@"senseVoice", &optionBlocks.senseVoice},
+                {@"canary", &optionBlocks.canary},
+                {@"funasrNano", &optionBlocks.funasrNano},
+                {@"qwen3Asr", &optionBlocks.qwen3Asr},
+                {@"cohereTranscribe", &optionBlocks.cohereTranscribe},
+            };
+            for (const BlockRef &ref : blockRefs) {
+                id block = blocksDict[ref.name];
+                if (![block isKindOfClass:[NSDictionary class]]) continue;
+                if (!SoOptionMapFromDictionary((NSDictionary *)block, ref.map, &optionError)) {
+                    optionsRead = false;
+                    break;
                 }
-                if (w[@"enableSegmentTimestamps"] != nil) {
-                    whisperOpts.enable_segment_timestamps = [(NSNumber *)w[@"enableSegmentTimestamps"] boolValue];
-                }
-                whisperOptsPtr = &whisperOpts;
-            }
-            NSDictionary *sv = modelOptions[@"senseVoice"];
-            if ([sv isKindOfClass:[NSDictionary class]]) {
-                if (sv[@"language"] != nil) senseVoiceOpts.language = std::string([(NSString *)sv[@"language"] UTF8String]);
-                if (sv[@"enableItn"] != nil) senseVoiceOpts.use_itn = [(NSNumber *)sv[@"enableItn"] boolValue];
-                senseVoiceOptsPtr = &senseVoiceOpts;
-            }
-            NSDictionary *c = modelOptions[@"canary"];
-            if ([c isKindOfClass:[NSDictionary class]]) {
-                if (c[@"srcLang"] != nil) canaryOpts.src_lang = std::string([(NSString *)c[@"srcLang"] UTF8String]);
-                if (c[@"tgtLang"] != nil) canaryOpts.tgt_lang = std::string([(NSString *)c[@"tgtLang"] UTF8String]);
-                if (c[@"enablePunctuation"] != nil) canaryOpts.use_pnc = [(NSNumber *)c[@"enablePunctuation"] boolValue];
-                canaryOptsPtr = &canaryOpts;
-            }
-            NSDictionary *fn = modelOptions[@"funasrNano"];
-            if ([fn isKindOfClass:[NSDictionary class]]) {
-                if (fn[@"systemPrompt"] != nil) funasrNanoOpts.system_prompt = std::string([(NSString *)fn[@"systemPrompt"] UTF8String]);
-                if (fn[@"userPrompt"] != nil) funasrNanoOpts.user_prompt = std::string([(NSString *)fn[@"userPrompt"] UTF8String]);
-                if (fn[@"maxNewTokens"] != nil) funasrNanoOpts.max_new_tokens = [(NSNumber *)fn[@"maxNewTokens"] intValue];
-                if (fn[@"temperature"] != nil) funasrNanoOpts.temperature = [(NSNumber *)fn[@"temperature"] floatValue];
-                if (fn[@"topP"] != nil) funasrNanoOpts.top_p = [(NSNumber *)fn[@"topP"] floatValue];
-                if (fn[@"seed"] != nil) funasrNanoOpts.seed = [(NSNumber *)fn[@"seed"] intValue];
-                if (fn[@"language"] != nil) funasrNanoOpts.language = std::string([(NSString *)fn[@"language"] UTF8String]);
-                if (fn[@"enableItn"] != nil) funasrNanoOpts.itn = [(NSNumber *)fn[@"enableItn"] boolValue];
-                if (fn[@"hotwords"] != nil) funasrNanoOpts.hotwords = std::string([(NSString *)fn[@"hotwords"] UTF8String]);
-                funasrNanoOptsPtr = &funasrNanoOpts;
-            }
-            NSDictionary *q3 = modelOptions[@"qwen3Asr"];
-            if ([q3 isKindOfClass:[NSDictionary class]]) {
-                if (q3[@"maxTotalLen"] != nil) qwen3AsrOpts.max_total_len = [(NSNumber *)q3[@"maxTotalLen"] intValue];
-                if (q3[@"maxNewTokens"] != nil) qwen3AsrOpts.max_new_tokens = [(NSNumber *)q3[@"maxNewTokens"] intValue];
-                if (q3[@"temperature"] != nil) qwen3AsrOpts.temperature = [(NSNumber *)q3[@"temperature"] floatValue];
-                if (q3[@"topP"] != nil) qwen3AsrOpts.top_p = [(NSNumber *)q3[@"topP"] floatValue];
-                if (q3[@"seed"] != nil) qwen3AsrOpts.seed = [(NSNumber *)q3[@"seed"] intValue];
-                if (q3[@"hotwords"] != nil) qwen3AsrOpts.hotwords = std::string([(NSString *)q3[@"hotwords"] UTF8String]);
-                qwen3AsrOptsPtr = &qwen3AsrOpts;
-            }
-            NSDictionary *cohere = modelOptions[@"cohereTranscribe"];
-            if ([cohere isKindOfClass:[NSDictionary class]]) {
-                if (cohere[@"language"] != nil) cohereTranscribeOpts.language = std::string([(NSString *)cohere[@"language"] UTF8String]);
-                if (cohere[@"enablePunctuation"] != nil) cohereTranscribeOpts.use_punct = [(NSNumber *)cohere[@"enablePunctuation"] boolValue];
-                if (cohere[@"enableItn"] != nil) cohereTranscribeOpts.use_itn = [(NSNumber *)cohere[@"enableItn"] boolValue];
-                cohereTranscribeOptsPtr = &cohereTranscribeOpts;
             }
         }
+        sherpaonnx::ParsedSttModelOptions parsedOptions;
+        if (!optionsRead || !sherpaonnx::ParseSttModelOptions(optionBlocks, &parsedOptions, &optionError)) {
+            reject(kSttErrInitFailed, SoNSString(optionError.c_str(), @"Invalid modelOptions"), nil);
+            return;
+        }
+        const sherpaonnx::SttWhisperOptions *whisperOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.whisper);
+        const sherpaonnx::SttSenseVoiceOptions *senseVoiceOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.senseVoice);
+        const sherpaonnx::SttCanaryOptions *canaryOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.canary);
+        const sherpaonnx::SttFunAsrNanoOptions *funasrNanoOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.funasrNano);
+        const sherpaonnx::SttQwen3AsrOptions *qwen3AsrOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.qwen3Asr);
+        const sherpaonnx::SttCohereTranscribeOptions *cohereTranscribeOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.cohereTranscribe);
 
         sherpaonnx::SttInitializeResult result;
         if (isCustomInit) {

@@ -3,6 +3,7 @@
 
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "SttModelOptions.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -61,59 +62,6 @@ struct SttRuntimeConfigOptions {
     std::optional<float> blank_penalty;
     std::optional<std::string> rule_fsts;
     std::optional<std::string> rule_fars;
-};
-
-/** Model-specific options: Whisper (matches JS `modelOptions.whisper` / Android). */
-struct SttWhisperOptions {
-    std::optional<std::string> language;
-    std::optional<std::string> task;
-    std::optional<int32_t> tail_paddings;
-    std::optional<bool> enable_token_timestamps;
-    std::optional<bool> enable_segment_timestamps;
-};
-
-/** Model-specific options: SenseVoice. */
-struct SttSenseVoiceOptions {
-    std::optional<std::string> language;
-    std::optional<bool> use_itn;
-};
-
-/** Model-specific options: Canary. */
-struct SttCanaryOptions {
-    std::optional<std::string> src_lang;
-    std::optional<std::string> tgt_lang;
-    std::optional<bool> use_pnc;
-};
-
-/** Model-specific options: FunASR Nano. */
-struct SttFunAsrNanoOptions {
-    std::optional<std::string> system_prompt;
-    std::optional<std::string> user_prompt;
-    std::optional<int32_t> max_new_tokens;
-    std::optional<float> temperature;
-    std::optional<float> top_p;
-    std::optional<int32_t> seed;
-    std::optional<std::string> language;
-    std::optional<bool> itn;
-    std::optional<std::string> hotwords;
-};
-
-/** Model-specific options: Qwen3 ASR (sherpa-onnx OfflineQwen3ASRModelConfig). */
-struct SttQwen3AsrOptions {
-    std::optional<int32_t> max_total_len;
-    std::optional<int32_t> max_new_tokens;
-    std::optional<float> temperature;
-    std::optional<float> top_p;
-    std::optional<int32_t> seed;
-    /** Comma-separated phrases; applied per stream via SetOption (not hotwords_file). Optional. */
-    std::optional<std::string> hotwords;
-};
-
-/** Model-specific options: Cohere Transcribe (OfflineCohereTranscribeModelConfig). */
-struct SttCohereTranscribeOptions {
-    std::optional<std::string> language;
-    std::optional<bool> use_punct;
-    std::optional<bool> use_itn;
 };
 
 /**

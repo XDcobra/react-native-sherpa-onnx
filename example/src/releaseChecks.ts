@@ -54,6 +54,7 @@ import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyLiveTextBuffer,
+  createEmptyOfflineTextBuffer,
   createOfflineTextBufferFromLive,
   createOfflineTextBufferFromText,
   finalizeLiveTextBuffer,
@@ -4718,6 +4719,98 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
   }
 }
 
+/**
+ * STT model options (parsed once in shared native code with their types kept), on the bundled
+ * Whisper tiny:
+ * - `tailPaddings: 12345678` (a number the old text round trip turned into 1 on Android) creates the
+ *   engine and it transcribes the clip;
+ * - an empty block `whisper: {}` is the same as none;
+ * - a value of the wrong type, and a whole number outside the 32-bit range, reject the init with
+ *   `STT_INIT_FAILED` that names the key.
+ */
+async function sttModelOptionsChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const modelSource = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const transcribeClip = async (modelOptions: any): Promise<string> => {
+    const engine = await createStt({
+      modelSource,
+      quantization: 'int8',
+      modelOptions,
+    });
+    let clip: OfflineAudioBufferRef | undefined;
+    let textOut:
+      | Awaited<ReturnType<typeof createEmptyOfflineTextBuffer>>
+      | undefined;
+    try {
+      clip = await createOfflineAudioBufferFromFile(
+        fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
+        { targetSampleRateHz: 16000 }
+      );
+      textOut = await createEmptyOfflineTextBuffer();
+      await engine.transcribe(clip, textOut);
+      const info = await getPipelineTextBufferInfo(textOut);
+      const length = info.kind === 'offlineTextBuffer' ? info.utf16Length : 0;
+      return length > 0
+        ? await getOfflineTextBufferTextSlice(textOut, 0, length)
+        : '';
+    } finally {
+      if (textOut)
+        await releasePipelineTextBuffer(textOut).catch(() => undefined);
+      if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
+      await engine.destroy().catch(() => undefined);
+    }
+  };
+  const rejection = async (modelOptions: any) => {
+    try {
+      await transcribeClip(modelOptions);
+      return { code: 'resolved', message: '' };
+    } catch (e) {
+      return {
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      };
+    }
+  };
+  try {
+    const large = await transcribeClip({ whisper: { tailPaddings: 12345678 } });
+    cases.push({
+      name: 'stt_model_options_large_whole_number_creates_and_transcribes',
+      ok: large.trim().length > 0,
+      text: large,
+    });
+    const empty = await transcribeClip({ whisper: {} });
+    cases.push({
+      name: 'stt_model_options_empty_block_is_the_same_as_none',
+      ok: empty.trim().length > 0,
+      text: empty,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_model_options_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+  const wrongType = await rejection({ whisper: { tailPaddings: 'many' } });
+  cases.push({
+    name: 'stt_model_options_wrong_type_rejects_the_init',
+    ok:
+      wrongType.code === 'STT_INIT_FAILED' &&
+      wrongType.message.includes('tailPaddings'),
+    ...wrongType,
+  });
+  const outOfRange = await rejection({ whisper: { tailPaddings: 3e9 } });
+  cases.push({
+    name: 'stt_model_options_out_of_range_rejects_the_init',
+    ok:
+      outOfRange.code === 'STT_INIT_FAILED' &&
+      outOfRange.message.includes('tailPaddings'),
+    ...outOfRange,
+  });
+  return cases;
+}
+
 /** The streaming model of the default-endpoint rows: on the device as an asset and in `provider-models`. */
 const STREAMING_STT_DEFAULTS_MODEL =
   'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile';
@@ -5262,9 +5355,13 @@ export async function runReleaseChecks(): Promise<void> {
       return;
     }
     if (only === 'stt_defaults') {
-      // The streaming STT / KWS defaults and the chunkSize guards: see onlineSttDefaultsChecks.
+      // The streaming STT / KWS defaults and the chunkSize guards (onlineSttDefaultsChecks), and
+      // the STT model option parse (sttModelOptionsChecks).
       await step('stt_defaults', async () => {
         cases.push(...(await onlineSttDefaultsChecks()));
+      });
+      await step('stt_model_options', async () => {
+        cases.push(...(await sttModelOptionsChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -5392,6 +5489,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('stt_defaults', async () => {
       cases.push(...(await onlineSttDefaultsChecks()));
+    });
+    await step('stt_model_options', async () => {
+      cases.push(...(await sttModelOptionsChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));

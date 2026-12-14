@@ -1,6 +1,8 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "SttModelOptions.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "jni/jni_native_guard.h"
+#include "jni/jni_option_map.h"
 #include "jni/jni_utf8.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -136,70 +138,18 @@ std::vector<float> CopyFloatArray(JNIEnv* env, jfloatArray arr) {
   return out;
 }
 
-void FillWhisperOpts(JNIEnv* env, jobject map,
-                     sherpaonnx::SttWhisperOptions* out) {
-  if (!map || !out) return;
-  auto m = HashMapToStringMap(env, map);
-  if (m.count("language")) out->language = m["language"];
-  if (m.count("task")) out->task = m["task"];
-  if (m.count("tailPaddings")) out->tail_paddings = std::stoi(m["tailPaddings"]);
-  if (m.count("enableTokenTimestamps"))
-    out->enable_token_timestamps = m["enableTokenTimestamps"] == "true";
-  if (m.count("enableSegmentTimestamps"))
-    out->enable_segment_timestamps = m["enableSegmentTimestamps"] == "true";
-}
-
-void FillSenseVoiceOpts(JNIEnv* env, jobject map,
-                        sherpaonnx::SttSenseVoiceOptions* out) {
-  if (!map || !out) return;
-  auto m = HashMapToStringMap(env, map);
-  if (m.count("language")) out->language = m["language"];
-  if (m.count("enableItn")) out->use_itn = m["enableItn"] == "true";
-}
-
-void FillCanaryOpts(JNIEnv* env, jobject map,
-                    sherpaonnx::SttCanaryOptions* out) {
-  if (!map || !out) return;
-  auto m = HashMapToStringMap(env, map);
-  if (m.count("srcLang")) out->src_lang = m["srcLang"];
-  if (m.count("tgtLang")) out->tgt_lang = m["tgtLang"];
-  if (m.count("enablePunctuation")) out->use_pnc = m["enablePunctuation"] == "true";
-}
-
-void FillFunasrOpts(JNIEnv* env, jobject map,
-                    sherpaonnx::SttFunAsrNanoOptions* out) {
-  if (!map || !out) return;
-  auto m = HashMapToStringMap(env, map);
-  if (m.count("systemPrompt")) out->system_prompt = m["systemPrompt"];
-  if (m.count("userPrompt")) out->user_prompt = m["userPrompt"];
-  if (m.count("maxNewTokens")) out->max_new_tokens = std::stoi(m["maxNewTokens"]);
-  if (m.count("temperature")) out->temperature = std::stof(m["temperature"]);
-  if (m.count("topP")) out->top_p = std::stof(m["topP"]);
-  if (m.count("seed")) out->seed = std::stoi(m["seed"]);
-  if (m.count("language")) out->language = m["language"];
-  if (m.count("enableItn")) out->itn = m["enableItn"] == "true";
-  if (m.count("hotwords")) out->hotwords = m["hotwords"];
-}
-
-void FillQwen3Opts(JNIEnv* env, jobject map,
-                   sherpaonnx::SttQwen3AsrOptions* out) {
-  if (!map || !out) return;
-  auto m = HashMapToStringMap(env, map);
-  if (m.count("maxTotalLen")) out->max_total_len = std::stoi(m["maxTotalLen"]);
-  if (m.count("maxNewTokens")) out->max_new_tokens = std::stoi(m["maxNewTokens"]);
-  if (m.count("temperature")) out->temperature = std::stof(m["temperature"]);
-  if (m.count("topP")) out->top_p = std::stof(m["topP"]);
-  if (m.count("seed")) out->seed = std::stoi(m["seed"]);
-  if (m.count("hotwords")) out->hotwords = m["hotwords"];
-}
-
-void FillCohereOpts(JNIEnv* env, jobject map,
-                    sherpaonnx::SttCohereTranscribeOptions* out) {
-  if (!map || !out) return;
-  auto m = HashMapToStringMap(env, map);
-  if (m.count("language")) out->language = m["language"];
-  if (m.count("enablePunctuation")) out->use_punct = m["enablePunctuation"] == "true";
-  if (m.count("enableItn")) out->use_itn = m["enableItn"] == "true";
+// The init result of a call that failed before the engine was built (bad modelOptions).
+jobject FailedInitMap(JNIEnv* env, const std::string& type, const std::string& error) {
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", "cpu");
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", "");
+  sherpaonnx::PutString(env, map, mapPut, "error", error);
+  sherpaonnx::PutString(env, map, mapPut, "modelType", type);
+  sherpaonnx::PutString(env, map, mapPut, "decodingMethod", "");
+  return map;
 }
 
 }  // namespace
@@ -220,18 +170,21 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
   sherpaonnx::SttModelPaths paths;
   sherpaonnx::FillSttModelPathsFromStringMap(pathStrings, paths);
 
-  sherpaonnx::SttWhisperOptions whisper;
-  sherpaonnx::SttSenseVoiceOptions senseVoice;
-  sherpaonnx::SttCanaryOptions canary;
-  sherpaonnx::SttFunAsrNanoOptions funasr;
-  sherpaonnx::SttQwen3AsrOptions qwen3;
-  sherpaonnx::SttCohereTranscribeOptions cohere;
-  FillWhisperOpts(env, whisperMap, &whisper);
-  FillSenseVoiceOpts(env, senseVoiceMap, &senseVoice);
-  FillCanaryOpts(env, canaryMap, &canary);
-  FillFunasrOpts(env, funasrMap, &funasr);
-  FillQwen3Opts(env, qwen3Map, &qwen3);
-  FillCohereOpts(env, cohereMap, &cohere);
+  // The option blocks cross as typed maps (String / Double / Boolean); an empty block is absent.
+  sherpaonnx::SttModelOptionBlocks blocks;
+  std::string optionError;
+  const bool optionsRead =
+      sherpaonnx::JavaMapToOptionMap(env, whisperMap, &blocks.whisper, &optionError) &&
+      sherpaonnx::JavaMapToOptionMap(env, senseVoiceMap, &blocks.senseVoice, &optionError) &&
+      sherpaonnx::JavaMapToOptionMap(env, canaryMap, &blocks.canary, &optionError) &&
+      sherpaonnx::JavaMapToOptionMap(env, funasrMap, &blocks.funasrNano, &optionError) &&
+      sherpaonnx::JavaMapToOptionMap(env, qwen3Map, &blocks.qwen3Asr, &optionError) &&
+      sherpaonnx::JavaMapToOptionMap(env, cohereMap, &blocks.cohereTranscribe, &optionError);
+  sherpaonnx::ParsedSttModelOptions modelOptions;
+  if (!optionsRead || !sherpaonnx::ParseSttModelOptions(blocks, &modelOptions, &optionError)) {
+    LOGE("nativeInitializeCustom bad modelOptions id=%s: %s", id.c_str(), optionError.c_str());
+    return FailedInitMap(env, type, optionError);
+  }
 
   std::optional<std::string> hw = OptJstring(env, hotwordsFile);
   std::optional<float> hwScore =
@@ -253,10 +206,12 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
     auto inst = std::make_shared<sherpaonnx::SttWrapper>();
     result = inst->initializeCustom(
         type, paths, debug == JNI_TRUE, hw, hwScore, threads, prov, rfst, rfar,
-        dith, whisperMap ? &whisper : nullptr,
-        senseVoiceMap ? &senseVoice : nullptr, canaryMap ? &canary : nullptr,
-        funasrMap ? &funasr : nullptr, qwen3Map ? &qwen3 : nullptr,
-        cohereMap ? &cohere : nullptr, unit, bpe);
+        dith, sherpaonnx::SttOptionsPtr(modelOptions.whisper),
+        sherpaonnx::SttOptionsPtr(modelOptions.senseVoice),
+        sherpaonnx::SttOptionsPtr(modelOptions.canary),
+        sherpaonnx::SttOptionsPtr(modelOptions.funasrNano),
+        sherpaonnx::SttOptionsPtr(modelOptions.qwen3Asr),
+        sherpaonnx::SttOptionsPtr(modelOptions.cohereTranscribe), unit, bpe);
     if (result.success) {
       g_stt[id] = std::move(inst);
       LOGI("nativeInitializeCustom ok id=%s type=%s", id.c_str(), type.c_str());

@@ -14,6 +14,8 @@ For live/real-time recognition, see [Streaming STT](stt-streaming.md).
 
 This example skips most buffer ceremony; it shows **how to initialize** the offline engine and **where model-specific knobs live**. Only the `modelOptions.*` block that matches **`modelType`** is applied (e.g. `modelOptions.whisper` is ignored for a paraformer pack).
 
+The option blocks are parsed once, in shared native code, with their types kept (numbers stay numbers), so large whole numbers are safe on both platforms (`funasrNano: { seed: 123456789 }`). An empty block (`funasrNano: {}`) is the same as no block, keys you omit keep the model's own defaults, and a value of the wrong type (for example a string for `seed`) or a whole number outside the 32-bit range rejects the init with `STT_INIT_FAILED`.
+
 ```ts
 import { createStt } from 'react-native-sherpa-onnx/stt';
 import {
@@ -418,7 +420,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `SttWhisperModelOptions` | `{ language?, task?, tailPaddings?, enableTokenTimestamps?, enableSegmentTimestamps? }` |
 | `SttSenseVoiceModelOptions` | `{ language?, enableItn? }` |
 | `SttCanaryModelOptions` | `{ srcLang?, tgtLang?, enablePunctuation? }` (`enablePunctuation`: punctuation and capitalization) |
-| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, enableItn?, hotwords? }` |
+| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, enableItn?, hotwords? }`; parsed in shared native code, so `seed: 123456789` arrives intact on both platforms |
 | `SttQwen3AsrModelOptions` | `{ hotwords?, maxTotalLen?, maxNewTokens?, temperature?, topP?, seed? }` |
 | `SttCohereTranscribeModelOptions` | `{ language?, enablePunctuation?, enableItn? }` |
 | `SttRuntimeConfig` | Arg to `setConfig()` — `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `blankPenalty?`, `ruleFsts?`, `ruleFars?` |
@@ -448,11 +450,11 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, the model did not load). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, a malformed `modelOptions` value, a `hotwordsFile` the model cannot use or that is not a valid hotwords file (the message starts with `STT_HOTWORDS_UNSUPPORTED` / `STT_HOTWORDS_FILE_INVALID`), the model did not load). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `STT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_MODEL_NOT_OFFLINE` | Reported inside an `STT_INIT_FAILED` rejection: the transducer is a streaming model (its encoder metadata has `decode_chunk_len` or `cache_last_channel_dim1`, or it takes cache inputs). It cannot run in the offline recognizer; use `createStreamingStt`. Models whose detect result has `isStreaming: true` belong there. |
-| `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
+| `STT_CONFIG_FAILED` | `setConfig` failed (hotwords unsupported or invalid, rule FST/FAR paths could not be applied) |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
 | `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |

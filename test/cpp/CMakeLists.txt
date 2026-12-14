@@ -2859,6 +2859,18 @@ target_include_directories(stt_online_tail_padding_host_test PRIVATE
 target_link_libraries(stt_online_tail_padding_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_online_tail_padding_host_test COMMAND $<TARGET_FILE:stt_online_tail_padding_host_test>)
 
+# The shared parse of the STT model option blocks (typed values; links no sherpa library).
+add_executable(stt_model_options_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_model_options_host_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/SttModelOptions.cpp"
+)
+target_include_directories(stt_model_options_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(stt_model_options_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_options_host_test>)
+
 # Online STT init defaults, unset rules and the chunk size defaults (header-only).
 add_executable(online_stt_init_defaults_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/stt/online_stt_init_defaults_host_test.cpp"
