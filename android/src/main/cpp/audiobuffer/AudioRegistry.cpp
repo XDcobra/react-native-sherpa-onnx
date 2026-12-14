@@ -60,8 +60,6 @@ constexpr double kPaMultiplierHigh = 1.5;
 constexpr double kPaMultiplierVeryHigh = 2.0;
 
 PaThresholdSnapshot gPaThresholdSnapshot;
-std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> g_pa_decodeCancelFlags;
-std::mutex g_pa_decodeCancelMutex;
 
 PaDeviceRamClass classifyRam(uint64_t totalRamBytes) {
   if (totalRamBytes <= kPaLowRamMaxBytes) return PaDeviceRamClass::LOW;
@@ -230,24 +228,6 @@ void pa_upgradeToMmapIfNeeded(const std::string &bufferId) {
   auto it = g_pa_offline.find(bufferId);
   if (it == g_pa_offline.end() || it->second != entry || it->second->isMmapBacked()) return;
   it->second = upgraded;
-}
-
-void pa_register_decode_cancel(const std::string &opId,
-                               std::shared_ptr<std::atomic<bool>> flag) {
-  std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-  g_pa_decodeCancelFlags[opId] = std::move(flag);
-}
-
-void pa_unregister_decode_cancel(const std::string &opId) {
-  std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-  g_pa_decodeCancelFlags.erase(opId);
-}
-
-std::shared_ptr<std::atomic<bool>> pa_get_decode_cancel(const std::string &opId) {
-  std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-  auto it = g_pa_decodeCancelFlags.find(opId);
-  if (it == g_pa_decodeCancelFlags.end()) return nullptr;
-  return it->second;
 }
 
 bool pa_create_offline_from_f32_file(const std::string &f32Path, int sampleRate, int channelCount,

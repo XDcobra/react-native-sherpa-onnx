@@ -432,7 +432,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     super.invalidate()
     // A JS reload ends every running decode / ingest: an ingest blocked behind a reader that
     // stopped would otherwise keep its decode thread (and the buffer) for good.
-    decodeCancelFlags.values.forEach { it.set(true) }
+    com.sherpaonnx.cancel.NativeCancel.cancelGroup(com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     memoryPressureMonitor.uninstall()
     inputDevicesListenerRemove?.invoke()
     inputDevicesListenerRemove = null
@@ -1167,51 +1167,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   // ==================== Pipeline Audio Buffers ====================
 
-  // Map of operationId → cancel flag for active decode operations
-  private val decodeCancelFlags = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
-
-  /**
-   * Mirrors [cancelFlag] into the native std::atomic<bool> at [cancelFlagAddr].
-   * Writes the native flag only on a real cancel, never on interrupt, and must be
-   * stopped via [stopNativeCancelBridge] before nativeFreeCancelFlag.
-   */
-  private fun startNativeCancelBridge(
-    cancelFlag: java.util.concurrent.atomic.AtomicBoolean,
-    cancelFlagAddr: Long,
-    operationId: String,
-  ): Thread {
-    val checker = Thread {
-      var interrupted = false
-      while (!cancelFlag.get()) {
-        try {
-          Thread.sleep(50)
-        } catch (_: InterruptedException) {
-          interrupted = true
-          break
-        }
-      }
-      if (!interrupted && cancelFlag.get()) {
-        android.util.Log.i("SherpaOnnx:cancel", "bridge set op=$operationId")
-        nativeSetCancelFlag(cancelFlagAddr, true)
-      }
-    }
-    checker.isDaemon = true
-    checker.start()
-    return checker
-  }
-
-  private fun stopNativeCancelBridge(checker: Thread, operationId: String) {
-    checker.interrupt()
-    var callerInterrupted = false
-    while (checker.isAlive) {
-      try {
-        checker.join()
-      } catch (_: InterruptedException) {
-        callerInterrupted = true
-      }
-    }
-    if (callerInterrupted) Thread.currentThread().interrupt()
-  }
   // Map of ingestId → ingest status for active file ingest operations
   private val fileIngestStatuses = java.util.concurrent.ConcurrentHashMap<String, FileIngestStatus>()
   private val decodeExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
@@ -2286,8 +2241,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String,
     promise: Promise,
   ) {
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    // Registered before the work is queued: a cancel that comes while it waits is honoured.
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
 
     decodeExecutor.execute {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
@@ -2312,15 +2267,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val targetRate = if (targetSampleRateHz > 0) targetSampleRateHz.toInt() else 0
 
         // Use AudioDecodeSession via JNI (C++ FFmpeg + WAV fast path)
-        val cancelFlagAddr = nativeAllocateCancelFlag()
-        if (cancelFlag.get()) {
-          nativeFreeCancelFlag(cancelFlagAddr)
+        val cancelFlagAddr = cancelLease.address
+        if (cancelLease.isCancelled) {
           throw com.sherpaonnx.errors.NativeCodedException("DECODE_CANCELLED", "Operation cancelled")
         }
-        // Link our AtomicBoolean to the native flag
-        val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
 
-        try {
+        run {
           // Streaming decode: write float32 chunks directly to a temp .f32 file,
           // avoiding any large heap allocation (OOM fix for big files).
           val dir = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.cacheDir
@@ -2395,9 +2347,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
 
           promise.resolve(entry.toWritableMap())
-        } finally {
-          stopNativeCancelBridge(cancelChecker, operationId)
-          nativeFreeCancelFlag(cancelFlagAddr)
         }
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
@@ -2413,7 +2362,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: Exception) {
         promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
       } finally {
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
         try { readHandle?.close() } catch (_: Exception) {}
         try { tempSourceFile?.delete() } catch (_: Exception) {}
       }
@@ -2607,8 +2556,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     // Registered after validation, so a rejected start leaves nothing behind.
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     val status = FileIngestStatus()
     pruneFinishedIngests()
     fileIngestStatuses[ingestId] = status
@@ -2627,13 +2575,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       tempSourceFile = decodableSource.tempFile
       nativePath = nativePathArg(decodableSource)
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
-      decodeCancelFlags.remove(operationId)
+      cancelLease.close()
       fileIngestStatuses.remove(ingestId)
       ingestingLiveBuffers.remove(liveBufferId)
       promise.reject(e.code, e.message, e)
       return
     } catch (e: Exception) {
-      decodeCancelFlags.remove(operationId)
+      cancelLease.close()
       fileIngestStatuses.remove(ingestId)
       ingestingLiveBuffers.remove(liveBufferId)
       promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
@@ -2646,8 +2594,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise.resolve(resultMap)
 
     decodeExecutor.execute {
-      var cancelFlagAddr = 0L
-      var cancelChecker: Thread? = null
+      val cancelFlagAddr = cancelLease.address
 
       var srcSampleRate = 0
       var srcChannels = 0
@@ -2657,16 +2604,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       var completion: (() -> Unit)? = null
 
       try {
-        cancelFlagAddr = nativeAllocateCancelFlag()
-        cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
-
         // Decode and resample straight to the live buffer's rate.
         val targetRate = liveEntry.sampleRate
 
         // Streaming decode: chunks are appended to live buffer as they arrive
         val chunkCallback = object {
           fun onChunk(samples: FloatArray, frameCount: Int) {
-            if (cancelFlag.get()) return
+            if (cancelLease.isCancelled) return
             try {
               val outcome = liveEntry.tryAppendSamplesCounted(
                 samples,
@@ -2683,11 +2627,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               if (outcome.result !=
                 com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED
               ) {
-                cancelFlag.set(true)
+                com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
               }
             } catch (_: Throwable) {
               // Listener/spool/segmentation hooks must not crash native decode thread / JNI.
-              cancelFlag.set(true)
+              com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
             }
           }
         }
@@ -2783,9 +2727,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } finally {
         // Each release on its own, so one failing never keeps the ingest slot or the cancel
         // flag: the slot is freed before the completion event goes out.
-        try { cancelChecker?.let { stopNativeCancelBridge(it, operationId) } } catch (_: Throwable) {}
-        try { if (cancelFlagAddr != 0L) nativeFreeCancelFlag(cancelFlagAddr) } catch (_: Throwable) {}
-        decodeCancelFlags.remove(operationId)
+        try { cancelLease.close() } catch (_: Throwable) {}
         ingestingLiveBuffers.remove(liveBufferId)
         try { readHandle.close() } catch (_: Exception) {}
         try { tempSourceFile?.delete() } catch (_: Exception) {}
@@ -2817,10 +2759,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun cancelDecode(operationId: String, promise: Promise) {
-    val flag = decodeCancelFlags[operationId]
-    if (flag != null) {
-      flag.set(true)
-    }
+    com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
     promise.resolve(null)
   }
 
@@ -3178,9 +3117,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
   }
-
-  // Map of operationId → cancel flag for active audio save operations
-  private val saveCancelFlags = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
 
   private fun validateAudioSaveParams(format: String, rate: Int, promise: Promise): Boolean {
     val supportedFormats = setOf("wav", "mp3", "flac", "aac", "m4a", "opus", "webm", "mkv", "ogg")
@@ -3692,8 +3628,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     val fmt = format.lowercase()
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    saveCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
 
     decodeExecutor.execute {
       var dest: ResolvedDestination? = null
@@ -3704,16 +3639,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       try {
         dest = resolveDestinationForSave(destination, fmt)
 
-        // Allocate native cancel flag
-        val cancelFlagAddr = nativeAllocateCancelFlag()
-        if (cancelFlag.get()) {
-          nativeFreeCancelFlag(cancelFlagAddr)
+        val cancelFlagAddr = cancelLease.address
+        if (cancelLease.isCancelled) {
           throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_CANCELLED", "Operation cancelled")
         }
-        val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
         val progress = newAudioSaveProgressReporter(operationId)
 
-        try {
+        run {
           if (bufferId.startsWith("off_")) {
             saveOfflineBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
@@ -3729,9 +3661,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           } else {
             throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_SOURCE_NOT_FOUND", "Invalid buffer ID prefix: expected off_ or live_")
           }
-        } finally {
-          stopNativeCancelBridge(cancelChecker, operationId)
-          nativeFreeCancelFlag(cancelFlagAddr)
         }
 
         copyTmpToStreamIfNeeded(dest)
@@ -3765,7 +3694,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
-        saveCancelFlags.remove(operationId)
+        cancelLease.close()
         cleanupSaveDestination(dest)
       }
     }
@@ -3882,8 +3811,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     val fmt = format.lowercase()
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    saveCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
 
     decodeExecutor.execute {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
@@ -3913,23 +3841,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
         dest = resolveDestinationForSave(destination, fmt)
 
-        val cancelFlagAddr = nativeAllocateCancelFlag()
-        if (cancelFlag.get()) {
-          nativeFreeCancelFlag(cancelFlagAddr)
+        val cancelFlagAddr = cancelLease.address
+        if (cancelLease.isCancelled) {
           throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_CANCELLED", "Operation cancelled")
         }
-        val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
         val progress = newAudioSaveProgressReporter(operationId)
 
-        try {
+        run {
           before = snapshotOutput(dest.outputPath)
           encodeViaDecodeFile(
             sourcePath, sourceFd, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
             operationId, cancelFlagAddr, rangesUs, progress,
           )
-        } finally {
-          stopNativeCancelBridge(cancelChecker, operationId)
-          nativeFreeCancelFlag(cancelFlagAddr)
         }
 
         copyTmpToStreamIfNeeded(dest)
@@ -3957,7 +3880,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
-        saveCancelFlags.remove(operationId)
+        cancelLease.close()
         try { readHandle?.close() } catch (_: Exception) {}
         cleanupSaveDestination(dest)
       }
@@ -3965,10 +3888,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun cancelAudioSave(operationId: String, promise: Promise) {
-    val flag = saveCancelFlags.remove(operationId)
-    if (flag != null) {
-      flag.set(true)
-    }
+    com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
     promise.resolve(null)
   }
 
@@ -5203,11 +5123,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } else {
         16000
       }
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+      val cancelFlagAddr = cancelLease.address
       // Deleted in finally unless an mmap buffer took it over (also on exceptions/cancel).
       var pendingTmp: java.io.File? = null
       try {
@@ -5277,9 +5195,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(code, msg, e)
       } finally {
         pendingTmp?.delete()
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
       }
     }
   }
@@ -5772,11 +5688,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "composition", e)
       return
     }
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+      val cancelFlagAddr = cancelLease.address
       // A content-URI destination is copied after the encode: hold 100 % until then.
       val copiesAfterEncode = dest.tmpFile != null
       var lastEncodedUs = 0L
@@ -5867,9 +5781,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         android.util.Log.w("SherpaOnnx:video", "exportVideo fail op=$operationId: $msg")
         promise.reject(code, msg, e)
       } finally {
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
         cleanupSaveDestination(dest)
         overlaySources.forEach { runCatching { it.close() } }
       }
@@ -6201,11 +6113,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         times = LongArray(arr.size()) { i -> arr.getDouble(i).toLong() }
       }
     }
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+      val cancelFlagAddr = cancelLease.address
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
         val progressCallback = object {
@@ -6233,9 +6143,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
       }
     }
   }
@@ -10291,17 +10199,5 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       levelsMaxStftFrames: Int,
       progressCallback: VisualizationProgressCallback?,
     ): HashMap<String, Any>?
-
-    /** Allocate a native std::atomic<bool> cancel flag. Returns a pointer as Long. */
-    @JvmStatic
-    external fun nativeAllocateCancelFlag(): Long
-
-    /** Set a native cancel flag to the given value. */
-    @JvmStatic
-    external fun nativeSetCancelFlag(ptr: Long, value: Boolean)
-
-    /** Free a previously allocated native cancel flag. */
-    @JvmStatic
-    external fun nativeFreeCancelFlag(ptr: Long)
   }
 }

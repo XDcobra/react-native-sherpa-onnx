@@ -2,6 +2,7 @@
 #import "../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../fileio/FileIOResolver.h"
 
+#include "SoCancel.h"
 #include "VideoImageBridge.h"
 #include "VideoLog.h"
 #include "VideoRegistry.h"
@@ -902,15 +903,17 @@ static dispatch_queue_t VideoWorkQueue() {
       req.timesUs.push_back((int64_t)[v longLongValue]);
     }
   }
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
+  // Registered on the calling thread before the work is queued, in the one native cancel registry
+  // (common/SoCancel.h); the block owns the registration and ends it with the run.
   std::string opId = [operationId UTF8String];
-  pa_register_decode_cancel(opId, cancelFlag);
+  auto cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+      opId, sherpaonnx::cancel::Early::kIgnore, sherpaonnx::cancel::Group::kDecode);
   std::string idStr = bufferId ? [bufferId UTF8String] : "";
   __weak SherpaOnnx *weakSelf = self;
   NSString *opIdNs = operationId;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     auto r = sherpa_onnx::video::VideoImageBridge::CreateImageBuffer(
-        idStr, req, cancelFlag.get(),
+        idStr, req, cancelScope->flag(),
         [weakSelf, opIdNs](int percent, int completed, int total, int64_t ptsUs) {
           SherpaOnnx *strongSelf = weakSelf;
           if (!strongSelf) return;
@@ -925,7 +928,6 @@ static dispatch_queue_t VideoWorkQueue() {
                                      }];
           });
         });
-    pa_unregister_decode_cancel(opId);
     if (!r.status.ok) {
       NSString *code = [NSString stringWithUTF8String:r.status.errorCode.c_str()];
       NSString *msg = [NSString stringWithUTF8String:r.status.errorMessage.c_str()];
@@ -967,16 +969,17 @@ static dispatch_queue_t VideoWorkQueue() {
   if ([options[@"targetSampleRateHz"] respondsToSelector:@selector(intValue)]) {
     targetRate = [options[@"targetSampleRateHz"] intValue];
   }
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
+  // Registered on the calling thread before the work is queued, in the one native cancel registry
+  // (common/SoCancel.h); the block owns the registration and ends it with the run.
   std::string opId = [operationId UTF8String];
-  pa_register_decode_cancel(opId, cancelFlag);
+  auto cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+      opId, sherpaonnx::cancel::Early::kIgnore, sherpaonnx::cancel::Group::kDecode);
   std::string idStr = bufferId ? [bufferId UTF8String] : "";
   __weak SherpaOnnx *weakSelf = self;
   NSString *opIdNs = operationId;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     auto e = VideoRegistry::Instance().Get(idStr);
     if (!e) {
-      pa_unregister_decode_cancel(opId);
       dispatch_async(dispatch_get_main_queue(), ^{
         reject(@"VIDEO_BUFFER_NOT_FOUND", @"extract", nil);
       });
@@ -992,7 +995,7 @@ static dispatch_queue_t VideoWorkQueue() {
     opts.targetSampleRate = targetRate;
     sherpa_onnx::video::AudioExtractResult result;
     auto st = sherpa_onnx::video::VideoAudioExtractor::Run(
-        e, opts, [outF32 UTF8String], cancelFlag.get(),
+        e, opts, [outF32 UTF8String], cancelScope->flag(),
         [weakSelf, opIdNs](int percent, int64_t decodedUs) {
           SherpaOnnx *strongSelf = weakSelf;
           if (!strongSelf) return;
@@ -1007,7 +1010,6 @@ static dispatch_queue_t VideoWorkQueue() {
         },
         &result);
     if (!st.ok) {
-      pa_unregister_decode_cancel(opId);
       NSString *code = [NSString stringWithUTF8String:st.errorCode.c_str()];
       NSString *msg = [NSString stringWithUTF8String:st.errorMessage.c_str()];
       dispatch_async(dispatch_get_main_queue(), ^{
@@ -1020,7 +1022,6 @@ static dispatch_queue_t VideoWorkQueue() {
     std::string errMsg;
     if (!pa_create_offline_from_f32_file(result.path, result.sampleRate, 1,
                                          &audioId, &errCode, &errMsg)) {
-      pa_unregister_decode_cancel(opId);
       unlink(result.path.c_str());
       dispatch_async(dispatch_get_main_queue(), ^{
         reject([NSString stringWithUTF8String:errCode.c_str()],
@@ -1028,7 +1029,6 @@ static dispatch_queue_t VideoWorkQueue() {
       });
       return;
     }
-    pa_unregister_decode_cancel(opId);
     const int64_t durationUs =
         result.sampleRate > 0
             ? (int64_t)result.numSamples * 1000000 / (int64_t)result.sampleRate
@@ -1095,9 +1095,11 @@ static dispatch_queue_t VideoWorkQueue() {
     return;
   }
 
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
+  // Registered on the calling thread before the work is queued, in the one native cancel registry
+  // (common/SoCancel.h); the block owns the registration and ends it with the run.
   std::string opId = [operationId UTF8String];
-  pa_register_decode_cancel(opId, cancelFlag);
+  auto cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+      opId, sherpaonnx::cancel::Early::kIgnore, sherpaonnx::cancel::Group::kDecode);
   std::string idStr = bufferId ? [bufferId UTF8String] : "";
   std::string pathStr = [wh.filePath UTF8String];
   std::string formatStr = [fmt UTF8String];
@@ -1129,7 +1131,6 @@ static dispatch_queue_t VideoWorkQueue() {
     auto pcm = sherpa_onnx::video::mix::BufferMixSource([audioId UTF8String]);
     if (!pcm.ok()) {
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject([NSString stringWithUTF8String:pcm.status.errorCode.c_str()],
              [NSString stringWithUTF8String:pcm.status.errorMessage.c_str()], nil);
       return;
@@ -1143,7 +1144,6 @@ static dispatch_queue_t VideoWorkQueue() {
     auto mixer = sherpa_onnx::video::mix::MixRegistry::Instance().Get([mixerId UTF8String]);
     if (!mixer || !mixer->plan()) {
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject(@"AUDIO_MIX_NOT_FOUND",
              [NSString stringWithFormat:@"audio mixer %@ not found", mixerId], nil);
       return;
@@ -1158,7 +1158,6 @@ static dispatch_queue_t VideoWorkQueue() {
   // [fromUs, toUs, blankUs] per segment; blankUs > 0 is a blank.
   if (segments.count % 3 != 0) {
     [wh cleanup];
-    pa_unregister_decode_cancel(opId);
     reject(@"VIDEO_INVALID_ARGUMENT", @"segment array", nil);
     return;
   }
@@ -1192,7 +1191,6 @@ static dispatch_queue_t VideoWorkQueue() {
       [rh cleanup];
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
              oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
                                                 (unsigned long)i],
@@ -1222,7 +1220,6 @@ static dispatch_queue_t VideoWorkQueue() {
     if (json == nil) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject(tCode, tMsg, nil);
       return;
     }
@@ -1231,7 +1228,6 @@ static dispatch_queue_t VideoWorkQueue() {
     if (cjson == nil) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject(tCode, tMsg, nil);
       return;
     }
@@ -1248,7 +1244,6 @@ static dispatch_queue_t VideoWorkQueue() {
     if (!sherpa_onnx::video::ExportTextCodecFromName([codecName UTF8String], &spec.codec)) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject(@"VIDEO_INVALID_ARGUMENT", @"text track codec", nil);
       return;
     }
@@ -1282,7 +1277,6 @@ static dispatch_queue_t VideoWorkQueue() {
     if (![wh prepareForOverwriteWithError:&pCode message:&pMsg]) {
       for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
-      pa_unregister_decode_cancel(opId);
       reject(pCode, pMsg, nil);
       return;
     }
@@ -1292,7 +1286,7 @@ static dispatch_queue_t VideoWorkQueue() {
     // ObjC blocks capture locals as const; Run() writes decision fields.
     sherpa_onnx::video::VideoExportOptions mutOpts = opts;
     auto st = sherpa_onnx::video::VideoExportSession::Run(
-        idStr, pathStr, formatStr, mutOpts, cancelFlag.get(),
+        idStr, pathStr, formatStr, mutOpts, cancelScope->flag(),
         [weakSelf, opIdNs](int percent, int64_t encodedUs,
                            sherpa_onnx::video::ExportPhase phase) {
           SherpaVideoExportProgress(opIdNs, percent);
@@ -1311,7 +1305,6 @@ static dispatch_queue_t VideoWorkQueue() {
           });
         });
     for (FileIOReadHandle *h in overlayHandles) [h cleanup];
-    pa_unregister_decode_cancel(opId);
     SherpaVideoExportEnd(opIdNs, st.ok);
     if (!st.ok) {
       // Delete first: cleanup may end the access to a security-scoped destination.

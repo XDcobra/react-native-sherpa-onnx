@@ -636,48 +636,4 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeFileContainer(
     }
 }
 
-// ==================== Cancel Flag Lifecycle ====================
-
-/**
- * Allocate a native std::atomic<bool> for cancel coordination.
- * Returns the pointer as jlong.
- */
-JNIEXPORT jlong JNICALL
-Java_com_sherpaonnx_SherpaOnnxModule_nativeAllocateCancelFlag(
-    JNIEnv* /* env */,
-    jclass /* clazz */
-) {
-    auto* flag = new std::atomic<bool>(false);
-    return reinterpret_cast<jlong>(flag);
-}
-
-/**
- * Set the cancel flag to the given value.
- */
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_SherpaOnnxModule_nativeSetCancelFlag(
-    JNIEnv* /* env */,
-    jclass /* clazz */,
-    jlong ptr,
-    jboolean value
-) {
-    if (ptr != 0) {
-        reinterpret_cast<std::atomic<bool>*>(ptr)->store((bool)value);
-    }
-}
-
-/**
- * Free a previously allocated cancel flag.
- */
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_SherpaOnnxModule_nativeFreeCancelFlag(
-    JNIEnv* /* env */,
-    jclass /* clazz */,
-    jlong ptr
-) {
-    if (ptr != 0) {
-        delete reinterpret_cast<std::atomic<bool>*>(ptr);
-    }
-}
-
 } // extern "C"

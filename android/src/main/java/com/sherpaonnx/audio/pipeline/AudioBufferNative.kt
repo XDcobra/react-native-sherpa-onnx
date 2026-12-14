@@ -81,7 +81,7 @@ internal object AudioBufferNative {
   /**
    * Float append from a producer that waits for room behind the slowest cursor (backpressure
    * 'block', e.g. a file ingest). Copies [samples] first: it can block, so no array stays pinned.
-   * [abortFlagAddr]: a native cancel flag (`nativeAllocateCancelFlag`) that ends the wait, or 0.
+   * [abortFlagAddr]: a native cancel flag (`NativeCancel.lease`) that ends the wait, or 0.
    * Answers `(samples put into the buffer shl 1) or (1 when the append went through)`: bit 0 is
    * false when the buffer is finalized, released or moved, or when the flag was set, and the
    * count is this call's exact one, also for an append that ended early.
