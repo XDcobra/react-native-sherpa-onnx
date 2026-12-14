@@ -6,52 +6,42 @@
 #include "paddleocr_vl/PaddleocrVlBackend.h"
 #include "ppocr/PpocrBackend.h"
 
+#include "sherpa-onnx-model-detect.h"
+
 #include <stdexcept>
-
-namespace {
-
-std::string CanonicalOcrModelType(const std::string& model_type) {
-  if (model_type == "paddleocr-vl") {
-    return "paddleocr_vl";
-  }
-  if (model_type == "nemotron-parse") {
-    return "nemotron_parse";
-  }
-  if (model_type == "docvlm" || model_type == "doc-vlm" ||
-      model_type == "granite-docling" || model_type == "docling") {
-    return "doc_vlm";
-  }
-  return model_type;
-}
-
-}  // namespace
 
 namespace sherpa_onnx {
 namespace ocr {
 
-std::unique_ptr<OcrBackend> CreateOcrBackend(const std::string& model_type) {
-  const std::string type = CanonicalOcrModelType(model_type);
-  if (type == "ppocr" || type == "auto") {
-    return std::make_unique<ppocr::PpocrBackend>();
-  }
-  if (type == "doctr") {
-    return std::make_unique<doctr::DoctrBackend>();
-  }
-  if (type == "doc_vlm") {
-    return std::make_unique<doc_vlm::DocVlmBackend>();
-  }
-  if (type == "nemotron_parse") {
-    return std::make_unique<nemotron_parse::NemotronParseBackend>();
-  }
-  if (type == "paddleocr_vl") {
-    return std::make_unique<paddleocr_vl::PaddleocrVlBackend>();
+std::string ResolveOcrFamily(const std::string& model_type) {
+  const sherpaonnx::OcrModelKind kind = sherpaonnx::ParseOcrModelType(model_type);
+  if (kind != sherpaonnx::OcrModelKind::kUnknown) return sherpaonnx::OcrModelKindToString(kind);
+  if (sherpaonnx::model_kinds::NormalizeKindString(model_type).empty() ||
+      sherpaonnx::model_kinds::NormalizeKindString(model_type) == "auto") {
+    return "auto";
   }
   throw std::invalid_argument(
       "Unknown OCR modelType/backend '" + model_type +
-      "'. Supported in this build: ppocr, doctr, doc_vlm, nemotron_parse, "
-      "paddleocr_vl (aliases: docvlm, doc-vlm, granite-docling, docling, "
-      "nemotron-parse, paddleocr-vl; auto → ppocr when passed straight to "
-      "CreateOcrBackend).");
+      "'. Supported in this build: ppocr, doctr, doc_vlm, nemotron_parse, paddleocr_vl "
+      "(case-insensitive, with the aliases of the model kind table; auto → ppocr when passed "
+      "straight to CreateOcrBackend).");
+}
+
+std::unique_ptr<OcrBackend> CreateOcrBackend(const std::string& model_type) {
+  switch (sherpaonnx::ParseOcrModelType(ResolveOcrFamily(model_type))) {
+    case sherpaonnx::OcrModelKind::kDoctr:
+      return std::make_unique<doctr::DoctrBackend>();
+    case sherpaonnx::OcrModelKind::kDocVlm:
+      return std::make_unique<doc_vlm::DocVlmBackend>();
+    case sherpaonnx::OcrModelKind::kNemotronParse:
+      return std::make_unique<nemotron_parse::NemotronParseBackend>();
+    case sherpaonnx::OcrModelKind::kPaddleocrVl:
+      return std::make_unique<paddleocr_vl::PaddleocrVlBackend>();
+    case sherpaonnx::OcrModelKind::kPpocr:
+    case sherpaonnx::OcrModelKind::kUnknown:  // "auto"
+      return std::make_unique<ppocr::PpocrBackend>();
+  }
+  return std::make_unique<ppocr::PpocrBackend>();
 }
 
 }  // namespace ocr

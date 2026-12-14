@@ -8,24 +8,20 @@ import type {
   OcrCustomInitializeOptions,
   OcrDbDetectorOptions,
   OcrInitializeOptions,
-  OcrModelType,
+  OcrConcreteModelType,
   OcrPaddleocrVlOptions,
   OcrPpocrOptions,
 } from './types';
 
 export type { OcrInitBridgeOptions };
 
-const OCR_MODEL_TYPE_ALIASES: Readonly<Record<string, OcrModelType>> = {
-  'docvlm': 'doc_vlm',
-  'doc-vlm': 'doc_vlm',
-  'granite-docling': 'doc_vlm',
-  'docling': 'doc_vlm',
-  'nemotron-parse': 'nemotron_parse',
-  'paddleocr-vl': 'paddleocr_vl',
-};
-
-function canonicalOcrModelType(raw: string): string {
-  return OCR_MODEL_TYPE_ALIASES[raw] ?? raw;
+/**
+ * The model type exactly as given: the native init parses it once (trimmed, case-insensitive,
+ * aliases of the model kind table). The checks below compare case-insensitively against the
+ * canonical strings the public types list.
+ */
+function isOcrFamily(modelType: string, family: OcrConcreteModelType): boolean {
+  return modelType.trim().toLowerCase() === family;
 }
 
 function invalidOcrArg(message: string): never {
@@ -51,7 +47,7 @@ function appendOcrScalarBridgeFields(
     if (!Number.isInteger(maxNewTokens) || maxNewTokens < 0) {
       invalidOcrArg('maxNewTokens must be an integer >= 0');
     }
-    if (modelType === 'ppocr' || modelType === 'doctr') {
+    if (isOcrFamily(modelType, 'ppocr') || isOcrFamily(modelType, 'doctr')) {
       invalidOcrArg('maxNewTokens is only valid for VLM OCR families');
     }
   }
@@ -60,7 +56,10 @@ function appendOcrScalarBridgeFields(
     if (!Number.isInteger(maxPixels) || maxPixels < 0) {
       invalidOcrArg('paddleocrVl.maxPixels must be an integer >= 0');
     }
-    if (modelType !== 'paddleocr_vl' && modelType !== 'auto') {
+    if (
+      !isOcrFamily(modelType, 'paddleocr_vl') &&
+      modelType.trim().toLowerCase() !== 'auto'
+    ) {
       invalidOcrArg('paddleocrVl.maxPixels is only valid for paddleocr_vl');
     }
   }
@@ -100,9 +99,7 @@ export async function buildOcrInitBridgeOptions(
 ): Promise<OcrInitBridgeOptions> {
   if (options.initMode === 'custom') {
     const customOptions = options as OcrCustomInitializeOptions;
-    const modelType = canonicalOcrModelType(
-      customOptions.modelType
-    ) as OcrCustomInitializeOptions['modelType'];
+    const modelType = customOptions.modelType;
     const scalarFields = appendOcrScalarBridgeFields(modelType, customOptions);
     const modelPaths = await resolveOcrCustomConfigPaths(
       modelType,
@@ -116,7 +113,7 @@ export async function buildOcrInitBridgeOptions(
     };
   }
 
-  const modelType = canonicalOcrModelType(options.modelType ?? 'auto');
+  const modelType = options.modelType ?? 'auto';
   const scalarFields = appendOcrScalarBridgeFields(modelType, options);
   const modelDir = await resolveFileSourceForModelInit(options.modelSource);
   return {

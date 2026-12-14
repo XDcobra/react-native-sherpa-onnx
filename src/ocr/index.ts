@@ -561,10 +561,9 @@ export async function createOcr<O extends OcrInitializeOptions>(
   }
   const initResult = await getNative().initializeOcr(instanceId, bridge);
   const returnedFamily = initResult?.modelType;
+  // The native init returns the canonical family it loaded (aliases and case resolved there).
   const resolvedFamily = asOcrFamily(
-    bridge.modelType && bridge.modelType !== 'auto'
-      ? bridge.modelType
-      : returnedFamily && returnedFamily !== 'auto'
+    returnedFamily && returnedFamily !== 'auto'
       ? returnedFamily
       : bridge.modelType
   );

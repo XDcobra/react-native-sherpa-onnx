@@ -86,7 +86,8 @@ void OcrEngine::Load(const std::string& model_type, const std::string& requested
   const std::string model_dir =
       custom && requested_dir.empty() ? sherpaonnx::OcrModelDirFromPaths(options_.paths) : requested_dir;
 
-  std::string resolved = model_type.empty() ? "auto" : model_type;
+  // One parse of the requested type (case-insensitive, aliases); an unknown type throws here.
+  std::string resolved = ResolveOcrFamily(model_type);
   if (!custom) {
     auto detect = DetectOcrModel(model_dir, resolved, options_.quantization);
     if (!detect.ok) {
