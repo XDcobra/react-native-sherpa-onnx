@@ -28,6 +28,7 @@ set(PRODUCTION_SOURCES
   "${MODEL_DETECT_DIR}/common/onnx-model-metadata.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-catalog-metadata.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-model-detect-stt.cpp"
+  "${MODEL_DETECT_DIR}/stt/sherpa-onnx-qnn-pack-info.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-online-guard.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-online-guard-paraformer.cpp"
@@ -71,11 +72,13 @@ add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/model_language_catalog_hints_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/custom_path_requirements_catalog_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/onnx_model_metadata_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/qnn_pack_info_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/tts_catalog_hints_fixture_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/stt_catalog_hints_fixture_test.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES})
+target_compile_definitions(model_detect_test PRIVATE QNN_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/qnn")
 
 target_include_directories(model_detect_test PRIVATE
   "${MODEL_DETECT_DIR}/common"

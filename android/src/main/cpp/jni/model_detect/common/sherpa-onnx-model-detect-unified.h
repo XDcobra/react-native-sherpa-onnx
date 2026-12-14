@@ -29,6 +29,8 @@ struct UnifiedModelDetectResult {
     std::vector<DetectedModel> detectedModels;
     std::vector<std::string> detectionSources;
     std::map<std::string, std::string> paths;
+    /** QNN pack facts read from the files (STT only; see SttDetectResult::qnn). */
+    std::map<std::string, std::string> qnn;
     std::string error;
 };
 

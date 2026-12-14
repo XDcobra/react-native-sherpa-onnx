@@ -17,6 +17,7 @@ import {
   type SizeTier,
 } from '../download/types';
 import type { DetectedModelEntry, DetectionSource } from '../types/modelDetect';
+import { readQnnPackInfo, type QnnPackInfo } from '../qnn/qnnPack';
 import {
   readDetectedModels,
   readDetectionSources,
@@ -48,6 +49,12 @@ export type DetectModelMatchedResult = {
   isHardwareSpecificUnsupported?: boolean;
   /** Set when an STT hit also matches the QNN release naming convention. */
   supportsQnn?: boolean;
+  /**
+   * What the files of a QNN context-binary pack state (target SoC, HTP architecture, input
+   * window). Present only for a folder that holds QNN context binaries; each field is absent
+   * when the files do not state it.
+   */
+  qnn?: QnnPackInfo;
   /** Non-empty resolved path keys from native detection (folder scans). */
   paths?: DetectModelPathsMap;
   detectionSources?: readonly DetectionSource[];
@@ -129,14 +136,15 @@ async function resolveDetectModelInput(
   };
 }
 
-/** QNN binary pack naming convention (same tokens as GitHub asset rules). */
+/**
+ * QNN context-binary release naming (`sherpa-onnx-qnn-<SoC>-binary-...`): every naming style of
+ * the upstream releases, with the window as `-<N>-seconds-` or `-<N>s`, or none at all. Used to
+ * list the Qnn catalog category only; what a pack targets is read from its files (`qnn` of the
+ * detect result), never from the name.
+ */
 export function isQnnModelName(name: string): boolean {
   const lower = name.toLowerCase();
-  return (
-    lower.includes('sherpa-onnx-qnn') &&
-    lower.includes('binary') &&
-    lower.includes('seconds')
-  );
+  return lower.includes('sherpa-onnx-qnn') && lower.includes('binary');
 }
 
 function normalizeQuantization(raw: string | undefined): Quantization {
@@ -215,6 +223,11 @@ function buildMatchedResult(
     isQnnModelName(modelKey)
   ) {
     result.supportsQnn = true;
+  }
+
+  if (category === ModelCategory.Stt) {
+    const qnn = readQnnPackInfo(raw.qnn);
+    if (qnn) result.qnn = qnn;
   }
 
   const detectionSources = readDetectionSources(raw.detectionSources);

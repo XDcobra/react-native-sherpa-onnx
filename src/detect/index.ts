@@ -18,6 +18,8 @@ export {
   type ResolvedDetectInput,
 } from './resolveModelInput';
 
+export { qnnPackMatchesDevice, type QnnPackInfo } from '../qnn/qnnPack';
+
 export {
   detectModel,
   detectModelsBatch,

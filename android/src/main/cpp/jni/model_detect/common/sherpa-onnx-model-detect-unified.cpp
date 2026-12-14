@@ -309,7 +309,7 @@ UnifiedModelDetectResult DetectModelInternal(
         model_dir, asset_name, modelType, quantization, false);
     const std::string sttType = SttModelKindToString(stt.selectedKind);
     if (IsCatalogDetectHit(stt.ok, sttType, stt.detectionSources)) {
-        return preferOcrVlm(MakeHit(
+        UnifiedModelDetectResult sttHit = MakeHit(
             "stt",
             sttType,
             stt.derivedLanguages,
@@ -320,7 +320,9 @@ UnifiedModelDetectResult DetectModelInternal(
             stt.detectedModels,
             stt.detectionSources,
             SttModelPathsToStringMap(stt.paths),
-            stt.error));
+            stt.error);
+        sttHit.qnn = stt.qnn;
+        return preferOcrVlm(std::move(sttHit));
     }
 
     VadDetectResult vad = DetectVadModel(model_dir, asset_name, modelType, quantization);

@@ -1,0 +1,2 @@
+model_name=moonshine-tiny-en
+num_seconds=5s

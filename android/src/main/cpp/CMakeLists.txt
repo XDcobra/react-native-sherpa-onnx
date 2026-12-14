@@ -157,6 +157,7 @@ set(SOURCES
     jni/model_detect/common/onnx-model-metadata.cpp
     jni/model_detect/stt/sherpa-onnx-stt-catalog-metadata.cpp
     jni/model_detect/stt/sherpa-onnx-model-detect-stt.cpp
+    jni/model_detect/stt/sherpa-onnx-qnn-pack-info.cpp
     jni/model_detect/stt/sherpa-onnx-validate-stt.cpp
     jni/model_detect/stt/sherpa-onnx-validate-online-stt.cpp
     jni/model_detect/stt/sherpa-onnx-stt-wrapper.cpp

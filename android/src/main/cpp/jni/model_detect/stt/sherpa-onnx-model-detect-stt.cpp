@@ -41,6 +41,7 @@
 #include "model_language_catalog.h"
 #include "sherpa-onnx-stt-online-guard.h"
 #include "sherpa-onnx-validate-stt.h"
+#include "sherpa-onnx-qnn-pack-info.h"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -416,62 +417,68 @@ static SttPathHints GetSttPathHints(const std::string& modelDir) {
 }
 
 /**
- * QNN (asr-models-qnn-binary): Find model assets and set the correct candidate slot using the
- * given path hints.
- * - Single model.bin -> paraformerModel or ctcModel.
- * - Paraformer with encoder.bin + predictor.bin + decoder.bin (no model.bin): set paraformerModel
- *   to "encoder.bin path,predictor.bin path,decoder.bin path" (sherpa-onnx OfflineParaformerModelConfig
- *   accepts this format for QNN; see offline-paraformer-model-config.cc).
+ * QNN context-binary pack (asr-models-qnn-binary). A `.bin` file counts only when its header is a QNN
+ * context binary (qnn-pack-info.h), so other `.bin` files (voices, embeddings) are never taken as a model.
+ * - A single model.bin -> paraformerModel or ctcModel (the family is told apart by the path hints).
+ * - Paraformer with encoder.bin + predictor.bin + decoder.bin (no model.bin): paraformerModel is
+ *   "encoder.bin path,predictor.bin path,decoder.bin path" (the format sherpa-onnx's
+ *   OfflineParaformerModelConfig takes for QNN).
+ * Returns what the pack's files say (target SoC, input window); empty when there is no context binary.
  * Caller must pass hints from GetSttPathHints (no duplicate call).
  */
-static void ApplyQnnBinaryModel(
+static model_detect::QnnPackInfo ApplyQnnBinaryModel(
     const std::vector<model_detect::FileEntry>& files,
     const std::string& modelDir,
     const SttPathHints& hints,
     SttCandidatePaths& candidate
 ) {
     using namespace model_detect;
-    std::string modelbin = FindFileByName(files, "model.bin");
-    if (modelbin.empty()) {
-        for (const auto& entry : files) {
-            if (entry.nameLower.size() >= 9 &&
-                entry.nameLower.find("model") != std::string::npos &&
-                (entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") == 0)) {
-                modelbin = entry.path;
-                break;
-            }
+    std::string dir = modelDir;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    const std::string prefix = dir + "/";
+    std::vector<std::string> bins;
+    for (const auto& entry : files) {
+        if (entry.path.size() > prefix.size() && entry.path.compare(0, prefix.size(), prefix) == 0 &&
+            entry.path.find('/', prefix.size()) == std::string::npos && entry.nameLower.size() >= 4 &&
+            entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") == 0) {
+            bins.push_back(entry.path);
         }
     }
-    if (modelbin.empty()) {
-        const std::string prefix = modelDir + "/";
-        for (const auto& entry : files) {
-            if (entry.path.size() > prefix.size() &&
-                entry.path.compare(0, prefix.size(), prefix) == 0 &&
-                entry.path.find('/', prefix.size()) == std::string::npos &&
-                entry.nameLower.size() >= 4 &&
-                entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") == 0) {
-                modelbin = entry.path;
-                break;
-            }
+    QnnPackInfo info = ReadQnnPackInfo(bins, prefix + "info.txt");
+    if (!info.Found()) return info;
+
+    auto verified = [&](const std::string& nameLower) -> std::string {
+        for (const auto& path : info.contextBinaries) {
+            const size_t slash = path.find_last_of('/');
+            std::string n = slash == std::string::npos ? path : path.substr(slash + 1);
+            for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (n == nameLower) return path;
         }
+        return std::string();
+    };
+    std::string modelbin = verified("model.bin");
+    if (modelbin.empty() && info.contextBinaries.size() == 1) {
+        const std::string only = info.contextBinaries[0];
+        const bool part = !verified("encoder.bin").empty() || !verified("decoder.bin").empty() ||
+                          !verified("predictor.bin").empty() || !verified("joiner.bin").empty();
+        if (!part) modelbin = only;
     }
     if (!modelbin.empty()) {
         if (hints.isLikelyParaformer)
             candidate.paraformerModel = modelbin;
         else if (candidate.ctcModel.empty())
             candidate.ctcModel = modelbin;
-        return;
+        return info;
     }
-    // Paraformer QNN with encoder.bin + predictor.bin + decoder.bin (sherpa-onnx expects
-    // model="encoder.bin,predictor.bin,decoder.bin" for this case).
     if (hints.isLikelyParaformer) {
-        std::string enc = FindFileByName(files, "encoder.bin");
-        std::string pred = FindFileByName(files, "predictor.bin");
-        std::string dec = FindFileByName(files, "decoder.bin");
+        const std::string enc = verified("encoder.bin");
+        const std::string pred = verified("predictor.bin");
+        const std::string dec = verified("decoder.bin");
         if (!enc.empty() && !pred.empty() && !dec.empty()) {
             candidate.paraformerModel = enc + "," + pred + "," + dec;
         }
     }
+    return info;
 }
 
 /** Error message when model is for unsupported hardware (RK35xx, Ascend, etc.). */
@@ -872,7 +879,8 @@ static SttDetectResult DetectSttModelFromFiles(
             hints.isLikelyVad = true;
         }
     }
-    ApplyQnnBinaryModel(files, modelDir, hints, candidate);
+    const model_detect::QnnPackInfo qnnInfo = ApplyQnnBinaryModel(files, modelDir, hints, candidate);
+    result.qnn = model_detect::QnnPackInfoToMap(qnnInfo);
     SttCapabilities cap = ComputeSttCapabilities(candidate, hints);
     if (debug) {
         LOGI("DetectSttModel: tokens=%s", EmptyOrPath(candidate.tokens));

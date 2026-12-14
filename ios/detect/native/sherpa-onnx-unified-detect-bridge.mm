@@ -68,6 +68,20 @@ NSDictionary *UnifiedDetectResultToDict(const UnifiedModelDetectResult &result) 
         }
     }
 
+    if (!result.qnn.empty()) {
+        NSMutableDictionary *qnn = [NSMutableDictionary dictionary];
+        for (const auto &entry : result.qnn) {
+            if (entry.second.empty()) {
+                continue;
+            }
+            qnn[[NSString stringWithUTF8String:entry.first.c_str()] ?: @""] =
+                [NSString stringWithUTF8String:entry.second.c_str()] ?: @"";
+        }
+        if (qnn.count > 0) {
+            dict[@"qnn"] = qnn;
+        }
+    }
+
     return dict;
 }
 

@@ -186,6 +186,54 @@ describe('detectModel', () => {
   });
 });
 
+describe('detectModel qnn facts', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockNoHits();
+  });
+
+  it('returns what the files state and nothing else', async () => {
+    mockSherpa.detectModel.mockResolvedValue({
+      matched: true,
+      success: true,
+      category: 'stt',
+      modelType: 'zipformer_ctc',
+      detectedModels: [],
+      isStreaming: false,
+      qnn: {
+        socModel: 'SM8650',
+        htpArch: 'V75',
+        inputFrames: '100',
+        contextBinaries: '/m/model.bin',
+      },
+    });
+    const result = await detectModel({ assetName: 'sherpa-onnx-some-stt' });
+    expect(result).toEqual(
+      expect.objectContaining({
+        qnn: {
+          contextBinaries: ['/m/model.bin'],
+          socModel: 'SM8650',
+          htpArch: 'V75',
+          inputFrames: 100,
+        },
+      })
+    );
+  });
+
+  it('has no qnn field for a model without context binaries', async () => {
+    mockSherpa.detectModel.mockResolvedValue({
+      matched: true,
+      success: true,
+      category: 'stt',
+      modelType: 'transducer',
+      detectedModels: [],
+      isStreaming: false,
+    });
+    const result = await detectModel({ assetName: 'sherpa-onnx-some-stt' });
+    expect(result).not.toHaveProperty('qnn');
+  });
+});
+
 describe('detectModelsBatch', () => {
   beforeEach(() => {
     jest.clearAllMocks();

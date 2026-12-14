@@ -204,6 +204,54 @@ describe('builtin github providers', () => {
     ]);
   });
 
+  it('merges the checksum.txt of every QNN tag, skipping unreachable ones', async () => {
+    const sums: Record<string, string> = {
+      'asr-models-qnn-binary': 'pack-a.tar.bz2\t' + 'a'.repeat(64) + '\n',
+      'asr-models-qnn-binary-3': 'pack-c.tar.bz2\t' + 'c'.repeat(64) + '\n',
+    };
+    const fetchMock = jest.fn(async (url: string) => {
+      const tag = Object.keys(sums).find((t) =>
+        url.endsWith(`/${t}/checksum.txt`)
+      );
+      if (tag) return { ok: true, status: 200, text: async () => sums[tag] };
+      return {
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        text: async () => '',
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const ctx = buildSourceFetchContext(
+      githubK2FsaProvider.id,
+      githubK2FsaProvider
+    );
+    const checksums = await githubK2FsaProvider.getChecksums?.(
+      ModelCategory.Qnn,
+      ctx
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(checksums?.get('pack-a.tar.bz2')).toBe('a'.repeat(64));
+    expect(checksums?.get('pack-c.tar.bz2')).toBe('c'.repeat(64));
+    expect(checksums?.size).toBe(2);
+  });
+
+  it('answers undefined when no QNN checksum.txt can be fetched', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      text: async () => '',
+    })) as unknown as typeof fetch;
+    const ctx = buildSourceFetchContext(
+      githubK2FsaProvider.id,
+      githubK2FsaProvider
+    );
+    expect(
+      await githubK2FsaProvider.getChecksums?.(ModelCategory.Qnn, ctx)
+    ).toBeUndefined();
+  });
+
   it('keeps category gating for XDcobra provider', () => {
     expect(
       githubXdcobraProvider.supportsCategory(ModelCategory.Alignment)

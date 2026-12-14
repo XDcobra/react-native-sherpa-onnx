@@ -351,7 +351,8 @@ When you **know** the target feature, use that feature's `detect*Model` — avoi
 QNN release packs are **STT** models with a specific naming convention. A pack is built for one SoC, and the SDK does not run QNN packs yet (see [Execution providers](execution-providers.md#qnn-status-and-runtime-libraries)). Unified detect sets:
 
 - `category: ModelCategory.Stt`
-- `supportsQnn: true` when the asset name matches the QNN binary pattern (`isQnnModelName`)
+- `supportsQnn: true` when the asset name matches the QNN binary pattern (`isQnnModelName`). This is a catalog hint from the name, nothing more
+- `qnn` when the folder holds QNN context binaries: what the files say about the pack (see [QNN facts from the files](#qnn-facts-from-the-files))
 
 | Filter | Matches when |
 | --- | --- |
@@ -360,6 +361,30 @@ QNN release packs are **STT** models with a specific naming convention. A pack i
 | Other categories | `result.category === category` |
 
 Use `detectModelResultMatchesCategory(ModelCategory.Qnn, result)` for QNN catalog slices.
+
+### QNN facts from the files
+
+For a folder (not a name), detect opens the pack's `.bin` files and returns `qnn` only when at least one is a QNN context binary. Each field is read from the files and is absent when they do not state it. Nothing is guessed from names.
+
+```ts
+type QnnPackInfo = {
+  contextBinaries: string[]; // model.bin, or encoder/predictor/decoder/joiner .bin, in that order
+  socModel?: string;         // 'SM8650'
+  htpArch?: string;          // 'V75'
+  inputWindowSec?: number;   // from info.txt num_seconds
+  inputFrames?: number;      // from info.txt num_frames
+};
+```
+
+| Field | Where it is read | Reliability |
+| --- | --- | --- |
+| `contextBinaries` | `.bin` files directly in the folder whose first 16 bytes are the context-binary magic (`00 00 00 02 00 00 00 03 00 00 00 00 00 00 00 01`) and that are at least 192 bytes long. A `.bin` without the magic (voices, embeddings) is never taken as a model | exact |
+| `socModel`, `htpArch` | the SoC id, a 32-bit little-endian integer at byte offset `0xBC` of the header, looked up in the id table of upstream sherpa-onnx (`scripts/qnn/device_info.py`: 36 SM8450, 43 SM8550, 57 SM8650, 69 SM8750, 87 SM8850, ...). The architecture comes from that table. Returned only when all context binaries of the pack name the same, known id | The layout is not documented by Qualcomm. Verified on 7 context binaries: five SoCs (SM8450, SM8550, SM8650, SM8750, SM8850), three families (Moonshine, Zipformer CTC, Whisper), two export dates. A pack from another export that moves the field reads as "unknown", not as a wrong SoC, because the magic and the id table must both match |
+| `inputWindowSec`, `inputFrames` | `info.txt` in the pack folder: `num_seconds=5s` (Moonshine; the export workflows of Parakeet write it too) or `num_frames=100` (the checked Zipformer CTC pack). The two are reported as the pack states them; frames are not converted to seconds | only for packs that ship `info.txt`. The checked Whisper pack ships none: no window is reported for a pack without it |
+
+`qnnPackMatchesDevice(pack, device)` compares `pack.socModel` with `getQnnDeviceInfo().soc` (`true`, `false`, or `null` when either is unknown). The SDK does not filter or switch models for you.
+
+Limits: detection still needs a recognizable model layout, so a folder with only `encoder.bin` and `decoder.bin` (Moonshine, Whisper) is not matched yet and returns no `qnn`. The file set is returned for use by the engine wiring; today no engine runs QNN packs.
 
 ---
 
@@ -417,7 +442,7 @@ Call only when `result.matched === true`. Handles QNN / STT split — see [QNN](
 function isQnnModelName(name: string): boolean;
 ```
 
-Shared naming check for QNN binary releases.
+Shared naming check for QNN context-binary releases (`sherpa-onnx-qnn-<SoC>-binary-...`), whatever the window naming (`-<N>-seconds-`, `-<N>s`, or none). It lists the catalog category only; what a pack targets is read from its files.
 
 ---
 
@@ -510,6 +535,7 @@ type DetectModelResult =
       isStreaming: boolean;
       isHardwareSpecificUnsupported?: boolean;
       supportsQnn?: boolean;
+      qnn?: QnnPackInfo;
       /** Non-empty resolved path keys from native folder detection. */
       paths?: Record<string, string>;
       detectionSources?: DetectionSource[];

@@ -436,6 +436,8 @@ export type UnifiedDetectNativeResult = {
   detectedModels: Array<{ type: string; modelDir: string }>;
   detectionSources?: string[];
   paths?: Object;
+  /** QNN pack facts read from the files (strings; STT context-binary packs only). */
+  qnn?: { [key: string]: string };
   error?: string;
 };
 

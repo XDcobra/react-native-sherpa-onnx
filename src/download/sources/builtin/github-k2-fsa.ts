@@ -1,4 +1,4 @@
-import { getCategoryTag, getCategoryTags } from '../../paths';
+import { getCategoryTags } from '../../paths';
 import { ModelCategory } from '../../types';
 import { DownloadError, DOWNLOAD_ERROR_CODES } from '../errors';
 import { sourceFetch } from '../fetch';
@@ -50,27 +50,32 @@ export const githubK2FsaProvider: SourceProvider = {
     return buildSourceLexiconsFromGithubReleaseAssets(assets);
   },
   async getChecksums(category, ctx) {
-    if (category === ModelCategory.Qnn) {
-      return new Map<string, string>();
-    }
-
-    const tag = getCategoryTag(category);
     const base = ctx.baseUrl ?? DEFAULT_BASE;
-    let response: Response;
-    try {
-      response = (await sourceFetch(makeChecksumUrl(base, tag), ctx)).response;
-    } catch (error) {
-      if (
-        error instanceof DownloadError &&
-        error.code === DOWNLOAD_ERROR_CODES.SOURCE_AUTH_FAILED
-      ) {
-        throw error;
+    // One release holds at most 1000 assets, so a category can span several tags (QNN does);
+    // each tag has its own checksum.txt and the lists are merged.
+    const tags = getCategoryTags(category);
+    const merged = new Map<string, string>();
+    let found = 0;
+    for (const tag of tags) {
+      let response: Response;
+      try {
+        response = (await sourceFetch(makeChecksumUrl(base, tag), ctx))
+          .response;
+      } catch (error) {
+        if (
+          error instanceof DownloadError &&
+          error.code === DOWNLOAD_ERROR_CODES.SOURCE_AUTH_FAILED
+        ) {
+          throw error;
+        }
+        continue;
       }
-      return undefined;
+      found += 1;
+      for (const [name, hash] of parseChecksumTxt(await response.text())) {
+        merged.set(name, hash);
+      }
     }
-
-    const text = await response.text();
-    return parseChecksumTxt(text);
+    return found === 0 ? undefined : merged;
   },
   defaultHeaders() {
     return {

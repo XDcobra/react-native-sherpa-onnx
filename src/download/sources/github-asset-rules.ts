@@ -49,8 +49,7 @@ export function isAssetSupportedForCategory(
       return (
         ext === 'tar.bz2' &&
         lower.includes('sherpa-onnx-qnn') &&
-        lower.includes('binary') &&
-        lower.includes('seconds')
+        lower.includes('binary')
       );
     case ModelCategory.Alignment:
       return ext === 'tar.bz2';
