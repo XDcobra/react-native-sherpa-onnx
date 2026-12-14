@@ -5009,17 +5009,29 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
 }
 
 /**
- * The shared VAD init (one C++ resolve for both platforms), with the bundled silero_vad_v5:
+ * The shared VAD init (one C++ resolve and one lease registry for both platforms), with the
+ * bundled silero_vad_v5:
  * - an init with no option, and with every public option set once, loads;
- * - a whole-number option that is not whole (numThreads 1.5, windowSize 511.5, sampleRate 16000.5)
- *   rejects with `VAD_INIT_FAILED`, the same on both platforms;
- * - a re-init that fails (a model directory that does not exist) releases the engine first and
- *   leaves the instance uninitialized: every use answers `VAD_INVALID_ARGUMENT` like an instance
- *   that never existed, and a later successful init of the same id works again.
+ * - the window the engine runs with is the resolved one: a 1 s offline buffer takes 32 windows
+ *   with the default window of silero_vad and with an explicit windowSize 512 (silero v5 takes
+ *   only 512 at 16 kHz, so no other window can be shown with the bundled model);
+ * - an option that is not usable (not whole, negative) rejects with `VAD_INVALID_ARGUMENT`;
+ * - quantization is honoured on an auto init (int8 is not in the bundled folder: VAD_INIT_FAILED);
+ * - a re-init with an invalid option leaves the old engine usable (resolved before any release);
+ * - a re-init whose load fails releases first and leaves the id without an engine: every use
+ *   (isSpeechDetected, runVadOffline, a pipeline start) answers `VAD_INSTANCE_NOT_FOUND`, and a
+ *   later successful init of the same id works again; a blank id is `VAD_INVALID_ARGUMENT`.
+ * The same codes on both platforms.
  */
 async function vadInitChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const source = getBundledModelFileSource('silero_vad_v5');
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
   const load = async (name: string, extra: Record<string, unknown>) => {
     let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
     try {
@@ -5040,6 +5052,36 @@ async function vadInitChecks(): Promise<CaseResult[]> {
       await engine?.destroy().catch(() => undefined);
     }
   };
+  const rejects = async (
+    name: string,
+    extra: Record<string, unknown>,
+    expected: string,
+    messageHas?: string
+  ) => {
+    let code = 'resolved';
+    let message = '';
+    let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+    try {
+      engine = await createStreamingVad({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createStreamingVad>[0]);
+    } catch (e) {
+      code = codeOf(e);
+      message = e instanceof Error ? e.message : String(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({
+      name,
+      ok:
+        code === expected &&
+        (messageHas === undefined || message.includes(messageHas)),
+      got: code,
+      message,
+    });
+  };
+
   await load('vad_init_defaults_loads', {});
   const options: Array<[string, Record<string, unknown>]> = [
     [
@@ -5065,89 +5107,158 @@ async function vadInitChecks(): Promise<CaseResult[]> {
   for (const [name, extra] of options) {
     await load(`vad_init_option_${name}_loads`, extra);
   }
-  const notWhole: Array<[string, Record<string, unknown>]> = [
-    ['num_threads', { numThreads: 1.5 }],
-    ['sample_rate', { sampleRate: 16000.5 }],
-    ['window_size', { runtimeOptions: { sileroVad: { windowSize: 511.5 } } }],
-  ];
-  for (const [name, extra] of notWhole) {
-    let code = 'resolved';
-    let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
-    try {
-      engine = await createStreamingVad({
-        modelSource: source,
-        ...extra,
-      } as Parameters<typeof createStreamingVad>[0]);
-    } catch (e) {
-      code = codeOf(e);
-    } finally {
-      await engine?.destroy().catch(() => undefined);
+
+  // The effective window, seen through the windows an offline run of 1 s takes.
+  const audio = await createOfflineAudioBufferFromSamples(
+    new Float32Array(16000).fill(0.01),
+    16000
+  );
+  const segOut = await createEmptyOfflineSegmentBuffer();
+  try {
+    for (const [windowSize, windows] of [
+      [undefined, 32],
+      [512, 32],
+    ] as const) {
+      let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+      let chunks: unknown = 'no run';
+      try {
+        engine = await createStreamingVad({
+          modelSource: source,
+          ...(windowSize === undefined
+            ? {}
+            : { runtimeOptions: { sileroVad: { windowSize } } }),
+        });
+        const summary = await native.runVadOffline(
+          engine.instanceId,
+          audio.bufferId,
+          segOut.bufferId,
+          {}
+        );
+        chunks = summary?.chunksProcessed;
+      } catch (e) {
+        chunks = codeOf(e);
+      } finally {
+        await engine?.destroy().catch(() => undefined);
+      }
+      cases.push({
+        name: `vad_init_window_${
+          windowSize ?? 'default'
+        }_is_the_effective_window`,
+        ok: chunks === windows,
+        chunks,
+        expected: windows,
+      });
     }
-    cases.push({
-      name: `vad_init_${name}_not_whole_rejects`,
-      ok: code === 'VAD_INIT_FAILED',
-      got: code,
-    });
+  } finally {
+    await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
+    await releasePipelineAudioBuffer(audio).catch(() => undefined);
   }
 
-  // Failed re-init: released first, uninitialized, then a good init of the same id works.
-  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['sample_rate_not_whole', { sampleRate: 16000.5 }],
+    [
+      'window_size_not_whole',
+      { runtimeOptions: { sileroVad: { windowSize: 511.5 } } },
+    ],
+    [
+      'negative_threshold',
+      { runtimeOptions: { sileroVad: { scoreThreshold: -0.1 } } },
+    ],
+    [
+      'negative_duration',
+      { runtimeOptions: { sileroVad: { minSilenceDurationMs: -1 } } },
+    ],
+  ];
+  for (const [name, extra] of invalid) {
+    await rejects(`vad_init_${name}_rejects`, extra, 'VAD_INVALID_ARGUMENT');
+  }
+  await rejects(
+    'vad_init_quantization_is_honoured_on_auto_init',
+    { quantization: 'int8' },
+    'VAD_INIT_FAILED',
+    'quantization'
+  );
+
+  // Re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
   let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
   try {
     const detected = await detectVadModel(source, { modelType: 'auto' });
     const modelPath = detected.paths?.model;
     engine = await createStreamingVad({ modelSource: source });
     const id = engine.instanceId;
-    const before = await native.isVadSpeechDetected(id).then(
-      () => 'resolved',
-      (e: unknown) => codeOf(e)
-    );
-    const failed = await native
-      .initializeVad(id, {
-        initMode: 'auto',
-        modelDir: '/nonexistent/vad-reinit-check',
-        modelType: 'auto',
+    const invalidReinit = await outcome(
+      native.initializeVad(id, {
+        initMode: 'custom',
+        modelType: 'silero_vad',
+        modelPaths: { model: modelPath ?? '/missing.onnx' },
+        numThreads: 1.5,
       })
-      .then(
-        () => 'resolved',
-        (e: unknown) => codeOf(e)
-      );
-    const after = await native.isVadSpeechDetected(id).then(
-      () => 'resolved',
-      (e: unknown) => codeOf(e)
+    );
+    const keptAfterInvalid = await outcome(native.isVadSpeechDetected(id));
+    cases.push({
+      name: 'vad_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'VAD_INVALID_ARGUMENT' &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      native.initializeVad(id, {
+        initMode: 'custom',
+        modelType: 'silero_vad',
+        modelPaths: { model: '/nonexistent/vad-reinit-check/silero.onnx' },
+      })
+    );
+    const speech = await outcome(native.isVadSpeechDetected(id));
+    const offline = await outcome(
+      native.runVadOffline(id, 'off_missing', 'seg_off_missing', {})
+    );
+    const start = await outcome(
+      native.startVadPipeline(id, 'live_missing', 'seg_live_missing', {})
     );
     cases.push({
-      name: 'vad_failed_reinit_leaves_the_instance_uninitialized',
+      name: 'vad_failed_reinit_leaves_the_instance_without_an_engine',
       ok:
-        before === 'resolved' &&
         failed === 'VAD_INIT_FAILED' &&
-        after === 'VAD_INVALID_ARGUMENT',
-      before,
+        speech === 'VAD_INSTANCE_NOT_FOUND' &&
+        offline === 'VAD_INSTANCE_NOT_FOUND' &&
+        start === 'VAD_INSTANCE_NOT_FOUND',
       failed,
-      after,
+      speech,
+      offline,
+      start,
     });
     let again = 'no model path';
     if (modelPath) {
-      again = await native
-        .initializeVad(id, {
+      again = await outcome(
+        native.initializeVad(id, {
           initMode: 'custom',
           modelType: 'silero_vad',
           modelPaths: { model: modelPath },
         })
-        .then(
-          () => 'resolved',
-          (e: unknown) => codeOf(e)
-        );
+      );
     }
-    const usable = await native.isVadSpeechDetected(id).then(
-      () => 'resolved',
-      (e: unknown) => codeOf(e)
-    );
+    const usable = await outcome(native.isVadSpeechDetected(id));
     cases.push({
       name: 'vad_reinit_after_a_failed_one_loads_again',
       ok: again === 'resolved' && usable === 'resolved',
       again,
       usable,
+    });
+    const blank = await outcome(native.isVadSpeechDetected('  '));
+    const unknown = await outcome(
+      native.isVadSpeechDetected('vad-never-created')
+    );
+    cases.push({
+      name: 'vad_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'VAD_INVALID_ARGUMENT' &&
+        unknown === 'VAD_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
     });
   } catch (e) {
     cases.push({
