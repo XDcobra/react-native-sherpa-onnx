@@ -419,7 +419,7 @@ import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 await setDebugQnnSimulation({ soc: 'SM8650', manufacturer: 'QTI', api: 34 }); // null clears
 ```
 
-Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the device facts every consumer reads (`getQnnDeviceInfo` and the provider pre-check of a create call), and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. With the SoC of a QNN pack simulated, a create with `['qnn']` passes the pre-check and really loads the QNN runtime your app ships: on a phone without a Hexagon HTP it then ends `failed` / `create_failed`, and the process stays alive. A field you leave out keeps the real value. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`; `DIAGNOSTICS_QNN_SIMULATION_FAILED` is a native failure. An `api` below 31 hides the real SoC fields too. `getDebugQnnSimulation()` returns the spec in effect.
+Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the device facts every consumer reads (`getQnnDeviceInfo` and the provider pre-check of a create call), and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. With the SoC of a QNN pack simulated, a create with `['qnn']` passes the pre-check and really loads the QNN runtime your app ships: on a phone without a Hexagon HTP it then ends `failed` / `create_failed`, and the process stays alive. A field you leave out keeps the real value. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`; `DIAGNOSTICS_QNN_SIMULATION_FAILED` is a native failure. An `api` below 31 hides the real SoC fields too, and the simulated `api` is also the API level the NNAPI pre-check reads (`os_version`) while the simulation is on. `getDebugQnnSimulation()` returns the spec in effect.
 
 ---
 
@@ -512,7 +512,7 @@ What works today, and what does not:
 - **The speech recognizers run QNN packs.** Offline (`createStt`) and streaming (`createStreamingStt`) speech recognition runs QNN context-binary packs on a Snapdragon of the pack's SoC: see [Running a QNN pack](#running-a-qnn-pack). The other engines and the SDK's own sessions have no QNN path (`not_compiled`).
 - **Probes.** `getQnnSupport` tests ONNX Runtime's QNN execution provider with a test model. It does not test the QNN path that the speech recognizers use.
 - **Runtime preparation and an honest probe exist.** [`prepareQnnRuntime`](#prepareqnnruntimeoptions) sets up the process and [`probeQnnRuntime`](#probeqnnruntime) tells why the runtime does or does not work, without ending the process. The SDK's Android manifest declares `libcdsprpc.so` (the FastRPC library the Stub libraries link) with `required="false"`.
-- **A failed QNN create does not end the process.** The SDK's sherpa-onnx build throws instead of exiting on its fatal errors and keeps a failed QNN backend or device creation, and a failed free on release, as a result; such a create ends `failed` / `create_failed` (its message adds "prepareQnnRuntime was not called" when that is the case).
+- **A failed QNN create does not end the process.** The SDK's sherpa-onnx build throws instead of exiting on its fatal errors and keeps a failed QNN backend or device creation, and a failed free on release, as a result; such a create ends `failed` / `create_failed` (its message adds "prepareQnnRuntime has not succeeded in this process" when that is the case).
 - **The SDK ships no QNN runtime libraries.** The Qualcomm libraries (`libQnnHtp.so`, `libQnnSystem.so`, the per-generation `libQnnHtpV<nn>Stub.so` and the DSP-side `libQnnHtpV<nn>Skel.so`) are under Qualcomm's licence. The SDK neither bundles nor downloads them. The Download Manager's `Qnn` category lists model packs only, never libraries.
 - **Do not download the libraries at run time.** Native code fetched after install is against the policy of common app stores. Your app ships the libraries with its own package.
 - **Context-binary packs do not need `libQnnHtpPrepare.so`.** That library (about 80 MiB) is only for building graphs on the device.
@@ -539,7 +539,7 @@ Pass `['qnn']`, not `['qnn', 'cpu']`: the files of a QNN pack cannot run on cpu,
 | `transducer`, `nemo_transducer` (offline and streaming) | `qnnEncoder`, `qnnDecoder`, `qnnJoiner` |
 | `whisper`, `moonshine` | `qnnEncoder`, `qnnDecoder` |
 
-Auto-detection and a custom init end in the same configuration: detection fills these keys from the pack's files, and a custom init takes them with `tokens` instead of the model type's ONNX keys ([STT customConfig](stt-offline.md)). Mixing them with ONNX keys rejects with `STT_INVALID_ARGUMENT`, and so does a context binary that is not an existing file (sherpa-onnx would otherwise try to build one there). A streaming pack is one whose `info.txt` states a chunk size; `createStreamingStt` with `modelType: 'auto'` finds its `encoder.bin`, `decoder.bin` and `joiner.bin`.
+Auto-detection and a custom init end in the same configuration: detection fills these keys from the pack's files, and a custom init takes them with `tokens` instead of the model type's ONNX keys ([STT customConfig](stt-offline.md)). Mixing them with ONNX keys rejects with `STT_INVALID_ARGUMENT`, and so does a context binary that is not an existing file (sherpa-onnx would otherwise try to build one there). A streaming pack is one whose `info.txt` states a chunk size; `createStreamingStt` with `modelType: 'auto'` finds its `encoder.bin`, `decoder.bin` and `joiner.bin`, and `createStt` refuses it before anything is created (`STT_MODEL_NOT_OFFLINE`, as for an ONNX streaming transducer). Its chunk size in milliseconds (from the `info.txt` next to `encoder.bin`, for auto-detected and custom paths alike) sets the session's tail padding: max(0.8 s, chunk + 20 ms).
 
 Before anything is built, the pre-check decides from the files and the device, in this order:
 
@@ -553,11 +553,13 @@ flowchart TD
   D -- yes --> M2["unavailable / model_mismatch"]
   D -- no --> E{"device SoC in the SDK's table?"}
   E -- no --> M3["unavailable / model_mismatch"]
-  E -- yes --> F{"libQnnSystem.so and libQnnHtp.so load?"}
+  E -- yes --> F{"libQnnSystem.so loads?"}
   F -- no --> RM["unavailable / runtime_missing"]
   F -- yes --> G{"QNN System API: the binaries'<br/>SoC equals the device's?"}
   G -- no --> M4["unavailable / model_mismatch"]
-  G -- yes --> H["build: created, or failed / create_failed"]
+  G -- yes --> I{"libQnnHtp.so loads?"}
+  I -- no --> RM2["unavailable / runtime_missing"]
+  I -- yes --> H["build: created, or failed / create_failed"]
 ```
 
 The SoC of the binaries comes from the QNN System API (`QnnSystemContext_getBinaryInfo` of `libQnnSystem.so`) on exactly the files the engine is about to load, never from names; a binary whose binary info states no SoC is refused (`model_mismatch`, "cannot verify the SoC"). The create then rejects with the module's existing code (`STT_PROVIDER_FAILED` with `phase: 'init'`, or `STT_INIT_FAILED` when the last attempt was cpu) and `userInfo.attempts` says why.

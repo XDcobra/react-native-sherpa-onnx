@@ -61,7 +61,10 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
-import { detectModel } from 'react-native-sherpa-onnx/detect';
+import {
+  detectModel,
+  getCustomModelPathRequirements,
+} from 'react-native-sherpa-onnx/detect';
 import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 import {
   getAvailableProviders,
@@ -4076,7 +4079,9 @@ const QNN_ROLE_KEYS: Record<string, string> = {
  * app ships (-PexampleQnnRuntime=full) and fail cleanly on a phone without an HTP; the process
  * stays alive (each later row is the proof). Params: `packDir` (an offline QNN pack folder),
  * `expectSoc` (the pack's SoC when libQnnSystem.so is not in the build; default SM8650),
- * `repeat` (simulated creates, default 5), `streamingPackDir`.
+ * `repeat` (simulated creates, default 5), `streamingPackDir`, `prepare` (true: call
+ * prepareQnnRuntime({ skelDir }) before the creates; false or absent: never call it, so a
+ * create on a real Snapdragon shows the "prepareQnnRuntime has not succeeded" hint), `skelDir`.
  */
 async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
   const p = (params ?? {}) as {
@@ -4084,6 +4089,8 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     expectSoc?: unknown;
     repeat?: unknown;
     streamingPackDir?: unknown;
+    prepare?: unknown;
+    skelDir?: unknown;
   };
   if (typeof p.packDir !== 'string' || p.packDir.length === 0) {
     return [
@@ -4115,6 +4122,23 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     qnn.socModel ?? (typeof p.expectSoc === 'string' ? p.expectSoc : 'SM8650');
   const runtimeMissing = QNN_RUNTIME_MISSING_STATUS.includes(qnn.binaryInfo);
   const device = await getQnnDeviceInfo();
+  if (p.prepare === true) {
+    const prepared = await prepareQnnRuntime(
+      typeof p.skelDir === 'string' ? { skelDir: p.skelDir } : undefined
+    );
+    cases.push({
+      ...prepared,
+      name: 'qnn_engine_prepare_runtime_before_the_creates',
+      ok: device.eligible ? typeof prepared.ok === 'boolean' : !prepared.ok,
+    });
+  }
+  // What the pre-check answers on an eligible device whose SoC matches: runtime_missing when
+  // libQnnHtp.so cannot be loaded (the probe's library_missing), else the create is attempted.
+  const realProbe = await probeQnnRuntime();
+  const htpMissing = realProbe.reason === 'library_missing';
+  // binaryInfo values that are a file fact (an old binary info, unreadable, mixed SoCs).
+  const binaryRefused =
+    !runtimeMissing && qnn.binaryInfo !== 'ok' && qnn.binaryInfo !== 'platform';
 
   const stt = (provider: ProviderRequest) => () =>
     createStt({ modelSource: pack, numThreads: 1, provider });
@@ -4128,8 +4152,10 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     ? 'model_mismatch'
     : runtimeMissing
     ? 'runtime_missing'
-    : qnn.socModel !== undefined && qnn.socModel !== device.soc
+    : binaryRefused || qnn.socModel !== device.soc
     ? 'model_mismatch'
+    : htpMissing
+    ? 'runtime_missing'
     : undefined;
   cases.push({
     name: 'qnn_engine_qnn_on_the_pack_follows_the_device',
@@ -4142,6 +4168,8 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     expected:
       realExpected ?? 'created or create_failed (a matching Snapdragon)',
     device: `${device.reason} ${device.soc ?? device.socModel ?? ''}`,
+    probe: realProbe.reason,
+    binaryInfo: qnn.binaryInfo,
     ...real,
   });
 
@@ -4230,15 +4258,18 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     ok: !missing.created && missing.code === 'STT_INVALID_ARGUMENT',
     ...missing,
   });
+  // The model type's own ONNX key next to the qnn* keys: the native mixing rule.
+  const schema = await getCustomModelPathRequirements('stt', concreteType);
+  const onnxKey = schema.fields.find(
+    (f) => f.required && f.key !== 'tokens' && !f.key.startsWith('qnn')
+  )?.key;
   const mixed = await createOutcome(() =>
     createStt({
       initMode: 'custom',
       modelType: concreteType,
       customConfig: {
         ...customConfig,
-        encoder: customConfig.tokens,
-        ctcModel: customConfig.tokens,
-        whisperEncoder: customConfig.tokens,
+        ...(onnxKey ? { [onnxKey]: customConfig.tokens } : {}),
       } as unknown as SttCustomConfig,
       numThreads: 1,
       provider: ['qnn'],
@@ -4246,7 +4277,12 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
   );
   cases.push({
     name: 'qnn_engine_custom_qnn_and_onnx_keys_mixed_is_invalid_argument',
-    ok: !mixed.created && mixed.code === 'STT_INVALID_ARGUMENT',
+    ok:
+      onnxKey !== undefined &&
+      !mixed.created &&
+      mixed.code === 'STT_INVALID_ARGUMENT' &&
+      (mixed.message ?? '').includes('cannot be mixed'),
+    onnxKey,
     ...mixed,
   });
 
@@ -4281,18 +4317,18 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
       );
     } else {
       const probe = await probeQnnRuntime();
-      // Without libQnnSystem.so the pack's SoC cannot be read, without libQnnHtp.so the engine
-      // cannot be built: runtime_missing. With both, the create loads the real runtime.
+      // Without libQnnSystem.so the pack's SoC cannot be read, without libQnnHtp.so (the
+      // pre-check only loads it) the engine cannot be built: runtime_missing. With both, the
+      // create loads the real runtime. Binaries that do not state their SoC: model_mismatch.
       const expectRuntimeMissing =
-        runtimeMissing ||
-        ['library_missing', 'symbol_missing', 'no_provider'].includes(
-          probe.reason
-        );
+        runtimeMissing || probe.reason === 'library_missing';
       for (let i = 1; i <= repeat; i++) {
         const sim = await createOutcome(stt(['qnn']));
         cases.push({
           name: `qnn_engine_simulated_${packSoc}_create#${i}`,
-          ok: expectRuntimeMissing
+          ok: binaryRefused
+            ? !sim.created && sim.reasons[0] === 'model_mismatch'
+            : expectRuntimeMissing
             ? !sim.created && sim.reasons[0] === 'runtime_missing'
             : sim.created ||
               (sim.code === 'STT_PROVIDER_FAILED' &&
@@ -4304,7 +4340,7 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
           ...sim,
         });
       }
-      if (!runtimeMissing) {
+      if (!runtimeMissing && !binaryRefused) {
         await setDebugQnnSimulation({
           soc: otherQnnSoc(packSoc),
           manufacturer: 'QTI',
