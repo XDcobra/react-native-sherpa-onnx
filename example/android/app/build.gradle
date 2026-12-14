@@ -153,7 +153,26 @@ task printJniLibs {
   }
 }
 
+// Test only, debug builds only, never part of the SDK: Qualcomm's QNN runtime libraries so that the
+// example can run the QNN checks that need them. -PexampleQnnRuntime=system adds only
+// libQnnSystem.so (CPU-only, depends on libc/libm/libdl/liblog; enough to read a context binary's
+// SoC on any arm64 phone); -PexampleQnnRuntime=full adds every library (about 58 MB, for a
+// Snapdragon; the Skel libraries then need `skelDir` or extractNativeLibs). Licence of the
+// artifact: Qualcomm AI Hub Model License (see the POM); nothing of it is redistributed from here.
+def exampleQnnRuntime = (findProperty('exampleQnnRuntime') ?: 'none').toString()
+if (exampleQnnRuntime != 'none') {
+    android.packagingOptions.jniLibs.useLegacyPackaging = true
+    if (exampleQnnRuntime == 'system') {
+        ['**/libQnnHtp*.so', '**/libQnnDsp*.so', '**/libQnnGpu.so'].each {
+            android.packagingOptions.jniLibs.excludes.add(it)
+        }
+    }
+}
+
 dependencies {
+    if (exampleQnnRuntime != 'none') {
+        debugImplementation("com.qualcomm.qti:qnn-runtime:2.40.0")
+    }
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 

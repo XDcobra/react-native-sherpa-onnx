@@ -3747,13 +3747,6 @@ async function probeChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
-// First 192 bytes of a real QNN context binary (a Zipformer CTC pack built for SM8650; header
-// only, no model data) and of one built for SM8450. The SDK reads the target SoC from them.
-const QNN_HEADER_SM8650 =
-  'AAAAAgAAAAMAAAAAAAAAAQADAAAAAAAAKAMAAAAAAACglhUEAAAAAAwAAAAAAAYACAAEAAYAAAAEAAAAav///wAAAAMDAAAALAAAAAAAJgBUAAQACAAMABgAJAAoAAAAAAA0ADgAPABMAAAAAABAAEQASAAmAAAABgAAAIACAAACAAAAGQAAAAAAAAAFAAAAIQAAAAAAAABcAgAAAwAAAAIAAAACAAAASAIAAAEAAAAYAAAACAAAAGQCAAA5AAAA';
-const QNN_HEADER_SM8450 =
-  'AAAAAgAAAAMAAAAAAAAAAUAJAAAAAAAAABAAAAAAAAAAkJgAAAAAAAQAAAAy9///BAAAAGL///8AAAADAwAAACwAAAAAACYAXAAIAAwAEAAcACgALAAAAAAAOAA8AEAAVAAHAEQASABMAFAAJgAAAAAAAAEGAAAAYAgAAAIAAAAeAAAAAAAAAAUAAAAoAAAAAAAAADwIAAADAAAAAwAAAAMAAAAoCAAAAQAAABwAAABQCAAACAAAAKQIAAAkAAAA';
-
 const QNN_RUNTIME_REASONS = [
   'ok',
   'platform',
@@ -3922,46 +3915,35 @@ async function qnnChecks(): Promise<CaseResult[]> {
     ...back,
   });
 
-  // Detect reads the SoC and the input window from the files of a pack, never from its name.
+  // Pack structure and input window come from the files and need no QNN runtime; the SoC comes
+  // only from the QNN System API (libQnnSystem.so, which this build may or may not ship). The
+  // fixture is not a real context binary, so with the library present the System API refuses it.
   const root = `${baseDir()}/qnn-pack-fixture`;
   const dir = `${root}/some-folder-name`;
-  const files: Array<[string, string, 'base64' | 'utf8']> = [
-    ['model.bin', QNN_HEADER_SM8650, 'base64'],
-    ['info.txt', 'num_frames=100\n', 'utf8'],
-    ['tokens.txt', '<blk> 0\na 1\n', 'utf8'],
+  const files: Array<[string, string]> = [
+    ['model.bin', 'not a real context binary '.repeat(20)],
+    ['info.txt', 'num_frames=100\n'],
+    ['tokens.txt', '<blk> 0\na 1\n'],
   ];
   try {
     await mkdir(dir);
-    for (const [name, data, enc] of files) {
-      await writeFile(`${dir}/${name}`, data, enc);
+    for (const [name, data] of files) {
+      await writeFile(`${dir}/${name}`, data, 'utf8');
     }
     const hit = await detectModel({ kind: 'fs', path: dir });
     const qnn = hit.matched ? hit.qnn : undefined;
     cases.push({
-      name: 'qnn_detect_reads_soc_and_window_from_the_files',
+      name: 'qnn_detect_pack_structure_and_window_from_the_files',
       ok:
         hit.matched &&
-        qnn?.socModel === 'SM8650' &&
-        qnn.htpArch === 'V75' &&
+        qnn !== undefined &&
+        qnn.contextBinaries.length === 1 &&
         qnn.inputFrames === 100 &&
         qnn.inputWindowSec === undefined &&
-        qnn.contextBinaries.length === 1,
+        qnn.socModel === undefined &&
+        qnn.binaryInfo !== 'ok',
       matched: hit.matched,
       qnn,
-    });
-    await writeFile(`${dir}/model.bin`, QNN_HEADER_SM8450, 'base64');
-    const other = await detectModel({ kind: 'fs', path: dir });
-    cases.push({
-      name: 'qnn_detect_follows_the_file_not_the_folder_name',
-      ok: other.matched && other.qnn?.socModel === 'SM8450',
-      qnn: other.matched ? other.qnn : undefined,
-    });
-    await writeFile(`${dir}/model.bin`, 'x'.repeat(400), 'utf8');
-    const none = await detectModel({ kind: 'fs', path: dir });
-    cases.push({
-      name: 'qnn_detect_ignores_a_bin_that_is_not_a_context_binary',
-      ok: !none.matched || none.qnn === undefined,
-      matched: none.matched,
     });
   } catch (e) {
     cases.push({ name: 'qnn_detect_fixture', ok: false, error: String(e) });
@@ -3969,6 +3951,51 @@ async function qnnChecks(): Promise<CaseResult[]> {
     await unlink(root).catch(() => undefined);
   }
   return cases;
+}
+
+/** QNN pack info from a real context binary through the QNN System API (see only: 'qnn_pack'). */
+async function qnnPackInfoChecks(params: unknown): Promise<CaseResult[]> {
+  const p = (params ?? {}) as { packDir?: unknown; expectSoc?: unknown };
+  if (typeof p.packDir !== 'string' || p.packDir.length === 0) {
+    return [
+      skippedCase(
+        'qnn_pack_info_from_context_binary',
+        'request params.packDir (a downloaded QNN pack folder) is missing'
+      ),
+    ];
+  }
+  const hit = await detectModel({ kind: 'fs', path: p.packDir });
+  const qnn = hit.matched ? hit.qnn : undefined;
+  if (!qnn) {
+    return [
+      {
+        name: 'qnn_pack_info_from_context_binary',
+        ok: false,
+        error: 'detect found no QNN context binaries',
+        matched: hit.matched,
+      },
+    ];
+  }
+  if (qnn.binaryInfo === 'library_missing') {
+    return [
+      skippedCase(
+        'qnn_pack_info_from_context_binary',
+        'libQnnSystem.so is not in this build (-PexampleQnnRuntime=system)'
+      ),
+    ];
+  }
+  const expect = typeof p.expectSoc === 'string' ? p.expectSoc : undefined;
+  return [
+    {
+      name: 'qnn_pack_info_from_context_binary',
+      ok:
+        qnn.binaryInfo === 'ok' &&
+        qnn.socModelId !== undefined &&
+        (expect === undefined || qnn.socModel === expect),
+      expectSoc: expect,
+      qnn,
+    },
+  ];
 }
 
 async function providerChecks(): Promise<CaseResult[]> {
@@ -4497,6 +4524,26 @@ export async function runReleaseChecks(): Promise<void> {
       // Measurement only, never part of the full run: `params` selects the cases.
       await step('pocket_eos', async () => {
         cases.push(...(await pocketEosChecks(pocketEosParams(params))));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'qnn_pack') {
+      // The QNN System API reads the SoC of a downloaded pack: `params.packDir` is the pack's
+      // folder (a small QNN pack of the Qnn download category), `params.expectSoc` optionally
+      // the SoC the pack was built for. Needs the QNN runtime's libQnnSystem.so in the app
+      // (build with -PexampleQnnRuntime=system); without it the row says so and is skipped.
+      await step('qnn_pack', async () => {
+        cases.push(...(await qnnPackInfoChecks(params)));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
