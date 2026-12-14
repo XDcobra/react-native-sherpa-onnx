@@ -336,7 +336,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
     }
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization, "none");
+      punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOffline);
   const std::string normalizedPlain =
       punct_text_input_normalization::normalize(plain, normalization);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
@@ -417,7 +417,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
     }
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization, "none");
+      punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOffline);
   const std::string plainStr =
       punct_text_input_normalization::normalize([plain UTF8String], normalization);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
@@ -510,7 +510,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
   const std::string textInputNormalizationMode =
-      punct_text_input_normalization::resolve_mode(textInputNormalizationOption, "none");
+      punct_text_input_normalization::resolve_mode(textInputNormalizationOption, punct_text_input_normalization::kDefaultInputModeOffline);
 
   {
     auto state =

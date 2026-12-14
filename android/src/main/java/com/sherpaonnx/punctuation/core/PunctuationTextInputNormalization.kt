@@ -5,6 +5,10 @@ package com.sherpaonnx.punctuation.core
  * offline CT-Transformer looks tokens up in lowercase itself and keeps the input casing in its
  * output, so it defaults to [MODE_NONE]. Online CNN-BiLSTM is trained on lowercase text, so it
  * defaults to [MODE_LOWER].
+ *
+ * The mode names and defaults mirror `punctuation/punct-text-input-mode.h`, the shared C++ table the
+ * iOS layer reads; a jest guard (nativeMicroHelpersGuard) fails when the two drift. Only the Unicode
+ * lowercasing is platform code.
  */
 object PunctuationTextInputNormalization {
   const val MODE_NONE = "none"

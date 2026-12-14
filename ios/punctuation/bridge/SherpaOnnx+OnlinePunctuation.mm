@@ -594,7 +594,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
   // instance away; our reference keeps the engine alive during the run, which is off the module queue.
   SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
-  const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
+  const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
   const std::string normalized =
       punct_text_input_normalization::normalize(text.UTF8String ?: "", mode);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
@@ -664,7 +664,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     return;
   }
   const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization, "lower");
+      punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
   auto worker = std::make_shared<PunctuationPipelineWorker>(
       engine, lease.liveText(0), lease.cursor(0), lease.liveText(1), normalization);
   // The worker owns the cursor from here on (it releases it even if it never runs).
