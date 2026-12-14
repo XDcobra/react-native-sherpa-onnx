@@ -554,11 +554,7 @@ ArchiveProbeResult ArchiveHelper::Probe(
     return result;
   }
 
-  archive_read_support_format_tar(archive);
-  archive_read_support_filter_bzip2(archive);
-  archive_read_support_filter_gzip(archive);
-  archive_read_support_filter_xz(archive);
-  archive_read_support_filter_zstd(archive);
+  ConfigureArchiveFormats(archive);
 
   int open_rc = archive_read_open_filename(archive, source_path.c_str(), 64 * 1024);
   if (open_rc != ARCHIVE_OK) {
