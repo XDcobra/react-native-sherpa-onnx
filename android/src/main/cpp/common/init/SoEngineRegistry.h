@@ -24,6 +24,13 @@
  *      registered before stays registered but uninitialized (every use answers kNotFound), a
  *      failed first init leaves nothing behind. A later init of the id works.
  *
+ * removeAll() - the shutdown: every idle id is closed, drained (one shared deadline of at most
+ * kSoEngineDrainTimeout for all of them) and released; an id whose uses outlive the deadline keeps
+ * its engine until they end (a lease is never released under its user). An init that still runs
+ * when it is called finds the registry shut down when it finishes: it releases what it loaded at
+ * once and answers kNotFound (no engine is published into a registry that has been shut down). A
+ * later init of the same registry works again (a reloaded module reuses the process registry).
+ *
  * remove(id, quiesce) - destroy, deferred-free: the id is gone at once (every new acquire is
  * kNotFound, a new init of the id starts a fresh slot), `quiesce()` stops the live pipeline of
  * the id, and the engine is released when the last lease ends - at once when nobody leases it.
@@ -43,6 +50,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -86,6 +94,8 @@ struct SoEngineSlot {
   bool closing = false;
   /** An init of the id runs, or a shutdown drains it: a second init is busy. */
   bool operation = false;
+  /** The registry generation the init of this slot started in (see removeAll). */
+  uint64_t generation = 0;
   /** Destroyed: the slot left the map; its engine is released when the last lease ends. */
   bool removed = false;
   /** The engine of a destroyed slot that still has leases. */
@@ -172,6 +182,7 @@ class SoEngineRegistry {
       if (entry->operation) return SoRegistryStatus::kBusy;
       entry->operation = true;
       entry->closing = true;
+      entry->generation = generation_;
       slot = entry;
     }
     std::shared_ptr<Engine> old;
@@ -242,6 +253,7 @@ class SoEngineRegistry {
     std::vector<std::pair<std::string, std::shared_ptr<Slot>>> closing;
     {
       std::lock_guard<std::mutex> lock(mutex_);
+      ++generation_;  // an init that runs now finds the registry shut down when it finishes
       for (auto& entry : map_) {
         if (entry.second->operation) continue;
         entry.second->operation = true;
@@ -320,9 +332,14 @@ class SoEngineRegistry {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       slot->operation = false;
-      if (slot->removed) {
+      if (slot->removed || slot->generation != generation_) {
+        // Destroyed, or the registry was shut down while this init ran: nothing is published.
         discard = std::move(loaded);
         published = false;
+        if (!slot->removed) {
+          const auto it = map_.find(id);
+          if (it != map_.end() && it->second == slot) map_.erase(it);
+        }
       } else {
         slot->closing = false;
         if (loaded) {
@@ -353,6 +370,8 @@ class SoEngineRegistry {
   /** One model load at a time per feature (see the file comment). */
   std::mutex loadMutex_;
   std::unordered_map<std::string, std::shared_ptr<Slot>> map_;
+  /** Counts the shutdowns (removeAll): an init started before one does not publish after it. */
+  uint64_t generation_ = 0;
 };
 
 template <class Engine>

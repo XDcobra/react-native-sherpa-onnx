@@ -698,6 +698,31 @@ TEST(EngineRegistry, RemoveAllReleasesIdleIds) {
   EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
 }
 
+// Threaded: an init still running when the registry is shut down must not publish its engine
+// into it: it releases the engine at once and answers kNotFound; a later init works again.
+TEST(EngineRegistry, InitRunningDuringShutdownDiscardsItsEngine) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(50));
+  std::promise<void> loading;
+  std::promise<void> finish;
+  auto init = std::async(std::launch::async, [&] {
+    return reg.reinit("a", [&](FakeEngine& e) {
+      loading.set_value();
+      finish.get_future().wait();
+      return e.load("late");
+    });
+  });
+  loading.get_future().wait();
+  EXPECT_EQ(reg.removeAll(), 0u);  // the running init is not drained
+  finish.set_value();
+  EXPECT_EQ(init.get(), SoRegistryStatus::kNotFound);
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
+  EXPECT_EQ(FakeEngine::releases.load(), 1);
+  EXPECT_EQ(reg.reinit("a", Load("again")), SoRegistryStatus::kOk);  // the registry is reusable
+  EXPECT_EQ(reg.acquire("a")->tag, "again");
+}
+
 TEST(EngineRegistry, ALoadThatThrowsLeavesTheSlotUsable) {
   FakeEngine::Reset();
   Registry reg;
