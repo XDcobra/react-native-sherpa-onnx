@@ -277,6 +277,12 @@ struct SttModelPaths {
 struct SttCandidatePaths {
     /** The directory holds a QNN context-binary pack (the slots below then name its .bin files). */
     bool qnnPack = false;
+    /**
+     * The family of a multi-binary QNN pack as its files state it (predictor.bin: paraformer;
+     * encoder.bin + decoder.bin with an info.txt window: Moonshine, without info.txt: Whisper);
+     * kUnknown when the files do not decide (a transducer is decided by its joiner.bin).
+     */
+    SttModelKind qnnFamily = SttModelKind::kUnknown;
     std::string encoder;
     std::string decoder;
     std::string joiner;

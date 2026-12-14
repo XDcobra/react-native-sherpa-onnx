@@ -386,6 +386,7 @@ TEST(SttQnnPaths, ValidationTakesTheQnnSetInsteadOfTheOnnxSet) {
   SttModelPaths single = p;
   v = ValidateSttPaths(SttModelKind::kParaformer, single, "custom");
   EXPECT_FALSE(v.ok);
+  EXPECT_NE(v.error.find("takes no single model.bin"), std::string::npos) << v.error;
 }
 
 TEST(SttQnnPaths, SchemaOffersTheQnnKeysAsOptional) {
@@ -481,6 +482,49 @@ TEST(SttQnnPaths, EveryUpstreamQnnPackStructureDetectsItsKindWithTheQnnRoles) {
     ++checked;
   }
   EXPECT_GT(checked, 900);
+}
+
+TEST_F(QnnPackInfoTest, TwoGraphPacksTakeTheirFamilyFromTheFilesNotTheName) {
+  // Whisper packs have no info.txt; Moonshine packs state num_seconds (upstream export workflows).
+  // The folder name says the opposite here: the files decide.
+  {
+    TempDir parent("two-graph-whisper");
+    const SttDetectResult r = DetectPack(parent.path / "sherpa-onnx-qnn-SM8650-binary-moonshine-x",
+                                         {"encoder.bin", "decoder.bin"}, "");
+    ASSERT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(static_cast<int>(r.selectedKind), static_cast<int>(SttModelKind::kWhisper));
+  }
+  {
+    TempDir parent("two-graph-moonshine");
+    const SttDetectResult r = DetectPack(parent.path / "sherpa-onnx-qnn-SM8650-binary-whisper-x",
+                                         {"encoder.bin", "decoder.bin"}, "num_seconds=5s\n");
+    ASSERT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(static_cast<int>(r.selectedKind), static_cast<int>(SttModelKind::kMoonshine));
+  }
+  {
+    // An info.txt without a window: the files do not decide, and detection does not guess...
+    TempDir parent("two-graph-undecided");
+    const fs::path dir = parent.path / "sherpa-onnx-qnn-SM8650-binary-moonshine-y";
+    const SttDetectResult r = DetectPack(dir, {"encoder.bin", "decoder.bin"}, "target=aarch64-android\n");
+    EXPECT_FALSE(r.ok);
+    EXPECT_NE(r.error.find("Whisper or Moonshine"), std::string::npos) << r.error;
+    EXPECT_FALSE(r.qnn.empty());  // the pack structure is still reported
+    // ...but an explicit model type names it.
+    const SttDetectResult named = DetectSttModel(std::optional<std::string>(dir.string()),
+                                                 std::optional<std::string>(), std::string("moonshine"),
+                                                 std::string(""));
+    ASSERT_TRUE(named.ok) << named.error;
+    EXPECT_EQ(static_cast<int>(named.selectedKind), static_cast<int>(SttModelKind::kMoonshine));
+    EXPECT_FALSE(named.paths.qnn.encoder.empty());
+  }
+  {
+    // A predictor makes a paraformer, whatever the name.
+    TempDir parent("three-graph-paraformer");
+    const SttDetectResult r = DetectPack(parent.path / "sherpa-onnx-qnn-SM8650-binary-some-model",
+                                         {"encoder.bin", "predictor.bin", "decoder.bin"}, "num_seconds=5s\n");
+    ASSERT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(static_cast<int>(r.selectedKind), static_cast<int>(SttModelKind::kParaformer));
+  }
 }
 
 }  // namespace

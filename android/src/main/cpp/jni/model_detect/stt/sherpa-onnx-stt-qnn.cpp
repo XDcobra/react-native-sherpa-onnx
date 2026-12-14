@@ -122,6 +122,11 @@ std::string CheckSttQnnSet(const std::string& label, const std::vector<SttQnnRol
     for (SttQnnRole r : kAllRoles) {
         if (SttQnnRolePath(paths, r).empty()) continue;
         if (std::find(roles.begin(), roles.end(), r) == roles.end()) {
+            if (r == SttQnnRole::kModel &&
+                std::find(roles.begin(), roles.end(), SttQnnRole::kPredictor) != roles.end()) {
+                return label + ": a QNN paraformer is three context binaries (" + roleKeys +
+                       "); sherpa-onnx takes no single model.bin for it";
+            }
             return label + ": " + SttQnnRoleKey(r) + " is not a context binary of this model type (" +
                    roleKeys + ")";
         }

@@ -451,6 +451,19 @@ static model_detect::QnnPackInfo ApplyQnnBinaryModel(
         candidate.encoder = roles.encoder;
         candidate.decoder = roles.decoder;
         candidate.joiner = roles.joiner;
+        // The family from the files only (the upstream export workflows): a predictor is a
+        // paraformer; two graphs (encoder, decoder, the graph names of both families) are Moonshine
+        // when info.txt states its input window, Whisper when the pack has no info.txt at all.
+        // Anything else is left undecided: detection does not guess.
+        if (!roles.predictor.empty() && roles.joiner.empty()) {
+            candidate.qnnFamily = SttModelKind::kParaformer;
+        } else if (roles.joiner.empty() && roles.predictor.empty()) {
+            if (info.hasInfoTxt && info.inputWindowSec) {
+                candidate.qnnFamily = SttModelKind::kMoonshine;
+            } else if (!info.hasInfoTxt) {
+                candidate.qnnFamily = SttModelKind::kWhisper;
+            }
+        }
     }
     return info;
 }
@@ -510,14 +523,15 @@ static SttCapabilities ComputeSttCapabilities(const SttCandidatePaths& paths, co
     c.hasMoonshine = !paths.moonshinePreprocessor.empty() && !paths.moonshineUncachedDecoder.empty() &&
                      !paths.moonshineCachedDecoder.empty() && !paths.moonshineEncoder.empty();
     c.hasMoonshineV2 = !paths.moonshineMergedDecoder.empty() && !paths.encoderForV2.empty() && paths.joiner.empty();
-    // A Moonshine QNN pack is encoder.bin + decoder.bin (the QNN export's two graphs).
-    if (paths.qnnPack && hints.isLikelyMoonshine && hasWhisperEnc && hasWhisperDec && paths.joiner.empty()) {
+    // A QNN pack of two graphs (encoder.bin + decoder.bin) can be Whisper or Moonshine: both are
+    // possible for an explicit model type; auto-detect takes the family its files state.
+    if (paths.qnnPack && hasWhisperEnc && hasWhisperDec && paths.joiner.empty()) {
         c.hasMoonshine = true;
-        c.hasWhisper = false;
     }
     // Streaming paraformer uses encoder.onnx + decoder.onnx (no joiner, no single "model.onnx").
     c.hasParaformer = !paths.paraformerModel.empty() ||
-        (hints.isLikelyParaformer && hasWhisperEnc && hasWhisperDec && paths.joiner.empty());
+        (hints.isLikelyParaformer && hasWhisperEnc && hasWhisperDec && paths.joiner.empty()) ||
+        paths.qnnFamily == SttModelKind::kParaformer;
     c.hasDolphin = hints.isLikelyDolphin && !paths.ctcModel.empty();
     // Fire Red ASR: only encoder+decoder (two files). Single-file Fire Red (e.g. fire-red-asr2-ctc) uses CTC path to avoid native crash.
     c.hasFireRedAsr = (c.hasTransducer || (hasWhisperEnc && hasWhisperDec && paths.joiner.empty())) && hints.isLikelyFireRedAsr;
@@ -665,6 +679,21 @@ static SttModelKind ResolveSttKind(
             *outSource = SttResolutionSource::kExplicitModelType;
         }
         return selected;
+    }
+
+    // Auto, a multi-binary QNN pack without a joiner: the family its files state, never a name.
+    if (paths.qnnPack && !paths.encoder.empty() && !paths.decoder.empty() && paths.joiner.empty()) {
+        if (paths.qnnFamily != SttModelKind::kUnknown) {
+            if (outSource != nullptr) {
+                *outSource = SttResolutionSource::kFallbackOrder;
+            }
+            return paths.qnnFamily;
+        }
+        outError = "QNN pack with encoder.bin and decoder.bin in " + modelDir +
+                   ": its files do not say whether it is Whisper or Moonshine (Moonshine packs state "
+                   "num_seconds in info.txt, Whisper packs have no info.txt). Pass modelType, or use "
+                   "a custom init with the qnn* keys.";
+        return SttModelKind::kUnknown;
     }
 
     // Auto: Priority 1 – resolve from folder name candidates; Priority 2 – file-based disambiguation.
