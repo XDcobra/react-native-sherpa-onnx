@@ -273,13 +273,13 @@ All defaults and range rules are applied once in native code, identically on And
 | `numThreads` | whole number, default 1 (below 1 = default) |
 | `provider` | default `'cpu'` (blank = default) |
 | `debug` | default false |
-| `scoreThreshold` | default 0.5 (negative = 0) |
-| `minSpeechDurationMs` | whole ms, default 250 |
-| `minSilenceDurationMs` | whole ms, default 250 |
-| `maxSpeechDurationMs` | ms, default 5000 (rounded to the nearest millisecond) |
-| `windowSize` | whole number, default 512 for `silero_vad`, 256 for `ten_vad` |
+| `scoreThreshold` | number ≥ 0, default 0.5 |
+| `minSpeechDurationMs` | whole ms ≥ 0, default 250 |
+| `minSilenceDurationMs` | whole ms ≥ 0, default 250 |
+| `maxSpeechDurationMs` | whole ms ≥ 0, default 5000 |
+| `windowSize` | whole number, default 512 for `silero_vad`, 256 for `ten_vad` (below 1 = default) |
 
-A whole-number option that is not whole (for example `numThreads: 1.5`) rejects with `VAD_INIT_FAILED` naming the option; it is never rounded. With `initMode: 'auto'`, `quantization` is honoured on both platforms, and a detected model without a model file rejects with `VAD_INIT_FAILED` (the model directory is never loaded as a file). Every init failure uses `VAD_INIT_FAILED` (`VAD_OUT_OF_MEMORY` when memory runs out).
+An option value that is not usable rejects with `VAD_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, a negative `scoreThreshold` or duration, or a value of the wrong type. So does an unknown `modelType`, a custom init without `modelType` or `customConfig`, and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `VAD_INIT_FAILED` (a detected model without a model file too: the model directory is never loaded as a file), `VAD_PROVIDER_FAILED` or `VAD_OUT_OF_MEMORY`.
 
 ```ts
 const engine = await createStreamingVad({
@@ -361,7 +361,7 @@ const speechNow = await engine.isSpeechDetected();
 
 ### `engine.destroy()`
 
-Stops the live pipeline of the engine first, then releases the native VAD instance. Concurrent calls share one native call; when the release fails, calling it again retries it. Other calls after it reject with `VAD_DESTROYED`.
+Stops the live pipeline of the engine first, then releases the native VAD instance once running uses of it ended. Concurrent calls share one native call; when the release fails (`VAD_INSTANCE_BUSY`: an init of the instance runs, or a running use did not end in time), calling it again retries it. Other calls after it reject with `VAD_DESTROYED`.
 
 ```ts
 destroy(): Promise<void>;
@@ -554,9 +554,11 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when the live pipeline starts; a streaming pipeline needs both recording, so nothing starts |
 | `VAD_PIPELINE_ALREADY_RUNNING` | A second live `process` on the same engine while the previous pipeline is still running (checked in JS, before the buffer check), or the live pipeline did not stop in time to be replaced (the new start does not run) |
 | `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |
-| `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs; a call on an instance that is not initialized (never initialized, or its re-init failed) |
+| `VAD_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (see `createStreamingVad`), or malformed inputs |
+| `VAD_INSTANCE_NOT_FOUND` | No usable engine for this instance id: never initialized, destroyed, or its re-init failed (the same on both platforms) |
+| `VAD_INSTANCE_BUSY` | An init or destroy of the same instance id is already running, or a running use of its engine (an offline run) did not end within the wait; the engine is unchanged and still usable, try again later |
 | `VAD_DESTROYED` | A call on an engine after `destroy()` |
-| `VAD_INIT_FAILED` | Native model detection/init failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `VAD_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one); every init rejection carries `attempts`. |
 | `VAD_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
@@ -577,7 +579,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 - Early abort path: `await pipeline.stop()`
 - Do not call `pipeline.flush()` after finalize (redundant and race-prone)
 - Treat `VAD_PIPELINE_NOT_FOUND` and `PIPELINE_NOT_RUNNING` as real terminal-state signals, not as success
-- Initializing an instance id that already exists (native module level) stops its live pipeline, releases its engine first and only then loads the new one, so two copies of the model never coexist. When that init fails the id stays registered but uninitialized: every call on it rejects with `VAD_INVALID_ARGUMENT`, the same on both platforms, until an init succeeds or the instance is destroyed
+- Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end, releases the engine and only then loads the new one, so two copies of the model never coexist (and one model of a feature loads at a time, which bounds the memory peak on small phones). When the load fails the id stays registered but has no engine: every call on it rejects with `VAD_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init or a destroy of the same id while one runs rejects with `VAD_INSTANCE_BUSY`; so does an init or destroy whose wait for a running use times out (nothing is released then)
 
 ## Use case examples
 
