@@ -3350,6 +3350,7 @@ export interface Spec extends TurboModule {
     unitsWritten: number;
     error: string | null;
     errorCode?: string | null;
+    errorProvider?: string | null;
   }>;
 
   // ==================== File I/O ====================

@@ -12,6 +12,21 @@ static inline NSDictionary *so_error_buffer_dictionary(const StreamingPipelineEr
   };
 }
 
+/**
+ * `errorProvider` of a `<MODULE>_PROVIDER_FAILED` failure (event and status), nil for any other
+ * failure. Decided by the stored code; the provider name comes from the one shared reader
+ * (sherpaonnx::ProviderFailureProvider), JS reads no text.
+ */
+static inline NSString *so_error_provider_of(const StreamingPipelineStatus &status) {
+  static const std::string kSuffix = "_PROVIDER_FAILED";
+  const std::string &code = status.errorCode;
+  if (code.size() <= kSuffix.size() ||
+      code.compare(code.size() - kSuffix.size(), kSuffix.size(), kSuffix) != 0) {
+    return nil;
+  }
+  return [NSString stringWithUTF8String:sherpaonnx::ProviderFailureProvider(status.error).c_str()];
+}
+
 void so_start_streaming_pipeline_completion_watcher(
     SherpaOnnx *module,
     const std::string &pipelineId,

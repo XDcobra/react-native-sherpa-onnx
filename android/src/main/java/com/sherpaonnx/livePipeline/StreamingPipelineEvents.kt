@@ -6,6 +6,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
+import com.sherpaonnx.errors.ProviderErrors
 
 /** The `streamingPipelineCompleted` event every streaming pipeline ends with. */
 internal object StreamingPipelineEvents {
@@ -17,8 +18,15 @@ internal object StreamingPipelineEvents {
   }
 
   /**
+   * The execution provider of a `<MODULE>_PROVIDER_FAILED` failure (`errorProvider` of the event and
+   * the status), null for any other failure. Decided by the code, never by reading the message.
+   */
+  fun errorProviderOf(errorCode: String?, error: String?): String? =
+    if (ProviderErrors.isProviderFailedCode(errorCode)) ProviderErrors.providerOfMessage(error, "unknown") else null
+
+  /**
    * The only place that builds its payload (`pipelineId`, `reason`, `chunksProcessed`,
-   * `unitsRead`, `unitsWritten`, `error`, `errorCode`, and `errorBuffer` when the failure names a
+   * `unitsRead`, `unitsWritten`, `error`, `errorCode`, `errorProvider` when the failure is a provider failure, and `errorBuffer` when the failure names a
    * buffer); does nothing without a running React
    * instance.
    */
@@ -33,6 +41,7 @@ internal object StreamingPipelineEvents {
         putDouble("unitsWritten", completion.unitsWritten.toDouble())
         if (completion.error != null) putString("error", completion.error) else putNull("error")
         if (completion.errorCode != null) putString("errorCode", completion.errorCode) else putNull("errorCode")
+        if (completion.reason == "error") errorProviderOf(completion.errorCode, completion.error)?.let { putString("errorProvider", it) }
         if (completion.reason == "error") completion.errorBuffer?.let { putMap("errorBuffer", errorBufferMap(it)) }
       }
       context

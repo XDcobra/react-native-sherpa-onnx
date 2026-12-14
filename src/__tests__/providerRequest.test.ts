@@ -259,6 +259,7 @@ describe('error mapping', () => {
       state: 'failed',
       error: 'STT_PROVIDER_FAILED: boom (execution provider nnapi)',
       errorCode: 'STT_PROVIDER_FAILED',
+      errorProvider: 'nnapi',
     } as any) as any;
     expect(err.code).toBe('STT_PROVIDER_FAILED');
     expect(err.userInfo).toEqual({ provider: 'nnapi', phase: 'run' });

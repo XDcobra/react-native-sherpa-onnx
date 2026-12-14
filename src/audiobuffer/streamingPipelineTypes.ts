@@ -28,6 +28,8 @@ export interface StreamingPipelineStatus {
   error: string | null;
   /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
   errorCode?: string | null;
+  /** The execution provider of a `<MODULE>_PROVIDER_FAILED` failure (native field), when it is one. */
+  errorProvider?: string | null;
   /** The buffer `error` names (an output that went away), when it names one. */
   errorBuffer?: StreamingPipelineErrorBuffer | null;
 }
@@ -57,6 +59,8 @@ export interface StreamingPipelineCompletion {
   error: string | null;
   /** Module error code of `error` when the failure has one, for example `STT_OUT_OF_MEMORY`. */
   errorCode?: string | null;
+  /** The execution provider of a `<MODULE>_PROVIDER_FAILED` failure (native field), when it is one. */
+  errorProvider?: string | null;
   /** The buffer `error` names (an output that went away), when it names one. */
   errorBuffer?: StreamingPipelineErrorBuffer | null;
 }

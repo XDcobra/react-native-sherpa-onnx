@@ -200,6 +200,34 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
     expect(found).toEqual(PARSERS_ALLOWED);
   });
 
+  it('no TypeScript parses error text for a code or a provider beyond the listed uses', () => {
+    // A regex over a message that names a code or an execution provider. The pipeline completion
+    // reads the native `errorCode` / `errorProvider` fields only.
+    const TEXT_PARSERS = [
+      /\/[^/\n]*execution provider[^/\n]*\//,
+      /\/\^?\(?\[A-Z\][^/\n]*_[A-Z_]*FAILED[^/\n]*\//,
+    ];
+    // Alignment run errors (own driver mappers), not the live pipeline completion.
+    const allowed: Record<string, number> = {
+      'src/alignment/providerFailure.ts': 1,
+    };
+    const found: Record<string, number> = {};
+    for (const file of walk('src').filter(
+      (f) =>
+        /\.tsx?$/.test(f) && !f.includes('__tests__') && !f.endsWith('.d.ts')
+    )) {
+      const n = read(file)
+        .split('\n')
+        .filter(
+          (line) =>
+            !/^\s*(\*|\/\/|\/\*)/.test(line) &&
+            TEXT_PARSERS.some((re) => re.test(line))
+        ).length;
+      if (n > 0) found[file] = n;
+    }
+    expect(found).toEqual(allowed);
+  });
+
   it('the old per-starter helpers are gone', () => {
     expect(
       fs.existsSync(path.join(root, `${J}/audio/pipeline/LiveLookupFailure.kt`))

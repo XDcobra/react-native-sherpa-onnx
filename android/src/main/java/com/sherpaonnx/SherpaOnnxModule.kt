@@ -9522,6 +9522,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         if (status.errorCode != null) putString("errorCode", status.errorCode)
         if (status.error != null) {
+          com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorProviderOf(status.errorCode, status.error)
+            ?.let { putString("errorProvider", it) }
           status.errorBuffer?.let {
             putMap("errorBuffer", com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(it))
           }

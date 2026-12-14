@@ -42,6 +42,10 @@ static NSDictionary *so_streaming_pipeline_status_dictionary(NSString *pipelineI
         @"error": status.error.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.error.c_str()] ?: [NSNull null]),
         @"errorCode": status.errorCode.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]),
     }];
+    if (!status.error.empty()) {
+        NSString *providerNs = so_error_provider_of(status);
+        if (providerNs != nil) out[@"errorProvider"] = providerNs;
+    }
     if (!status.error.empty() && !status.errorBuffer.empty()) {
         out[@"errorBuffer"] = so_error_buffer_dictionary(status.errorBuffer);
     }

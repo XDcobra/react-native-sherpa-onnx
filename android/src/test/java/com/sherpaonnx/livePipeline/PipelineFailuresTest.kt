@@ -106,4 +106,15 @@ class PipelineFailuresTest {
     assertEquals("X_OUT_OF_MEMORY", failure.code)
     assertTrue(failure.fatal)
   }
+
+  @Test
+  fun completionNamesTheProviderOnlyForAProviderFailureCode() {
+    assertEquals(
+      "coreml",
+      StreamingPipelineEvents.errorProviderOf("X_PROVIDER_FAILED", "X_PROVIDER_FAILED: boom (execution provider coreml)"),
+    )
+    assertEquals("unknown", StreamingPipelineEvents.errorProviderOf("X_PROVIDER_FAILED", "boom"))
+    assertNull(StreamingPipelineEvents.errorProviderOf("X_FAILED", "boom (execution provider coreml)"))
+    assertNull(StreamingPipelineEvents.errorProviderOf(null, "boom (execution provider coreml)"))
+  }
 }

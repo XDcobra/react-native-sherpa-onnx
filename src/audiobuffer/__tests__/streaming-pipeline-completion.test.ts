@@ -43,6 +43,40 @@ describe('streaming pipeline completion', () => {
     mockListeners = [];
   });
 
+  it('names the provider of a provider failure from the event field', async () => {
+    const promise = createStreamingPipelineCompletionPromise('p-prov-event');
+    emit({
+      pipelineId: 'p-prov-event',
+      reason: 'error',
+      ...base,
+      error: 'STT_PROVIDER_FAILED: boom (execution provider nnapi)',
+      errorCode: 'STT_PROVIDER_FAILED',
+      errorProvider: 'coreml',
+    });
+    await expect(promise).rejects.toMatchObject({
+      code: 'STT_PROVIDER_FAILED',
+      userInfo: { provider: 'coreml', phase: 'run' },
+      completion: { errorProvider: 'coreml' },
+    });
+  });
+
+  it('names the provider of a provider failure from the status field', async () => {
+    const native = jest.requireMock('../../NativeSherpaOnnx').default;
+    native.getStreamingPipelineStatus.mockResolvedValueOnce({
+      pipelineId: 'p-prov-status',
+      isRunning: false,
+      ...base,
+      error: 'VAD_PROVIDER_FAILED: boom (execution provider nnapi)',
+      errorCode: 'VAD_PROVIDER_FAILED',
+      errorProvider: 'xnnpack',
+    });
+    const promise = createStreamingPipelineCompletionPromise('p-prov-status');
+    await expect(promise).rejects.toMatchObject({
+      code: 'VAD_PROVIDER_FAILED',
+      userInfo: { provider: 'xnnpack', phase: 'run' },
+    });
+  });
+
   it('rejects with the module error code of the failure', async () => {
     const promise = createStreamingPipelineCompletionPromise('p-oom');
     emit({

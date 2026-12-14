@@ -103,6 +103,11 @@ void so_start_streaming_pipeline_completion_watcher(
       payload[@"errorCode"] = status.errorCode.empty()
           ? [NSNull null]
           : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]);
+      // The provider of a `<MODULE>_PROVIDER_FAILED` failure: the rejection's userInfo.
+      if (reason == "error") {
+        NSString *providerNs = so_error_provider_of(status);
+        if (providerNs != nil) payload[@"errorProvider"] = providerNs;
+      }
       // The buffer the failure names (an output that went away): the rejection's userInfo.
       if (reason == "error" && !status.errorBuffer.empty()) {
         payload[@"errorBuffer"] = so_error_buffer_dictionary(status.errorBuffer);
