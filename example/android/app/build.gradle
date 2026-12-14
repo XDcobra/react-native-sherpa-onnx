@@ -160,7 +160,14 @@ task printJniLibs {
 // Snapdragon; the Skel libraries then need `skelDir` or extractNativeLibs). Licence of the
 // artifact: Qualcomm AI Hub Model License (see the POM); nothing of it is redistributed from here.
 def exampleQnnRuntime = (findProperty('exampleQnnRuntime') ?: 'none').toString()
+if (!['none', 'system', 'full'].contains(exampleQnnRuntime)) {
+    throw new GradleException("-PexampleQnnRuntime must be none, system or full (got '${exampleQnnRuntime}')")
+}
 if (exampleQnnRuntime != 'none') {
+    // Debug only: the runtime is a test aid and never ships in a release build of the example.
+    if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') || it.toLowerCase().contains('bundle') }) {
+        throw new GradleException('-PexampleQnnRuntime is for debug builds only')
+    }
     android.packagingOptions.jniLibs.useLegacyPackaging = true
     if (exampleQnnRuntime == 'system') {
         ['**/libQnnHtp*.so', '**/libQnnDsp*.so', '**/libQnnGpu.so'].each {

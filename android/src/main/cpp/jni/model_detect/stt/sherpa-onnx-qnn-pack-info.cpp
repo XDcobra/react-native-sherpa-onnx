@@ -95,12 +95,15 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
 
     // The SoC: only what the QNN System API says, and only when every binary says the same.
     std::optional<uint32_t> id;
-    std::string status;
+    std::string status, detail;
     bool mixed = false;
-    for (const std::string& p : bins) {
-        const QnnBinaryInfo b = ReadQnnBinaryInfo(p);
+    // One library load and one interface lookup for all binaries of the pack.
+    for (const QnnBinaryInfo& b : ReadQnnBinaryInfos(bins)) {
         if (b.status != "ok" || !b.socModelId) {
-            if (status.empty()) status = b.status == "ok" ? "info_failed" : b.status;
+            if (status.empty()) {
+                status = b.status == "ok" ? "info_failed" : b.status;
+                detail = b.detail;
+            }
             continue;
         }
         if (!id) {
@@ -117,6 +120,7 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
         if (const char* name = QnnSocModelName(*id)) info.socModel = name;
     } else {
         info.binaryInfo = status.empty() ? "info_failed" : status;
+        info.binaryInfoDetail = detail;
     }
 
     if (has_info_txt) {
@@ -133,6 +137,7 @@ std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info) {
     if (info.socModel) out["socModel"] = *info.socModel;
     if (info.socModelId) out["socModelId"] = std::to_string(*info.socModelId);
     out["binaryInfo"] = info.binaryInfo;
+    if (!info.binaryInfoDetail.empty()) out["binaryInfoDetail"] = info.binaryInfoDetail;
     if (info.inputWindowSec) {
         char buf[32];
         std::snprintf(buf, sizeof(buf), "%g", *info.inputWindowSec);

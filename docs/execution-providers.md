@@ -381,7 +381,7 @@ Prepares the process for the QNN runtime, once per process. It sets `ADSP_LIBRAR
 
 - On a device that is not an eligible Qualcomm phone ([`getQnnDeviceInfo`](#getqnndeviceinfo)) it does nothing and answers the device reason (`ok: false`, `reason: 'not_qualcomm'`, `adspLibraryPath: null`).
 - A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails.
-- `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir` ; FastRPC finds it only through this path. The app's native library directory only helps when the Skel is stored there as a file, which needs `useLegacyPackaging = true` (extracted native libraries); with the default compressed-in-APK packaging, extract the Skel to a directory of your own and pass it as `skelDir`.
+- `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir`; FastRPC finds it only through this path. The app's native library directory only helps when the Skel is stored there as a file, which needs `useLegacyPackaging = true` (extracted native libraries); with the default compressed-in-APK packaging, extract the Skel to a directory of your own and pass it as `skelDir`.
 
 ---
 

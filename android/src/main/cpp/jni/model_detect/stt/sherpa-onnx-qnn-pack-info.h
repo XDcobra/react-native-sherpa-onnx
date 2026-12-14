@@ -40,6 +40,8 @@ struct QnnPackInfo {
     std::optional<uint32_t> socModelId;
     /** "ok", or why the System API gave no SoC (see QnnBinaryInfo::status; "mixed_soc" when binaries disagree). */
     std::string binaryInfo = "library_missing";
+    /** One line of detail for a `binaryInfo` other than "ok" (dlerror, QNN error code). */
+    std::string binaryInfoDetail;
     std::optional<double> inputWindowSec;
     std::optional<int> inputFrames;
 
@@ -53,7 +55,7 @@ struct QnnPackInfo {
  */
 QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, const std::string& infoTxtPath);
 
-/** Strings for the bridges: socModel, socModelId, binaryInfo, inputWindowSec, inputFrames, contextBinaries (',' joined). */
+/** Strings for the bridges: socModel, socModelId, binaryInfo, binaryInfoDetail, inputWindowSec, inputFrames, contextBinaries (',' joined). */
 std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info);
 
 }  // namespace model_detect

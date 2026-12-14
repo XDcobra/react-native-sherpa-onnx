@@ -471,8 +471,8 @@ struct SttDetectResult {
     /** fp16, int8, int8-quantized, unknown — from asset/folder name heuristics. */
     std::string quantization;
     /**
-     * Facts read from the files of a QNN context-binary pack (qnn-pack-info.h): socModel, htpArch,
-     * inputWindowSec, inputFrames, contextBinaries (',' joined). Only keys the files state; empty
+     * Facts read from the files of a QNN context-binary pack (qnn-pack-info.h): socModel, socModelId,
+     * binaryInfo, binaryInfoDetail, inputWindowSec, inputFrames, contextBinaries (',' joined). Only keys the files state; empty
      * when the directory holds no QNN context binary.
      */
     std::map<std::string, std::string> qnn;

@@ -417,7 +417,9 @@ fi
 QAIRT_INFO=()
 if [ "$ENABLE_QNN" = ON ]; then
     QAIRT_VERSION="$(sed -n 's/^version: *//p' "$QNN_SDK_ROOT/sdk.yaml" 2>/dev/null | head -1)"
+    QAIRT_BUILD_ID="$(sed -n 's/^build_id: *//p' "$QNN_SDK_ROOT/sdk.yaml" 2>/dev/null | head -1)"
     QAIRT_INFO=("qairt=${QAIRT_VERSION:-unknown}")
+    [ -n "$QAIRT_BUILD_ID" ] && QAIRT_INFO+=("qairt_build_id=$QAIRT_BUILD_ID")
 fi
 write_sherpa_build_info "$OUTPUT_BASE/BUILD_INFO.txt" "platform=android" "onnxruntime=$ONNXRUNTIME_VERSION" "qnn=$ENABLE_QNN" "${QAIRT_INFO[@]}"
 echo "Build record: $OUTPUT_BASE/BUILD_INFO.txt"

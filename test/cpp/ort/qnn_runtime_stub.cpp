@@ -2,7 +2,7 @@
 // fails at the stage named by the environment variable QNN_STUB_MODE (none, no_providers,
 // old_api, backend, device, no_functions). Counters tell a test that everything was freed.
 // It also stands in for libQnnSystem.so: QnnSystemInterface_getProviders, with the mode in
-// QNN_STUB_SYSTEM_MODE (none, no_providers, create_fails, info_fails, v2). getBinaryInfo reports
+// QNN_STUB_SYSTEM_MODE (none, no_providers, create_fails, info_fails, v2, short_info). getBinaryInfo reports
 // the first 4 bytes of the file (little endian) as the SoC model of a version 3 binary info.
 #include <stdint.h>
 #include <stdlib.h>
@@ -91,7 +91,7 @@ static uint64_t SysCreate(void** h) {
   return 0;
 }
 static uint64_t SysFree(void*) { ++g_sys_freed; return 0; }
-static uint64_t SysGetBinaryInfo(void*, void* buf, uint64_t size, const void** info, uint64_t*) {
+static uint64_t SysGetBinaryInfo(void*, void* buf, uint64_t size, const void** info, uint64_t* info_size) {
   const char* mode = getenv("QNN_STUB_SYSTEM_MODE");
   if (mode && strcmp(mode, "info_fails") == 0) return 1;
   if (size < 4) return 1;
@@ -102,6 +102,7 @@ static uint64_t SysGetBinaryInfo(void*, void* buf, uint64_t size, const void** i
   // socModel is the last field of the V3 struct (offset 128 from the union start at 8 on LP64).
   memcpy(reinterpret_cast<uint8_t*>(&g_info) + 8 + 128, &id, 4);
   *info = &g_info;
+  *info_size = (mode && strcmp(mode, "short_info") == 0) ? 64 : sizeof(g_info);
   return 0;
 }
 static SysProvider g_sys_provider;

@@ -90,6 +90,7 @@ TEST_F(QnnPackInfoTest, EveryFailureIsAStatusNotACrash) {
   struct Case { const char* mode; const char* status; } cases[] = {
       {"no_providers", "no_provider"}, {"create_fails", "info_failed"},
       {"info_fails", "info_failed"},   {"v2", "soc_not_in_binary_info"},
+      {"short_info", "soc_not_in_binary_info"},
   };
   for (const auto& c : cases) {
     setenv("QNN_STUB_SYSTEM_MODE", c.mode, 1);
@@ -113,6 +114,7 @@ TEST(QnnPackInfoNoRuntime, WithoutTheLibraryThereIsNoSocAndAReason) {
   EXPECT_FALSE(info.socModel.has_value());
   EXPECT_FALSE(info.socModelId.has_value());
   EXPECT_EQ(info.binaryInfo, "library_missing");
+  EXPECT_FALSE(info.binaryInfoDetail.empty());  // dlerror()
 }
 
 TEST_F(QnnPackInfoTest, InfoTxt) {

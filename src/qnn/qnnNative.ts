@@ -25,13 +25,9 @@ export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
   });
 }
 
-/** Why the QNN runtime is or is not usable: the device reasons, then what the runtime itself says. */
-export type QnnRuntimeReason =
+/** Why the QNN runtime probe fails: the device reasons, then what the runtime itself says. */
+export type QnnProbeReason =
   | QnnDeviceReason
-  /** `ADSP_LIBRARY_PATH` could not be set. */
-  | 'adsp_path_failed'
-  /** `libQnnSystem.so` cannot be loaded (`libQnnHtp.so` is). */
-  | 'system_library_missing'
   /** `libQnnHtp.so` cannot be loaded: the app does not ship the Qualcomm libraries (or not this ABI). */
   | 'library_missing'
   /** The library loads but does not export `QnnInterface_getProviders`. */
@@ -43,19 +39,33 @@ export type QnnRuntimeReason =
   /** The HTP device cannot be created: usually the DSP library `libQnnHtpV<nn>Skel.so` is not found (`prepareQnnRuntime`, `skelDir`). */
   | 'device_create_failed';
 
+/** Why preparing the process fails: the probe's library and device reasons, and two of its own. */
+export type QnnRuntimeReason =
+  | QnnDeviceReason
+  | 'library_missing'
+  /** `libQnnSystem.so` cannot be loaded (`libQnnHtp.so` is). */
+  | 'system_library_missing'
+  /** `ADSP_LIBRARY_PATH` could not be set. */
+  | 'adsp_path_failed';
+
 export type QnnRuntimeStatus = {
-  /** A Hexagon HTP backend and device can be created (`probeQnnRuntime`), or the process is prepared (`prepareQnnRuntime`). */
+  /** A Hexagon HTP backend and device can be created. */
   ok: boolean;
-  reason: QnnRuntimeReason;
+  reason: QnnProbeReason;
   /** One line of detail. */
   message?: string;
-  /** QNN build id of the loaded runtime (`probeQnnRuntime`, when ok). */
+  /** QNN build id of the loaded runtime (when ok). */
   buildId?: string;
   /** True when a test simulation answered (`setDebugQnnSimulation`). */
   simulated: boolean;
 };
 
-export type QnnPrepareStatus = QnnRuntimeStatus & {
+export type QnnPrepareStatus = {
+  /** The process is prepared: `ADSP_LIBRARY_PATH` is set and both libraries are loaded. */
+  ok: boolean;
+  reason: QnnRuntimeReason;
+  message?: string;
+  simulated: boolean;
   /** `ADSP_LIBRARY_PATH` as it is now; `null` when nothing was set. */
   adspLibraryPath: string | null;
   /** `libQnnHtp.so` is loaded (and stays loaded for the process). */
@@ -76,7 +86,7 @@ export type QnnPrepareOptions = {
 function notEligible(info: QnnDeviceInfo): QnnRuntimeStatus {
   return {
     ok: false,
-    reason: info.reason as QnnRuntimeReason,
+    reason: info.reason as QnnProbeReason,
     message: `QNN is not available on this device (${info.reason})`,
     simulated: info.simulated,
   };
@@ -97,7 +107,7 @@ export async function probeQnnRuntime(): Promise<QnnRuntimeStatus> {
   const r = await SherpaOnnx.probeQnnRuntime();
   return {
     ok: r.ok === true,
-    reason: r.reason as QnnRuntimeReason,
+    reason: r.reason as QnnProbeReason,
     ...(r.message ? { message: r.message } : {}),
     ...(r.buildId ? { buildId: r.buildId } : {}),
     simulated: r.simulated === true || info.simulated,
@@ -134,7 +144,10 @@ export async function prepareQnnRuntime(
   const info = await getQnnDeviceInfo();
   if (!info.eligible) {
     return {
-      ...notEligible(info),
+      ok: false,
+      reason: info.reason,
+      message: `QNN is not available on this device (${info.reason})`,
+      simulated: info.simulated,
       adspLibraryPath: null,
       backendLoaded: false,
       systemLoaded: false,

@@ -18,11 +18,13 @@ export type QnnPackInfo = {
   /** HTP architecture of `socModel`, from the SDK's SoC table. */
   htpArch?: QnnHtpArch;
   /**
-   * `'ok'`, or why there is no SoC: `'library_missing'` (no `libQnnSystem.so`), `'symbol_missing'`,
+   * `'ok'`, or why there is no SoC: `'platform'` (iOS), `'library_missing'` (no `libQnnSystem.so`), `'symbol_missing'`,
    * `'no_provider'`, `'unreadable_file'`, `'info_failed'`, `'soc_not_in_binary_info'` (an old binary
    * info version), `'mixed_soc'` (the binaries disagree).
    */
   binaryInfo: string;
+  /** One line of detail when `binaryInfo` is not `'ok'` (the loader's message or the QNN error code). */
+  binaryInfoDetail?: string;
   /** Input window in seconds, from the pack's `info.txt` (`num_seconds`). */
   inputWindowSec?: number;
   /** Input window in feature frames, from the pack's `info.txt` (`num_frames`). */
@@ -44,6 +46,9 @@ export function readQnnPackInfo(raw: unknown): QnnPackInfo | undefined {
         ? map.binaryInfo
         : 'library_missing',
   };
+  if (typeof map.binaryInfoDetail === 'string' && map.binaryInfoDetail) {
+    out.binaryInfoDetail = map.binaryInfoDetail;
+  }
   const id = Number(map.socModelId);
   if (typeof map.socModelId === 'string' && Number.isInteger(id) && id > 0) {
     out.socModelId = id;

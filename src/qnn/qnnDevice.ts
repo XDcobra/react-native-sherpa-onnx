@@ -49,8 +49,8 @@ export type QnnDeviceInfo = {
 
 /**
  * SoCs QNN model packs exist for, with their HTP generation (upstream sherpa-onnx
- * `scripts/qnn/device_info.py`; the SoC ids of the pack reader in
- * `sherpa-onnx-qnn-pack-info.cpp` are a subset of these names).
+ * `scripts/qnn/device_info.py`; the SoC id map of `sherpa-onnx-qnn-binary-info.cpp`
+ * names exactly these SoCs).
  */
 export const QNN_SOCS: Readonly<Record<string, QnnHtpArch>> = {
   SM8350: 'V68',

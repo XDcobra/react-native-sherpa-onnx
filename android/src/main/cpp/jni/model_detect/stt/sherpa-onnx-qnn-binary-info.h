@@ -3,7 +3,7 @@
 
 /**
  * What the Qualcomm QNN System API says about a context binary: the target SoC. Nothing here
- * parses the file's bytes. It maps the file read-only (no copy) and hands it to
+ * parses the file's bytes. It maps the file with a private mapping (no copy; nothing is ever written to the file) and hands it to
  * QnnSystemContext_getBinaryInfo of `libQnnSystem.so` (the CPU-only part of the QNN runtime, no
  * DSP needed), through QnnSystemInterface_getProviders. When the library is not there (the app
  * ships none, iOS, a host build) the answer is a status and no SoC: nothing is guessed.
@@ -11,20 +11,28 @@
  * Only QnnSystemContext_BinaryInfoV3 carries a SoC model (`socModel`, an id of Qnn_SocModel_t);
  * V1 and V2 state only a `socVersion` string, which this reader does not interpret.
  *
- * Never throws, never exits. The library is loaded once and stays loaded.
+ * Never throws, never exits. The library is loaded once and stays loaded. On iOS it is not even
+ * tried (status `platform`): the QNN runtime is Android only.
+ *
+ * The API used is QnnSystemContext_getBinaryInfo. QAIRT 2.43.1 marks it deprecated in favour of
+ * QnnSystemContext_getMetadata; it stays because ONNX Runtime and sherpa-onnx use it and the
+ * runtime the SDK targets (2.40) has it. Moving to getMetadata is a change of one call.
  */
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sherpaonnx {
 namespace model_detect {
 
 struct QnnBinaryInfo {
-    // ok | library_missing | symbol_missing | no_provider | unreadable_file | info_failed |
+    // ok | platform | library_missing | symbol_missing | no_provider | unreadable_file | info_failed |
     // soc_not_in_binary_info
     std::string status = "library_missing";
+    // One line of detail for a failure: dlerror(), or the QNN error code.
+    std::string detail;
     std::optional<uint32_t> socModelId;  // Qnn_SocModel_t value, when status == "ok"
 };
 
@@ -32,6 +40,9 @@ struct QnnBinaryInfo {
 const char* QnnSocModelName(uint32_t id);
 
 QnnBinaryInfo ReadQnnBinaryInfo(const std::string& path);
+
+/** The same for several binaries, loading the library and the interface once. */
+std::vector<QnnBinaryInfo> ReadQnnBinaryInfos(const std::vector<std::string>& paths);
 
 /** Test hook: the library to load instead of "libQnnSystem.so" (a stub, in host tests). "" restores it. */
 void SetQnnSystemLibraryForTesting(const std::string& name);

@@ -16,6 +16,7 @@ export {
   probeQnnRuntime,
   type QnnPrepareOptions,
   type QnnPrepareStatus,
+  type QnnProbeReason,
   type QnnRuntimeReason,
   type QnnRuntimeStatus,
 } from './qnn/qnnNative';
