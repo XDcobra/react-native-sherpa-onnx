@@ -171,6 +171,34 @@ TEST(TtsAcceptsText, OtherEnginesNeedALexicon) {
   }
 }
 
+// A bundled piper pack (no "frontend" key, no lexicon file): plain text needs a lexicon, on every
+// platform alike. The detect result carries the pack's own lexicon file when one sits in the
+// folder, and that is what turns acceptsText on (a folder that got one copied next to the model
+// accepts text, a read-only bundle without one does not).
+TEST(TtsAcceptsText, PiperPackAcceptsTextOnlyThroughALexiconInItsFolder) {
+  const fs::path dir = TempDir("vits-piper-en_US-lessac-low");
+  WriteFile(dir / "model.onnx",
+            fake_onnx::FakeOnnxModel({{"model_type", "vits"}, {"comment", "piper"},
+                                      {"has_espeak", "1"}, {"language", "English"}}));
+  WriteFile(dir / "tokens.txt", "_ 0\na 1\n");
+  fs::create_directories(dir / "espeak-ng-data");
+  WriteFile(dir / "espeak-ng-data" / "phontab", "x");
+
+  auto bare = sherpaonnx::DetectTtsModel(dir.string(), std::nullopt, "vits", "");
+  ASSERT_TRUE(bare.ok) << bare.error;
+  EXPECT_TRUE(bare.paths.lexicon.empty());
+  EXPECT_FALSE(sherpaonnx::TtsAcceptsText(bare.selectedKind, bare.paths.lexicon,
+                                          bare.paths.ttsModel));
+
+  WriteFile(dir / "lexicon-en-us.txt", "hello h e l o\n");
+  auto withLexicon = sherpaonnx::DetectTtsModel(dir.string(), std::nullopt, "vits", "");
+  ASSERT_TRUE(withLexicon.ok) << withLexicon.error;
+  EXPECT_FALSE(withLexicon.paths.lexicon.empty());
+  EXPECT_TRUE(sherpaonnx::TtsAcceptsText(withLexicon.selectedKind, withLexicon.paths.lexicon,
+                                         withLexicon.paths.ttsModel));
+  fs::remove_all(dir);
+}
+
 TEST(OnnxModelMetadata, CacheReadsAFileOnce) {
   const fs::path dir = TempDir("cache");
   const fs::path model = dir / "model.onnx";
