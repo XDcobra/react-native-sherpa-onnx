@@ -16,8 +16,9 @@
 namespace sherpaonnx {
 
 /**
- * "<subject>: missing required paths in <context>: key1, key2". `subject` names the engine
- * ("VAD Silero VAD", "KWS"), `context` the model directory or "custom".
+ * "<subject>: missing required paths in <context>: key1, key2". `subject` is the display name of
+ * the model kind (its row in the model kind table: "Silero VAD", "Zipformer Transducer"),
+ * `context` the model directory of an auto init or "modelPaths" for a custom one.
  */
 inline std::string FormatMissingRequiredKeys(std::string_view subject, std::string_view context,
                                              const std::vector<std::string>& missingKeys) {

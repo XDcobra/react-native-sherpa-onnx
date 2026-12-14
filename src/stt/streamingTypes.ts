@@ -68,7 +68,7 @@ export interface EndpointConfig {
 export interface StreamingSttInitializeOptionsBase {
   /** Enable endpoint detection. Default: true. */
   enableEndpoint?: boolean;
-  /** Endpoint rules. Native defaults, the same on both platforms (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). A negative or non-finite time is unset. */
+  /** Endpoint rules. Native defaults, the same on both platforms (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). A negative time is unset; a non-finite one rejects the init. */
   endpointConfig?: EndpointConfig;
   /** Decoding method. Default: "greedy_search". */
   decodingMethod?: 'greedy_search' | 'modified_beam_search';

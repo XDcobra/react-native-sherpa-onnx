@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <functional>
+#include <utility>
+#include <vector>
+
 #include <cmath>
 #include <limits>
 
@@ -79,8 +83,8 @@ TEST(OnlineSttInitDefaults, CallerValuesWinAndRuleTimesConvertFromMs) {
   EXPECT_FLOAT_EQ(s.rule1.minUtteranceLengthSeconds, 0.5f);
 }
 
-TEST(OnlineSttInitDefaults, NegativeAndNonFiniteNumbersAreUnset) {
-  for (double bad : {-1.0, -0.001, kNaN, kInf, -kInf}) {
+TEST(OnlineSttInitDefaults, NegativeNumbersAreUnset) {
+  for (double bad : {-1.0, -0.001}) {
     OnlineSttInitRequest q;
     q.rule1MinTrailingSilenceMs = bad;
     q.rule1MinUtteranceLengthMs = bad;
@@ -89,14 +93,14 @@ TEST(OnlineSttInitDefaults, NegativeAndNonFiniteNumbersAreUnset) {
     q.rule3MinTrailingSilenceMs = bad;
     q.rule3MinUtteranceLengthMs = bad;
     // A fraction is rejected (see WholeNumberOptions...); the whole-number options are unset only
-    // when negative whole or not finite.
-    if (!std::isfinite(bad) || bad == std::trunc(bad)) {
+    // when negative whole.
+    if (bad == std::trunc(bad)) {
       q.maxActivePaths = bad;
       q.numThreads = bad;
     }
     q.dither = bad;
-    q.hotwordsScore = std::isfinite(bad) ? 0.0 : bad;
-    q.blankPenalty = std::isfinite(bad) ? 0.0 : bad;
+    q.hotwordsScore = 0.0;
+    q.blankPenalty = 0.0;
     const auto s = ResolveOnlineSttInit(q);
     EXPECT_FLOAT_EQ(s.rule1.minTrailingSilenceSeconds, 2.4f) << bad;
     EXPECT_FLOAT_EQ(s.rule1.minUtteranceLengthSeconds, 0.f) << bad;
@@ -107,8 +111,31 @@ TEST(OnlineSttInitDefaults, NegativeAndNonFiniteNumbersAreUnset) {
     EXPECT_EQ(s.maxActivePaths, 4) << bad;
     EXPECT_EQ(s.numThreads, 1) << bad;
     EXPECT_FLOAT_EQ(s.dither, 0.f) << bad;
-    EXPECT_FLOAT_EQ(s.hotwordsScore, std::isfinite(bad) ? 0.f : 1.5f) << bad;
+    EXPECT_FLOAT_EQ(s.hotwordsScore, 0.f) << bad;
     EXPECT_FLOAT_EQ(s.blankPenalty, 0.f) << bad;
+  }
+}
+
+TEST(OnlineSttInitDefaults, NonFiniteNumbersAreRejected) {
+  // One non-finite rule for every init (OptionMap.h option_rule): an error naming the key.
+  for (double bad : {kNaN, kInf, -kInf}) {
+    const std::vector<std::pair<std::string, std::function<void(OnlineSttInitRequest&)>>> fields = {
+        {"rule1MinTrailingSilenceMs", [&](OnlineSttInitRequest& q) { q.rule1MinTrailingSilenceMs = bad; }},
+        {"rule3MinUtteranceLengthMs", [&](OnlineSttInitRequest& q) { q.rule3MinUtteranceLengthMs = bad; }},
+        {"maxActivePaths", [&](OnlineSttInitRequest& q) { q.maxActivePaths = bad; }},
+        {"numThreads", [&](OnlineSttInitRequest& q) { q.numThreads = bad; }},
+        {"dither", [&](OnlineSttInitRequest& q) { q.dither = bad; }},
+        {"hotwordsScore", [&](OnlineSttInitRequest& q) { q.hotwordsScore = bad; }},
+        {"blankPenalty", [&](OnlineSttInitRequest& q) { q.blankPenalty = bad; }},
+    };
+    for (const auto& f : fields) {
+      OnlineSttInitRequest q;
+      f.second(q);
+      OnlineSttInitSettings s;
+      std::string err;
+      EXPECT_FALSE(sherpaonnx::ResolveOnlineSttInit(q, &s, &err)) << f.first << " " << bad;
+      EXPECT_EQ(err, "option '" + f.first + "' must be a finite number");
+    }
   }
 }
 

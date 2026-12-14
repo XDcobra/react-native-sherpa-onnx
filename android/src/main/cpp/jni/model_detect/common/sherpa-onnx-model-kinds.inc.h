@@ -22,6 +22,7 @@
 #ifndef SHERPA_ONNX_MODEL_KINDS_INC_H
 #define SHERPA_ONNX_MODEL_KINDS_INC_H
 
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -46,6 +47,18 @@ inline std::string NormalizeKindString(std::string_view s) {
 inline bool IsAutoModelType(std::string_view s) {
     const std::string t = NormalizeKindString(s);
     return t.empty() || t == "auto";
+}
+
+/** The accepted values in prose: "a", "a or b", "a, b or c". */
+inline std::string JoinChoices(std::initializer_list<const char*> items) {
+    std::string out;
+    size_t i = 0;
+    for (const char* item : items) {
+        if (i > 0) out += (i + 1 == items.size()) ? " or " : ", ";
+        out += item;
+        ++i;
+    }
+    return out;
 }
 
 /** "auto" for the sentinel, else the input unchanged: one place that reads the sentinel. */
@@ -196,6 +209,7 @@ inline std::string AutoOrModelType(std::string_view s) {
 #define SO_KIND_DISPLAY_ROW_(E, e, str, disp) case E::e: return disp;
 #define SO_KIND_PARSE_ROW_(E, e, str, disp) if (t == str) return E::e;
 #define SO_KIND_ALIAS_ROW_(E, alias, e) if (t == alias) return E::e;
+#define SO_KIND_CHOICE_ROW_(E, e, str, disp) str,
 
 /** Declares `enum class Enum { kUnknown, <rows> }`. */
 #define SO_DECLARE_KIND_ENUM(Enum, KINDS) \
@@ -226,10 +240,20 @@ inline std::string AutoOrModelType(std::string_view s) {
         return Enum::kUnknown; \
     }
 
-/** Enum plus its functions in one go; names follow `<Enum>ToString`, `<Enum>DisplayName`, `Parse<Stem>ModelType`. */
+/** Defines inline `std::string ChoicesFn()`: the canonical strings in prose ("a or b"), for messages. */
+#define SO_DEFINE_KIND_CHOICES(ChoicesFn, KINDS) \
+    inline std::string ChoicesFn() { \
+        return ::sherpaonnx::model_kinds::JoinChoices({KINDS(SO_KIND_CHOICE_ROW_, _)}); \
+    }
+
+/**
+ * Enum plus its functions in one go; names follow `<Enum>ToString`, `<Enum>DisplayName`,
+ * `Parse<Stem>ModelType` and `<Enum>Choices`.
+ */
 #define SO_DEFINE_MODEL_KIND(Enum, Stem, TABLE) \
     SO_DECLARE_KIND_ENUM(Enum, SO_##TABLE##_KINDS) \
     SO_DEFINE_KIND_FUNCS(Enum, Enum##ToString, Enum##DisplayName, Parse##Stem##ModelType, \
-                         SO_##TABLE##_KINDS, SO_##TABLE##_ALIASES)
+                         SO_##TABLE##_KINDS, SO_##TABLE##_ALIASES) \
+    SO_DEFINE_KIND_CHOICES(Enum##Choices, SO_##TABLE##_KINDS)
 
 #endif  // SHERPA_ONNX_MODEL_KINDS_INC_H

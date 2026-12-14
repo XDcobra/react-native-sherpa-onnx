@@ -1,24 +1,48 @@
-// Host tests of the shared init core (common/init/*.h, header-only): the scalar rules, the init
-// envelope, the option table, the required-paths message and the re-init registry.
+// Host tests of the shared init core (common/init/*.h, header-only): the one scalar rule layer,
+// the init envelope, the option table, the error kinds and the code row, the required-paths
+// message and the lease registry (with threaded tests of its concurrency rules).
 #include "OptionMap.h"
+#include "init/SoEngineRegistry.h"
+#include "init/SoInitError.h"
 #include "init/SoInitOptionTable.h"
 #include "init/SoInitRequest.h"
 #include "init/SoInitScalars.h"
-#include "init/SoReinit.h"
 #include "init/SoRequiredPaths.h"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <future>
+#include <stdexcept>
 #include <limits>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
-using namespace sherpaonnx;
-using sherpaonnx::so_init::ClampedNonNegativeFloatOr;
+using sherpaonnx::ApplyDeferredDefaults;
+using sherpaonnx::FormatMissingRequiredKeys;
+using sherpaonnx::OptionMap;
+using sherpaonnx::OptionReader;
+using sherpaonnx::OptionValue;
+using sherpaonnx::ParseSoInitRequest;
+using sherpaonnx::ReadInitRows;
+using sherpaonnx::SoCheckInstanceId;
+using sherpaonnx::SoEngineRegistry;
+using sherpaonnx::SoInitDeferred;
+using sherpaonnx::SoInitError;
+using sherpaonnx::SoInitErrorKind;
+using sherpaonnx::SoInitMode;
+using sherpaonnx::SoInitRequest;
+using sherpaonnx::SoInitRows;
+using sherpaonnx::SoModuleCodes;
+using sherpaonnx::SoRegistryError;
+using sherpaonnx::SoRegistryStatus;
+using sherpaonnx::so_init::FloatOr;
 using sherpaonnx::so_init::NonNegativeFloatOr;
-using sherpaonnx::so_init::SecondsToMsOr;
+using sherpaonnx::so_init::SecondsOr;
 using sherpaonnx::so_init::TextOr;
 using sherpaonnx::so_init::Trimmed;
 using sherpaonnx::so_init::WholeOr;
@@ -26,7 +50,17 @@ using sherpaonnx::so_init::WholeOr;
 namespace {
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kInf = std::numeric_limits<double>::infinity();
+
+OptionMap Opts(std::initializer_list<std::pair<const char*, OptionValue>> items) {
+  OptionMap m;
+  for (const auto& kv : items) m[kv.first] = kv.second;
+  return m;
+}
+OptionValue S(const char* v) { return OptionValue::String(v); }
+OptionValue N(double v) { return OptionValue::Number(v); }
 }  // namespace
+
+// ---- the one scalar rule layer ----------------------------------------------------------------
 
 TEST(InitScalars, TrimAndTextRules) {
   EXPECT_EQ(Trimmed("  a b \t\n"), "a b");
@@ -40,26 +74,25 @@ TEST(InitScalars, WholeNumberTable) {
   struct Row {
     std::optional<double> in;
     int32_t minimum;
-    int32_t fallback;
     bool ok;
     int32_t expect;
   };
   const std::vector<Row> rows = {
-      {std::nullopt, 1, 7, true, 7},         // unset
-      {kNaN, 1, 7, true, 7},                 // not finite
-      {kInf, 1, 7, true, 7},
-      {0.0, 1, 7, true, 7},                  // below the minimum
-      {-3.0, 1, 7, true, 7},
-      {0.0, 0, 7, true, 0},                  // minimum 0 keeps 0
-      {4.0, 1, 7, true, 4},
-      {1.5, 1, 7, false, 0},                 // not whole: an error, never rounded
-      {0.7, 1, 7, false, 0},                 // not truncated to 0 -> 1 either
-      {3e10, 1, 7, false, 0},                // outside 32 bits
+      {std::nullopt, 1, true, 7},  // unset
+      {0.0, 1, true, 7},           // below the minimum
+      {-3.0, 1, true, 7},
+      {0.0, 0, true, 0},           // minimum 0 keeps 0
+      {4.0, 1, true, 4},
+      {1.5, 1, false, 0},          // not whole: an error, never rounded
+      {0.7, 1, false, 0},          // not truncated to 0 -> 1 either
+      {3e10, 1, false, 0},         // outside 32 bits
+      {kNaN, 1, false, 0},         // not finite: the one non-finite rule (an error)
+      {kInf, 1, false, 0},
   };
   for (const Row& r : rows) {
     int32_t out = -1;
     std::string err;
-    const bool ok = WholeOr("numThreads", r.in, r.minimum, r.fallback, &out, &err);
+    const bool ok = WholeOr("numThreads", r.in, r.minimum, 7, &out, &err);
     EXPECT_EQ(ok, r.ok) << (r.in ? *r.in : -999);
     if (r.ok) {
       EXPECT_EQ(out, r.expect);
@@ -70,48 +103,53 @@ TEST(InitScalars, WholeNumberTable) {
   }
 }
 
-TEST(InitScalars, FloatRules) {
+TEST(InitScalars, FloatAndSecondsRules) {
   float out = -1;
   std::string err;
   EXPECT_TRUE(NonNegativeFloatOr("dither", -0.5, 0.25f, &out, &err));
   EXPECT_EQ(out, 0.25f);  // negative -> default
-  EXPECT_TRUE(ClampedNonNegativeFloatOr("threshold", -0.1, 0.5f, &out, &err));
-  EXPECT_EQ(out, 0.f);  // negative -> 0
-  EXPECT_TRUE(ClampedNonNegativeFloatOr("threshold", kNaN, 0.5f, &out, &err));
-  EXPECT_EQ(out, 0.5f);
-  EXPECT_TRUE(ClampedNonNegativeFloatOr("threshold", std::nullopt, 0.5f, &out, &err));
-  EXPECT_EQ(out, 0.5f);
-  EXPECT_FALSE(ClampedNonNegativeFloatOr("threshold", 1e300, 0.5f, &out, &err));
-  EXPECT_NE(err.find("'threshold'"), std::string::npos);
+  EXPECT_TRUE(FloatOr("score", -2.0, 1.f, &out, &err));
+  EXPECT_EQ(out, -2.f);  // negative kept
+  EXPECT_FALSE(FloatOr("score", 1e300, 1.f, &out, &err));
+  EXPECT_EQ(err, "option 'score' is outside the float range");
+  EXPECT_FALSE(FloatOr("score", kNaN, 1.f, &out, &err));
+  EXPECT_EQ(err, "option 'score' must be a finite number");
+  EXPECT_TRUE(SecondsOr("rule", 1500.0, 2.f, false, &out, &err));
+  EXPECT_FLOAT_EQ(out, 1.5f);
+  EXPECT_TRUE(SecondsOr("rule", 0.0, 2.f, /*zeroIsUnset=*/true, &out, &err));
+  EXPECT_FLOAT_EQ(out, 2.f);
+  EXPECT_FALSE(SecondsOr("rule", kInf, 2.f, false, &out, &err));
+  EXPECT_EQ(err, "option 'rule' must be a finite number");
 }
 
-TEST(InitScalars, SecondsToWholeMilliseconds) {
-  struct Row {
-    std::optional<double> seconds;
-    bool ok;
-    int32_t expect;
-  };
-  const std::vector<Row> rows = {
-      {std::nullopt, true, 5000}, {-1.0, true, 5000}, {kNaN, true, 5000},
-      {1.4, true, 1400},          {1.9, true, 1900},  {0.0004, true, 0},
-      {0.0006, true, 1},          {1e12, false, 0},
-  };
-  for (const Row& r : rows) {
-    int32_t out = -1;
-    std::string err;
-    EXPECT_EQ(SecondsToMsOr("maxSpeechDurationS", r.seconds, 5000, &out, &err), r.ok)
-        << (r.seconds ? *r.seconds : -999);
-    if (r.ok) EXPECT_EQ(out, r.expect);
+TEST(InitScalars, OptionReaderUsesTheSameMessages) {
+  const OptionMap m = Opts({{"a", N(1.5)}, {"b", N(kNaN)}, {"c", N(-1)}, {"d", N(1e300)}});
+  {
+    OptionReader r(m);
+    EXPECT_FALSE(r.int32("a").has_value());
+    EXPECT_EQ(r.error(), "option 'a' must be a whole number in the 32-bit range");
+    EXPECT_EQ(r.errorKey(), "a");
+  }
+  {
+    OptionReader r(m);
+    EXPECT_FALSE(r.float32("b").has_value());
+    EXPECT_EQ(r.error(), "option 'b' must be a finite number");
+  }
+  {
+    OptionReader r(m);
+    EXPECT_FALSE(r.int32("c", /*nonNegative=*/true).has_value());
+    EXPECT_EQ(r.error(), "option 'c' must not be negative");
+    EXPECT_FALSE(r.float32("b").has_value());
+    EXPECT_EQ(r.errorKey(), "c");  // the first failure is the one kept
+  }
+  {
+    OptionReader r(m);
+    EXPECT_FALSE(r.float32("d").has_value());
+    EXPECT_EQ(r.error(), "option 'd' is outside the float range");
   }
 }
 
-namespace {
-OptionMap Strings(std::initializer_list<std::pair<const char*, const char*>> items) {
-  OptionMap m;
-  for (const auto& kv : items) m[kv.first] = OptionValue::String(kv.second);
-  return m;
-}
-}  // namespace
+// ---- envelope -----------------------------------------------------------------------------------
 
 TEST(InitRequest, EnvelopeTable) {
   struct Row {
@@ -119,30 +157,37 @@ TEST(InitRequest, EnvelopeTable) {
     OptionMap options;
     OptionMap paths;
     bool ok;
-    std::string mode;
+    SoInitMode mode;
     std::optional<std::string> modelDir;
     std::optional<std::string> modelType;
     std::optional<std::string> quantization;
     size_t pathCount;
   };
   const std::vector<Row> rows = {
-      {"empty", {}, {}, true, "auto", std::nullopt, std::nullopt, std::nullopt, 0},
-      {"trim", Strings({{"initMode", " custom "}, {"modelDir", "  /m "}, {"modelType", " ten_vad"}, {"quantization", " int8 "}}),
-       {}, true, "custom", "/m", "ten_vad", "int8", 0},
-      {"blank is unset", Strings({{"initMode", "  "}, {"modelDir", "   "}, {"modelType", ""}, {"quantization", "\t"}}),
-       {}, true, "auto", std::nullopt, std::nullopt, std::nullopt, 0},
-      {"paths trimmed and blanks dropped", {}, Strings({{"model", " /a.onnx "}, {"tokens", "   "}}), true, "auto",
-       std::nullopt, std::nullopt, std::nullopt, 1},
-      {"unknown init mode", Strings({{"initMode", "manual"}}), {}, false, "", std::nullopt, std::nullopt, std::nullopt, 0},
-      {"unknown keys are ignored", Strings({{"threshold", "x"}, {"whatever", "y"}}), {}, true, "auto", std::nullopt,
+      {"empty", {}, {}, true, SoInitMode::kAuto, std::nullopt, std::nullopt, std::nullopt, 0},
+      {"trim",
+       Opts({{"initMode", S(" custom ")}, {"modelDir", S("  /m ")}, {"modelType", S(" ten_vad")},
+             {"quantization", S(" int8 ")}}),
+       {}, true, SoInitMode::kCustom, "/m", "ten_vad", "int8", 0},
+      {"blank is unset",
+       Opts({{"initMode", S("  ")}, {"modelDir", S("   ")}, {"modelType", S("")}, {"quantization", S("\t")}}), {},
+       true, SoInitMode::kAuto, std::nullopt, std::nullopt, std::nullopt, 0},
+      {"paths trimmed and blanks dropped", {}, Opts({{"model", S(" /a.onnx ")}, {"tokens", S("   ")}}), true,
+       SoInitMode::kAuto, std::nullopt, std::nullopt, std::nullopt, 1},
+      {"unknown init mode", Opts({{"initMode", S("manual")}}), {}, false, SoInitMode::kAuto, std::nullopt,
        std::nullopt, std::nullopt, 0},
+      {"unknown keys are ignored", Opts({{"threshold", S("x")}, {"whatever", S("y")}}), {}, true, SoInitMode::kAuto,
+       std::nullopt, std::nullopt, std::nullopt, 0},
   };
   for (const Row& r : rows) {
     SoInitRequest q;
-    std::string err;
-    const bool ok = ParseSoInitRequest(r.options, r.paths, &q, &err);
-    ASSERT_EQ(ok, r.ok) << r.name << ": " << err;
-    if (!ok) continue;
+    const SoInitError e = ParseSoInitRequest(r.options, r.paths, &q);
+    ASSERT_EQ(!e.failed(), r.ok) << r.name << ": " << e.message;
+    if (e.failed()) {
+      EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+      EXPECT_EQ(e.key, "initMode");
+      continue;
+    }
     EXPECT_EQ(q.initMode, r.mode) << r.name;
     EXPECT_EQ(q.modelDir, r.modelDir) << r.name;
     EXPECT_EQ(q.modelType, r.modelType) << r.name;
@@ -152,211 +197,426 @@ TEST(InitRequest, EnvelopeTable) {
 }
 
 TEST(InitRequest, WrongTypesNameTheKey) {
-  OptionMap options;
-  options["modelDir"] = OptionValue::Number(3);
   SoInitRequest q;
-  std::string err;
-  EXPECT_FALSE(ParseSoInitRequest(options, {}, &q, &err));
-  EXPECT_NE(err.find("'modelDir'"), std::string::npos) << err;
+  SoInitError e = ParseSoInitRequest(Opts({{"modelDir", N(3)}}), {}, &q);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelDir");
+  EXPECT_EQ(e.message, "option 'modelDir' must be a string");
 
-  OptionMap paths;
-  paths["model"] = OptionValue::Number(1);
-  err.clear();
-  EXPECT_FALSE(ParseSoInitRequest({}, paths, &q, &err));
-  EXPECT_NE(err.find("modelPaths"), std::string::npos) << err;
-  EXPECT_NE(err.find("'model'"), std::string::npos) << err;
+  e = ParseSoInitRequest({}, Opts({{"model", N(1)}}), &q);
+  EXPECT_EQ(e.key, "modelPaths");
+  EXPECT_EQ(e.message, "modelPaths: option 'model' must be a string");
 
-  OptionMap unsupported;
-  unsupported["quantization"] = OptionValue::Unsupported();
-  err.clear();
-  EXPECT_FALSE(ParseSoInitRequest(unsupported, {}, &q, &err));
-  EXPECT_NE(err.find("unsupported"), std::string::npos) << err;
+  e = ParseSoInitRequest(Opts({{"quantization", OptionValue::Unsupported()}}), {}, &q);
+  EXPECT_EQ(e.message, "option 'quantization' has an unsupported value type");
 }
 
+// ---- option table --------------------------------------------------------------------------------
+
 namespace {
-struct DemoRequest {
-  std::optional<double> threads;
-  std::optional<double> ratio;
-  std::optional<double> seconds;
-  std::optional<bool> debug;
-  std::optional<std::string> provider;
-};
-struct DemoSettings {
-  int32_t threads = 0;
-  float ratio = 0.f;
-  int32_t ms = 0;
+struct DemoConfig {
+  int32_t threads = -1;
+  int32_t window = -1;
+  int32_t silenceMs = -1;
+  float threshold = -1.f;
   bool debug = true;
   std::string provider;
 };
-const InitOptRow<DemoRequest, DemoSettings> (&DemoRows())[5] {
-  using Q = DemoRequest;
-  using S = DemoSettings;
-  static const InitOptRow<Q, S> rows[5] = {
-      WholeRow<Q, S>("threads", &Q::threads, &S::threads, 1, 2),
-      FloatRow<Q, S>(InitOptKind::kClampedNonNegFloat, "ratio", &Q::ratio, &S::ratio, 0.5f),
-      SecondsToMsRow<Q, S>("seconds", &Q::seconds, &S::ms, 5000),
-      BoolRow<Q, S>("debug", &Q::debug, &S::debug, false),
-      TextRow<Q, S>("provider", &Q::provider, &S::provider, "cpu"),
-  };
-  return rows;
-}
+struct DemoCtx {
+  bool large = false;
+};
+int32_t DemoWindow(const DemoCtx& ctx) { return ctx.large ? 1024 : 256; }
+
+using DemoRows = SoInitRows<DemoConfig, DemoCtx>;
+constexpr DemoRows::Row kDemoRows[] = {
+    DemoRows::NumThreads(&DemoConfig::threads, 2),
+    DemoRows::Provider(&DemoConfig::provider, "cpu"),
+    DemoRows::Debug(&DemoConfig::debug, false),
+    DemoRows::NonNegativeFloat("threshold", &DemoConfig::threshold, 0.5f),
+    DemoRows::NonNegativeWhole("silenceMs", &DemoConfig::silenceMs, 250),
+    DemoRows::CountOf("window", &DemoConfig::window, 1, &DemoWindow),
+};
+static_assert(sizeof(kDemoRows) / sizeof(kDemoRows[0]) == 6, "the table size is deduced");
 }  // namespace
 
-TEST(InitOptionTable, UnsetTakesTheDefaults) {
-  DemoRequest q;
-  OptionMap map;
-  OptionReader r(map);
-  ParseInitRows(DemoRows(), r, &q);
-  ASSERT_TRUE(r.ok());
-  DemoSettings s;
-  std::string err;
-  ASSERT_TRUE(ResolveInitRows(DemoRows(), q, &s, &err)) << err;
-  EXPECT_EQ(s.threads, 2);
-  EXPECT_EQ(s.ratio, 0.5f);
-  EXPECT_EQ(s.ms, 5000);
-  EXPECT_FALSE(s.debug);
-  EXPECT_EQ(s.provider, "cpu");
+TEST(InitOptionTable, UnsetTakesTheDefaultsAndDefersTheContextDefault) {
+  DemoConfig c;
+  SoInitDeferred deferred = 0;
+  ASSERT_FALSE(ReadInitRows(kDemoRows, {}, &c, &deferred).failed());
+  EXPECT_EQ(c.threads, 2);
+  EXPECT_EQ(c.provider, "cpu");
+  EXPECT_FALSE(c.debug);
+  EXPECT_FLOAT_EQ(c.threshold, 0.5f);
+  EXPECT_EQ(c.silenceMs, 250);
+  EXPECT_EQ(c.window, -1);  // left for the context
+  EXPECT_NE(deferred, 0u);
+  ApplyDeferredDefaults(kDemoRows, deferred, DemoCtx{true}, &c);
+  EXPECT_EQ(c.window, 1024);
 }
 
-TEST(InitOptionTable, SetValuesAndRules) {
-  OptionMap map;
-  map["threads"] = OptionValue::Number(4);
-  map["ratio"] = OptionValue::Number(-1);
-  map["seconds"] = OptionValue::Number(1.9);
-  map["debug"] = OptionValue::Bool(true);
-  map["provider"] = OptionValue::String("  coreml ");
-  DemoRequest q;
-  OptionReader r(map);
-  ParseInitRows(DemoRows(), r, &q);
-  ASSERT_TRUE(r.ok());
-  DemoSettings s;
-  std::string err;
-  ASSERT_TRUE(ResolveInitRows(DemoRows(), q, &s, &err)) << err;
-  EXPECT_EQ(s.threads, 4);
-  EXPECT_EQ(s.ratio, 0.f);
-  EXPECT_EQ(s.ms, 1900);
-  EXPECT_TRUE(s.debug);
-  EXPECT_EQ(s.provider, "coreml");
+TEST(InitOptionTable, SetValuesWriteStraightIntoTheConfig) {
+  DemoConfig c;
+  SoInitDeferred deferred = 0;
+  const OptionMap m = Opts({{"numThreads", N(0)}, {"provider", S(" xnnpack ")}, {"debug", OptionValue::Bool(true)},
+                            {"threshold", N(0)}, {"silenceMs", N(0)}, {"window", N(512)}});
+  ASSERT_FALSE(ReadInitRows(kDemoRows, m, &c, &deferred).failed());
+  EXPECT_EQ(c.threads, 2);  // a count below its minimum takes the default
+  EXPECT_EQ(c.provider, "xnnpack");
+  EXPECT_TRUE(c.debug);
+  EXPECT_FLOAT_EQ(c.threshold, 0.f);
+  EXPECT_EQ(c.silenceMs, 0);
+  EXPECT_EQ(c.window, 512);
+  EXPECT_EQ(deferred, 0u);
+  ApplyDeferredDefaults(kDemoRows, deferred, DemoCtx{true}, &c);
+  EXPECT_EQ(c.window, 512);  // a set value is never replaced by the context default
 }
 
 TEST(InitOptionTable, ErrorsNameTheKey) {
-  {
-    OptionMap map;
-    map["threads"] = OptionValue::String("2");  // wrong type
-    DemoRequest q;
-    OptionReader r(map);
-    ParseInitRows(DemoRows(), r, &q);
-    EXPECT_FALSE(r.ok());
-    EXPECT_NE(r.error().find("'threads'"), std::string::npos);
+  struct Row {
+    OptionMap options;
+    const char* key;
+    const char* message;
+  };
+  const std::vector<Row> rows = {
+      {Opts({{"numThreads", N(1.5)}}), "numThreads", "option 'numThreads' must be a whole number in the 32-bit range"},
+      {Opts({{"threshold", N(-0.1)}}), "threshold", "option 'threshold' must not be negative"},
+      {Opts({{"silenceMs", N(-1)}}), "silenceMs", "option 'silenceMs' must not be negative"},
+      {Opts({{"window", N(kNaN)}}), "window", "option 'window' must be a finite number"},
+      {Opts({{"debug", S("true")}}), "debug", "option 'debug' must be a boolean"},
+      {Opts({{"provider", OptionValue::Unsupported()}}), "provider", "option 'provider' has an unsupported value type"},
+  };
+  for (const Row& r : rows) {
+    DemoConfig c;
+    SoInitDeferred deferred = 0;
+    const SoInitError e = ReadInitRows(kDemoRows, r.options, &c, &deferred);
+    EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption) << r.key;
+    EXPECT_EQ(e.key, r.key);
+    EXPECT_EQ(e.message, r.message);
   }
-  {
-    OptionMap map;
-    map["threads"] = OptionValue::Number(1.5);  // not whole
-    DemoRequest q;
-    OptionReader r(map);
-    ParseInitRows(DemoRows(), r, &q);
-    ASSERT_TRUE(r.ok());
-    DemoSettings s;
-    std::string err;
-    EXPECT_FALSE(ResolveInitRows(DemoRows(), q, &s, &err));
-    EXPECT_NE(err.find("'threads'"), std::string::npos);
-  }
+}
+
+// ---- error kinds, codes, instance ids ------------------------------------------------------------
+
+TEST(InitError, CodeRowAndInstanceId) {
+  constexpr SoModuleCodes kDemo{"M_INVALID_ARGUMENT", "M_INIT_FAILED", "M_OUT_OF_MEMORY",
+                                "M_PROVIDER_FAILED", "M_INSTANCE_BUSY", "M_INSTANCE_NOT_FOUND"};
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kInvalidOption), "M_INVALID_ARGUMENT");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kModel), "M_INIT_FAILED");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kDetect), "M_INIT_FAILED");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kLoad), "M_INIT_FAILED");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kOutOfMemory), "M_OUT_OF_MEMORY");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kProvider), "M_PROVIDER_FAILED");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kBusy), "M_INSTANCE_BUSY");
+  EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kInstance), "M_INSTANCE_NOT_FOUND");
+  EXPECT_TRUE(SoCheckInstanceId("").failed());
+  EXPECT_TRUE(SoCheckInstanceId("  \t").failed());
+  EXPECT_EQ(SoCheckInstanceId(" ").kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_FALSE(SoCheckInstanceId("vad-1").failed());
+  EXPECT_EQ(SoRegistryError(SoRegistryStatus::kNotFound, "VAD", "x").kind, SoInitErrorKind::kInstance);
+  EXPECT_EQ(SoRegistryError(SoRegistryStatus::kBusy, "VAD", "x").kind, SoInitErrorKind::kBusy);
+  EXPECT_EQ(SoRegistryError(SoRegistryStatus::kInvalidId, "VAD", "").kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(SoRegistryError(SoRegistryStatus::kLoadFailed, "VAD", "x",
+                            SoInitError::Of(SoInitErrorKind::kOutOfMemory, "", "oom"))
+                .kind,
+            SoInitErrorKind::kOutOfMemory);
+  EXPECT_FALSE(SoRegistryError(SoRegistryStatus::kOk, "VAD", "x").failed());
 }
 
 TEST(RequiredPaths, MessageShape) {
-  EXPECT_EQ(FormatMissingRequiredKeys("VAD Silero VAD", "/m", {"model"}),
-            "VAD Silero VAD: missing required paths in /m: model");
-  EXPECT_EQ(FormatMissingRequiredKeys("KWS", "custom", {"encoder", "decoder", "joiner"}),
-            "KWS: missing required paths in custom: encoder, decoder, joiner");
+  EXPECT_EQ(FormatMissingRequiredKeys("Silero VAD", "/m", {"model"}), "Silero VAD: missing required paths in /m: model");
+  EXPECT_EQ(FormatMissingRequiredKeys("Zipformer Transducer", "modelPaths", {"encoder", "decoder", "joiner"}),
+            "Zipformer Transducer: missing required paths in modelPaths: encoder, decoder, joiner");
 }
+
+// ---- lease registry ------------------------------------------------------------------------------
 
 namespace {
+/** Counts the engines that hold a model, to prove at most one load per id (and per feature). */
 struct FakeEngine {
-  static inline int live = 0;
-  static inline int released = 0;
+  static inline std::atomic<int> loadedNow{0};
+  static inline std::atomic<int> loadingNow{0};
+  static inline std::atomic<int> maxLoading{0};
+  static inline std::atomic<int> releases{0};
   bool loaded = false;
   std::string tag;
-  FakeEngine() { ++live; }
-  ~FakeEngine() { --live; }
+  bool load(const std::string& t, std::chrono::milliseconds hold = std::chrono::milliseconds(0)) {
+    const int now = ++loadingNow;
+    int prev = maxLoading.load();
+    while (now > prev && !maxLoading.compare_exchange_weak(prev, now)) {
+    }
+    std::this_thread::sleep_for(hold);
+    --loadingNow;
+    loaded = true;
+    tag = t;
+    ++loadedNow;
+    return true;
+  }
   void release() {
-    if (loaded) ++released;
+    if (loaded) {
+      --loadedNow;
+      ++releases;
+    }
     loaded = false;
   }
+  ~FakeEngine() { release(); }
+  static void Reset() {
+    loadedNow = 0;
+    loadingNow = 0;
+    maxLoading = 0;
+    releases = 0;
+  }
 };
+using Registry = SoEngineRegistry<FakeEngine>;
+
+auto Load(const char* tag, std::chrono::milliseconds hold = std::chrono::milliseconds(0)) {
+  return [tag, hold](FakeEngine& e) { return e.load(tag, hold); };
+}
+auto Fail() {
+  return [](FakeEngine&) { return false; };
+}
 }  // namespace
 
-TEST(Reinit, FirstInitRegistersAndFailedFirstInitLeavesNothing) {
-  SoEngineRegistry<FakeEngine> reg;
-  std::shared_ptr<FakeEngine> loaded;
-  EXPECT_EQ(reg.reinit("a", [](FakeEngine&) { return false; }), SoReinitResult::kFailed);
+TEST(EngineRegistry, FirstInitAndFailedFirstInitLeavesNothing) {
+  FakeEngine::Reset();
+  Registry reg;
+  EXPECT_EQ(reg.reinit("a", Fail()), SoRegistryStatus::kLoadFailed);
   EXPECT_FALSE(reg.registered("a"));
-  EXPECT_EQ(reg.reinit("a", [](FakeEngine& e) { e.loaded = true; e.tag = "one"; return true; }, &loaded),
-            SoReinitResult::kReady);
-  EXPECT_TRUE(reg.registered("a"));
-  ASSERT_NE(reg.get("a"), nullptr);
-  EXPECT_EQ(reg.get("a")->tag, "one");
-  EXPECT_EQ(loaded, reg.get("a"));
+  EXPECT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  auto lease = reg.acquire("a");
+  ASSERT_TRUE(lease);
+  EXPECT_EQ(lease->tag, "one");
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  EXPECT_FALSE(reg.acquire(" ", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kInvalidId);
+  EXPECT_FALSE(reg.acquire("unknown", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  EXPECT_EQ(reg.reinit("", Load("x")), SoRegistryStatus::kInvalidId);
 }
 
-TEST(Reinit, ReleasesTheOldEngineBeforeTheNewOneLoads) {
-  SoEngineRegistry<FakeEngine> reg;
-  reg.reinit("a", [](FakeEngine& e) { e.loaded = true; return true; });
-  const int releasedBefore = FakeEngine::released;
-  int releasedWhenLoading = -1;
-  int liveWhenLoading = -1;
-  std::shared_ptr<FakeEngine> loaded;
-  const auto state = reg.reinit(
-      "a",
-      [&](FakeEngine& e) {
-        releasedWhenLoading = FakeEngine::released;
-        liveWhenLoading = FakeEngine::live;
-        e.loaded = true;
-        return true;
-      },
-      &loaded);
-  EXPECT_EQ(state, SoReinitResult::kReady);
-  // The old engine was already released and gone when the new one loaded: only the new object lives.
-  EXPECT_EQ(releasedWhenLoading, releasedBefore + 1);
-  EXPECT_EQ(liveWhenLoading, 1);
-  EXPECT_EQ(reg.get("a"), loaded);
+TEST(EngineRegistry, ReleasesTheOldEngineBeforeTheNewOneLoads) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  int loadedWhileLoading = -1;
+  ASSERT_EQ(reg.reinit("a",
+                       [&](FakeEngine& e) {
+                         loadedWhileLoading = FakeEngine::loadedNow.load();
+                         return e.load("two");
+                       }),
+            SoRegistryStatus::kOk);
+  EXPECT_EQ(loadedWhileLoading, 0);  // never two models of the id at once
+  EXPECT_EQ(reg.acquire("a")->tag, "two");
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 1);
 }
 
-TEST(Reinit, FailedReinitLeavesTheIdRegisteredButUninitialized) {
-  SoEngineRegistry<FakeEngine> reg;
-  reg.reinit("a", [](FakeEngine& e) { e.loaded = true; return true; });
-  EXPECT_EQ(reg.reinit("a", [](FakeEngine&) { return false; }), SoReinitResult::kFailed);
+TEST(EngineRegistry, FailedReinitLeavesTheIdRegisteredButUninitialized) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.reinit("a", Fail()), SoRegistryStatus::kLoadFailed);
   EXPECT_TRUE(reg.registered("a"));
-  EXPECT_EQ(reg.get("a"), nullptr);
-  EXPECT_EQ(FakeEngine::live, 0);
-  // A later init of the same id works again.
-  EXPECT_EQ(reg.reinit("a", [](FakeEngine& e) { e.loaded = true; return true; }), SoReinitResult::kReady);
-  EXPECT_NE(reg.get("a"), nullptr);
-  // Destroy drops the id, an uninitialized one too.
-  reg.reinit("a", [](FakeEngine&) { return false; });
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  EXPECT_FALSE(reg.acquire("a", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
+  // A second failure keeps it registered; a later init works; destroy drops it.
+  EXPECT_EQ(reg.reinit("a", Fail()), SoRegistryStatus::kLoadFailed);
   EXPECT_TRUE(reg.registered("a"));
-  EXPECT_EQ(reg.remove("a"), nullptr);
+  EXPECT_EQ(reg.reinit("a", Load("three")), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.acquire("a")->tag, "three");
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
   EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kNotFound);
 }
 
-TEST(Reinit, DestroyDuringTheLoadReleasesTheNewEngine) {
-  SoEngineRegistry<FakeEngine> reg;
-  reg.reinit("a", [](FakeEngine& e) { e.loaded = true; return true; });
-  const int releasedBefore = FakeEngine::released;
-  const auto state = reg.reinit("a", [&](FakeEngine& e) {
-    reg.remove("a");
-    e.loaded = true;
-    return true;
+TEST(EngineRegistry, QuiesceRunsAfterClosingAndBeforeTheDrain) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  bool sawClosed = false;
+  ASSERT_EQ(reg.reinit("a", Load("two"), [&] { sawClosed = !reg.acquire("a"); }), SoRegistryStatus::kOk);
+  EXPECT_TRUE(sawClosed);  // no new lease once the re-init started
+  bool removedClosed = false;
+  ASSERT_EQ(reg.remove("a", [&] { removedClosed = !reg.acquire("a"); }), SoRegistryStatus::kOk);
+  EXPECT_TRUE(removedClosed);
+}
+
+// Threaded: two inits of the same id at once. The second is busy at once; never two engines.
+TEST(EngineRegistry, ConcurrentInitOfTheSameIdIsBusy) {
+  FakeEngine::Reset();
+  Registry reg;
+  std::promise<void> loading;
+  std::promise<void> finish;
+  auto first = std::async(std::launch::async, [&] {
+    return reg.reinit("a", [&](FakeEngine& e) {
+      loading.set_value();
+      finish.get_future().wait();
+      return e.load("first");
+    });
   });
-  EXPECT_EQ(state, SoReinitResult::kDestroyed);
-  EXPECT_FALSE(reg.registered("a"));
-  EXPECT_EQ(FakeEngine::released, releasedBefore + 2);  // the old one, then the candidate
+  loading.get_future().wait();
+  EXPECT_EQ(reg.reinit("a", Load("second")), SoRegistryStatus::kBusy);
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kBusy);  // a destroy during the init too
+  finish.set_value();
+  EXPECT_EQ(first.get(), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.acquire("a")->tag, "first");
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 1);
 }
 
-TEST(Reinit, RemoveAllReturnsEverything) {
-  SoEngineRegistry<FakeEngine> reg;
-  reg.reinit("a", [](FakeEngine& e) { e.loaded = true; return true; });
-  reg.reinit("b", [](FakeEngine& e) { e.loaded = true; return true; });
-  auto all = reg.removeAll();
-  EXPECT_EQ(all.size(), 2u);
+// Threaded: a held lease makes the re-init wait; it goes on once the lease ends.
+TEST(EngineRegistry, ReinitWaitsForAHeldLease) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(5000));
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  auto lease = reg.acquire("a");
+  ASSERT_TRUE(lease);
+  std::atomic<bool> loaded{false};
+  auto re = std::async(std::launch::async, [&] {
+    return reg.reinit("a", [&](FakeEngine& e) {
+      loaded = true;
+      return e.load("two");
+    });
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_FALSE(loaded.load());       // waiting for the lease
+  EXPECT_TRUE(lease->loaded);        // the leased engine was not released under the user
+  EXPECT_EQ(lease->tag, "one");
+  EXPECT_FALSE(reg.acquire("a"));    // closing: no new lease meanwhile
+  lease.reset();
+  EXPECT_EQ(re.get(), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.acquire("a")->tag, "two");
+}
+
+// Threaded: a lease that outlives the drain timeout: busy, nothing released or loaded, the old
+// engine stays usable.
+TEST(EngineRegistry, DrainTimeoutIsBusyAndKeepsTheOldEngine) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(100));
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  auto lease = reg.acquire("a");
+  bool loadRan = false;
+  EXPECT_EQ(reg.reinit("a",
+                       [&](FakeEngine& e) {
+                         loadRan = true;
+                         return e.load("two");
+                       }),
+            SoRegistryStatus::kBusy);
+  EXPECT_FALSE(loadRan);
+  EXPECT_TRUE(lease->loaded);
+  EXPECT_EQ(FakeEngine::releases.load(), 0);
+  // The slot is open again: a new lease works, and so does a destroy once the uses ended.
+  auto second = reg.acquire("a");
+  ASSERT_TRUE(second);
+  EXPECT_EQ(second->tag, "one");
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kBusy);  // still leased: busy, kept
+  EXPECT_TRUE(second->loaded);
+  lease.reset();
+  second.reset();
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
+  EXPECT_EQ(FakeEngine::releases.load(), 1);
+}
+
+// Threaded: a destroy while a run holds the engine waits for the run, then releases.
+TEST(EngineRegistry, DestroyDuringUseWaitsForTheUse) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(5000));
+  ASSERT_EQ(reg.reinit("a", Load("one")), SoRegistryStatus::kOk);
+  std::promise<void> using_;
+  std::promise<void> done;
+  std::atomic<bool> releasedDuringUse{false};
+  auto run = std::async(std::launch::async, [&] {
+    auto lease = reg.acquire("a");
+    using_.set_value();
+    for (int i = 0; i < 20; ++i) {
+      if (!lease->loaded) releasedDuringUse = true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    done.get_future().wait();
+  });
+  using_.get_future().wait();
+  auto destroy = std::async(std::launch::async, [&] { return reg.remove("a"); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  done.set_value();
+  run.get();
+  EXPECT_EQ(destroy.get(), SoRegistryStatus::kOk);
+  EXPECT_FALSE(releasedDuringUse.load());
   EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
+}
+
+// Threaded: a failed first init racing a good one of the same id: one is busy, the outcome is
+// either "no id" (the failure ran alone) or the good engine, never a half state.
+TEST(EngineRegistry, FailedFirstInitRacingAGoodOne) {
+  for (int round = 0; round < 50; ++round) {
+    FakeEngine::Reset();
+    Registry reg;
+    std::promise<void> go;
+    std::shared_future<void> start = go.get_future().share();
+    auto bad = std::async(std::launch::async, [&] {
+      start.wait();
+      return reg.reinit("a", Fail());
+    });
+    auto good = std::async(std::launch::async, [&] {
+      start.wait();
+      return reg.reinit("a", Load("good"));
+    });
+    go.set_value();
+    const SoRegistryStatus b = bad.get();
+    const SoRegistryStatus g = good.get();
+    EXPECT_TRUE(b == SoRegistryStatus::kLoadFailed || b == SoRegistryStatus::kBusy) << round;
+    EXPECT_TRUE(g == SoRegistryStatus::kOk || g == SoRegistryStatus::kBusy) << round;
+    auto lease = reg.acquire("a");
+    if (g == SoRegistryStatus::kOk) {
+      // The good init ran last or alone: its engine is there (a failure after it would have
+      // released it; then the id is registered but uninitialized).
+      if (b == SoRegistryStatus::kLoadFailed && !lease) {
+        EXPECT_TRUE(reg.registered("a"));
+      } else {
+        ASSERT_TRUE(lease) << round;
+        EXPECT_EQ(lease->tag, "good");
+      }
+    } else {
+      EXPECT_FALSE(lease) << round;
+    }
+    EXPECT_LE(FakeEngine::loadedNow.load(), 1) << round;
+  }
+}
+
+// Threaded: inits of different ids of one feature load one at a time (the feature load mutex).
+TEST(EngineRegistry, OneLoadAtATimePerFeature) {
+  FakeEngine::Reset();
+  Registry reg;
+  std::vector<std::future<SoRegistryStatus>> inits;
+  for (const char* id : {"a", "b", "c", "d"}) {
+    inits.push_back(std::async(std::launch::async,
+                               [&reg, id] { return reg.reinit(id, Load(id, std::chrono::milliseconds(30))); }));
+  }
+  for (auto& f : inits) EXPECT_EQ(f.get(), SoRegistryStatus::kOk);
+  EXPECT_EQ(FakeEngine::maxLoading.load(), 1);
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 4);
+}
+
+TEST(EngineRegistry, RemoveAllReleasesIdleIds) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(50));
+  ASSERT_EQ(reg.reinit("a", Load("a")), SoRegistryStatus::kOk);
+  ASSERT_EQ(reg.reinit("b", Load("b")), SoRegistryStatus::kOk);
+  ASSERT_EQ(reg.reinit("c", Fail()), SoRegistryStatus::kLoadFailed);
+  auto held = reg.acquire("b");
+  EXPECT_EQ(reg.removeAll(), 1u);  // "b" is still in use and stays
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_TRUE(reg.registered("b"));
+  EXPECT_TRUE(held->loaded);
+  held.reset();
+  EXPECT_EQ(reg.removeAll(), 1u);
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
+}
+
+TEST(EngineRegistry, ALoadThatThrowsLeavesTheSlotUsable) {
+  FakeEngine::Reset();
+  Registry reg;
+  EXPECT_THROW(reg.reinit("a", [](FakeEngine&) -> bool { throw std::runtime_error("boom"); }), std::runtime_error);
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_EQ(reg.reinit("a", Load("ok")), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.acquire("a")->tag, "ok");
 }

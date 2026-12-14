@@ -102,6 +102,25 @@ inline jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
   return map;
 }
 
+/**
+ * Calls `runnable.run()` on this thread (a java.lang.Runnable; null runs nothing): a bridge hook
+ * that native code calls in the middle of an operation, such as the quiesce step of an engine
+ * re-init or destroy (common/init/SoEngineRegistry.h). A Java exception it throws is cleared and
+ * false returned, so the native operation goes on.
+ */
+inline bool JniRunRunnable(JNIEnv* env, jobject runnable) {
+  if (env == nullptr || runnable == nullptr) return true;
+  jclass cls = env->GetObjectClass(runnable);
+  jmethodID run = cls != nullptr ? env->GetMethodID(cls, "run", "()V") : nullptr;
+  if (cls != nullptr) env->DeleteLocalRef(cls);
+  if (run != nullptr) env->CallVoidMethod(runnable, run);
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    return false;
+  }
+  return run != nullptr;
+}
+
 /** Java float[] -> std::vector (null or empty gives an empty vector). */
 inline std::vector<float> CopyFloatArray(JNIEnv* env, jfloatArray arr) {
   std::vector<float> out;

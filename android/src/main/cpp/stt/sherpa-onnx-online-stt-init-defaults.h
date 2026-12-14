@@ -8,14 +8,15 @@
  *
  * Unset rules (a modelingUnit or bpeVocab is trimmed here, once, for both platforms):
  * - a field the caller did not set takes its default;
- * - a number that is not finite takes its default, and so does a negative number where a
- *   negative value has no meaning (every rule time, maxActivePaths, numThreads, dither);
+ * - a negative number where a negative value has no meaning takes its default (every rule time,
+ *   maxActivePaths, numThreads, dither);
  * - rule1/rule2 min trailing silence and rule3 min utterance length of 0 also take the default,
  *   because sherpa-onnx has no "off" for them (a 0 s rule would end a segment on any silence);
  * - an empty or blank string takes its default.
  * Rule times cross the bridge in milliseconds and are converted once here.
  *
  * Errors (ResolveOnlineSttInit returns false with a message naming the option):
+ * - a number that is not finite (the one rule of OptionMap.h);
  * - maxActivePaths and numThreads accept whole numbers only: 1.5 is rejected (no rounding), and
  *   so is a whole number outside the 32-bit range;
  * - a number a float cannot hold (beyond FLT_MAX) is rejected as out of range.
@@ -130,8 +131,13 @@ struct OnlineSttInitSettings {
 
 namespace online_stt_init_detail {
 
-// The scalar rules (Trimmed, TextOr, WholeOr, FloatOr, ...) are shared by every engine init.
-using namespace so_init;
+// The scalar rules are shared by every engine init (common/init/SoInitScalars.h).
+using so_init::FloatOr;
+using so_init::NonNegativeFloatOr;
+using so_init::SecondsOr;
+using so_init::TextOr;
+using so_init::Trimmed;
+using so_init::WholeOr;
 
 inline bool ResolveRule(const char* trailingKey, const char* utteranceKey,
                         const std::optional<bool>& mustContain, const std::optional<double>& trailingMs,

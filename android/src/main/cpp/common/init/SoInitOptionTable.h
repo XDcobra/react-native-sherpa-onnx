@@ -1,19 +1,30 @@
 /**
  * SoInitOptionTable.h
  *
- * Table-driven init scalars: a new option of a feature is one row, not a field in a Parse
- * function plus a line in a Resolve function. A row names the TS key, the request field (what the
- * caller set; nullopt = unset), the settings field (what the engine gets) and the default; the
- * rule of the row's kind lives in SoInitScalars.h. ParseInitRows reads the request from an
- * OptionMap (wrong type = an error naming the key), ResolveInitRows applies the defaults and the
- * range rules. Rules that need more than one field (aliases, a default per model type) stay
- * as a short step in the feature's own Resolve. Header-only.
+ * Table-driven init scalars: a new option of a feature is one row. A row names the public TS key,
+ * the engine config field it writes (straight into the config, no settings copy) and its default;
+ * the rule of the row's kind reads the value through OptionReader (OptionMap.h), so every
+ * message comes from the one rule layer. Header-only.
+ *
+ * Rules (the same for every feature):
+ * - an option the caller did not set (absent) takes the row default;
+ * - a value of the wrong type, not finite, not whole (whole rows) or negative (non-negative
+ *   rows) is kInvalidOption naming the key;
+ * - kCount (a count, rate or size): a whole value below the row minimum takes the default
+ *   (`numThreads: 0` is "the default", as in the inits not migrated yet);
+ * - kText: trimmed; blank takes the default.
+ *
+ * A default that depends on the chosen model (the window of a VAD model kind) is a function of
+ * the feature's context (`Ctx`): ReadInitRows leaves such a field to ApplyDeferredDefaults, which
+ * the feature calls once the model is known. So the rows run before any model I/O (an invalid
+ * option fails fast) and no field needs a "0 = unset" sentinel.
  */
 
 #ifndef SHERPA_ONNX_SO_INIT_OPTION_TABLE_H
 #define SHERPA_ONNX_SO_INIT_OPTION_TABLE_H
 
 #include "OptionMap.h"
+#include "init/SoInitError.h"
 #include "init/SoInitScalars.h"
 
 #include <cstddef>
@@ -23,125 +34,148 @@
 
 namespace sherpaonnx {
 
-enum class InitOptKind {
-  kWhole,              // whole int32; below `minimum` -> default
-  kFloat,              // float, negative kept
-  kNonNegFloat,        // float; negative -> default
-  kClampedNonNegFloat, // float; negative -> 0
-  kSecondsToMs,        // seconds -> whole ms (llround once); negative -> default
+enum class SoInitRowKind {
+  kCount,             // whole int32; below `minimum` -> default
+  kNonNegativeWhole,  // whole int32 >= 0 (durations in ms)
+  kNonNegativeFloat,  // finite float >= 0 (thresholds)
   kBool,
-  kText,               // trimmed; blank -> default
+  kText,              // trimmed; blank -> default
 };
 
-template <class Q, class S>
-struct InitOptRow {
-  InitOptKind kind;
+template <class Config, class Ctx>
+struct SoInitRow {
+  SoInitRowKind kind;
   const char* key;
-  std::optional<double> Q::* num = nullptr;
-  std::optional<bool> Q::* flag = nullptr;
-  std::optional<std::string> Q::* text = nullptr;
-  int32_t S::* i32 = nullptr;
-  float S::* f32 = nullptr;
-  bool S::* b = nullptr;
-  std::string S::* str = nullptr;
-  int32_t minimum = 0;
-  int32_t defaultInt = 0;
-  float defaultFloat = 0.f;
-  bool defaultBool = false;
-  const char* defaultText = "";
+  int32_t Config::* i32;
+  float Config::* f32;
+  bool Config::* b;
+  std::string Config::* str;
+  int32_t minimum;
+  int32_t defaultInt;
+  float defaultFloat;
+  bool defaultBool;
+  const char* defaultText;
+  /** Set: the default depends on the context (ApplyDeferredDefaults); kCount rows only. */
+  int32_t (*defaultIntOf)(const Ctx&);
 };
 
-template <class Q, class S>
-InitOptRow<Q, S> WholeRow(const char* key, std::optional<double> Q::* q, int32_t S::* s, int32_t minimum,
-                          int32_t dflt) {
-  InitOptRow<Q, S> r{InitOptKind::kWhole, key};
-  r.num = q;
-  r.i32 = s;
-  r.minimum = minimum;
-  r.defaultInt = dflt;
-  return r;
-}
+/** The row factories of a feature (Config = its engine config, Ctx = what a deferred default reads). */
+template <class Config, class Ctx>
+struct SoInitRows {
+  using Row = SoInitRow<Config, Ctx>;
 
-template <class Q, class S>
-InitOptRow<Q, S> FloatRow(InitOptKind kind, const char* key, std::optional<double> Q::* q, float S::* s,
-                          float dflt) {
-  InitOptRow<Q, S> r{kind, key};
-  r.num = q;
-  r.f32 = s;
-  r.defaultFloat = dflt;
-  return r;
-}
-
-template <class Q, class S>
-InitOptRow<Q, S> SecondsToMsRow(const char* key, std::optional<double> Q::* q, int32_t S::* s,
-                                int32_t defaultMs) {
-  InitOptRow<Q, S> r{InitOptKind::kSecondsToMs, key};
-  r.num = q;
-  r.i32 = s;
-  r.defaultInt = defaultMs;
-  return r;
-}
-
-template <class Q, class S>
-InitOptRow<Q, S> BoolRow(const char* key, std::optional<bool> Q::* q, bool S::* s, bool dflt) {
-  InitOptRow<Q, S> r{InitOptKind::kBool, key};
-  r.flag = q;
-  r.b = s;
-  r.defaultBool = dflt;
-  return r;
-}
-
-template <class Q, class S>
-InitOptRow<Q, S> TextRow(const char* key, std::optional<std::string> Q::* q, std::string S::* s,
-                         const char* dflt) {
-  InitOptRow<Q, S> r{InitOptKind::kText, key};
-  r.text = q;
-  r.str = s;
-  r.defaultText = dflt;
-  return r;
-}
-
-/** Reads every row's key from `reader` into `*q`; the caller checks reader.ok() once. */
-template <class Q, class S, size_t N>
-void ParseInitRows(const InitOptRow<Q, S> (&rows)[N], OptionReader& reader, Q* q) {
-  for (const auto& row : rows) {
-    if (row.num) q->*row.num = reader.num(row.key);
-    else if (row.flag) q->*row.flag = reader.boolean(row.key);
-    else if (row.text) q->*row.text = reader.str(row.key);
+  static constexpr Row Count(const char* key, int32_t Config::* field, int32_t minimum, int32_t dflt) {
+    Row r{};
+    r.kind = SoInitRowKind::kCount;
+    r.key = key;
+    r.i32 = field;
+    r.minimum = minimum;
+    r.defaultInt = dflt;
+    return r;
   }
-}
+  static constexpr Row CountOf(const char* key, int32_t Config::* field, int32_t minimum,
+                               int32_t (*dfltOf)(const Ctx&)) {
+    Row r = Count(key, field, minimum, 0);
+    r.defaultIntOf = dfltOf;
+    return r;
+  }
+  static constexpr Row NonNegativeWhole(const char* key, int32_t Config::* field, int32_t dflt) {
+    Row r{};
+    r.kind = SoInitRowKind::kNonNegativeWhole;
+    r.key = key;
+    r.i32 = field;
+    r.defaultInt = dflt;
+    return r;
+  }
+  static constexpr Row NonNegativeFloat(const char* key, float Config::* field, float dflt) {
+    Row r{};
+    r.kind = SoInitRowKind::kNonNegativeFloat;
+    r.key = key;
+    r.f32 = field;
+    r.defaultFloat = dflt;
+    return r;
+  }
+  static constexpr Row Bool(const char* key, bool Config::* field, bool dflt) {
+    Row r{};
+    r.kind = SoInitRowKind::kBool;
+    r.key = key;
+    r.b = field;
+    r.defaultBool = dflt;
+    return r;
+  }
+  static constexpr Row Text(const char* key, std::string Config::* field, const char* dflt) {
+    Row r{};
+    r.kind = SoInitRowKind::kText;
+    r.key = key;
+    r.str = field;
+    r.defaultText = dflt;
+    return r;
+  }
 
-/** Applies the defaults and range rules of every row; false with `*error` set on the first error. */
-template <class Q, class S, size_t N>
-bool ResolveInitRows(const InitOptRow<Q, S> (&rows)[N], const Q& q, S* s, std::string* error) {
-  for (const auto& row : rows) {
+  // The rows every engine shares (same key, same rule).
+  static constexpr Row NumThreads(int32_t Config::* field, int32_t dflt) {
+    return Count("numThreads", field, 1, dflt);
+  }
+  static constexpr Row Provider(std::string Config::* field, const char* dflt) {
+    return Text("provider", field, dflt);
+  }
+  static constexpr Row Debug(bool Config::* field, bool dflt) { return Bool("debug", field, dflt); }
+};
+
+/** Bit i set: rows[i] waits for ApplyDeferredDefaults. */
+using SoInitDeferred = uint64_t;
+
+/**
+ * Reads every row from `options` into `*config` (the set values and the constant defaults).
+ * Returns kInvalidOption naming the key of the first invalid value; `*deferred` gets the rows
+ * whose default waits for the context. Keys no row names are ignored.
+ */
+template <class Config, class Ctx, size_t N>
+SoInitError ReadInitRows(const SoInitRow<Config, Ctx> (&rows)[N], const OptionMap& options, Config* config,
+                         SoInitDeferred* deferred) {
+  static_assert(N <= 64, "SoInitDeferred holds 64 rows");
+  OptionReader r(options);
+  SoInitDeferred later = 0;
+  for (size_t i = 0; i < N; ++i) {
+    const SoInitRow<Config, Ctx>& row = rows[i];
     switch (row.kind) {
-      case InitOptKind::kWhole:
-        if (!so_init::WholeOr(row.key, q.*row.num, row.minimum, row.defaultInt, &(s->*row.i32), error)) return false;
-        break;
-      case InitOptKind::kFloat:
-        if (!so_init::FloatOr(row.key, q.*row.num, row.defaultFloat, &(s->*row.f32), error)) return false;
-        break;
-      case InitOptKind::kNonNegFloat:
-        if (!so_init::NonNegativeFloatOr(row.key, q.*row.num, row.defaultFloat, &(s->*row.f32), error)) return false;
-        break;
-      case InitOptKind::kClampedNonNegFloat:
-        if (!so_init::ClampedNonNegativeFloatOr(row.key, q.*row.num, row.defaultFloat, &(s->*row.f32), error)) {
-          return false;
+      case SoInitRowKind::kCount: {
+        const std::optional<int32_t> v = r.int32(row.key);
+        if (v.has_value() && *v >= row.minimum) {
+          config->*row.i32 = *v;
+        } else if (row.defaultIntOf != nullptr) {
+          later |= SoInitDeferred{1} << i;
+        } else {
+          config->*row.i32 = row.defaultInt;
         }
         break;
-      case InitOptKind::kSecondsToMs:
-        if (!so_init::SecondsToMsOr(row.key, q.*row.num, row.defaultInt, &(s->*row.i32), error)) return false;
+      }
+      case SoInitRowKind::kNonNegativeWhole:
+        config->*row.i32 = r.int32(row.key, /*nonNegative=*/true).value_or(row.defaultInt);
         break;
-      case InitOptKind::kBool:
-        s->*row.b = (q.*row.flag).value_or(row.defaultBool);
+      case SoInitRowKind::kNonNegativeFloat:
+        config->*row.f32 = r.float32(row.key, /*nonNegative=*/true).value_or(row.defaultFloat);
         break;
-      case InitOptKind::kText:
-        s->*row.str = so_init::TextOr(q.*row.text, row.defaultText);
+      case SoInitRowKind::kBool:
+        config->*row.b = r.boolean(row.key).value_or(row.defaultBool);
+        break;
+      case SoInitRowKind::kText:
+        config->*row.str = so_init::TextOr(r.str(row.key), row.defaultText);
         break;
     }
+    if (!r.ok()) return SoInitError::Invalid(r.errorKey(), r.error());
   }
-  return true;
+  *deferred = later;
+  return {};
+}
+
+/** Fills the deferred rows from the context (the chosen model). */
+template <class Config, class Ctx, size_t N>
+void ApplyDeferredDefaults(const SoInitRow<Config, Ctx> (&rows)[N], SoInitDeferred deferred, const Ctx& ctx,
+                           Config* config) {
+  for (size_t i = 0; i < N; ++i) {
+    if ((deferred >> i) & 1u) config->*rows[i].i32 = rows[i].defaultIntOf(ctx);
+  }
 }
 
 }  // namespace sherpaonnx

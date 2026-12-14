@@ -46,8 +46,7 @@ VadValidationResult ValidateVadPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = FormatMissingRequiredKeys(
-            std::string("VAD ") + VadModelKindDisplayName(kind), modelDir, result.missingRequired);
+        result.error = FormatMissingRequiredKeys(VadModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }

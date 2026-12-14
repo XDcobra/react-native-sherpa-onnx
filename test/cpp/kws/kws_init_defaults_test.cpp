@@ -56,20 +56,20 @@ TEST(KwsInitDefaults, CallerValuesWin) {
   EXPECT_TRUE(s.debug);
 }
 
-TEST(KwsInitDefaults, NonFiniteBelowMinimumAndBlankAreUnset) {
+TEST(KwsInitDefaults, NonFiniteIsRejectedBelowMinimumAndBlankAreUnset) {
+  // One non-finite rule for every init (OptionMap.h option_rule): a set value that is not finite
+  // is an error naming the key, never a silent default.
+  const char* keys[] = {"keywordsScore", "keywordsThreshold", "numTrailingBlanks", "maxActivePaths", "numThreads"};
   for (double bad : {kNaN, kInf, -kInf}) {
-    KwsInitRequest q;
-    q.keywordsScore = bad;
-    q.keywordsThreshold = bad;
-    q.numTrailingBlanks = bad;
-    q.maxActivePaths = bad;
-    q.numThreads = bad;
-    const KwsInitSettings s = Resolve(q);
-    EXPECT_FLOAT_EQ(s.keywordsScore, 1.5f) << bad;
-    EXPECT_FLOAT_EQ(s.keywordsThreshold, 0.25f) << bad;
-    EXPECT_EQ(s.numTrailingBlanks, 2) << bad;
-    EXPECT_EQ(s.maxActivePaths, 4) << bad;
-    EXPECT_EQ(s.numThreads, 1) << bad;
+    for (int field = 0; field < 5; ++field) {
+      KwsInitRequest q;
+      if (field == 0) q.keywordsScore = bad;
+      if (field == 1) q.keywordsThreshold = bad;
+      if (field == 2) q.numTrailingBlanks = bad;
+      if (field == 3) q.maxActivePaths = bad;
+      if (field == 4) q.numThreads = bad;
+      EXPECT_EQ(ResolveError(q), std::string("option '") + keys[field] + "' must be a finite number") << bad;
+    }
   }
   KwsInitRequest q;
   q.numThreads = 0;

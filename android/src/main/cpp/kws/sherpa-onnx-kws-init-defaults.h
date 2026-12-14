@@ -7,9 +7,10 @@
  * drift. The TS docs (kws/types.ts) state the same values; a jest guard compares them with this
  * file. Header-only.
  *
- * Unset rules: a value the caller did not set, or that is not finite, takes its default; so does
- * a numThreads below 1 and an empty or blank provider. A whole-number option (numTrailingBlanks,
- * maxActivePaths, numThreads) that is not a whole number inside the 32-bit range is rejected.
+ * Unset rules: a value the caller did not set takes its default; so does a numThreads below 1 and
+ * an empty or blank provider. A number that is not finite is rejected (the one rule of
+ * OptionMap.h), and so is a whole-number option (numTrailingBlanks, maxActivePaths, numThreads)
+ * that is not a whole number inside the 32-bit range.
  * keywordsScore and keywordsThreshold are passed through as given (a negative score is valid).
  */
 

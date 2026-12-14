@@ -1,13 +1,12 @@
 /**
  * SoInitScalars.h
  *
- * The scalar rules every engine init shares, written once: trimming, the unset rule ("a value the
- * caller did not set, or that is not usable, takes the default"), the whole-number rule and the
- * float range rule. The per-feature Resolve*Init functions (online STT, KWS, VAD, ...) and the
- * option table (SoInitOptionTable.h) call these, so the bridges (Kotlin, ObjC++) hold no clamp.
- * Header-only.
+ * The string helpers of every engine init and the scalar helpers of the inits that read a request
+ * struct of optionals (online STT, KWS) instead of the option table (SoInitOptionTable.h). Both
+ * apply the one rule layer of OptionMap.h (option_rule): one message per condition, one
+ * non-finite rule. Header-only.
  *
- * - A number that is unset or not finite gives the default.
+ * - An unset number gives the default; a number the caller set that is not finite is an error.
  * - A whole-number option below its minimum gives the default; one that is not whole (1.5) or
  *   outside the 32-bit range is an error naming the key (no rounding, no truncation).
  * - A float option beyond FLT_MAX is an error naming the key.
@@ -19,7 +18,6 @@
 
 #include "OptionMap.h"
 
-#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -48,94 +46,56 @@ inline std::string TextOr(const std::optional<std::string>& v, const char* fallb
   return t.has_value() ? *t : std::string(fallback);
 }
 
-/** A finite number >= `minimum`, else nullopt (unset). */
-inline std::optional<double> Usable(const std::optional<double>& v, double minimum) {
-  if (!v.has_value() || !std::isfinite(*v) || *v < minimum) return std::nullopt;
-  return v;
-}
-
-inline std::string OutOfRange(const char* key) { return std::string("option '") + key + "' is out of range"; }
-
-/** A whole-number option: unset, not finite or below `minimum` gives `fallback`; a non-whole one is an error. */
+/** A whole-number option: unset or below `minimum` gives `fallback`; not finite or not whole is an error. */
 inline bool WholeOr(const char* key, const std::optional<double>& v, int32_t minimum, int32_t fallback,
                     int32_t* out, std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
+  if (!v.has_value()) {
     *out = fallback;
     return true;
   }
-  if (!IsWholeInt32(*v)) {
-    *error = std::string("option '") + key + "' must be a whole number in the 32-bit range";
-    return false;
-  }
+  if (!option_rule::CheckNumber(key, *v, /*whole=*/true, /*nonNegative=*/false, error)) return false;
   *out = *v < static_cast<double>(minimum) ? fallback : static_cast<int32_t>(*v);
   return true;
 }
 
-/** A float option that keeps negative values: unset or not finite gives `fallback`. */
+/** A float option that keeps negative values: unset gives `fallback`; not finite is an error. */
 inline bool FloatOr(const char* key, const std::optional<double>& v, float fallback, float* out,
                     std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
+  if (!v.has_value()) {
     *out = fallback;
     return true;
   }
-  if (!FitsFloat(*v)) {
-    *error = OutOfRange(key);
-    return false;
-  }
+  if (!option_rule::CheckNumber(key, *v, /*whole=*/false, /*nonNegative=*/false, error)) return false;
   *out = static_cast<float>(*v);
   return true;
 }
 
-/** A float option that needs >= 0: unset, not finite or negative gives `fallback`. */
+/** A float option that needs >= 0: unset or negative gives `fallback`; not finite is an error. */
 inline bool NonNegativeFloatOr(const char* key, const std::optional<double>& v, float fallback,
                                float* out, std::string* error) {
-  return FloatOr(key, Usable(v, 0.0), fallback, out, error);
-}
-
-/** A float option clamped up to 0: unset or not finite gives `fallback`, a negative one 0. */
-inline bool ClampedNonNegativeFloatOr(const char* key, const std::optional<double>& v, float fallback,
-                                      float* out, std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
+  if (v.has_value() && std::isfinite(*v) && *v < 0.0) {
     *out = fallback;
     return true;
   }
-  return FloatOr(key, std::optional<double>(*v < 0.0 ? 0.0 : *v), fallback, out, error);
+  return FloatOr(key, v, fallback, out, error);
 }
 
-/** Rule time in ms -> seconds; unset, negative, not finite (and 0 when `zeroIsUnset`) gives `fallback`. */
+/** Rule time in ms -> seconds: unset, negative (and 0 when `zeroIsUnset`) gives `fallback`; not finite is an error. */
 inline bool SecondsOr(const char* key, const std::optional<double>& ms, float fallback, bool zeroIsUnset,
                       float* out, std::string* error) {
-  const std::optional<double> u = Usable(ms, 0.0);
-  if (!u.has_value() || (zeroIsUnset && *u <= 0.0)) {
+  if (ms.has_value() && !option_rule::CheckNumber(key, *ms, /*whole=*/false, /*nonNegative=*/false, error)) {
+    return false;
+  }
+  if (!ms.has_value() || *ms < 0.0 || (zeroIsUnset && *ms == 0.0)) {
     *out = fallback;
     return true;
   }
-  const double seconds = *u / 1000.0;
+  const double seconds = *ms / 1000.0;
   if (!FitsFloat(seconds)) {
-    *error = OutOfRange(key);
+    *error = option_rule::OutOfRange(key);
     return false;
   }
   *out = static_cast<float>(seconds);
-  return true;
-}
-
-/**
- * Seconds -> whole milliseconds (rounded to nearest, once): unset, negative or not finite gives
- * `fallbackMs`; a value that does not fit 32 bits is an error.
- */
-inline bool SecondsToMsOr(const char* key, const std::optional<double>& seconds, int32_t fallbackMs,
-                          int32_t* out, std::string* error) {
-  const std::optional<double> u = Usable(seconds, 0.0);
-  if (!u.has_value()) {
-    *out = fallbackMs;
-    return true;
-  }
-  const double ms = std::round(*u * 1000.0);
-  if (!IsWholeInt32(ms)) {
-    *error = OutOfRange(key);
-    return false;
-  }
-  *out = static_cast<int32_t>(ms);
   return true;
 }
 
