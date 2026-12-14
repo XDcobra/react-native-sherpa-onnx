@@ -317,6 +317,8 @@ Each feature doc has the full per-`modelType` table. Summary of where to look:
 
 **How native detection picks files:** scans the resolved directory recursively, maps filenames to engine roles, lists all matching families in `detectedModels`, then validates the highest-probability one as `modelType`. Same rules as `create*` with `modelType: 'auto'`.
 
+**`modelType` strings:** every model kind has one canonical lower-case string (`tone_ctc`, `3d-speaker`, `silero_vad`, ...). Native code reads a `modelType` input the same way for every feature: surrounding whitespace is ignored, letters are case-insensitive, and a few aliases are accepted (`ctc` for `zipformer_ctc`, `3dspeaker` for `3d-speaker`, `offline` / `online` for the two punctuation kinds). Results always carry the canonical string, and a type the native side does not know is rejected there (the detect or validate error), not by a second list in Kotlin or Swift.
+
 ---
 
 ## Unified detector order
