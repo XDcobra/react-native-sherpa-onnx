@@ -1,6 +1,6 @@
 # Execution Providers
 
-Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Android), XNNPACK (iOS, where the build has it) and QNN (Qualcomm NPU, probe only). The SDK gives you the tools: a provider request for every engine, a report of what was tried, typed errors and device probes. Which provider is worth using for which model is your app's decision.
+Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Android), XNNPACK (iOS, where the build has it) and QNN (Qualcomm NPU, device and runtime probes only). The SDK gives you the tools: a provider request for every engine, a report of what was tried, typed errors and device probes. Which provider is worth using for which model is your app's decision.
 
 **Import path:** `react-native-sherpa-onnx/provider`. For a one-shot native init smoke test, use `testSherpaInit` from `react-native-sherpa-onnx`.
 
@@ -24,7 +24,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
   - [getAvailableProviders()](#getavailableproviders)
   - [AccelerationSupport](#accelerationsupport)
 - [Limits](#limits)
-- [QNN Runtime Library Setup](#qnn-runtime-library-setup)
+- [QNN status and runtime libraries](#qnn-status-and-runtime-libraries)
 - [Detailed Examples](#detailed-examples)
 - [Troubleshooting](#troubleshooting)
 - [Contributor notes](#contributor-notes)
@@ -40,7 +40,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
 | `coreml` | iOS 15.1+ | yes | `getCoreMlSupport` |
 | `nnapi` | Android API 27+ | yes | `getNnapiSupport` |
 | `xnnpack` | Android and iOS, wherever the ONNX Runtime build lists it | yes | `getXnnpackSupport` |
-| `qnn` | Android, Qualcomm SM8xxx | never creates an engine: in the sherpa-onnx speech recognizers that have a QNN implementation the attempt always ends `failed` / `create_failed`, because the sherpa-onnx C API carries no QNN configuration (no backend library) and sherpa-onnx rejects `qnn` without one; the error text is generic and the sherpa-onnx log names the cause. `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
+| `qnn` | Android, Qualcomm Snapdragon with a Hexagon HTP | never creates an engine yet: in the sherpa-onnx speech recognizers that have a QNN implementation the attempt always ends `failed` / `create_failed`, because the sherpa-onnx C API the SDK links carries no QNN configuration (no backend library) and sherpa-onnx rejects `qnn` without one; the error text is generic and the sherpa-onnx log names the cause. `unavailable` / `not_compiled` in the other engines and in the SDK's own sessions. See [QNN status](#qnn-status-and-runtime-libraries) | `getQnnSupport` (probes ONNX Runtime's QNN EP only) |
 
 ```mermaid
 flowchart LR
@@ -333,7 +333,7 @@ function getQnnSupport(modelBase64?: string, provider?: string): Promise<Acceler
 const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
 ```
 
-Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a device with a Qualcomm SM8xxx SoC, the QNN runtime libraries ([setup](#qnn-runtime-library-setup)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
 
 ---
 
@@ -347,7 +347,7 @@ function getDeviceQnnSoc(): Promise<{ soc: string | null; isSupported: boolean }
 const { soc, isSupported } = await getDeviceQnnSoc(); // e.g. { soc: 'SM8850', isSupported: true }
 ```
 
-Returns the device SoC identifier on Android 12+. `isSupported` is `true` for SM8xxx SoCs. iOS and older Android return `{ soc: null, isSupported: false }`. Use `soc` for display and `isSupported` to pick QNN models in the download manager.
+Returns the raw SoC model string (`Build.SOC_MODEL`) on Android 12+. `isSupported` is only a name check (`SM8` plus three digits): it does not look at the manufacturer, does not know which Hexagon generation the chip has and can be wrong for chips without an HTP or without model packs. iOS and older Android return `{ soc: null, isSupported: false }`. Use `soc` for display only; do not use `isSupported` to choose QNN models.
 
 ---
 
@@ -433,33 +433,16 @@ Acceleration comes with limits no API can remove. The SDK reports what it can se
 
 ---
 
-## QNN Runtime Library Setup
+## QNN status and runtime libraries
 
-QNN requires Qualcomm's runtime shared libraries at a specific path on device. The SDK looks for them in the app's native library directory.
+What works today, and what does not:
 
-**Directory listing (typical files):**
-
-```
-libQnnHtp.so
-libQnnHtpV75Stub.so (or V73, V68 — depends on SoC)
-libQnnSystem.so
-libQnnHtpPrepare.so
-libQnnHtpProfilingReader.so (optional)
-```
-
-**Setup approaches:**
-
-1. **Download Manager** — Download the `Qnn` model category which includes the runtime libs:
-   ```typescript
-   import { ModelCategory, downloadModel } from 'react-native-sherpa-onnx/download';
-   await downloadModel(ModelCategory.Qnn, 'qnn-libs-sm8xxx');
-   ```
-
-2. **Bundle in APK** — Place `.so` files in `android/app/src/main/jniLibs/arm64-v8a/`
-
-3. **Manual extraction** — Extract from the Qualcomm AI Engine Direct SDK
-
-**License compliance:** QNN runtime libraries are subject to Qualcomm's license terms. Ensure your distribution complies with the applicable license.
+- **Probes only.** `getQnnSupport` tests ONNX Runtime's QNN execution provider with a test model. It does not test the QNN path that the sherpa-onnx speech recognizers use.
+- **No engine runs on QNN yet.** A `'qnn'` entry in a provider list always ends `failed` / `create_failed` in the sherpa-onnx recognizers (see the table above). Put `'cpu'` after it in a list, or leave it out.
+- **The SDK ships no QNN runtime libraries.** The Qualcomm libraries (`libQnnHtp.so`, `libQnnSystem.so`, the per-generation `libQnnHtpV<nn>Stub.so` and the DSP-side `libQnnHtpV<nn>Skel.so`) are under Qualcomm's licence. The SDK neither bundles nor downloads them. The Download Manager's `Qnn` category lists model packs only, never libraries.
+- **Do not download the libraries at run time.** Native code fetched after install is against the policy of common app stores. Your app ships the libraries with its own package.
+- **Context-binary packs do not need `libQnnHtpPrepare.so`.** That library (about 80 MiB) is only for building graphs on the device.
+- **A QNN model pack is built for one SoC.** A pack for another SoC or a different QNN version does not run.
 
 ---
 
@@ -500,19 +483,13 @@ for (const a of stt.providerAttempts) {
 }
 ```
 
-### Check QNN SoC and show in UI
+### Check the QNN SoC name
 
 ```typescript
-import { getDeviceQnnSoc, getQnnSupport } from 'react-native-sherpa-onnx/provider';
+import { getDeviceQnnSoc } from 'react-native-sherpa-onnx/provider';
 
-const { soc, isSupported } = await getDeviceQnnSoc();
-
-if (isSupported) {
-  const qnn = await getQnnSupport();
-  console.log(`SoC: ${soc}, QNN ready: ${qnn.canInit}`);
-} else {
-  console.log('QNN not supported on this device');
-}
+const { soc } = await getDeviceQnnSoc();
+console.log(`SoC model: ${soc ?? 'unknown'}`); // display only
 ```
 
 ---
@@ -528,11 +505,11 @@ if (isSupported) {
 | `canInit` false for NNAPI | Read `reason`: `os_version` below Android API 27; `no_nodes` when the model's operators are not supported; test with `modelBase64` of your actual model |
 | `canInit` false with `reason: 'no_nodes'` | The session built but the provider took no node (ONNX Runtime ran everything on cpu); the provider does not help this model |
 | `canInit` false with `reason: 'output_mismatch'` | The provider's output differs from cpu's beyond half-precision tolerance; validate the model's output on that provider before you enable it |
-| `canInit` false for QNN | Check that the QNN runtime `.so` files are in jniLibs and the SoC is SM8xxx |
+| `canInit` false for QNN | The device needs a Qualcomm Snapdragon with a Hexagon HTP and the QNN runtime libraries from your own app package; the SDK ships none. `getQnnSupport` only tests ONNX Runtime's QNN EP |
 | Provider not in `getAvailableProviders()` | The execution provider was not compiled into the ONNX Runtime build (the names are lower case: `xnnpack`, not `XnnpackExecutionProvider`) |
 | `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime.so` must come from the `com.xdcobra.sherpa:onnxruntime` release the SDK was built against (the sherpa-onnx AAR does not ship it). Clean and rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
 | Core ML `hasAccelerator` false on the Simulator | The Simulator has no Neural Engine and does not predict device behaviour; test on a physical device |
-| QNN models crash | Re-export the QNN context binary for the exact SoC family; mismatched HTP versions crash |
+| A QNN model pack fails to load | A pack is built for one SoC and one QNN version; a pack for another SoC or an older runtime does not run. A `'qnn'` provider entry in a sherpa-onnx recognizer ends `create_failed` today |
 
 **Unsupported hardware:** Rockchip RK35xx has no QNN or NNAPI acceleration; Ascend NPUs are not supported by ONNX Runtime mobile.
 

@@ -348,7 +348,7 @@ When you **know** the target feature, use that feature's `detect*Model` — avoi
 
 ## QNN and ModelCategory
 
-QNN release packs are **STT** models with a specific naming convention. Unified detect sets:
+QNN release packs are **STT** models with a specific naming convention. A pack is built for one SoC, and the SDK does not run QNN packs yet (see [Execution providers](execution-providers.md#qnn-status-and-runtime-libraries)). Unified detect sets:
 
 - `category: ModelCategory.Stt`
 - `supportsQnn: true` when the asset name matches the QNN binary pattern (`isQnnModelName`)
@@ -558,5 +558,5 @@ The download module uses unified batch detection internally. App catalog code sh
 - [Model languages](model-languages.md) — language pickers
 - [Ship model delivery (PAD & ODR)](model-delivery-pad-odr.md)
 - [Memory & models](memory-and-models.md) — detect before heavy init
-- [Execution providers](execution-providers.md) — QNN setup after identifying QNN packs
+- [Execution providers](execution-providers.md) — what QNN does and does not do today
 - [File I/O](fileio.md) — `FileSource` type reference
