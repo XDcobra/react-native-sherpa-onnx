@@ -100,6 +100,7 @@ import { createTts } from 'react-native-sherpa-onnx/tts';
 import {
   createStreamingStt,
   createStt,
+  detectSttModel,
   type SttConcreteModelType,
   type SttCustomConfig,
 } from 'react-native-sherpa-onnx/stt';
@@ -4744,8 +4745,8 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
  *   engine and it transcribes the clip;
  * - an empty block `whisper: {}` is the same as none (the transcript equals a run without a block);
  * - a value of the wrong type, an integer option that is not a whole number (1.5), a whole number
- *   outside the 32-bit range and an array value reject the init with `STT_INIT_FAILED` that names
- *   the key.
+ *   outside the 32-bit range and an array value reject the init with `STT_INVALID_ARGUMENT` that
+ *   names the key.
  * The large-number row is a smoke test only (the engine accepts it and runs): that the value arrives
  * unchanged is proven by the host test `stt_model_options_host_test` (seed 123456789).
  */
@@ -4820,7 +4821,7 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
   cases.push({
     name: 'stt_model_options_wrong_type_rejects_the_init',
     ok:
-      wrongType.code === 'STT_INIT_FAILED' &&
+      wrongType.code === 'STT_INVALID_ARGUMENT' &&
       wrongType.message.includes('tailPaddings'),
     ...wrongType,
   });
@@ -4828,7 +4829,7 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
   cases.push({
     name: 'stt_model_options_fractional_integer_rejects_the_init',
     ok:
-      fractional.code === 'STT_INIT_FAILED' &&
+      fractional.code === 'STT_INVALID_ARGUMENT' &&
       fractional.message.includes('tailPaddings') &&
       fractional.message.includes('must be a whole number'),
     ...fractional,
@@ -4837,7 +4838,7 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
   cases.push({
     name: 'stt_model_options_array_value_rejects_the_init',
     ok:
-      arrayValue.code === 'STT_INIT_FAILED' &&
+      arrayValue.code === 'STT_INVALID_ARGUMENT' &&
       arrayValue.message.includes('language') &&
       arrayValue.message.includes('unsupported value type'),
     ...arrayValue,
@@ -4846,7 +4847,7 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
   cases.push({
     name: 'stt_model_options_out_of_range_rejects_the_init',
     ok:
-      outOfRange.code === 'STT_INIT_FAILED' &&
+      outOfRange.code === 'STT_INVALID_ARGUMENT' &&
       outOfRange.message.includes('tailPaddings'),
     ...outOfRange,
   });
@@ -5005,6 +5006,314 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
     ok: kwsFractional === 'KWS_INVALID_ARGUMENT',
     result: kwsFractional,
   });
+  return cases;
+}
+
+/**
+ * The shared STT init (one C++ resolve and two lease registries, offline and streaming, for both
+ * platforms), on the bundled Whisper tiny (offline) and the streaming zipformer:
+ * - an init with no option, and with every public option set once (a negative `hotwordsScore`
+ *   passes through), loads;
+ * - an option that is not usable (not whole, negative dither) rejects with `STT_INVALID_ARGUMENT`;
+ * - a re-init with an invalid option keeps the old engine usable (resolved before any release);
+ * - a re-init whose load fails releases first and leaves the id without an engine: every use
+ *   (`setSttConfig`, `transcribe`, a live start, a streaming pipeline start) answers
+ *   `STT_INSTANCE_NOT_FOUND` (the streaming start no longer `STT_PIPELINE_INSTANCE_NOT_FOUND`),
+ *   and a later successful init of the same id works again;
+ * - a blank id is `STT_INVALID_ARGUMENT`, an unknown id `STT_INSTANCE_NOT_FOUND`.
+ * The same codes on both platforms. The QNN rows (`qnn_engine_*`) keep their expectations.
+ */
+async function sttInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const offlineSource = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const streamingPath = `${baseDir()}/../provider-models/${STREAMING_STT_DEFAULTS_MODEL}`;
+  const streamingSource: FileSource = (await exists(streamingPath).catch(
+    () => false
+  ))
+    ? { kind: 'fs', path: streamingPath }
+    : getBundledModelFileSource(STREAMING_STT_DEFAULTS_MODEL);
+
+  const load = async (name: string, extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createStt>> | undefined;
+    try {
+      engine = await createStt({
+        modelSource: offlineSource,
+        quantization: 'int8',
+        ...extra,
+      } as Parameters<typeof createStt>[0]);
+      cases.push({ name, ok: true });
+    } catch (e) {
+      cases.push({
+        name,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const rejects = async (
+    name: string,
+    create: () => Promise<{ destroy(): Promise<void> }>,
+    expected: string
+  ) => {
+    let code = 'resolved';
+    let engine: { destroy(): Promise<void> } | undefined;
+    try {
+      engine = await create();
+    } catch (e) {
+      code = codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({ name, ok: code === expected, got: code });
+  };
+
+  await load('stt_init_defaults_loads', {});
+  const options: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['hotwords_score_negative', { hotwordsScore: -1.5 }],
+    ['dither', { dither: 0.5 }],
+  ];
+  for (const [name, extra] of options) {
+    await load(`stt_init_option_${name}_loads`, extra);
+  }
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['negative_dither', { dither: -1 }],
+  ];
+  for (const [name, extra] of invalid) {
+    await rejects(
+      `stt_init_${name}_rejects`,
+      () =>
+        createStt({
+          modelSource: offlineSource,
+          quantization: 'int8',
+          ...extra,
+        } as Parameters<typeof createStt>[0]),
+      'STT_INVALID_ARGUMENT'
+    );
+  }
+  for (const [name, extra] of [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['negative_dither', { dither: -1 }],
+  ] as Array<[string, Record<string, unknown>]>) {
+    await rejects(
+      `stt_stream_init_${name}_rejects`,
+      () =>
+        createStreamingStt({
+          modelSource: streamingSource,
+          modelType: 'auto',
+          ...extra,
+        } as Parameters<typeof createStreamingStt>[0]),
+      'STT_INVALID_ARGUMENT'
+    );
+  }
+
+  // Offline re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
+  let engine: Awaited<ReturnType<typeof createStt>> | undefined;
+  try {
+    const detected = await detectSttModel(offlineSource, {
+      modelType: 'auto',
+      quantization: 'int8',
+    });
+    const modelPaths = detected.paths;
+    engine = await createStt({
+      modelSource: offlineSource,
+      quantization: 'int8',
+    });
+    const id = engine.instanceId;
+    const custom = (paths: Record<string, string>, extra = {}) => ({
+      initMode: 'custom',
+      modelType: 'whisper',
+      modelPaths: paths,
+      ...extra,
+    });
+    const invalidReinit = await outcome(
+      native.initializeStt(id, custom(modelPaths ?? {}, { numThreads: 1.5 }))
+    );
+    const keptAfterInvalid = await outcome(native.setSttConfig(id, {}));
+    cases.push({
+      name: 'stt_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'STT_INVALID_ARGUMENT' &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      native.initializeStt(
+        id,
+        custom({
+          whisperEncoder: '/nonexistent/stt-reinit-check/encoder.onnx',
+          whisperDecoder: '/nonexistent/stt-reinit-check/decoder.onnx',
+          tokens: '/nonexistent/stt-reinit-check/tokens.txt',
+        })
+      )
+    );
+    const config = await outcome(native.setSttConfig(id, {}));
+    const run = await outcome(
+      native.transcribe(id, 'off_missing', 'txt_off_missing')
+    );
+    const live = await outcome(
+      native.startSttOfflineLivePipeline(
+        id,
+        'live_missing',
+        'txt_live_missing',
+        {
+          attachedSegmentationEngineId: 'seg_missing',
+          segmentLiveBufferId: 'seg_live_missing',
+        }
+      )
+    );
+    cases.push({
+      name: 'stt_failed_reinit_leaves_the_instance_without_an_engine',
+      ok:
+        failed === 'STT_INIT_FAILED' &&
+        config === 'STT_INSTANCE_NOT_FOUND' &&
+        run === 'STT_INSTANCE_NOT_FOUND' &&
+        live === 'STT_INSTANCE_NOT_FOUND',
+      failed,
+      config,
+      run,
+      live,
+    });
+    const again = await outcome(
+      native.initializeStt(id, custom(modelPaths ?? {}))
+    );
+    const usable = await outcome(native.setSttConfig(id, {}));
+    cases.push({
+      name: 'stt_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    const blank = await outcome(native.setSttConfig('  ', {}));
+    const unknown = await outcome(native.setSttConfig('stt-never-created', {}));
+    cases.push({
+      name: 'stt_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'STT_INVALID_ARGUMENT' &&
+        unknown === 'STT_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+
+  // Streaming re-init: the same rules; a pipeline start is the use that shows the state.
+  let stream: Awaited<ReturnType<typeof createStreamingStt>> | undefined;
+  try {
+    stream = await createStreamingStt({
+      modelSource: streamingSource,
+      modelType: 'auto',
+    });
+    const id = stream.instanceId;
+    const detected = await detectSttModel(streamingSource, {
+      modelType: 'auto',
+    });
+    const modelPaths = detected.paths;
+    const modelType = detected.modelType;
+    const custom = (paths: Record<string, string>, extra = {}) => ({
+      initMode: 'custom',
+      modelType,
+      modelPaths: paths,
+      ...extra,
+    });
+    const invalidReinit = await outcome(
+      native.initializeStreamingStt(
+        id,
+        custom(modelPaths ?? {}, { numThreads: 1.5 })
+      )
+    );
+    // The engine still answers: the start gets as far as its buffer check.
+    const keptAfterInvalid = await outcome(
+      native.startSttPipeline(id, 'live_missing', 'txt_live_missing', 0)
+    );
+    cases.push({
+      name: 'stt_stream_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'STT_INVALID_ARGUMENT' &&
+        keptAfterInvalid !== 'STT_INSTANCE_NOT_FOUND' &&
+        keptAfterInvalid !== 'STT_INVALID_ARGUMENT',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+    const failed = await outcome(
+      native.initializeStreamingStt(
+        id,
+        custom({
+          encoder: '/nonexistent/stt-stream-reinit/encoder.onnx',
+          decoder: '/nonexistent/stt-stream-reinit/decoder.onnx',
+          joiner: '/nonexistent/stt-stream-reinit/joiner.onnx',
+          tokens: '/nonexistent/stt-stream-reinit/tokens.txt',
+        })
+      )
+    );
+    const start = await outcome(
+      native.startSttPipeline(id, 'live_missing', 'txt_live_missing', 0)
+    );
+    cases.push({
+      name: 'stt_stream_failed_reinit_leaves_the_instance_without_an_engine',
+      ok: failed === 'STT_INIT_FAILED' && start === 'STT_INSTANCE_NOT_FOUND',
+      failed,
+      start,
+    });
+    const again = await outcome(
+      native.initializeStreamingStt(id, custom(modelPaths ?? {}))
+    );
+    cases.push({
+      name: 'stt_stream_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved',
+      again,
+    });
+    const blank = await outcome(
+      native.startSttPipeline('  ', 'live_missing', 'txt_live_missing', 0)
+    );
+    const unknown = await outcome(
+      native.startSttPipeline(
+        'stt-stream-never-created',
+        'live_missing',
+        'txt_live_missing',
+        0
+      )
+    );
+    cases.push({
+      name: 'stt_stream_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'STT_INVALID_ARGUMENT' &&
+        unknown === 'STT_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_stream_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await stream?.destroy().catch(() => undefined);
+  }
   return cases;
 }
 
@@ -6698,6 +7007,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'stt_init') {
+      // The shared STT init: defaults, every option, invalid values, both re-init rules.
+      await step('stt_init', async () => {
+        cases.push(...(await sttInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'vad_init') {
       // The shared VAD init: defaults, every option, invalid values and the failed re-init.
       await step('vad_init', async () => {
@@ -6852,6 +7178,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('stt_model_options', async () => {
       cases.push(...(await sttModelOptionsChecks()));
+    });
+    await step('stt_init', async () => {
+      cases.push(...(await sttInitChecks()));
     });
     await step('vad_init', async () => {
       cases.push(...(await vadInitChecks()));
