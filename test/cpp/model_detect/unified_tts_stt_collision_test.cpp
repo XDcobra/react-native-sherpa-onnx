@@ -4,7 +4,8 @@
  * The unified order tries TTS first. A folder with one `model.onnx` and a `tokens.txt` fits
  * the VITS layout, so an ASR pack (SenseVoice, NeMo CTC, Paraformer, Zipformer CTC) must not
  * be claimed as TTS unless something says the pack is a TTS model: ONNX `model_type`
- * (vits / melo-vits), a lexicon, an espeak-ng-data folder, or a folder name with "vits".
+ * (vits / melo-vits), an espeak-ng-data folder, or a folder name with "vits". A lexicon only
+ * counts for tokens that are not ASR-shaped.
  * User exports without any such signal are decided by the shape of `tokens.txt`.
  */
 #include "fake_onnx_model.h"
@@ -158,10 +159,9 @@ TEST(UnifiedTtsSttCollision, FolderNameWithVitsStaysTtsEvenWithAsrLookingTokens)
   Cleanup(dir);
 }
 
-TEST(UnifiedTtsSttCollision, WhisperShapedTokensAreAsrVocabulary) {
-  // Whisper vocabularies are base64 tokens with ids ("IQ== 0"), no angle-bracket specials first.
-  std::string tokens;
-  for (int i = 0; i < 20; ++i) tokens += "QUJD" + std::to_string(i) + "= " + std::to_string(i) + "\n";
+TEST(UnifiedTtsSttCollision, WhisperTokenProbeMarksAsrVocabulary) {
+  // Whisper vocabularies are base64 tokens with ids; the first byte token "!" is "IQ==".
+  const std::string tokens = "IQ== 0\nIg== 1\nIw== 2\nJA== 3\n";
   const fs::path dir = MakePack("my-whisper-like-export", "model.onnx", nullptr, tokens);
   const auto r = sherpaonnx::DetectTtsModel(dir.string(), std::nullopt, "auto", "");
   EXPECT_NE(r.selectedKind, sherpaonnx::TtsModelKind::kVits);

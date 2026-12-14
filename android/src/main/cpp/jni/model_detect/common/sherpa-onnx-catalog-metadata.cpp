@@ -157,11 +157,6 @@ static const char* MmsIso639_2To1(const std::string& key) {
 
 } // namespace
 
-std::string BasenameLastPathComponent(const std::string& path) {
-    size_t pos = path.find_last_of("/\\");
-    return (pos == std::string::npos) ? path : path.substr(pos + 1);
-}
-
 std::string DeriveQuantization(const std::string& id) {
     std::string lower = model_detect::ToLower(id);
     if (lower.find("q4f16") != std::string::npos) return "q4f16";
@@ -222,7 +217,7 @@ std::vector<std::string> DeriveLanguagesFromModelId(const std::string& id) {
 
 std::vector<std::string> DeriveCorpusLanguagesFromModelId(const std::string& id) {
     std::vector<std::string> out;
-    for (const IdToken& token : SplitDashesUnderscoresWithSeparators(BasenameLastPathComponent(id))) {
+    for (const IdToken& token : SplitDashesUnderscoresWithSeparators(model_detect::DirLeafName(id))) {
         if (const char* lang = CorpusLanguage(ToLower(token.text))) PushUniqueLang(out, lang);
     }
     return out;
@@ -253,7 +248,7 @@ void FillDerivedCatalogMetadataFromBasename(
     std::string& outSizeTier,
     const std::string& dirPath
 ) {
-    FillDerivedCatalogMetadata(outLanguages, outQuantization, outSizeTier, BasenameLastPathComponent(dirPath));
+    FillDerivedCatalogMetadata(outLanguages, outQuantization, outSizeTier, model_detect::DirLeafName(dirPath));
 }
 
 } // namespace sherpaonnx

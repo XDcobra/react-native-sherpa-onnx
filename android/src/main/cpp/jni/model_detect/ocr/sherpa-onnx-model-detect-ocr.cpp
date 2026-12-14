@@ -562,7 +562,7 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
     using OK = sherpaonnx::OcrModelKind;
     sherpaonnx::OcrDetectResult result;
 
-    const std::string reqRaw = modelType.empty() ? "auto" : modelType;
+    const std::string reqRaw = sherpaonnx::model_kinds::AutoOrModelType(modelType);
     const std::string reqLower = ToLower(reqRaw);
     const bool isAuto = (reqLower == "auto");
     const OK requestedExplicit =

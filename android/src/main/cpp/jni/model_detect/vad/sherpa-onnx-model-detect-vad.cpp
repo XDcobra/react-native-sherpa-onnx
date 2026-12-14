@@ -27,9 +27,7 @@ std::vector<sherpaonnx::VadModelKind> GetKindsFromDirNameVad(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::VadModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::VadModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -65,7 +63,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
     const std::string& quantization = ""
 ) {
     sherpaonnx::VadDetectResult result;
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
@@ -248,7 +246,7 @@ VadDetectResult DetectVadModel(
     VadDetectResult result;
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "VAD: modelDir and assetName are both empty";

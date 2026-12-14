@@ -49,6 +49,7 @@
 #include <cstdlib>
 #include <string>
 #include <algorithm>
+#include <cctype>
 #ifdef __ANDROID__
 #include <android/log.h>
 #define LOG_TAG "SttModelDetect"
@@ -164,9 +165,7 @@ static bool NameSaysStreaming(const std::string& name) {
  */
 static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir) {
     using namespace model_detect;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     std::vector<SttModelKind> out;
     auto add = [&out](SttModelKind k) {
@@ -476,9 +475,21 @@ static bool IsHardwareSpecificModelDir(const std::string& modelDir,
         "rk3588", "rk3576", "rk3568", "rk3566", "rk3562", "rknn",
         "ascend", "cann", "910b", "910b2", "310p3"
     };
+    // Whole tokens only: a name is split at every character that is not a letter or digit, so
+    // "rknn" matches "model.rknn" and "yolo-rknn-int8" but not a longer word that contains it.
     auto hasToken = [&tokens](const std::string& lower) {
-        for (const char* t : tokens) {
-            if (lower.find(t) != std::string::npos) return true;
+        size_t i = 0;
+        while (i < lower.size()) {
+            while (i < lower.size() && !std::isalnum(static_cast<unsigned char>(lower[i]))) ++i;
+            size_t j = i;
+            while (j < lower.size() && std::isalnum(static_cast<unsigned char>(lower[j]))) ++j;
+            if (j > i) {
+                const std::string word = lower.substr(i, j - i);
+                for (const char* t : tokens) {
+                    if (word == t) return true;
+                }
+            }
+            i = j;
         }
         return false;
     };
@@ -836,7 +847,7 @@ static SttDetectResult DetectSttModelFromFiles(
         return result;
     }
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, DetectionSource::kNameOnly);
@@ -1100,7 +1111,7 @@ SttDetectResult DetectSttModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "STT: modelDir and assetName are both empty";
@@ -1151,9 +1162,7 @@ SttDetectResult DetectSttModel(
         AppendCuratedSttLanguageRowsIfEmpty(result, *asset_name_opt);
     } else {
         FillSttDerivedCatalogMetadataUsingModelDirBasename(result, modelDir);
-        const auto pos = modelDir.find_last_of("/\\");
-        const std::string basename =
-            (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+        const std::string basename = model_detect::DirLeafName(modelDir);
         AppendCuratedSttLanguageRowsIfEmpty(result, basename);
     }
 

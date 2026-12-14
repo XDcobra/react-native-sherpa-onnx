@@ -23,9 +23,7 @@ void AppendUniqueDetectionSource(
 }
 
 std::string BasenameLower(const std::string& modelDir) {
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    return ToLower(base);
+    return ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 }
 
 bool IsDiarizationPackName(const std::string& lowerBasename) {
@@ -122,7 +120,7 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
     sherpaonnx::DiarizationDetectResult result;
     result.isStreaming = false;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
@@ -283,7 +281,7 @@ DiarizationDetectResult DetectDiarizationModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "Diarization: modelDir and assetName are both empty";
@@ -323,7 +321,7 @@ DiarizationDetectResult DetectDiarizationModel(
         ApplyCuratedDiarizationLanguageRows(result, *asset_name_opt);
     } else {
         ApplyCuratedDiarizationLanguageRows(
-            result, BasenameLastPathComponent(modelDir));
+            result, model_detect::DirLeafName(modelDir));
     }
     return result;
 }
@@ -342,7 +340,7 @@ DiarizationDetectResult DetectDiarizationModelFromFileList(
     }
     result = DetectDiarizationModelFromFiles(files, modelDir, modelType, quantization);
     ApplyCuratedDiarizationLanguageRows(
-        result, BasenameLastPathComponent(modelDir));
+        result, model_detect::DirLeafName(modelDir));
     return result;
 }
 

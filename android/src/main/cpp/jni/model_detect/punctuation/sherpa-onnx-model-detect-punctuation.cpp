@@ -60,9 +60,7 @@ std::string FindPrimaryOnnxForPunc(const std::vector<FileEntry>& files, const st
 std::vector<sherpaonnx::PunctuationModelKind> InferKindsNameOnlyFromDir(
     const std::string& modelDir
 ) {
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
     std::vector<sherpaonnx::PunctuationModelKind> out;
     if (lower.find("online") != std::string::npos && lower.find("punct") != std::string::npos) {
         out.push_back(sherpaonnx::PunctuationModelKind::kCnnBilstm);
@@ -84,7 +82,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
     sherpaonnx::PunctuationDetectResult result;
     result.isStreaming = false;
 
-    const std::string reqRaw = modelType.empty() ? "auto" : modelType;
+    const std::string reqRaw = sherpaonnx::model_kinds::AutoOrModelType(modelType);
     const std::string reqLower = ToLower(reqRaw);
     const bool isAuto = (reqLower == "auto");
     const PK requestedExplicit = isAuto ? PK::kUnknown : sherpaonnx::ParsePunctuationModelType(reqRaw);

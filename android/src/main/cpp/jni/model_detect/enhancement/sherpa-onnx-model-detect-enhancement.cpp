@@ -1,5 +1,6 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "onnx-model-metadata.h"
 #include "sherpa-onnx-catalog-metadata.h"
 #include "sherpa-onnx-enhancement-catalog-metadata.h"
 #include "sherpa-onnx-enhancement-online-guard.h"
@@ -30,9 +31,7 @@ std::vector<sherpaonnx::EnhancementModelKind> GetKindsFromDirNameEnhancement(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::EnhancementModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::EnhancementModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -60,7 +59,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
 ) {
     sherpaonnx::EnhancementDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
@@ -174,9 +173,24 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             selected = sherpaonnx::EnhancementModelKind::kVoxLock;
             AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
         } else if (!genericModel.empty()) {
-            selected = sherpaonnx::EnhancementModelKind::kGtcrn;
-            gtcrnModel = genericModel;
-            AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            // A bare model.onnx / single .onnx is claimed only when its metadata says which
+            // enhancement model it is; any other single ONNX file (ASR, speaker, ...) is not.
+            sherpaonnx::model_detect::OnnxMetadataCache metadata;
+            const auto& props = metadata.Props(genericModel);
+            const auto it = props.find("model_type");
+            const auto metaKind = it == props.end()
+                ? sherpaonnx::EnhancementModelKind::kUnknown
+                : sherpaonnx::ParseEnhancementModelType(it->second);
+            if (metaKind == sherpaonnx::EnhancementModelKind::kGtcrn) {
+                selected = metaKind;
+                gtcrnModel = genericModel;
+            } else if (metaKind == sherpaonnx::EnhancementModelKind::kDpdfNet) {
+                selected = metaKind;
+                dpdfnetModel = genericModel;
+            }
+            if (selected != sherpaonnx::EnhancementModelKind::kUnknown) {
+                AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            }
         }
     } else {
         selected = sherpaonnx::ParseEnhancementModelType(requestedModelType);
@@ -271,7 +285,7 @@ EnhancementDetectResult DetectEnhancementModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "Enhancement: modelDir and assetName are both empty";

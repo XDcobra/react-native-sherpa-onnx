@@ -72,6 +72,8 @@ bool TokensLookLikeAsrVocabulary(const std::string& tokensPath) {
         const size_t lastNl = buf.rfind('\n');
         buf.resize(lastNl == std::string::npos ? 0 : lastNl + 1);
     }
+    // A UTF-8 byte order mark belongs to no token.
+    if (buf.compare(0, 3, "\xEF\xBB\xBF") == 0) buf.erase(0, 3);
 
     struct Line {
         std::string token;
@@ -108,26 +110,10 @@ bool TokensLookLikeAsrVocabulary(const std::string& tokensPath) {
         for (const char* s : kSpecials) {
             if (lower == s) return true;
         }
+        // First byte token of a Whisper vocabulary (base64 "!").
         if (l.token == "IQ==") return true;
     }
 
-    // Whisper vocabulary shape: eight or more consecutive early lines of a base64 token (two or
-    // more characters, so single-letter symbol tables do not match) and an integer id.
-    auto isBase64Token = [](const std::string& t) {
-        if (t.size() < 2) return false;
-        for (unsigned char c : t) {
-            if (!(std::isalnum(c) || c == '+' || c == '/' || c == '=')) return false;
-        }
-        return true;
-    };
-    size_t run = 0;
-    for (const Line& l : lines) {
-        const bool idOk = !l.rest.empty() && std::all_of(l.rest.begin(), l.rest.end(), [](unsigned char c) {
-            return std::isdigit(c) != 0;
-        });
-        run = (isBase64Token(l.token) && idOk) ? run + 1 : 0;
-        if (run >= 8) return true;
-    }
     return false;
 }
 

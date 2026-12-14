@@ -13,7 +13,8 @@
  *
  * Parse rule (the same for every enum): trim ASCII whitespace, ASCII case-insensitive, canonical
  * strings first, then aliases. Unrecognized, empty and "auto" input gives kUnknown. Canonical
- * strings and aliases are written lower-case.
+ * strings and aliases are written lower-case. The "auto" sentinel is read the same way
+ * (`IsAutoModelType`: empty, or "auto" trimmed and in any case).
  *
  * The TypeScript `*_MODEL_TYPES` lists of the public API are guarded against these rows by
  * src/__tests__/modelKindMacroGuard.test.ts.
@@ -39,6 +40,17 @@ inline std::string NormalizeKindString(std::string_view s) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
     return out;
+}
+
+/** True for the "auto" sentinel of a `modelType` input: empty, or "auto" in any case, trimmed. */
+inline bool IsAutoModelType(std::string_view s) {
+    const std::string t = NormalizeKindString(s);
+    return t.empty() || t == "auto";
+}
+
+/** "auto" for the sentinel, else the input unchanged: one place that reads the sentinel. */
+inline std::string AutoOrModelType(std::string_view s) {
+    return IsAutoModelType(s) ? std::string("auto") : std::string(s);
 }
 
 }  // namespace model_kinds
@@ -103,9 +115,7 @@ inline std::string NormalizeKindString(std::string_view s) {
 #define SO_PUNCTUATION_KINDS(X, E) \
     X(E, kCtTransformer, "ct_transformer", "CT-Transformer (offline)") \
     X(E, kCnnBilstm, "cnn_bilstm", "CNN-BiLSTM (online)")
-#define SO_PUNCTUATION_ALIASES(X, E) \
-    X(E, "offline", kCtTransformer) \
-    X(E, "online", kCnnBilstm)
+#define SO_PUNCTUATION_ALIASES(X, E)
 
 // ---- Voice activity detection -----------------------------------------------------------------
 #define SO_VAD_KINDS(X, E) \

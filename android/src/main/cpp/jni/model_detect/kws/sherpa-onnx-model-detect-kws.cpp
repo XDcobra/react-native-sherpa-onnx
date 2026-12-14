@@ -48,7 +48,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
     const std::string& modelType,
     const std::string& quantization) {
     sherpaonnx::KwsDetectResult result;
-    const std::string requested = modelType.empty() ? "auto" : modelType;
+    const std::string requested = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);

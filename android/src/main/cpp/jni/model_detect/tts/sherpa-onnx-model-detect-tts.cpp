@@ -134,15 +134,14 @@ static void AppendUniqueDetectionSource(std::vector<DetectionSource>& out, Detec
     }
 }
 
-/** True when the ONNX `model_type` metadata names a VITS family model ("vits", "melo-vits"). */
-static bool MetadataSaysVits(const std::unordered_map<std::string, std::string>& props) {
+/** The trimmed, lower-cased ONNX `model_type` metadata value; empty when absent or blank. */
+static std::string MetadataModelType(const std::unordered_map<std::string, std::string>& props) {
     auto it = props.find("model_type");
-    if (it == props.end()) return false;
+    if (it == props.end()) return "";
     std::string v = ToLower(it->second);
     const size_t b = v.find_first_not_of(" \t\r\n");
-    if (b == std::string::npos) return false;
-    v = v.substr(b, v.find_last_not_of(" \t\r\n") - b + 1);
-    return v == "vits" || v == "melo-vits";
+    if (b == std::string::npos) return "";
+    return v.substr(b, v.find_last_not_of(" \t\r\n") - b + 1);
 }
 
 /** Shared detection logic: runs on a pre-built file list. No filesystem listing; logging when called from DetectTtsModel.
@@ -228,18 +227,22 @@ static TtsDetectResult DetectTtsModelFromFiles(
     // Name hints come from the folder name only; a parent folder must not decide the model family.
     std::string modelDirLower = ToLower(DirLeafName(modelDir));
     // VITS needs a model.onnx-like file and tokens.txt, and a TTS signal: single-file ASR packs
-    // (SenseVoice, NeMo CTC, Paraformer, ...) have the same two files. Signals: ONNX model_type
-    // vits / melo-vits, a lexicon, an espeak-ng-data folder, or "vits" in the folder name.
+    // (SenseVoice, NeMo CTC, Paraformer, ...) have the same two files. Cheap signals first: an
+    // espeak-ng-data folder or "vits" in the folder name. Then the ONNX model_type: vits /
+    // melo-vits claims, any other value rules VITS out. Without a model_type, an ASR-shaped
+    // vocabulary is not a VITS model, also when a lexicon is present (streaming ASR packs ship an
+    // HLG lexicon); anything else keeps the VITS claim.
     bool hasVits = !ttsModel.empty() && !tokensFile.empty();
     if (hasVits) {
-        const bool hasTtsSignal =
-            MetadataSaysVits(metadata.Props(ttsModel)) || !lexiconCandidates.empty() ||
-            !FindDirectoryUnderRoot(files, modelDir, "espeak-ng-data").empty() ||
-            modelDirLower.find("vits") != std::string::npos;
-        // No signal (user export without metadata): an ASR-shaped vocabulary is not a VITS model;
-        // anything else keeps the VITS claim.
-        if (!hasTtsSignal && TokensLookLikeAsrVocabulary(tokensFile)) {
-            hasVits = false;
+        const bool cheapSignal = !FindDirectoryUnderRoot(files, modelDir, "espeak-ng-data").empty() ||
+                                 modelDirLower.find("vits") != std::string::npos;
+        if (!cheapSignal) {
+            const std::string metaType = MetadataModelType(metadata.Props(ttsModel));
+            if (!metaType.empty()) {
+                hasVits = metaType == "vits" || metaType == "melo-vits";
+            } else if (TokensLookLikeAsrVocabulary(tokensFile)) {
+                hasVits = false;
+            }
         }
     }
     bool isLikelyMatcha = modelDirLower.find("matcha") != std::string::npos;
@@ -417,7 +420,7 @@ TtsDetectResult DetectTtsModel(
     if (!has_dir && has_asset) {
         const std::string& assetName = *asset_name_opt;
         const std::string syntheticDir = std::string("m/") + assetName;
-        result = DetectTtsModelFromFileList({}, syntheticDir, modelType, quantization);
+        result = DetectTtsModelFromFileList({}, syntheticDir, model_kinds::AutoOrModelType(modelType), quantization);
         FillTtsDerivedCatalogMetadata(result, assetName);
         AppendCuratedTtsLanguageRowsIfEmpty(result, assetName);
         LOGI("DetectTtsModel: assetName-only path for %s", assetName.c_str());
@@ -440,16 +443,14 @@ TtsDetectResult DetectTtsModel(
     }
 
     model_detect::OnnxMetadataCache metadata;
-    result = DetectTtsModelFromFiles(files, modelDir, modelType, quantization, metadata);
+    result = DetectTtsModelFromFiles(files, modelDir, model_kinds::AutoOrModelType(modelType), quantization, metadata);
 
     if (has_asset) {
         FillTtsDerivedCatalogMetadata(result, *asset_name_opt);
         AppendCuratedTtsLanguageRowsIfEmpty(result, *asset_name_opt);
     } else {
         FillTtsDerivedCatalogMetadataUsingModelDirBasename(result, modelDir);
-        const auto pos = modelDir.find_last_of("/\\");
-        const std::string basename =
-            (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+        const std::string basename = model_detect::DirLeafName(modelDir);
         AppendCuratedTtsLanguageRowsIfEmpty(result, basename);
     }
 
@@ -492,7 +493,7 @@ TtsDetectResult DetectTtsModelFromFileList(
         return result;
     }
     model_detect::OnnxMetadataCache metadata;
-    return DetectTtsModelFromFiles(files, modelDir, modelType, quantization, metadata);
+    return DetectTtsModelFromFiles(files, modelDir, model_kinds::AutoOrModelType(modelType), quantization, metadata);
 }
 
 } // namespace sherpaonnx

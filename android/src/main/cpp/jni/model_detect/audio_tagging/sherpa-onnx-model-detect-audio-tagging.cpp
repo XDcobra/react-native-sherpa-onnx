@@ -22,8 +22,7 @@ void AppendUnique(
 }
 
 std::string DirBasename(const std::string& modelDir) {
-    size_t pos = modelDir.find_last_of("/\\");
-    return (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+    return sherpaonnx::model_detect::DirLeafName(modelDir);
 }
 
 /**
@@ -79,7 +78,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
     const std::string& quantization) {
     sherpaonnx::AudioTaggingDetectResult result;
     result.isStreaming = false;
-    const std::string requested = modelType.empty() ? "auto" : modelType;
+    const std::string requested = sherpaonnx::model_kinds::AutoOrModelType(modelType);
     const bool isAuto = ToLower(requested) == "auto";
 
     if (files.empty()) {

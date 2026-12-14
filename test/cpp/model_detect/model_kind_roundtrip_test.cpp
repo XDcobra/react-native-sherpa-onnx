@@ -115,7 +115,10 @@ TEST(ModelKindTables, ThreeDSpeakerAliasIsAcceptedEverywhere) {
 
 TEST(ModelKindTables, OneParseRuleForPunctuationAndOcrToo) {
   EXPECT_EQ(ParsePunctuationModelType(" CT_Transformer "), PunctuationModelKind::kCtTransformer);
-  EXPECT_EQ(ParsePunctuationModelType("Online"), PunctuationModelKind::kCnnBilstm);
+  EXPECT_EQ(ParsePunctuationModelType(" CNN_BiLSTM "), PunctuationModelKind::kCnnBilstm);
+  // The engine (offline / online) is chosen by the API, not by a modelType alias.
+  EXPECT_EQ(ParsePunctuationModelType("Online"), PunctuationModelKind::kUnknown);
+  EXPECT_EQ(ParsePunctuationModelType("offline"), PunctuationModelKind::kUnknown);
   EXPECT_EQ(ParseOcrModelType("PaddleOCR"), OcrModelKind::kPpocr);
   EXPECT_EQ(ParseOcrModelType("PaddleOCR-VL"), OcrModelKind::kPaddleocrVl);
   // Case-insensitive input for the enums whose old copies were case-sensitive.

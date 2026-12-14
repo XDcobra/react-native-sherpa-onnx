@@ -1,5 +1,6 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "onnx-model-metadata.h"
 #include "sherpa-onnx-speaker-embedding-online-guard.h"
 #include "sherpa-onnx-validate-speaker-embedding.h"
 #include "sherpa-onnx-catalog-metadata.h"
@@ -29,9 +30,7 @@ std::vector<sherpaonnx::SpeakerEmbeddingModelKind> GetKindsFromDirNameSpeakerEmb
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::SpeakerEmbeddingModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::SpeakerEmbeddingModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -62,7 +61,7 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
 ) {
     sherpaonnx::SpeakerEmbeddingDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
@@ -185,11 +184,26 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
             AppendUniqueDetectionSource(
                 result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
         } else if (!genericModel.empty()) {
-            // Default generic single model to 3d-speaker if no name kind is matched
-            selected = sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker;
-            threeDSpeakerModel = genericModel;
-            AppendUniqueDetectionSource(
-                result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            // A bare model.onnx / single .onnx is claimed only when its metadata `framework`
+            // names the speaker-embedding kind; any other single ONNX file is not.
+            sherpaonnx::model_detect::OnnxMetadataCache metadata;
+            const auto& props = metadata.Props(genericModel);
+            const auto it = props.find("framework");
+            const auto metaKind = it == props.end()
+                ? sherpaonnx::SpeakerEmbeddingModelKind::kUnknown
+                : sherpaonnx::ParseSpeakerEmbeddingModelType(it->second);
+            if (metaKind == sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker) {
+                wespeakerModel = genericModel;
+            } else if (metaKind == sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker) {
+                threeDSpeakerModel = genericModel;
+            } else if (metaKind == sherpaonnx::SpeakerEmbeddingModelKind::kNemo) {
+                nemoModel = genericModel;
+            }
+            if (metaKind != sherpaonnx::SpeakerEmbeddingModelKind::kUnknown) {
+                selected = metaKind;
+                AppendUniqueDetectionSource(
+                    result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            }
         }
     } else {
         selected = sherpaonnx::ParseSpeakerEmbeddingModelType(requestedModelType);
@@ -279,7 +293,7 @@ SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "SpeakerEmbedding: modelDir and assetName are both empty";
@@ -319,7 +333,7 @@ SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModel(
         ApplyCuratedSpeakerEmbeddingLanguageRows(result, *asset_name_opt);
     } else {
         ApplyCuratedSpeakerEmbeddingLanguageRows(
-            result, BasenameLastPathComponent(modelDir));
+            result, model_detect::DirLeafName(modelDir));
     }
     return result;
 }

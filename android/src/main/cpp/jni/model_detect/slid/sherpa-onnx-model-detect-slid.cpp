@@ -26,9 +26,7 @@ std::vector<sherpaonnx::LanguageIdModelKind> GetKindsFromDirNameLanguageId(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::LanguageIdModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::LanguageIdModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -54,7 +52,7 @@ sherpaonnx::LanguageIdDetectResult DetectLanguageIdModelFromFiles(
 ) {
     sherpaonnx::LanguageIdDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
@@ -190,7 +188,7 @@ LanguageIdDetectResult DetectLanguageIdModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "LanguageId: modelDir and assetName are both empty";
@@ -235,7 +233,7 @@ LanguageIdDetectResult DetectLanguageIdModelFromFileList(
     const std::string& quantization
 ) {
     LanguageIdDetectResult result;
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     result = DetectLanguageIdModelFromFiles(files, modelDir, requestedModelType, quantization);
     return result;

@@ -31,8 +31,10 @@ std::string DirLeafName(const std::string& path);
 
 /**
  * True when the first lines of a `tokens.txt` look like an ASR vocabulary (blank / sos / eos /
- * unk specials such as "<blk>", "<sos/eos>", or a Whisper base64 vocabulary) and not like a
- * piper / melo TTS symbol table ("_", "^", "$" first). False for a missing or unreadable file.
+ * unk specials such as "<blk>", "<sos/eos>", or the Whisper token "IQ==") and not like a
+ * piper / melo TTS symbol table ("_", "^", "$" first). Symbol tables without such a special
+ * (melo, ARPAbet, pinyin) are not ASR-shaped. A UTF-8 byte order mark is ignored. False for a
+ * missing or unreadable file.
  */
 bool TokensLookLikeAsrVocabulary(const std::string& tokensPath);
 

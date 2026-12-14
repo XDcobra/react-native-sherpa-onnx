@@ -2333,8 +2333,16 @@ TEST(ModelDetectValidation, EnhancementGenericModelOnnxIsNotVoxLock) {
     std::vector<FE> files = {
         MakeEntry(dir, "model.onnx"),
     };
+    // A bare model.onnx without a name or metadata signal is not claimed (it was GTCRN before).
     auto result = sherpaonnx::DetectEnhancementModelFromFileList(files, dir, "auto");
+    EXPECT_FALSE(result.ok);
+    EXPECT_EQ(static_cast<int>(result.selectedKind),
+              static_cast<int>(sherpaonnx::EnhancementModelKind::kUnknown));
+    EXPECT_TRUE(result.paths.enrollModel.empty());
+    EXPECT_TRUE(result.paths.chunkModel.empty());
 
+    // The explicit type still takes the single file, and it is not a VoxLock pair.
+    result = sherpaonnx::DetectEnhancementModelFromFileList(files, dir, "gtcrn");
     EXPECT_TRUE(result.ok) << result.error;
     EXPECT_EQ(static_cast<int>(result.selectedKind),
               static_cast<int>(sherpaonnx::EnhancementModelKind::kGtcrn));
