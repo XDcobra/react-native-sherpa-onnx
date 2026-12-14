@@ -1,7 +1,8 @@
 /**
  * The safety net of `stop()`: after a successful native stop the handle waits for the native
  * completion; when it never arrives, the native status decides (finished: end as 'stopped';
- * still running: keep waiting, then give up with PIPELINE_STOP_FAILED). Real shared completion
+ * still running: keep waiting; status unreadable several times in a row: give up with
+ * PIPELINE_STOP_FAILED). Real shared completion
  * promise, fake natives and a fake event emitter.
  */
 const mockEmitter = {
@@ -182,8 +183,47 @@ describe('stop(): the completion safety net', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('gives up with PIPELINE_STOP_FAILED when the pipeline still runs after the last check', async () => {
+  it('keeps waiting while the status says the pipeline still runs (a long last native step)', async () => {
     native.getStreamingPipelineStatus!.mockResolvedValue(status(true));
+    const onCleanup = jest.fn();
+    const handle = createLivePipelineHandle({
+      instanceId: 'i',
+      pipelineId: pid,
+      onCleanup,
+    });
+    let settled = false;
+    const stopping = handle.stop().finally(() => {
+      settled = true;
+    });
+    for (let i = 0; i < STOP_COMPLETION_MAX_CHECKS * 3; i += 1) {
+      await flush();
+      jest.advanceTimersByTime(STOP_COMPLETION_CHECK_MS);
+    }
+    await flush();
+    expect(settled).toBe(false);
+    expect(onCleanup).not.toHaveBeenCalled();
+    // One status check per interval, no busy loop (plus the one of the creation fallback).
+    expect(native.getStreamingPipelineStatus!.mock.calls.length).toBe(
+      STOP_COMPLETION_MAX_CHECKS * 3 + 1
+    );
+    mockEmitter.emit('streamingPipelineCompleted', {
+      pipelineId: pid,
+      reason: 'stopped',
+    });
+    await stopping;
+    expect(onCleanup).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'stopped' })
+    );
+  });
+
+  it('gives up with PIPELINE_STOP_FAILED when the status cannot be read several times in a row', async () => {
+    native
+      .getStreamingPipelineStatus!.mockResolvedValueOnce(status(true))
+      .mockRejectedValue(
+        Object.assign(new Error('bridge gone'), {
+          code: 'PIPELINE_STATUS_FAILED',
+        })
+      );
     const onCleanup = jest.fn();
     const handle = createLivePipelineHandle({
       instanceId: 'i',
@@ -206,7 +246,6 @@ describe('stop(): the completion safety net', () => {
     expect(onCleanup).toHaveBeenCalledWith(
       expect.objectContaining({ reason: 'reject' })
     );
-    // One status check per interval, no busy loop (plus the one of the creation fallback).
     expect(native.getStreamingPipelineStatus!.mock.calls.length).toBe(
       STOP_COMPLETION_MAX_CHECKS + 1
     );

@@ -26,9 +26,9 @@ import { detachSegmentationEngine } from '../segment';
 export const STOP_COMPLETION_CHECK_MS = 10_000;
 
 /**
- * How many status checks (one per {@link STOP_COMPLETION_CHECK_MS}) `stop()` makes while the native
- * status still says the pipeline runs (a long last step of a native model can legitimately delay
- * the end). After the last one `stop()` gives up: 30 s in all.
+ * How many status checks in a row (one per {@link STOP_COMPLETION_CHECK_MS}) may fail before
+ * `stop()` gives up. While the status answers that the pipeline still runs (a long last step of a
+ * native model can legitimately delay the end), `stop()` keeps waiting for the completion.
  */
 export const STOP_COMPLETION_MAX_CHECKS = 3;
 
@@ -122,10 +122,9 @@ export type CreateLivePipelineHandleOptions<
  * `stop()` never waits forever for a completion that was lost: after
  * {@link STOP_COMPLETION_CHECK_MS} without one it asks the native status; a pipeline that is not
  * running (or unknown) ends as `'stopped'` (the pending completion is settled from the status and
- * the cleanup runs), a pipeline that still runs is waited for another interval, up to
- * {@link STOP_COMPLETION_MAX_CHECKS} checks. If it still runs then, `stop()` runs the cleanup
- * (reason `'reject'`) and rejects with `PIPELINE_STOP_FAILED`: the native stop was accepted but
- * the pipeline did not end, which is what that code says (no new code is needed).
+ * the cleanup runs), a pipeline that still runs is waited for (one status check per interval). Only
+ * when the status cannot be read {@link STOP_COMPLETION_MAX_CHECKS} times in a row does `stop()` run
+ * the cleanup (reason `'reject'`) and reject with `PIPELINE_STOP_FAILED`.
  */
 export function createLivePipelineHandle(
   options: CreateLivePipelineHandleOptions
@@ -212,7 +211,8 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
     });
 
   const awaitCompletionAfterStop = async (): Promise<void> => {
-    for (let check = 1; check <= STOP_COMPLETION_MAX_CHECKS; check += 1) {
+    let failedChecks = 0;
+    while (failedChecks < STOP_COMPLETION_MAX_CHECKS) {
       if (await settledWithin(STOP_COMPLETION_CHECK_MS)) return;
       let status: TStatus | null = null;
       let running = true;
@@ -220,12 +220,16 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
         status = await readStatus();
         running =
           (status as { isRunning?: boolean } | null)?.isRunning !== false;
+        // The native side answers and the pipeline still runs (a long last native step):
+        // keep waiting for its completion, it will come.
+        failedChecks = 0;
       } catch (error) {
         // An unknown pipeline is a finished one; any other failure of the check says nothing.
         const code = (error as { code?: unknown } | null)?.code;
         running = !(
           typeof code === 'string' && code.endsWith('PIPELINE_NOT_FOUND')
         );
+        if (running) failedChecks += 1;
       }
       if (!running) {
         // Ended, but its completion never reached JS: settle it from the status (the shared
@@ -241,9 +245,7 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
     await runCleanup('reject');
     throw sdkError(
       PipelineErrorCode.STOP_FAILED,
-      `Pipeline ${pipelineId} was told to stop but still runs after ${
-        (STOP_COMPLETION_CHECK_MS * STOP_COMPLETION_MAX_CHECKS) / 1000
-      } s`
+      `Pipeline ${pipelineId} was told to stop, sent no completion and its status could not be read ${STOP_COMPLETION_MAX_CHECKS} times in a row`
     );
   };
 
