@@ -239,11 +239,6 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
     sherpa_onnx::cxx::OfflineRecognizerConfig config;
     config.feat_config.sample_rate = 16000;
     config.feat_config.feature_dim = 80;
-    if (kind == SttModelKind::kCohereTranscribe && opts.autoDetected) {
-        config.model_config.cohere_transcribe.language = "en";
-        config.model_config.cohere_transcribe.use_punct = true;
-        config.model_config.cohere_transcribe.use_itn = true;
-    }
     if (auto err = FillOfflineModelConfig(kind, paths, opts, &config)) {
         result.error = *err;
         LOGE("%s", result.error.c_str());
@@ -340,10 +335,9 @@ SttInitializeResult SttWrapper::initialize(
             return result;
         }
 
-        SttOfflineConfigOptions opts = MakeConfigOptions(
+        const SttOfflineConfigOptions opts = MakeConfigOptions(
             hotwordsFile, hotwordsScore, numThreads, ruleFsts, ruleFars, whisperOpts, senseVoiceOpts,
             canaryOpts, funasrNanoOpts, qwen3AsrOpts, cohereTranscribeOpts, modelingUnit, bpeVocab);
-        opts.autoDetected = true;
         result = createFromPaths(detect.selectedKind, detect.paths, opts, provider, "stt");
         if (!result.success) return result;
 

@@ -210,7 +210,7 @@ medasr=
 funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
 fire_red_asr_ctc=
 qwen3_asr=|||||512|128|1e-06|0.8|42
-cohere_transcribe=/m/cohere-encoder.onnx|/m/cohere-decoder.onnx||1|1
+cohere_transcribe=/m/cohere-encoder.onnx|/m/cohere-decoder.onnx|en|1|1
 w2v_bert_ctc= kaldi=
 lm=|1
 decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0

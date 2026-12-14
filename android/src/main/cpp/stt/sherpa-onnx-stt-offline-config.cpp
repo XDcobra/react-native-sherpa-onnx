@@ -100,6 +100,11 @@ bool ApplyModelPaths(SttModelKind kind, const SttModelPaths& paths,
         case SttModelKind::kCohereTranscribe:
             m.cohere_transcribe.encoder = paths.cohereEncoder;
             m.cohere_transcribe.decoder = paths.cohereDecoder;
+            // sherpa-onnx needs a language for every stream (it fails the decode without one);
+            // the options below replace this default.
+            m.cohere_transcribe.language = "en";
+            m.cohere_transcribe.use_punct = true;
+            m.cohere_transcribe.use_itn = true;
             return true;
         case SttModelKind::kFireRedAsr:
             m.fire_red_asr.encoder = paths.fireRedEncoder;

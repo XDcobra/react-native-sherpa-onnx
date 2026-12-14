@@ -32,8 +32,6 @@ struct SttOfflineConfigOptions {
     const SttCohereTranscribeOptions* cohereTranscribe = nullptr;
     std::optional<std::string> modelingUnit;
     std::optional<std::string> bpeVocab;
-    /** The paths come from auto-detection (SttWrapper::initialize): Cohere Transcribe defaults to English. */
-    bool autoDetected = false;
 };
 
 /** True for the model kinds the offline recognizer builds (FillOfflineModelConfig knows them). */
