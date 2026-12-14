@@ -372,7 +372,7 @@ export function getQnnSupport(
  * `Build.SOC_MANUFACTURER` and `Build.SOC_MODEL` fields of Android 12+), never a file name. It
  * does not say that the QNN runtime libraries are present: see `probeQnnRuntime`.
  *
- * @throws {Error} `QNN_DEVICE_INFO_FAILED` - the native read failed.
+ * @throws {Error} `PROVIDER_QNN_DEVICE_INFO_FAILED` - the native read failed.
  */
 export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
   const facts = await SherpaOnnx.getQnnDeviceFacts();

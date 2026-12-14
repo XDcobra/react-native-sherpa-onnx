@@ -734,7 +734,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(map)
     } catch (e: Exception) {
       android.util.Log.e(NAME, "getQnnDeviceFacts failed", e)
-      promise.reject("QNN_DEVICE_INFO_FAILED", "Failed to read the QNN device facts: ${e.message}", e)
+      promise.reject("PROVIDER_QNN_DEVICE_INFO_FAILED", "Failed to read the QNN device facts: ${e.message}", e)
     }
   }
 
@@ -751,7 +751,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: IllegalArgumentException) {
       promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
     } catch (e: Exception) {
-      promise.reject("QNN_SIMULATION_FAILED", e.message, e)
+      promise.reject("PROVIDER_QNN_SIMULATION_FAILED", e.message, e)
     }
   }
 
