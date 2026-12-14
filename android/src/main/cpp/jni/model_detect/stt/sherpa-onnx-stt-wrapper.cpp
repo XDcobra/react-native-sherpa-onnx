@@ -7,6 +7,7 @@
 #include "sherpa-onnx-stt-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 
@@ -89,48 +90,14 @@ jobject SttDetectResultToJava(JNIEnv* env, const SttDetectResult& result) {
   }
   PutString(env, map, mapPut, "quantization", result.quantization);
 
-  jclass hashMapClass = env->FindClass("java/util/HashMap");
-  if (hashMapClass) {
-    jobject pathsMap = env->NewObject(hashMapClass, mapInit);
-    env->DeleteLocalRef(hashMapClass);
-    if (pathsMap) {
-      PutString(env, pathsMap, mapPut, "encoder", result.paths.encoder);
-      PutString(env, pathsMap, mapPut, "decoder", result.paths.decoder);
-      PutString(env, pathsMap, mapPut, "joiner", result.paths.joiner);
-      PutString(env, pathsMap, mapPut, "tokens", result.paths.tokens);
-      PutString(env, pathsMap, mapPut, "paraformerModel", result.paths.paraformerModel);
-      PutString(env, pathsMap, mapPut, "ctcModel", result.paths.ctcModel);
-      PutString(env, pathsMap, mapPut, "whisperEncoder", result.paths.whisperEncoder);
-      PutString(env, pathsMap, mapPut, "whisperDecoder", result.paths.whisperDecoder);
-      PutString(env, pathsMap, mapPut, "funasrEncoderAdaptor", result.paths.funasrEncoderAdaptor);
-      PutString(env, pathsMap, mapPut, "funasrLlm", result.paths.funasrLlm);
-      PutString(env, pathsMap, mapPut, "funasrEmbedding", result.paths.funasrEmbedding);
-      PutString(env, pathsMap, mapPut, "funasrTokenizer", result.paths.funasrTokenizer);
-      PutString(env, pathsMap, mapPut, "qwen3ConvFrontend", result.paths.qwen3ConvFrontend);
-      PutString(env, pathsMap, mapPut, "qwen3Encoder", result.paths.qwen3Encoder);
-      PutString(env, pathsMap, mapPut, "qwen3Decoder", result.paths.qwen3Decoder);
-      PutString(env, pathsMap, mapPut, "qwen3Tokenizer", result.paths.qwen3Tokenizer);
-      PutString(env, pathsMap, mapPut, "cohereEncoder", result.paths.cohereEncoder);
-      PutString(env, pathsMap, mapPut, "cohereDecoder", result.paths.cohereDecoder);
-      PutString(env, pathsMap, mapPut, "moonshinePreprocessor", result.paths.moonshinePreprocessor);
-      PutString(env, pathsMap, mapPut, "moonshineEncoder", result.paths.moonshineEncoder);
-      PutString(env, pathsMap, mapPut, "moonshineUncachedDecoder", result.paths.moonshineUncachedDecoder);
-      PutString(env, pathsMap, mapPut, "moonshineCachedDecoder", result.paths.moonshineCachedDecoder);
-      PutString(env, pathsMap, mapPut, "moonshineMergedDecoder", result.paths.moonshineMergedDecoder);
-      PutString(env, pathsMap, mapPut, "dolphinModel", result.paths.dolphinModel);
-      PutString(env, pathsMap, mapPut, "omnilingualModel", result.paths.omnilingualModel);
-      PutString(env, pathsMap, mapPut, "medasrModel", result.paths.medasrModel);
-      PutString(env, pathsMap, mapPut, "telespeechCtcModel", result.paths.telespeechCtcModel);
-      PutString(env, pathsMap, mapPut, "fireRedEncoder", result.paths.fireRedEncoder);
-      PutString(env, pathsMap, mapPut, "fireRedDecoder", result.paths.fireRedDecoder);
-      PutString(env, pathsMap, mapPut, "canaryEncoder", result.paths.canaryEncoder);
-      PutString(env, pathsMap, mapPut, "canaryDecoder", result.paths.canaryDecoder);
-      PutString(env, pathsMap, mapPut, "bpeVocab", result.paths.bpeVocab);
-      jstring keyPaths = env->NewStringUTF("paths");
-      env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
-      env->DeleteLocalRef(keyPaths);
-      env->DeleteLocalRef(pathsMap);
-    }
+  // The one key list of the paths (SttModelPathsToStringMap, which the custom init reads back
+  // with FillSttModelPathsFromStringMap): the QNN context binaries included.
+  jobject pathsMap = BuildStringStringMap(env, SttModelPathsToStringMap(result.paths));
+  if (pathsMap) {
+    jstring keyPaths = env->NewStringUTF("paths");
+    env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
+    env->DeleteLocalRef(keyPaths);
+    env->DeleteLocalRef(pathsMap);
   }
   return map;
 }
