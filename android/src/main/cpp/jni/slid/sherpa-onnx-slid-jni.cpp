@@ -136,8 +136,7 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
 
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
-                                   "LANGUAGE_ID_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kLanguageId, bufferId, startSample, endSampleExclusive, &view)) {
     return nullptr;
   }
 

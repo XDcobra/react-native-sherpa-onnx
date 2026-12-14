@@ -10,7 +10,7 @@
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoCancel.h"
 #include "SoReject.h"
 #include "TextRegistry.h"
@@ -202,10 +202,8 @@ static dispatch_queue_t TtsSynthesisQueue() {
         }
     }
 
-    // 3. Resolve output audio buffer
-    if (audioOutIdStr.find("off_") != 0) {
-        reject(@"TTS_BUFFER_KIND_MISMATCH",
-               [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioOutBufferId], nil);
+    // 3. Resolve output audio buffer (the shared check: an empty in-memory offline buffer)
+    if (SoRejectIfFailed(so_check_offline_audio_out(so_offline_run::kTts, audioOutIdStr, true), reject)) {
         return;
     }
     int audioOutSampleRate = 0;
@@ -215,11 +213,6 @@ static dispatch_queue_t TtsSynthesisQueue() {
     if (!pa_get_offline_metadata(audioOutIdStr, &audioOutSampleRate, &audioOutNumSamples, &paErrCode, &paErrMsg)) {
         reject(@"TTS_BUFFER_NOT_FOUND",
                [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioOutBufferId], nil);
-        return;
-    }
-    if (audioOutNumSamples != 0) {
-        reject(@"TTS_AUDIO_OUT_ALREADY_POPULATED",
-               [NSString stringWithFormat:@"Audio output buffer is already populated: %@", audioOutBufferId], nil);
         return;
     }
 
@@ -278,25 +271,10 @@ static dispatch_queue_t TtsSynthesisQueue() {
                 return;
             }
             std::string refBufferId = [refBufferIdNS UTF8String];
-            if (refBufferId.find("off_") != 0) {
-                reject(@"TTS_BUFFER_KIND_MISMATCH",
-                       [NSString stringWithFormat:@"Expected offline audio buffer for reference, got: %@", refBufferIdNS], nil);
-                return;
-            }
+            // The reference audio is an input of the run: kind, existence, not empty (shared).
             PaOfflineSampleView refView;
-            std::string refErrCode;
-            std::string refErrMsg;
-            if (!pa_acquire_offline_sample_view(refBufferId, -1, -1, &refView, &refErrCode, &refErrMsg)) {
-                // Missing: TTS_BUFFER_NOT_FOUND; a file changed in place keeps
-                // its audio code.
-                SoRejectIfFailed(so_offline_audio_view_error("TTS_BUFFER_NOT_FOUND",
-                                                             refBufferId, refErrCode, refErrMsg),
-                                 reject);
-                return;
-            }
-            if (refView.count == 0 || refView.data == nullptr) {
-                reject(@"TTS_BUFFER_NOT_FOUND",
-                       [NSString stringWithFormat:@"Reference audio buffer is empty: %@", refBufferIdNS], nil);
+            if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kTts, refBufferId, -1, -1, &refView),
+                                 reject)) {
                 return;
             }
             const int32_t refSampleRate = refView.sampleRate;

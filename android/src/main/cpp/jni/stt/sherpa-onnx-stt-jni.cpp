@@ -259,8 +259,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
   }
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
-                                   "STT_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kStt, bufferId, startSample, endSampleExclusive, &view)) {
     return nullptr;
   }
   sherpaonnx::SttNativeFailure failure;

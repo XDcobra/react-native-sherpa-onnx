@@ -243,8 +243,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   PaOfflineSampleView view;
   // A failed view throws the shared coded error (OfflineAudioViewError.h): a missing buffer is
   // SPEAKER_EMBEDDING_BUFFER_NOT_FOUND, a changed mapped file AUDIO_BUFFER_SOURCE_MODIFIED.
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, startSample, endSampleExclusive, &view,
-                                   "SPEAKER_EMBEDDING_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kSpeakerEmbedding, bufferId, startSample, endSampleExclusive, &view)) {
     env->DeleteLocalRef(map);
     return nullptr;
   }

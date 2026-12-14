@@ -11,6 +11,7 @@ import com.sherpaonnx.audiotagging.config.AudioTaggingInitOptionsParser
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
 import com.sherpaonnx.audiotagging.core.AudioTaggingInstance
 import com.sherpaonnx.audiotagging.core.AudioTaggingModelConfigFactory
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.errors.NativeFailures
@@ -300,18 +301,19 @@ internal class SherpaOnnxAudioTaggingHelper(
       return
     }
 
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.AUDIO_TAGGING, audioBufferId)
+    } catch (e: NativeCodedException) {
+      promise.reject(e.code, e.message, e)
+      return
+    }
     val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
     if (audioEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
         "Offline audio buffer not found: $audioBufferId",
-      )
-      return
-    }
-    if (audioEntry.numSamples == 0) {
-      promise.reject(
-        AudioTaggingErrorCodes.BUFFER_EMPTY,
-        "Offline audio buffer is empty: $audioBufferId",
       )
       return
     }

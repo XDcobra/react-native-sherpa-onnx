@@ -328,8 +328,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
     PaOfflineSampleView view;
     // The coded failure of the buffer itself (missing, file changed, bad range).
-    if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
-                                     "SEPARATION_BUFFER_NOT_FOUND")) {
+    if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kSeparation, bufferId, -1, -1, &view)) {
       return nullptr;
     }
     if (view.data == nullptr || view.count == 0 || view.sampleRate <= 0) {

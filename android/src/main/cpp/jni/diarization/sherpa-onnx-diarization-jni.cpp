@@ -356,8 +356,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
-                                   "DIARIZATION_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kDiarization, bufferId, -1, -1, &view)) {
     return nullptr;
   }
   if (view.count == 0 || view.data == nullptr || view.sampleRate <= 0) {
@@ -754,8 +753,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
 
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
-                                   "DIARIZATION_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kDiarization, bufferId, -1, -1, &view)) {
     return nullptr;
   }
 

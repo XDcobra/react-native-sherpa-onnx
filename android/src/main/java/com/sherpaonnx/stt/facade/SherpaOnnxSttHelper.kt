@@ -7,7 +7,7 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
-import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.OfflineOomError
@@ -320,22 +320,8 @@ internal class SherpaOnnxSttHelper(
         promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT not initialized. Call initializeStt first.")
         return
       }
-      val entry = PipelineAudioRegistry.getOffline(bufferId)
-      if (entry == null) {
-        if (PipelineAudioRegistry.getLive(bufferId) != null) {
-          promise.reject(
-            SttErrorCodes.BUFFER_KIND_MISMATCH,
-            "Buffer kind mismatch: expected offline buffer, got live buffer: $bufferId"
-          )
-          return
-        }
-        promise.reject(SttErrorCodes.BUFFER_NOT_FOUND, "Offline audio buffer not found: $bufferId")
-        return
-      }
-      if (entry.numSamples == 0) {
-        promise.reject(SttErrorCodes.BUFFER_EMPTY, "Audio buffer is empty: $bufferId")
-        return
-      }
+      // One shared preflight (kind, existence, not empty), the same on both platforms.
+      OfflineRun.preflight(OfflineRun.STT, bufferId)
       val textEntry = TextPipelineRegistry.getOffline(textOutBufferId)
       if (textEntry == null) {
         promise.reject(SttErrorCodes.BUFFER_NOT_FOUND, "Offline text buffer not found: $textOutBufferId")

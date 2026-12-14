@@ -35,6 +35,8 @@ export const DiarizationErrorCode = {
   CANCELLED: 'DIARIZATION_CANCELLED',
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'DIARIZATION_BUFFER_KIND_MISMATCH',
+  /** An offline run's audio input buffer holds no samples. */
+  BUFFER_EMPTY: 'DIARIZATION_BUFFER_EMPTY',
   /** A streaming pipeline start was given a live audio or segment buffer that is already finalized. */
   BUFFER_NOT_RECORDING: 'DIARIZATION_BUFFER_NOT_RECORDING',
   /**

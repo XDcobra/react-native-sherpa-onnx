@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.alignment.core.AlignmentErrorCodes
 import com.sherpaonnx.alignment.core.AlignmentOptionParsers
 import com.sherpaonnx.alignment.core.AlignmentResultMapper
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
@@ -326,6 +327,23 @@ internal class SherpaOnnxAlignmentHelper {
   ) {
     runOnInstance(instanceId, promise) {
       try {
+        // The audio input first (shared preflight: kind, existence, not empty), then the text.
+        val audioId = audioInBufferId.trim()
+        if (audioId.isEmpty()) {
+          promise.reject(AlignmentErrorCodes.ERR_BUFFER_NOT_FOUND, "audioInBufferId is required")
+          return@runOnInstance
+        }
+        OfflineRun.preflight(OfflineRun.ALIGNMENT, audioId)
+        val audioEntry = PipelineAudioRegistry.getOffline(audioId)
+        if (audioEntry == null) {
+          // Released between the preflight and here.
+          promise.reject(
+            AlignmentErrorCodes.ERR_BUFFER_NOT_FOUND,
+            "Offline audio buffer not found: $audioId",
+          )
+          return@runOnInstance
+        }
+
         val textId = textInBufferId.trim()
         if (textId.isEmpty()) {
           promise.reject(AlignmentErrorCodes.ERR_BUFFER_NOT_FOUND, "textInBufferId is required")
@@ -359,43 +377,6 @@ internal class SherpaOnnxAlignmentHelper {
           promise.reject(
             AlignmentErrorCodes.ERR_BUFFER_EMPTY,
             "Offline text buffer is empty or not populated: $textInBufferId",
-          )
-          return@runOnInstance
-        }
-
-        val audioId = audioInBufferId.trim()
-        if (audioId.isEmpty()) {
-          promise.reject(AlignmentErrorCodes.ERR_BUFFER_NOT_FOUND, "audioInBufferId is required")
-          return@runOnInstance
-        }
-        if (!audioId.startsWith("off_")) {
-          promise.reject(
-            AlignmentErrorCodes.ERR_BUFFER_KIND_MISMATCH,
-            "Expected offline audio buffer (off_*), got: $audioInBufferId",
-          )
-          return@runOnInstance
-        }
-
-        val audioEntry = PipelineAudioRegistry.getOffline(audioId)
-        if (audioEntry == null) {
-          if (PipelineAudioRegistry.getLive(audioId) != null) {
-            promise.reject(
-              AlignmentErrorCodes.ERR_BUFFER_KIND_MISMATCH,
-              "Expected offline audio buffer (off_*), got live buffer: $audioInBufferId",
-            )
-          } else {
-            promise.reject(
-              AlignmentErrorCodes.ERR_BUFFER_NOT_FOUND,
-              "Offline audio buffer not found: $audioId",
-            )
-          }
-          return@runOnInstance
-        }
-
-        if (audioEntry.sampleRate <= 0 || audioEntry.numSamples <= 0) {
-          promise.reject(
-            AlignmentErrorCodes.ERR_BUFFER_EMPTY,
-            "Offline audio buffer is empty: $audioInBufferId",
           )
           return@runOnInstance
         }
@@ -455,13 +436,6 @@ internal class SherpaOnnxAlignmentHelper {
           }
 
           "accurate" -> {
-            if (audioEntry.numSamples <= 0) {
-              promise.reject(
-                AlignmentErrorCodes.ERR_BUFFER_EMPTY,
-                "Offline audio buffer is empty: $audioInBufferId",
-              )
-              return@runOnInstance
-            }
             nativeAlignAccurateFromBuffer(
               instanceId,
               "",

@@ -13,6 +13,7 @@ import com.sherpaonnx.tts.config.TtsGenerationOptionsParser
 import com.sherpaonnx.tts.core.TtsEngineRepository
 import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.errors.OfflineOomError
@@ -105,13 +106,15 @@ internal class TtsBatchGenerationService(
         return
       }
 
+      // The one order of the offline runs: the text input (kind, existence, not empty), then the
+      // audio output (an empty in-memory offline buffer, checked by the shared preflight).
+      if (!textInBufferId.startsWith("txt_off_")) {
+        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline text buffer (txt_off_*), got: $textInBufferId")
+        return
+      }
       val textEntry = TextPipelineRegistry.getOffline(textInBufferId)
       if (textEntry == null) {
         promise.reject("TTS_BUFFER_NOT_FOUND", "Offline text buffer not found: $textInBufferId")
-        return
-      }
-      if (!textInBufferId.startsWith("txt_off_")) {
-        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline text buffer (txt_off_*), got: $textInBufferId")
         return
       }
       if (!textEntry.populated || textEntry.utf16Length <= 0) {
@@ -121,21 +124,11 @@ internal class TtsBatchGenerationService(
         }
       }
 
-      val audioEntry = PipelineAudioRegistry.getOffline(audioOutBufferId)
+      OfflineRun.preflight(OfflineRun.TTS, "", audioOutBufferId = audioOutBufferId)
+      val audioEntry = PipelineAudioRegistry.getOffline(audioOutBufferId) as? OfflineEntry.InMemory
       if (audioEntry == null) {
+        // Released between the preflight and here.
         promise.reject("TTS_BUFFER_NOT_FOUND", "Offline audio buffer not found: $audioOutBufferId")
-        return
-      }
-      if (!audioOutBufferId.startsWith("off_")) {
-        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline audio buffer (off_*), got: $audioOutBufferId")
-        return
-      }
-      if (audioEntry !is OfflineEntry.InMemory) {
-        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Audio output buffer must be an in-memory buffer (created via createEmptyOfflineAudioBuffer)")
-        return
-      }
-      if (audioEntry.numSamples > 0) {
-        promise.reject("TTS_AUDIO_OUT_ALREADY_POPULATED", "Audio output buffer is already populated: $audioOutBufferId")
         return
       }
 
@@ -178,25 +171,14 @@ internal class TtsBatchGenerationService(
             promise.reject("TTS_BUFFER_NOT_FOUND", "referenceAudioBufferId is required for voice cloning")
             return
           }
-          val refEntry = PipelineAudioRegistry.getOffline(refBufferId)
-          if (refEntry == null) {
-            promise.reject("TTS_BUFFER_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
-            return
-          }
-          if (!refBufferId.startsWith("off_")) {
-            promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline audio buffer for reference, got: $refBufferId")
-            return
-          }
+          // The reference audio is an input of the run: kind, existence, not empty (shared preflight).
+          OfflineRun.preflight(OfflineRun.TTS, refBufferId)
           if (inst.isZipvoice) {
             val refText = options?.getString("referenceText")?.trim().orEmpty()
             if (refText.isEmpty()) {
               promise.reject("TTS_GENERATE_FAILED", "Zipvoice voice cloning requires non-empty referenceText.")
               return
             }
-          }
-          if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
-            promise.reject("TTS_BUFFER_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
-            return
           }
           val silenceScale = TtsGenerationOptionsParser.getSilenceScale(options)
           val numSteps = TtsGenerationOptionsParser.getNumSteps(options)

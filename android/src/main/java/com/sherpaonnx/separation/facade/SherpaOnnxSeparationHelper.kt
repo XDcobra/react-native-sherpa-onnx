@@ -13,6 +13,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.OfflineEntry
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -282,29 +283,6 @@ internal class SherpaOnnxSeparationHelper(
       return
     }
 
-    if (!audioInBufferId.startsWith("off_")) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
-      )
-      return
-    }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (audioInEntry == null) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioInBufferId",
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_EMPTY,
-        "Input offline audio buffer is empty: $audioInBufferId",
-      )
-      return
-    }
-
     val expectedStems = nativeGetSeparationNumStems(instanceId)
     if (expectedStems <= 0) {
       promise.reject(
@@ -321,46 +299,49 @@ internal class SherpaOnnxSeparationHelper(
       return
     }
 
+    // One shared preflight (the input: kind, existence, not empty; then every stem output: an
+    // empty in-memory offline buffer), the same on both platforms.
+    try {
+      for (i in 0 until audioOutBufferIds.size()) {
+        val outId = audioOutBufferIds.getString(i)
+        if (outId.isNullOrBlank()) {
+          promise.reject(
+            SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
+            "Output buffer id missing at index $i",
+          )
+          return
+        }
+        OfflineRun.preflight(
+          OfflineRun.SEPARATION,
+          if (i == 0) audioInBufferId else "",
+          audioOutBufferId = outId,
+        )
+      }
+    } catch (e: NativeCodedException) {
+      promise.reject(e.code, e.message, e)
+      return
+    }
+    // Released between the preflight and here: the buffer is gone.
+    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
+    if (audioInEntry == null) {
+      promise.reject(
+        SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
+        "Offline audio buffer not found: $audioInBufferId",
+      )
+      return
+    }
     val outputEntries = ArrayList<OfflineEntry.InMemory>(expectedStems)
     for (i in 0 until audioOutBufferIds.size()) {
-      val outId = audioOutBufferIds.getString(i)
-      if (outId.isNullOrBlank()) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-          "Output buffer id missing at index $i",
-        )
-        return
-      }
-      if (!outId.startsWith("off_")) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_BUFFER_KIND_MISMATCH,
-          "Expected offline audio buffer (off_*) for audioOut, got: $outId",
-        )
-        return
-      }
-      val audioOutEntry = PipelineAudioRegistry.getOffline(outId)
-      if (audioOutEntry == null) {
+      val outId = audioOutBufferIds.getString(i)!!
+      val entry = PipelineAudioRegistry.getOffline(outId) as? OfflineEntry.InMemory
+      if (entry == null) {
         promise.reject(
           SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
           "Offline audio buffer not found: $outId",
         )
         return
       }
-      if (audioOutEntry !is OfflineEntry.InMemory) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_OUTPUT_NOT_EMPTY,
-          "Output buffer must be an in-memory offline buffer: $outId",
-        )
-        return
-      }
-      if (audioOutEntry.numSamples != 0) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_OUTPUT_NOT_EMPTY,
-          "Output offline audio buffer must be empty: $outId",
-        )
-        return
-      }
-      outputEntries.add(audioOutEntry)
+      outputEntries.add(entry)
     }
 
     try {

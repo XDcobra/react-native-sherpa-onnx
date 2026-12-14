@@ -7,6 +7,7 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
@@ -227,19 +228,19 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.LANGUAGE_ID, audioBufferId)
+    } catch (e: NativeCodedException) {
+      promise.reject(e.code, e.message, e)
+      return
+    }
     val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
     if (audioEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         LanguageIdErrorCodes.BUFFER_NOT_FOUND,
         "Offline audio buffer not found: $audioBufferId"
-      )
-      return
-    }
-
-    if (audioEntry.numSamples == 0) {
-      promise.reject(
-        LanguageIdErrorCodes.BUFFER_EMPTY,
-        "Offline audio buffer is empty: $audioBufferId"
       )
       return
     }
@@ -338,25 +339,19 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    if (audioInId.isBlank() || !audioInId.startsWith("off_")) {
-      promise.reject(
-        LanguageIdErrorCodes.INVALID_ARGUMENT,
-        "Expected offline audio buffer (off_*), got: $audioInId"
-      )
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.LANGUAGE_ID, audioInId)
+    } catch (e: NativeCodedException) {
+      promise.reject(e.code, e.message, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioInId)
     if (audioInEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         LanguageIdErrorCodes.BUFFER_NOT_FOUND,
         "Offline audio buffer not found: $audioInId"
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        LanguageIdErrorCodes.BUFFER_EMPTY,
-        "Offline audio buffer is empty: $audioInId"
       )
       return
     }
