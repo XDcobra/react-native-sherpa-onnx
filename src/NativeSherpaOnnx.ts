@@ -87,22 +87,23 @@ export type TtsInitBridgeOptions = {
 
 /** `initializeVad(instanceId, options)` — streaming VAD. */
 export type VadInitBridgeOptions = {
+  // The envelope (shared by every engine init; common/init/SoInitRequest.h).
   initMode?: string;
   modelDir?: string;
   /** Resolved path map (`model`); NSDictionary / ReadableMap at native boundary. */
   modelPaths?: Object;
   quantization?: string;
   modelType: string;
-  sampleRate?: number;
-  threshold?: number;
-  silenceDurationMs?: number;
-  speechDurationMs?: number;
-  minSpeechDurationMs?: number;
-  maxSpeechDurationS?: number;
-  windowSize?: number;
-  provider?: string;
+  // The option rows (public names, the keys of kVadInitRows in vad/sherpa-onnx-vad-init.h).
   numThreads?: number;
+  provider?: string;
   debug?: boolean;
+  sampleRate?: number;
+  scoreThreshold?: number;
+  minSpeechDurationMs?: number;
+  minSilenceDurationMs?: number;
+  maxSpeechDurationMs?: number;
+  windowSize?: number;
 };
 
 /** `initializeEnhancement` / `initializeStreamingEnhancement(instanceId, options)`. */

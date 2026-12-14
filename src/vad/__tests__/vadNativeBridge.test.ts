@@ -16,15 +16,28 @@ describe('vadNativeBridge', () => {
       modelSource: { kind: 'fs', path: '/models/silero-vad' },
       modelType: 'silero_vad',
       sampleRate: 16000,
-      runtimeOptions: { sileroVad: { scoreThreshold: 0.5 } },
+      runtimeOptions: {
+        sileroVad: {
+          scoreThreshold: 0.5,
+          minSpeechDurationMs: 200,
+          minSilenceDurationMs: 300,
+          maxSpeechDurationMs: 1400,
+          windowSize: 1024,
+        },
+      },
       quantization: 'int8',
     });
+    // The public names cross unchanged: no rename, no unit change, no duplicate key.
     expect(bridge).toEqual({
       initMode: 'auto',
       modelDir: '/models/silero-vad',
       modelType: 'silero_vad',
       sampleRate: 16000,
-      threshold: 0.5,
+      scoreThreshold: 0.5,
+      minSpeechDurationMs: 200,
+      minSilenceDurationMs: 300,
+      maxSpeechDurationMs: 1400,
+      windowSize: 1024,
       quantization: 'int8',
     });
   });

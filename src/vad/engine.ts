@@ -286,8 +286,9 @@ export async function detectVadModel(
 
 /**
  * Create a VAD engine (offline process + live pipeline). Call `destroy()` when finished.
- * @throws {Error} `VAD_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
- * @throws {Error} `VAD_INIT_FAILED` — native VAD model could not be loaded.
+ * @throws {Error} `VAD_INVALID_ARGUMENT` — an option is not usable (not whole, not finite,
+ *   negative, wrong type; unknown modelType; custom init without modelType or paths).
+ * @throws {Error} `VAD_INIT_FAILED` — the model could not be found, detected or loaded.
  */
 export async function createStreamingVad(
   options: VadInitializeOptions

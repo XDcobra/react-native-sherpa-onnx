@@ -63,15 +63,15 @@ export type VadSummary = {
 };
 
 export type VadRuntimeTuningOptions = {
-  /** Speech probability threshold. Default: 0.5 (a negative value is 0). */
+  /** Speech probability threshold (number ≥ 0; negative rejects with VAD_INVALID_ARGUMENT). Default: 0.5 */
   scoreThreshold?: number;
-  /** Silence that ends a segment, in whole ms. Default: 250 */
+  /** Silence that ends a segment, in whole ms ≥ 0. Default: 250 */
   minSilenceDurationMs?: number;
-  /** Speech needed to start a segment, in whole ms. Default: 250 */
+  /** Speech needed to start a segment, in whole ms ≥ 0. Default: 250 */
   minSpeechDurationMs?: number;
-  /** Longest segment before it is split, in ms. Default: 5000 */
+  /** Longest segment before it is split, in whole ms ≥ 0. Default: 5000 */
   maxSpeechDurationMs?: number;
-  /** Samples per detector window (whole number). Default: 512 for silero_vad, 256 for ten_vad */
+  /** Samples per detector window (whole number, below 1 = the default). Default: 512 for silero_vad, 256 for ten_vad */
   windowSize?: number;
 };
 

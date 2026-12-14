@@ -15,32 +15,29 @@ import { resolveVadCustomConfigPaths } from './customConfig';
 
 export type { VadInitBridgeOptions };
 
+/** The tuning fields cross under their public names (the native option rows); only the set ones. */
 function flattenRuntimeTuning(
   tuning: VadRuntimeTuningOptions
 ): Pick<
   VadInitBridgeOptions,
-  | 'threshold'
-  | 'silenceDurationMs'
-  | 'speechDurationMs'
+  | 'scoreThreshold'
+  | 'minSilenceDurationMs'
   | 'minSpeechDurationMs'
-  | 'maxSpeechDurationS'
+  | 'maxSpeechDurationMs'
   | 'windowSize'
 > {
   return {
     ...(tuning.scoreThreshold !== undefined
-      ? { threshold: tuning.scoreThreshold }
+      ? { scoreThreshold: tuning.scoreThreshold }
       : {}),
     ...(tuning.minSilenceDurationMs !== undefined
-      ? { silenceDurationMs: tuning.minSilenceDurationMs }
+      ? { minSilenceDurationMs: tuning.minSilenceDurationMs }
       : {}),
     ...(tuning.minSpeechDurationMs !== undefined
-      ? {
-          speechDurationMs: tuning.minSpeechDurationMs,
-          minSpeechDurationMs: tuning.minSpeechDurationMs,
-        }
+      ? { minSpeechDurationMs: tuning.minSpeechDurationMs }
       : {}),
-    ...(typeof tuning.maxSpeechDurationMs === 'number'
-      ? { maxSpeechDurationS: tuning.maxSpeechDurationMs / 1000 }
+    ...(tuning.maxSpeechDurationMs !== undefined
+      ? { maxSpeechDurationMs: tuning.maxSpeechDurationMs }
       : {}),
     ...(tuning.windowSize !== undefined
       ? { windowSize: tuning.windowSize }

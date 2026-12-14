@@ -9,7 +9,18 @@ import type { VadConcreteModelType } from './types';
 export const VadErrorCode = {
   /** A call on a destroyed engine. */
   DESTROYED: 'VAD_DESTROYED',
+  /** A blank instance id, an init option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
+  INSTANCE_NOT_FOUND: 'VAD_INSTANCE_NOT_FOUND',
+  /**
+   * An init or destroy of the same instance id already runs, or a running use of its engine did
+   * not end within the wait: nothing was released or loaded, the engine is still usable.
+   */
+  INSTANCE_BUSY: 'VAD_INSTANCE_BUSY',
   BUFFER_NOT_FOUND: 'VAD_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'VAD_BUFFER_KIND_MISMATCH',
   /** An offline run's audio input buffer holds no samples. */
@@ -32,7 +43,7 @@ export const VadErrorCode = {
   PROVIDER_FAILED: 'VAD_PROVIDER_FAILED',
   /**
    * The create call failed and its last attempt was `cpu` (or it failed before any attempt):
-   * the model is the problem, not the provider. `error.userInfo.attempts` lists the attempts
+   * the model is the problem (not found, not detected, not loadable), not the provider. `error.userInfo.attempts` lists the attempts
    * made (empty when the call failed before the first one).
    */
   INIT_FAILED: 'VAD_INIT_FAILED',
