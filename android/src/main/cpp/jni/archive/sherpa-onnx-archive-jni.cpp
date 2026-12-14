@@ -9,7 +9,7 @@
 #include "jni/jni_utf8.h"
 #include <string>
 #include <algorithm>
-#include "sherpa-onnx-archive-helper.h"
+#include "archive/sherpa-onnx-archive-extractor.h"
 #include <android/log.h>
 
 static JavaVM* g_vm = nullptr;

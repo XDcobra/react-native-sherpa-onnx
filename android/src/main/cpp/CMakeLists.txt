@@ -144,7 +144,7 @@ set(SOURCES
     alignment/sherpa_onnx_alignment_engine.cpp
     jni/alignment/sherpa-onnx-alignment-jni.cpp
     jni/module/sherpa-onnx-module-jni.cpp
-    jni/archive/sherpa-onnx-archive-helper.cpp
+    archive/sherpa-onnx-archive-extractor.cpp
     jni/archive/sherpa-onnx-archive-jni.cpp
     jni/model_detect/common/sherpa-onnx-model-detect-helper.cpp
     jni/model_detect/common/sherpa-onnx-detect-jni-common.cpp
@@ -772,7 +772,6 @@ target_include_directories(sherpaonnx PRIVATE
     ${ORT_INCLUDE_DIR}/onnxruntime/core/session
     ${CMAKE_CURRENT_SOURCE_DIR}/jni
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/module
-    ${CMAKE_CURRENT_SOURCE_DIR}/jni/archive
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/model_detect/common
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/model_detect/stt
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/model_detect/tts

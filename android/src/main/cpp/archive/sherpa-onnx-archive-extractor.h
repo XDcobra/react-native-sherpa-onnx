@@ -7,11 +7,18 @@
 #include <set>
 
 /**
- * Archive extraction helper using libarchive.
+ * Archive extraction helper using libarchive: the one extractor of both platforms (the Android JNI
+ * binding and the iOS Objective-C wrapper are thin converters around it).
  *
  * Supports .tar.bz2, .tar.zst, .tar.gz, .tar.xz — libarchive auto-detects.
  * Resumable via skip_entries: on resume, headers are read and skipped until
  * the saved entry index, then extraction continues from there.
+ *
+ * Hardened against hostile archives: an entry may only be a regular file, a directory, a symlink or
+ * a hard link; an absolute or ".." path is refused, a symlink or hard link may not point outside the
+ * target directory, nothing is written through a symlink (ARCHIVE_EXTRACT_SECURE_SYMLINKS) and no
+ * owner, ACL or file flags are restored. A refusal by the entry checks reads "Blocked ...: <path>";
+ * one by libarchive itself reads "Failed to write entry: <libarchive message>".
  */
 
 struct ExtractionResult {

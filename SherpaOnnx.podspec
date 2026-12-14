@@ -99,8 +99,10 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/ort/**/*.{h,cpp}",
     # Shared PDF text-layer core (JNI excluded below).
     "android/src/main/cpp/pdf/**/*.{h,cpp}",
-    # Portable SHA-256 (reader textHash / documentKey; Android archive checksums).
+    # Portable SHA-256 (reader textHash / documentKey; archive checksums).
     "android/src/main/cpp/crypto/*.{h,cpp}",
+    # The one libarchive extractor (Android JNI and the iOS wrapper in ios/archive are thin converters).
+    "android/src/main/cpp/archive/*.{h,cpp}",
     # Shared reader core (ReaderDocument registry, textHash, reading tracker).
     "android/src/main/cpp/reader/*.{h,cpp}",
     # Shared e-document extractor (EPUB/FB2/CBZ/CBR). JNI excluded below.
@@ -368,6 +370,7 @@ Pod::Spec.new do |s|
     "\"#{pod_root}/ios/videobuffer/preview\"",
     "\"#{pod_root}/ios/imagebuffer\"",
     "\"#{pod_root}/ios/archive\"",
+    "\"#{pod_root}/android/src/main/cpp/archive\"",
     "\"#{pod_root}/ios/stt\"",
     "\"#{pod_root}/ios/tts\"",
     "\"#{pod_root}/ios/enhancement\"",

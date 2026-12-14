@@ -1,11 +1,11 @@
 /**
- * sherpa-onnx-archive-helper.cpp
+ * sherpa-onnx-archive-extractor.cpp
  *
  * Extracts .tar.bz2 / .tar.zst / .tar.gz / .tar.xz archives to a target
  * directory with resumable extraction support and per-operation cancellation.
- * Computes SHA-256 of the archive during extraction.
+ * Computes SHA-256 of the archive during extraction. Shared by Android (JNI) and iOS.
  */
-#include "sherpa-onnx-archive-helper.h"
+#include "sherpa-onnx-archive-extractor.h"
 
 #ifdef HAVE_LIBARCHIVE
 #include <archive.h>
@@ -16,8 +16,9 @@
 #include <cctype>
 #include <cerrno>
 #include <cstring>
-#include <filesystem>
 #include <cstdio>
+#include <filesystem>
+#include <vector>
 #include "crypto/sha256.h"
 
 using sherpa_onnx::crypto::Sha256Context;
@@ -134,6 +135,145 @@ static la_ssize_t LibarchiveStreamRead(struct archive* archive, void* client_dat
 
 static int LibarchiveStreamClose(struct archive*, void*) { return ARCHIVE_OK; }
 
+// ── Entry safety ─────────────────────────────────────────────────
+
+/** Split a '/'-separated archive path into its components (empty ones dropped). */
+static std::vector<std::string> SplitComponents(const std::string& path) {
+  std::vector<std::string> out;
+  size_t start = 0;
+  while (start <= path.size()) {
+    size_t end = path.find('/', start);
+    if (end == std::string::npos) end = path.size();
+    if (end > start) out.push_back(path.substr(start, end - start));
+    start = end + 1;
+  }
+  return out;
+}
+
+/** True when the archive path is absolute or has a ".." component. */
+static bool IsUnsafeArchivePath(const std::string& path) {
+  if (!path.empty() && path[0] == '/') return true;
+  for (const std::string& c : SplitComponents(path)) {
+    if (c == "..") return true;
+  }
+  return false;
+}
+
+/**
+ * True when a symlink target, read from the directory of the link inside the archive, stays within
+ * the archive root (an absolute target never does).
+ */
+static bool SymlinkTargetStaysInside(const std::string& link_path, const std::string& target) {
+  if (target.empty() || target[0] == '/') return false;
+  int depth = 0;
+  std::vector<std::string> dir = SplitComponents(link_path);
+  if (!dir.empty()) dir.pop_back();
+  for (const std::string& c : dir) {
+    if (c != ".") ++depth;
+  }
+  for (const std::string& c : SplitComponents(target)) {
+    if (c == ".") continue;
+    if (c == "..") {
+      if (--depth < 0) return false;
+    } else {
+      ++depth;
+    }
+  }
+  return true;
+}
+
+/**
+ * The destination of an archive path under the canonical target, checked against the real file
+ * system: the nearest existing parent is resolved (so a symlink an earlier entry or an earlier run
+ * left behind is followed) and must stay inside the target. Fails closed on any file system error.
+ */
+static bool ResolveInsideTarget(const std::string& archive_path,
+                                const std::string& canonical_target,
+                                std::string* full_path) {
+  *full_path = canonical_target + archive_path;
+  try {
+    std::filesystem::path p(*full_path);
+    std::filesystem::path parent = p.parent_path();
+    while (!std::filesystem::exists(parent) && parent != parent.parent_path()) {
+      parent = parent.parent_path();
+    }
+    if (!std::filesystem::exists(parent)) return false;
+    std::string resolved = std::filesystem::canonical(parent).string();
+    resolved += '/';
+    resolved += p.filename().string();
+    return resolved.compare(0, canonical_target.size(), canonical_target) == 0;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+/**
+ * Checks one entry before it is written. Returns an empty string when it may be extracted (and the
+ * absolute destination in full_path), else the refusal text.
+ */
+static std::string CheckEntry(struct archive_entry* entry, const std::string& entry_path,
+                              const std::string& canonical_target, std::string* full_path) {
+  const auto type = archive_entry_filetype(entry);
+  const char* hardlink = archive_entry_hardlink(entry);
+  if (hardlink == nullptr && type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) {
+    return "Blocked unsupported entry type: " + entry_path;
+  }
+  if (IsUnsafeArchivePath(entry_path) ||
+      !ResolveInsideTarget(entry_path, canonical_target, full_path)) {
+    return "Blocked path traversal: " + entry_path;
+  }
+  if (hardlink != nullptr) {
+    std::string link_full;
+    if (IsUnsafeArchivePath(hardlink) || !ResolveInsideTarget(hardlink, canonical_target, &link_full)) {
+      return "Blocked hard link outside the target: " + entry_path;
+    }
+  }
+  if (type == AE_IFLNK && hardlink == nullptr) {
+    const char* symlink = archive_entry_symlink(entry);
+    if (symlink == nullptr || !SymlinkTargetStaysInside(entry_path, symlink)) {
+      return "Blocked symlink outside the target: " + entry_path;
+    }
+  }
+  return "";
+}
+
+/**
+ * Shared target preparation of file and stream extraction: merge into an existing directory (resume),
+ * replace a file when forced, create the directory and return its canonical path with a trailing '/'.
+ */
+static bool PrepareTarget(const std::string& target_path, bool force, std::string* canonical_target,
+                          std::string* error) {
+  std::error_code ec;
+  if (std::filesystem::exists(target_path, ec)) {
+    if (std::filesystem::is_directory(target_path, ec)) {
+      // Merge: extract into the existing directory (supports resume).
+    } else if (force) {
+      std::filesystem::remove_all(target_path, ec);
+      if (ec) {
+        *error = "Failed to remove target path: " + ec.message();
+        return false;
+      }
+    } else {
+      *error = "Target path already exists";
+      return false;
+    }
+  }
+
+  std::filesystem::create_directories(target_path, ec);
+  if (ec) {
+    *error = "Failed to create target directory: " + ec.message();
+    return false;
+  }
+
+  *canonical_target = std::filesystem::canonical(target_path, ec).string();
+  if (ec || canonical_target->empty()) {
+    *error = "Failed to resolve target directory: " + ec.message();
+    return false;
+  }
+  if (canonical_target->back() != '/') *canonical_target += '/';
+  return true;
+}
+
 // ── Shared extraction core ──────────────────────────────────────
 
 /**
@@ -143,7 +283,6 @@ static int LibarchiveStreamClose(struct archive*, void*) { return ARCHIVE_OK; }
 static ExtractionResult ExtractEntries(
     struct archive* archive,
     struct archive* disk,
-    const std::string& target_path,
     const std::string& canonical_target,
     long long total_bytes,
     int skip_entries,
@@ -160,7 +299,7 @@ static ExtractionResult ExtractEntries(
   int last_percent = -1;
   long long last_emit_bytes = 0;
 
-  while ((r = archive_read_next_header(archive, &entry)) == ARCHIVE_OK) {
+  while ((r = archive_read_next_header(archive, &entry)) == ARCHIVE_OK || r == ARCHIVE_WARN) {
     // ── Cancel check ──
     if (ArchiveHelper::IsOperationCancelled(operation_id)) {
       result.paused = true;
@@ -199,41 +338,22 @@ static ExtractionResult ExtractEntries(
       return result;
     }
 
+    // ── Security: type, path and link checks, then the destination under the canonical target ──
     std::string entry_path(current_path);
-    std::string full_path = target_path;
-    if (full_path.back() != '/') full_path += '/';
-    full_path += entry_path;
-
-    // ── Security: path traversal check ──
-    std::string canonical_entry;
-    try {
-      std::filesystem::path p(full_path);
-      std::filesystem::path parent = p.parent_path();
-      if (std::filesystem::exists(parent)) {
-        canonical_entry = std::filesystem::canonical(parent).string();
-      } else {
-        while (!std::filesystem::exists(parent) && parent != parent.parent_path()) {
-          parent = parent.parent_path();
-        }
-        if (std::filesystem::exists(parent)) {
-          canonical_entry = std::filesystem::canonical(parent).string();
-        } else {
-          canonical_entry = canonical_target;
-        }
-      }
-      canonical_entry += '/';
-      canonical_entry += p.filename().string();
-    } catch (const std::exception&) {
-      canonical_entry = full_path;
-    }
-
-    if (canonical_entry.find(canonical_target) != 0) {
-      result.error = "Blocked path traversal: " + entry_path;
+    std::string full_path;
+    std::string blocked = CheckEntry(entry, entry_path, canonical_target, &full_path);
+    if (!blocked.empty()) {
+      result.error = blocked;
       return result;
     }
 
     // ── Write header ──
     archive_entry_set_pathname(entry, full_path.c_str());
+    if (const char* hardlink = archive_entry_hardlink(entry)) {
+      // A hard link names its target relative to the archive root, not to the process directory.
+      const std::string link_path = canonical_target + hardlink;
+      archive_entry_set_hardlink(entry, link_path.c_str());
+    }
     r = archive_write_header(disk, entry);
     if (r != ARCHIVE_OK) {
       const char* err = archive_error_string(disk);
@@ -302,6 +422,13 @@ static ExtractionResult ExtractEntries(
     entry_index++;
   }
 
+  if (r != ARCHIVE_EOF) {
+    // The headers ended on an error, not on the end of the archive: a truncated or corrupt archive.
+    const char* err = archive_error_string(archive);
+    result.error = err ? std::string("Failed to read archive: ") + err : "Failed to read archive";
+    return result;
+  }
+
   result.success = true;
   result.bytes_extracted = extracted_bytes;
 
@@ -326,12 +453,14 @@ static void ConfigureArchiveFormats(struct archive* a) {
 static struct archive* CreateDiskWriter() {
   struct archive* disk = archive_write_disk_new();
   if (disk) {
+    // No PERM / ACL / FFLAGS and no owner lookup: nothing of the archive's ownership, ACLs or file
+    // flags is replayed, and the modes stay within the process umask. SECURE_NOABSOLUTEPATHS is not
+    // set: every destination is handed over as an absolute path under the canonical target (the
+    // entry checks refuse an absolute archive path before that), which the flag would refuse.
     archive_write_disk_set_options(disk,
         ARCHIVE_EXTRACT_TIME |
-        ARCHIVE_EXTRACT_PERM |
-        ARCHIVE_EXTRACT_ACL |
-        ARCHIVE_EXTRACT_FFLAGS);
-    archive_write_disk_set_standard_lookup(disk);
+        ARCHIVE_EXTRACT_SECURE_NODOTDOT |
+        ARCHIVE_EXTRACT_SECURE_SYMLINKS);
   }
   return disk;
 }
@@ -512,31 +641,8 @@ ExtractionResult ArchiveHelper::Extract(
   }
 
   // ── Prepare target directory ──
-  if (std::filesystem::exists(target_path)) {
-    if (std::filesystem::is_directory(target_path)) {
-      // Merge: extract into existing directory (supports resume)
-    } else if (force) {
-      std::error_code ec;
-      std::filesystem::remove_all(target_path, ec);
-      if (ec) {
-        result.error = "Failed to remove target path: " + ec.message();
-        return result;
-      }
-    } else {
-      result.error = "Target path already exists";
-      return result;
-    }
-  }
-
-  std::error_code ec;
-  std::filesystem::create_directories(target_path, ec);
-  if (ec) {
-    result.error = "Failed to create target directory: " + ec.message();
-    return result;
-  }
-
-  std::string canonical_target = std::filesystem::canonical(target_path).string();
-  if (canonical_target.back() != '/') canonical_target += '/';
+  std::string canonical_target;
+  if (!PrepareTarget(target_path, force, &canonical_target, &result.error)) return result;
 
   // ── Get archive file size ──
   long long total_bytes = 0;
@@ -587,7 +693,7 @@ ExtractionResult ArchiveHelper::Extract(
   };
 
   result = ExtractEntries(
-      archive, disk, target_path, canonical_target, total_bytes,
+      archive, disk, canonical_target, total_bytes,
       skip_entries, on_progress, operation_id, get_bytes_read);
 
   archive_read_free(archive);
@@ -639,31 +745,8 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
   }
 
   // ── Prepare target directory ──
-  if (std::filesystem::exists(target_path)) {
-    if (std::filesystem::is_directory(target_path)) {
-      // Merge
-    } else if (force) {
-      std::error_code ec;
-      std::filesystem::remove_all(target_path, ec);
-      if (ec) {
-        result.error = "Failed to remove target path: " + ec.message();
-        return result;
-      }
-    } else {
-      result.error = "Target path already exists";
-      return result;
-    }
-  }
-
-  std::error_code ec;
-  std::filesystem::create_directories(target_path, ec);
-  if (ec) {
-    result.error = "Failed to create target directory: " + ec.message();
-    return result;
-  }
-
-  std::string canonical_target = std::filesystem::canonical(target_path).string();
-  if (canonical_target.back() != '/') canonical_target += '/';
+  std::string canonical_target;
+  if (!PrepareTarget(target_path, force, &canonical_target, &result.error)) return result;
 
   // ── Open archive from stream ──
   struct archive* archive = archive_read_new();
@@ -700,7 +783,7 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
   };
 
   result = ExtractEntries(
-      archive, disk, target_path, canonical_target, 0 /* total unknown */,
+      archive, disk, canonical_target, 0 /* total unknown */,
       skip_entries, on_progress, operation_id, get_bytes_read);
 
   archive_read_free(archive);
