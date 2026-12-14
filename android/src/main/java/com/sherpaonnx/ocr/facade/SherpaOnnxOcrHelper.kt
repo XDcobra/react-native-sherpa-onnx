@@ -162,7 +162,7 @@ class SherpaOnnxOcrHelper(
       val family = (caps?.get("family") as? String)?.ifBlank { null } ?: modelType
       Log.i(
         TAG,
-        "initialized instance=$instanceId mode=${core.initMode} type=$family dir=$modelDir",
+        "initialized instance=$instanceId mode=${core.initMode} type=$family dir=${modelDir.ifBlank { "(from paths)" }}",
       )
       val out = Arguments.createMap()
       out.putString("instanceId", instanceId)

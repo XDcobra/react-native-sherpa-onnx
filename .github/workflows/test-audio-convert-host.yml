@@ -5,6 +5,7 @@
 # - model_detect: STT/TTS model detection helpers.
 # - ctc_alignment_host_test (Linux): ORT smoke + tiny stub + vocab units (no real pack).
 #   Real EN golden (wav2vec2-base-960h-int8) lives in test-alignment-host.yml.
+# - qnn_runtime_host_test (Linux): QNN library pinning and runtime probe against stub libraries.
 
 name: Test – host audio convert (C++)
 
@@ -15,6 +16,7 @@ on:
     paths:
       - 'android/src/main/cpp/jni/audio/**'
       - 'android/src/main/cpp/alignment/**'
+      - 'android/src/main/cpp/ort/**'
       - 'test/cpp/**'
       - 'test/fixtures/**'
       - '.github/workflows/test-audio-convert-host.yml'
@@ -24,6 +26,7 @@ on:
     paths:
       - 'android/src/main/cpp/jni/audio/**'
       - 'android/src/main/cpp/alignment/**'
+      - 'android/src/main/cpp/ort/**'
       - 'test/cpp/**'
       - 'test/fixtures/**'
       - '.github/workflows/test-audio-convert-host.yml'

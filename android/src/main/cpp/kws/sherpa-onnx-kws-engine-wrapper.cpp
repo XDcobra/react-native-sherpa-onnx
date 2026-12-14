@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -53,12 +54,21 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
     KWS_LOGE("init fail: %s", result.error.c_str());
     return result;
   }
-  if (encoder.empty() || decoder.empty() || joiner.empty() || tokens.empty() ||
-      keywordsFile.empty()) {
-    result.error =
-        "encoder, decoder, joiner, tokens, and keywords paths are required";
-    KWS_LOGE("init fail: %s", result.error.c_str());
-    return result;
+  {
+    std::string missing;
+    const std::pair<const char*, const std::string*> required[] = {
+        {"encoder", &encoder}, {"decoder", &decoder}, {"joiner", &joiner},
+        {"tokens", &tokens},   {"keywords", &keywordsFile}};
+    for (const auto& [name, value] : required) {
+      if (!value->empty()) continue;
+      if (!missing.empty()) missing += ", ";
+      missing += name;
+    }
+    if (!missing.empty()) {
+      result.error = "Missing required KWS paths: " + missing;
+      KWS_LOGE("init fail: %s", result.error.c_str());
+      return result;
+    }
   }
 
   SherpaOnnxKeywordSpotterConfig config;
