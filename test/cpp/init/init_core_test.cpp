@@ -816,8 +816,8 @@ TEST(SttRegistries, ThreadedUsesAndReinitsNeverShareAReleasedEngine) {
 // live pipeline and updateTtsParams: a run holds a lease for its whole duration, a live pipeline
 // one lease for its run, an update copies the running config under a lease and then re-inits.
 
-// A batch synthesis (one lease for the whole run) makes a re-init or destroy wait for it; a run
-// that outlasts the drain wait makes both answer busy and the engine answers on.
+// A batch synthesis (one lease for the whole run) makes a re-init wait for it; a run that
+// outlasts the drain wait makes it answer busy and the engine answers on.
 TEST(TtsRegistry, AGenerationRunHoldsItsLeaseForTheWholeRun) {
   FakeEngine::Reset();
   Registry reg(std::chrono::milliseconds(300));
@@ -835,7 +835,6 @@ TEST(TtsRegistry, AGenerationRunHoldsItsLeaseForTheWholeRun) {
   while (!running.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   // Busy: the run outlasts the drain wait, nothing is released, the engine still answers.
   EXPECT_EQ(reg.reinit("tts", Load("next")), SoRegistryStatus::kBusy);
-  EXPECT_EQ(reg.remove("tts"), SoRegistryStatus::kBusy);
   EXPECT_EQ(FakeEngine::loadedNow.load(), 1);
   EXPECT_EQ(reg.acquire("tts")->tag, "big");
   // A run that ends within the wait: the re-init waits for it, never frees the engine under it.

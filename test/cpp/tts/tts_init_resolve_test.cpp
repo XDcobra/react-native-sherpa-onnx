@@ -269,7 +269,7 @@ TEST(TtsInitResolve, EnvelopeAndKindErrors) {
       {"custom without a concrete type", Custom("auto"), vits, SoInitErrorKind::kInvalidOption, "modelType",
        "needs a concrete modelType"},
       {"custom without paths", Custom("vits"), {}, SoInitErrorKind::kInvalidOption, "modelPaths", "needs modelPaths"},
-      {"custom missing keys", Custom("kokoro"), Opts({{"ttsModel", S("/m/m.onnx")}}), SoInitErrorKind::kModel,
+      {"custom missing keys", Custom("kokoro"), Opts({{"ttsModel", S("/m/m.onnx")}}), SoInitErrorKind::kInvalidOption,
        "modelPaths", "Kokoro: missing required paths in modelPaths: tokens, voices"},
       {"custom rejects lexicon", Custom("vits", {{"lexicon", S("/l.txt")}}), vits, SoInitErrorKind::kInvalidOption,
        "lexicon", "use modelPaths.lexicon"},

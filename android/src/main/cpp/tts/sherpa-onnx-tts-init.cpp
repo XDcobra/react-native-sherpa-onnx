@@ -17,12 +17,12 @@ namespace {
 
 constexpr const char* kUpdateKeys[] = {"noiseScale", "noiseScaleW", "lengthScale"};
 
-/** The path validation of a resolved config: the missing keys as the shared message. */
+/** The path validation of a resolved config: the missing keys as the shared message (a custom init's paths are an option: invalid). */
 SoInitError MissingPaths(TtsModelKind kind, const TtsModelPaths& paths, const std::string& context,
-                         const char* key) {
+                         const char* key, SoInitErrorKind errorKind) {
   const TtsValidationResult validation = ValidateTtsPaths(kind, paths, context);
   if (validation.ok) return {};
-  return SoInitError::Of(SoInitErrorKind::kModel, key,
+  return SoInitError::Of(errorKind, key,
                          FormatMissingRequiredKeys(TtsModelKindDisplayName(kind), context, validation.missingRequired));
 }
 
@@ -63,7 +63,7 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
     }
     TtsModelPaths paths;
     FillTtsModelPathsFromStringMap(envelope.modelPaths, paths);
-    if (SoInitError e = MissingPaths(kind, paths, "modelPaths", "modelPaths"); e.failed()) return e;
+    if (SoInitError e = MissingPaths(kind, paths, "modelPaths", "modelPaths", SoInitErrorKind::kInvalidOption); e.failed()) return e;
     config.paths = std::move(paths);
     config.modelDir = "custom";
     config.detectedModels.push_back({TtsModelKindToString(kind), "custom"});
@@ -100,7 +100,7 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
                                                              "' not found in detected lexiconLanguages");
       }
     }
-    if (SoInitError e = MissingPaths(kind, paths, *envelope.modelDir, "modelDir"); e.failed()) return e;
+    if (SoInitError e = MissingPaths(kind, paths, *envelope.modelDir, "modelDir", SoInitErrorKind::kModel); e.failed()) return e;
     config.paths = std::move(paths);
     config.modelDir = *envelope.modelDir;
     config.detectedModels = detect.detectedModels;
