@@ -2,6 +2,7 @@
 
 #include "AudioRegistry.h"
 #include "../common/OfflineAudioViewError.h"
+#include "../common/OfflineRunCodes.h"
 #include "jni_coded.h"
 #include "jni_utf8.h"
 
@@ -41,5 +42,21 @@ inline bool JniAcquireOfflinePcmOrThrow(JNIEnv* env, jstring bufferId, jint star
     return true;
   }
   so_throw_coded(env, so_offline_audio_view_error(notFoundCode, id, code, message));
+  return false;
+}
+
+/**
+ * Same, for an offline feature run (common/OfflineRunCodes.h): the input is checked in the one
+ * order of every module (kind, existence and range, not empty). A failure throws the module's
+ * coded error (`NativeCodedException`) and returns false; return from the entry point at once then.
+ */
+inline bool JniAcquireOfflineInputOrThrow(JNIEnv* env, const OfflineRunCodes& codes,
+                                          jstring bufferId, jint startSample,
+                                          jint endSampleExclusive, PaOfflineSampleView* out) {
+  const SoError err = so_acquire_offline_input(codes, sherpaonnx::JStringToUtf8(env, bufferId),
+                                               static_cast<int>(startSample),
+                                               static_cast<int>(endSampleExclusive), out);
+  if (!err) return true;
+  so_throw_coded(env, err);
   return false;
 }

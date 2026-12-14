@@ -19,6 +19,22 @@ internal object AudioBufferNative {
 
   @JvmStatic external fun nativeCreateEmptyOffline(sampleRate: Int, channelCount: Int): String?
 
+  /**
+   * The preflight of an offline feature run (common/OfflineRunCodes.h) with the module's [runId]
+   * ([OfflineRun]): the audio input (kind, existence and range, not empty), then an audio output
+   * that must be an empty in-memory buffer when [outRequireInMemory]. An empty id skips that
+   * buffer. Throws [com.sherpaonnx.errors.NativeCodedException] with the module's code.
+   */
+  @JvmStatic
+  external fun nativePreflightOfflineRun(
+    runId: Int,
+    audioInBufferId: String,
+    startSample: Int,
+    endSampleExclusive: Int,
+    audioOutBufferId: String,
+    outRequireInMemory: Boolean,
+  )
+
   /** Routes the C++ live entries' framesAppended events to [onNativeFramesAppended]. */
   @JvmStatic external fun nativeInstallFramesAppendedSink()
 

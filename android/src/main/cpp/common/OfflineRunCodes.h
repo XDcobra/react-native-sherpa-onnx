@@ -1,0 +1,193 @@
+#pragma once
+
+/**
+ * The preflight of an offline feature run on offline audio (both platforms, one order, one
+ * predicate), as `LiveStartCodes.h` is for the pipeline starters. One row per module holds the
+ * codes (data, no logic); the checks run in this order, whatever the module:
+ *
+ *  1. the instance exists (the bridge, before this header's functions);
+ *  2. the input buffer is an offline audio buffer (a buffer of another kind: `bufferKindMismatch`);
+ *  3. it exists and its view can be taken (`bufferNotFound`; a bad range keeps
+ *     `AUDIO_INVALID_ARGUMENT`, a mapped file changed in place `AUDIO_BUFFER_SOURCE_MODIFIED`);
+ *  4. it is not empty: `sampleCount <= 0 || sampleRate <= 0` is `bufferEmpty`;
+ *  5. an audio output buffer is an offline audio buffer, exists, is in memory and is still empty
+ *     (`outputNotEmpty`), the same on both platforms.
+ *
+ * Text and segment outputs keep their own checks after these (`buf_check_offline_text`, the
+ * segment registry). src/__tests__/offlineBufferCodedErrors.test.ts keeps every row in step with
+ * the TypeScript error catalog.
+ */
+
+#include "BufAccess.h"
+#include "OfflineAudioViewError.h"
+
+#include <string>
+
+struct OfflineRunCodes {
+  const char *bufferNotFound;
+  const char *bufferKindMismatch;
+  const char *bufferEmpty;
+  /** The audio output that is not empty or not in memory; nullptr for a module without one. */
+  const char *outputNotEmpty;
+};
+
+/** `<P>_BUFFER_NOT_FOUND` etc. by compile-time literal concatenation (the X-17 rule). */
+#define SO_OFFLINE_RUN_CODES(P, OUT) \
+  OfflineRunCodes { P "_BUFFER_NOT_FOUND", P "_BUFFER_KIND_MISMATCH", P "_BUFFER_EMPTY", OUT }
+
+/** The order of the table; the Android bridge passes the id as an int. */
+enum class OfflineRunId : int {
+  Stt,
+  AudioTagging,
+  LanguageId,
+  SpeakerEmbedding,
+  Separation,
+  Enhancement,
+  Diarization,
+  Tts,
+  Vad,
+  Alignment,
+  Count,
+};
+
+namespace so_offline_run {
+
+inline constexpr OfflineRunCodes kStt = SO_OFFLINE_RUN_CODES("STT", nullptr);
+inline constexpr OfflineRunCodes kAudioTagging = SO_OFFLINE_RUN_CODES("AUDIO_TAGGING", nullptr);
+/** The catalog keeps the audio-qualified empty code of language identification. */
+inline constexpr OfflineRunCodes kLanguageId = {"LANGUAGE_ID_BUFFER_NOT_FOUND",
+                                                "LANGUAGE_ID_BUFFER_KIND_MISMATCH",
+                                                "LANGUAGE_ID_AUDIO_BUFFER_EMPTY", nullptr};
+inline constexpr OfflineRunCodes kSpeakerEmbedding =
+    SO_OFFLINE_RUN_CODES("SPEAKER_EMBEDDING", nullptr);
+inline constexpr OfflineRunCodes kSeparation =
+    SO_OFFLINE_RUN_CODES("SEPARATION", "SEPARATION_OUTPUT_NOT_EMPTY");
+inline constexpr OfflineRunCodes kEnhancement =
+    SO_OFFLINE_RUN_CODES("ENHANCEMENT", "ENHANCEMENT_OUTPUT_NOT_EMPTY");
+inline constexpr OfflineRunCodes kDiarization = SO_OFFLINE_RUN_CODES("DIARIZATION", nullptr);
+inline constexpr OfflineRunCodes kTts =
+    SO_OFFLINE_RUN_CODES("TTS", "TTS_AUDIO_OUT_ALREADY_POPULATED");
+inline constexpr OfflineRunCodes kVad = SO_OFFLINE_RUN_CODES("VAD", nullptr);
+inline constexpr OfflineRunCodes kAlignment = SO_OFFLINE_RUN_CODES("ALIGNMENT", nullptr);
+
+inline constexpr const OfflineRunCodes *kTables[] = {
+    &kStt,         &kAudioTagging, &kLanguageId, &kSpeakerEmbedding, &kSeparation,
+    &kEnhancement, &kDiarization,  &kTts,        &kVad,              &kAlignment,
+};
+
+static_assert(sizeof(kTables) / sizeof(kTables[0]) == static_cast<size_t>(OfflineRunId::Count),
+              "one table per OfflineRunId");
+
+}  // namespace so_offline_run
+
+/** The table of `id`, or nullptr for an id out of range (a bridge passing an int). */
+inline const OfflineRunCodes *so_offline_run_codes_for(int id) {
+  if (id < 0 || id >= static_cast<int>(OfflineRunId::Count)) return nullptr;
+  return so_offline_run::kTables[id];
+}
+
+inline const OfflineRunCodes &so_offline_run_codes_for(OfflineRunId id) {
+  return *so_offline_run::kTables[static_cast<int>(id)];
+}
+
+namespace so_offline_run_detail {
+
+inline SoError Fail(BufFail fail, const char *code, std::string message, const std::string &id,
+                    const char *role) {
+  SoError err;
+  err.fail = fail;
+  err.code = code;
+  err.message = std::move(message);
+  err.bufferId = id;
+  err.bufferRole = role;
+  err.bufferKind = "offlineAudio";
+  return err;
+}
+
+/** A buffer that is not an offline audio buffer or does not exist (steps 2 and 3, by kind). */
+inline SoError Missing(const OfflineRunCodes &codes, BufFail fail, const std::string &id,
+                       const char *role) {
+  if (fail == BufFail::KindMismatch) {
+    return Fail(fail, codes.bufferKindMismatch,
+                "Expected an offline audio buffer, got a buffer of another kind: " + id, id, role);
+  }
+  return Fail(BufFail::NotFound, codes.bufferNotFound, "Offline audio buffer not found: " + id, id,
+              role);
+}
+
+}  // namespace so_offline_run_detail
+
+/**
+ * Steps 2-4 and the view of the input: `*out` is the sample view of `[startSample,
+ * endSampleExclusive)` (both < 0 = the whole buffer) when the result is a success.
+ */
+inline SoError so_acquire_offline_input(const OfflineRunCodes &codes, const std::string &bufferId,
+                                        int startSample, int endSampleExclusive,
+                                        PaOfflineSampleView *out) {
+  std::shared_ptr<PaOfflineEntry> entry;
+  const BufFail fail = buf_check_offline_audio(bufferId, sobuf::AudioExpect{}, &entry);
+  if (fail != BufFail::None) {
+    return so_offline_run_detail::Missing(codes, fail, bufferId, "input");
+  }
+  std::string viewCode;
+  std::string viewMessage;
+  if (!pa_acquire_offline_sample_view(bufferId, startSample, endSampleExclusive, out, &viewCode,
+                                      &viewMessage)) {
+    SoError err = so_offline_audio_view_error(codes.bufferNotFound, bufferId, viewCode, viewMessage);
+    err.bufferId = bufferId;
+    err.bufferRole = "input";
+    err.bufferKind = "offlineAudio";
+    return err;
+  }
+  if (out->count == 0 || out->sampleRate <= 0 || out->data == nullptr) {
+    return so_offline_run_detail::Fail(BufFail::NotRecording, codes.bufferEmpty,
+                                       "Audio buffer is empty: " + bufferId, bufferId, "input");
+  }
+  return SoError{};
+}
+
+/**
+ * Step 5: an audio output of the run. `requireInMemory` is set for every output the run fills
+ * (Enhancement, Separation stems, TTS): a file-backed buffer is `outputNotEmpty`, as is one that
+ * already holds samples.
+ */
+inline SoError so_check_offline_audio_out(const OfflineRunCodes &codes, const std::string &bufferId,
+                                          bool requireInMemory) {
+  std::shared_ptr<PaOfflineEntry> entry;
+  const BufFail fail = buf_check_offline_audio(bufferId, sobuf::AudioExpect{}, &entry);
+  if (fail != BufFail::None) {
+    return so_offline_run_detail::Missing(codes, fail, bufferId, "output");
+  }
+  if (requireInMemory && entry->isMmapBacked()) {
+    return so_offline_run_detail::Fail(BufFail::NotRecording, codes.outputNotEmpty,
+                                       "Output buffer must be an in-memory offline buffer: " +
+                                           bufferId,
+                                       bufferId, "output");
+  }
+  if (entry->numSamples() != 0) {
+    return so_offline_run_detail::Fail(BufFail::NotRecording, codes.outputNotEmpty,
+                                       "Output offline audio buffer must be empty: " + bufferId,
+                                       bufferId, "output");
+  }
+  return SoError{};
+}
+
+/**
+ * Steps 2-5 for a bridge that only needs the verdict before it starts (the Android helpers take
+ * the view again inside the JNI run). An empty `audioInId` / `audioOutId` skips that buffer.
+ */
+inline SoError so_preflight_offline_audio(const OfflineRunCodes &codes,
+                                          const std::string &audioInId, int startSample,
+                                          int endSampleExclusive, const std::string &audioOutId,
+                                          bool outRequireInMemory) {
+  if (!audioInId.empty()) {
+    PaOfflineSampleView view;
+    SoError err = so_acquire_offline_input(codes, audioInId, startSample, endSampleExclusive, &view);
+    if (err) return err;
+  }
+  if (!audioOutId.empty()) {
+    SoError err = so_check_offline_audio_out(codes, audioOutId, outRequireInMemory);
+    if (err) return err;
+  }
+  return SoError{};
+}

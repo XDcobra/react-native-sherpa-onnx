@@ -1307,6 +1307,7 @@ add_executable(bufaccess_host_test
   "${BUFACCESS_TEST_DIR}/live_backpressure_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_cursor_race_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_output_state_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/offline_run_preflight_test.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
   "${COMMON_CPP_ROOT}/LiveStartWire.cpp"
@@ -1480,8 +1481,8 @@ if(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR AND ARCHIVE_TEST_LIBARCHIVE_LIBRARY)
   target_include_directories(archive_extract_security_test PRIVATE
     "${ARCHIVE_CPP_ROOT}"
     "${ARCHIVE_CPP_ROOT}/archive"
-    "${ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR}"
     "${ARCHIVE_CPP_ROOT}/common"
+    "${ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR}"
   )
   target_link_libraries(archive_extract_security_test PRIVATE
     ${PDF_GTEST_LIBS} "${ARCHIVE_TEST_LIBARCHIVE_LIBRARY}")
