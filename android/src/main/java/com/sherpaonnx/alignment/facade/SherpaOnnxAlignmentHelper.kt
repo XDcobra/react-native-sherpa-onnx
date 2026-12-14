@@ -1,6 +1,7 @@
 package com.sherpaonnx.alignment.facade
 
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Promise
@@ -552,7 +553,7 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: NativeCodedException) {
         // The native run's own code (a gone engine, a missing or empty buffer, an engine or
         // provider failure); ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
-        ProviderErrors.reject(promise, e.code, e.message ?: e.code, e)
+        rejectCoded(promise, e)
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
@@ -648,7 +649,7 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: NativeCodedException) {
         // The native run's own code (a gone engine, a missing or empty buffer, an engine or
         // provider failure); ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
-        ProviderErrors.reject(promise, e.code, e.message ?: e.code, e)
+        rejectCoded(promise, e)
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(
@@ -716,7 +717,7 @@ internal class SherpaOnnxAlignmentHelper {
       } catch (e: NativeCodedException) {
         // The native run's own code (a gone engine, a missing or empty buffer, an engine or
         // provider failure); ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
-        ProviderErrors.reject(promise, e.code, e.message ?: e.code, e)
+        rejectCoded(promise, e)
       } catch (e: OutOfMemoryError) {
         Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
         promise.reject(

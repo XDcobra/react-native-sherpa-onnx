@@ -1,6 +1,7 @@
 package com.sherpaonnx.enhancement.facade
 
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -281,7 +282,7 @@ internal class SherpaOnnxEnhancementHelper(
     try {
       OfflineRun.preflight(OfflineRun.ENHANCEMENT, audioInBufferId, audioOutBufferId = audioOutBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
@@ -322,7 +323,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The input buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(EnhancementErrorCodes.TAG, "OOM Enhancement offline failed", e)
       promise.reject(
@@ -365,7 +366,7 @@ internal class SherpaOnnxEnhancementHelper(
     try {
       OfflineRun.preflight(OfflineRun.ENHANCEMENT, bufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(bufferId)
@@ -423,7 +424,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The sample buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_FAILED,

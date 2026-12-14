@@ -2,6 +2,7 @@ package com.sherpaonnx.diarization.facade
 
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -195,6 +196,13 @@ internal class SherpaOnnxDiarizationHelper(
       )
       return
     }
+    if (segmentsOutBufferId.isBlank()) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
+        "segmentsOutBufferId is required",
+      )
+      return
+    }
 
     runner.run("diarization:$instanceId") {
       try {
@@ -324,7 +332,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(processResultToWritableWritten(result, records.size, sampleRate))
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "diarizeOffline failed", e)
         promise.reject(
@@ -844,7 +852,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_FAILED,

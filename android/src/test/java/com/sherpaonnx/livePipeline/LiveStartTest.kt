@@ -352,6 +352,29 @@ class LiveStartTest {
   }
 
   @Test
+  fun rejectCodedPutsTheBufferOfAnOfflineRunIntoUserInfo() {
+    LiveStart.newMap = { JavaOnlyMap() }
+    val promise = RecordingPromise()
+    rejectCoded(
+      promise,
+      NativeCodedException("STT_BUFFER_KIND_MISMATCH", "not offline audio", "txt_off_1", "input", "offlineText"),
+    )
+    assertEquals(listOf<String?>("STT_BUFFER_KIND_MISMATCH"), promise.rejectCodes)
+    val info = promise.userInfos.single()!!
+    assertEquals("txt_off_1", info.getString("bufferId"))
+    assertEquals("input", info.getString("bufferRole"))
+    assertEquals("offlineText", info.getString("bufferKind"))
+  }
+
+  @Test
+  fun rejectCodedWithoutABufferIsAPlainRejection() {
+    val promise = RecordingPromise()
+    rejectCoded(promise, NativeCodedException("STT_TRANSCRIBE_FAILED", "failed"))
+    assertEquals(listOf<String?>("STT_TRANSCRIBE_FAILED"), promise.rejectCodes)
+    assertEquals(listOf<WritableMap?>(null), promise.userInfos)
+  }
+
+  @Test
   fun withLiveStartClosesTheLeaseAfterANormalBlock() {
     val fake = FakeNative(audioText)
     LiveStart.native = fake

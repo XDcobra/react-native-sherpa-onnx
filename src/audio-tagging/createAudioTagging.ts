@@ -162,18 +162,6 @@ export async function createAudioTagging(
       );
     }
 
-    if (
-      typeof audioBufferId !== 'string' ||
-      !audioBufferId.startsWith('off_')
-    ) {
-      throw sdkError(
-        AudioTaggingErrorCode.INVALID_ARGUMENT,
-        `expected an offline audio buffer (off_...), got ${String(
-          audioBufferId
-        )}`
-      );
-    }
-
     const topK =
       tagOptions?.topK !== undefined && Number.isFinite(tagOptions.topK)
         ? tagOptions.topK

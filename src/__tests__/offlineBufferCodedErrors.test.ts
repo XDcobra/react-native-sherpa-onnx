@@ -281,3 +281,134 @@ describe('offline run code rows', () => {
     expect(jni).toContain('so_preflight_offline_audio(');
   });
 });
+
+/**
+ * The failures of the shared preflight reach JS the same way on both platforms: the Android
+ * helpers reject a coded failure with `rejectCoded` (code, message and, for a failed buffer
+ * check, `userInfo` bufferId / bufferRole / bufferKind), the wrappers add no check of their own
+ * in front of the native one, and the device release checks drive every module through its
+ * public wrapper.
+ */
+describe('one rejection and no JS pre-check for the offline run preflight', () => {
+  const helpers = [
+    'stt/facade/SherpaOnnxSttHelper.kt',
+    'audiotagging/facade/SherpaOnnxAudioTaggingHelper.kt',
+    'slid/facade/SherpaOnnxLanguageIdHelper.kt',
+    'speakerembedding/facade/SherpaOnnxSpeakerEmbeddingHelper.kt',
+    'separation/facade/SherpaOnnxSeparationHelper.kt',
+    'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
+    'diarization/facade/SherpaOnnxDiarizationHelper.kt',
+    'tts/service/TtsBatchGenerationService.kt',
+    'vad/facade/SherpaOnnxVadHelper.kt',
+    'alignment/facade/SherpaOnnxAlignmentHelper.kt',
+  ];
+
+  it.each(helpers)(
+    '%s rejects a NativeCodedException with the shared rejectCoded',
+    (file) => {
+      const src = read(J + file);
+      expect(src).toContain('rejectCoded(promise, e)');
+      // No catch of a coded exception rejects with code and message only (that drops the buffer).
+      const lines = src.split('\n');
+      const bare = lines
+        .map((line, i) => ({ line, i }))
+        .filter(({ line, i }) => {
+          if (
+            !/promise\.reject\(e\.code, e\.message, e\)|ProviderErrors\.reject\(promise, e\.code, e\.message \?: e\.code, e\)/.test(
+              line
+            )
+          )
+            return false;
+          return lines
+            .slice(Math.max(0, i - 3), i)
+            .some((l) => l.includes('catch (e: NativeCodedException)'));
+        })
+        .map(({ i }) => `${file}:${i + 1}`);
+      expect(bare).toEqual([]);
+    }
+  );
+
+  it('rejectCoded puts the buffer into userInfo like a start does', () => {
+    const live = read(J + 'livePipeline/LiveStart.kt');
+    const at = live.indexOf('fun rejectCoded(');
+    expect(at).toBeGreaterThan(0);
+    const body = live.slice(at, at + 500);
+    expect(body).toContain('LiveStart.userInfoOf(e)');
+    expect(body).toContain('promise.reject(e.code, e.message, e, userInfo)');
+    // The start path takes the same function.
+    expect(live).toContain('rejectCoded(this, e)');
+  });
+
+  it('no offline run wrapper pre-checks the buffer prefix in front of the native check', () => {
+    const dirs = [
+      'language-identification',
+      'audio-tagging',
+      'stt',
+      'speaker-identification',
+      'diarization',
+      'separation',
+      'enhancement',
+      'vad',
+      'alignment',
+      'tts',
+    ];
+    const found: string[] = [];
+    for (const dir of dirs) {
+      const files = fs
+        .readdirSync(path.join(root, 'src', dir))
+        .filter(
+          (f) =>
+            /\.ts$/.test(f) &&
+            !/(^|\.)(live|streaming)/i.test(f) &&
+            f !== 'types.ts'
+        );
+      for (const f of files) {
+        const text = read(`src/${dir}/${f}`);
+        // A rejection of an `off_` / `live_` prefix (`!x.startsWith('off_')` as a guard, or a
+        // thrown "expected an offline audio buffer") hides the native *_BUFFER_KIND_MISMATCH.
+        if (/!\s*[\w.]+\.startsWith\('off_'\)/.test(text)) {
+          found.push(`${dir}/${f}: !startsWith('off_')`);
+        }
+        if (/expected an offline audio buffer/i.test(text)) {
+          found.push(`${dir}/${f}: expected an offline audio buffer`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('the release checks drive every offline run module through its public wrapper', () => {
+    const checks = read('example/src/releaseChecks.ts');
+    const start = checks.indexOf('function offlineRunRows()');
+    const end = checks.indexOf('async function offlineRunPreflightChecks');
+    expect(start).toBeGreaterThan(0);
+    const rows = checks.slice(start, end);
+    const modules = [...rows.matchAll(/module: '([A-Z_]+)'/g)].map((m) => m[1]);
+    expect(modules).toEqual([
+      'STT',
+      'LANGUAGE_ID',
+      'AUDIO_TAGGING',
+      'SPEAKER_EMBEDDING',
+      'ENHANCEMENT',
+      'SEPARATION',
+      'DIARIZATION',
+      'VAD',
+      'TTS',
+      'ALIGNMENT',
+    ]);
+    // The run of a row calls the engine object (`e.transcribe`, ...), the TurboModule is the extra.
+    for (const call of [
+      'e.transcribe(',
+      'e.identify(',
+      'e.tag(',
+      'e.enhance(',
+      'e.separate(',
+      'e.diarize(',
+      'e.process(',
+      'e.synthesize(',
+      'e.alignTextToAudio(',
+    ]) {
+      expect(rows).toContain(call);
+    }
+  });
+});

@@ -2,6 +2,7 @@ package com.sherpaonnx.vad.facade
 
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -588,7 +589,7 @@ class SherpaOnnxVadHelper(
     try {
       OfflineRun.preflight(OfflineRun.VAD, audioInBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audio = PipelineAudioRegistry.getOffline(audioInBufferId)
@@ -620,7 +621,7 @@ class SherpaOnnxVadHelper(
       )
     } catch (e: NativeCodedException) {
       // A gone instance, or the input buffer itself (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     } catch (e: NativeOutOfMemoryException) {
       Log.e("SherpaOnnxVad", "runVadOffline", e)

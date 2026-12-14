@@ -2,6 +2,7 @@ package com.sherpaonnx.separation.facade
 
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -299,26 +300,28 @@ internal class SherpaOnnxSeparationHelper(
       return
     }
 
-    // One shared preflight (the input: kind, existence, not empty; then every stem output: an
-    // empty in-memory offline buffer), the same on both platforms.
-    try {
-      for (i in 0 until audioOutBufferIds.size()) {
-        val outId = audioOutBufferIds.getString(i)
-        if (outId.isNullOrBlank()) {
-          promise.reject(
-            SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-            "Output buffer id missing at index $i",
-          )
-          return
-        }
-        OfflineRun.preflight(
-          OfflineRun.SEPARATION,
-          if (i == 0) audioInBufferId else "",
-          audioOutBufferId = outId,
+    // Every stem id is present first (as on iOS), then one shared preflight: the input (kind,
+    // existence, not empty), then every stem output (an empty in-memory offline buffer), the same
+    // on both platforms.
+    val audioOutIds = ArrayList<String>(audioOutBufferIds.size())
+    for (i in 0 until audioOutBufferIds.size()) {
+      val outId = audioOutBufferIds.getString(i)
+      if (outId.isNullOrBlank()) {
+        promise.reject(
+          SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
+          "Output buffer id missing at index $i",
         )
+        return
+      }
+      audioOutIds.add(outId)
+    }
+    try {
+      OfflineRun.preflight(OfflineRun.SEPARATION, audioInBufferId)
+      for (outId in audioOutIds) {
+        OfflineRun.preflight(OfflineRun.SEPARATION, "", audioOutBufferId = outId)
       }
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     // Released between the preflight and here: the buffer is gone.
@@ -400,7 +403,7 @@ internal class SherpaOnnxSeparationHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The input buffer itself failed (missing, empty, file changed in place).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed", e)
       promise.reject(

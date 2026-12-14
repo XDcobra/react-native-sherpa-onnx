@@ -6,6 +6,7 @@ import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxNativeLoader
 import com.sherpaonnx.audio.pipeline.AudioBufferNative
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.text.pipeline.TextBufferNative
 
 /**
@@ -306,13 +307,27 @@ internal inline fun Promise.withLiveStart(
     try {
       LiveStart.acquire(spec, ids, sampleRates, startUs)
     } catch (e: NativeCodedException) {
-      val userInfo = LiveStart.userInfoOf(e)
-      if (userInfo != null) reject(e.code, e.message, e, userInfo) else reject(e.code, e.message, e)
+      rejectCoded(this, e)
       return
     }
   try {
     block(lease)
   } finally {
     lease.close()
+  }
+}
+
+/**
+ * Rejects [promise] with the coded native failure [e]: its code and message, and the buffer it
+ * names in `userInfo` (`bufferId`, `bufferRole`, `bufferKind`, [LiveStart.userInfoOf]), so a start
+ * and an offline run report a failed buffer check the same way on both platforms. A failure that
+ * names no buffer is a plain rejection (a provider failure carries its provider).
+ */
+internal fun rejectCoded(promise: Promise, e: NativeCodedException) {
+  val userInfo = LiveStart.userInfoOf(e)
+  if (userInfo != null) {
+    promise.reject(e.code, e.message, e, userInfo)
+  } else {
+    ProviderErrors.reject(promise, e.code, e.message ?: e.code, e)
   }
 }

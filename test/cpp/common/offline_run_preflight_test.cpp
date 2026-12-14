@@ -87,6 +87,9 @@ TEST_F(OfflineRunFixture, ALiveIdIsTheModulesKindMismatchCode) {
   const SoError err = so_acquire_offline_input(Codes(), Live(), -1, -1, &view);
   ASSERT_TRUE(err);
   EXPECT_STREQ(err.code, "ENHANCEMENT_BUFFER_KIND_MISMATCH");
+  EXPECT_EQ(err.fail, BufFail::KindMismatch);
+  // bufferKind names the kind the buffer is, not the kind the run asked for.
+  EXPECT_STREQ(err.bufferKind, "liveAudio");
 }
 
 TEST_F(OfflineRunFixture, AnEmptyBufferIsTheModulesEmptyCode) {
@@ -94,6 +97,7 @@ TEST_F(OfflineRunFixture, AnEmptyBufferIsTheModulesEmptyCode) {
   const SoError err = so_acquire_offline_input(Codes(), Offline(0), -1, -1, &view);
   ASSERT_TRUE(err);
   EXPECT_STREQ(err.code, "ENHANCEMENT_BUFFER_EMPTY");
+  EXPECT_EQ(err.fail, BufFail::Empty);
 }
 
 TEST_F(OfflineRunFixture, AnEmptyRangeIsEmptyToo) {
@@ -146,6 +150,7 @@ TEST_F(OfflineRunFixture, AnOutputThatAlreadyHoldsSamplesIsOutputNotEmpty) {
   const SoError err = so_check_offline_audio_out(Codes(), Offline(32), true);
   ASSERT_TRUE(err);
   EXPECT_STREQ(err.code, "ENHANCEMENT_OUTPUT_NOT_EMPTY");
+  EXPECT_EQ(err.fail, BufFail::OutputNotEmpty);
   EXPECT_STREQ(err.bufferRole, "output");
 }
 

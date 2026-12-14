@@ -76,6 +76,13 @@ BufFail buf_check_live_seg(const std::string &id, sobuf::Need need,
 BufFail buf_check_offline_seg(const std::string &id, std::shared_ptr<SegOfflineEntry> *out);
 
 /**
+ * The `bufferKind` name (`liveAudio`, `offlineAudio`, ...) of the buffer `id` names when it is
+ * not of the kind `expected` (the kind a KindMismatch reports); `expected`'s name when no other
+ * registry holds the id.
+ */
+const char *so_actual_kind_name(const std::string &id, sobuf::BufKind expected);
+
+/**
  * buf_check_live_audio and a new cursor, atomic against a move and a release before the
  * cursor: under the entry's cursorMutex the id is looked up again (g_pa_mutex), so the cursor
  * is made only on the entry the id still names. A release after that is a release mid-run.

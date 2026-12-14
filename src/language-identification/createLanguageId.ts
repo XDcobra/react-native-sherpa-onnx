@@ -144,18 +144,6 @@ export async function createLanguageId(
       );
     }
 
-    if (
-      typeof audioBufferId !== 'string' ||
-      !audioBufferId.startsWith('off_')
-    ) {
-      throw sdkError(
-        LanguageIdErrorCode.INVALID_ARGUMENT,
-        `expected an offline audio buffer (off_...), got ${String(
-          audioBufferId
-        )}`
-      );
-    }
-
     throwIfOrchestrationAborted(identifyOptions?.signal);
     const res: LanguageIdProcessNativeResult =
       await SherpaOnnx.identifyLanguageOffline(

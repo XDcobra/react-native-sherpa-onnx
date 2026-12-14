@@ -1,6 +1,7 @@
 package com.sherpaonnx.slid.facade
 
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -232,7 +233,7 @@ internal class SherpaOnnxLanguageIdHelper {
     try {
       OfflineRun.preflight(OfflineRun.LANGUAGE_ID, audioBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
@@ -307,7 +308,7 @@ internal class SherpaOnnxLanguageIdHelper {
         )
       } catch (e: NativeCodedException) {
         // A gone instance, or the audio buffer itself (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Language identification failed", e)
         if (ProviderErrors.rejectIfProviderFailure(promise, e)) {
@@ -343,7 +344,7 @@ internal class SherpaOnnxLanguageIdHelper {
     try {
       OfflineRun.preflight(OfflineRun.LANGUAGE_ID, audioInId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioInId)
@@ -514,7 +515,7 @@ internal class SherpaOnnxLanguageIdHelper {
         )
       } catch (e: NativeCodedException) {
         // A gone instance, or the audio buffer itself (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(LanguageIdErrorCodes.TAG, "Language identification labeling failed", e)
         promise.reject(

@@ -17,6 +17,7 @@ import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.speakerembedding.config.SpeakerEmbeddingInitOptionsParser
 import java.util.concurrent.Executors
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 
 internal class SherpaOnnxSpeakerEmbeddingHelper(
   private val nativeDetectSpeakerEmbeddingModel: (
@@ -199,7 +200,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
@@ -253,7 +254,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             Log.e(TAG, "Speaker embedding compute failed", e)
             // A coded native failure (the shared offline view's buffer codes, the module's
             // `SPEAKER_EMBEDDING_*` and provider codes) keeps its code.
-            rejectCoded(promise, e, "Speaker embedding compute failed")
+            rejectRunFailure(promise, e, "Speaker embedding compute failed")
           }
         }
       }
@@ -285,7 +286,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
@@ -331,7 +332,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         promise.resolve(out)
       } catch (e: Exception) {
         Log.e(TAG, "Speaker identify offline failed", e)
-        rejectCoded(promise, e, "Speaker identify offline failed")
+        rejectRunFailure(promise, e, "Speaker identify offline failed")
       }
       }
     } catch (e: java.util.concurrent.RejectedExecutionException) {
@@ -353,7 +354,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
@@ -391,7 +392,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.resolve(okMap(ok))
     } catch (e: Exception) {
       Log.e(TAG, "Speaker verify offline failed", e)
-      rejectCoded(promise, e, "Speaker verify offline failed")
+      rejectRunFailure(promise, e, "Speaker verify offline failed")
     }
   }
 
@@ -453,7 +454,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         try {
           OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
         } catch (e: NativeCodedException) {
-          promise.reject(e.code, e.message, e)
+          rejectCoded(promise, e)
           return
         }
         val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
@@ -537,7 +538,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.resolve(out)
     } catch (e: Exception) {
       Log.e(TAG, "Speaker enroll offline failed", e)
-      rejectCoded(promise, e, "Speaker enroll offline failed")
+      rejectRunFailure(promise, e, "Speaker enroll offline failed")
     }
   }
 
@@ -745,7 +746,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioInId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioInId)
@@ -867,7 +868,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         )
       } catch (e: Exception) {
         Log.e(TAG, "Speaker identification labeling failed", e)
-        rejectCoded(promise, e, "Speaker identification labeling failed")
+        rejectRunFailure(promise, e, "Speaker identification labeling failed")
       }
     }
   }
@@ -890,7 +891,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
    * offline view's codes, `SPEAKER_EMBEDDING_*`, a provider failure with its provider in
    * userInfo) keeps its code, anything else is `SPEAKER_EMBEDDING_COMPUTE_FAILED`.
    */
-  private fun rejectCoded(promise: Promise, e: Exception, fallbackMessage: String) {
+  private fun rejectRunFailure(promise: Promise, e: Exception, fallbackMessage: String) {
+    if (e is NativeCodedException) {
+      rejectCoded(promise, e)
+      return
+    }
     val detail = e.message?.takeIf { it.isNotBlank() } ?: fallbackMessage
     ProviderErrors.reject(promise, (e as? NativeCodedException)?.code ?: COMPUTE_FAILED, detail, e)
   }

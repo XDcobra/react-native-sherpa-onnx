@@ -10,6 +10,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.stt.config.SttInitOptionsParser
@@ -360,7 +361,7 @@ internal class SherpaOnnxSttHelper(
       }
     } catch (e: NativeCodedException) {
       // The audio buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "transcribe OOM", e)
       promise.reject(

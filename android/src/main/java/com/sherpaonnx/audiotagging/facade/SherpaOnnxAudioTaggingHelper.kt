@@ -1,6 +1,7 @@
 package com.sherpaonnx.audiotagging.facade
 
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -305,7 +306,7 @@ internal class SherpaOnnxAudioTaggingHelper(
     try {
       OfflineRun.preflight(OfflineRun.AUDIO_TAGGING, audioBufferId)
     } catch (e: NativeCodedException) {
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
       return
     }
     val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
@@ -427,7 +428,7 @@ internal class SherpaOnnxAudioTaggingHelper(
         promise.resolve(result)
       } catch (e: NativeCodedException) {
         // The audio buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: OutOfMemoryError) {
         Log.e(AudioTaggingErrorCodes.TAG, "OOM during audio tagging", e)
         promise.reject(

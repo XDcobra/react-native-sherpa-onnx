@@ -28,9 +28,14 @@ enum class BufFail : uint8_t {
   /**
    * The buffer is not in the state the role needs: finalized where it must record (live), still
    * recording where it must be finished, populated where it must be empty (offline text) or
-   * empty where it must be populated. The message says which.
+   * empty where it must be populated (the offline run checks have `Empty` and `OutputNotEmpty`
+   * for the audio buffers they read and fill). The message says which.
    */
   NotRecording,
+  /** An offline audio buffer an offline run reads holds no samples (or has no sample rate). */
+  Empty,
+  /** An offline audio buffer an offline run fills is not empty or not in memory. */
+  OutputNotEmpty,
   SampleRateMismatch,
   ChannelCountMismatch,
   /** A malformed request (bad spec); never a state of the buffer. */
@@ -53,7 +58,8 @@ struct SoError {
    * hand them to JS as `userInfo.bufferId`, `userInfo.bufferRole` (`input`, `output`,
    * `auxiliary`) and `userInfo.bufferKind` (`liveAudio`, `offlineAudio`, `liveText`,
    * `offlineText`, `liveSegment`, `offlineSegment`): one code per condition and module, the
-   * role says which buffer.
+   * role says which buffer. `bufferKind` is the kind the buffer is when the id names a buffer of
+   * another kind than the role asked for (`KindMismatch`); else the kind the role asked for.
    */
   std::string bufferId;
   const char *bufferRole = nullptr;

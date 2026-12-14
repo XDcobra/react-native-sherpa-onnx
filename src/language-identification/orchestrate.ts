@@ -1,4 +1,3 @@
-import { sdkError } from '../sdkError';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
@@ -21,7 +20,6 @@ import type {
 } from '../segmentbuffer/types';
 import {
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
-  LanguageIdErrorCode,
   type LanguageIdLabelOptions,
   type LanguageIdSegmentEntry,
   type LanguageIdOptions,
@@ -145,13 +143,6 @@ export async function runOfflineLanguageIdSegmentation(
   options?: LanguageIdOptions
 ): Promise<SegmentedLanguageIdResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
-  if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `expected an offline audio buffer (off_...), got ${String(audioBufferId)}`
-    );
-  }
-
   const segmentation = validateSegmentationConfig({
     mode: options?.segmentation?.mode,
     policy: options?.segmentation?.policy,
@@ -343,13 +334,6 @@ export async function runOfflineLanguageIdLabeling(
   options?: LanguageIdLabelOptions
 ): Promise<LanguageIdLabelResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
-  if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `expected an offline audio buffer (off_...), got ${String(audioBufferId)}`
-    );
-  }
-
   const segmentsInId = resolveOfflineSegmentBufferId(segmentsIn);
   const segmentsOutId = resolveOfflineSegmentBufferId(segmentsOut);
   const signal = options?.signal;

@@ -108,8 +108,12 @@ inline SoError Fail(BufFail fail, const char *code, std::string message, const s
 inline SoError Missing(const OfflineRunCodes &codes, BufFail fail, const std::string &id,
                        const char *role) {
   if (fail == BufFail::KindMismatch) {
-    return Fail(fail, codes.bufferKindMismatch,
-                "Expected an offline audio buffer, got a buffer of another kind: " + id, id, role);
+    // bufferKind names the kind the buffer is (the one the id was found as), not the kind asked for.
+    SoError err = Fail(fail, codes.bufferKindMismatch,
+                       "Expected an offline audio buffer, got a buffer of another kind: " + id, id,
+                       role);
+    err.bufferKind = so_actual_kind_name(id, sobuf::BufKind::OfflineAudio);
+    return err;
   }
   return Fail(BufFail::NotFound, codes.bufferNotFound, "Offline audio buffer not found: " + id, id,
               role);
@@ -140,7 +144,7 @@ inline SoError so_acquire_offline_input(const OfflineRunCodes &codes, const std:
     return err;
   }
   if (out->count == 0 || out->sampleRate <= 0 || out->data == nullptr) {
-    return so_offline_run_detail::Fail(BufFail::NotRecording, codes.bufferEmpty,
+    return so_offline_run_detail::Fail(BufFail::Empty, codes.bufferEmpty,
                                        "Audio buffer is empty: " + bufferId, bufferId, "input");
   }
   return SoError{};
@@ -159,13 +163,13 @@ inline SoError so_check_offline_audio_out(const OfflineRunCodes &codes, const st
     return so_offline_run_detail::Missing(codes, fail, bufferId, "output");
   }
   if (requireInMemory && entry->isMmapBacked()) {
-    return so_offline_run_detail::Fail(BufFail::NotRecording, codes.outputNotEmpty,
+    return so_offline_run_detail::Fail(BufFail::OutputNotEmpty, codes.outputNotEmpty,
                                        "Output buffer must be an in-memory offline buffer: " +
                                            bufferId,
                                        bufferId, "output");
   }
   if (entry->numSamples() != 0) {
-    return so_offline_run_detail::Fail(BufFail::NotRecording, codes.outputNotEmpty,
+    return so_offline_run_detail::Fail(BufFail::OutputNotEmpty, codes.outputNotEmpty,
                                        "Output offline audio buffer must be empty: " + bufferId,
                                        bufferId, "output");
   }

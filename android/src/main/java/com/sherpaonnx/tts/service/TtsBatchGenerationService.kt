@@ -2,6 +2,7 @@ package com.sherpaonnx.tts.service
 
 import com.sherpaonnx.cancel.NativeCancel
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -314,7 +315,7 @@ internal class TtsBatchGenerationService(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The text or reference buffer itself failed (missing, file changed in place).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "synthesizeTts OOM", e)
       promise.reject(
