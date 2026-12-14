@@ -2,92 +2,66 @@
 
 #include "init/SoInitRequest.h"
 #include "init/SoRequiredPaths.h"
-#include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-vad.h"
-#include "sherpa-onnx-vad-init-defaults.h"
 
-#include <map>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace sherpaonnx {
 
-bool ResolveVadInit(const OptionMap& options, const OptionMap& modelPaths, VadInitResolved* out,
-                    std::string* error) {
-  std::string err;
-  auto fail = [&](const std::string& message) {
-    if (error) *error = message;
-    return false;
-  };
-
+SoInitError ResolveVadInit(const OptionMap& options, const OptionMap& modelPaths, VadEngineConfig* out) {
   SoInitRequest envelope;
-  VadInitRequest request;
-  if (!ParseSoInitRequest(options, modelPaths, &envelope, &err) ||
-      !ParseVadInitRequest(options, &request, &err)) {
-    return fail(err);
-  }
+  if (SoInitError e = ParseSoInitRequest(options, modelPaths, &envelope); e.failed()) return e;
+  VadEngineConfig config;
+  SoInitDeferred deferred = 0;
+  if (SoInitError e = ReadInitRows(kVadInitRows, options, &config, &deferred); e.failed()) return e;
 
+  const bool custom = envelope.initMode == SoInitMode::kCustom;
+  const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   VadModelKind kind = VadModelKind::kUnknown;
-  std::string modelPath;
-  if (envelope.isCustom()) {
-    if (!envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType)) {
-      return fail("custom init requires a concrete modelType");
-    }
+  if (!autoType) {
     kind = ParseVadModelType(*envelope.modelType);
     if (kind == VadModelKind::kUnknown) {
-      return fail("modelType must be silero_vad or ten_vad");
+      return SoInitError::Invalid("modelType", "option 'modelType' must be " + VadModelKindChoices() +
+                                                   (custom ? "" : " (or auto)"));
     }
-    if (envelope.modelPaths.empty()) {
-      return fail("custom init requires modelPaths");
+  }
+
+  if (custom) {
+    if (autoType) {
+      return SoInitError::Invalid("modelType", "a custom init needs a concrete modelType: " + VadModelKindChoices());
     }
+    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
     VadModelPaths paths;
     FillVadModelPathsFromStringMap(envelope.modelPaths, paths);
-    const VadValidationResult validation = ValidateVadPaths(kind, paths, "custom");
-    if (!validation.ok) return fail(validation.error);
-    modelPath = paths.model;
+    const VadValidationResult validation = ValidateVadPaths(kind, paths, "modelPaths");
+    if (!validation.ok) return SoInitError::Of(SoInitErrorKind::kModel, "modelPaths", validation.error);
+    config.modelPath = paths.model;
   } else {
-    if (!envelope.modelDir.has_value()) {
-      return fail("auto init requires modelDir");
-    }
-    const VadDetectResult detect =
-        DetectVadModel(envelope.modelDir, std::nullopt, envelope.modelType.value_or("auto"),
-                       envelope.quantization.value_or(""));
-    if (!detect.ok) {
-      return fail(detect.error.empty() ? "Failed to detect VAD model" : detect.error);
+    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    const VadDetectResult detect = DetectVadModel(envelope.modelDir, std::nullopt,
+                                                  autoType ? "auto" : VadModelKindToString(kind),
+                                                  envelope.quantization.value_or(""));
+    if (!detect.ok || detect.selectedKind == VadModelKind::kUnknown) {
+      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
+                             detect.error.empty() ? "no VAD model detected in " + *envelope.modelDir : detect.error);
     }
     kind = detect.selectedKind;
-    if (kind == VadModelKind::kUnknown) {
-      return fail("Unsupported VAD model type");
-    }
     if (detect.paths.model.empty()) {
       // A detected model without a model file is never loaded from the directory itself.
-      return fail(FormatMissingRequiredKeys(std::string("VAD ") + VadModelKindDisplayName(kind),
-                                            *envelope.modelDir, {"model"}));
+      return SoInitError::Of(SoInitErrorKind::kModel, "modelDir",
+                             FormatMissingRequiredKeys(VadModelKindDisplayName(kind), *envelope.modelDir, {"model"}));
     }
-    modelPath = detect.paths.model;
+    config.modelPath = detect.paths.model;
   }
 
-  VadInitSettings settings;
-  if (!ResolveVadInitSettings(request, kind == VadModelKind::kTenVad, &settings, &err)) {
-    return fail(err);
-  }
-
-  VadEngineConfig config;
+  ApplyDeferredDefaults(kVadInitRows, deferred, kind, &config);
   config.modelType = VadModelKindToString(kind);
-  config.modelPath = std::move(modelPath);
-  config.sampleRate = settings.sampleRate;
-  config.numThreads = settings.numThreads;
-  config.provider = std::move(settings.provider);
-  config.debug = settings.debug;
-  config.scoreThreshold = settings.scoreThreshold;
-  config.minSilenceDurationMs = settings.minSilenceDurationMs;
-  config.minSpeechDurationMs = settings.minSpeechDurationMs;
-  config.maxSpeechDurationMs = settings.maxSpeechDurationMs;
-  config.windowSize = settings.windowSize;
   config.bufferSizeSeconds = VadInitDefaults::kBufferSizeSeconds;
-  out->config = std::move(config);
-  return true;
+  *out = std::move(config);
+  return {};
 }
 
 }  // namespace sherpaonnx

@@ -618,7 +618,8 @@ bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRa
   cfg.numThreads = 1;
   cfg.provider = engine->policy.provider.empty() ? "cpu" : engine->policy.provider;
   cfg.debug = false;
-  cfg.scoreThreshold = engine->policy.vadThreshold;
+  // The engine checks its invariants instead of clamping: the policy's threshold is made valid here.
+  cfg.scoreThreshold = static_cast<float>(std::max(0.0, engine->policy.vadThreshold));
   cfg.minSpeechDurationMs = std::max(1, engine->policy.vadMinSpeechMs);
   cfg.minSilenceDurationMs = std::max(1, engine->policy.vadMinSilenceMs);
   cfg.maxSpeechDurationMs = std::max(cfg.minSpeechDurationMs, engine->policy.maxSegmentMs);

@@ -14,8 +14,10 @@ struct VadEngineInitializeResult {
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
   bool success = false;
-  // The engine failed with a C++ std::bad_alloc (map to VAD_OUT_OF_MEMORY).
+  // The engine failed with a C++ std::bad_alloc (SoInitErrorKind::kOutOfMemory).
   bool outOfMemory = false;
+  // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+  bool providerFailed = false;
   std::string error;
   /**
    * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
@@ -53,7 +55,11 @@ inline bool VadFlushNeedsPadWindow(bool speechOpen, int64_t realSamplesSinceFlus
   return !speechOpen && realSamplesSinceFlush > 0;
 }
 
-/** The resolved engine config; the defaults are the single source (sherpa-onnx-vad-init-defaults.h). */
+/**
+ * The resolved engine config (ResolveVadInit fills it; the defaults are the single source,
+ * sherpa-onnx-vad-init-defaults.h). initialize() checks its invariants and rejects a config that
+ * breaks one instead of clamping it.
+ */
 struct VadEngineConfig {
   std::string modelType;  // "silero_vad" | "ten_vad"
   std::string modelPath;
@@ -61,13 +67,20 @@ struct VadEngineConfig {
   int32_t numThreads = VadInitDefaults::kNumThreads;
   std::string provider = VadInitDefaults::kProvider;
   bool debug = VadInitDefaults::kDebug;
-  double scoreThreshold = VadInitDefaults::kThreshold;
+  float scoreThreshold = VadInitDefaults::kScoreThreshold;
   int32_t minSilenceDurationMs = VadInitDefaults::kMinSilenceDurationMs;
   int32_t minSpeechDurationMs = VadInitDefaults::kMinSpeechDurationMs;
   int32_t maxSpeechDurationMs = VadInitDefaults::kMaxSpeechDurationMs;
   int32_t windowSize = VadInitDefaults::kWindowSizeSilero;
   float bufferSizeSeconds = VadInitDefaults::kBufferSizeSeconds;
 };
+
+/**
+ * True when `config` holds every invariant initialize() needs (a model path, a known model type,
+ * sampleRate / windowSize / numThreads >= 1, a finite scoreThreshold >= 0, durations >= 0, a
+ * buffer > 0 s, a provider); else false with `*error` naming the broken one.
+ */
+bool VadEngineConfigInvariants(const VadEngineConfig& config, std::string* error);
 
 /**
  * Shared VoiceActivityDetector (C API). Paths resolved by JS/detect before init.

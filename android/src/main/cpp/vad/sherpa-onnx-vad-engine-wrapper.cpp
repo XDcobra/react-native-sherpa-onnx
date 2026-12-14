@@ -4,6 +4,7 @@
 #include "sherpa-onnx-model-detect.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -44,6 +45,31 @@ int64_t SamplesToUs(int64_t samples, int32_t sampleRate) {
 
 }  // namespace
 
+bool VadEngineConfigInvariants(const VadEngineConfig& config, std::string* error) {
+  const char* broken = nullptr;
+  if (config.modelPath.empty()) {
+    *error = FormatMissingRequiredKeys("VAD", "the engine config", {"model"});
+    return false;
+  }
+  if (ParseVadModelType(config.modelType) == VadModelKind::kUnknown) {
+    *error = "VAD engine config: modelType must be " + VadModelKindChoices();
+    return false;
+  }
+  if (config.sampleRate < 1) broken = "sampleRate >= 1";
+  else if (config.windowSize < 1) broken = "windowSize >= 1";
+  else if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (!std::isfinite(config.scoreThreshold) || config.scoreThreshold < 0.f) broken = "scoreThreshold finite and >= 0";
+  else if (config.minSpeechDurationMs < 0 || config.minSilenceDurationMs < 0 || config.maxSpeechDurationMs < 0)
+    broken = "durations >= 0";
+  else if (!(config.bufferSizeSeconds > 0.f)) broken = "bufferSizeSeconds > 0";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("VAD engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
+}
+
 class VadEngineWrapper::Impl {
  public:
   ~Impl() { release(); }
@@ -51,43 +77,37 @@ class VadEngineWrapper::Impl {
   VadEngineInitializeResult initialize(const VadEngineConfig& config) {
     release();
     VadEngineInitializeResult out;
-    if (config.modelPath.empty()) {
-      out.error = FormatMissingRequiredKeys("VAD", "config", {"model"});
+    // The config is resolved (ResolveVadInit, or a caller that builds it itself): its invariants
+    // are checked, never clamped, so a wrong value is named instead of silently changed.
+    std::string invalid;
+    if (!VadEngineConfigInvariants(config, &invalid)) {
+      out.error = invalid;
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
     // One parse of the model type at the entry (the model kind table rule); the canonical string
     // is used from here on.
     const VadModelKind kind = ParseVadModelType(config.modelType);
-    if (kind == VadModelKind::kUnknown) {
-      out.error = "modelType must be silero_vad or ten_vad";
-      VAD_LOGE("init fail: %s", out.error.c_str());
-      return out;
-    }
 
     modelType_ = VadModelKindToString(kind);
     modelPath_ = config.modelPath;
-    provider_ = config.provider.empty() ? "cpu" : config.provider;
+    provider_ = config.provider;
     requestedProvider_ = provider_;
-    sampleRate_ = std::max(1, config.sampleRate);
-    windowSize_ = std::max(1, config.windowSize);
+    sampleRate_ = config.sampleRate;
+    windowSize_ = config.windowSize;
 
     SherpaOnnxVadModelConfig modelConfig;
     std::memset(&modelConfig, 0, sizeof(modelConfig));
     modelConfig.sample_rate = sampleRate_;
-    modelConfig.num_threads = std::max(1, config.numThreads);
+    modelConfig.num_threads = config.numThreads;
     modelConfig.debug = config.debug ? 1 : 0;
 
-    const float threshold =
-        static_cast<float>(std::max(0.0, config.scoreThreshold));
-    const float minSilence =
-        static_cast<float>(std::max(0, config.minSilenceDurationMs)) / 1000.0f;
-    const float minSpeech =
-        static_cast<float>(std::max(0, config.minSpeechDurationMs)) / 1000.0f;
-    const float maxSpeech =
-        static_cast<float>(std::max(0, config.maxSpeechDurationMs)) / 1000.0f;
+    const float threshold = config.scoreThreshold;
+    const float minSilence = static_cast<float>(config.minSilenceDurationMs) / 1000.0f;
+    const float minSpeech = static_cast<float>(config.minSpeechDurationMs) / 1000.0f;
+    const float maxSpeech = static_cast<float>(config.maxSpeechDurationMs) / 1000.0f;
 
-    if (modelType_ == "ten_vad") {
+    if (kind == VadModelKind::kTenVad) {
       modelConfig.ten_vad.model = modelPath_.c_str();
       modelConfig.ten_vad.threshold = threshold;
       modelConfig.ten_vad.min_silence_duration = minSilence;
@@ -103,7 +123,7 @@ class VadEngineWrapper::Impl {
       modelConfig.silero_vad.max_speech_duration = maxSpeech;
     }
 
-    const float bufferSec = std::max(1.0f, config.bufferSizeSeconds);
+    const float bufferSec = config.bufferSizeSeconds;
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "vad",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
@@ -126,6 +146,7 @@ class VadEngineWrapper::Impl {
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
+      out.providerFailed = ladder.provider_failed;
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
