@@ -389,7 +389,7 @@ reset(): Promise<void>;
 
 ### `pipeline.getStatus()`
 
-Snapshot of worker progress and VAD-specific flags (see `VadPipelineStatus` in Types).
+Snapshot of worker progress and VAD-specific flags (see `VadPipelineStatus` in Types): the shared pipeline fields `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error, errorCode?, errorProvider?, errorBuffer? }` (see [Streaming pipelines](streaming-pipelines-overview.md)) plus `isFlushing` and `queueDepth`.
 
 ```ts
 getStatus(): Promise<VadPipelineStatus>;

@@ -256,6 +256,51 @@ describe('VAD live pipeline errors', () => {
     });
   });
 
+  it('carries errorProvider and errorBuffer of a failed pipeline in the status', async () => {
+    const { handle } = await startLive();
+    mockGetVadPipelineStatus.mockResolvedValue({
+      pipelineId: 'vad-p1',
+      isRunning: false,
+      isFlushing: false,
+      queueDepth: 0,
+      chunksProcessed: 1,
+      unitsRead: 2,
+      unitsWritten: 3,
+      error: 'VAD_PROVIDER_FAILED: boom (execution provider nnapi)',
+      errorCode: 'VAD_PROVIDER_FAILED',
+      errorProvider: 'nnapi',
+      errorBuffer: {
+        bufferId: 'seg_out',
+        bufferRole: 'output',
+        bufferKind: 'liveSegment',
+      },
+    });
+    await expect(handle.getStatus()).resolves.toMatchObject({
+      errorProvider: 'nnapi',
+      errorBuffer: {
+        bufferId: 'seg_out',
+        bufferRole: 'output',
+        bufferKind: 'liveSegment',
+      },
+    });
+  });
+
+  it('rejects completed on a provider failure event like the native completion does', async () => {
+    const { instanceId, handle } = await startLive();
+    emit({
+      type: 'pipeline.error',
+      instanceId,
+      pipelineId: 'vad-p1',
+      error: 'VAD_PROVIDER_FAILED: boom (execution provider nnapi)',
+      errorCode: 'VAD_PROVIDER_FAILED',
+      errorProvider: 'nnapi',
+    });
+    await expect(handle.completed).rejects.toMatchObject({
+      code: 'VAD_PROVIDER_FAILED',
+      userInfo: { provider: 'nnapi', phase: 'run' },
+    });
+  });
+
   it('accepts a status without errorCode (optional like StreamingPipelineStatus)', () => {
     const status: VadPipelineStatus = {
       pipelineId: 'vad-p1',

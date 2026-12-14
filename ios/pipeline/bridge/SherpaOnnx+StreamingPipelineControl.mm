@@ -25,29 +25,6 @@ static void SherpaOnnxRejectFinishedPipelineControl(
            so_finished_pipeline_failure_error(finished));
 }
 
-/** The JS status of a pipeline (getStreamingPipelineStatus); `errorBuffer` only when the error names one. */
-static NSDictionary *so_streaming_pipeline_status_dictionary(NSString *pipelineId,
-                                                             const StreamingPipelineStatus &status)
-{
-    NSMutableDictionary *out = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"pipelineId": pipelineId,
-        @"isRunning": @(status.isRunning),
-        @"chunksProcessed": @((double)status.chunksProcessed),
-        @"unitsRead": @((double)status.unitsRead),
-        @"unitsWritten": @((double)status.unitsWritten),
-        @"error": !status.hasError() ? [NSNull null] : ([NSString stringWithUTF8String:status.error.c_str()] ?: [NSNull null]),
-        @"errorCode": status.errorCode.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]),
-    }];
-    if (status.hasError()) {
-        NSString *providerNs = so_error_provider_of(status);
-        if (providerNs != nil) out[@"errorProvider"] = providerNs;
-    }
-    if (status.hasError() && !status.errorBuffer.empty()) {
-        out[@"errorBuffer"] = so_error_buffer_dictionary(status.errorBuffer);
-    }
-    return out;
-}
-
 @implementation SherpaOnnx (StreamingPipelineControl)
 
 - (void)stopStreamingPipeline:(NSString *)pipelineId

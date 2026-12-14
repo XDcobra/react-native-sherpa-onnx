@@ -9510,24 +9510,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         return
       }
       val map = Arguments.createMap().apply {
-        putString("pipelineId", pipelineId)
-        putBoolean("isRunning", status.isRunning)
-        putDouble("chunksProcessed", status.chunksProcessed.toDouble())
-        putDouble("unitsRead", status.unitsRead.toDouble())
-        putDouble("unitsWritten", status.unitsWritten.toDouble())
-        if (status.error != null) {
-          putString("error", status.error)
-        } else {
-          putNull("error")
-        }
-        if (status.errorCode != null) putString("errorCode", status.errorCode)
-        if (status.error != null) {
-          com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorProviderOf(status.errorCode, status.error)
-            ?.let { putString("errorProvider", it) }
-          status.errorBuffer?.let {
-            putMap("errorBuffer", com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(it))
-          }
-        }
+        com.sherpaonnx.livePipeline.StreamingPipelineEvents.putStatusFields(this, pipelineId, status)
       }
       promise.resolve(map)
     } catch (e: Exception) {

@@ -773,15 +773,9 @@ class SherpaOnnxVadHelper(
       return
     }
     val map = Arguments.createMap().apply {
-      putString("pipelineId", pipelineId)
-      putBoolean("isRunning", status.isRunning)
+      StreamingPipelineEvents.putStatusFields(this, pipelineId, status)
       putBoolean("isFlushing", false)
       putInt("queueDepth", workers[pipelineId]?.queueDepthNow() ?: 0)
-      putDouble("chunksProcessed", status.chunksProcessed.toDouble())
-      putDouble("unitsRead", status.unitsRead.toDouble())
-      putDouble("unitsWritten", status.unitsWritten.toDouble())
-      if (status.error.isNullOrBlank()) putNull("error") else putString("error", status.error)
-      if (status.errorCode.isNullOrBlank()) putNull("errorCode") else putString("errorCode", status.errorCode)
     }
     promise.resolve(map)
   }

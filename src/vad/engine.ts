@@ -2,8 +2,15 @@ import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
 import { buildVadInitBridgeOptions } from './vadNativeBridge';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import { markPipelineCompletionHandled } from '../audiobuffer/streamingPipelineControl';
+import {
+  createStreamingPipelineCompletionPromise,
+  normalizeErrorBuffer,
+  normalizeErrorProvider,
+} from '../audiobuffer/streamingPipelineCompletion';
+import {
+  markPipelineCompletionHandled,
+  pipelineFailureError,
+} from '../audiobuffer/streamingPipelineControl';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -174,6 +181,12 @@ function toStatus(raw: any): VadPipelineStatus {
       typeof raw?.errorCode === 'string' && raw.errorCode.length > 0
         ? raw.errorCode
         : null,
+    ...(normalizeErrorProvider(raw?.errorProvider)
+      ? { errorProvider: normalizeErrorProvider(raw?.errorProvider) }
+      : {}),
+    ...(normalizeErrorBuffer(raw?.errorBuffer)
+      ? { errorBuffer: normalizeErrorBuffer(raw?.errorBuffer) }
+      : {}),
   };
 }
 
@@ -402,6 +415,7 @@ export async function createStreamingVad(
               isSpeechDetected?: boolean;
               error?: string;
               errorCode?: string;
+              errorProvider?: string;
               summary?: any;
             }) => {
               if (!raw || raw.instanceId !== instanceId) return;
@@ -434,21 +448,26 @@ export async function createStreamingVad(
                   sub.remove();
                 }
                 activePipelineId = null;
+                // The same Error as the rejection of the native completion: module code, and
+                // userInfo.provider for a provider failure.
                 reject(
-                  Object.assign(
-                    new Error(
+                  pipelineFailureError({
+                    pipelineId,
+                    reason: 'error',
+                    chunksProcessed: 0,
+                    unitsRead: 0,
+                    unitsWritten: 0,
+                    error:
                       typeof raw.error === 'string'
                         ? raw.error
-                        : 'Unknown VAD pipeline error'
-                    ),
-                    {
-                      code:
-                        typeof raw.errorCode === 'string' &&
-                        raw.errorCode.length > 0
-                          ? raw.errorCode
-                          : 'VAD_INTERNAL_ERROR',
-                    }
-                  )
+                        : 'Unknown VAD pipeline error',
+                    errorCode:
+                      typeof raw.errorCode === 'string' &&
+                      raw.errorCode.length > 0
+                        ? raw.errorCode
+                        : 'VAD_INTERNAL_ERROR',
+                    errorProvider: normalizeErrorProvider(raw.errorProvider),
+                  })
                 );
                 return;
               }

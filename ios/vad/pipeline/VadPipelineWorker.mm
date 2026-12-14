@@ -121,7 +121,10 @@ void VadPipelineWorker::runLoop() {
         error = error_;
         errorCode = errorCode_;
       }
-      emit("pipeline.error", {}, {{"error", error}, {"errorCode", errorCode}});
+      std::unordered_map<std::string, std::string> strings{{"error", error}, {"errorCode", errorCode}};
+      const std::string provider = so_error_provider_name(errorCode, error);
+      if (!provider.empty()) strings["errorProvider"] = provider;
+      emit("pipeline.error", {}, strings);
     }
   } catch (...) {
     {

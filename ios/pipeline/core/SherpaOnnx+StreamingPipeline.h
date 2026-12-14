@@ -62,6 +62,16 @@ struct StreamingPipelineStatus {
 };
 
 /**
+ * The provider of a `<MODULE>_PROVIDER_FAILED` failure (`errorProvider` of every status, completion
+ * and VAD error event), empty for any other failure. Decided by the code; the name comes from the
+ * one shared reader.
+ */
+inline std::string so_error_provider_name(const std::string &errorCode, const std::string &error) {
+  if (!sherpaonnx::IsProviderFailedCode(errorCode)) return std::string();
+  return sherpaonnx::ProviderFailureProvider(error);
+}
+
+/**
  * Module error code of a worker failure: the code of a SoCodedError (for example the input that
  * went away while the worker ran, LiveInputState.h, or a module out-of-memory code);
  * `outOfMemoryCode` for a std::bad_alloc or native text the shared detector (sherpaonnx::IsOutOfMemory)

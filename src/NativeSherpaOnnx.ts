@@ -2091,6 +2091,12 @@ export interface Spec extends TurboModule {
     unitsWritten: number;
     error: string | null;
     errorCode?: string | null;
+    errorProvider?: string | null;
+    errorBuffer?: {
+      bufferId: string;
+      bufferRole: string;
+      bufferKind: string;
+    } | null;
   }>;
 
   isVadSpeechDetected(instanceId: string): Promise<boolean>;

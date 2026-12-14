@@ -7,6 +7,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.vad.core.VadErrorCodes
@@ -157,7 +158,11 @@ class VadPipelineWorker internal constructor(
         error = failure.message
         errorCode = failure.code
         errorBuffer = failure.errorBuffer
-        emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
+        val provider = StreamingPipelineEvents.errorProviderOf(errorCode, error)
+        emitEvent(
+          "pipeline.error",
+          mapOf("error" to error, "errorCode" to errorCode) + (provider?.let { mapOf("errorProvider" to it) } ?: emptyMap()),
+        )
       }
     } finally {
       input.close()

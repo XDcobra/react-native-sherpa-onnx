@@ -104,12 +104,12 @@ function normalizeCompletionEvent(
 }
 
 /** The provider a native provider failure names (`errorProvider`), else undefined. */
-function normalizeErrorProvider(value: unknown): string | undefined {
+export function normalizeErrorProvider(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 /** The buffer a native failure names (`{ bufferId, bufferRole, bufferKind }`), else null. */
-function normalizeErrorBuffer(
+export function normalizeErrorBuffer(
   value: unknown
 ): StreamingPipelineErrorBuffer | null {
   const raw = value as Record<string, unknown> | null | undefined;
