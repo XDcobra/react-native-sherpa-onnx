@@ -57,23 +57,16 @@ const FORBIDDEN = [
  */
 const ALLOWED: Record<string, Record<string, number>> = {
   [`${J}/alignment/facade/SherpaOnnxAlignmentHelper.kt`]: {
-    'PipelineAudioRegistry.getLive(': 1,
     'TextPipelineRegistry.getLive(': 1,
   },
   [`${J}/pcm/PcmPlayerService.kt`]: { '_BUFFER_NOT_FOUND"': 1 },
   [`${J}/speakerembedding/facade/SherpaOnnxSpeakerEmbeddingHelper.kt`]: {
     '_BUFFER_NOT_FOUND"': 1,
   },
-  [`${J}/stt/facade/SherpaOnnxSttHelper.kt`]: {
-    'PipelineAudioRegistry.getLive(': 1,
-  },
   [`${J}/vad/facade/SherpaOnnxVadHelper.kt`]: {
     'SegmentPipelineRegistry.getLive(': 1,
   },
-  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': {
-    'g_pa_live.find(': 1,
-    '_BUFFER_NOT_FOUND"': 6,
-  },
+  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': { '_BUFFER_NOT_FOUND"': 5 },
   'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': {
     'pa_get_live_entry(': 1,
     'g_pa_live.find(': 6,
@@ -84,55 +77,47 @@ const ALLOWED: Record<string, Record<string, number>> = {
     '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/audio-tagging/bridge/SherpaOnnx+AudioTagging.mm': {
-    '_BUFFER_NOT_FOUND"': 3,
+    '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/diarization/bridge/SherpaOnnx+DiarizationOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 5,
+    '_BUFFER_NOT_FOUND"': 4,
   },
   'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm': {
     '_BUFFER_NOT_FOUND"': 4,
   },
   'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 8,
+    '_BUFFER_NOT_FOUND"': 3,
   },
   'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm': {
     '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm': { '_BUFFER_NOT_FOUND"': 2 },
-  'ios/pcm/SherpaOnnx+PcmPlayer.mm': {
-    '_BUFFER_NOT_FOUND"': 1,
-  },
+  'ios/pcm/SherpaOnnx+PcmPlayer.mm': { '_BUFFER_NOT_FOUND"': 1 },
   'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm': {
     '_BUFFER_NOT_FOUND"': 2,
   },
-  // The buffer API itself: the entry a shared create made, and the info / count getters.
   'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': {
     'seg_get_live_entry(': 5,
     '_BUFFER_NOT_FOUND"': 4,
   },
   'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 7,
+    '_BUFFER_NOT_FOUND"': 4,
   },
   'ios/slid/bridge/SherpaOnnx+LanguageIdOffline.mm': {
-    '_BUFFER_NOT_FOUND"': 11,
+    '_BUFFER_NOT_FOUND"': 8,
   },
-  // The not-found code of the shared offline view error (so_offline_audio_view_error) per view.
   'ios/speaker-embedding/bridge/SherpaOnnx+SpeakerEmbeddingInference.mm': {
-    '_BUFFER_NOT_FOUND"': 13,
+    '_BUFFER_NOT_FOUND"': 5,
   },
   'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm': { '_BUFFER_NOT_FOUND"': 2 },
-  'ios/stt/bridge/SherpaOnnx+STT.mm': {
-    'pa_get_live_entry(': 1,
-    '_BUFFER_NOT_FOUND"': 2,
-  },
-  // The buffer API itself: the entry a shared create made, and the info / segment getters.
+  'ios/stt/bridge/SherpaOnnx+STT.mm': { '_BUFFER_NOT_FOUND"': 1 },
   'ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm': {
     'txt_get_live_entry(': 5,
     '_BUFFER_NOT_FOUND"': 1,
   },
-  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 7 },
+  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 5 },
   'ios/tts/bridge/SherpaOnnx+TTSOnline.mm': { '_BUFFER_NOT_FOUND"': 2 },
-  'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 2 },
+  'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 1 },
 };
 
 /**

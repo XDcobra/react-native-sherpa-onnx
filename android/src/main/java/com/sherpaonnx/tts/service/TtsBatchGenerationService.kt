@@ -1,6 +1,8 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.cancel.NativeCancel
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -12,15 +14,14 @@ import com.sherpaonnx.tts.config.TtsGenerationOptionsParser
 import com.sherpaonnx.tts.core.TtsEngineRepository
 import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal class TtsBatchGenerationService(
   private val repository: TtsEngineRepository,
@@ -49,17 +50,17 @@ internal class TtsBatchGenerationService(
   ) {
     // Registered here, on the module thread, so a later cancelTtsSynthesis call always finds it.
     val operationId = operationIdOf(options)
-    TtsSynthesisCancellation.begin(operationId)
+    val cancelLease = if (operationId.isEmpty()) null else NativeCancel.lease(operationId)
     try {
       synthesisExecutor.execute {
         try {
-          synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise)
+          synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise, cancelLease)
         } finally {
-          TtsSynthesisCancellation.end(operationId)
+          cancelLease?.close()
         }
       }
     } catch (e: RejectedExecutionException) {
-      TtsSynthesisCancellation.end(operationId)
+      cancelLease?.close()
       promise.reject("TTS_GENERATE_FAILED", "TTS is shutting down", e)
     }
   }
@@ -70,7 +71,7 @@ internal class TtsBatchGenerationService(
    * [CANCELLED_CODE] instead of keeping partial audio.
    */
   fun cancelTtsSynthesis(operationId: String, promise: Promise) {
-    TtsSynthesisCancellation.cancel(operationId.trim())
+    NativeCancel.cancel(operationId.trim())
     promise.resolve(null)
   }
 
@@ -90,7 +91,8 @@ internal class TtsBatchGenerationService(
     textInBufferId: String,
     audioOutBufferId: String,
     options: ReadableMap?,
-    promise: Promise
+    promise: Promise,
+    cancelLease: NativeCancel.Lease?,
   ) {
     if (instanceId.isBlank()) {
       promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
@@ -106,13 +108,15 @@ internal class TtsBatchGenerationService(
         return
       }
 
+      // The one order of the offline runs: the text input (kind, existence, not empty), then the
+      // audio output (an empty in-memory offline buffer, checked by the shared preflight).
+      if (!textInBufferId.startsWith("txt_off_")) {
+        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline text buffer (txt_off_*), got: $textInBufferId")
+        return
+      }
       val textEntry = TextPipelineRegistry.getOffline(textInBufferId)
       if (textEntry == null) {
         promise.reject("TTS_BUFFER_NOT_FOUND", "Offline text buffer not found: $textInBufferId")
-        return
-      }
-      if (!textInBufferId.startsWith("txt_off_")) {
-        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline text buffer (txt_off_*), got: $textInBufferId")
         return
       }
       if (!textEntry.populated || textEntry.utf16Length <= 0) {
@@ -122,21 +126,11 @@ internal class TtsBatchGenerationService(
         }
       }
 
-      val audioEntry = PipelineAudioRegistry.getOffline(audioOutBufferId)
+      OfflineRun.preflight(OfflineRun.TTS, "", audioOutBufferId = audioOutBufferId)
+      val audioEntry = PipelineAudioRegistry.getOffline(audioOutBufferId) as? OfflineEntry.InMemory
       if (audioEntry == null) {
+        // Released between the preflight and here.
         promise.reject("TTS_BUFFER_NOT_FOUND", "Offline audio buffer not found: $audioOutBufferId")
-        return
-      }
-      if (!audioOutBufferId.startsWith("off_")) {
-        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline audio buffer (off_*), got: $audioOutBufferId")
-        return
-      }
-      if (audioEntry !is OfflineEntry.InMemory) {
-        promise.reject("TTS_BUFFER_KIND_MISMATCH", "Audio output buffer must be an in-memory buffer (created via createEmptyOfflineAudioBuffer)")
-        return
-      }
-      if (audioEntry.numSamples > 0) {
-        promise.reject("TTS_AUDIO_OUT_ALREADY_POPULATED", "Audio output buffer is already populated: $audioOutBufferId")
         return
       }
 
@@ -157,11 +151,11 @@ internal class TtsBatchGenerationService(
       val sid = TtsGenerationOptionsParser.getSid(options)
       val speed = TtsGenerationOptionsParser.getSpeed(options)
       val operationId = operationIdOf(options)
-      if (TtsSynthesisCancellation.isCancelled(operationId)) {
+      if (cancelLease?.isCancelled == true) {
         rejectCancelled(promise)
         return
       }
-      val progressCallback = makeProgressCallback(operationId)
+      val progressCallback = makeProgressCallback(operationId, cancelLease)
 
       val gateKey = inst.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
@@ -179,25 +173,14 @@ internal class TtsBatchGenerationService(
             promise.reject("TTS_BUFFER_NOT_FOUND", "referenceAudioBufferId is required for voice cloning")
             return
           }
-          val refEntry = PipelineAudioRegistry.getOffline(refBufferId)
-          if (refEntry == null) {
-            promise.reject("TTS_BUFFER_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
-            return
-          }
-          if (!refBufferId.startsWith("off_")) {
-            promise.reject("TTS_BUFFER_KIND_MISMATCH", "Expected offline audio buffer for reference, got: $refBufferId")
-            return
-          }
+          // The reference audio is an input of the run: kind, existence, not empty (shared preflight).
+          OfflineRun.preflight(OfflineRun.TTS, refBufferId)
           if (inst.isZipvoice) {
             val refText = options?.getString("referenceText")?.trim().orEmpty()
             if (refText.isEmpty()) {
               promise.reject("TTS_GENERATE_FAILED", "Zipvoice voice cloning requires non-empty referenceText.")
               return
             }
-          }
-          if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
-            promise.reject("TTS_BUFFER_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
-            return
           }
           val silenceScale = TtsGenerationOptionsParser.getSilenceScale(options)
           val numSteps = TtsGenerationOptionsParser.getNumSteps(options)
@@ -242,7 +225,7 @@ internal class TtsBatchGenerationService(
           }
           TtsNative.readAudioResult(raw)
             ?: run {
-              rejectGenerateError(promise, raw, operationId)
+              rejectGenerateError(promise, raw, cancelLease)
               return
             }
         } else if (inst.isPocket) {
@@ -288,7 +271,7 @@ internal class TtsBatchGenerationService(
           }
           TtsNative.readAudioResult(raw)
             ?: run {
-              rejectGenerateError(promise, raw, operationId)
+              rejectGenerateError(promise, raw, cancelLease)
               return
             }
         } else {
@@ -306,7 +289,7 @@ internal class TtsBatchGenerationService(
           }
           TtsNative.readAudioResult(raw)
             ?: run {
-              rejectGenerateError(promise, raw, operationId)
+              rejectGenerateError(promise, raw, cancelLease)
               return
             }
         }
@@ -315,7 +298,7 @@ internal class TtsBatchGenerationService(
       }
 
       // A cancelled run may still return the chunks made before it stopped: drop them.
-      if (TtsSynthesisCancellation.isCancelled(operationId)) {
+      if (cancelLease?.isCancelled == true) {
         rejectCancelled(promise)
         return
       }
@@ -332,7 +315,7 @@ internal class TtsBatchGenerationService(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The text or reference buffer itself failed (missing, file changed in place).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "synthesizeTts OOM", e)
       promise.reject(
@@ -348,8 +331,8 @@ internal class TtsBatchGenerationService(
   }
 
   /** Rejects with the reason native gave for a result without audio. */
-  private fun rejectGenerateError(promise: Promise, raw: HashMap<String, Any>?, operationId: String) {
-    if (TtsSynthesisCancellation.isCancelled(operationId)) {
+  private fun rejectGenerateError(promise: Promise, raw: HashMap<String, Any>?, cancelLease: NativeCancel.Lease?) {
+    if (cancelLease?.isCancelled == true) {
       rejectCancelled(promise)
       return
     }
@@ -370,12 +353,12 @@ internal class TtsBatchGenerationService(
     const val CANCELLED_CODE = "TTS_CANCELLED"
   }
 
-  private fun makeProgressCallback(operationId: String): TtsGenerateProgressCallback? {
+  private fun makeProgressCallback(operationId: String, cancelLease: NativeCancel.Lease?): TtsGenerateProgressCallback? {
     if (operationId.isEmpty()) return null
     return TtsGenerateProgressCallback { progress ->
       emitGenerateProgress(operationId, progress)
       // 0 tells the model to stop after this chunk.
-      if (TtsSynthesisCancellation.isCancelled(operationId)) 0 else 1
+      if (cancelLease?.isCancelled == true) 0 else 1
     }
   }
 
@@ -391,26 +374,6 @@ internal class TtsBatchGenerationService(
     } catch (_: Exception) {
       // Bridge may already be tearing down.
     }
-  }
-}
-
-/** Cancel flags of running synthesizeTts calls, keyed by operationId. */
-internal object TtsSynthesisCancellation {
-  private val flags = ConcurrentHashMap<String, AtomicBoolean>()
-
-  fun begin(operationId: String) {
-    if (operationId.isNotEmpty()) flags[operationId] = AtomicBoolean(false)
-  }
-
-  fun cancel(operationId: String) {
-    flags[operationId]?.set(true)
-  }
-
-  fun isCancelled(operationId: String): Boolean =
-    operationId.isNotEmpty() && flags[operationId]?.get() == true
-
-  fun end(operationId: String) {
-    if (operationId.isNotEmpty()) flags.remove(operationId)
   }
 }
 

@@ -11,30 +11,31 @@ namespace {
 
 constexpr const char *kSpecErrorCode = "PIPELINE_FAILED";
 
-// The id is in a registry other than `self` (or the other family of the same kind). Each
-// registry lock is taken on its own; runs on the failure path only.
-bool KnownAsOtherKind(const std::string &id, BufKind self) {
-  if (id.empty()) return false;
+// The kind of the buffer `id` names when it is in a registry other than `self` (or the other
+// family of the same kind), else BufKind::Invalid. Each registry lock is taken on its own; runs on
+// the failure path only.
+BufKind OtherKindOf(const std::string &id, BufKind self) {
+  if (id.empty()) return BufKind::Invalid;
   {
     std::lock_guard<std::mutex> lock(g_pa_mutex);
-    if (self != BufKind::LiveAudio && g_pa_live.count(id) > 0) return true;
-    if (self != BufKind::OfflineAudio && g_pa_offline.count(id) > 0) return true;
+    if (self != BufKind::LiveAudio && g_pa_live.count(id) > 0) return BufKind::LiveAudio;
+    if (self != BufKind::OfflineAudio && g_pa_offline.count(id) > 0) return BufKind::OfflineAudio;
   }
   {
     std::lock_guard<std::mutex> lock(g_txt_mutex);
-    if (self != BufKind::LiveText && g_txt_live.count(id) > 0) return true;
-    if (self != BufKind::OfflineText && g_txt_offline.count(id) > 0) return true;
+    if (self != BufKind::LiveText && g_txt_live.count(id) > 0) return BufKind::LiveText;
+    if (self != BufKind::OfflineText && g_txt_offline.count(id) > 0) return BufKind::OfflineText;
   }
   {
     std::lock_guard<std::mutex> lock(g_seg_mutex);
-    if (self != BufKind::LiveSeg && g_seg_live.count(id) > 0) return true;
-    if (self != BufKind::OfflineSeg && g_seg_offline.count(id) > 0) return true;
+    if (self != BufKind::LiveSeg && g_seg_live.count(id) > 0) return BufKind::LiveSeg;
+    if (self != BufKind::OfflineSeg && g_seg_offline.count(id) > 0) return BufKind::OfflineSeg;
   }
-  return false;
+  return BufKind::Invalid;
 }
 
 BufFail Missing(const std::string &id, BufKind self) {
-  return KnownAsOtherKind(id, self) ? BufFail::KindMismatch : BufFail::NotFound;
+  return OtherKindOf(id, self) != BufKind::Invalid ? BufFail::KindMismatch : BufFail::NotFound;
 }
 
 template <typename State>
@@ -215,6 +216,8 @@ const char *so_start_code(const StartCodes &codes, BufFail fail) {
       return codes.sampleRate;
     case BufFail::ChannelCountMismatch:
       return codes.channels;
+    case BufFail::Empty:           // the offline run checks (OfflineRunCodes.h) own these two
+    case BufFail::OutputNotEmpty:
     case BufFail::Internal:
       break;
   }
@@ -374,6 +377,8 @@ std::string FailureMessage(const BufSpec &spec, const std::string &id, BufFail f
       return what + " " + id + " has channel count " + std::to_string(actualChannels) +
              ", expected " + std::to_string(spec.expect.channels);
     case BufFail::None:
+    case BufFail::Empty:
+    case BufFail::OutputNotEmpty:
     case BufFail::Internal:
       break;
   }
@@ -399,6 +404,11 @@ SoError SpecError(size_t index, const char *why) {
 }
 
 }  // namespace
+
+const char *so_actual_kind_name(const std::string &id, sobuf::BufKind expected) {
+  const BufKind actual = OtherKindOf(id, expected);
+  return KindName(actual == BufKind::Invalid ? expected : actual);
+}
 
 SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const std::string *ids,
                           size_t n, StartLease *lease) {
@@ -546,8 +556,10 @@ SoError buf_acquire_start(const StartCodes &codes, const BufSpec *specs, const s
       err.specIndex = static_cast<int>(i);
       err.bufferId = id;
       err.bufferRole = RoleName(spec.role);
-      // The kind the role asked for (an accept-offline role reports live audio).
-      err.bufferKind = KindName(specs[i].kind);
+      // The kind the buffer is when the role got another one; else the kind the role asked for
+      // (an accept-offline role reports live audio).
+      err.bufferKind = fail == BufFail::KindMismatch ? so_actual_kind_name(id, specs[i].kind)
+                                                     : KindName(specs[i].kind);
       lease->reset();
       return err;
     }

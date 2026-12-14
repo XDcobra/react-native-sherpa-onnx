@@ -4,6 +4,7 @@
 
 #include <jni.h>
 
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -320,23 +321,21 @@ void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::str
   sherpaonnx::JniThrowCoded(env, provider.empty() ? fallbackCode : provider.c_str(), message);
 }
 
-// An offline buffer without samples: the whole buffer is ALIGNMENT_BUFFER_EMPTY, an empty
-// slice is outside the buffer (ALIGNMENT_ANCHOR_OUT_OF_RANGE), as on iOS.
-[[noreturn]] void ThrowEmptyAudio(jint startSample) {
-  if (startSample < 0) {
-    throw SoCodedError("ALIGNMENT_BUFFER_EMPTY", "Offline audio buffer is empty");
+// The audio input of a run (common/OfflineRunCodes.h): the codes of every module. A slice of the
+// buffer that holds no samples lies outside it (ALIGNMENT_ANCHOR_OUT_OF_RANGE, as on iOS); the
+// whole buffer being empty is ALIGNMENT_BUFFER_EMPTY.
+void AcquireAlignAudio(JNIEnv* env, jstring bufferId, jint startSample, jint endSampleExclusive,
+                       PaOfflineSampleView* view) {
+  const SoError err = so_acquire_offline_input(so_offline_run::kAlignment,
+                                               sherpaonnx::JStringToUtf8(env, bufferId),
+                                               static_cast<int>(startSample),
+                                               static_cast<int>(endSampleExclusive), view);
+  if (!err) return;
+  if (startSample >= 0 && std::strcmp(err.code, so_offline_run::kAlignment.bufferEmpty) == 0) {
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE",
+                       "failed to resolve pcm slice from offline buffer.");
   }
-  throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE",
-                     "failed to resolve pcm slice from offline buffer.");
-}
-
-// A failed offline audio view of a run: missing is ALIGNMENT_BUFFER_NOT_FOUND, a file
-// changed in place or a bad range keep their audio code (as on iOS).
-[[noreturn]] void ThrowAudioViewFailure(JNIEnv* env, jstring bufferId, const std::string& code,
-                                        const std::string& message) {
-  const SoError err = so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
-                                                  sherpaonnx::JStringToUtf8(env, bufferId), code, message);
-  throw SoCodedError(err.code, err.message);
+  throw SoCodedError(err);
 }
 
 std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) {
@@ -532,19 +531,12 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
       throw SoCodedError("ALIGNMENT_NATIVE_ACCURATE_FAILED", "null argument");
     }
     auto session = AcquireSession(env, jInstanceId);
-    const std::string text = ResolveAlignText(env, jText, jTextBufferId);
     const std::string granularity = JStringToUtf8(env, jGranularity);
 
+    // The audio first, then the text (the one order of the offline runs).
     PaOfflineSampleView view;
-    std::string errCode;
-    std::string errMsg;
-    if (!JniAcquireOfflinePcm(env, jBufferId, jStartSample, jEndSampleExclusive, &view, &errCode,
-                              &errMsg)) {
-      ThrowAudioViewFailure(env, jBufferId, errCode, errMsg);
-    }
-    if (view.count == 0 || view.data == nullptr) {
-      ThrowEmptyAudio(jStartSample);
-    }
+    AcquireAlignAudio(env, jBufferId, jStartSample, jEndSampleExclusive, &view);
+    const std::string text = ResolveAlignText(env, jText, jTextBufferId);
     if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
       throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
     }
@@ -590,15 +582,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     const std::string language = JStringToUtf8(env, jLanguage);
 
     PaOfflineSampleView view;
-    std::string errCode;
-    std::string errMsg;
-    if (!JniAcquireOfflinePcm(env, jBufferId, jStartSample, jEndSampleExclusive, &view, &errCode,
-                              &errMsg)) {
-      ThrowAudioViewFailure(env, jBufferId, errCode, errMsg);
-    }
-    if (view.count == 0 || view.data == nullptr) {
-      ThrowEmptyAudio(jStartSample);
-    }
+    AcquireAlignAudio(env, jBufferId, jStartSample, jEndSampleExclusive, &view);
     if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
       throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
     }

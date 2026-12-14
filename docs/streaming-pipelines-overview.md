@@ -82,7 +82,7 @@ A pipeline start (`start*Pipeline`, the live overload of an offline engine, `cre
 
 A live audio buffer that was moved into an offline buffer rejects with `AUDIO_BUFFER_INVALIDATED`.
 
-The failing buffer is in the rejection's `userInfo` as `bufferId`, `bufferRole` (`'input'`, `'output'` or `'auxiliary'`) and `bufferKind` (`'liveAudio'`, `'offlineAudio'`, `'liveText'`, `'offlineText'`, `'liveSegment'` or `'offlineSegment'`).
+The failing buffer is in the rejection's `userInfo` as `bufferId`, `bufferRole` (`'input'`, `'output'` or `'auxiliary'`) and `bufferKind` (`'liveAudio'`, `'offlineAudio'`, `'liveText'`, `'offlineText'`, `'liveSegment'` or `'offlineSegment'`; for a `*_BUFFER_KIND_MISMATCH` the kind the buffer is, else the kind the role asked for).
 
 ```ts
 try { await engine.spot(audioIn, textOut); }

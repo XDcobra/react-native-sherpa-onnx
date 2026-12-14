@@ -2,6 +2,7 @@ package com.sherpaonnx.audiotagging.facade
 
 import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -12,6 +13,7 @@ import com.sherpaonnx.audiotagging.config.AudioTaggingInitOptionsParser
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
 import com.sherpaonnx.audiotagging.core.AudioTaggingInstance
 import com.sherpaonnx.audiotagging.core.AudioTaggingModelConfigFactory
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.errors.NativeFailures
@@ -291,18 +293,19 @@ internal class SherpaOnnxAudioTaggingHelper(
       return
     }
 
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.AUDIO_TAGGING, audioBufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+      return
+    }
     val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
     if (audioEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
         "Offline audio buffer not found: $audioBufferId",
-      )
-      return
-    }
-    if (audioEntry.numSamples == 0) {
-      promise.reject(
-        AudioTaggingErrorCodes.BUFFER_EMPTY,
-        "Offline audio buffer is empty: $audioBufferId",
       )
       return
     }
@@ -416,7 +419,7 @@ internal class SherpaOnnxAudioTaggingHelper(
         promise.resolve(result)
       } catch (e: NativeCodedException) {
         // The audio buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: OutOfMemoryError) {
         Log.e(AudioTaggingErrorCodes.TAG, "OOM during audio tagging", e)
         promise.reject(

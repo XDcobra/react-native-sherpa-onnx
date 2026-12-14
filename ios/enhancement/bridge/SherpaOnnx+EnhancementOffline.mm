@@ -6,7 +6,7 @@
 
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
@@ -129,93 +129,26 @@ static NSString *const kOfflineEnhancementOomMessage =
   }
   SherpaOnnxRunInference(@"enhancement", instanceId, ^{
 
-  if (audioInId.find("off_") != 0) {
-    reject(@"ENHANCEMENT_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioIn, got: %@", audioInBufferId],
-           nil);
-    return;
-  }
-
-  if (audioOutId.find("off_") != 0) {
-    reject(@"ENHANCEMENT_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioOut, got: %@", audioOutBufferId],
-           nil);
-    return;
-  }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"ENHANCEMENT_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
-           nil);
-    return;
-  }
-
-  int outSampleRate = 0;
-  int outNumSamples = 0;
-  if (!pa_get_offline_metadata(audioOutId, &outSampleRate, &outNumSamples, &errCode, &errMsg)) {
-    reject(@"ENHANCEMENT_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioOutBufferId],
-           nil);
-    return;
-  }
-
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    RCTLogInfo(
-      @"[Enhancement] input buffer invalid: bufferId=%@ sampleRate=%d numSamples=%d",
-      audioInBufferId,
-      inSampleRate,
-      inNumSamples
-    );
-    reject(@"ENHANCEMENT_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
-           nil);
-    return;
-  }
-
-  if (outNumSamples != 0) {
-    RCTLogInfo(
-      @"[Enhancement] output buffer not empty: bufferId=%@ outNumSamples=%d outSampleRate=%d",
-      audioOutBufferId,
-      outNumSamples,
-      outSampleRate
-    );
-    reject(@"ENHANCEMENT_OUTPUT_NOT_EMPTY",
-           [NSString stringWithFormat:@"Output offline audio buffer must be empty: %@", audioOutBufferId],
-           nil);
-    return;
-  }
-
+  // The one order of the offline runs (common/OfflineRunCodes.h): the input (kind, existence,
+  // not empty), then the output (an empty in-memory offline buffer).
   @try {
     PaOfflineSampleView pcmView;
-    std::string pcmErrCode;
-    std::string pcmErrMsg;
-    if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-      // The buffer's coded error: missing is ENHANCEMENT_BUFFER_NOT_FOUND, a file changed in
-      // place or a bad range keep their audio code.
-      SoRejectIfFailed(so_offline_audio_view_error("ENHANCEMENT_BUFFER_NOT_FOUND", audioInId,
-                                                   pcmErrCode, pcmErrMsg),
-                       reject);
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kEnhancement, audioInId, -1, -1,
+                                                  &pcmView),
+                         reject)) {
       return;
     }
-    if (pcmView.count == 0 || pcmView.data == nullptr) {
-      reject(@"ENHANCEMENT_BUFFER_EMPTY",
-             [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
-             nil);
+    if (SoRejectIfFailed(so_check_offline_audio_out(so_offline_run::kEnhancement, audioOutId, true),
+                         reject)) {
       return;
     }
     const int inputSr = pcmView.sampleRate;
 
     RCTLogInfo(
-      @"[Enhancement] input view: bufferId=%@ inputSr=%d inputSamplesSize=%zu (metaSr=%d metaNumSamples=%d) outBufferId=%@",
+      @"[Enhancement] input view: bufferId=%@ inputSr=%d inputSamplesSize=%zu outBufferId=%@",
       audioInBufferId,
       inputSr,
       pcmView.count,
-      inSampleRate,
-      inNumSamples,
       audioOutBufferId
     );
 
@@ -312,43 +245,15 @@ static NSString *const kOfflineEnhancementOomMessage =
   // Behind any run on this instance, off the module queue.
   SherpaOnnxRunInference(@"enhancement", instanceId, ^{
 
-  if (audioInId.find("off_") != 0) {
-    reject(@"ENHANCEMENT_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for voice sample, got: %@", bufferId],
-           nil);
+  // The instance first, then the sample (kind, existence, not empty): the one order.
+  if (offlineRef == nullptr && onlineRef == nullptr) {
+    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
     return;
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"ENHANCEMENT_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", bufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"ENHANCEMENT_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", bufferId],
-           nil);
-    return;
-  }
-
   PaOfflineSampleView pcmView;
-  std::string pcmErrCode;
-  std::string pcmErrMsg;
-  if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-    SoRejectIfFailed(so_offline_audio_view_error("ENHANCEMENT_BUFFER_NOT_FOUND", audioInId,
-                                                 pcmErrCode, pcmErrMsg),
-                     reject);
-    return;
-  }
-  if (pcmView.count == 0 || pcmView.data == nullptr) {
-    reject(@"ENHANCEMENT_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", bufferId],
-           nil);
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kEnhancement, audioInId, -1, -1,
+                                                &pcmView),
+                       reject)) {
     return;
   }
   const int inputSr = pcmView.sampleRate;

@@ -178,7 +178,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
 
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view, "VAD_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kVad, bufferId, -1, -1, &view)) {
     return -1;
   }
 

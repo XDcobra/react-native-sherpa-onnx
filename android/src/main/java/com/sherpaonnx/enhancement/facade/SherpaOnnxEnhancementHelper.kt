@@ -2,6 +2,7 @@ package com.sherpaonnx.enhancement.facade
 
 import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -10,6 +11,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.sherpaonnx.audio.pipeline.OfflineEntry
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -268,56 +270,21 @@ internal class SherpaOnnxEnhancementHelper(
       return
     }
 
-    if (!audioInBufferId.startsWith("off_")) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
-      )
+    // One shared preflight (input kind, existence, not empty; then the output: an empty
+    // in-memory offline buffer), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.ENHANCEMENT, audioInBufferId, audioOutBufferId = audioOutBufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (audioInEntry == null) {
+    val audioOutEntry = PipelineAudioRegistry.getOffline(audioOutBufferId) as? OfflineEntry.InMemory
+    if (audioInEntry == null || audioOutEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioInBufferId",
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_EMPTY,
-        "Input offline audio buffer is empty: $audioInBufferId",
-      )
-      return
-    }
-
-    if (!audioOutBufferId.startsWith("off_")) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for audioOut, got: $audioOutBufferId",
-      )
-      return
-    }
-    val audioOutEntry = PipelineAudioRegistry.getOffline(audioOutBufferId)
-    if (audioOutEntry == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioOutBufferId",
-      )
-      return
-    }
-
-    if (audioOutEntry !is OfflineEntry.InMemory) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_OUTPUT_NOT_EMPTY,
-        "Output buffer must be an in-memory offline buffer: $audioOutBufferId",
-      )
-      return
-    }
-    if (audioOutEntry.numSamples != 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_OUTPUT_NOT_EMPTY,
-        "Output offline audio buffer must be empty: $audioOutBufferId",
+        "Offline audio buffer not found: ${if (audioInEntry == null) audioInBufferId else audioOutBufferId}",
       )
       return
     }
@@ -349,7 +316,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The input buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(EnhancementErrorCodes.TAG, "OOM Enhancement offline failed", e)
       promise.reject(
@@ -389,25 +356,18 @@ internal class SherpaOnnxEnhancementHelper(
       return
     }
 
-    if (!bufferId.startsWith("off_")) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for voice sample, got: $bufferId",
-      )
+    try {
+      OfflineRun.preflight(OfflineRun.ENHANCEMENT, bufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(bufferId)
     if (audioInEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
         "Offline audio buffer not found: $bufferId",
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_EMPTY,
-        "Input offline audio buffer is empty: $bufferId",
       )
       return
     }
@@ -457,7 +417,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The sample buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_FAILED,

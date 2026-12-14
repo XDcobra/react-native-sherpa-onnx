@@ -11,7 +11,7 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "SoOptionMap.h"
 #include "../../livePipeline/SoInstancePipelines.h"
@@ -50,8 +50,6 @@ static NSString *const kSttErrTranscribeFailed = @"STT_TRANSCRIBE_FAILED";
 static NSString *const kSttErrConfigFailed = @"STT_CONFIG_FAILED";
 static NSString *const kSttErrInstanceNotFound = @"STT_INSTANCE_NOT_FOUND";
 static NSString *const kSttErrBufferNotFound = @"STT_BUFFER_NOT_FOUND";
-static NSString *const kSttErrBufferKindMismatch = @"STT_BUFFER_KIND_MISMATCH";
-static NSString *const kSttErrBufferEmpty = @"STT_BUFFER_EMPTY";
 static NSString *const kSttErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
 static NSString *const kSttErrOfflineOom = @"STT_OUT_OF_MEMORY";
 static NSString *const kSttErrDestroyFailed = @"STT_DESTROY_FAILED";
@@ -673,29 +671,11 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     }
     SherpaOnnxRunInference(@"stt", instanceId, ^{
 
-    // Buffers in order (as on Android): the audio input first, then the text output.
+    // Buffers in order (as on Android): the audio input first (one shared check: kind,
+    // existence, not empty), then the text output.
     PaOfflineSampleView pcmView;
-    std::string pcmErrCode;
-    std::string pcmErrMsg;
-    if (!pa_acquire_offline_sample_view(bufferIdStr, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-        auto liveEntry = pa_get_live_entry(bufferIdStr);
-        if (liveEntry != nullptr) {
-            reject(
-                kSttErrBufferKindMismatch,
-                [NSString stringWithFormat:@"Buffer kind mismatch: expected offline buffer, got live buffer: %@", bufferId],
-                nil);
-            return;
-        }
-        // Missing: STT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("STT_BUFFER_NOT_FOUND", bufferIdStr,
-                                                     pcmErrCode, pcmErrMsg),
-                         reject);
-        return;
-    }
-
-    if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(kSttErrBufferEmpty,
-               [NSString stringWithFormat:@"Audio buffer is empty: %@", bufferId], nil);
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kStt, bufferIdStr, -1, -1, &pcmView),
+                         reject)) {
         return;
     }
 

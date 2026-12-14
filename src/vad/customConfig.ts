@@ -12,6 +12,8 @@ export const VadErrorCode = {
   INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT',
   BUFFER_NOT_FOUND: 'VAD_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'VAD_BUFFER_KIND_MISMATCH',
+  /** An offline run's audio input buffer holds no samples. */
+  BUFFER_EMPTY: 'VAD_BUFFER_EMPTY',
   BUFFER_NOT_RECORDING: 'VAD_BUFFER_NOT_RECORDING',
   /**
    * A live `process` found a running pipeline of this engine: JS refuses a second start while

@@ -6,7 +6,7 @@
 
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "PaAdoptProducerAudio.h"
 #include "sherpa-onnx-separation-wrapper.h"
@@ -301,13 +301,6 @@ static NSString *const kOfflineSeparationOomMessage =
   }
   SherpaOnnxRunInference(@"separation", instanceId, ^{
 
-  if (audioInId.find("off_") != 0) {
-    reject(@"SEPARATION_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioIn, got: %@", audioInBufferId],
-           nil);
-    return;
-  }
-
   int expectedStems = 0;
   {
     std::lock_guard<std::mutex> lock(sherpaonnx::separation::bridge::g_separation_mutex);
@@ -329,6 +322,8 @@ static NSString *const kOfflineSeparationOomMessage =
     return;
   }
 
+  // The one order of the offline runs (common/OfflineRunCodes.h): the input (kind, existence,
+  // not empty), then every stem output (an empty in-memory offline buffer).
   std::vector<std::string> audioOutIds;
   audioOutIds.reserve(audioOutBufferIds.count);
   for (NSString *outId in audioOutBufferIds) {
@@ -336,47 +331,7 @@ static NSString *const kOfflineSeparationOomMessage =
       reject(@"SEPARATION_BUFFER_NOT_FOUND", @"Output buffer id is empty", nil);
       return;
     }
-    std::string outIdStr = [outId UTF8String];
-    if (outIdStr.find("off_") != 0) {
-      reject(@"SEPARATION_BUFFER_KIND_MISMATCH",
-             [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioOut, got: %@", outId],
-             nil);
-      return;
-    }
-    int outNumSamples = 0;
-    int outSampleRate = 0;
-    std::string errCode;
-    std::string errMsg;
-    if (!pa_get_offline_metadata(outIdStr, &outSampleRate, &outNumSamples, &errCode, &errMsg)) {
-      reject(@"SEPARATION_BUFFER_NOT_FOUND",
-             [NSString stringWithFormat:@"Offline audio buffer not found: %@", outId],
-             nil);
-      return;
-    }
-    if (outNumSamples != 0) {
-      reject(@"SEPARATION_OUTPUT_NOT_EMPTY",
-             [NSString stringWithFormat:@"Output offline audio buffer must be empty: %@", outId],
-             nil);
-      return;
-    }
-    audioOutIds.push_back(outIdStr);
-  }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"SEPARATION_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"SEPARATION_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
-           nil);
-    return;
+    audioOutIds.push_back([outId UTF8String]);
   }
 
   @try {
@@ -384,20 +339,16 @@ static NSString *const kOfflineSeparationOomMessage =
     sherpaonnx::SeparationProcessResult processResult;
     std::string runProvider = "cpu";
     try {
-      std::string pcmErrCode;
-      std::string pcmErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-        // Missing: SEPARATION_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("SEPARATION_BUFFER_NOT_FOUND", audioInId,
-                                                     pcmErrCode, pcmErrMsg),
-                         reject);
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSeparation, audioInId, -1, -1,
+                                                    &pcmView),
+                           reject)) {
         return;
       }
-      if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(@"SEPARATION_BUFFER_EMPTY",
-               [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
-               nil);
-        return;
+      for (const std::string &outId : audioOutIds) {
+        if (SoRejectIfFailed(so_check_offline_audio_out(so_offline_run::kSeparation, outId, true),
+                             reject)) {
+          return;
+        }
       }
 
       // With an operationId, forward the (throttled) chunk progress as `separationProgress`

@@ -8,7 +8,7 @@
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
 #include "LiveStartCodes.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "ort/NativeRunGuard.h"
@@ -578,10 +578,6 @@ void RejectFinishedVadControl(
     reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
-  if (![audioInBufferId hasPrefix:@"off_"]) {
-    reject(@"VAD_BUFFER_KIND_MISMATCH", @"runVadOffline expects an offline audio buffer", nil);
-    return;
-  }
 
   std::string iid = [instanceId UTF8String];
   VadInstanceState cfgLookup;
@@ -599,16 +595,12 @@ void RejectFinishedVadControl(
   SherpaOnnxRunInference(@"vad", instanceId, ^{
   VadInstanceState cfg = cfgLookup;
 
+  // The one order of the offline runs (common/OfflineRunCodes.h): kind, existence, not empty.
   PaOfflineSampleView pcmView;
-  std::string pcmErrCode;
-  std::string pcmErrMsg;
-  if (!pa_acquire_offline_sample_view([audioInBufferId UTF8String], -1, -1, &pcmView, &pcmErrCode,
-                                      &pcmErrMsg)) {
-    // Missing: VAD_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-    SoRejectIfFailed(so_offline_audio_view_error("VAD_BUFFER_NOT_FOUND",
-                                                 [audioInBufferId UTF8String] ?: "", pcmErrCode,
-                                                 pcmErrMsg),
-                     reject);
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kVad,
+                                                [audioInBufferId UTF8String] ?: "", -1, -1,
+                                                &pcmView),
+                       reject)) {
     return;
   }
   if (pcmView.sampleRate > 0) cfg.sampleRate = pcmView.sampleRate;

@@ -2,6 +2,7 @@ package com.sherpaonnx.diarization.facade
 
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -10,6 +11,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.diarization.core.DiarizationErrorCodes
@@ -194,35 +196,31 @@ internal class SherpaOnnxDiarizationHelper(
       )
       return
     }
-    if (!audioInBufferId.startsWith("off_")) {
+    if (segmentsOutBufferId.isBlank()) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_FAILED,
-        "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
-      )
-      return
-    }
-    if (segmentsOutBufferId.isBlank() || !segmentsOutBufferId.startsWith("seg_off_")) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_FAILED,
-        "Expected empty offline segment buffer (seg_off_*) for segmentsOut, got: $segmentsOutBufferId",
+        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
+        "segmentsOutBufferId is required",
       )
       return
     }
 
     runner.run("diarization:$instanceId") {
       try {
+        // One shared preflight (the input: kind, existence, not empty), the same on both platforms.
+        OfflineRun.preflight(OfflineRun.DIARIZATION, audioInBufferId)
         val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
         if (audioInEntry == null) {
+          // Released between the preflight and here.
           promise.reject(
             DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
             "Offline audio buffer not found: $audioInBufferId",
           )
           return@run
         }
-        if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
+        if (!segmentsOutBufferId.startsWith("seg_off_")) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_FAILED,
-            "Input offline audio buffer is empty: $audioInBufferId",
+            DiarizationErrorCodes.DIARIZATION_BUFFER_KIND_MISMATCH,
+            "Expected an offline segment buffer (seg_off_*) for segmentsOut, got: $segmentsOutBufferId",
           )
           return@run
         }
@@ -334,7 +332,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(processResultToWritableWritten(result, records.size, sampleRate))
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "diarizeOffline failed", e)
         promise.reject(
@@ -854,7 +852,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_FAILED,

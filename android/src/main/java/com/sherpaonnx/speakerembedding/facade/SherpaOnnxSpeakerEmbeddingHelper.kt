@@ -9,6 +9,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
@@ -17,6 +18,7 @@ import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.speakerembedding.config.SpeakerEmbeddingInitOptionsParser
 import java.util.concurrent.Executors
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 
 internal class SherpaOnnxSpeakerEmbeddingHelper(
   private val nativeDetectSpeakerEmbeddingModel: (
@@ -191,20 +193,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     operationId: String?,
     promise: Promise,
   ) {
-    if (!audioBufferId.startsWith("off_")) {
-      promise.reject(
-        BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) , got: $audioBufferId",
-      )
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
     if (audioInEntry == null) {
+      // Released between the preflight and here.
       promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(BUFFER_EMPTY, "Input offline audio buffer is empty: $audioBufferId")
       return
     }
 
@@ -252,7 +251,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             Log.e(TAG, "Speaker embedding compute failed", e)
             // A coded native failure (the shared offline view's buffer codes, the module's
             // `SPEAKER_EMBEDDING_*` and provider codes) keeps its code.
-            rejectCoded(promise, e, "Speaker embedding compute failed")
+            rejectRunFailure(promise, e, "Speaker embedding compute failed")
           }
         }
       }
@@ -263,7 +262,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
   fun cancelSpeakerEmbedding(operationId: String, promise: Promise) {
     try {
-      nativeCancelCompute(operationId)
+      com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject(COMPUTE_FAILED, e.message, e)
@@ -280,20 +279,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     operationId: String?,
     promise: Promise,
   ) {
-    if (!audioBufferId.startsWith("off_")) {
-      promise.reject(
-        BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) , got: $audioBufferId",
-      )
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
     if (audioInEntry == null) {
+      // Released between the preflight and here.
       promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(BUFFER_EMPTY, "Input offline audio buffer is empty: $audioBufferId")
       return
     }
 
@@ -333,7 +329,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         promise.resolve(out)
       } catch (e: Exception) {
         Log.e(TAG, "Speaker identify offline failed", e)
-        rejectCoded(promise, e, "Speaker identify offline failed")
+        rejectRunFailure(promise, e, "Speaker identify offline failed")
       }
       }
     } catch (e: java.util.concurrent.RejectedExecutionException) {
@@ -351,20 +347,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     endSample: Double?,
     promise: Promise,
   ) {
-    if (!audioBufferId.startsWith("off_")) {
-      promise.reject(
-        BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) , got: $audioBufferId",
-      )
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
     if (audioInEntry == null) {
+      // Released between the preflight and here.
       promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(BUFFER_EMPTY, "Input offline audio buffer is empty: $audioBufferId")
       return
     }
 
@@ -396,7 +389,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.resolve(okMap(ok))
     } catch (e: Exception) {
       Log.e(TAG, "Speaker verify offline failed", e)
-      rejectCoded(promise, e, "Speaker verify offline failed")
+      rejectRunFailure(promise, e, "Speaker verify offline failed")
     }
   }
 
@@ -454,20 +447,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           promise.reject(INVALID_ARGUMENT, "audioBufferIds[$i] is required")
           return
         }
-        if (!audioBufferId.startsWith("off_")) {
-          promise.reject(
-            BUFFER_KIND_MISMATCH,
-            "Expected offline audio buffer (off_*) , got: $audioBufferId",
-          )
+        // One shared preflight (kind, existence, not empty), the same on both platforms.
+        try {
+          OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
+        } catch (e: NativeCodedException) {
+          rejectCoded(promise, e)
           return
         }
         val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
         if (audioInEntry == null) {
+          // Released between the preflight and here.
           promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-          return
-        }
-        if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-          promise.reject(BUFFER_EMPTY, "Input offline audio buffer is empty: $audioBufferId")
           return
         }
 
@@ -545,7 +535,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.resolve(out)
     } catch (e: Exception) {
       Log.e(TAG, "Speaker enroll offline failed", e)
-      rejectCoded(promise, e, "Speaker enroll offline failed")
+      rejectRunFailure(promise, e, "Speaker enroll offline failed")
     }
   }
 
@@ -749,20 +739,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
 
-    if (!audioInId.startsWith("off_")) {
-      promise.reject(
-        BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*), got: $audioInId"
-      )
+    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    try {
+      OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioInId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     val audioInEntry = PipelineAudioRegistry.getOffline(audioInId)
     if (audioInEntry == null) {
+      // Released between the preflight and here.
       promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioInId")
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(BUFFER_EMPTY, "Input offline audio buffer is empty: $audioInId")
       return
     }
 
@@ -878,7 +865,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         )
       } catch (e: Exception) {
         Log.e(TAG, "Speaker identification labeling failed", e)
-        rejectCoded(promise, e, "Speaker identification labeling failed")
+        rejectRunFailure(promise, e, "Speaker identification labeling failed")
       }
     }
   }
@@ -901,7 +888,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
    * offline view's codes, `SPEAKER_EMBEDDING_*`, a provider failure with its provider in
    * userInfo) keeps its code, anything else is `SPEAKER_EMBEDDING_COMPUTE_FAILED`.
    */
-  private fun rejectCoded(promise: Promise, e: Exception, fallbackMessage: String) {
+  private fun rejectRunFailure(promise: Promise, e: Exception, fallbackMessage: String) {
+    if (e is NativeCodedException) {
+      rejectCoded(promise, e)
+      return
+    }
     val detail = e.message?.takeIf { it.isNotBlank() } ?: fallbackMessage
     ProviderErrors.reject(promise, (e as? NativeCodedException)?.code ?: COMPUTE_FAILED, detail, e)
   }
@@ -1057,9 +1048,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     private const val INIT_FAILED = "SPEAKER_EMBEDDING_INIT_FAILED"
     private const val COMPUTE_FAILED = "SPEAKER_EMBEDDING_COMPUTE_FAILED"
     private const val MANAGER_FAILED = "SPEAKER_EMBEDDING_MANAGER_FAILED"
-    private const val BUFFER_KIND_MISMATCH = "SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH"
     private const val BUFFER_NOT_FOUND = "SPEAKER_EMBEDDING_BUFFER_NOT_FOUND"
-    private const val BUFFER_EMPTY = "SPEAKER_EMBEDDING_BUFFER_EMPTY"
     private const val INVALID_ARGUMENT = "SPEAKER_EMBEDDING_INVALID_ARGUMENT"
     private const val CANCELLED = "SPEAKER_EMBEDDING_CANCELLED"
     private const val OFFLINE_OOM = "SPEAKER_EMBEDDING_OUT_OF_MEMORY"
@@ -1105,9 +1094,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
     @JvmStatic
     private external fun nativeHasManager(managerId: String): Boolean
-
-    @JvmStatic
-    private external fun nativeCancelCompute(operationId: String)
 
     @JvmStatic
     private external fun nativeUnloadExtractor(instanceId: String)

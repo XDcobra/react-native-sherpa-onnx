@@ -3,7 +3,7 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "SegTypes.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
@@ -236,13 +236,6 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
   const std::string instanceIdStr = [instanceId UTF8String];
   const std::string audioInId = [audioBufferId UTF8String];
 
-  if (audioInId.find("off_") != 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioBufferId],
-           nil);
-    return;
-  }
-
   auto state = sherpaonnx::audio_tagging::bridge::LookupAudioTagging(instanceIdStr);
   if (!state || !state->isReady()) {
     reject(@"AUDIO_TAGGING_NOT_INITIALIZED",
@@ -251,22 +244,16 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     return;
   }
 
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"AUDIO_TAGGING_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kAudioTagging, audioInId, -1, -1,
+                                                &wholeView),
+                       reject)) {
     return;
   }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"AUDIO_TAGGING_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-           nil);
-    return;
-  }
+  const int inSampleRate = wholeView.sampleRate;
+  const int inNumSamples = static_cast<int>(wholeView.count);
+  wholeView = PaOfflineSampleView{};
 
   const int32_t effectiveTopK = topK != nil
       ? std::max<int32_t>(1, static_cast<int32_t>([topK intValue]))
@@ -297,23 +284,9 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       }
 
       PaOfflineSampleView pcmView;
-      std::string sliceErrCode;
-      std::string sliceErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
-                                          &sliceErrMsg) ||
-          pcmView.count == 0 || pcmView.data == nullptr) {
-        // A view that failed is the buffer's coded error (missing: the module's not-found code;
-        // a file changed in place or a bad range keep their audio code); a good view without
-        // samples is an empty buffer.
-        if (!sliceErrCode.empty()) {
-          SoRejectIfFailed(so_offline_audio_view_error("AUDIO_TAGGING_BUFFER_NOT_FOUND", audioInId, sliceErrCode,
-                                                       sliceErrMsg),
-                           reject);
-          return;
-        }
-        reject(@"AUDIO_TAGGING_BUFFER_EMPTY",
-               [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioBufferId],
-               nil);
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kAudioTagging, audioInId,
+                                                    rangeStart, rangeEnd, &pcmView),
+                           reject)) {
         return;
       }
       sampleRate = pcmView.sampleRate;

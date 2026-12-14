@@ -534,6 +534,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | --- | --- |
 | `VAD_BUFFER_NOT_FOUND` | Input/output buffer id is invalid or released |
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
+| `VAD_BUFFER_EMPTY` | The offline audio input buffer holds no samples |
 | `VAD_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when the live pipeline starts; a streaming pipeline needs both recording, so nothing starts |
 | `VAD_PIPELINE_ALREADY_RUNNING` | A second live `process` on the same engine while the previous pipeline is still running (checked in JS, before the buffer check), or the live pipeline did not stop in time to be replaced (the new start does not run) |
 | `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |

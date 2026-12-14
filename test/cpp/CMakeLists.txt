@@ -548,12 +548,21 @@ set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
-# Cancel registry and chunked feed (header-only, no sherpa C-API).
+# The one cancel registry (common/SoCancel.h, header-only).
+add_executable(so_cancel_test "${CMAKE_CURRENT_SOURCE_DIR}/common/so_cancel_test.cpp")
+target_include_directories(so_cancel_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(so_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
+add_test(NAME so_cancel_test COMMAND $<TARGET_FILE:so_cancel_test>)
+
+# Chunked feed of the speaker-embedding extraction (header-only, no sherpa C-API).
 add_executable(speaker_embedding_cancel_test
   "${SPEAKER_EMBEDDING_TEST_DIR}/speaker_embedding_cancel_test.cpp"
 )
 target_include_directories(speaker_embedding_cancel_test PRIVATE
   "${SPEAKER_EMBEDDING_CORE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
 target_link_libraries(speaker_embedding_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
 add_test(NAME speaker_embedding_cancel_test COMMAND $<TARGET_FILE:speaker_embedding_cancel_test>)
@@ -1304,6 +1313,7 @@ add_executable(bufaccess_host_test
   "${BUFACCESS_TEST_DIR}/live_backpressure_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_cursor_race_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_output_state_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/offline_run_preflight_test.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
   "${COMMON_CPP_ROOT}/LiveStartWire.cpp"
@@ -1477,6 +1487,7 @@ if(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR AND ARCHIVE_TEST_LIBARCHIVE_LIBRARY)
   target_include_directories(archive_extract_security_test PRIVATE
     "${ARCHIVE_CPP_ROOT}"
     "${ARCHIVE_CPP_ROOT}/archive"
+    "${ARCHIVE_CPP_ROOT}/common"
     "${ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR}"
   )
   target_link_libraries(archive_extract_security_test PRIVATE

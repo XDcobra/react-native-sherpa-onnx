@@ -3,7 +3,7 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "SegmentRegistry.h"
 #include "sherpa-onnx-diarization-wrapper.h"
@@ -232,40 +232,28 @@ NSDictionary *ProcessResultToDictWritten(
     reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"audioInBufferId is required", nil);
     return;
   }
-  if (segmentsOutBufferId == nil || [segmentsOutBufferId length] == 0 ||
-      ![segmentsOutBufferId hasPrefix:@"seg_off_"]) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:
-               @"Expected empty offline segment buffer (seg_off_*) for segmentsOut, got: %@",
-               segmentsOutBufferId ?: @"(null)"],
-           nil);
+  if (segmentsOutBufferId == nil || [segmentsOutBufferId length] == 0) {
+    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"segmentsOutBufferId is required", nil);
     return;
   }
 
   std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [audioInBufferId UTF8String];
   std::string segmentsOutId = [segmentsOutBufferId UTF8String];
-  if (audioInId.find("off_") != 0) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioIn, got: %@",
-                                      audioInBufferId],
-           nil);
-    return;
+  // The one order of the offline runs (common/OfflineRunCodes.h): the audio input (kind,
+  // existence, not empty), then the segment output.
+  {
+    PaOfflineSampleView inputCheck;
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kDiarization, audioInId, -1, -1,
+                                                  &inputCheck),
+                         reject)) {
+      return;
+    }
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
+  if (![segmentsOutBufferId hasPrefix:@"seg_off_"]) {
+    reject(@"DIARIZATION_BUFFER_KIND_MISMATCH",
+           [NSString stringWithFormat:@"Expected an offline segment buffer (seg_off_*) for segmentsOut, got: %@",
+                                      segmentsOutBufferId],
            nil);
     return;
   }
@@ -291,19 +279,9 @@ NSDictionary *ProcessResultToDictWritten(
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
       PaOfflineSampleView pcmView;
-      std::string pcmErrCode;
-      std::string pcmErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-        // Missing: DIARIZATION_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("DIARIZATION_BUFFER_NOT_FOUND", audioInId,
-                                                     pcmErrCode, pcmErrMsg),
-                         reject);
-        return;
-      }
-      if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(@"DIARIZATION_FAILED",
-               [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
-               nil);
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kDiarization, audioInId, -1, -1,
+                                                    &pcmView),
+                           reject)) {
         return;
       }
 
@@ -357,7 +335,7 @@ NSDictionary *ProcessResultToDictWritten(
       }
 
       const int sampleRate =
-          result.sampleRate > 0 ? result.sampleRate : inSampleRate;
+          result.sampleRate > 0 ? result.sampleRate : pcmView.sampleRate;
       std::vector<SegRecord> records;
       records.reserve(result.segments.size());
       for (const auto &seg : result.segments) {

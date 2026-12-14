@@ -28,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include "SoCancel.h"
 #include "crypto/sha256.h"
 
 #if defined(__ANDROID__)
@@ -41,55 +42,36 @@ using sherpa_onnx::crypto::sha256_final;
 using sherpa_onnx::crypto::sha256_init;
 using sherpa_onnx::crypto::sha256_update;
 
-// ── Cancel state ─────────────────────────────────────────────────
-
-std::mutex ArchiveHelper::cancel_mutex_;
-std::map<std::string, ArchiveHelper::OperationState> ArchiveHelper::operations_;
+// ── Cancel state (the one native cancel registry, common/SoCancel.h) ───
 
 void ArchiveHelper::BeginOperation(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  OperationState& s = operations_[operation_id];
-  if (s.pending == 0 && s.running == 0) s.cancelled = false;
-  ++s.pending;
+  // The id's extraction id is registered on the calling thread: a cancel before it starts applies,
+  // a cancel from an older run of the id is dropped (Early::kIgnore).
+  sherpaonnx::cancel::Register(operation_id, sherpaonnx::cancel::Early::kIgnore);
 }
 
 void ArchiveHelper::EndOperation(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  auto it = operations_.find(operation_id);
-  if (it == operations_.end()) return;
-  if (it->second.pending > 0) --it->second.pending;
-  if (it->second.pending == 0 && it->second.running == 0) operations_.erase(it);
+  sherpaonnx::cancel::Unregister(operation_id);
 }
 
-void ArchiveHelper::StartOperation(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  OperationState& s = operations_[operation_id];
-  if (s.pending > 0) {
-    --s.pending;  // the registration of BeginOperation, with any cancel that arrived meanwhile
-  } else if (s.running == 0) {
-    s.cancelled = false;
-  }
-  ++s.running;
+bool ArchiveHelper::StartOperation(const std::string& operation_id) {
+  // Every wrapper registers with BeginOperation before it queues the extraction; that one
+  // registration is the extraction's own (it ends in FinishOperation), so an active id is left
+  // alone. A direct call without one registers the id here, in one step with the check, and ends
+  // that registration only.
+  return sherpaonnx::cancel::RegisterIfAbsent(operation_id, sherpaonnx::cancel::Early::kIgnore);
 }
 
 void ArchiveHelper::FinishOperation(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  auto it = operations_.find(operation_id);
-  if (it == operations_.end()) return;
-  if (it->second.running > 0) --it->second.running;
-  if (it->second.pending == 0 && it->second.running == 0) operations_.erase(it);
+  sherpaonnx::cancel::Unregister(operation_id);
 }
 
 void ArchiveHelper::CancelOperation(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  auto it = operations_.find(operation_id);
-  if (it != operations_.end()) it->second.cancelled = true;
+  sherpaonnx::cancel::Cancel(operation_id);
 }
 
 bool ArchiveHelper::IsOperationCancelled(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  auto it = operations_.find(operation_id);
-  return it != operations_.end() && it->second.cancelled;
+  return sherpaonnx::cancel::IsCancelled(operation_id);
 }
 
 // ── Helpers ──────────────────────────────────────────────────────

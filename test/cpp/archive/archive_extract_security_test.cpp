@@ -534,6 +534,42 @@ TEST_F(ArchiveExtractTest, ACancelOfAFinishedOrUnknownOperationIsIgnored) {
   EXPECT_TRUE(r.success) << r.error;
 }
 
+TEST_F(ArchiveExtractTest, OverlappingRunsOfOneIdShareTheCancelAndLeaveNothingRegistered) {
+  std::vector<Spec> entries;
+  for (int i = 0; i < 4; ++i) entries.push_back(File("f" + std::to_string(i), "data" + std::to_string(i)));
+  ASSERT_TRUE(WriteArchive(archive_, entries, Filter::kGzip));
+  const fs::path target_b = target_.parent_path() / (target_.filename().string() + "_b");
+  fs::remove_all(target_b);
+
+  // Both runs are registered on the calling thread before either one starts (as the wrappers do).
+  ArchiveHelper::BeginOperation("overlap-op");
+  ArchiveHelper::BeginOperation("overlap-op");
+  ArchiveHelper::CancelOperation("overlap-op");
+  const ExtractionResult a =
+      ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "overlap-op");
+  EXPECT_TRUE(a.paused);
+  // The first run's end did not take the second run's registration with it: the cancel still holds.
+  EXPECT_TRUE(ArchiveHelper::IsOperationCancelled("overlap-op"));
+  const ExtractionResult b =
+      ArchiveHelper::Extract(archive_.string(), target_b.string(), false, 0, nullptr, "overlap-op");
+  EXPECT_TRUE(b.paused);
+  EXPECT_FALSE(ArchiveHelper::IsOperationCancelled("overlap-op"));  // nothing left registered
+
+  // A later run of the id starts clean.
+  const ExtractionResult again =
+      ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "overlap-op");
+  EXPECT_TRUE(again.success) << again.error;
+  fs::remove_all(target_b);
+
+  // A run that began on its own ends exactly that registration.
+  fs::remove_all(target_);
+  ArchiveHelper::BeginOperation("overlap-op2");
+  const ExtractionResult single =
+      ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "overlap-op2");
+  EXPECT_TRUE(single.success) << single.error;
+  EXPECT_FALSE(ArchiveHelper::IsOperationCancelled("overlap-op2"));
+}
+
 TEST_F(ArchiveExtractTest, PauseReportsTheBytesWrittenSoFar) {
   std::vector<Spec> entries;
   for (int i = 0; i < 4; ++i) entries.push_back(File("f" + std::to_string(i), Pseudo(128 * 1024, i)));

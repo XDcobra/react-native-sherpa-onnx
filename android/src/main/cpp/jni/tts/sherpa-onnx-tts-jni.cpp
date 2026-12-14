@@ -386,21 +386,9 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithOptions(
   PaOfflineSampleView refView;
   const std::string refId = JStringToUtf8(env, referenceBufferId);
   if (!refId.empty()) {
-    std::string errCode;
-    std::string errMsg;
-    if (!pa_acquire_offline_sample_view(refId, -1, -1, &refView, &errCode, &errMsg)) {
-      // The coded failure of the reference buffer itself (missing, file changed in place).
-      so_throw_coded(env, so_offline_audio_view_error("TTS_BUFFER_NOT_FOUND",
-                                                      refId, errCode, errMsg));
+    // The reference audio is an input of the run (common/OfflineRunCodes.h): kind, existence, not empty.
+    if (so_throw_coded(env, so_acquire_offline_input(so_offline_run::kTts, refId, -1, -1, &refView))) {
       return nullptr;
-    }
-    if (refView.count == 0 || refView.data == nullptr || refView.sampleRate <= 0) {
-      jmethodID mapPut = nullptr;
-      jobject map = NewHashMap(env, &mapPut);
-      if (!map) return nullptr;
-      sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-      sherpaonnx::PutString(env, map, mapPut, "error", "Reference audio is empty");
-      return map;
     }
     opts.reference_pcm = refView.data;
     opts.reference_pcm_count = static_cast<int32_t>(refView.count);
@@ -465,21 +453,9 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerateWithOptionsWithProgres
   PaOfflineSampleView refView;
   const std::string refId = JStringToUtf8(env, referenceBufferId);
   if (!refId.empty()) {
-    std::string errCode;
-    std::string errMsg;
-    if (!pa_acquire_offline_sample_view(refId, -1, -1, &refView, &errCode, &errMsg)) {
-      // The coded failure of the reference buffer itself (missing, file changed in place).
-      so_throw_coded(env, so_offline_audio_view_error("TTS_BUFFER_NOT_FOUND",
-                                                      refId, errCode, errMsg));
+    // The reference audio is an input of the run (common/OfflineRunCodes.h): kind, existence, not empty.
+    if (so_throw_coded(env, so_acquire_offline_input(so_offline_run::kTts, refId, -1, -1, &refView))) {
       return nullptr;
-    }
-    if (refView.count == 0 || refView.data == nullptr || refView.sampleRate <= 0) {
-      jmethodID mapPut = nullptr;
-      jobject map = NewHashMap(env, &mapPut);
-      if (!map) return nullptr;
-      sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-      sherpaonnx::PutString(env, map, mapPut, "error", "Reference audio is empty");
-      return map;
     }
     opts.reference_pcm = refView.data;
     opts.reference_pcm_count = static_cast<int32_t>(refView.count);

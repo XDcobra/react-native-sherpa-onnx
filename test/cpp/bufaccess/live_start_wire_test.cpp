@@ -260,8 +260,9 @@ TEST_F(LiveStartWireFixture, EveryRoleAnswersTheModuleCodeAndNamesItself) {
        "liveAudio"},
       {StartCodesId::Stt, in, "txt_live_missing", "STT_BUFFER_NOT_FOUND", "output", "liveText"},
       {StartCodesId::Kws, in, "txt_live_missing", "KWS_BUFFER_NOT_FOUND", "output", "liveText"},
-      // An id of another kind: the text out role names a live audio buffer.
-      {StartCodesId::Kws, in, in, "KWS_BUFFER_KIND_MISMATCH", "output", "liveText"},
+      // An id of another kind: the text out role names a live audio buffer; bufferKind is the
+      // kind the buffer is, not the one the role asked for.
+      {StartCodesId::Kws, in, in, "KWS_BUFFER_KIND_MISMATCH", "output", "liveAudio"},
   };
   for (const auto &c : cases) {
     const std::string ids[] = {c.inId, c.outId};

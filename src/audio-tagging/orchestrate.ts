@@ -1,4 +1,3 @@
-import { sdkError } from '../sdkError';
 import SherpaOnnx, {
   type AudioTaggingProcessNativeResult,
 } from '../NativeSherpaOnnx';
@@ -18,7 +17,6 @@ import {
 } from '../segmentbuffer';
 import type { SegmentMeta } from '../segmentbuffer/types';
 import {
-  AudioTaggingErrorCode,
   DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY,
   type AudioTaggingEvent,
   type AudioTaggingResult,
@@ -91,13 +89,6 @@ export async function runOfflineAudioTaggingSegmentation(
   options?: AudioTaggingTagOptions
 ): Promise<SegmentedAudioTaggingResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
-  if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw sdkError(
-      AudioTaggingErrorCode.INVALID_ARGUMENT,
-      `expected an offline audio buffer (off_...), got ${String(audioBufferId)}`
-    );
-  }
-
   const segmentation = validateSegmentationConfig({
     mode: options?.segmentation?.mode,
     policy: options?.segmentation?.policy,

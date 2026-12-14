@@ -3,6 +3,7 @@ package com.sherpaonnx.separation.facade
 import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -14,6 +15,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.OfflineEntry
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -283,29 +285,6 @@ internal class SherpaOnnxSeparationHelper(
       return
     }
 
-    if (!audioInBufferId.startsWith("off_")) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
-      )
-      return
-    }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (audioInEntry == null) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioInBufferId",
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_EMPTY,
-        "Input offline audio buffer is empty: $audioInBufferId",
-      )
-      return
-    }
-
     val expectedStems = nativeGetSeparationNumStems(instanceId)
     if (expectedStems <= 0) {
       promise.reject(
@@ -322,7 +301,10 @@ internal class SherpaOnnxSeparationHelper(
       return
     }
 
-    val outputEntries = ArrayList<OfflineEntry.InMemory>(expectedStems)
+    // Every stem id is present first (as on iOS), then one shared preflight: the input (kind,
+    // existence, not empty), then every stem output (an empty in-memory offline buffer), the same
+    // on both platforms.
+    val audioOutIds = ArrayList<String>(audioOutBufferIds.size())
     for (i in 0 until audioOutBufferIds.size()) {
       val outId = audioOutBufferIds.getString(i)
       if (outId.isNullOrBlank()) {
@@ -332,36 +314,38 @@ internal class SherpaOnnxSeparationHelper(
         )
         return
       }
-      if (!outId.startsWith("off_")) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_BUFFER_KIND_MISMATCH,
-          "Expected offline audio buffer (off_*) for audioOut, got: $outId",
-        )
-        return
+      audioOutIds.add(outId)
+    }
+    try {
+      OfflineRun.preflight(OfflineRun.SEPARATION, audioInBufferId)
+      for (outId in audioOutIds) {
+        OfflineRun.preflight(OfflineRun.SEPARATION, "", audioOutBufferId = outId)
       }
-      val audioOutEntry = PipelineAudioRegistry.getOffline(outId)
-      if (audioOutEntry == null) {
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+      return
+    }
+    // Released between the preflight and here: the buffer is gone.
+    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
+    if (audioInEntry == null) {
+      promise.reject(
+        SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
+        "Offline audio buffer not found: $audioInBufferId",
+      )
+      return
+    }
+    val outputEntries = ArrayList<OfflineEntry.InMemory>(expectedStems)
+    for (i in 0 until audioOutBufferIds.size()) {
+      val outId = audioOutBufferIds.getString(i)!!
+      val entry = PipelineAudioRegistry.getOffline(outId) as? OfflineEntry.InMemory
+      if (entry == null) {
         promise.reject(
           SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
           "Offline audio buffer not found: $outId",
         )
         return
       }
-      if (audioOutEntry !is OfflineEntry.InMemory) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_OUTPUT_NOT_EMPTY,
-          "Output buffer must be an in-memory offline buffer: $outId",
-        )
-        return
-      }
-      if (audioOutEntry.numSamples != 0) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_OUTPUT_NOT_EMPTY,
-          "Output offline audio buffer must be empty: $outId",
-        )
-        return
-      }
-      outputEntries.add(audioOutEntry)
+      outputEntries.add(entry)
     }
 
     try {
@@ -420,7 +404,7 @@ internal class SherpaOnnxSeparationHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The input buffer itself failed (missing, empty, file changed in place).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation offline failed", e)
       promise.reject(

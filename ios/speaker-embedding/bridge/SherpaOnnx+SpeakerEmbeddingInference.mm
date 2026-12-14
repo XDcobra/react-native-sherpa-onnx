@@ -3,8 +3,9 @@
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SegmentRegistry.h"
+#include "SoCancel.h"
 #include "SoReject.h"
 #include "../core/SpeakerEmbeddingBridgeState.h"
 #include "../core/SpeakerEmbeddingBridgeUtils.h"
@@ -230,29 +231,16 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 
   const std::string instanceIdStr = [instanceId UTF8String];
   const std::string audioInId = [audioBufferId UTF8String];
-  if (audioInId.find("off_") != 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioBufferId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId, -1, -1,
+                                                  &wholeView),
+                       reject)) {
     return;
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-           nil);
-    return;
-  }
+  const int inSampleRate = wholeView.sampleRate;
+  const int inNumSamples = static_cast<int>(wholeView.count);
+  wholeView = PaOfflineSampleView{};
 
   // Runs off the method queue so a cancel can be delivered while it computes.
   // The operation registers inside the block; a cancel that arrives first is
@@ -260,7 +248,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
   dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
-  sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
+  sherpaonnx::cancel::ScopedCancel operation(operationIdStr, sherpaonnx::cancel::Early::kHonour);
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -277,23 +265,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
 
     PaOfflineSampleView pcmView;
-    std::string sliceErrCode;
-    std::string sliceErrMsg;
-    if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
-                                        &sliceErrMsg) ||
-        pcmView.count == 0 || pcmView.data == nullptr) {
-      // A view that failed is the buffer's coded error (missing: the module's not-found code; a
-      // file changed in place or a bad range keep their audio code); a good view without samples
-      // is an empty buffer.
-      if (!sliceErrCode.empty()) {
-        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
-                                                     sliceErrCode, sliceErrMsg),
-                         reject);
-        return;
-      }
-      reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-             [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-             nil);
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId,
+                                                  rangeStart, rangeEnd, &pcmView),
+                         reject)) {
       return;
     }
 
@@ -307,7 +281,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
     std::vector<float> embedding = extractor->computeFromSamples(
         pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate,
-        operation.token());
+        operation.token().get());
     if (embedding.empty()) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
@@ -339,8 +313,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                         reject:(RCTPromiseRejectBlock)reject
 {
   if (operationId != nil && [operationId length] > 0) {
-    sherpaonnx::speaker_embedding::CancelRegistry::Instance().Cancel(
-        std::string([operationId UTF8String]));
+    sherpaonnx::cancel::Cancel(std::string([operationId UTF8String]));
   }
   resolve(nil);
 }
@@ -380,35 +353,22 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string instanceIdStr = [instanceId UTF8String];
   const std::string managerIdStr = [managerId UTF8String];
   const std::string audioInId = [audioBufferId UTF8String];
-  if (audioInId.find("off_") != 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioBufferId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId, -1, -1,
+                                                  &wholeView),
+                       reject)) {
     return;
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-           nil);
-    return;
-  }
+  const int inSampleRate = wholeView.sampleRate;
+  const int inNumSamples = static_cast<int>(wholeView.count);
+  wholeView = PaOfflineSampleView{};
 
   // Off the method queue so a cancel can be delivered while it computes.
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
   dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
-  sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
+  sherpaonnx::cancel::ScopedCancel operation(operationIdStr, sherpaonnx::cancel::Early::kHonour);
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -425,23 +385,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
 
     PaOfflineSampleView pcmView;
-    std::string sliceErrCode;
-    std::string sliceErrMsg;
-    if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
-                                        &sliceErrMsg) ||
-        pcmView.count == 0 || pcmView.data == nullptr) {
-      // A view that failed is the buffer's coded error (missing: the module's not-found code; a
-      // file changed in place or a bad range keep their audio code); a good view without samples
-      // is an empty buffer.
-      if (!sliceErrCode.empty()) {
-        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
-                                                     sliceErrCode, sliceErrMsg),
-                         reject);
-        return;
-      }
-      reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-             [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-             nil);
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId,
+                                                  rangeStart, rangeEnd, &pcmView),
+                         reject)) {
       return;
     }
 
@@ -464,7 +410,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     std::vector<float> embedding =
         extractor->computeFromSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate,
-            operation.token());
+            operation.token().get());
     if (embedding.empty()) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
@@ -535,29 +481,16 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string managerIdStr = [managerId UTF8String];
   const std::string nameStr = [name UTF8String];
   const std::string audioInId = [audioBufferId UTF8String];
-  if (audioInId.find("off_") != 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioBufferId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId, -1, -1,
+                                                  &wholeView),
+                       reject)) {
     return;
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-           nil);
-    return;
-  }
+  const int inSampleRate = wholeView.sampleRate;
+  const int inNumSamples = static_cast<int>(wholeView.count);
+  wholeView = PaOfflineSampleView{};
 
   // Off the module queue, one call per instance at a time.
   SherpaOnnxRunInference(@"speakerEmbedding", instanceId, ^{
@@ -577,23 +510,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
 
     PaOfflineSampleView pcmView;
-    std::string sliceErrCode;
-    std::string sliceErrMsg;
-    if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
-                                        &sliceErrMsg) ||
-        pcmView.count == 0 || pcmView.data == nullptr) {
-      // A view that failed is the buffer's coded error (missing: the module's not-found code; a
-      // file changed in place or a bad range keep their audio code); a good view without samples
-      // is an empty buffer.
-      if (!sliceErrCode.empty()) {
-        SoRejectIfFailed(so_offline_audio_view_error("SPEAKER_EMBEDDING_BUFFER_NOT_FOUND", audioInId,
-                                                     sliceErrCode, sliceErrMsg),
-                         reject);
-        return;
-      }
-      reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-             [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-             nil);
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId,
+                                                  rangeStart, rangeEnd, &pcmView),
+                         reject)) {
       return;
     }
 
@@ -729,30 +648,16 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       }
       NSString *audioBufferId = (NSString *)idObj;
       const std::string audioInId = [audioBufferId UTF8String];
-      if (audioInId.find("off_") != 0) {
-        reject(@"SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH",
-               [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@",
-                                          audioBufferId],
-               nil);
+      // One shared preflight (kind, existence, not empty), the same on both platforms.
+      PaOfflineSampleView wholeView;
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInId, -1, -1,
+                                                      &wholeView),
+                           reject)) {
         return;
       }
-
-      int inSampleRate = 0;
-      int inNumSamples = 0;
-      std::string errCode;
-      std::string errMsg;
-      if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-        reject(@"SPEAKER_EMBEDDING_BUFFER_NOT_FOUND",
-               [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
-               nil);
-        return;
-      }
-      if (inSampleRate <= 0 || inNumSamples <= 0) {
-        reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-               [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-               nil);
-        return;
-      }
+      const int inSampleRate = wholeView.sampleRate;
+      const int inNumSamples = static_cast<int>(wholeView.count);
+      wholeView = PaOfflineSampleView{};
 
       int rangeStart = -1;
       int rangeEnd = -1;
@@ -895,12 +800,6 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string segmentsInIdStr = [segmentsInId UTF8String];
   const std::string segmentsOutIdStr = [segmentsOutId UTF8String];
 
-  if (audioInIdStr.find("off_") != 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioInId],
-           nil);
-    return;
-  }
   if (segmentsInIdStr.find("seg_off_") != 0) {
     reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT",
            [NSString stringWithFormat:@"Expected offline segment buffer (seg_off_*) for segmentsIn, got: %@", segmentsInId],
@@ -931,22 +830,16 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
 
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInIdStr, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kSpeakerEmbedding, audioInIdStr, -1, -1,
+                                                  &wholeView),
+                       reject)) {
     return;
   }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"SPEAKER_EMBEDDING_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInId],
-           nil);
-    return;
-  }
+  const int inSampleRate = wholeView.sampleRate;
+  const int inNumSamples = static_cast<int>(wholeView.count);
+  wholeView = PaOfflineSampleView{};
 
   std::vector<SegRecord> inputSegments;
   {

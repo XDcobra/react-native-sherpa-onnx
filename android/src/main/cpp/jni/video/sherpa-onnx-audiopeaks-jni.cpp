@@ -49,11 +49,6 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_native
                                       sherpaonnx::JStringToUtf8(env, backgroundColor)));
 }
 
-JNIEXPORT void JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeCancel(
-    JNIEnv* env, jobject, jstring operationId) {
-  bridge::Cancel(sherpaonnx::JStringToUtf8(env, operationId));
-}
-
 JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeRelease(
     JNIEnv* env, jobject, jstring peaksId) {
   return ToJ(env, bridge::Release(sherpaonnx::JStringToUtf8(env, peaksId)));

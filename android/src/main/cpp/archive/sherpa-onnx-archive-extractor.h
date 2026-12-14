@@ -131,7 +131,9 @@ class ArchiveHelper {
   /**
    * Cancel an extraction by operation ID: a running one returns paused at the next entry or data
    * block, a registered one that has not started returns paused before its first entry. An id that
-   * is neither (finished or never started) is ignored, so a late cancel cannot stop the next run.
+   * is neither (finished or never started) has no effect on a run: the next registration drops the
+   * remembered cancel, so a late cancel cannot stop the next run with the same id. The registry is
+   * the one native cancel registry (common/SoCancel.h).
    */
   static void CancelOperation(const std::string& operation_id);
 
@@ -149,16 +151,11 @@ class ArchiveHelper {
       std::string* out_sha256);
 
  private:
-  struct OperationState {
-    int pending = 0;   // BeginOperation calls whose extraction has not started yet
-    int running = 0;   // extractions using the id right now
-    bool cancelled = false;
-  };
-  /** Extraction start: takes a pending registration over or registers the id. */
-  static void StartOperation(const std::string& operation_id);
-  /** Extraction end: drops the id once nothing uses it. */
+  /**
+   * Extraction start: the registration of BeginOperation is the extraction's own; a direct call
+   * without one registers the id itself. True when the call registered.
+   */
+  static bool StartOperation(const std::string& operation_id);
+  /** Extraction end: ends the extraction's one registration (the one StartOperation relied on). */
   static void FinishOperation(const std::string& operation_id);
-
-  static std::mutex cancel_mutex_;
-  static std::map<std::string, OperationState> operations_;
 };

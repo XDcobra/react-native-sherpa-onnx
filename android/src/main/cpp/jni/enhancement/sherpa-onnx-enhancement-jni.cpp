@@ -331,8 +331,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoic
 
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
-                                   "ENHANCEMENT_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kEnhancement, bufferId, -1, -1, &view)) {
     return nullptr;
   }
   if (auto offline = LookupOffline(id)) {
@@ -381,8 +380,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOffline
   }
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
-                                   "ENHANCEMENT_BUFFER_NOT_FOUND")) {
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kEnhancement, bufferId, -1, -1, &view)) {
     return nullptr;
   }
   return AudioResultToJava(

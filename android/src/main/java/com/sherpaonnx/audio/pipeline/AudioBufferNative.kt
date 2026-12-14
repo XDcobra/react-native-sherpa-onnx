@@ -19,6 +19,22 @@ internal object AudioBufferNative {
 
   @JvmStatic external fun nativeCreateEmptyOffline(sampleRate: Int, channelCount: Int): String?
 
+  /**
+   * The preflight of an offline feature run (common/OfflineRunCodes.h) with the module's [runId]
+   * ([OfflineRun]): the audio input (kind, existence and range, not empty), then an audio output
+   * that must be an empty in-memory buffer when [outRequireInMemory]. An empty id skips that
+   * buffer. Throws [com.sherpaonnx.errors.NativeCodedException] with the module's code.
+   */
+  @JvmStatic
+  external fun nativePreflightOfflineRun(
+    runId: Int,
+    audioInBufferId: String,
+    startSample: Int,
+    endSampleExclusive: Int,
+    audioOutBufferId: String,
+    outRequireInMemory: Boolean,
+  )
+
   /** Routes the C++ live entries' framesAppended events to [onNativeFramesAppended]. */
   @JvmStatic external fun nativeInstallFramesAppendedSink()
 
@@ -81,7 +97,7 @@ internal object AudioBufferNative {
   /**
    * Float append from a producer that waits for room behind the slowest cursor (backpressure
    * 'block', e.g. a file ingest). Copies [samples] first: it can block, so no array stays pinned.
-   * [abortFlagAddr]: a native cancel flag (`nativeAllocateCancelFlag`) that ends the wait, or 0.
+   * [abortFlagAddr]: a native cancel flag (`NativeCancel.lease`) that ends the wait, or 0.
    * Answers `(samples put into the buffer shl 1) or (1 when the append went through)`: bit 0 is
    * false when the buffer is finalized, released or moved, or when the flag was set, and the
    * count is this call's exact one, also for an append that ended early.

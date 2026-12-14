@@ -20,13 +20,13 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoCancel.h"
 #include "SoObjC.h"
 
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::ocr::CapabilitiesForFamily;
 using sherpa_onnx::ocr::DetectOcrModel;
 using sherpa_onnx::ocr::GranularityName;
-using sherpa_onnx::ocr::OcrCancelRegistry;
 using sherpa_onnx::ocr::OcrEngine;
 using sherpa_onnx::ocr::OcrEngineRegistry;
 using sherpa_onnx::ocr::OcrGranularity;
@@ -302,8 +302,10 @@ static OcrGranularity ParseGranularity(NSString *raw) {
               reject:(RCTPromiseRejectBlock)reject {
   // Registered here, on the module queue, so a cancelOcrRecognize that follows always finds it.
   NSString *beginOperationId = options[@"operationId"];
+  std::shared_ptr<sherpaonnx::cancel::ScopedCancel> cancelScope;
   if ([beginOperationId isKindOfClass:[NSString class]] && beginOperationId.length > 0) {
-    OcrCancelRegistry::Instance().Begin([beginOperationId UTF8String]);
+    cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+        std::string([beginOperationId UTF8String]), sherpaonnx::cancel::Early::kIgnore);
   }
   // The engine is taken here, on the module queue, in call order: a destroyOcr that follows
   // only drops the registry's reference and can neither free the engine under the run nor make
@@ -311,14 +313,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   std::shared_ptr<sherpa_onnx::ocr::OcrEngine> engineRef =
       OcrEngineRegistry::Instance().Acquire(instanceId ? [instanceId UTF8String] : "");
   SherpaOnnxRunInference(@"ocr", instanceId, ^{
-  std::string endOpId = ([beginOperationId isKindOfClass:[NSString class]] && beginOperationId.length > 0)
-      ? std::string([beginOperationId UTF8String]) : std::string();
-  struct OperationEnd {
-    std::string id;
-    ~OperationEnd() {
-      if (!id.empty()) OcrCancelRegistry::Instance().End(id);
-    }
-  } operationEnd{endOpId};
+  // The block owns the registration (captured copy): it ends with the run (common/SoCancel.h).
   @try {
     try {
       auto *engine = engineRef.get();
@@ -378,8 +373,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         }
       }
       if (!opId.empty()) {
-        ropts.cancel = [opId]() {
-          return OcrCancelRegistry::Instance().IsCancelled(opId);
+        ropts.cancel = [cancelScope]() {
+          return cancelScope != nullptr && cancelScope->IsCancelled();
         };
         __weak SherpaOnnx *weakSelf = self;
         ropts.progress = [weakSelf, operationId](
@@ -493,8 +488,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
 - (void)cancelOcrRecognize:(NSString *)operationId
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject {
-  OcrCancelRegistry::Instance().RequestCancel(
-      operationId ? [operationId UTF8String] : "");
+  sherpaonnx::cancel::Cancel(operationId ? [operationId UTF8String] : "");
   resolve(nil);
 }
 

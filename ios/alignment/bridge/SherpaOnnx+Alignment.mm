@@ -2,7 +2,7 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -427,6 +427,21 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
       std::string audioId = [audioInBufferId UTF8String];
       std::string segmentOutId = [segmentOutBufferId UTF8String];
 
+      // The one order of the offline runs (common/OfflineRunCodes.h): the audio input (kind,
+      // existence, not empty), then the text input.
+      int inputSampleRate = 0;
+      int inputNumSamples = 0;
+      {
+        PaOfflineSampleView audioCheck;
+        if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kAlignment, audioId, -1, -1,
+                                                      &audioCheck),
+                             reject)) {
+          return;
+        }
+        inputSampleRate = audioCheck.sampleRate;
+        inputNumSamples = static_cast<int>(audioCheck.count);
+      }
+
       if (textId.find("txt_off_") != 0) {
         reject(kAlignmentErrBufferKindMismatch,
                [NSString stringWithFormat:@"Expected offline text buffer (txt_off_*), got: %@", textInBufferId],
@@ -472,29 +487,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         inputText.assign(textView.data, textView.bytes);
       }
 
-      if (audioId.find("off_") != 0) {
-        reject(kAlignmentErrBufferKindMismatch,
-               [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioInBufferId],
-               nil);
-        return;
-      }
-
-      {
-        std::lock_guard<std::mutex> paLock(g_pa_mutex);
-        auto it = g_pa_offline.find(audioId);
-        if (it == g_pa_offline.end()) {
-          if (g_pa_live.find(audioId) != g_pa_live.end()) {
-            reject(kAlignmentErrBufferKindMismatch,
-                   [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got live buffer: %@", audioInBufferId],
-                   nil);
-          } else {
-            reject(kAlignmentErrBufferNotFound,
-                   [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
-                   nil);
-          }
-          return;
-        }
-      }
       if (segmentOutId.find("seg_off_") != 0) {
         reject(kSegmentErrBufferKindMismatch,
                [NSString stringWithFormat:@"Expected offline segment buffer (seg_off_*), got: %@", segmentOutBufferId],
@@ -512,24 +504,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           return;
         }
         outputEntry = segIt->second;
-      }
-
-      int inputSampleRate = 0;
-      int inputNumSamples = 0;
-      std::string paMetaErrCode;
-      std::string paMetaErrMsg;
-      if (!pa_get_offline_metadata(audioId, &inputSampleRate, &inputNumSamples, &paMetaErrCode, &paMetaErrMsg)) {
-        reject(kAlignmentErrBufferNotFound,
-               [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
-               nil);
-        return;
-      }
-
-      if (inputSampleRate <= 0 || inputNumSamples <= 0) {
-        reject(kAlignmentErrBufferEmpty,
-               [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioInBufferId],
-               nil);
-        return;
       }
 
       std::string modeStr = sherpaonnx::alignment::bridge::NormalizeMode(mode);
@@ -561,19 +535,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           return;
         }
         PaOfflineSampleView pcmView;
-        std::string pcmErrCode;
-        std::string pcmErrMsg;
-        if (!pa_acquire_offline_sample_view(audioId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-          // Missing: ALIGNMENT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-          SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND", audioId,
-                                                       pcmErrCode, pcmErrMsg),
-                           reject);
-          return;
-        }
-        if (pcmView.count == 0 || pcmView.data == nullptr) {
-          reject(kAlignmentErrBufferEmpty,
-                 [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioInBufferId],
-                 nil);
+        if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kAlignment, audioId, -1, -1,
+                                                      &pcmView),
+                             reject)) {
           return;
         }
         result = sherpa_onnx::alignment::AlignAccurateFromPcm(
