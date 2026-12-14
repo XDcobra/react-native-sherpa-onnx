@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
@@ -25,15 +26,6 @@ namespace {
 std::mutex g_slid_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::SpokenLanguageIdWrapper>>
     g_slid;
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
 
 std::shared_ptr<sherpaonnx::SpokenLanguageIdWrapper> Lookup(
     const std::string& id) {
@@ -52,10 +44,10 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring encoder,
     jstring decoder, jint tailPaddings, jint numThreads, jstring provider,
     jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string enc = CopyRequiredJstring(env, encoder);
-  const std::string dec = CopyRequiredJstring(env, decoder);
-  const std::string prov = CopyRequiredJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string enc = sherpaonnx::JStringToUtf8(env, encoder);
+  const std::string dec = sherpaonnx::JStringToUtf8(env, decoder);
+  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
 
   sherpaonnx::SlidInitializeResult result;
   {
@@ -90,7 +82,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeCompute(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
 
   jmethodID mapPut = nullptr;
@@ -127,7 +119,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint startSample, jint endSampleExclusive) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
 
   jmethodID mapPut = nullptr;
@@ -170,14 +162,14 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   return Lookup(id) != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::SpokenLanguageIdWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_slid_mutex);

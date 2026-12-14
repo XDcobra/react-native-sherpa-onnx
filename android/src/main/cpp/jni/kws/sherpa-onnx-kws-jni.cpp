@@ -29,15 +29,6 @@ std::mutex g_kws_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::KwsEngineWrapper>>
     g_kws;
 
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
   if (!listClass) return nullptr;
@@ -109,12 +100,12 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring encoder,
     jstring decoder, jstring joiner, jstring tokens, jstring keywordsFile,
     jobject options) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string enc = CopyRequiredJstring(env, encoder);
-  const std::string dec = CopyRequiredJstring(env, decoder);
-  const std::string joi = CopyRequiredJstring(env, joiner);
-  const std::string tok = CopyRequiredJstring(env, tokens);
-  const std::string kw = CopyRequiredJstring(env, keywordsFile);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string enc = sherpaonnx::JStringToUtf8(env, encoder);
+  const std::string dec = sherpaonnx::JStringToUtf8(env, decoder);
+  const std::string joi = sherpaonnx::JStringToUtf8(env, joiner);
+  const std::string tok = sherpaonnx::JStringToUtf8(env, tokens);
+  const std::string kw = sherpaonnx::JStringToUtf8(env, keywordsFile);
 
   // Only the keys the caller set cross (String / Double / Boolean); the defaults are applied in
   // C++ (sherpa-onnx-kws-init-defaults.h).
@@ -155,11 +146,11 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeCreateStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jstring keywords) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (!inst) return JNI_FALSE;
   bool ok = false;
-  const std::string sid = CopyRequiredJstring(env, streamId);
-  const std::string kw = CopyRequiredJstring(env, keywords);
+  const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
+  const std::string kw = sherpaonnx::JStringToUtf8(env, keywords);
   if (!sherpaonnx::JniGuardNativeRun(env, "KWS createStream", [&] {
         ok = inst->createStream(sid, kw);
       })) {
@@ -172,11 +163,11 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeAcceptWaveform(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jint sampleRate, jfloatArray samples) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
-    const std::string sid = CopyRequiredJstring(env, streamId);
+    const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "KWS acceptWaveform", [&] {
       inst->acceptWaveform(sid, sampleRate, pcm.data(), pcm.size());
     });
@@ -186,9 +177,9 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeAcceptWaveform(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (inst) {
-    const std::string sid = CopyRequiredJstring(env, streamId);
+    const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "KWS inputFinished", [&] {
       inst->inputFinished(sid);
     });
@@ -198,9 +189,9 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInputFinished(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (!inst) return JNI_FALSE;
-  const std::string sid = CopyRequiredJstring(env, streamId);
+  const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
   bool ready = false;
   if (!sherpaonnx::JniGuardNativeRun(env, "KWS isReady", [&] {
         ready = inst->isReady(sid);
@@ -213,9 +204,9 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeIsReady(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (inst) {
-    const std::string sid = CopyRequiredJstring(env, streamId);
+    const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxDecodeKeywordStream", [&] {
       inst->decode(sid);
     });
@@ -225,14 +216,14 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeDecode(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
 
   sherpaonnx::KwsEngineStreamResult result;
   if (inst) {
-    const std::string sid = CopyRequiredJstring(env, streamId);
+    const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
     if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxGetKeywordResult", [&] {
           result = inst->getResult(sid);
         })) {
@@ -275,18 +266,18 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeResetStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (inst) {
-    inst->resetStream(CopyRequiredJstring(env, streamId));
+    inst->resetStream(sherpaonnx::JStringToUtf8(env, streamId));
   }
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeReleaseStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (inst) {
-    inst->releaseStream(CopyRequiredJstring(env, streamId));
+    inst->releaseStream(sherpaonnx::JStringToUtf8(env, streamId));
   }
 }
 
@@ -310,14 +301,14 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   std::lock_guard<std::mutex> lock(g_kws_mutex);
-  return g_kws.count(CopyRequiredJstring(env, instanceId)) > 0 ? JNI_TRUE
+  return g_kws.count(sherpaonnx::JStringToUtf8(env, instanceId)) > 0 ? JNI_TRUE
                                                                : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::KwsEngineWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_kws_mutex);

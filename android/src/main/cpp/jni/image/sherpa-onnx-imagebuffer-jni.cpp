@@ -20,15 +20,6 @@ using sherpaonnx::NewHashMap;
 
 namespace {
 
-std::string JstringToStd(JNIEnv* env, jstring value) {
-  if (!value) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (!chars) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
                const std::string& value) {
   jstring jkey = env->NewStringUTF(key);
@@ -220,7 +211,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeInit(
     JNIEnv* env, jclass, jstring cacheDir, jlong totalRamBytes) {
   auto& reg = sherpa_onnx::image::ImageRegistry::Instance();
-  reg.SetCacheDir(JstringToStd(env, cacheDir));
+  reg.SetCacheDir(sherpaonnx::JStringToUtf8(env, cacheDir));
   reg.ConfigureThreshold(sherpa_onnx::image::ImageThresholdPlatform::Android,
                          static_cast<uint64_t>(totalRamBytes));
   const int n = reg.SweepOrphanedTempFiles();
@@ -247,13 +238,13 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromFiles(
   paths.reserve(static_cast<size_t>(n));
   for (jsize i = 0; i < n; ++i) {
     auto jstr = static_cast<jstring>(env->GetObjectArrayElement(jPaths, i));
-    paths.push_back(JstringToStd(env, jstr));
+    paths.push_back(sherpaonnx::JStringToUtf8(env, jstr));
     if (jstr) env->DeleteLocalRef(jstr);
   }
   sherpa_onnx::image::DecodeOptions opts;
   opts.maxSide = maxSide;
   opts.hotFrames = hotFrames;
-  opts.decodePolicy = JstringToStd(env, jDecodePolicy);
+  opts.decodePolicy = sherpaonnx::JStringToUtf8(env, jDecodePolicy);
   auto result =
       sherpa_onnx::image::ImageRegistry::Instance().CreateFromFiles(paths, opts);
   if (!result.ok) {
@@ -304,7 +295,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromBytesList(
   sherpa_onnx::image::DecodeOptions opts;
   opts.maxSide = maxSide;
   opts.hotFrames = hotFrames;
-  opts.decodePolicy = JstringToStd(env, jDecodePolicy);
+  opts.decodePolicy = sherpaonnx::JStringToUtf8(env, jDecodePolicy);
   const auto pathType =
       fileOrigin ? sherpa_onnx::image::ImageThresholdPathType::FileOrigin
                  : sherpa_onnx::image::ImageThresholdPathType::HeapOrigin;
@@ -338,7 +329,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeDecodeAndAppend(
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
 
-  const std::string bufferId = JstringToStd(env, jBufferId);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
   if (bufferId.empty() || !jBytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
@@ -398,7 +389,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendRgb(
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
 
-  const std::string bufferId = JstringToStd(env, jBufferId);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
   if (bufferId.empty() || !jRgb || width <= 0 || height <= 0) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
@@ -447,7 +438,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendRgb(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeMaybeUpgrade(
     JNIEnv* env, jclass, jstring jBufferId, jboolean fileOrigin) {
-  const std::string bufferId = JstringToStd(env, jBufferId);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
   const auto pathType =
       fileOrigin ? sherpa_onnx::image::ImageThresholdPathType::FileOrigin
                  : sherpa_onnx::image::ImageThresholdPathType::HeapOrigin;
@@ -460,7 +451,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeGetInfo(JNIEnv* env, jclass,
                                                           jstring jBufferId) {
   sherpa_onnx::image::ImageBufferInfo info;
   if (!sherpa_onnx::image::ImageRegistry::Instance().GetInfo(
-          JstringToStd(env, jBufferId), info)) {
+          sherpaonnx::JStringToUtf8(env, jBufferId), info)) {
     return nullptr;
   }
   return InfoToMap(env, info);
@@ -471,7 +462,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeGetFrameInfo(
     JNIEnv* env, jclass, jstring jBufferId, jint frameIndex) {
   sherpa_onnx::image::ImageFrameInfo info;
   if (!sherpa_onnx::image::ImageRegistry::Instance().GetFrameInfo(
-          JstringToStd(env, jBufferId), frameIndex, info)) {
+          sherpaonnx::JStringToUtf8(env, jBufferId), frameIndex, info)) {
     return nullptr;
   }
   jmethodID put = nullptr;
@@ -516,7 +507,7 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeRelease(JNIEnv* env, jclass,
                                                           jstring jBufferId) {
   return sherpa_onnx::image::ImageRegistry::Instance().Release(
-             JstringToStd(env, jBufferId))
+             sherpaonnx::JStringToUtf8(env, jBufferId))
              ? JNI_TRUE
              : JNI_FALSE;
 }
@@ -596,9 +587,9 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeExportFrame(
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
 
-  const std::string bufferId = JstringToStd(env, jBufferId);
-  const std::string outPath = JstringToStd(env, jOutPath);
-  const std::string formatName = JstringToStd(env, jFormat);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
+  const std::string outPath = sherpaonnx::JStringToUtf8(env, jOutPath);
+  const std::string formatName = sherpaonnx::JStringToUtf8(env, jFormat);
 
   sherpa_onnx::image::ExportFormat format = sherpa_onnx::image::ExportFormat::Jpeg;
   if (!sherpa_onnx::image::ParseExportFormat(formatName, &format)) {
@@ -612,7 +603,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeExportFrame(
   opts.format = format;
   opts.quality = quality;
   opts.maxSide = maxSide;
-  opts.encodePolicy = JstringToStd(env, jEncodePolicy);
+  opts.encodePolicy = sherpaonnx::JStringToUtf8(env, jEncodePolicy);
 
   const auto result = sherpa_onnx::image::ExportFrameToFile(
       bufferId, frameIndex, outPath, opts);
@@ -643,7 +634,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeEnsureFrame(
     JNIEnv* env, jclass, jstring jBufferId, jint frameIndex) {
   auto ensured = sherpa_onnx::image::ImageRegistry::Instance().EnsureFrame(
-      JstringToStd(env, jBufferId), frameIndex);
+      sherpaonnx::JStringToUtf8(env, jBufferId), frameIndex);
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
@@ -693,7 +684,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFrameBitmap(
   int width = 0;
   int height = 0;
   sherpa_onnx::image::ImageRegistry::FramePin pin;
-  if (!sherpa_onnx::image::ResolveFrameRgb(JstringToStd(env, jBufferId),
+  if (!sherpa_onnx::image::ResolveFrameRgb(sherpaonnx::JStringToUtf8(env, jBufferId),
                                            frameIndex, maxSide, scratch, &rgb,
                                            &width, &height, &pin) ||
       !rgb || width <= 0 || height <= 0) {
@@ -783,7 +774,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendLive(
     JNIEnv* env, jclass, jstring jBufferId, jbyteArray jBytes) {
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
-  const std::string bufferId = JstringToStd(env, jBufferId);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
   if (!jBytes) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
@@ -813,7 +804,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeFinishLive(JNIEnv* env, jclass
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   auto st = sherpa_onnx::image::ImageRegistry::Instance().FinishLive(
-      JstringToStd(env, jBufferId));
+      sherpaonnx::JStringToUtf8(env, jBufferId));
   if (!st.ok) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode", st.errorCode);
@@ -822,7 +813,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeFinishLive(JNIEnv* env, jclass
   }
   sherpa_onnx::image::ImageBufferInfo info;
   sherpa_onnx::image::ImageRegistry::Instance().GetInfo(
-      JstringToStd(env, jBufferId), info);
+      sherpaonnx::JStringToUtf8(env, jBufferId), info);
   if (map) env->DeleteLocalRef(map);
   return InfoToMap(env, info);
 }

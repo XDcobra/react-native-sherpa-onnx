@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
@@ -28,15 +29,6 @@ namespace {
 std::mutex g_vad_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::VadEngineWrapper>>
     g_vad;
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -112,10 +104,10 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
     jstring modelPath, jint sampleRate, jint numThreads, jstring provider,
     jboolean debug, jdouble threshold, jint minSilenceMs, jint minSpeechMs,
     jint maxSpeechMs, jint windowSize, jfloat bufferSizeSeconds) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const std::string model = CopyRequiredJstring(env, modelPath);
-  const std::string prov = CopyRequiredJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
+  const std::string model = sherpaonnx::JStringToUtf8(env, modelPath);
+  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
 
   sherpaonnx::VadEngineConfig cfg;
   cfg.modelType = type;
@@ -162,7 +154,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptWaveform(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
@@ -177,7 +169,7 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint windowSize) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
   if (!inst) {
     sherpaonnx::JniThrowCoded(env, "VAD_INVALID_ARGUMENT", "VAD instance not initialized: " + id);
@@ -215,7 +207,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeFlush(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (inst) {
     sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFlush", [&] {
       inst->flush();
@@ -226,7 +218,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeFlush(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeReset(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (inst) {
     sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorReset", [&] {
       inst->reset();
@@ -237,7 +229,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeReset(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeIsSpeechDetected(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   if (!inst) return JNI_FALSE;
   return inst->isSpeechDetected() ? JNI_TRUE : JNI_FALSE;
 }
@@ -245,7 +237,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeIsSpeechDetected(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
   jmethodID listAdd = nullptr;
   jobject list = NewArrayList(env, &listAdd);
   if (!list) return nullptr;
@@ -273,14 +265,14 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  return Lookup(CopyRequiredJstring(env, instanceId)) != nullptr ? JNI_TRUE
+  return Lookup(sherpaonnx::JStringToUtf8(env, instanceId)) != nullptr ? JNI_TRUE
                                                                  : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::VadEngineWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);

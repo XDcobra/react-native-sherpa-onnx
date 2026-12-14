@@ -4,7 +4,6 @@ import {
   moveFile,
   readDir,
   stat,
-  unlink,
 } from '@dr.pogodin/react-native-fs';
 import {
   makeDownloadTaskId,
@@ -25,6 +24,7 @@ import type {
   DownloadedLexicon,
   LexiconCatalogOptions,
 } from './types';
+import { removeFileTree } from '../removeFileTree';
 
 function lexiconPath(sourceId: string, fileName: string): string {
   return `${getLexiconsDir(sourceId)}/${fileName}`;
@@ -32,7 +32,7 @@ function lexiconPath(sourceId: string, fileName: string): string {
 
 async function removeIfExists(path: string): Promise<void> {
   try {
-    if (await exists(path)) await unlink(path);
+    await removeFileTree(path);
   } catch {
     // ignore
   }
@@ -207,6 +207,6 @@ export async function deleteLexicon(
 ): Promise<boolean> {
   const path = await getLexiconPath(fileName, options);
   if (!path) return false;
-  await unlink(path);
+  await removeFileTree(path);
   return true;
 }

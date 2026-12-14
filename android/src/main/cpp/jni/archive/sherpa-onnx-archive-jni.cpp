@@ -1,8 +1,9 @@
 /**
  * sherpa-onnx-archive-jni.cpp
  *
- * JNI bindings for ArchiveHelper: nativeExtract, nativeExtractFromStream,
- * nativeCancelOperation, nativeComputeFileSha256.
+ * JNI bindings for ArchiveHelper: nativeExtract, nativeExtractFromStream, nativeBeginOperation,
+ * nativeEndOperation, nativeCancelOperation, nativeComputeFileSha256, nativeProbeArchive, and the
+ * no-follow delete nativeRemoveFileTree.
  */
 #include <jni.h>
 #include "jni/jni_coded.h"
@@ -10,6 +11,7 @@
 #include <string>
 #include <algorithm>
 #include "archive/sherpa-onnx-archive-extractor.h"
+#include "archive/sherpa-onnx-archive-remove-tree.h"
 #include <android/log.h>
 
 static JavaVM* g_vm = nullptr;
@@ -158,13 +160,9 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtract(
     jboolean j_skip_integrity_probe,
     jobject j_promise) {
 
-  const char* src = env->GetStringUTFChars(j_source_path, nullptr);
-  const char* tgt = env->GetStringUTFChars(j_target_path, nullptr);
-  const char* opId = env->GetStringUTFChars(j_operation_id, nullptr);
-  std::string source_str(src), target_str(tgt), operation_id(opId);
-  env->ReleaseStringUTFChars(j_source_path, src);
-  env->ReleaseStringUTFChars(j_target_path, tgt);
-  env->ReleaseStringUTFChars(j_operation_id, opId);
+  const std::string source_str = sherpaonnx::JStringToUtf8(env, j_source_path);
+  const std::string target_str = sherpaonnx::JStringToUtf8(env, j_target_path);
+  const std::string operation_id = sherpaonnx::JStringToUtf8(env, j_operation_id);
 
   // Progress callback
   jmethodID progress_method = nullptr;
@@ -202,11 +200,8 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtractFromStre
     jobject j_progress_callback,
     jobject j_promise) {
 
-  const char* tgt = env->GetStringUTFChars(j_target_path, nullptr);
-  const char* opId = env->GetStringUTFChars(j_operation_id, nullptr);
-  std::string target_str(tgt), operation_id(opId);
-  env->ReleaseStringUTFChars(j_target_path, tgt);
-  env->ReleaseStringUTFChars(j_operation_id, opId);
+  const std::string target_str = sherpaonnx::JStringToUtf8(env, j_target_path);
+  const std::string operation_id = sherpaonnx::JStringToUtf8(env, j_operation_id);
 
   // Setup stream read context
   jobject stream_global = env->NewGlobalRef(j_input_stream);
@@ -261,14 +256,36 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtractFromStre
   if (callback_global) env->DeleteGlobalRef(callback_global);
 }
 
+// ── JNI: nativeBeginOperation / nativeEndOperation ──────────────
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeBeginOperation(
+    JNIEnv* env, jobject, jstring j_operation_id) {
+  ArchiveHelper::BeginOperation(sherpaonnx::JStringToUtf8(env, j_operation_id));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeEndOperation(
+    JNIEnv* env, jobject, jstring j_operation_id) {
+  ArchiveHelper::EndOperation(sherpaonnx::JStringToUtf8(env, j_operation_id));
+}
+
+// ── JNI: nativeRemoveFileTree ───────────────────────────────────
+
+/** Removes a file, link or tree without following links; throws NativeCodedException on failure. */
+extern "C" JNIEXPORT void JNICALL
+Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeRemoveFileTree(
+    JNIEnv* env, jobject, jstring j_path) {
+  const RemoveTreeResult result = RemoveTreeNoFollow(sherpaonnx::JStringToUtf8(env, j_path));
+  if (!result.ok) sherpaonnx::JniThrowCoded(env, result.code.c_str(), result.message);
+}
+
 // ── JNI: nativeCancelOperation ──────────────────────────────────
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeCancelOperation(
     JNIEnv* env, jobject, jstring j_operation_id) {
-  const char* opId = env->GetStringUTFChars(j_operation_id, nullptr);
-  ArchiveHelper::CancelOperation(std::string(opId));
-  env->ReleaseStringUTFChars(j_operation_id, opId);
+  ArchiveHelper::CancelOperation(sherpaonnx::JStringToUtf8(env, j_operation_id));
 }
 
 // ── JNI: nativeComputeFileSha256 ────────────────────────────────
@@ -276,9 +293,7 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeCancelOperation
 extern "C" JNIEXPORT void JNICALL
 Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeComputeFileSha256(
     JNIEnv* env, jobject, jstring j_file_path, jobject j_promise) {
-  const char* path = env->GetStringUTFChars(j_file_path, nullptr);
-  std::string file_str(path);
-  env->ReleaseStringUTFChars(j_file_path, path);
+  const std::string file_str = sherpaonnx::JStringToUtf8(env, j_file_path);
 
   jclass promise_class = env->GetObjectClass(j_promise);
   jmethodID resolve = env->GetMethodID(promise_class, "resolve", "(Ljava/lang/Object;)V");
@@ -310,9 +325,7 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeProbeArchive(
     jstring j_source_path,
     jdouble j_expected_bytes,
     jobject j_promise) {
-  const char* path = env->GetStringUTFChars(j_source_path, nullptr);
-  std::string source_str(path);
-  env->ReleaseStringUTFChars(j_source_path, path);
+  const std::string source_str = sherpaonnx::JStringToUtf8(env, j_source_path);
 
   // NaN / negative → skip expected-bytes check (-1).
   long long expected = -1;

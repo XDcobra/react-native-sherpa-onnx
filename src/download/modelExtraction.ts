@@ -9,7 +9,6 @@ import {
   readDir,
   readFile,
   stat,
-  unlink,
 } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { probeArchiveIntegrity } from '../extraction/archiveIntegrity';
@@ -39,6 +38,7 @@ import {
   PauseError,
 } from './types';
 import { removeModelTempDirs, resolveActualModelDir } from './validation';
+import { removeFileTree } from './removeFileTree';
 
 const EXTRACTION_STATE_PREFIX = '.extraction-state-';
 const EXTRACTION_STATE_SUFFIX = '.json';
@@ -98,17 +98,13 @@ async function cleanupCancelledExtraction(
   const modelDir = getModelDir(category, id, sourceId);
 
   try {
-    if (await exists(statePath)) {
-      await unlink(statePath);
-    }
+    await removeFileTree(statePath);
   } catch {
     // ignore
   }
 
   try {
-    if (await exists(modelDir)) {
-      await unlink(modelDir);
-    }
+    await removeFileTree(modelDir);
   } catch {
     // ignore
   }
@@ -372,7 +368,7 @@ export async function resumeExtraction(
   const readyPath = getReadyMarkerPath(category, id, sourceId);
   if (await exists(readyPath)) {
     try {
-      await unlink(statePath);
+      await removeFileTree(statePath);
     } catch {
       // non-fatal
     }
@@ -402,7 +398,7 @@ export async function deleteIncompleteExtraction(
   const statePath = getExtractionStatePath(category, id, sourceId);
   if (await exists(statePath)) {
     try {
-      await unlink(statePath);
+      await removeFileTree(statePath);
     } catch {
       // ignore – may already be removed by a concurrent cleanup
     }
@@ -411,7 +407,7 @@ export async function deleteIncompleteExtraction(
   const modelDir = getModelDir(category, id, sourceId);
   if (await exists(modelDir)) {
     try {
-      await unlink(modelDir);
+      await removeFileTree(modelDir);
     } catch {
       // ignore – may already be removed by a concurrent cleanup
     }

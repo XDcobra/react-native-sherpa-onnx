@@ -51,19 +51,12 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
         return 0;
     }
 
-    const char* outPathC = env->GetStringUTFChars(outputPath, nullptr);
-    const char* fmtC = env->GetStringUTFChars(format, nullptr);
-    if (!outPathC || !fmtC) {
-        g_lastEncodeSessionCreateError = "GetStringUTFChars failed";
-        g_lastEncodeSessionCreateErrorCode = "AUDIO_SAVE_ENCODE_FAILED";
-        if (outPathC) env->ReleaseStringUTFChars(outputPath, outPathC);
-        if (fmtC) env->ReleaseStringUTFChars(format, fmtC);
-        return 0;
-    }
+    const std::string outPathStr = sherpaonnx::JStringToUtf8(env, outputPath);
+    const std::string fmtStr = sherpaonnx::JStringToUtf8(env, format);
 
     sherpa::AudioEncodeConfig config{};
-    config.outputPath = outPathC;
-    config.formatHint = fmtC;
+    config.outputPath = outPathStr.c_str();
+    config.formatHint = fmtStr.c_str();
     config.inputSampleRate = (int)inputSampleRate;
     config.inputChannelCount = (int)inputChannelCount;
     config.outputSampleRateHz = (int)outputSampleRateHz;
@@ -82,9 +75,6 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeEncodeSessionCreate(
         errorOut,
         errorCode
     );
-
-    env->ReleaseStringUTFChars(outputPath, outPathC);
-    env->ReleaseStringUTFChars(format, fmtC);
 
     if (!session) {
         // The inner ENCODE_* code stays in the message as a diagnostic; the public code is

@@ -335,7 +335,7 @@ void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::str
 [[noreturn]] void ThrowAudioViewFailure(JNIEnv* env, jstring bufferId, const std::string& code,
                                         const std::string& message) {
   const SoError err = so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
-                                                  JniOfflineBufferId(env, bufferId), code, message);
+                                                  sherpaonnx::JStringToUtf8(env, bufferId), code, message);
   throw SoCodedError(err.code, err.message);
 }
 

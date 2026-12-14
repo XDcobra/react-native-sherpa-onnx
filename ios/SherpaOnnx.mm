@@ -310,14 +310,23 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
     SherpaProbeProvider(@"coreml", @"COREML", modelBase64, provider, hasANE ? 1 : 0, resolve, reject);
 }
 
+/** Archive work runs here, off the module's serial method queue, so a cancel (and every other call)
+ * is not blocked behind a long extraction. */
+static dispatch_queue_t SherpaArchiveWorkQueue(void)
+{
+    return dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+}
+
 - (void)probeArchive:(NSString *)sourcePath
        expectedBytes:(NSNumber *)expectedBytes
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject
 {
     (void)reject;
-    SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
-    resolve([helper probe:sourcePath expectedBytes:expectedBytes]);
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
+        resolve([helper probe:sourcePath expectedBytes:expectedBytes]);
+    });
 }
 
 - (void)extractArchive:(NSString *)sourcePath
@@ -335,24 +344,30 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
     (void)showNotificationsEnabled;
     (void)notificationTitle;
     (void)notificationText;
+    (void)reject;
     const BOOL skipProbe = skipIntegrityProbe != nil && [skipIntegrityProbe boolValue];
-    SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
-    NSDictionary *result = [helper extract:sourcePath
-                                targetPath:targetPath
-                                     force:force
-                               skipEntries:(int)skipEntries
-                               operationId:operationId
-                        skipIntegrityProbe:skipProbe
-                                  progress:^(long long bytes, long long totalBytes, double percent, int entryIndex) {
-        [self sendEventWithName:@"extractArchiveProgress"
-                           body:@{ @"sourcePath": sourcePath,
-                                   @"operationId": operationId ?: @"",
-                                   @"bytes": @(bytes),
-                                   @"totalBytes": @(totalBytes),
-                                   @"percent": @(percent),
-                                   @"entryIndex": @(entryIndex) }];
-    }];
-    resolve(result);
+    // Registered on the method queue before the work is queued: a cancelExtraction that arrives
+    // before the extraction starts is honoured (it then resolves paused).
+    [SherpaOnnxArchiveHelper beginOperation:operationId];
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
+        NSDictionary *result = [helper extract:sourcePath
+                                    targetPath:targetPath
+                                         force:force
+                                   skipEntries:(int)skipEntries
+                                   operationId:operationId
+                            skipIntegrityProbe:skipProbe
+                                      progress:^(long long bytes, long long totalBytes, double percent, int entryIndex) {
+            [self sendEventWithName:@"extractArchiveProgress"
+                               body:@{ @"sourcePath": sourcePath,
+                                       @"operationId": operationId ?: @"",
+                                       @"bytes": @(bytes),
+                                       @"totalBytes": @(totalBytes),
+                                       @"percent": @(percent),
+                                       @"entryIndex": @(entryIndex) }];
+        }];
+        resolve(result);
+    });
 }
 
 - (void)extractArchiveFromAsset:(NSString *)assetPath
@@ -394,14 +409,31 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
              resolve:(RCTPromiseResolveBlock)resolve
              reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
-    NSError *error = nil;
-    NSString *digest = [helper computeFileSha256:filePath error:&error];
-    if (error || !digest) {
-        reject(@"DOWNLOAD_CHECKSUM_FAILED", error.localizedDescription ?: @"Failed to compute SHA-256", error);
-        return;
-    }
-    resolve(digest);
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
+        NSError *error = nil;
+        NSString *digest = [helper computeFileSha256:filePath error:&error];
+        if (error || !digest) {
+            reject(@"DOWNLOAD_CHECKSUM_FAILED", error.localizedDescription ?: @"Failed to compute SHA-256", error);
+            return;
+        }
+        resolve(digest);
+    });
+}
+
+- (void)removeFileTree:(NSString *)path
+               resolve:(RCTPromiseResolveBlock)resolve
+                reject:(RCTPromiseRejectBlock)reject
+{
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        NSError *error = [SherpaOnnxArchiveHelper removeFileTree:path];
+        if (error != nil) {
+            NSString *code = error.userInfo[@"code"];
+            reject(code.length > 0 ? code : @"FILEIO_WRITE_FAILED", error.localizedDescription, error);
+            return;
+        }
+        resolve(nil);
+    });
 }
 
 - (void)getAssetPackPath:(NSString *)packName

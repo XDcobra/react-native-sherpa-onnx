@@ -154,7 +154,10 @@ class ArchiveExtractTest : public ::testing::Test {
                                   op);
   }
 
-  /** Nothing in the watched directory except the target and the (untouched) outside dir. */
+  /**
+   * Nothing in the watched directory except the target and the (untouched) outside dir, the target
+   * is a real directory, and no symbolic link under it resolves (through any chain) outside it.
+   */
   void ExpectNothingEscaped() {
     std::vector<std::string> names;
     for (const auto& e : fs::directory_iterator(root_ / "outer")) {
@@ -164,6 +167,30 @@ class ArchiveExtractTest : public ::testing::Test {
     EXPECT_EQ(names, (std::vector<std::string>{"outside", "target"}));
     EXPECT_TRUE(fs::is_empty(outside_));
     EXPECT_FALSE(fs::exists(root_ / "escape.txt"));
+    EXPECT_FALSE(fs::is_symlink(target_)) << "the target itself was replaced by a link";
+    if (!fs::is_directory(fs::symlink_status(target_))) return;
+    for (const std::string& link : LinksResolvingOutsideTarget()) {
+      ADD_FAILURE() << "symlink resolves outside the target: " << link;
+    }
+  }
+
+  /** Every symbolic link under the target (never followed while walking) that leads outside it. */
+  std::vector<std::string> LinksResolvingOutsideTarget() {
+    std::vector<std::string> out;
+    const std::string inside = fs::canonical(target_).string();
+    std::error_code ec;
+    // Walked from the canonical target, so no link above it (macOS /var) counts as a hop.
+    for (auto it = fs::recursive_directory_iterator(inside, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+      if (!it->is_symlink()) continue;
+      std::error_code rec;
+      // weakly_canonical follows every link of the chain that exists and is lexical after that.
+      const std::string resolved = fs::weakly_canonical(it->path(), rec).string();
+      if (rec || !(resolved == inside || resolved.rfind(inside + "/", 0) == 0)) {
+        out.push_back(it->path().string() + " -> " + (rec ? rec.message() : resolved));
+      }
+    }
+    return out;
   }
 
   fs::path root_, target_, outside_, archive_;
@@ -271,6 +298,98 @@ TEST_F(ArchiveExtractTest, RefusesHostileEntries) {
   }
 }
 
+// Entry names with "." parts: the checks and the write see one normalized name, so a "." part can
+// neither hide a ".." from the link check nor make the target itself the link.
+TEST_F(ArchiveExtractTest, RefusesDotPartTricks) {
+  const std::vector<Hostile> cases = {
+      // (a) "a/." is "a": a link "a" -> ".." points at the target's parent.
+      {"dot-suffixed symlink to the parent", {Dir("a/"), Symlink("a/.", "..")}},
+      {"dot-suffixed symlink to the parent, slash", {Dir("a/"), Symlink("a/./", "..")}},
+      // (b) "." / "./" is the target itself: the link would replace the (empty) target dir.
+      {"target replaced by a self link", {Symlink(".", ".")}},
+      {"target replaced by a self link, slash", {Symlink("./", ".")}},
+      {"target replaced by a parent link", {Symlink(".", "..")}},
+      {"target replaced by a file", {File(".", "x")}},
+      {"hard link named as the target", {File("x", "x"), Hardlink(".", "x")}},
+  };
+  for (const Hostile& c : cases) {
+    SCOPED_TRACE(c.name);
+    fs::remove_all(target_);
+    const ExtractionResult r = Run(c.entries);
+    EXPECT_FALSE(r.success);
+    EXPECT_FALSE(r.paused);
+    EXPECT_NE(r.error.find("Blocked"), std::string::npos) << r.error;
+    ExpectNothingEscaped();
+  }
+}
+
+// (c) Each link alone stays inside by its text, but the chain leaves the target: "s/up" is the
+// target itself, so "s/up/.." is its parent. Found by the pass over the extracted tree, the escaping
+// link is removed and the extraction fails.
+TEST_F(ArchiveExtractTest, RefusesLinkChainsThatLeaveTheTarget) {
+  const std::vector<Hostile> cases = {
+      {"chain through a link to the target",
+       {Dir("s/"), Symlink("s/up", ".."), Symlink("esc", "s/up/..")}},
+      {"chain ending outside",
+       {Dir("s/"), Symlink("s/up", ".."), Symlink("l3", "s/up/../outside"), Symlink("l2", "l3"),
+        Symlink("l1", "l2")}},
+      {"chain with a file written next to it",
+       {Dir("s/"), Symlink("s/up", ".."), Symlink("esc", "s/up/.."), File("ok.txt", "x")}},
+      {"link loop", {Symlink("loop1", "loop2"), Symlink("loop2", "loop1")}},
+      {"chain longer than the hop limit", [] {
+         std::vector<Spec> v;
+         for (int i = 0; i < 60; ++i) {
+           v.push_back(Symlink("c" + std::to_string(i), "c" + std::to_string(i + 1)));
+         }
+         v.push_back(File("c60", "end"));
+         return v;
+       }()},
+  };
+  for (const Hostile& c : cases) {
+    SCOPED_TRACE(c.name);
+    fs::remove_all(target_);
+    const ExtractionResult r = Run(c.entries);
+    EXPECT_FALSE(r.success);
+    EXPECT_FALSE(r.paused);
+    EXPECT_NE(r.error.find("Blocked symlink"), std::string::npos) << r.error;
+    ExpectNothingEscaped();
+  }
+}
+
+TEST_F(ArchiveExtractTest, KeepsInTreeLinkChainsAndDotPrefixedNames) {
+  const ExtractionResult r = Run({
+      Dir("./"),
+      Dir("./m/"),
+      File("./m/./real.txt", "payload"),
+      Dir("m/sub/"),
+      Symlink("m/sub/up", "../real.txt"),
+      Symlink("m/l2", "sub/up"),
+      Symlink("m/l1", "./l2"),
+      Symlink("m/dir", "sub/../sub"),
+      Symlink("m/root", ".."),
+  });
+  ASSERT_TRUE(r.success) << r.error;
+  EXPECT_EQ(ReadFile(target_ / "m/real.txt"), "payload");
+  EXPECT_EQ(ReadFile(target_ / "m/l1"), "payload");
+  EXPECT_TRUE(fs::is_symlink(target_ / "m/root"));
+  EXPECT_EQ(r.last_entry_path, "m/root");
+  ExpectNothingEscaped();
+}
+
+TEST_F(ArchiveExtractTest, ResumeRemovesAnEscapingLinkLeftOnDiskAndFails) {
+  // A link an older SDK version left behind (or a crash between entry and pass): the pass at the
+  // start of a resume removes it before anything is extracted.
+  fs::create_directories(target_ / "s");
+  fs::create_directory_symlink("..", target_ / "s" / "up");
+  fs::create_directory_symlink("s/up/..", target_ / "esc");
+  const ExtractionResult r = Run({File("a.txt", "x")}, Filter::kGzip, /*skip=*/0);
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("Blocked symlink"), std::string::npos) << r.error;
+  EXPECT_FALSE(fs::exists(fs::symlink_status(target_ / "esc")));
+  EXPECT_FALSE(fs::exists(target_ / "a.txt"));
+  ExpectNothingEscaped();
+}
+
 TEST_F(ArchiveExtractTest, RefusesAWriteThroughASymlinkAlreadyOnDisk) {
   fs::create_directories(target_);
   fs::create_directory_symlink(outside_, target_ / "evil");
@@ -339,6 +458,100 @@ TEST_F(ArchiveExtractTest, CancelThenResumeFinishesTheArchive) {
   std::string sha, err;
   ASSERT_TRUE(ArchiveHelper::ComputeFileSha256(archive_.string(), &err, &sha));
   EXPECT_EQ(second.sha256, sha);
+}
+
+TEST_F(ArchiveExtractTest, ResumeWithSkipExtractsOnlyTheRestIntoAFreshTarget) {
+  std::vector<Spec> entries;
+  for (int i = 0; i < 6; ++i) entries.push_back(File("f" + std::to_string(i), "data" + std::to_string(i)));
+  const ExtractionResult r = Run(entries, Filter::kGzip, /*skip=*/3);
+  ASSERT_TRUE(r.success) << r.error;
+  EXPECT_EQ(r.last_entry_index, 5);
+  for (int i = 0; i < 6; ++i) {
+    EXPECT_EQ(fs::exists(target_ / ("f" + std::to_string(i))), i >= 3) << i;
+  }
+  std::string sha, err;
+  ASSERT_TRUE(ArchiveHelper::ComputeFileSha256(archive_.string(), &err, &sha));
+  EXPECT_EQ(r.sha256, sha);
+}
+
+TEST_F(ArchiveExtractTest, CancelBeforeTheExtractionStartsIsHonoured) {
+  ASSERT_TRUE(WriteArchive(archive_, {File("a", "x")}, Filter::kGzip));
+  // The wrapper registers the id on the calling thread; the cancel arrives before the worker runs.
+  ArchiveHelper::BeginOperation("early-op");
+  ArchiveHelper::CancelOperation("early-op");
+  const ExtractionResult r =
+      ArchiveHelper::Extract(archive_.string(), target_.string(), false, 2, nullptr, "early-op");
+  EXPECT_FALSE(r.success);
+  EXPECT_TRUE(r.paused);
+  EXPECT_EQ(r.last_entry_index, 1);  // the entries before skip_entries stay done
+  EXPECT_FALSE(fs::exists(target_));
+  EXPECT_FALSE(ArchiveHelper::IsOperationCancelled("early-op"));  // nothing left registered
+
+  // The next run with the same id is not affected.
+  const ExtractionResult again =
+      ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "early-op");
+  EXPECT_TRUE(again.success) << again.error;
+}
+
+TEST_F(ArchiveExtractTest, ACancelOfAFinishedOrUnknownOperationIsIgnored) {
+  ASSERT_TRUE(WriteArchive(archive_, {File("a", "x")}, Filter::kGzip));
+  ArchiveHelper::CancelOperation("late-op");
+  ExtractionResult r =
+      ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "late-op");
+  EXPECT_TRUE(r.success) << r.error;
+  ArchiveHelper::CancelOperation("late-op");  // after it finished
+  fs::remove_all(target_);
+  r = ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "late-op");
+  EXPECT_TRUE(r.success) << r.error;
+
+  // A registration whose extraction never ran is dropped by EndOperation.
+  ArchiveHelper::BeginOperation("abandoned-op");
+  ArchiveHelper::CancelOperation("abandoned-op");
+  ArchiveHelper::EndOperation("abandoned-op");
+  fs::remove_all(target_);
+  r = ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "abandoned-op");
+  EXPECT_TRUE(r.success) << r.error;
+}
+
+TEST_F(ArchiveExtractTest, PauseReportsTheBytesWrittenSoFar) {
+  std::vector<Spec> entries;
+  for (int i = 0; i < 4; ++i) entries.push_back(File("f" + std::to_string(i), Pseudo(128 * 1024, i)));
+  ASSERT_TRUE(WriteArchive(archive_, entries, Filter::kNone));
+  const ExtractionResult r = ArchiveHelper::Extract(
+      archive_.string(), target_.string(), false, 0,
+      [](long long, long long, double, int entry_index) {
+        if (entry_index >= 2) ArchiveHelper::CancelOperation("bytes-op");
+      },
+      "bytes-op");
+  ASSERT_TRUE(r.paused);
+  EXPECT_GE(r.bytes_extracted, 2LL * 128 * 1024);
+}
+
+TEST_F(ArchiveExtractTest, ReadOnlyDirectoriesInTheArchiveStayWritableForTheirEntries) {
+  Spec ro = Dir("ro/");
+  ro.mode = 0500;
+  const ExtractionResult r = Run({ro, File("ro/inner.txt", "x", 0400)});
+  ASSERT_TRUE(r.success) << r.error;
+  struct stat st {};
+  ASSERT_EQ(::stat((target_ / "ro").c_str(), &st), 0);
+  EXPECT_EQ(st.st_mode & 0700, 0700u);
+  ASSERT_EQ(::stat((target_ / "ro/inner.txt").c_str(), &st), 0);
+  EXPECT_EQ(st.st_mode & 0600, 0600u);
+}
+
+TEST_F(ArchiveExtractTest, ReportsAnOverlongNameAsTooLongNotAsTraversal) {
+  const ExtractionResult r = Run({File(std::string(300, 'n') + "/x", "x")});
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("too long"), std::string::npos) << r.error;
+  EXPECT_EQ(r.error.find("traversal"), std::string::npos) << r.error;
+}
+
+TEST_F(ArchiveExtractTest, FormatHintIgnoresCase) {
+  const fs::path upper = root_ / "MODEL.TAR.GZ";
+  ASSERT_TRUE(WriteArchive(upper, {File("a", "b")}, Filter::kGzip));
+  const ArchiveProbeResult probe = ArchiveHelper::Probe(upper.string());
+  EXPECT_TRUE(probe.ok);
+  EXPECT_EQ(probe.format, "tar.gz");
 }
 
 TEST_F(ArchiveExtractTest, ProbeMapsTruncatedAndUnsupported) {

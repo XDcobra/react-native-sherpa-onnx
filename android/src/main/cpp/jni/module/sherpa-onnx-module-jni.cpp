@@ -35,67 +35,6 @@
 
 namespace {
 
-std::optional<std::string> OptionalJstring(JNIEnv* env, jstring value) {
-  if (!value) return std::nullopt;
-  const char* c = env->GetStringUTFChars(value, nullptr);
-  if (!c) {
-    return std::nullopt;
-  }
-  if (c[0] == '\0') {
-    env->ReleaseStringUTFChars(value, c);
-    return std::nullopt;
-  }
-  std::string out(c);
-  env->ReleaseStringUTFChars(value, c);
-  return out;
-}
-
-bool CopyOptionalJstring(
-    JNIEnv* env,
-    jstring value,
-    std::optional<std::string>& out) {
-  if (!value) {
-    return true;
-  }
-  const char* c = env->GetStringUTFChars(value, nullptr);
-  if (!c) {
-    return false;
-  }
-  if (c[0] != '\0') {
-    out = std::string(c);
-  }
-  env->ReleaseStringUTFChars(value, c);
-  return true;
-}
-
-bool CopyModelTypeJstring(JNIEnv* env, jstring value, std::string& out) {
-  if (!value) {
-    out = "auto";
-    return true;
-  }
-  const char* c = env->GetStringUTFChars(value, nullptr);
-  if (!c) {
-    return false;
-  }
-  out = c;
-  env->ReleaseStringUTFChars(value, c);
-  return true;
-}
-
-bool CopyRequiredJstring(JNIEnv* env, jstring value, std::string& out) {
-  if (!value) {
-    out.clear();
-    return true;
-  }
-  const char* c = env->GetStringUTFChars(value, nullptr);
-  if (!c) {
-    return false;
-  }
-  out = c;
-  env->ReleaseStringUTFChars(value, c);
-  return true;
-}
-
 std::optional<std::string> HashMapGetString(
     JNIEnv* env,
     jobject map,
@@ -106,9 +45,10 @@ std::optional<std::string> HashMapGetString(
   jobject jval = env->CallObjectMethod(map, get, jkey);
   env->DeleteLocalRef(jkey);
   if (!jval) return std::nullopt;
-  auto str = OptionalJstring(env, static_cast<jstring>(jval));
+  std::string s = sherpaonnx::JStringToUtf8(env, static_cast<jstring>(jval));
   env->DeleteLocalRef(jval);
-  return str;
+  if (s.empty()) return std::nullopt;
+  return s;
 }
 
 }  // namespace
@@ -145,7 +85,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
     jbyteArray j_model,
     jint sdk_int) {
   sherpa_onnx::ProviderProbeRequest request;
-  if (auto provider = OptionalJstring(env, j_provider)) request.provider = *provider;
+  if (auto provider = sherpaonnx::OptionalJStringToUtf8(env, j_provider)) request.provider = *provider;
   request.android_api = static_cast<int>(sdk_int);
   // The model is read in place: ART hands out the elements of a large array (a model is one)
   // without a copy, so the native side holds no second copy of the bytes. JNI_ABORT releases
@@ -180,8 +120,8 @@ JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativePrepareQnnRuntime(
     JNIEnv* env, jobject /* this */, jstring j_skel_dir, jstring j_native_library_dir) {
   sherpa_onnx::QnnPrepareOptions options;
-  if (auto v = OptionalJstring(env, j_skel_dir)) options.skel_dir = *v;
-  if (auto v = OptionalJstring(env, j_native_library_dir)) options.native_library_dir = *v;
+  if (auto v = sherpaonnx::OptionalJStringToUtf8(env, j_skel_dir)) options.skel_dir = *v;
+  if (auto v = sherpaonnx::OptionalJStringToUtf8(env, j_native_library_dir)) options.native_library_dir = *v;
   return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::PrepareQnnRuntime(options).ToJson());
 }
 
@@ -189,7 +129,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativePrepareQnnRuntime(
 // "ok", "unavailable" (not compiled into this build, release builds) or "error:<message>".
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeSetQnnSimulation(JNIEnv* env, jobject /* this */, jstring j_spec) {
-  const std::string spec = OptionalJstring(env, j_spec).value_or("");
+  const std::string spec = sherpaonnx::JStringToUtf8(env, j_spec);
   std::string error;
   const bool ok = sherpa_onnx::SetQnnSimulation(spec, &error);
   return sherpaonnx::NewJStringUtf8(env, ok ? std::string("ok") : error.empty() ? std::string("unavailable")
@@ -237,17 +177,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSttModel(
     jstring j_model_type,
     jstring j_quantization,
     jboolean j_debug) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   SHERPA_DIAG("stt.detect", "start");
@@ -270,17 +207,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectTtsModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::TtsDetectResult result = sherpaonnx::DetectTtsModel(model_dir, asset_name, model_type, quantization);
@@ -296,17 +230,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectEnhancementModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::EnhancementDetectResult result =
@@ -323,17 +254,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSeparationModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::SeparationDetectResult result =
@@ -350,17 +278,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSpeakerEmbeddingModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::SpeakerEmbeddingDetectResult result =
@@ -377,17 +302,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectDiarizationModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::DiarizationDetectResult result =
@@ -404,17 +326,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectPunctuationModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::PunctuationDetectResult result =
@@ -431,17 +350,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectVadModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::VadDetectResult result =
@@ -457,15 +373,13 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectAlignmentModel(
     jstring j_model_dir,
     jstring j_model_type,
     jstring j_quantization) {
-  std::string model_dir;
-  std::string model_type;
-  if (!CopyRequiredJstring(env, j_model_dir, model_dir) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::string model_dir = sherpaonnx::JStringToUtf8(env, j_model_dir);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::AlignmentDetectResult result =
@@ -482,17 +396,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectLanguageIdModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
 
   sherpaonnx::LanguageIdDetectResult result =
@@ -508,17 +419,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectKwsModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
   const auto result =
       sherpaonnx::DetectKwsModel(model_dir, asset_name, model_type, quantization);
@@ -533,17 +441,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectAudioTaggingModel(
     jstring j_asset_name,
     jstring j_model_type,
     jstring j_quantization) {
-  std::optional<std::string> model_dir;
-  std::optional<std::string> asset_name;
-  std::string model_type;
-  if (!CopyOptionalJstring(env, j_model_dir, model_dir) ||
-      !CopyOptionalJstring(env, j_asset_name, asset_name) ||
-      !CopyModelTypeJstring(env, j_model_type, model_type)) {
-    return nullptr;
-  }
+  std::optional<std::string> model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  std::optional<std::string> asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
+  std::string model_type =
+      j_model_type ? sherpaonnx::JStringToUtf8(env, j_model_type) : "auto";
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
-    quantization = *q;
+  if (j_quantization) {
+    std::string q = sherpaonnx::JStringToUtf8(env, j_quantization);
+    if (!q.empty()) quantization = std::move(q);
   }
   const auto result = sherpaonnx::DetectAudioTaggingModel(
       model_dir, asset_name, model_type, quantization);
@@ -562,10 +467,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectModel(
     jstring j_model_dir,
     jstring j_asset_name,
     jstring j_quantization) {
-  auto model_dir = OptionalJstring(env, j_model_dir);
-  auto asset_name = OptionalJstring(env, j_asset_name);
+  auto model_dir = sherpaonnx::OptionalJStringToUtf8(env, j_model_dir);
+  auto asset_name = sherpaonnx::OptionalJStringToUtf8(env, j_asset_name);
   std::string quantization;
-  if (auto q = OptionalJstring(env, j_quantization)) {
+  if (auto q = sherpaonnx::OptionalJStringToUtf8(env, j_quantization)) {
     quantization = *q;
   }
   sherpaonnx::UnifiedModelDetectResult result =
@@ -646,8 +551,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeValidateCustomModelPaths(
     jstring j_category,
     jstring j_model_type,
     jobject j_paths) {
-  auto category = OptionalJstring(env, j_category);
-  auto modelType = OptionalJstring(env, j_model_type);
+  auto category = sherpaonnx::OptionalJStringToUtf8(env, j_category);
+  auto modelType = sherpaonnx::OptionalJStringToUtf8(env, j_model_type);
   if (!category || !modelType) {
     sherpaonnx::CustomModelValidationResult invalid;
     invalid.ok = false;
@@ -670,8 +575,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeGetCustomModelPathRequirements(
     jobject /* this */,
     jstring j_category,
     jstring j_model_type) {
-  auto category = OptionalJstring(env, j_category);
-  auto modelType = OptionalJstring(env, j_model_type);
+  auto category = sherpaonnx::OptionalJStringToUtf8(env, j_category);
+  auto modelType = sherpaonnx::OptionalJStringToUtf8(env, j_model_type);
   if (!category || !modelType) {
     return sherpaonnx::BuildCustomPathRequirementsMap(env, {});
   }

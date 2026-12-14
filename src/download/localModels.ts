@@ -3,7 +3,6 @@ import {
   exists,
   readDir,
   readFile,
-  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { rederiveCatalogFields } from './catalogHints';
@@ -31,6 +30,7 @@ import {
   type SourceSelectorOptions,
 } from './types';
 import { removeModelTempDirs, resolveActualModelDir } from './validation';
+import { removeFileTree } from './removeFileTree';
 
 /**
  * Source that holds model `id`. An explicit source id is used as is. For an omitted
@@ -362,21 +362,12 @@ export async function deleteModel(
   const downloadStatePath = getDownloadStatePath(category, id, sourceId);
   const extractionStatePath = getExtractionStatePath(category, id, sourceId);
 
-  if (await exists(modelDir)) {
-    await unlink(modelDir);
-  }
-  if (await exists(legacyArchivePath)) {
-    await unlink(legacyArchivePath);
-  }
-  if (await exists(legacyOnnxPath)) {
-    await unlink(legacyOnnxPath);
-  }
-  if (await exists(downloadStatePath)) {
-    await unlink(downloadStatePath);
-  }
-  if (await exists(extractionStatePath)) {
-    await unlink(extractionStatePath);
-  }
+  // legacyOnnxPath lies inside modelDir: removed with it.
+  await removeFileTree(modelDir);
+  await removeFileTree(legacyArchivePath);
+  await removeFileTree(legacyOnnxPath);
+  await removeFileTree(downloadStatePath);
+  await removeFileTree(extractionStatePath);
   await clearFailedDownload(category, id, sourceId);
   await removeModelTempDirs(category, id, sourceId);
 
@@ -395,9 +386,7 @@ export async function clearModelsCache(
       category,
       resolveSourceIdForCategory(category, sourceId)
     );
-    if (await exists(cachePath)) {
-      await unlink(cachePath);
-    }
+    await removeFileTree(cachePath);
   } else {
     const cacheDir = getCacheDir();
     if (await exists(cacheDir)) {
@@ -414,7 +403,7 @@ export async function clearModelsCache(
           entry.name === `${prefix}.json` ||
           entry.name.startsWith(`${prefix}--`)
         ) {
-          await unlink(entry.path);
+          await removeFileTree(entry.path);
         }
       }
     }

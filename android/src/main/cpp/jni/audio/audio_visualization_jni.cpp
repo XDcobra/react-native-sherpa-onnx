@@ -466,19 +466,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
     jdouble maxAnalysisDurationUs,
     jint levelsMaxStftFrames,
     jobject progressCallback) {
-  const char *path = nullptr;
-  if (jPath) {
-    path = env->GetStringUTFChars(jPath, nullptr);
-    if (!path) {
-      sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Failed to access path");
-      return nullptr;
-    }
-  }
+  const std::string pathStorage = sherpaonnx::JStringToUtf8(env, jPath);
+  const char *path = jPath ? pathStorage.c_str() : nullptr;
 
   if ((!path || path[0] == '\0') && inputFd < 0) {
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
     sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INVALID_INPUT", "Empty file path and invalid fd");
     return nullptr;
   }
@@ -505,15 +496,9 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
   try {
     progressBridge = makeProgressBridge(env, progressCallback);
   } catch (const SoCodedError &e) {
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
     so_throw_coded(env, e);
     return nullptr;
   } catch (const std::exception &e) {
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
     sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
     return nullptr;
   }
@@ -622,27 +607,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
 
     auto profile = accumulator->finish();
 
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
-
     return profileToHashMap(env, profile);
   } catch (const SoCodedError &e) {
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
     so_throw_coded(env, e);
     return nullptr;
   } catch (const std::runtime_error &e) {
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
     sherpaonnx::JniThrowCoded(env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", e.what());
     return nullptr;
   } catch (...) {
-    if (path && jPath) {
-      env->ReleaseStringUTFChars(jPath, path);
-    }
     sherpaonnx::JniThrowCoded(
         env, "AUDIO_VISUALIZATION_INTERNAL_ERROR", "Unknown error during file visualization");
     return nullptr;

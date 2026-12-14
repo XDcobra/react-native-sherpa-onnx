@@ -5,9 +5,9 @@ import {
   exists,
   readDir,
   stat,
-  unlink,
 } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import { removeFileTree } from './removeFileTree';
 import { ACTIVE_TEMP_DIR_TOKEN, getSourceModelsBaseDir } from './paths';
 import type { ModelCategory } from './types';
 
@@ -30,42 +30,14 @@ export class ValidationResult {
 }
 
 /**
- * Delete a directory and all contents. No-op if the path is missing.
- * Best-effort: continues on per-entry errors (permissions, race).
+ * Delete a directory and all contents (never following a symbolic link). No-op if the path is
+ * missing. Best-effort: a failure is ignored.
  */
 export async function removeDirectoryRecursive(dirPath: string): Promise<void> {
-  if (!(await exists(dirPath))) {
-    return;
-  }
-
-  let entries:
-    | Array<{ name: string; isDirectory: () => boolean; path?: string }>
-    | undefined;
-
   try {
-    entries = await readDir(dirPath);
+    await removeFileTree(dirPath);
   } catch {
-    return;
-  }
-
-  for (const entry of entries) {
-    const childPath = `${dirPath}/${entry.name}`.replace(/\/+/g, '/');
-
-    try {
-      if (entry.isDirectory()) {
-        await removeDirectoryRecursive(childPath);
-      } else {
-        await unlink(childPath);
-      }
-    } catch {
-      // ignore per-entry failures
-    }
-  }
-
-  try {
-    await unlink(dirPath);
-  } catch {
-    // ignore
+    // best-effort
   }
 }
 

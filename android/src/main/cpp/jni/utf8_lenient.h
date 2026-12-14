@@ -1,9 +1,9 @@
 /**
  * utf8_lenient.h
  *
- * JNI-free lenient UTF-8 -> UTF-16 decoder used by jni_utf8.h (and host tests).
+ * JNI-free lenient UTF-8 <-> UTF-16 conversions used by jni_utf8.h (and host tests).
  * Invalid / truncated sequences become U+FFFD; code points above U+FFFF become
- * surrogate pairs.
+ * surrogate pairs (and pairs become one 4-byte sequence on the way back).
  */
 #pragma once
 
@@ -71,6 +71,43 @@ inline std::u16string Utf8ToUtf16Lenient(const char* data, size_t size) {
       out.push_back(static_cast<char16_t>(cp));
     }
     i += len;
+  }
+  return out;
+}
+
+/**
+ * Lenient UTF-16 -> standard UTF-8. A surrogate pair becomes one 4-byte sequence; a lone
+ * surrogate (a broken Java string) becomes U+FFFD, never the 3-byte surrogate encoding that is
+ * not valid UTF-8. U+0000 is kept as the single byte 0x00 (not the modified UTF-8 0xC0 0x80), so
+ * the result may hold an embedded NUL: a caller that hands it on as a C string ends it there.
+ */
+inline std::string Utf16ToUtf8Lenient(const char16_t* data, size_t size) {
+  std::string out;
+  out.reserve(size * 2);
+  for (size_t i = 0; i < size; ++i) {
+    uint32_t cp = data[i];
+    if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < size && data[i + 1] >= 0xDC00 &&
+        data[i + 1] < 0xE000) {
+      cp = 0x10000 + ((cp - 0xD800) << 10) + (data[i + 1] - 0xDC00);
+      ++i;
+    } else if (cp >= 0xD800 && cp < 0xE000) {
+      cp = 0xFFFD;
+    }
+    if (cp < 0x80) {
+      out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+      out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+      out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
   }
   return out;
 }

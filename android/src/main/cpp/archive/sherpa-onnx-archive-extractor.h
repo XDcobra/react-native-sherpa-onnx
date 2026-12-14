@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <string>
 #include <functional>
+#include <map>
 #include <mutex>
-#include <set>
 
 /**
  * Archive extraction helper using libarchive: the one extractor of both platforms (the Android JNI
@@ -14,11 +14,22 @@
  * Resumable via skip_entries: on resume, headers are read and skipped until
  * the saved entry index, then extraction continues from there.
  *
- * Hardened against hostile archives: an entry may only be a regular file, a directory, a symlink or
- * a hard link; an absolute or ".." path is refused, a symlink or hard link may not point outside the
- * target directory, nothing is written through a symlink (ARCHIVE_EXTRACT_SECURE_SYMLINKS) and no
- * owner, ACL or file flags are restored. A refusal by the entry checks reads "Blocked ...: <path>";
- * one by libarchive itself reads "Failed to write entry: <libarchive message>".
+ * Hardened against hostile archives. Every entry name (and hard link name) is normalized first
+ * ("." and empty parts dropped) and the checks and the write both use that one name. An entry may
+ * only be a regular file, a directory, a symlink or a hard link; an absolute or ".." path is refused,
+ * as is any non-directory entry whose name is the target itself ("." / "./"); a symlink's text and a
+ * hard link's target must stay inside the target; nothing is written through a symlink
+ * (ARCHIVE_EXTRACT_SECURE_SYMLINKS) and no owner, ACL or file flags are restored (directories get at
+ * least u+rwx, files at least u+rw, all within the umask).
+ *
+ * Guarantee: after every extraction (success, pause or failure) and at the start of one into an
+ * existing directory (resume), the tree under the target is walked without following links and every
+ * symbolic link is resolved through its whole chain (hop limit 32); a link that leads outside the
+ * canonical target, a loop or a chain over the limit is removed and the extraction fails. So no link
+ * under a target this extractor wrote points outside it — in-tree links such as "../x" stay. A
+ * refusal reads "Blocked ...: <path>"; one by libarchive itself reads "Failed to write entry:
+ * <libarchive message>". Deleting such a tree must not follow links either: see
+ * sherpa-onnx-archive-remove-tree.h.
  */
 
 struct ExtractionResult {
@@ -100,8 +111,22 @@ class ArchiveHelper {
       const std::string& operation_id);
 
   /**
-   * Cancel an ongoing extraction by operation ID.
-   * The extraction loop will detect this and return with paused=true.
+   * Registers an operation id before its extraction starts — called by the platform wrapper on the
+   * calling thread, before the work is queued — so a cancel that arrives while the extraction waits
+   * for its worker is honoured (the extraction then returns paused before its first entry). Resets an
+   * earlier cancel of an id no extraction is using. Extract / ExtractFromStream take one such
+   * registration over; when there is none (a direct call) they register the id themselves. Every
+   * BeginOperation must be followed by an extraction with that id or by EndOperation.
+   */
+  static void BeginOperation(const std::string& operation_id);
+
+  /** Drops one registration of BeginOperation whose extraction never ran (e.g. the source failed to open). */
+  static void EndOperation(const std::string& operation_id);
+
+  /**
+   * Cancel an extraction by operation ID: a running one returns paused at the next entry or data
+   * block, a registered one that has not started returns paused before its first entry. An id that
+   * is neither (finished or never started) is ignored, so a late cancel cannot stop the next run.
    */
   static void CancelOperation(const std::string& operation_id);
 
@@ -109,11 +134,6 @@ class ArchiveHelper {
    * Check if an operation has been cancelled.
    */
   static bool IsOperationCancelled(const std::string& operation_id);
-
-  /**
-   * Clear the cancel flag for an operation (called at start of extraction).
-   */
-  static void ClearCancelFlag(const std::string& operation_id);
 
   /**
    * Compute SHA-256 of a file.
@@ -124,6 +144,16 @@ class ArchiveHelper {
       std::string* out_sha256);
 
  private:
+  struct OperationState {
+    int pending = 0;   // BeginOperation calls whose extraction has not started yet
+    int running = 0;   // extractions using the id right now
+    bool cancelled = false;
+  };
+  /** Extraction start: takes a pending registration over or registers the id. */
+  static void StartOperation(const std::string& operation_id);
+  /** Extraction end: drops the id once nothing uses it. */
+  static void FinishOperation(const std::string& operation_id);
+
   static std::mutex cancel_mutex_;
-  static std::set<std::string> cancelled_operations_;
+  static std::map<std::string, OperationState> operations_;
 };

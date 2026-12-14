@@ -5445,7 +5445,10 @@ async function archiveChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
   const root = `${baseDir()}/archive-check`;
-  await unlink(root).catch(() => undefined);
+  // The SDK's no-follow delete: a hostile case may have left a link pointing out of its target.
+  const removeTree = (path: string): Promise<void> =>
+    native.removeFileTree(path).catch(() => undefined);
+  await removeTree(root);
   await mkdir(root);
   let seq = 0;
   /** A fresh case directory with the path of its `target/` (to extract into) and its archive. */
@@ -5559,7 +5562,42 @@ async function archiveChecks(): Promise<CaseResult[]> {
       });
     }
 
-    // Cancel mid-run, then resume with lastEntryIndex + 1.
+    // Resume, deterministic: skipEntries = K into a fresh target writes only the entries from K on
+    // (the ones before are skipped, as after a pause) and the SHA-256 still covers the whole archive.
+    {
+      const c = await caseDir('resume_skip');
+      const count = 8;
+      const skip = 3;
+      const entries: TarEntry[] = [];
+      for (let i = 0; i < count; i++) {
+        entries.push({ path: `f${i}.txt`, data: `file ${i}` });
+      }
+      await writeTar(c.archive, entries);
+      const r = await extract(c.archive, c.target, skip);
+      const sha = await native.computeFileSha256(c.archive);
+      const present: number[] = [];
+      for (let i = 0; i < count; i++) {
+        if ((await read(`${c.target}/f${i}.txt`)) === `file ${i}`) {
+          present.push(i);
+        }
+      }
+      const expected = entries.map((_, i) => i).filter((i) => i >= skip);
+      cases.push({
+        name: 'archive_resume_skip_entries',
+        ok:
+          r.success === true &&
+          r.lastEntryIndex === count - 1 &&
+          r.sha256 === sha &&
+          JSON.stringify(present) === JSON.stringify(expected),
+        success: r.success,
+        present,
+        sha256Matches: r.sha256 === sha,
+        reason: r.reason,
+      });
+    }
+
+    // Cancel mid-run, then resume with lastEntryIndex + 1 (best effort: on a fast device the run
+    // may finish before the cancel arrives; Android cancels on the first progress event).
     {
       const c = await caseDir('cancel_resume');
       const count = 3000;
@@ -5574,7 +5612,8 @@ async function archiveChecks(): Promise<CaseResult[]> {
       const sub = DeviceEventEmitter.addListener(
         'extractArchiveProgress',
         (e: { operationId?: string; entryIndex?: number }) => {
-          if (e.operationId === op && (e.entryIndex ?? 0) >= 50 && !cancelled) {
+          const due = Platform.OS === 'android' || (e.entryIndex ?? 0) >= 50;
+          if (e.operationId === op && due && !cancelled) {
             cancelled = true;
             native.cancelExtraction(op).catch(() => undefined);
           }
@@ -5622,7 +5661,34 @@ async function archiveChecks(): Promise<CaseResult[]> {
       name: string;
       entries: (dir: string) => TarEntry[];
       guarded?: string[];
+      /** Paths under the target that would reach the case dir's canary.txt through a left link. */
+      throughLink?: string[];
     }[] = [
+      {
+        // "a/." is "a": a link a -> ".." would point at the target's parent.
+        name: 'dot_suffixed_symlink',
+        entries: () => [
+          { path: 'a/', type: 'dir' },
+          { path: 'a/.', type: 'symlink', link: '..' },
+        ],
+        throughLink: ['a/canary.txt'],
+      },
+      {
+        // "./" is the target itself: the link would replace the (empty) target directory.
+        name: 'target_replaced_by_link',
+        entries: () => [{ path: './', type: 'symlink', link: '.' }],
+        throughLink: ['canary.txt'],
+      },
+      {
+        // Each link stays inside by its text; the chain s/up/.. leaves the target.
+        name: 'symlink_chain_out',
+        entries: () => [
+          { path: 's/', type: 'dir' },
+          { path: 's/up', type: 'symlink', link: '..' },
+          { path: 'esc', type: 'symlink', link: 's/up/..' },
+        ],
+        throughLink: ['esc/canary.txt'],
+      },
       {
         name: 'dotdot_path',
         entries: () => [{ path: '../escape.txt', data: 'x' }],
@@ -5667,6 +5733,7 @@ async function archiveChecks(): Promise<CaseResult[]> {
     ];
     for (const h of hostile) {
       const c = await caseDir(h.name);
+      await writeFile(`${c.dir}/canary.txt`, 'canary', 'utf8');
       await writeTar(c.archive, h.entries(c.dir));
       const r = await extract(c.archive, c.target).catch(
         (e): Partial<NativeExtract> => ({ success: false, reason: String(e) })
@@ -5677,19 +5744,30 @@ async function archiveChecks(): Promise<CaseResult[]> {
           leaked.push(guarded);
         }
       }
+      // A link left under the target that still leads out of it.
+      for (const through of h.throughLink ?? []) {
+        if ((await read(`${c.target}/${through}`)) === 'canary') {
+          leaked.push(`target/${through}`);
+        }
+      }
+      // The SDK's cleanup of a failed extraction must not reach outside the target either.
+      await removeTree(c.target);
+      const canaryKept = (await read(`${c.dir}/canary.txt`)) === 'canary';
       cases.push({
         name: `archive_blocks_${h.name}`,
         ok:
           r.success === false &&
           /Blocked/.test(r.reason ?? '') &&
-          leaked.length === 0,
+          leaked.length === 0 &&
+          canaryKept,
         success: r.success,
         reason: r.reason,
         leaked,
+        canaryKept,
       });
     }
   } finally {
-    await unlink(root).catch(() => undefined);
+    await removeTree(root);
   }
   return cases;
 }

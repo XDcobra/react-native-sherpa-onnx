@@ -14,8 +14,24 @@
 
 #include "SoObjC.h"
 #include "sherpa-onnx-archive-extractor.h"
+#include "sherpa-onnx-archive-remove-tree.h"
 
 @implementation SherpaOnnxArchiveHelper
+
++ (void)beginOperation:(NSString *)operationId {
+  ArchiveHelper::BeginOperation(Utf8FromNSString(operationId));
+}
+
++ (nullable NSError *)removeFileTree:(NSString *)path {
+  const RemoveTreeResult result = RemoveTreeNoFollow(Utf8FromNSString(path));
+  if (result.ok) return nil;
+  return [NSError errorWithDomain:@"SherpaOnnx"
+                             code:6
+                         userInfo:@{
+                           NSLocalizedDescriptionKey: NSStringFromUtf8(result.message),
+                           @"code": NSStringFromUtf8(result.code),
+                         }];
+}
 
 + (void)cancelOperation:(NSString *)operationId {
   const std::string opId = Utf8FromNSString(operationId);

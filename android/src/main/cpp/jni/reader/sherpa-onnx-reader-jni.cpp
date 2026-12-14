@@ -9,14 +9,6 @@
 
 namespace {
 
-std::string Std(JNIEnv* env, jstring js) {
-  if (!js) return {};
-  const char* c = env->GetStringUTFChars(js, nullptr);
-  std::string s = c ? c : "";
-  if (c) env->ReleaseStringUTFChars(js, c);
-  return s;
-}
-
 std::vector<std::string> StdStrings(JNIEnv* env, jobjectArray arr) {
   std::vector<std::string> out;
   if (!arr) return out;
@@ -24,7 +16,7 @@ std::vector<std::string> StdStrings(JNIEnv* env, jobjectArray arr) {
   out.reserve(n);
   for (jsize i = 0; i < n; ++i) {
     auto js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
-    out.push_back(Std(env, js));
+    out.push_back(sherpaonnx::JStringToUtf8(env, js));
     env->DeleteLocalRef(js);
   }
   return out;
@@ -56,7 +48,7 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_reader_ReaderNative_nativeSha256OfSource(JNIEnv* env, jclass, jstring path,
                                                              jint fd) {
   sherpa_onnx::fileio::SeekableSource src;
-  src.path = Std(env, path);
+  src.path = sherpaonnx::JStringToUtf8(env, path);
   src.fd = fd;
   std::string hex;
   std::string msg;
@@ -74,8 +66,8 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeCreateDocument(JNIEnv* env, jclass
                                                              jstring imageId, jstring key) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeCreateDocument(Std(env, textId), Std(env, imageId),
-                                                           Std(env, key), &json, &err);
+  const bool ok = sherpa_onnx::reader::BridgeCreateDocument(sherpaonnx::JStringToUtf8(env, textId), sherpaonnx::JStringToUtf8(env, imageId),
+                                                           sherpaonnx::JStringToUtf8(env, key), &json, &err);
   return Result(env, ok, json, err);
 }
 
@@ -84,7 +76,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeCreatePagesDocument(JNIEnv* env, j
                                                                   jstring imageId, jstring key) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeCreatePagesDocument(Std(env, imageId), Std(env, key),
+  const bool ok = sherpa_onnx::reader::BridgeCreatePagesDocument(sherpaonnx::JStringToUtf8(env, imageId), sherpaonnx::JStringToUtf8(env, key),
                                                                 &json, &err);
   return Result(env, ok, json, err);
 }
@@ -94,7 +86,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeAttachPageText(JNIEnv* env, jclass
                                                              jstring textId) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeAttachPageText(Std(env, docId), Std(env, textId),
+  const bool ok = sherpa_onnx::reader::BridgeAttachPageText(sherpaonnx::JStringToUtf8(env, docId), sherpaonnx::JStringToUtf8(env, textId),
                                                            &json, &err);
   return Result(env, ok, json, err);
 }
@@ -103,7 +95,7 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_reader_ReaderNative_nativeGetPages(JNIEnv* env, jclass, jstring docId) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeGetPages(Std(env, docId), &json, &err);
+  const bool ok = sherpa_onnx::reader::BridgeGetPages(sherpaonnx::JStringToUtf8(env, docId), &json, &err);
   return Result(env, ok, json, err);
 }
 
@@ -120,7 +112,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeInsertSection(
   std::string json;
   sherpa_onnx::reader::ReaderError err;
   const bool ok = sherpa_onnx::reader::BridgeInsertSection(
-      Std(env, docId), Std(env, after), Std(env, sectionId), Std(env, title),
+      sherpaonnx::JStringToUtf8(env, docId), sherpaonnx::JStringToUtf8(env, after), sherpaonnx::JStringToUtf8(env, sectionId), sherpaonnx::JStringToUtf8(env, title),
       StdStrings(env, keys), StdStrings(env, types), StdStrings(env, texts), lv, &json, &err);
   return Result(env, ok, json, err);
 }
@@ -130,7 +122,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeRemoveSection(JNIEnv* env, jclass,
                                                             jstring sectionId) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeRemoveSection(Std(env, docId), Std(env, sectionId),
+  const bool ok = sherpa_onnx::reader::BridgeRemoveSection(sherpaonnx::JStringToUtf8(env, docId), sherpaonnx::JStringToUtf8(env, sectionId),
                                                           &json, &err);
   return Result(env, ok, json, err);
 }
@@ -141,7 +133,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeGetBlocks(JNIEnv* env, jclass, jst
                                                         jboolean includeText) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeGetBlocks(Std(env, docId), start, max,
+  const bool ok = sherpa_onnx::reader::BridgeGetBlocks(sherpaonnx::JStringToUtf8(env, docId), start, max,
                                                       includeText == JNI_TRUE, &json, &err);
   return Result(env, ok, json, err);
 }
@@ -152,8 +144,8 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeFindBlockByHash(JNIEnv* env, jclas
                                                               jstring hint) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeFindBlockByHash(Std(env, docId), Std(env, hash),
-                                                            Std(env, hint), &json, &err);
+  const bool ok = sherpa_onnx::reader::BridgeFindBlockByHash(sherpaonnx::JStringToUtf8(env, docId), sherpaonnx::JStringToUtf8(env, hash),
+                                                            sherpaonnx::JStringToUtf8(env, hint), &json, &err);
   return Result(env, ok, json, err);
 }
 
@@ -171,8 +163,8 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeMapTextRanges(JNIEnv* env, jclass,
   };
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeMapTextRanges(Std(env, docId), read(utf16Starts),
-                                                          read(utf16Ends), Std(env, sliceId), &json,
+  const bool ok = sherpa_onnx::reader::BridgeMapTextRanges(sherpaonnx::JStringToUtf8(env, docId), read(utf16Starts),
+                                                          read(utf16Ends), sherpaonnx::JStringToUtf8(env, sliceId), &json,
                                                           &err);
   return Result(env, ok, json, err);
 }
@@ -184,7 +176,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeCreateTextSlice(JNIEnv* env, jclas
   std::string json;
   sherpa_onnx::reader::ReaderError err;
   const bool ok = sherpa_onnx::reader::BridgeCreateTextSlice(
-      Std(env, docId), Std(env, fromBlockId), fromOffset, Std(env, toBlockId), maxLength, &json,
+      sherpaonnx::JStringToUtf8(env, docId), sherpaonnx::JStringToUtf8(env, fromBlockId), fromOffset, sherpaonnx::JStringToUtf8(env, toBlockId), maxLength, &json,
       &err);
   return Result(env, ok, json, err);
 }
@@ -196,7 +188,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeEncodeRecognition(JNIEnv* env, jcl
   std::vector<uint8_t> bytes;
   int pages = 0;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeEncodeRecognition(Std(env, docId), Std(env, modelId),
+  const bool ok = sherpa_onnx::reader::BridgeEncodeRecognition(sherpaonnx::JStringToUtf8(env, docId), sherpaonnx::JStringToUtf8(env, modelId),
                                                               &bytes, &pages, &err);
   jclass objCls = env->FindClass("java/lang/Object");
   jobjectArray out = env->NewObjectArray(4, objCls, nullptr);
@@ -241,7 +233,7 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeLoadRecognition(JNIEnv* env, jclas
   std::string json;
   sherpa_onnx::reader::ReaderError err;
   const bool ok = sherpa_onnx::reader::BridgeLoadRecognition(
-      Std(env, docId), bytes.data(), bytes.size(), Std(env, modelId), &json, &err);
+      sherpaonnx::JStringToUtf8(env, docId), bytes.data(), bytes.size(), sherpaonnx::JStringToUtf8(env, modelId), &json, &err);
   return Result(env, ok, json, err);
 }
 
@@ -249,7 +241,7 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_reader_ReaderNative_nativeGetToc(JNIEnv* env, jclass, jstring docId) {
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeGetToc(Std(env, docId), &json, &err);
+  const bool ok = sherpa_onnx::reader::BridgeGetToc(sherpaonnx::JStringToUtf8(env, docId), &json, &err);
   return Result(env, ok, json, err);
 }
 
@@ -261,19 +253,19 @@ Java_com_sherpaonnx_reader_ReaderNative_nativeGetSentences(JNIEnv* env, jclass, 
   ids.reserve(static_cast<size_t>(n));
   for (jsize i = 0; i < n; ++i) {
     auto* js = static_cast<jstring>(env->GetObjectArrayElement(blockIds, i));
-    ids.push_back(Std(env, js));
+    ids.push_back(sherpaonnx::JStringToUtf8(env, js));
     if (js) env->DeleteLocalRef(js);
   }
   std::string json;
   sherpa_onnx::reader::ReaderError err;
-  const bool ok = sherpa_onnx::reader::BridgeGetSentences(Std(env, docId), ids, &json, &err);
+  const bool ok = sherpa_onnx::reader::BridgeGetSentences(sherpaonnx::JStringToUtf8(env, docId), ids, &json, &err);
   return Result(env, ok, json, err);
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_reader_ReaderNative_nativeReleaseDocument(JNIEnv* env, jclass,
                                                               jstring docId) {
-  return sherpa_onnx::reader::BridgeReleaseDocument(Std(env, docId)) ? JNI_TRUE : JNI_FALSE;
+  return sherpa_onnx::reader::BridgeReleaseDocument(sherpaonnx::JStringToUtf8(env, docId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

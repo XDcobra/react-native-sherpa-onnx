@@ -11,15 +11,26 @@
 #include <archive.h>
 #include <archive_entry.h>
 #endif
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cerrno>
+#include <climits>
+#include <cstdarg>
 #include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <vector>
 #include "crypto/sha256.h"
+
+#if defined(__ANDROID__)
+#include <android/log.h>
+#elif defined(__APPLE__)
+#include <os/log.h>
+#endif
 
 using sherpa_onnx::crypto::Sha256Context;
 using sherpa_onnx::crypto::sha256_final;
@@ -29,21 +40,52 @@ using sherpa_onnx::crypto::sha256_update;
 // ── Cancel state ─────────────────────────────────────────────────
 
 std::mutex ArchiveHelper::cancel_mutex_;
-std::set<std::string> ArchiveHelper::cancelled_operations_;
+std::map<std::string, ArchiveHelper::OperationState> ArchiveHelper::operations_;
+
+void ArchiveHelper::BeginOperation(const std::string& operation_id) {
+  std::lock_guard<std::mutex> lock(cancel_mutex_);
+  OperationState& s = operations_[operation_id];
+  if (s.pending == 0 && s.running == 0) s.cancelled = false;
+  ++s.pending;
+}
+
+void ArchiveHelper::EndOperation(const std::string& operation_id) {
+  std::lock_guard<std::mutex> lock(cancel_mutex_);
+  auto it = operations_.find(operation_id);
+  if (it == operations_.end()) return;
+  if (it->second.pending > 0) --it->second.pending;
+  if (it->second.pending == 0 && it->second.running == 0) operations_.erase(it);
+}
+
+void ArchiveHelper::StartOperation(const std::string& operation_id) {
+  std::lock_guard<std::mutex> lock(cancel_mutex_);
+  OperationState& s = operations_[operation_id];
+  if (s.pending > 0) {
+    --s.pending;  // the registration of BeginOperation, with any cancel that arrived meanwhile
+  } else if (s.running == 0) {
+    s.cancelled = false;
+  }
+  ++s.running;
+}
+
+void ArchiveHelper::FinishOperation(const std::string& operation_id) {
+  std::lock_guard<std::mutex> lock(cancel_mutex_);
+  auto it = operations_.find(operation_id);
+  if (it == operations_.end()) return;
+  if (it->second.running > 0) --it->second.running;
+  if (it->second.pending == 0 && it->second.running == 0) operations_.erase(it);
+}
 
 void ArchiveHelper::CancelOperation(const std::string& operation_id) {
   std::lock_guard<std::mutex> lock(cancel_mutex_);
-  cancelled_operations_.insert(operation_id);
+  auto it = operations_.find(operation_id);
+  if (it != operations_.end()) it->second.cancelled = true;
 }
 
 bool ArchiveHelper::IsOperationCancelled(const std::string& operation_id) {
   std::lock_guard<std::mutex> lock(cancel_mutex_);
-  return cancelled_operations_.count(operation_id) > 0;
-}
-
-void ArchiveHelper::ClearCancelFlag(const std::string& operation_id) {
-  std::lock_guard<std::mutex> lock(cancel_mutex_);
-  cancelled_operations_.erase(operation_id);
+  auto it = operations_.find(operation_id);
+  return it != operations_.end() && it->second.cancelled;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -63,6 +105,27 @@ static std::string ToHex(const unsigned char* data, size_t size) {
 }
 
 #ifdef HAVE_LIBARCHIVE
+
+/** Warning line (tag `SherpaOnnx:archive`): logcat on Android, the unified log on Apple, else stderr. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 1, 2)))
+#endif
+static void ArchiveLogWarn(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+#if defined(__ANDROID__)
+  __android_log_vprint(ANDROID_LOG_WARN, "SherpaOnnx:archive", fmt, ap);
+#else
+  char buf[1024];
+  std::vsnprintf(buf, sizeof(buf), fmt, ap);
+#if defined(__APPLE__)
+  os_log_with_type(OS_LOG_DEFAULT, OS_LOG_TYPE_DEFAULT, "[SherpaOnnx:archive] %{public}s", buf);
+#else
+  std::fprintf(stderr, "[SherpaOnnx:archive] %s\n", buf);
+#endif
+#endif
+  va_end(ap);
+}
 
 // ── File-based read context ─────────────────────────────────────
 
@@ -137,20 +200,40 @@ static int LibarchiveStreamClose(struct archive*, void*) { return ARCHIVE_OK; }
 
 // ── Entry safety ─────────────────────────────────────────────────
 
-/** Split a '/'-separated archive path into its components (empty ones dropped). */
+/** Split a '/'-separated path into its components; empty and "." components are dropped. */
 static std::vector<std::string> SplitComponents(const std::string& path) {
   std::vector<std::string> out;
   size_t start = 0;
   while (start <= path.size()) {
     size_t end = path.find('/', start);
     if (end == std::string::npos) end = path.size();
-    if (end > start) out.push_back(path.substr(start, end - start));
+    if (end > start) {
+      std::string c = path.substr(start, end - start);
+      if (c != ".") out.push_back(std::move(c));
+    }
     start = end + 1;
   }
   return out;
 }
 
-/** True when the archive path is absolute or has a ".." component. */
+static std::string JoinComponents(const std::vector<std::string>& parts) {
+  std::string out;
+  for (const std::string& c : parts) {
+    if (!out.empty()) out += '/';
+    out += c;
+  }
+  return out;
+}
+
+/**
+ * The one name of an archive path that every check and the write use: "." and empty parts dropped
+ * ("./a//b/." is "a/b", "." and "./" are ""). ".." parts stay, for the traversal check to refuse.
+ */
+static std::string NormalizeArchivePath(const std::string& path) {
+  return JoinComponents(SplitComponents(path));
+}
+
+/** True when the raw archive path is absolute or has a ".." component. */
 static bool IsUnsafeArchivePath(const std::string& path) {
   if (!path.empty() && path[0] == '/') return true;
   for (const std::string& c : SplitComponents(path)) {
@@ -159,20 +242,23 @@ static bool IsUnsafeArchivePath(const std::string& path) {
   return false;
 }
 
+/** True when `path` is `root` (no trailing '/') or below it. */
+static bool IsInsideRoot(const std::string& path, const std::string& root) {
+  return path == root || (path.size() > root.size() && path.compare(0, root.size(), root) == 0 &&
+                          path[root.size()] == '/');
+}
+
 /**
  * True when a symlink target, read from the directory of the link inside the archive, stays within
- * the archive root (an absolute target never does).
+ * the archive root by its text (an absolute target never does). `link_path` is normalized. Chains
+ * through other links are checked on the extracted tree (CheckLinksInsideTarget).
  */
 static bool SymlinkTargetStaysInside(const std::string& link_path, const std::string& target) {
   if (target.empty() || target[0] == '/') return false;
-  int depth = 0;
   std::vector<std::string> dir = SplitComponents(link_path);
   if (!dir.empty()) dir.pop_back();
-  for (const std::string& c : dir) {
-    if (c != ".") ++depth;
-  }
+  int depth = static_cast<int>(dir.size());
   for (const std::string& c : SplitComponents(target)) {
-    if (c == ".") continue;
     if (c == "..") {
       if (--depth < 0) return false;
     } else {
@@ -183,72 +269,203 @@ static bool SymlinkTargetStaysInside(const std::string& link_path, const std::st
 }
 
 /**
- * The destination of an archive path under the canonical target, checked against the real file
- * system: the nearest existing parent is resolved (so a symlink an earlier entry or an earlier run
- * left behind is followed) and must stay inside the target. Fails closed on any file system error.
+ * The destination of a normalized archive path under the canonical target, checked against the real
+ * file system without following the destination itself: walking down from the target with lstat, an
+ * existing link among the parents (one an earlier entry or run left behind) is resolved and must stay
+ * inside the target; the parts that do not exist yet are appended as they are. Returns "" when the
+ * path is inside, else the refusal text. Fails closed on any file system error.
  */
-static bool ResolveInsideTarget(const std::string& archive_path,
-                                const std::string& canonical_target,
-                                std::string* full_path) {
+static std::string ResolveInsideTarget(const std::string& archive_path,
+                                       const std::string& canonical_target,
+                                       std::string* full_path) {
   *full_path = canonical_target + archive_path;
-  try {
-    std::filesystem::path p(*full_path);
-    std::filesystem::path parent = p.parent_path();
-    while (!std::filesystem::exists(parent) && parent != parent.parent_path()) {
-      parent = parent.parent_path();
+  const std::string root = canonical_target.substr(0, canonical_target.size() - 1);
+  if (full_path->size() >= PATH_MAX) return "Blocked path too long: " + archive_path;
+  const std::vector<std::string> parts = SplitComponents(archive_path);
+  std::string current = root;
+  for (size_t i = 0; i + 1 < parts.size(); ++i) {
+    if (parts[i].size() > NAME_MAX) return "Blocked path too long: " + archive_path;
+    const std::string next = current + "/" + parts[i];
+    struct stat st {};
+    if (::lstat(next.c_str(), &st) != 0) {
+      if (errno == ENOENT) break;  // the rest does not exist yet: nothing more to resolve
+      if (errno == ENAMETOOLONG) return "Blocked path too long: " + archive_path;
+      return "Blocked path traversal: " + archive_path;
     }
-    if (!std::filesystem::exists(parent)) return false;
-    std::string resolved = std::filesystem::canonical(parent).string();
-    resolved += '/';
-    resolved += p.filename().string();
-    return resolved.compare(0, canonical_target.size(), canonical_target) == 0;
-  } catch (const std::exception&) {
-    return false;
-  }
-}
-
-/**
- * Checks one entry before it is written. Returns an empty string when it may be extracted (and the
- * absolute destination in full_path), else the refusal text.
- */
-static std::string CheckEntry(struct archive_entry* entry, const std::string& entry_path,
-                              const std::string& canonical_target, std::string* full_path) {
-  const auto type = archive_entry_filetype(entry);
-  const char* hardlink = archive_entry_hardlink(entry);
-  if (hardlink == nullptr && type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) {
-    return "Blocked unsupported entry type: " + entry_path;
-  }
-  if (IsUnsafeArchivePath(entry_path) ||
-      !ResolveInsideTarget(entry_path, canonical_target, full_path)) {
-    return "Blocked path traversal: " + entry_path;
-  }
-  if (hardlink != nullptr) {
-    std::string link_full;
-    if (IsUnsafeArchivePath(hardlink) || !ResolveInsideTarget(hardlink, canonical_target, &link_full)) {
-      return "Blocked hard link outside the target: " + entry_path;
-    }
-  }
-  if (type == AE_IFLNK && hardlink == nullptr) {
-    const char* symlink = archive_entry_symlink(entry);
-    if (symlink == nullptr || !SymlinkTargetStaysInside(entry_path, symlink)) {
-      return "Blocked symlink outside the target: " + entry_path;
+    if (S_ISLNK(st.st_mode)) {
+      std::error_code ec;
+      const std::string resolved = std::filesystem::canonical(next, ec).string();
+      if (ec) {
+        if (ec.value() == ENAMETOOLONG) return "Blocked path too long: " + archive_path;
+        return "Blocked path traversal: " + archive_path;
+      }
+      if (!IsInsideRoot(resolved, root)) return "Blocked path traversal: " + archive_path;
+      current = resolved;
+    } else if (S_ISDIR(st.st_mode)) {
+      current = next;
+    } else {
+      return "Blocked path traversal: " + archive_path;  // a file where a directory must be
     }
   }
   return "";
 }
 
 /**
+ * Checks one entry before it is written, on its normalized name. Returns "" when it may be extracted
+ * (with the absolute destination in full_path, and the absolute hard link target in hardlink_full when
+ * it is a hard link), else the refusal text.
+ */
+static std::string CheckEntry(struct archive_entry* entry, const std::string& raw_path,
+                              const std::string& entry_path, const std::string& canonical_target,
+                              std::string* full_path, std::string* hardlink_full) {
+  const auto type = archive_entry_filetype(entry);
+  const char* hardlink = archive_entry_hardlink(entry);
+  const char* symlink = archive_entry_symlink(entry);
+  if (hardlink == nullptr && type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) {
+    return "Blocked unsupported entry type: " + raw_path;
+  }
+  if (IsUnsafeArchivePath(raw_path)) return "Blocked path traversal: " + raw_path;
+  if (entry_path.empty()) return "Blocked entry naming the target itself: " + raw_path;
+  std::string reason = ResolveInsideTarget(entry_path, canonical_target, full_path);
+  if (!reason.empty()) return reason;
+  if (hardlink != nullptr) {
+    const std::string link_name = NormalizeArchivePath(hardlink);
+    if (IsUnsafeArchivePath(hardlink) || link_name.empty() ||
+        !ResolveInsideTarget(link_name, canonical_target, hardlink_full).empty()) {
+      return "Blocked hard link outside the target: " + raw_path;
+    }
+  }
+  // Keyed on the link text, not the file type: libarchive creates a symlink for any entry that has one.
+  if (symlink != nullptr && !SymlinkTargetStaysInside(entry_path, symlink)) {
+    return "Blocked symlink outside the target: " + raw_path;
+  }
+  return "";
+}
+
+/** Owner bits the extraction itself needs: directories u+rwx (to write into), files u+rw. */
+static void EnsureOwnerAccess(struct archive_entry* entry) {
+  if (archive_entry_symlink(entry) != nullptr || archive_entry_hardlink(entry) != nullptr) return;
+  const auto type = archive_entry_filetype(entry);
+  const auto perm = archive_entry_perm(entry);
+  if (type == AE_IFDIR) {
+    archive_entry_set_perm(entry, perm | 0700);
+  } else if (type == AE_IFREG) {
+    archive_entry_set_perm(entry, perm | 0600);
+  }
+}
+
+// ── Links in the extracted tree ─────────────────────────────────
+
+constexpr int kMaxLinkHops = 32;  // Darwin's MAXSYMLINKS (Linux allows 40): a longer chain is unusable there
+
+/**
+ * Resolves the symbolic link at `link_path` (absolute, its directory real) through its whole chain
+ * with lstat / readlink: every link met on the way counts one hop; once a part does not exist the
+ * rest is applied as text. Returns false for a loop, a chain over the hop limit or an unreadable
+ * link; else the absolute result in `out`.
+ */
+static bool ResolveLinkChain(const std::string& link_path, std::string* out) {
+  std::vector<std::string> current = SplitComponents(link_path);
+  std::vector<std::string> pending;  // components still to apply, in reverse order
+  int hops = 0;
+  bool missing = false;
+  auto push_text = [&pending](const std::string& text) {
+    std::vector<std::string> parts = SplitComponents(text);
+    for (auto it = parts.rbegin(); it != parts.rend(); ++it) pending.push_back(*it);
+  };
+  auto read_link = [](const std::string& path, std::string* text) {
+    std::vector<char> buf(PATH_MAX + 1);
+    const ssize_t n = ::readlink(path.c_str(), buf.data(), buf.size() - 1);
+    if (n < 0) return false;
+    text->assign(buf.data(), static_cast<size_t>(n));
+    return true;
+  };
+
+  // The link itself is the first hop.
+  std::string text;
+  if (!read_link(link_path, &text)) return false;
+  ++hops;
+  current.pop_back();
+  if (!text.empty() && text[0] == '/') current.clear();
+  push_text(text);
+
+  while (!pending.empty()) {
+    const std::string c = pending.back();
+    pending.pop_back();
+    if (c == "..") {
+      if (!current.empty()) current.pop_back();
+      continue;
+    }
+    current.push_back(c);
+    if (missing) continue;
+    const std::string path = "/" + JoinComponents(current);
+    struct stat st {};
+    if (::lstat(path.c_str(), &st) != 0) {
+      if (errno != ENOENT && errno != ENOTDIR) return false;
+      missing = true;  // nothing below exists: the rest is plain text
+      continue;
+    }
+    if (!S_ISLNK(st.st_mode)) continue;
+    if (++hops > kMaxLinkHops) return false;
+    if (!read_link(path, &text)) return false;
+    current.pop_back();
+    if (!text.empty() && text[0] == '/') current.clear();
+    push_text(text);
+  }
+  *out = "/" + JoinComponents(current);
+  return true;
+}
+
+/**
+ * Walks the tree under the canonical target without following links and removes every symbolic link
+ * whose chain leads outside it, loops or is over the hop limit (all are found first, then removed, so
+ * a removal cannot hide a later one). A target that is itself no longer a real directory is removed
+ * too. Returns "" when nothing had to go, else the refusal text naming the first such link.
+ */
+static std::string CheckLinksInsideTarget(const std::string& canonical_target) {
+  const std::string root = canonical_target.substr(0, canonical_target.size() - 1);
+  struct stat root_st {};
+  if (::lstat(root.c_str(), &root_st) != 0) return "";  // nothing extracted (or already removed)
+  if (!S_ISDIR(root_st.st_mode)) {
+    ::unlink(root.c_str());
+    return "Blocked symlink outside the target: .";
+  }
+  std::vector<std::string> escaping;
+  std::error_code ec;
+  // recursive_directory_iterator does not descend into directory symlinks without follow_directory_symlink.
+  for (auto it = std::filesystem::recursive_directory_iterator(root, ec);
+       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    std::error_code type_ec;
+    if (!it->is_symlink(type_ec) || type_ec) continue;
+    const std::string link = it->path().string();
+    std::string resolved;
+    if (!ResolveLinkChain(link, &resolved) || !IsInsideRoot(resolved, root)) {
+      escaping.push_back(link);
+    }
+  }
+  if (ec) return "Failed to check the links of the target: " + ec.message();
+  if (escaping.empty()) return "";
+  for (const std::string& link : escaping) ::unlink(link.c_str());
+  return "Blocked symlink outside the target: " + escaping.front().substr(canonical_target.size());
+}
+
+/**
  * Shared target preparation of file and stream extraction: merge into an existing directory (resume),
  * replace a file when forced, create the directory and return its canonical path with a trailing '/'.
+ * An existing directory first gets the link pass: links an earlier run left (an older version, or one
+ * stopped between an entry and the pass) that lead outside are removed and the extraction fails.
+ * A target path that is itself a symbolic link is not followed: it is replaced when forced.
  */
 static bool PrepareTarget(const std::string& target_path, bool force, std::string* canonical_target,
                           std::string* error) {
   std::error_code ec;
-  if (std::filesystem::exists(target_path, ec)) {
-    if (std::filesystem::is_directory(target_path, ec)) {
-      // Merge: extract into the existing directory (supports resume).
+  const auto status = std::filesystem::symlink_status(target_path, ec);
+  bool existed = false;
+  if (std::filesystem::exists(status)) {
+    if (std::filesystem::is_directory(status)) {
+      existed = true;  // merge: extract into the existing directory (supports resume)
     } else if (force) {
-      std::filesystem::remove_all(target_path, ec);
+      std::filesystem::remove(target_path, ec);
       if (ec) {
         *error = "Failed to remove target path: " + ec.message();
         return false;
@@ -271,6 +488,10 @@ static bool PrepareTarget(const std::string& target_path, bool force, std::strin
     return false;
   }
   if (canonical_target->back() != '/') *canonical_target += '/';
+  if (existed) {
+    *error = CheckLinksInsideTarget(*canonical_target);
+    if (!error->empty()) return false;
+  }
   return true;
 }
 
@@ -295,21 +516,29 @@ static ExtractionResult ExtractEntries(
   struct archive_entry* entry = nullptr;
   int r = ARCHIVE_OK;
   long long extracted_bytes = 0;
+  // Every return reports what was written so far (a pause or failure included).
+  auto done = [&result, &extracted_bytes]() -> ExtractionResult {
+    result.bytes_extracted = extracted_bytes;
+    return result;
+  };
   int entry_index = 0;
   int last_percent = -1;
   long long last_emit_bytes = 0;
 
   while ((r = archive_read_next_header(archive, &entry)) == ARCHIVE_OK || r == ARCHIVE_WARN) {
+    if (r == ARCHIVE_WARN) {
+      // e.g. an unknown pax keyword or a header the reader repaired: the entry is still usable.
+      const char* warn = archive_error_string(archive);
+      ArchiveLogWarn("read header %d: %s", entry_index, warn ? warn : "warning");
+    }
     // ── Cancel check ──
     if (ArchiveHelper::IsOperationCancelled(operation_id)) {
       result.paused = true;
-      // After resume skip, last_entry_index is still -1 until we finish an entry; last fully done is
-      // entry_index - 1 (header for `entry_index` not processed yet).
-      if (entry_index > 0) {
-        result.last_entry_index =
-            std::max(result.last_entry_index, entry_index - 1);
-      }
-      return result;
+      // Last fully done is entry_index - 1 (header for `entry_index` not processed yet); during the
+      // resume skip the entries before skip_entries are done from the earlier run.
+      result.last_entry_index =
+          std::max(result.last_entry_index, std::max(entry_index, skip_entries) - 1);
+      return done();
     }
 
     // ── Skip phase (resume) ──
@@ -335,30 +564,46 @@ static ExtractionResult ExtractEntries(
     const char* current_path = archive_entry_pathname(entry);
     if (!current_path) {
       result.error = "Invalid entry path";
-      return result;
+      return done();
     }
 
-    // ── Security: type, path and link checks, then the destination under the canonical target ──
-    std::string entry_path(current_path);
+    // ── Security: one normalized name for the checks and the write ──
+    const std::string raw_path(current_path);
+    const std::string entry_path = NormalizeArchivePath(raw_path);
+    if (entry_path.empty() && archive_entry_filetype(entry) == AE_IFDIR &&
+        archive_entry_hardlink(entry) == nullptr && archive_entry_symlink(entry) == nullptr &&
+        !IsUnsafeArchivePath(raw_path)) {
+      // "./": the target itself, which exists already. Nothing to write.
+      archive_read_data_skip(archive);
+      result.last_entry_index = entry_index;
+      result.last_entry_path = entry_path;
+      entry_index++;
+      continue;
+    }
     std::string full_path;
-    std::string blocked = CheckEntry(entry, entry_path, canonical_target, &full_path);
+    std::string hardlink_full;
+    std::string blocked =
+        CheckEntry(entry, raw_path, entry_path, canonical_target, &full_path, &hardlink_full);
     if (!blocked.empty()) {
       result.error = blocked;
-      return result;
+      return done();
     }
 
     // ── Write header ──
     archive_entry_set_pathname(entry, full_path.c_str());
-    if (const char* hardlink = archive_entry_hardlink(entry)) {
+    if (archive_entry_hardlink(entry) != nullptr) {
       // A hard link names its target relative to the archive root, not to the process directory.
-      const std::string link_path = canonical_target + hardlink;
-      archive_entry_set_hardlink(entry, link_path.c_str());
+      archive_entry_set_hardlink(entry, hardlink_full.c_str());
     }
+    EnsureOwnerAccess(entry);
     r = archive_write_header(disk, entry);
-    if (r != ARCHIVE_OK) {
+    if (r == ARCHIVE_WARN) {
+      const char* warn = archive_error_string(disk);
+      ArchiveLogWarn("write %s: %s", entry_path.c_str(), warn ? warn : "warning");
+    } else if (r != ARCHIVE_OK) {
       const char* err = archive_error_string(disk);
       result.error = err ? std::string("Failed to write entry: ") + err : "Failed to write entry";
-      return result;
+      return done();
     }
 
     // ── Write data blocks ──
@@ -370,18 +615,15 @@ static ExtractionResult ExtractEntries(
       if (ArchiveHelper::IsOperationCancelled(operation_id)) {
         result.paused = true;
         // Same as header pause: last fully extracted index is entry_index - 1 (current entry incomplete).
-        if (entry_index > 0) {
-          result.last_entry_index =
-              std::max(result.last_entry_index, entry_index - 1);
-        }
-        return result;
+        result.last_entry_index = std::max(result.last_entry_index, entry_index - 1);
+        return done();
       }
 
       r = archive_write_data_block(disk, buff, size, offset);
       if (r != ARCHIVE_OK) {
         const char* err = archive_error_string(disk);
         result.error = err ? std::string("Failed to write data: ") + err : "Failed to write data";
-        return result;
+        return done();
       }
 
       extracted_bytes += static_cast<long long>(size);
@@ -406,14 +648,17 @@ static ExtractionResult ExtractEntries(
     if (r != ARCHIVE_EOF && r != ARCHIVE_OK) {
       const char* err = archive_error_string(archive);
       result.error = err ? std::string("Failed to read data: ") + err : "Failed to read data";
-      return result;
+      return done();
     }
 
     r = archive_write_finish_entry(disk);
-    if (r != ARCHIVE_OK && r != ARCHIVE_WARN) {
+    if (r == ARCHIVE_WARN) {
+      const char* warn = archive_error_string(disk);
+      ArchiveLogWarn("finish %s: %s", entry_path.c_str(), warn ? warn : "warning");
+    } else if (r != ARCHIVE_OK) {
       const char* err = archive_error_string(disk);
       result.error = err ? std::string("Failed to finish entry: ") + err : "Failed to finish entry";
-      return result;
+      return done();
     }
 
     // ── Mark entry as fully extracted ──
@@ -426,7 +671,7 @@ static ExtractionResult ExtractEntries(
     // The headers ended on an error, not on the end of the archive: a truncated or corrupt archive.
     const char* err = archive_error_string(archive);
     result.error = err ? std::string("Failed to read archive: ") + err : "Failed to read archive";
-    return result;
+    return done();
   }
 
   result.success = true;
@@ -437,7 +682,20 @@ static ExtractionResult ExtractEntries(
     on_progress(extracted_bytes, extracted_bytes, 100.0, entry_index - 1);
   }
 
-  return result;
+  return done();
+}
+
+/**
+ * The link pass after an extraction (success, pause or failure): links leading outside the target
+ * are removed. A success or pause with such a link becomes a failure; a failure keeps its own error.
+ */
+static void ApplyLinkPass(ExtractionResult* result, const std::string& canonical_target) {
+  const std::string blocked = CheckLinksInsideTarget(canonical_target);
+  if (blocked.empty() || !(result->success || result->paused)) return;
+  result->success = false;
+  result->paused = false;
+  result->sha256.clear();
+  result->error = blocked;
 }
 
 // ── Archive setup helper ────────────────────────────────────────
@@ -473,10 +731,23 @@ static struct archive* CreateDiskWriter() {
 namespace {
 
 constexpr const char* kErrIntegrityTruncated = "DOWNLOAD_INTEGRITY_TRUNCATED";
+#ifndef HAVE_LIBARCHIVE
+#if defined(__APPLE__)
+constexpr const char* kLibarchiveDisabled =
+    "libarchive not available: the pod was installed with SHERPA_ONNX_DISABLE_LIBARCHIVE set. Run "
+    "pod install without it to extract archives. See docs/disable-libarchive.md.";
+#else
+constexpr const char* kLibarchiveDisabled =
+    "libarchive not available: the build sets sherpaOnnxDisableLibarchive=true. Set it to false in "
+    "gradle.properties to extract archives. See docs/disable-libarchive.md.";
+#endif
+#endif  // !HAVE_LIBARCHIVE
 constexpr const char* kErrUnsupportedFormat = "DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT";
 
 #ifdef HAVE_LIBARCHIVE
-static std::string FormatHintFromPath(const std::string& path) {
+static std::string FormatHintFromPath(const std::string& raw_path) {
+  std::string path(raw_path);
+  for (char& c : path) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   auto ends_with = [&](const char* suffix) {
     const size_t n = std::strlen(suffix);
     return path.size() >= n &&
@@ -515,10 +786,7 @@ ArchiveProbeResult ArchiveHelper::Probe(
   (void)source_path;
   (void)expected_bytes;
   result.error_code = kErrUnsupportedFormat;
-  result.error =
-      "libarchive not available. Build with libarchive or set "
-      "sherpaOnnxDisableLibarchive=false in gradle.properties. "
-      "See docs/disable-libarchive.md.";
+  result.error = kLibarchiveDisabled;
   return result;
 #else
   if (!std::filesystem::exists(source_path)) {
@@ -569,7 +837,11 @@ ArchiveProbeResult ArchiveHelper::Probe(
 
   struct archive_entry* entry = nullptr;
   int header_rc = archive_read_next_header(archive, &entry);
-  if (header_rc != ARCHIVE_OK && header_rc != ARCHIVE_EOF) {
+  if (header_rc == ARCHIVE_WARN) {
+    // Same as the extraction: a warning on a header is logged and the archive stays usable.
+    const char* warn = archive_error_string(archive);
+    ArchiveLogWarn("probe %s: %s", source_path.c_str(), warn ? warn : "warning");
+  } else if (header_rc != ARCHIVE_OK && header_rc != ARCHIVE_EOF) {
     const char* err = archive_error_string(archive);
     result.error_code = MapLibarchiveProbeError(err);
     result.error = err ? std::string("Archive truncated or corrupt: ") + err
@@ -600,29 +872,35 @@ ArchiveProbeResult ArchiveHelper::Probe(
 
 // ── Public API — file-based extraction ──────────────────────────
 
-ExtractionResult ArchiveHelper::Extract(
+namespace {
+
+/** A paused result for a cancel that arrived before the extraction started: nothing was touched. */
+ExtractionResult CancelledBeforeStart(int skip_entries) {
+  ExtractionResult result;
+  result.paused = true;
+  result.last_entry_index = std::max(skip_entries, 0) - 1;
+  return result;
+}
+
+ExtractionResult ExtractFile(
     const std::string& source_path,
     const std::string& target_path,
     bool force,
     int skip_entries,
-    ProgressCallback on_progress,
+    ArchiveHelper::ProgressCallback on_progress,
     const std::string& operation_id,
     bool skip_integrity_probe) {
-
-  ClearCancelFlag(operation_id);
   ExtractionResult result;
 
 #ifndef HAVE_LIBARCHIVE
   (void)source_path; (void)target_path; (void)force;
   (void)skip_entries; (void)on_progress; (void)operation_id;
   (void)skip_integrity_probe;
-  result.error = "libarchive not available. Build with libarchive or set "
-                 "sherpaOnnxDisableLibarchive=false in gradle.properties. "
-                 "See docs/disable-libarchive.md.";
+  result.error = kLibarchiveDisabled;
   return result;
 #else
   if (!skip_integrity_probe) {
-    ArchiveProbeResult probe = Probe(source_path, /*expected_bytes=*/-1);
+    ArchiveProbeResult probe = ArchiveHelper::Probe(source_path, /*expected_bytes=*/-1);
     if (!probe.ok) {
       result.error = probe.error.empty() ? "Archive integrity check failed"
                                          : probe.error;
@@ -694,6 +972,7 @@ ExtractionResult ArchiveHelper::Extract(
 
   archive_read_free(archive);
   archive_write_free(disk);
+  ApplyLinkPass(&result, canonical_target);
 
   // ── Finalize SHA-256 ──
   if (result.success) {
@@ -713,26 +992,44 @@ ExtractionResult ArchiveHelper::Extract(
 #endif  // HAVE_LIBARCHIVE
 }
 
-// ── Public API — stream-based extraction ────────────────────────
+}  // namespace
 
-ExtractionResult ArchiveHelper::ExtractFromStream(
-    StreamReadCallback read_cb,
-    void* read_user_data,
+ExtractionResult ArchiveHelper::Extract(
+    const std::string& source_path,
     const std::string& target_path,
     bool force,
     int skip_entries,
     ProgressCallback on_progress,
-    const std::string& operation_id) {
+    const std::string& operation_id,
+    bool skip_integrity_probe) {
+  StartOperation(operation_id);
+  ExtractionResult result =
+      IsOperationCancelled(operation_id)
+          ? CancelledBeforeStart(skip_entries)
+          : ExtractFile(source_path, target_path, force, skip_entries, std::move(on_progress),
+                        operation_id, skip_integrity_probe);
+  FinishOperation(operation_id);
+  return result;
+}
 
-  ClearCancelFlag(operation_id);
+// ── Public API — stream-based extraction ────────────────────────
+
+namespace {
+
+ExtractionResult ExtractStream(
+    ArchiveHelper::StreamReadCallback read_cb,
+    void* read_user_data,
+    const std::string& target_path,
+    bool force,
+    int skip_entries,
+    ArchiveHelper::ProgressCallback on_progress,
+    const std::string& operation_id) {
   ExtractionResult result;
 
 #ifndef HAVE_LIBARCHIVE
   (void)read_cb; (void)read_user_data; (void)target_path; (void)force;
   (void)skip_entries; (void)on_progress; (void)operation_id;
-  result.error = "libarchive not available. Build with libarchive or set "
-                 "sherpaOnnxDisableLibarchive=false in gradle.properties. "
-                 "See docs/disable-libarchive.md.";
+  result.error = kLibarchiveDisabled;
   return result;
 #else
   if (!read_cb) {
@@ -784,6 +1081,7 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
 
   archive_read_free(archive);
   archive_write_free(disk);
+  ApplyLinkPass(&result, canonical_target);
 
   // ── Finalize SHA-256 ──
   if (result.success) {
@@ -794,6 +1092,26 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
 
   return result;
 #endif  // HAVE_LIBARCHIVE
+}
+
+}  // namespace
+
+ExtractionResult ArchiveHelper::ExtractFromStream(
+    StreamReadCallback read_cb,
+    void* read_user_data,
+    const std::string& target_path,
+    bool force,
+    int skip_entries,
+    ProgressCallback on_progress,
+    const std::string& operation_id) {
+  StartOperation(operation_id);
+  ExtractionResult result =
+      IsOperationCancelled(operation_id)
+          ? CancelledBeforeStart(skip_entries)
+          : ExtractStream(read_cb, read_user_data, target_path, force, skip_entries,
+                          std::move(on_progress), operation_id);
+  FinishOperation(operation_id);
+  return result;
 }
 
 // ── Public API — SHA-256 ────────────────────────────────────────

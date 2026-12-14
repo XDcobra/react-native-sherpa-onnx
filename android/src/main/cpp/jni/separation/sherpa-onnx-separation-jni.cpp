@@ -6,6 +6,7 @@
 
 #include <android/log.h>
 #include <jni.h>
+#include "jni/jni_utf8.h"
 
 #include <cstdint>
 #include <memory>
@@ -25,25 +26,6 @@ namespace {
 std::mutex g_separation_mutex;
 std::unordered_map<std::string, std::unique_ptr<sherpaonnx::SeparationWrapper>>
     g_separation_instances;
-
-std::optional<std::string> CopyOptionalJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return std::nullopt;
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return std::nullopt;
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  if (out.empty()) return std::nullopt;
-  return out;
-}
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
 
 jobject SeparationInitializeResultToJava(
     JNIEnv* env,
@@ -129,10 +111,10 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeInitializ
     jstring provider,
     jboolean debug
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  const std::string modelDirStr = CopyRequiredJstring(env, modelDir);
-  const std::string modelTypeStr = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string modelDirStr = sherpaonnx::JStringToUtf8(env, modelDir);
+  const std::string modelTypeStr = sherpaonnx::JStringToUtf8(env, modelType);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   LOGI(
       "nativeInitializeSeparationAuto: instanceId=%s modelDir=%s modelType=%s threads=%d",
@@ -188,9 +170,9 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeInitializ
     jstring provider,
     jboolean debug
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  const std::string modelTypeStr = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string modelTypeStr = sherpaonnx::JStringToUtf8(env, modelType);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   sherpaonnx::SeparationModelPaths paths;
   sherpaonnx::FillSeparationModelPathsFromStringMap(
@@ -249,7 +231,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     jint sampleRate
 ) {
   try {
-    const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+    const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
 
     jsize n = env->GetArrayLength(samples);
     if (n <= 0 || sampleRate <= 0) {
@@ -343,7 +325,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     jobject progressCallback
 ) {
   try {
-    const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+    const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
     PaOfflineSampleView view;
     // The coded failure of the buffer itself (missing, file changed, bad range).
     if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
@@ -353,7 +335,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     if (view.data == nullptr || view.count == 0 || view.sampleRate <= 0) {
       sherpaonnx::JniThrowCoded(env, "SEPARATION_BUFFER_EMPTY",
                                 "Input offline audio buffer is empty: " +
-                                    JniOfflineBufferId(env, bufferId));
+                                    sherpaonnx::JStringToUtf8(env, bufferId));
       return nullptr;
     }
     const int32_t n = static_cast<int32_t>(view.count);
@@ -452,7 +434,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeGetSepara
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   sherpaonnx::SeparationWrapper* wrapper = GetSeparationWrapperOrNull(instanceIdStr);
   if (wrapper == nullptr) return 0;
   return wrapper->getSampleRate();
@@ -464,7 +446,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeGetSepara
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   sherpaonnx::SeparationWrapper* wrapper = GetSeparationWrapperOrNull(instanceIdStr);
   if (wrapper == nullptr) return 0;
   return wrapper->getNumStems();
@@ -476,7 +458,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeReleaseSe
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   LOGI("nativeReleaseSeparation: instanceId=%s", instanceIdStr.c_str());
   std::lock_guard<std::mutex> lock(g_separation_mutex);
   auto it = g_separation_instances.find(instanceIdStr);

@@ -145,6 +145,7 @@ set(SOURCES
     jni/alignment/sherpa-onnx-alignment-jni.cpp
     jni/module/sherpa-onnx-module-jni.cpp
     archive/sherpa-onnx-archive-extractor.cpp
+    archive/sherpa-onnx-archive-remove-tree.cpp
     jni/archive/sherpa-onnx-archive-jni.cpp
     jni/model_detect/common/sherpa-onnx-model-detect-helper.cpp
     jni/model_detect/common/sherpa-onnx-detect-jni-common.cpp

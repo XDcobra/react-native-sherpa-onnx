@@ -13,6 +13,7 @@
 #include <string>
 #include <unordered_map>
 #include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
 
@@ -31,15 +32,6 @@ std::mutex g_online_mutex;
 std::unordered_map<std::string,
                    std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper>>
     g_online;
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
 
 std::shared_ptr<sherpaonnx::OfflinePunctuationWrapper> LookupOffline(
     const std::string& id) {
@@ -142,9 +134,9 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitializeOffline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring ctPath,
     jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string ct = CopyRequiredJstring(env, ctPath);
-  const std::string prov = CopyRequiredJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string ct = sherpaonnx::JStringToUtf8(env, ctPath);
+  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
 
   sherpaonnx::PunctuationInitializeResult result;
   {
@@ -178,8 +170,8 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitial
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunctuationOffline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string in = CopyRequiredJstring(env, text);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string in = sherpaonnx::JStringToUtf8(env, text);
   auto inst = LookupOffline(id);
 
   jmethodID mapPut = nullptr;
@@ -210,9 +202,9 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunctuationOfflineFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring textInBufferId,
     jstring textInputNormalization) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string bufferId = CopyRequiredJstring(env, textInBufferId);
-  const std::string mode = CopyRequiredJstring(env, textInputNormalization);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, textInBufferId);
+  const std::string mode = sherpaonnx::JStringToUtf8(env, textInputNormalization);
   auto inst = LookupOffline(id);
 
   jmethodID mapPut = nullptr;
@@ -257,14 +249,14 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeHasOfflineInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   return LookupOffline(id) != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeUnloadOffline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::OfflinePunctuationWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_offline_mutex);
@@ -302,10 +294,10 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeInitializeOnline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring cnnPath,
     jstring bpePath, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string cnn = CopyRequiredJstring(env, cnnPath);
-  const std::string bpe = CopyRequiredJstring(env, bpePath);
-  const std::string prov = CopyRequiredJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string cnn = sherpaonnx::JStringToUtf8(env, cnnPath);
+  const std::string bpe = sherpaonnx::JStringToUtf8(env, bpePath);
+  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
 
   sherpaonnx::PunctuationInitializeResult result;
   {
@@ -340,8 +332,8 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeAddPunctuationOnline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text,
     jboolean closeFinalSentence) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string in = CopyRequiredJstring(env, text);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string in = sherpaonnx::JStringToUtf8(env, text);
   auto inst = LookupOnline(id);
 
   jmethodID mapPut = nullptr;
@@ -371,14 +363,14 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeA
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeHasOnlineInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   return LookupOnline(id) != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeUnloadOnline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_online_mutex);

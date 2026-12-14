@@ -50,9 +50,6 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   DocumentDirectoryPath: '/docs',
   exists: jest.fn(async (p: string) => mockFs.has(p)),
   mkdir: jest.fn(async () => {}),
-  unlink: jest.fn(async (p: string) => {
-    mockFs.delete(p);
-  }),
   stat: jest.fn(async (p: string) => ({ size: mockFs.get(p)!.size })),
   moveFile: jest.fn(async (a: string, b: string) => {
     mockFs.set(b, mockFs.get(a)!);
@@ -84,6 +81,9 @@ jest.mock('../../../NativeSherpaOnnx', () => ({
     saveText: jest.fn(async (text: string, dest: { path: string }) => {
       mockFiles.set(dest.path, text);
       return { outputKind: 'fs', outputPath: dest.path };
+    }),
+    removeFileTree: jest.fn(async (p: string) => {
+      mockFs.delete(p);
     }),
   },
 }));
