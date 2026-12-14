@@ -1,6 +1,5 @@
 package com.sherpaonnx.vad.facade
 
-import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
@@ -10,6 +9,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
@@ -18,7 +18,6 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
 import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
-import com.sherpaonnx.detect.ModelPathValidationNative
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.errors.StartCodesId
@@ -33,15 +32,12 @@ import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
-import com.sherpaonnx.vad.config.VadInitOptionsParser
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.vad.core.VadErrorCodes
 import com.sherpaonnx.vad.core.VadInstanceConfig
 import com.sherpaonnx.vad.core.toSegmentSample
 import com.sherpaonnx.vad.core.VadRuntime
-import com.sherpaonnx.vad.core.VadRuntimeOptions
 import com.sherpaonnx.vad.core.VadSegment
-import com.sherpaonnx.vad.core.defaultRuntimeOptions
-import com.sherpaonnx.vad.core.withRuntimeOverrides
 import com.sherpaonnx.vad.pipeline.VadPipelineWorker
 import java.util.concurrent.ConcurrentHashMap
 
@@ -70,59 +66,16 @@ class SherpaOnnxVadHelper(
       )
 
     /**
-     * Ephemeral JNI VAD for segmentation engines (speech_vad_model policy).
-     * Caller must [VadRuntime.close] which unloads the native instance.
+     * The whole init in one native call: `options` is the caller's option map as typed values
+     * (initMode, modelDir, modelType, quantization and the scalars; no defaults here), `modelPaths`
+     * the custom path map. Releases the old engine of the id first. Returns success / error and,
+     * on success, the modelType, sampleRate and windowSize the engine runs with.
      */
-    fun createVadRuntime(
-      modelType: String,
-      modelPath: String,
-      sampleRate: Int,
-      provider: String,
-      numThreads: Int,
-      debug: Boolean,
-      runtimeOptions: VadRuntimeOptions,
-    ): VadRuntime {
-      val instanceId = "vad_seg_${java.util.UUID.randomUUID()}"
-      @Suppress("UNCHECKED_CAST")
-      val raw = nativeInitialize(
-        instanceId,
-        modelType,
-        modelPath,
-        sampleRate,
-        numThreads,
-        provider,
-        debug,
-        runtimeOptions.scoreThreshold,
-        runtimeOptions.minSilenceDurationMs,
-        runtimeOptions.minSpeechDurationMs,
-        runtimeOptions.maxSpeechDurationMs,
-        runtimeOptions.windowSize,
-        30.0f,
-      ) as? HashMap<String, Any>
-      val ok = raw?.get("success") as? Boolean ?: false
-      if (!ok) {
-        val err = raw?.get("error") as? String ?: "Failed to initialize VAD runtime"
-        NativeFailures.throwIfOutOfMemory(raw, err)
-        throw IllegalStateException(err)
-      }
-      return NativeVadRuntime(instanceId, unloadOnClose = true)
-    }
-
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
-      modelType: String,
-      modelPath: String,
-      sampleRate: Int,
-      numThreads: Int,
-      provider: String,
-      debug: Boolean,
-      threshold: Double,
-      minSilenceMs: Int,
-      minSpeechMs: Int,
-      maxSpeechMs: Int,
-      windowSize: Int,
-      bufferSizeSeconds: Float,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
     ): HashMap<String, Any>?
 
     @JvmStatic
@@ -336,162 +289,66 @@ class SherpaOnnxVadHelper(
       promise.reject(VadErrorCodes.INVALID_ARGUMENT, "instanceId is required")
       return
     }
-    val parsed = VadInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        VadErrorCodes.INIT_FAILED,
-        if (options?.hasKey("initMode") == true && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        }
-      )
-      return
-    }
     try {
-      if (parsed.initMode == "custom") {
-        initializeVadCustom(instanceId, parsed, promise)
+      // A converter only: the shared C++ owns the init mode rules, the model detection, the
+      // defaults and every range check (vad/sherpa-onnx-vad-init.h).
+      val optionMap = typedOptionMap(options)
+      val modelPaths = options
+        ?.takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+        ?.getMap("modelPaths")
+        ?.let { typedOptionMap(it) }
+
+      // Re-init: the live pipeline of the instance stops and its engine is released before the
+      // new one loads (native side); a failed init leaves the id uninitialized.
+      val previous = instances.remove(instanceId)
+      stopAndRemovePipelineForInstance(instanceId)
+      var raw: HashMap<String, Any>? = null
+      if (previous != null) {
+        val ran = NativeInstanceGate.releaseWhenIdle(previous.gateKey()) {
+          raw = nativeInitialize(instanceId, optionMap, modelPaths)
+        }
+        try {
+          previous.runtime.close()
+        } catch (_: Exception) {
+        }
+        if (!ran) {
+          promise.reject(VadErrorCodes.INIT_FAILED, "VAD instance is still in use: $instanceId")
+          return
+        }
       } else {
-        initializeVadAuto(instanceId, parsed, promise)
+        raw = nativeInitialize(instanceId, optionMap, modelPaths)
       }
+      val result = raw
+      val ok = result?.get("success") as? Boolean ?: false
+      if (!ok) {
+        val err = result?.get("error") as? String ?: "Failed to initialize VAD runtime"
+        if (NativeFailures.isOutOfMemory(result)) {
+          ProviderErrors.rejectOutOfMemory(promise, result, VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
+          return
+        }
+        ProviderErrors.rejectInit(promise, result, VadErrorCodes.INIT_FAILED, err)
+        return
+      }
+      val modelType = result?.get("modelType") as? String
+      val sampleRate = (result?.get("sampleRate") as? Number)?.toInt()
+      val windowSize = (result?.get("windowSize") as? Number)?.toInt()
+      if (modelType == null || sampleRate == null || windowSize == null) {
+        promise.reject(VadErrorCodes.INIT_FAILED, "VAD init returned no engine settings")
+        return
+      }
+      instances[instanceId] = VadInstanceConfig(
+        instanceId = instanceId,
+        modelType = modelType,
+        sampleRate = sampleRate,
+        windowSize = windowSize,
+        runtime = NativeVadRuntime(instanceId),
+      )
+      promise.resolve(Arguments.createMap().apply { ProviderErrors.putExecutionProvider(this, result) })
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD (${e.message})", e)
     } catch (e: Exception) {
       promise.reject(VadErrorCodes.INIT_FAILED, "Failed to initialize VAD runtime: ${e.message}", e)
     }
-  }
-
-  private fun initializeVadCustom(
-    instanceId: String,
-    parsed: VadInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    // Same input rule as the native parser (trim, case-insensitive); the native validation below
-    // rejects types it does not know.
-    val modelTypeStr = parsed.modelType.trim().lowercase()
-    if (isAutoModelType(modelTypeStr)) {
-      promise.reject(VadErrorCodes.INIT_FAILED, "custom init requires a concrete modelType")
-      return
-    }
-
-    val pathStrings = parsed.modelPaths.orEmpty()
-    ModelPathValidationNative.validate("vad", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(VadErrorCodes.INIT_FAILED, errorMsg)
-      return
-    }
-
-    val modelPath = pathStrings["model"].orEmpty()
-    finishInitializeWithModelPath(
-      instanceId = instanceId,
-      modelDir = "custom",
-      resolvedModelType = modelTypeStr,
-      modelPath = modelPath,
-      parsed = parsed,
-      promise = promise,
-    )
-  }
-
-  private fun initializeVadAuto(
-    instanceId: String,
-    parsed: VadInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelDir = parsed.modelDir.orEmpty()
-    val detect = nativeDetectVadModel(modelDir, null, parsed.modelType, parsed.quantization)
-    val ok = detect?.get("success") as? Boolean ?: false
-    if (!ok) {
-      val reason = detect?.get("error") as? String ?: "Failed to detect VAD model"
-      promise.reject(VadErrorCodes.INIT_FAILED, reason)
-      return
-    }
-    val resolvedModelType = (detect["modelType"] as? String)?.trim().orEmpty()
-    @Suppress("UNCHECKED_CAST")
-    val detectedPaths = detect["paths"] as? HashMap<String, Any?>
-    val modelPath = (detectedPaths?.get("model") as? String)?.takeIf { it.isNotBlank() } ?: modelDir
-    finishInitializeWithModelPath(
-      instanceId = instanceId,
-      modelDir = modelDir,
-      resolvedModelType = resolvedModelType,
-      modelPath = modelPath,
-      parsed = parsed,
-      promise = promise,
-    )
-  }
-
-  private fun finishInitializeWithModelPath(
-    instanceId: String,
-    modelDir: String,
-    resolvedModelType: String,
-    modelPath: String,
-    parsed: VadInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val baseRuntime = defaultRuntimeOptions(resolvedModelType)
-    val runtimeOptions = withRuntimeOverrides(
-      base = baseRuntime,
-      scoreThreshold = parsed.threshold,
-      minSpeechDurationMs = parsed.minSpeechDurationMs,
-      minSilenceDurationMs = parsed.minSilenceDurationMs,
-      windowSize = parsed.windowSize,
-      maxSpeechDurationMs = parsed.maxSpeechDurationMs,
-    )
-    val strictRuntimeOptions = when (resolvedModelType) {
-      "silero_vad" -> (runtimeOptions as? VadRuntimeOptions.Silero)
-      "ten_vad" -> (runtimeOptions as? VadRuntimeOptions.Ten)
-      else -> null
-    }
-    if (strictRuntimeOptions == null) {
-      promise.reject(
-        VadErrorCodes.INIT_FAILED,
-        "VAD runtime options mismatch for model type: $resolvedModelType",
-      )
-      return
-    }
-
-    instances.remove(instanceId)?.let { old ->
-      stopAndRemovePipelineForInstance(instanceId)
-      releaseRuntimeSafely(old, where = "reinit:$instanceId")
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    val raw = nativeInitialize(
-      instanceId,
-      resolvedModelType,
-      modelPath,
-      parsed.sampleRate,
-      parsed.numThreads,
-      parsed.provider,
-      parsed.debug,
-      strictRuntimeOptions.scoreThreshold,
-      strictRuntimeOptions.minSilenceDurationMs,
-      strictRuntimeOptions.minSpeechDurationMs,
-      strictRuntimeOptions.maxSpeechDurationMs,
-      strictRuntimeOptions.windowSize,
-      30.0f,
-    ) as? HashMap<String, Any>
-    val ok = raw?.get("success") as? Boolean ?: false
-    if (!ok) {
-      val err = raw?.get("error") as? String ?: "Failed to initialize VAD runtime"
-      if (NativeFailures.isOutOfMemory(raw)) {
-        ProviderErrors.rejectOutOfMemory(promise, raw, VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
-        return
-      }
-      ProviderErrors.rejectInit(promise, raw, VadErrorCodes.INIT_FAILED, err)
-      return
-    }
-
-    instances[instanceId] = VadInstanceConfig(
-      instanceId = instanceId,
-      modelType = resolvedModelType,
-      modelDir = modelDir,
-      sampleRate = parsed.sampleRate,
-      provider = parsed.provider,
-      numThreads = parsed.numThreads,
-      debug = parsed.debug,
-      runtimeOptions = strictRuntimeOptions,
-      runtime = NativeVadRuntime(instanceId),
-    )
-    promise.resolve(Arguments.createMap().apply { ProviderErrors.putExecutionProvider(this, raw) })
   }
 
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {
@@ -658,7 +515,7 @@ class SherpaOnnxVadHelper(
     liveOut: com.sherpaonnx.segment.pipeline.LiveSegmentEntry?,
     records: MutableList<SegmentRecord>,
   ): OfflineInferenceStats {
-    val frameSize = cfg.runtimeOptions.windowSize.coerceAtLeast(1)
+    val frameSize = cfg.windowSize.coerceAtLeast(1)
     cfg.runtime.reset()
     val chunksProcessed = nativeAcceptOfflineBuffer(cfg.instanceId, sourceAudioBufferId, frameSize)
     if (chunksProcessed < 0) {
@@ -780,7 +637,8 @@ class SherpaOnnxVadHelper(
       promise.resolve(nativeIsSpeechDetected(instanceId))
       return
     }
-    promise.resolve(false)
+    // Unknown or uninitialized (a failed re-init): the same answer as the iOS bridge.
+    promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
   }
 
   fun destroyVad(instanceId: String, promise: Promise) {

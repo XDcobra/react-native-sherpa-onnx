@@ -1,4 +1,6 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "sherpa-onnx-vad-init.h"
+#include "init/SoReinit.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/offline_pcm_view.h"
 #include "jni/jni_native_guard.h"
@@ -15,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
+#include "jni/jni_option_map.h"
 #include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
@@ -26,9 +29,8 @@ using sherpaonnx::CopyFloatArray;
 
 namespace {
 
-std::mutex g_vad_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::VadEngineWrapper>>
-    g_vad;
+// Instance id -> engine; an id whose (re-)init failed stays registered with no engine.
+sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> g_vad;
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -88,54 +90,52 @@ bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
 }
 
 std::shared_ptr<sherpaonnx::VadEngineWrapper> Lookup(const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_vad_mutex);
-  auto it = g_vad.find(id);
-  if (it == g_vad.end()) return nullptr;
-  return it->second;
+  return g_vad.get(id);
 }
 
 }  // namespace
 
 extern "C" {
 
+// One call for the whole init (detect, validate, defaults, load): `options` holds initMode /
+// modelDir / modelType / quantization and the VAD scalars exactly as the caller sent them,
+// `modelPaths` the custom path map (see sherpa-onnx-vad-init.h). Re-init releases the old engine
+// first; a failure leaves the id registered but uninitialized (common/init/SoReinit.h).
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
-    jstring modelPath, jint sampleRate, jint numThreads, jstring provider,
-    jboolean debug, jdouble threshold, jint minSilenceMs, jint minSpeechMs,
-    jint maxSpeechMs, jint windowSize, jfloat bufferSizeSeconds) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options,
+    jobject modelPaths) {
   const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
-  const std::string model = sherpaonnx::JStringToUtf8(env, modelPath);
-  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
-
-  sherpaonnx::VadEngineConfig cfg;
-  cfg.modelType = type;
-  cfg.modelPath = model;
-  cfg.sampleRate = sampleRate > 0 ? sampleRate : 16000;
-  cfg.numThreads = numThreads > 0 ? numThreads : 1;
-  cfg.provider = prov.empty() ? "cpu" : prov;
-  cfg.debug = debug == JNI_TRUE;
-  cfg.scoreThreshold = threshold;
-  cfg.minSilenceDurationMs = minSilenceMs;
-  cfg.minSpeechDurationMs = minSpeechMs;
-  cfg.maxSpeechDurationMs = maxSpeechMs;
-  cfg.windowSize = windowSize > 0 ? windowSize : 512;
-  cfg.bufferSizeSeconds = bufferSizeSeconds > 0.f ? bufferSizeSeconds : 30.f;
 
   sherpaonnx::VadEngineInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    g_vad.erase(id);
-    auto inst = std::make_shared<sherpaonnx::VadEngineWrapper>();
-    result = inst->initialize(cfg);
-    if (!result.success) {
-      LOGE("nativeInitialize failed id=%s: %s", id.c_str(),
-           result.error.c_str());
-    } else {
-      g_vad[id] = std::move(inst);
-      LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), type.c_str());
-    }
+  sherpaonnx::VadEngineConfig config;
+  std::shared_ptr<sherpaonnx::VadEngineWrapper> loaded;
+  const sherpaonnx::SoReinitResult state = g_vad.reinit(
+      id,
+      [&](sherpaonnx::VadEngineWrapper& engine) {
+        sherpaonnx::OptionMap optionMap;
+        sherpaonnx::OptionMap pathMap;
+        sherpaonnx::VadInitResolved resolved;
+        std::string error;
+        if (!sherpaonnx::JavaMapToOptionMap(env, options, &optionMap, &error) ||
+            !sherpaonnx::JavaMapToOptionMap(env, modelPaths, &pathMap, &error) ||
+            !sherpaonnx::ResolveVadInit(optionMap, pathMap, &resolved, &error)) {
+          result.error = error;
+          return false;
+        }
+        config = resolved.config;
+        result = engine.initialize(config);
+        return result.success;
+      },
+      &loaded);
+  if (state == sherpaonnx::SoReinitResult::kDestroyed) {
+    result.success = false;
+    result.error = "VAD instance was destroyed during init";
+  }
+  if (!result.success) {
+    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), result.error.c_str());
+  } else {
+    LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), config.modelType.c_str());
   }
 
   jmethodID mapPut = nullptr;
@@ -145,6 +145,12 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
   sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
   sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.success && loaded) {
+    // What the engine runs with, for the pipeline of the Kotlin side (it keeps no default).
+    sherpaonnx::PutString(env, map, mapPut, "modelType", config.modelType);
+    PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(loaded->sampleRate()));
+    PutInt(env, map, mapPut, "windowSize", static_cast<jint>(loaded->windowSize()));
+  }
   if (result.outOfMemory) {
     sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
   }
@@ -273,15 +279,8 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::VadEngineWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad.find(id);
-    if (it != g_vad.end()) {
-      removed = std::move(it->second);
-      g_vad.erase(it);
-    }
-  }
+  // Drops the id too, so a destroy also clears an id whose re-init failed.
+  std::shared_ptr<sherpaonnx::VadEngineWrapper> removed = g_vad.remove(id);
   if (removed) {
     removed->release();
     LOGI("nativeUnload id=%s", id.c_str());
@@ -291,12 +290,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeUnload(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string, std::shared_ptr<sherpaonnx::VadEngineWrapper>>
-      all;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    all.swap(g_vad);
-  }
+  auto all = g_vad.removeAll();
   for (auto& kv : all) {
     if (kv.second) kv.second->release();
   }

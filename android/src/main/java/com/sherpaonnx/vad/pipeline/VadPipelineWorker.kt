@@ -85,7 +85,7 @@ class VadPipelineWorker internal constructor(
 
   private var speechDurationUs = 0L
   private var segmentCount = 0
-  private val vadFrameSize = config.runtimeOptions.windowSize.coerceAtLeast(1)
+  private val vadFrameSize = config.windowSize.coerceAtLeast(1)
   private var pendingVadSamples = FloatArray(0)
 
   private sealed class Cmd {

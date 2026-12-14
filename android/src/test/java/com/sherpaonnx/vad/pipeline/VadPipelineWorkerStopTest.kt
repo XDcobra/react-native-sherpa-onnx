@@ -7,7 +7,6 @@ import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.vad.core.VadInstanceConfig
 import com.sherpaonnx.vad.core.VadRuntime
-import com.sherpaonnx.vad.core.VadRuntimeOptions
 import com.sherpaonnx.vad.core.VadSegment
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -79,12 +78,8 @@ class VadPipelineWorkerStopTest {
     val config = VadInstanceConfig(
       instanceId = "vad_stop_test_${System.nanoTime()}",
       modelType = "silero_vad",
-      modelDir = "",
       sampleRate = 16000,
-      provider = "cpu",
-      numThreads = 1,
-      debug = false,
-      runtimeOptions = VadRuntimeOptions.Silero(0.5, 250, 100, 512, 20000),
+      windowSize = 512,
       runtime = runtime,
     )
     val worker = VadPipelineWorker(
