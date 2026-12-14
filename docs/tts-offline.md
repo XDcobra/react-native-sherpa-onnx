@@ -611,9 +611,9 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | Code | Thrown by | Cause |
 | --- | --- | --- |
 | `TTS_BUFFER_NOT_FOUND` | `synthesize` | `textInBufferId`, `audioOutBufferId` or `referenceAudioBufferId` (voice clone) not in registry — buffer was released or never created; the reference buffer also when it is empty |
-| `TTS_BUFFER_KIND_MISMATCH` | `synthesize` | Text buffer ID does not start with `txt_off_`, audio output buffer ID does not start with `off_` or is file-backed (must be in-memory), or the reference buffer (voice clone) is not an offline audio buffer — wrong buffer type passed |
-| `TTS_BUFFER_EMPTY` | `synthesize` | Text buffer has no text content, and neither `phonemeCodepoints` nor `tokens` was set |
-| `TTS_AUDIO_OUT_ALREADY_POPULATED` | `synthesize` | `audioOut` already has samples — create a new `createEmptyOfflineAudioBuffer` each call |
+| `TTS_BUFFER_KIND_MISMATCH` | `synthesize` | Text buffer ID does not start with `txt_off_`, audio output buffer ID does not start with `off_`, or the reference buffer (voice clone) is not an offline audio buffer — wrong buffer type passed |
+| `TTS_BUFFER_EMPTY` | `synthesize` | Text buffer has no text content, and neither `phonemeCodepoints` nor `tokens` was set; also the reference audio (voice clone) holds no samples |
+| `TTS_AUDIO_OUT_ALREADY_POPULATED` | `synthesize` | `audioOut` already has samples, or it maps a file (a file-backed buffer is refused, whatever it holds; the output must be an empty in-memory buffer) — create a new `createEmptyOfflineAudioBuffer` each call |
 | `TTS_SAMPLE_RATE_MISMATCH` | `synthesize` | `audioOut.sampleRate` ≠ model output rate — use `tts.getSampleRate()` to allocate |
 | `TTS_GENERATE_FAILED` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
 | `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed), or a generate call on an engine that is not ready (also the code of a live pipeline whose engine was released) |

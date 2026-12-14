@@ -174,7 +174,9 @@ Options:
   - `> 0` → resample to that exact rate
 - `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationUs` is `numSamples / channelCount / sampleRate` in µs (computed natively from the frames). Offline resample, range merge, speech segmentation (`segmentOfflineBuffer`, and so the offline audio pipelines and offline VAD built on it) accept mono buffers only: a multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT` (there is no downmix of a finished buffer, decode with the default `forceMono: true`). `getOfflineAudioBufferSamplesSlice` counts frames, not interleaved samples
 - `onProgress`: receives `DecodeProgressEvent`
-- `signal`: aborts decode and rejects with `DECODE_CANCELLED`. A cancel (this one, `cancelAudioSave`, the file, image, TTS, OCR, peaks, speaker-embedding and archive cancels) ends in one native cancel registry on both platforms: it takes effect at once, no thread polls for it, and a cancel that arrives before its operation starts still applies.
+- `signal`: aborts decode and rejects with `DECODE_CANCELLED`.
+
+Cancel registry: a cancel (this one, `cancelAudioSave`, the file, image, TTS, OCR, peaks, speaker-embedding and archive cancels) ends in one native cancel registry on both platforms: it takes effect at once and no thread polls for it. A decode, save, ingest, video extract, file copy, image create, TTS synthesis and archive extract registers its id on the calling thread before its work is queued, so a cancel that arrives while the work waits applies when it starts; a cancel that came before the call belongs to an older run of the id and is dropped. Audio peaks, speaker embedding and (on Android) OCR register when their worker starts and keep a cancel that arrived first (at most 64 ids, 60 s).
 
 #### `createOfflineAudioBufferFromSamples(samples, inputSampleRateHz, channelCountOrOptions?, options?)`
 

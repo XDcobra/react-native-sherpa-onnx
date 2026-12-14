@@ -48,13 +48,13 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 
 An offline run on an offline audio buffer (STT, audio tagging, language identification, speaker embedding, separation, enhancement, diarization, TTS reference audio, VAD, alignment) checks its buffers in one order, the same on both platforms:
 
-1. the engine exists;
+1. the engine exists (diarization and speaker embedding look the engine up when the run starts, so they check the buffers first and report a missing engine after them);
 2. the audio input is an offline audio buffer (another kind: `<MODULE>_BUFFER_KIND_MISMATCH`);
 3. it exists and its range is valid (`<MODULE>_BUFFER_NOT_FOUND`, `AUDIO_INVALID_ARGUMENT`, `AUDIO_BUFFER_SOURCE_MODIFIED`);
 4. it holds samples (`<MODULE>_BUFFER_EMPTY`; `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` for language identification);
 5. an audio output is an empty in-memory offline buffer (`ENHANCEMENT_OUTPUT_NOT_EMPTY`, `SEPARATION_OUTPUT_NOT_EMPTY`, `TTS_AUDIO_OUT_ALREADY_POPULATED`): a buffer that maps a file is refused as well.
 
-Text and segment outputs are checked after these.
+A kind mismatch names the buffer in `error.userInfo` (`bufferId`, `bufferRole`, `bufferKind` = the kind the buffer is). Text and segment outputs are checked after these.
 
 ## STT offline patterns
 

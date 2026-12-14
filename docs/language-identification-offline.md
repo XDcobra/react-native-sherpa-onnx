@@ -336,6 +336,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `LANGUAGE_ID_NOT_INITIALIZED` | Engine not created / native instance missing. |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Bad options / buffer kind / missing required fields. |
 | `LANGUAGE_ID_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry. |
+| `LANGUAGE_ID_BUFFER_KIND_MISMATCH` | The id names a buffer that is not an offline audio buffer (a live, text or segment buffer). `error.userInfo` names it: `bufferId`, `bufferRole`, `bufferKind` (the kind it is). |
 | `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` | Offline audio has no samples. |
 | `LANGUAGE_ID_INIT_FAILED` | Model load / native construct failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `LANGUAGE_ID_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |

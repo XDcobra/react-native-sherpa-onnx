@@ -377,7 +377,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
-| `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`. |
+| `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`; a buffer that maps a file is refused too (the output is an in-memory buffer). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 | `ENHANCEMENT_DESTROYED` | The streaming enhancement instance was used after `destroy()`. |
