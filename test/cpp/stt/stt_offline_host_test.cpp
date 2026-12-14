@@ -291,7 +291,8 @@ TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
       std::nullopt, std::string("cpu\ncpu"));
   sherpaonnx::SetOomInjectionOverride(nullptr);
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.error.rfind("STT_OUT_OF_MEMORY", 0), 0u) << r.error;
+  EXPECT_EQ(r.errorCode, "STT_OUT_OF_MEMORY") << r.error;
+  EXPECT_NE(r.error.find("Not enough memory to load the speech-to-text model"), std::string::npos) << r.error;
   const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   // The list ended at the first attempt.

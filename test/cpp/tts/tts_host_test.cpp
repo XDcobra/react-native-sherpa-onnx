@@ -247,7 +247,8 @@ TEST(TtsHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
                                       std::nullopt, std::nullopt, std::nullopt, std::nullopt,
                                       std::nullopt, std::nullopt, std::string("cpu\ncpu"));
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.error.rfind(sherpaonnx::kTtsErrorOom, 0), 0u) << r.error;
+  EXPECT_EQ(r.errorCode, sherpaonnx::kTtsErrorOom) << r.error;
+  EXPECT_NE(r.error.find("Not enough memory to load the TTS model"), std::string::npos) << r.error;
   const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
   // The list ended at the first attempt.
