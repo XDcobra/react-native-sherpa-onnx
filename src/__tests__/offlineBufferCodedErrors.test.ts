@@ -443,6 +443,19 @@ describe('one rejection and no JS pre-check for the offline run preflight', () =
       }
     );
 
+    it('the direct separation run resolves its ids by shape only', () => {
+      const src = read('src/separation/orchestrate.ts');
+      const from = src.indexOf(
+        'export async function runOfflineSeparationDirect('
+      );
+      const body = src.slice(
+        from,
+        src.indexOf('export type SeparationPipelineOrchestrationResult')
+      );
+      expect(body).toContain('resolveOfflineRunAudioBufferId(');
+      expect(body).not.toContain('resolvePipelineAudioBufferId');
+    });
+
     it('the shape resolver has no id pattern and no lookup', () => {
       const src = read('src/audiobuffer/index.ts');
       const from = src.indexOf('function resolveOfflineRunAudioBufferId(');

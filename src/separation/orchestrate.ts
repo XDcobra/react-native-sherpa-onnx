@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import { runOfflineAudioMultiOutputPipeline } from '../pipeline/offlineOrchestrator';
 import type { AudioToAudioOrchestrationResult } from '../pipeline/offlineOrchestrator';
 import type {
@@ -31,8 +31,8 @@ export async function runOfflineSeparationDirect(
   audioOuts: readonly OfflineAudioBufferIdSource[],
   operationId?: string
 ): Promise<void> {
-  const inId = resolvePipelineAudioBufferId(audioIn);
-  const outIds = audioOuts.map(resolvePipelineAudioBufferId);
+  const inId = resolveOfflineRunAudioBufferId(audioIn);
+  const outIds = audioOuts.map((out) => resolveOfflineRunAudioBufferId(out));
   // With an operationId native emits `separationProgress` events for it.
   await SherpaOnnx.separateOfflineAudioBuffers(
     instanceId,

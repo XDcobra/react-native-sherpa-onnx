@@ -8,6 +8,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
+  resolveOfflineRunAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../../pipeline/offlineOrchestrator', () => ({
