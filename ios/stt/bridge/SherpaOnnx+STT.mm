@@ -23,7 +23,9 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../pipeline/SttOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-model-options.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
@@ -44,11 +46,11 @@
 #include "SoObjC.h"
 
 // ==================== Error Code Constants ====================
-static NSString *const kSttErrInvalidArgument = @"STT_INVALID_ARGUMENT";
-static NSString *const kSttErrInitFailed = @"STT_INIT_FAILED";
+// The init and instance codes (invalid option, init failed, out of memory, provider failed,
+// instance busy, instance not found) come from the shared C++ code row (kSttCodes); only the
+// codes of the run and buffer paths are written here.
 static NSString *const kSttErrTranscribeFailed = @"STT_TRANSCRIBE_FAILED";
 static NSString *const kSttErrConfigFailed = @"STT_CONFIG_FAILED";
-static NSString *const kSttErrInstanceNotFound = @"STT_INSTANCE_NOT_FOUND";
 static NSString *const kSttErrBufferNotFound = @"STT_BUFFER_NOT_FOUND";
 static NSString *const kSttErrAlreadyPopulated = @"TEXT_ALREADY_POPULATED";
 static NSString *const kSttErrOfflineOom = @"STT_OUT_OF_MEMORY";
@@ -58,24 +60,31 @@ static NSString *const kSttOfflineOomMessage =
     @"Alternatively, use the segmentation engine to process smaller segments with offline models "
     @"(see docs/segmentation-engine.md).";
 
-// ==================== Instance State ====================
-struct SttInstanceState {
-    std::shared_ptr<sherpaonnx::SttWrapper> wrapper;
-};
+// ==================== Engines ====================
+namespace {
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every use below holds a
+// lease while it touches the engine; an offline run and a live pipeline hold one for the run.
+sherpaonnx::SoEngineRegistry<sherpaonnx::SttWrapper> g_stt_engines;
+using SttLease = sherpaonnx::SoEngineLease<sherpaonnx::SttWrapper>;
 
-static std::unordered_map<std::string, std::unique_ptr<SttInstanceState>> g_stt_instances;
-static std::mutex g_stt_mutex;
-
-static void FillSttModelPathsFromDict(
-    NSDictionary *dict,
-    sherpaonnx::SttModelPaths &paths
-) {
-    if (![dict isKindOfClass:[NSDictionary class]]) {
-        return;
-    }
-    const auto pathMap = StringMapFromDictionary(dict);
-    sherpaonnx::FillSttModelPathsFromStringMap(pathMap, paths);
+std::string SttInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
 }
+
+/** Rejects with the code of `error` (the STT code row of the shared C++). */
+void RejectStt(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kSttCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
+
+/** The lease of `iid`, or none after rejecting STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND. */
+SttLease AcquireSttOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  SttLease lease = g_stt_engines.acquire(iid, &status);
+  if (!lease) RejectStt(reject, sherpaonnx::SoRegistryError(status, "STT", iid));
+  return lease;
+}
+}  // namespace
 
 namespace {
 /** Busy policy: STT runs one live pipeline per instance; a second start while it runs is refused (after its buffer check). */
@@ -93,262 +102,125 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    NSString *initModeRaw = options.initMode();
-    NSString *modelType = options.modelType();
-    auto debug = options.debug();
-    NSString *hotwordsFile = options.hotwordsFile();
-    auto hotwordsScore = options.hotwordsScore();
-    auto numThreads = options.numThreads();
-    NSString *provider = options.provider();
-    NSString *ruleFsts = options.ruleFsts();
-    NSString *ruleFars = options.ruleFars();
-    auto dither = options.dither();
-    id modelOptionsRaw = options.modelOptions();
-    NSString *modelDir = options.modelDir();
-    NSString *quantization = options.quantization();
-    NSString *modelingUnit = options.modelingUnit();
-    NSString *bpeVocab = options.bpeVocab();
-    id pathsRaw = options.modelPaths();
-
-    SherpaOnnxRunModelLifecycle(@"stt", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
+  const std::string iid = SttInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // owned typed maps here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the envelope plus the rows of stt/sherpa-onnx-stt-init.h, guarded by
+  // jest against the codegen spec); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  const auto putString = [&](const char *key, NSString *value) {
+    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
+  };
+  const auto putNumber = [&](const char *key, std::optional<double> value) {
+    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
+  };
+  putString("initMode", options.initMode());
+  putString("modelDir", options.modelDir());
+  putString("modelType", options.modelType());
+  putString("quantization", options.quantization());
+  if (const auto debug = options.debug(); debug.has_value()) {
+    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
+  }
+  putNumber("hotwordsScore", options.hotwordsScore());
+  putNumber("numThreads", options.numThreads());
+  putString("provider", options.provider());
+  putNumber("dither", options.dither());
+  putString("hotwordsFile", options.hotwordsFile());
+  putString("ruleFsts", options.ruleFsts());
+  putString("ruleFars", options.ruleFars());
+  putString("modelingUnit", options.modelingUnit());
+  putString("bpeVocab", options.bpeVocab());
+  const auto rejectInvalid = [&](const std::string &message) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            message, "");
+  };
+  sherpaonnx::OptionMap pathMap;
+  std::string pathError;
+  id pathsRaw = options.modelPaths();
+  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
+      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+    rejectInvalid("modelPaths: " + pathError);
+    return;
+  }
+  // The model-specific blocks go through the shared typed parse (same as Android); an empty
+  // block is an absent one, and only the block of the loaded model type is applied in C++.
+  sherpaonnx::SttModelOptionBlocks optionBlocks;
+  id modelOptionsRaw = options.modelOptions();
+  if ([modelOptionsRaw isKindOfClass:[NSDictionary class]]) {
+    NSDictionary *blocksDict = (NSDictionary *)modelOptionsRaw;
+    struct BlockRef { NSString *name; sherpaonnx::OptionMap *map; };
+    const BlockRef blockRefs[] = {
+        {@"whisper", &optionBlocks.whisper},
+        {@"senseVoice", &optionBlocks.senseVoice},
+        {@"canary", &optionBlocks.canary},
+        {@"funasrNano", &optionBlocks.funasrNano},
+        {@"qwen3Asr", &optionBlocks.qwen3Asr},
+        {@"cohereTranscribe", &optionBlocks.cohereTranscribe},
+    };
+    for (const BlockRef &ref : blockRefs) {
+      id block = blocksDict[ref.name];
+      if (![block isKindOfClass:[NSDictionary class]]) continue;
+      std::string blockError;
+      if (!SoOptionMapFromDictionary((NSDictionary *)block, ref.map, &blockError)) {
+        // Like the Android reader: the error names its block.
+        rejectInvalid(std::string("modelOptions.") + [ref.name UTF8String] + ": " + blockError);
         return;
+      }
     }
+  }
 
-    NSString *initMode = initModeRaw;
-    if (initMode == nil || [initMode length] == 0) {
-        initMode = @"auto";
-    }
-
-    NSDictionary *modelOptions =
-        [modelOptionsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)modelOptionsRaw : nil;
-    std::string instanceIdStr = [instanceId UTF8String];
-
-    const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
-    if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
-        reject(kSttErrInitFailed, @"modelDir is required for initMode auto", nil);
-        return;
-    }
-    if (isCustomInit && (modelType == nil || [modelType length] == 0)) {
-        reject(kSttErrInitFailed, @"modelType is required for initMode custom", nil);
-        return;
-    }
-
-    RCTLogInfo(@"Initializing STT instance %@ initMode=%@ modelDir=%@", instanceId, initMode, modelDir);
-
+  SherpaOnnxRunModelLifecycle(@"stt", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::SttEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveSttInit(optionMap, pathMap, optionBlocks, &config);
+  sherpaonnx::SttInitializeResult load;
+  if (!error.failed()) {
     @try {
-        // The model load below takes seconds; g_stt_mutex is held only for the swap after it,
-        // so other instances (and isInitialized checks) stay reachable. The new engine is
-        // built on its own wrapper and replaces the instance's previous one when it is done.
-        auto wrapper = std::make_shared<sherpaonnx::SttWrapper>();
-
-        std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
-
-        std::string quantizationStr = "";
-        if (!isCustomInit) {
-            if (quantization != nil && [quantization length] > 0) {
-                quantizationStr = [quantization UTF8String];
-            }
-        }
-
-        std::optional<std::string> modelTypeOpt = std::nullopt;
-        if (modelType != nil && [modelType length] > 0) {
-            modelTypeOpt = [modelType UTF8String];
-        }
-
-        bool debugVal = debug.has_value() && debug.value();
-
-        std::optional<std::string> hotwordsFileOpt = std::nullopt;
-        if (hotwordsFile != nil && [hotwordsFile length] > 0) {
-            hotwordsFileOpt = [hotwordsFile UTF8String];
-        }
-
-        std::optional<float> hotwordsScoreOpt = std::nullopt;
-        if (hotwordsScore.has_value()) {
-            hotwordsScoreOpt = (float)hotwordsScore.value();
-        }
-
-        std::optional<int32_t> numThreadsOpt = std::nullopt;
-        if (numThreads.has_value()) {
-            numThreadsOpt = (int32_t)numThreads.value();
-        }
-
-        std::optional<std::string> providerOpt = std::nullopt;
-        if (provider != nil && [provider length] > 0) {
-            providerOpt = [provider UTF8String];
-        }
-
-        std::optional<std::string> ruleFstsOpt = std::nullopt;
-        if (ruleFsts != nil && [ruleFsts length] > 0) {
-            ruleFstsOpt = [ruleFsts UTF8String];
-        }
-
-        std::optional<std::string> ruleFarsOpt = std::nullopt;
-        if (ruleFars != nil && [ruleFars length] > 0) {
-            ruleFarsOpt = [ruleFars UTF8String];
-        }
-
-        std::optional<float> ditherOpt = std::nullopt;
-        if (dither.has_value()) {
-            ditherOpt = (float)dither.value();
-        }
-
-        std::optional<std::string> modelingUnitOpt = std::nullopt;
-        if (modelingUnit != nil && [modelingUnit length] > 0) {
-            modelingUnitOpt = [modelingUnit UTF8String];
-        }
-
-        std::optional<std::string> bpeVocabOpt = std::nullopt;
-        if (bpeVocab != nil && [bpeVocab length] > 0) {
-            bpeVocabOpt = [bpeVocab UTF8String];
-        }
-
-        // The model-specific blocks go through the shared typed parse (same as Android); an empty
-        // block is an absent one, and only the block of the loaded model type is applied in C++.
-        sherpaonnx::SttModelOptionBlocks optionBlocks;
-        std::string optionError;
-        bool optionsRead = true;
-        if (modelOptions != nil && [modelOptions isKindOfClass:[NSDictionary class]]) {
-            NSDictionary *blocksDict = (NSDictionary *)modelOptions;
-            struct BlockRef { NSString *name; sherpaonnx::OptionMap *map; };
-            const BlockRef blockRefs[] = {
-                {@"whisper", &optionBlocks.whisper},
-                {@"senseVoice", &optionBlocks.senseVoice},
-                {@"canary", &optionBlocks.canary},
-                {@"funasrNano", &optionBlocks.funasrNano},
-                {@"qwen3Asr", &optionBlocks.qwen3Asr},
-                {@"cohereTranscribe", &optionBlocks.cohereTranscribe},
-            };
-            for (const BlockRef &ref : blockRefs) {
-                id block = blocksDict[ref.name];
-                if (![block isKindOfClass:[NSDictionary class]]) continue;
-                std::string blockError;
-                if (!SoOptionMapFromDictionary((NSDictionary *)block, ref.map, &blockError)) {
-                    // Like the Android reader: the error names its block.
-                    optionError = std::string("modelOptions.") + [ref.name UTF8String] + ": " + blockError;
-                    optionsRead = false;
-                    break;
-                }
-            }
-        }
-        sherpaonnx::ParsedSttModelOptions parsedOptions;
-        if (!optionsRead || !sherpaonnx::ParseSttModelOptions(optionBlocks, &parsedOptions, &optionError)) {
-            reject(kSttErrInitFailed, SoNSString(optionError.c_str(), @"Invalid modelOptions"), nil);
-            return;
-        }
-        const sherpaonnx::SttWhisperOptions *whisperOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.whisper);
-        const sherpaonnx::SttSenseVoiceOptions *senseVoiceOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.senseVoice);
-        const sherpaonnx::SttCanaryOptions *canaryOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.canary);
-        const sherpaonnx::SttFunAsrNanoOptions *funasrNanoOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.funasrNano);
-        const sherpaonnx::SttQwen3AsrOptions *qwen3AsrOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.qwen3Asr);
-        const sherpaonnx::SttCohereTranscribeOptions *cohereTranscribeOptsPtr = sherpaonnx::SttOptionsPtr(parsedOptions.cohereTranscribe);
-
-        sherpaonnx::SttInitializeResult result;
-        if (isCustomInit) {
-            NSDictionary *pathsDict =
-                [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-            if (pathsDict == nil || pathsDict.count == 0) {
-                reject(kSttErrInitFailed, @"modelPaths is required for initMode custom", nil);
-                return;
-            }
-            sherpaonnx::SttModelPaths paths;
-            FillSttModelPathsFromDict(pathsDict, paths);
-            result = wrapper->initializeCustom(
-                modelTypeOpt.value_or(""),
-                paths,
-                debugVal,
-                hotwordsFileOpt,
-                hotwordsScoreOpt,
-                numThreadsOpt,
-                providerOpt,
-                ruleFstsOpt,
-                ruleFarsOpt,
-                ditherOpt,
-                whisperOptsPtr,
-                senseVoiceOptsPtr,
-                canaryOptsPtr,
-                funasrNanoOptsPtr,
-                qwen3AsrOptsPtr,
-                cohereTranscribeOptsPtr,
-                modelingUnitOpt,
-                bpeVocabOpt
-            );
-        } else {
-            result = wrapper->initialize(
-                modelDirStr, quantizationStr, modelTypeOpt, debugVal, hotwordsFileOpt, hotwordsScoreOpt,
-                numThreadsOpt, providerOpt, ruleFstsOpt, ruleFarsOpt, ditherOpt,
-                whisperOptsPtr, senseVoiceOptsPtr, canaryOptsPtr, funasrNanoOptsPtr, qwen3AsrOptsPtr,
-                cohereTranscribeOptsPtr, modelingUnitOpt, bpeVocabOpt);
-        }
-
-        const std::string providerReport = result.providerReport;
-        std::shared_ptr<sherpaonnx::SttWrapper> replaced;
-        {
-            // A failed re-init leaves the instance uninitialized, as before; a failed first
-            // init registers nothing.
-            std::lock_guard<std::mutex> lock(g_stt_mutex);
-            auto it = g_stt_instances.find(instanceIdStr);
-            if (it == g_stt_instances.end() && result.success) {
-                it = g_stt_instances.emplace(instanceIdStr, std::make_unique<SttInstanceState>()).first;
-            }
-            if (it != g_stt_instances.end()) {
-                replaced = std::move(it->second->wrapper);
-                it->second->wrapper = wrapper;
-            }
-        }
-        replaced.reset();
-
-        if (result.success) {
-            RCTLogInfo(@"Sherpa-onnx initialized successfully");
-
-            NSMutableDictionary *resultDict = [NSMutableDictionary dictionary];
-            resultDict[@"success"] = @YES;
-
-            NSMutableArray *detectedModelsArray = [NSMutableArray array];
-            for (const auto& model : result.detectedModels) {
-                NSMutableDictionary *modelDict = [NSMutableDictionary dictionary];
-                modelDict[@"type"] = [NSString stringWithUTF8String:model.type.c_str()];
-                modelDict[@"modelDir"] = [NSString stringWithUTF8String:model.modelDir.c_str()];
-                [detectedModelsArray addObject:modelDict];
-            }
-            resultDict[@"detectedModels"] = detectedModelsArray;
-            if (!result.modelType.empty()) {
-                resultDict[@"modelType"] = [NSString stringWithUTF8String:result.modelType.c_str()];
-            }
-            if (!result.decodingMethod.empty()) {
-                resultDict[@"decodingMethod"] = [NSString stringWithUTF8String:result.decodingMethod.c_str()];
-            }
-            resultDict[@"executionProvider"] = SherpaExecutionProviderString(result.executionProvider);
-            resultDict[@"providerAttempts"] = SherpaProviderAttempts(providerReport);
-
-            resolve(resultDict);
-        } else {
-            NSString *errorMsg = result.error.empty()
-                ? [NSString stringWithFormat:@"Failed to initialize sherpa-onnx with model directory: %@", modelDir]
-                : [NSString stringWithUTF8String:result.error.c_str()];
-            NSLog(@"%@", errorMsg);
-            if (result.errorCode == sherpaonnx::kSttErrorOutOfMemory) {
-                SherpaRejectOutOfMemory(reject, kSttErrOfflineOom, errorMsg, providerReport);
-            } else if (result.errorCode == sherpaonnx::kSttErrorInvalidArgument) {
-                // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
-                reject(kSttErrInvalidArgument, errorMsg, nil);
-            } else {
-                SherpaRejectInit(reject, kSttErrInitFailed, errorMsg, providerReport);
-            }
-        }
+      const sherpaonnx::SoRegistryStatus status = g_stt_engines.reinit(
+          iid,
+          [&](sherpaonnx::SttWrapper &engine) {
+            load = engine.initialize(config);
+            return load.success;
+          },
+          [&] { SttOfflineLivePipelines().stopActive(iid); });
+      error = sherpaonnx::SoRegistryError(status, "STT", iid, sherpaonnx::SttLoadError(load));
     } @catch (NSException *exception) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", exception.reason];
-        NSLog(@"%@", errorMsg);
-        reject(kSttErrInitFailed, errorMsg, nil);
-    } @catch (...) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Exception during initialization: %@", @"unexpected native error"];
-        NSLog(@"%@", errorMsg);
-        reject(kSttErrInitFailed, errorMsg, nil);
+      error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "",
+                                          std::string("Exception during initialization: ") +
+                                              [(exception.reason ?: @"") UTF8String]);
     }
-    });
+  }
+  if (error.failed()) {
+    NSLog(@"STT init failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(error.kind), error.message, load.providerReport);
+    return;
+  }
+  RCTLogInfo(@"Sherpa-onnx initialized successfully");
+  NSMutableDictionary *resultDict = [NSMutableDictionary dictionary];
+  resultDict[@"success"] = @YES;
+  NSMutableArray *detectedModelsArray = [NSMutableArray array];
+  for (const auto &model : load.detectedModels) {
+    [detectedModelsArray addObject:@{
+      @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
+      @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @"",
+    }];
+  }
+  resultDict[@"detectedModels"] = detectedModelsArray;
+  if (!load.modelType.empty()) {
+    resultDict[@"modelType"] = [NSString stringWithUTF8String:load.modelType.c_str()];
+  }
+  if (!load.decodingMethod.empty()) {
+    resultDict[@"decodingMethod"] = [NSString stringWithUTF8String:load.decodingMethod.c_str()];
+  }
+  resultDict[@"executionProvider"] = SherpaExecutionProviderString(load.executionProvider);
+  resultDict[@"providerAttempts"] = SherpaProviderAttempts(load.providerReport);
+  resolve(resultDict);
+  });
 }
 
 - (void)detectSttModel:(NSString *)modelDir
@@ -430,58 +302,32 @@ SoInstancePipelines &SttOfflineLivePipelines() {
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
+    // Leased here, on the module queue, in call order: a re-init or destroy that follows waits for
+    // the config change (or answers busy), so the change below keeps its engine. Same per-instance
+    // queue as transcribe, so a config change never overlaps a run.
+    SttLease lease = AcquireSttOrReject(SttInstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    // The same scalar rules as the init rows (the shared ResolveSttSetConfig): invalid values
+    // reject here, before anything is applied.
+    sherpaonnx::OptionMap optionMap;
+    std::string convertError;
+    sherpaonnx::SttRuntimeConfigOptions opts;
+    sherpaonnx::SoInitError invalid;
+    if ([options isKindOfClass:[NSDictionary class]] &&
+        !SoOptionMapFromDictionary(options, &optionMap, &convertError)) {
+        invalid = sherpaonnx::SoInitError::Invalid("options", convertError);
+    } else {
+        invalid = sherpaonnx::ResolveSttSetConfig(optionMap, &opts);
+    }
+    if (invalid.failed()) {
+        RejectStt(reject, invalid);
         return;
     }
-    std::string instanceIdStr = [instanceId UTF8String];
-    // Looked up here, on the module queue, in call order: a destroyStt that follows can only
-    // defer the engine's free, never make this call fail. Same per-instance queue as
-    // transcribe, so a config change never overlaps a run.
-    std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
-    {
-        std::lock_guard<std::mutex> lock(g_stt_mutex);
-        auto it = g_stt_instances.find(instanceIdStr);
-        if (it != g_stt_instances.end() && it->second->wrapper != nullptr && it->second->wrapper->isInitialized()) {
-            wrapperRef = it->second->wrapper;
-        }
-    }
-    if (wrapperRef == nullptr) {
-        reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
-        return;
-    }
+    auto engine = std::make_shared<SttLease>(std::move(lease));
     SherpaOnnxRunInference(@"stt", instanceId, ^{
-    sherpaonnx::SttWrapper *wrapper = wrapperRef.get();
     @try {
-        sherpaonnx::SttRuntimeConfigOptions opts;
-        if (options[@"decodingMethod"] != nil) {
-            opts.decoding_method = [options[@"decodingMethod"] isKindOfClass:[NSString class]]
-                ? std::optional<std::string>([(NSString *)options[@"decodingMethod"] UTF8String])
-                : std::nullopt;
-        }
-        if (options[@"maxActivePaths"] != nil) {
-            NSNumber *n = options[@"maxActivePaths"];
-            if ([n isKindOfClass:[NSNumber class]]) opts.max_active_paths = [n intValue];
-        }
-        if (options[@"hotwordsFile"] != nil && [options[@"hotwordsFile"] isKindOfClass:[NSString class]]) {
-            opts.hotwords_file = [(NSString *)options[@"hotwordsFile"] UTF8String];
-        }
-        if (options[@"hotwordsScore"] != nil) {
-            NSNumber *n = options[@"hotwordsScore"];
-            if ([n isKindOfClass:[NSNumber class]]) opts.hotwords_score = [n floatValue];
-        }
-        if (options[@"blankPenalty"] != nil) {
-            NSNumber *n = options[@"blankPenalty"];
-            if ([n isKindOfClass:[NSNumber class]]) opts.blank_penalty = [n floatValue];
-        }
-        if (options[@"ruleFsts"] != nil && [options[@"ruleFsts"] isKindOfClass:[NSString class]]) {
-            opts.rule_fsts = [(NSString *)options[@"ruleFsts"] UTF8String];
-        }
-        if (options[@"ruleFars"] != nil && [options[@"ruleFars"] isKindOfClass:[NSString class]]) {
-            opts.rule_fars = [(NSString *)options[@"ruleFars"] UTF8String];
-        }
         try {
-            wrapper->setConfig(opts);
+            (*engine)->setConfig(opts);
             resolve(nil);
         } catch (const std::exception& e) {
             NSString *reason = e.what() ? [NSString stringWithUTF8String:e.what()] : @"Unknown error";
@@ -513,10 +359,10 @@ SoInstancePipelines &SttOfflineLivePipelines() {
   NSString *segmentLiveBufferId = options.segmentLiveBufferId();
 
   SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
-        return;
-    }
+    // The instance first (blank id, no usable engine), leased for the whole run of the pipeline.
+    const std::string instanceIdStr = SttInstanceIdOf(instanceId);
+    SttLease engine = AcquireSttOrReject(instanceIdStr, reject);
+    if (!engine) return;
 
     if (attachedSegmentationEngineId == nil || [attachedSegmentationEngineId length] == 0) {
         reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: options.attachedSegmentationEngineId is required", nil);
@@ -528,22 +374,10 @@ SoInstancePipelines &SttOfflineLivePipelines() {
         return;
     }
 
-    std::string instanceIdStr = [instanceId UTF8String];
     std::string audioInIdStr = (audioInLiveBufferId ? [audioInLiveBufferId UTF8String] : "");
     std::string textOutIdStr = (textOutLiveBufferId ? [textOutLiveBufferId UTF8String] : "");
     std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
     std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
-
-    std::shared_ptr<sherpaonnx::SttWrapper> wrapper;
-    {
-        std::lock_guard<std::mutex> lock(g_stt_mutex);
-        auto it = g_stt_instances.find(instanceIdStr);
-        if (it == g_stt_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
-            reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
-            return;
-        }
-        wrapper = it->second->wrapper;
-    }
 
     // Buffers, in one shared check (lookup, moved, kind, state; no cursor: the worker reads
     // committed segments). In-roles first: audio in, segment in, text out.
@@ -577,7 +411,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             lease.liveAudio(0),
             segmentBufferIdStr,
             lease.liveText(2),
-            std::move(wrapper)
+            std::move(engine)
         );
 
         // A start() that throws leaves no registered pipeline behind.
@@ -606,26 +440,19 @@ SoInstancePipelines &SttOfflineLivePipelines() {
            reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"stt", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        resolve(nil);
-        return;
-    }
-    std::string instanceIdStr = [instanceId UTF8String];
+    const std::string iid = SttInstanceIdOf(instanceId);
     @try {
-        // Drop map ownership only; SttWrapper dtor/release runs when last shared_ptr
-        // (e.g. live worker) is released — avoids UAF during in-flight compute.
-        std::unique_ptr<SttInstanceState> removed;
-        {
-            std::lock_guard<std::mutex> lock(g_stt_mutex);
-            auto it = g_stt_instances.find(instanceIdStr);
-            if (it != g_stt_instances.end()) {
-                removed = std::move(it->second);
-                g_stt_instances.erase(it);
-            }
+        // The registry closes the id (no new use), stops its live pipeline, waits for the uses
+        // and releases the engine; an uninitialized id is dropped too, an unknown one is a
+        // no-op. Busy (an init of the id runs, or a use did not end in time) keeps the engine.
+        const sherpaonnx::SoRegistryStatus status =
+            g_stt_engines.remove(iid, [&] { SttOfflineLivePipelines().stopActive(iid); });
+        if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {
+            RCTLogInfo(@"STT instance %@ released", instanceId);
+            resolve(nil);
+            return;
         }
-        removed.reset();
-        RCTLogInfo(@"STT instance %@ released", instanceId);
-        resolve(nil);
+        RejectStt(reject, sherpaonnx::SoRegistryError(status, "STT", iid));
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", exception.reason];
         NSLog(@"%@", errorMsg);
@@ -646,30 +473,16 @@ SoInstancePipelines &SttOfflineLivePipelines() {
            resolve:(RCTPromiseResolveBlock)resolve
             reject:(RCTPromiseRejectBlock)reject
 {
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(kSttErrInvalidArgument, @"instanceId is required", nil);
-        return;
-    }
-    std::string instanceIdStr = [instanceId UTF8String];
+    // Leased here, on the module queue, in call order: a re-init or destroy that follows waits for
+    // the run (or answers busy), so the run below, off the module queue, keeps its engine. The run
+    // is one per instance at a time.
+    SttLease lease = AcquireSttOrReject(SttInstanceIdOf(instanceId), reject);
+    if (!lease) return;
     std::string bufferIdStr = [bufferId UTF8String];
     std::string textOutIdStr = [textOutBufferId UTF8String];
-
-    // g_stt_mutex covers only the lookup, done here on the module queue in call order: a
-    // destroyStt that follows can only defer the engine's free, never make this call fail.
-    // The run is off the module queue, one per instance at a time.
-    std::shared_ptr<sherpaonnx::SttWrapper> wrapperRef;
-    {
-        std::lock_guard<std::mutex> lock(g_stt_mutex);
-        auto it = g_stt_instances.find(instanceIdStr);
-        if (it != g_stt_instances.end() && it->second->wrapper != nullptr && it->second->wrapper->isInitialized()) {
-            wrapperRef = it->second->wrapper;
-        }
-    }
-    if (wrapperRef == nullptr) {
-        reject(kSttErrInstanceNotFound, @"STT not initialized. Call initializeStt first.", nil);
-        return;
-    }
+    auto engine = std::make_shared<SttLease>(std::move(lease));
     SherpaOnnxRunInference(@"stt", instanceId, ^{
+    sherpaonnx::SttWrapper &wrapperRef = **engine;
 
     // Buffers in order (as on Android): the audio input first (one shared check: kind,
     // existence, not empty), then the text output.
@@ -699,7 +512,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     }
 
     try {
-        sherpaonnx::SttRecognitionResult result = wrapperRef->transcribeSamples(
+        sherpaonnx::SttRecognitionResult result = wrapperRef.transcribeSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), static_cast<int32_t>(pcmView.sampleRate));
         std::string populateError;
         if (!txt_populate_offline_if_empty(
@@ -727,7 +540,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
         if (!errorMsg) errorMsg = @"Recognition failed.";
         // An engine run that failed off cpu: STT_PROVIDER_FAILED (the wrapper names it).
         SherpaRejectNativeException(reject, kSttErrTranscribeFailed, errorMsg,
-                                    wrapperRef->executionProvider());
+                                    wrapperRef.executionProvider());
     } catch (...) {
         reject(kSttErrTranscribeFailed, @"Unknown error during buffer transcription", nil);
     }

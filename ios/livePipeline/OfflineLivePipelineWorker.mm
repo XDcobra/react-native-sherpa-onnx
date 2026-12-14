@@ -77,8 +77,12 @@ void OfflineLivePipelineWorker::startWorkerThread() {
     } catch (...) {
       recordFailure(nullptr);
     }
-    // The run is over: free what the inputs hold now (a released input's storage), before the
-    // pipeline reports that it stopped.
+    // The run is over: the module's engine lease ends, then what the inputs hold is freed now (a
+    // released input's storage), before the pipeline reports that it stopped.
+    try {
+      onRunEnded();
+    } catch (...) {
+    }
     releaseInputs();
     // Complete commands queued after runLoop drained but before running=false.
     {

@@ -74,6 +74,12 @@ protected:
   virtual void onSegmentCommitted(const CommittedSegmentRef &segment) = 0;
   void addUnitsWritten(int64_t units);
   virtual void onRelease() {}
+  /**
+   * Called once on the worker thread when the run is over (the loop ended or failed), before the
+   * inputs are dropped and before the pipeline reports that it stopped. A module that leased its
+   * engine for the run ends the lease here, so a re-init or destroy of the instance can go on.
+   */
+  virtual void onRunEnded() {}
 
   /**
    * True once stop() (or release()) was requested. Safe to read from any thread, also from a
