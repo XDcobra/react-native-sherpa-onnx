@@ -459,9 +459,9 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     RCTLogInfo(@"[SherpaOnnx:kws] unloaded instanceId=%@", instanceId);
     resolve(nil);
   } catch (const std::exception &e) {
-    reject(@"KWS_INTERNAL_ERROR", [NSString stringWithUTF8String:e.what()], nil);
+    reject(@"KWS_DESTROY_FAILED", [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    reject(@"KWS_INTERNAL_ERROR", @"Unknown keyword spotting unload error", nil);
+    reject(@"KWS_DESTROY_FAILED", @"Unknown keyword spotting unload error", nil);
   }
     });
 }
