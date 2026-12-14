@@ -108,36 +108,16 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
     info.contextBinaries = bins;
 
     // The SoC: only what the QNN System API says, and only when every binary says the same.
-    std::optional<uint32_t> id;
-    std::string status, detail;
-    bool mixed = false;
-    // One library load and one interface lookup for all binaries of the pack.
-    for (const QnnBinaryInfo& b : ReadQnnBinaryInfos(bins)) {
-        if (b.status != "ok" || !b.socModelId) {
-            if (status.empty()) {
-                status = b.status == "ok" ? "info_failed" : b.status;
-                detail = b.detail;
-            }
-            continue;
-        }
-        if (!id) {
-            id = b.socModelId;
-        } else if (*id != *b.socModelId) {
-            mixed = true;
-        }
-    }
-    if (mixed) {
-        info.binaryInfo = "mixed_soc";
-    } else if (id && status.empty()) {
-        info.binaryInfo = "ok";
-        info.socModelId = id;
-        if (const sherpa_onnx::QnnSoc* soc = sherpa_onnx::FindQnnSocById(*id)) {
+    const QnnBinariesTarget target = ReadQnnBinariesTarget(bins);
+    info.binaryInfo = target.status;
+    if (target.status == "ok") {
+        info.socModelId = target.socModelId;
+        if (const sherpa_onnx::QnnSoc* soc = sherpa_onnx::FindQnnSocById(*target.socModelId)) {
             info.socModel = soc->name;
             info.htpArch = soc->htp_arch;
         }
     } else {
-        info.binaryInfo = status.empty() ? "info_failed" : status;
-        info.binaryInfoDetail = detail;
+        info.binaryInfoDetail = target.detail;
     }
 
     if (has_info_txt) {

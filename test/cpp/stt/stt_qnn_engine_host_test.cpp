@@ -10,6 +10,7 @@
 #include "ort/CoreMlConfig.h"
 #include "ort/QnnRuntime.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -47,13 +48,20 @@ struct QnnHost {
     std::ofstream(dir / name, std::ios::binary) << content;
     return (dir / name).string();
   }
+  /** A stand-in context binary: the stub libQnnSystem reports its first 4 bytes as the SoC id. */
+  std::string Binary(const std::string& name, uint32_t soc_id = 57) {
+    std::ofstream out(dir / name, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(&soc_id), 4);
+    out << std::string(64, 'x');
+    return (dir / name).string();
+  }
 };
 
 /** The QNN set of `kind`, every role a real file. */
 sherpaonnx::SttModelPaths QnnSet(QnnHost& h, sherpaonnx::SttModelKind kind) {
   sherpaonnx::SttModelPaths p;
   for (auto role : sherpaonnx::SttQnnRoles(kind)) {
-    sherpaonnx::SttQnnRolePath(p.qnn, role) = h.File(sherpaonnx::SttQnnRoleFileName(role));
+    sherpaonnx::SttQnnRolePath(p.qnn, role) = h.Binary(sherpaonnx::SttQnnRoleFileName(role));
   }
   p.tokens = h.File("tokens.txt", "<blk> 0\na 1\n");
   return p;
@@ -195,4 +203,113 @@ TEST(SttQnnEngine, AutoDetectAndCustomInitBuildTheSameConfig) {
   EXPECT_EQ(a.system_lib, b.system_lib);
   EXPECT_EQ(a.htp_perf_mode, b.htp_perf_mode);
   EXPECT_EQ(c1[0].model_config.tokens, c2[0].model_config.tokens);
+}
+
+// ---- The pre-check on the model files (Q6.5): one outcome per case, nothing built ---------------
+
+namespace {
+sherpaonnx::SttInitializeResult InitWith(QnnHost& h, const std::string& type,
+                                         const sherpaonnx::SttModelPaths& paths,
+                                         const std::string& provider, size_t* built) {
+  sherpaonnx::SttInitializeResult r;
+  *built = CaptureCustom(type, paths, provider, &r).size();
+  (void)h;
+  return r;
+}
+}  // namespace
+
+TEST(SttQnnEngine, CpuOnAQnnPackIsModelMismatchAndInitFailed) {
+  QnnHost h;
+  sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+  size_t built = 0;
+  const auto r = InitWith(h, "sense_voice", QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice), "cpu", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("\"kind\":\"init_failed\""), std::string::npos) << r.providerReport;
+  EXPECT_NE(r.providerReport.find("\"reason\":\"model_mismatch\""), std::string::npos) << r.providerReport;
+}
+
+TEST(SttQnnEngine, QnnOnAnOnnxModelIsModelMismatch) {
+  QnnHost h;
+  sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+  sherpaonnx::SttModelPaths onnx;
+  onnx.ctcModel = h.File("model.onnx");
+  onnx.tokens = h.File("tokens.txt");
+  size_t built = 0;
+  const auto r = InitWith(h, "sense_voice", onnx, "qnn", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("\"kind\":\"provider_failed\""), std::string::npos) << r.providerReport;
+  EXPECT_NE(r.providerReport.find("\"reason\":\"model_mismatch\""), std::string::npos) << r.providerReport;
+}
+
+TEST(SttQnnEngine, AnotherSocsPackIsModelMismatchBeforeAnythingIsLoaded) {
+  QnnHost h;
+  auto other = Snapdragon();
+  other.soc_model = "SM8750";
+  sherpa_onnx::SetHostFactsForTesting(other);
+  size_t built = 0;
+  const auto r = InitWith(h, "sense_voice", QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice), "qnn", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("model_mismatch"), std::string::npos) << r.providerReport;
+  EXPECT_NE(r.providerReport.find("for SM8650; this device is SM8750"), std::string::npos) << r.providerReport;
+}
+
+TEST(SttQnnEngine, ANonQualcommDeviceIsModelMismatchWithoutAnyLibrary) {
+  QnnHost h;
+  sherpa_onnx::SetQnnLibrariesForTesting("/nonexistent/libQnnHtp.so", "/nonexistent/libQnnSystem.so");
+  auto unisoc = Snapdragon();
+  unisoc.soc_manufacturer = "Spreadtrum";
+  unisoc.soc_model = "SC9863A";
+  sherpa_onnx::SetHostFactsForTesting(unisoc);
+  size_t built = 0;
+  const auto r = InitWith(h, "sense_voice", QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice), "qnn", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("model_mismatch"), std::string::npos) << r.providerReport;
+  EXPECT_NE(r.providerReport.find("not a Qualcomm SoC"), std::string::npos) << r.providerReport;
+}
+
+TEST(SttQnnEngine, MissingRuntimeOnAnEligibleDeviceIsRuntimeMissing) {
+  QnnHost h;
+  sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+  const auto paths = QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice);
+  size_t built = 0;
+  // No libQnnSystem.so: the pack's SoC cannot be read.
+  sherpa_onnx::SetQnnLibrariesForTesting(QNN_STUB_LIB, "/nonexistent/libQnnSystem.so");
+  auto r = InitWith(h, "sense_voice", paths, "qnn", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("\"reason\":\"runtime_missing\""), std::string::npos) << r.providerReport;
+  // libQnnSystem.so there, no libQnnHtp.so.
+  sherpa_onnx::SetQnnLibrariesForTesting("/nonexistent/libQnnHtp.so", QNN_STUB_LIB);
+  r = InitWith(h, "sense_voice", paths, "qnn", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("\"reason\":\"runtime_missing\""), std::string::npos) << r.providerReport;
+  EXPECT_NE(r.providerReport.find("libQnnHtp.so"), std::string::npos) << r.providerReport;
+}
+
+TEST(SttQnnEngine, ABadHtpPerfModeIsOptionsRejected) {
+  QnnHost h;
+  sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+  const std::string bad = h.File("bad.cfg", "htp_perf_mode=fast\n");
+  const std::string ort = h.File("ort.cfg", "htp_performance_mode=burst\n");
+  size_t built = 0;
+  for (const std::string& file : {bad, ort}) {
+    const auto r = InitWith(h, "sense_voice", QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice),
+                            "qnn:" + file, &built);
+    EXPECT_EQ(built, 0u);
+    EXPECT_NE(r.providerReport.find("\"reason\":\"options_rejected\""), std::string::npos) << r.providerReport;
+  }
+}
+
+TEST(SttQnnEngine, IosAnswersPlatformForQnnAndModelMismatchForCpu) {
+  QnnHost h;
+  sherpa_onnx::HostFacts ios;
+  ios.platform = sherpa_onnx::HostPlatform::kIos;
+  ios.os_major = 17;
+  sherpa_onnx::SetHostFactsForTesting(ios);
+  const auto paths = QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice);
+  size_t built = 0;
+  auto r = InitWith(h, "sense_voice", paths, "qnn", &built);
+  EXPECT_NE(r.providerReport.find("\"reason\":\"platform\""), std::string::npos) << r.providerReport;
+  r = InitWith(h, "sense_voice", paths, "cpu", &built);
+  EXPECT_NE(r.providerReport.find("\"reason\":\"model_mismatch\""), std::string::npos) << r.providerReport;
+  EXPECT_EQ(built, 0u);
 }

@@ -381,7 +381,8 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         return true;
       },
       // sherpa-onnx's online recognizer builds only transducers with qnn; it exits otherwise.
-      sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, OnlineSttHasQnnPath(onlineKind)));
+      sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, OnlineSttHasQnnPath(onlineKind),
+                                SttQnnModelFacts(OnlineSttQnnRoles(onlineKind), qnn)));
   result.providerReport = ladder.ReportJson();
   if (!ladder.ok) {
     if (ladder.out_of_memory) {

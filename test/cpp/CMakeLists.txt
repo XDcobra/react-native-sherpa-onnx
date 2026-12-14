@@ -618,7 +618,9 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment"
   )
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init test.
-  target_compile_definitions(ctc_alignment_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  target_compile_definitions(ctc_alignment_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1
+    QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
+  add_dependencies(ctc_alignment_host_test qnn_runtime_stub)
   target_compile_options(ctc_alignment_host_test PRIVATE -UNDEBUG)
   target_link_directories(ctc_alignment_host_test PRIVATE "${_ORT_HOST_LIBDIR}")
   target_link_libraries(ctc_alignment_host_test PRIVATE onnxruntime)
@@ -2646,6 +2648,7 @@ if(_SLID_HAS_C_API)
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_qnn_engine_host_test.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-qnn.cpp"
+    "${STT_DETECT_ROOT}/stt/sherpa-onnx-qnn-binary-info.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
     "${STT_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
     "${STT_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"

@@ -52,8 +52,11 @@ export {
  *
  * Keys of `'<name>:<file>'` reach ONNX Runtime in the SDK's own sessions (OCR, alignment,
  * speaker diarization, Sortformer) and in the sherpa-onnx engines (the sherpa-onnx prebuilts
- * of the SDK forward them). The exception is `qnn`: the sherpa-onnx C API carries no QNN
- * configuration, so `qnn` in a sherpa-onnx engine always ends `failed` / `create_failed`.
+ * of the SDK forward them). The exception is `qnn`: the speech recognizers run QNN context
+ * binaries through sherpa-onnx's own QNN code, and their `'qnn:<file>'` takes one key,
+ * `htp_perf_mode` (`1` pins the HTP to its maximum clocks while the engine lives). A QNN pack
+ * runs only with `'qnn'`: pass `['qnn']`, not `['qnn', 'cpu']` (the cpu attempt on the same
+ * files ends `model_mismatch`; its CPU sibling is another model).
  */
 export type ProviderRequest = string | readonly string[];
 
@@ -65,8 +68,16 @@ export type ProviderAttemptOutcome = 'created' | 'unavailable' | 'failed';
  * - `'unknown_provider'`: no engine knows the provider name.
  * - `'platform'`: the provider is not for this platform (Core ML on Android, NNAPI on iOS).
  * - `'not_compiled'`: ONNX Runtime lacks the provider, or the engine has no implementation for it (`qnn` outside the sherpa-onnx speech recognizers).
+ * - `'runtime_missing'`: `qnn` on a device whose SoC could run the model, but the QNN runtime
+ *   libraries (`libQnnHtp.so`, `libQnnSystem.so`) are not in the app or not usable.
  * - `'os_version'`: the OS is too old (NNAPI below Android API 27, Core ML below iOS 15.1).
- * - `'options_rejected'`: the config file could not be read, or ONNX Runtime rejected its keys.
+ * - `'options_rejected'`: the config file could not be read, or ONNX Runtime rejected its keys
+ *   (for `qnn` in a speech recognizer: any key but `htp_perf_mode`, or a value other than
+ *   `0`, `1`, `true`, `false`).
+ * - `'model_mismatch'`: the model files cannot run on this provider here, read from the files:
+ *   QNN context binaries with a provider other than `qnn`, `qnn` with ONNX files, or QNN context
+ *   binaries for another SoC than the device's (or for a device without a Qualcomm SoC of the
+ *   SDK's table, or binaries whose SoC cannot be verified).
  * - `'create_failed'`: building the engine threw or returned nothing.
  * - `'out_of_memory'`: the process ran out of memory. It ends the list.
  */
@@ -74,8 +85,10 @@ export type ProviderAttemptReason =
   | 'unknown_provider'
   | 'platform'
   | 'not_compiled'
+  | 'runtime_missing'
   | 'os_version'
   | 'options_rejected'
+  | 'model_mismatch'
   | 'create_failed'
   | 'out_of_memory';
 

@@ -658,7 +658,11 @@ struct OnlineQnnPack {
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
     for (const char* b : {"encoder.bin", "decoder.bin", "joiner.bin"}) {
-      std::ofstream(dir / b, std::ios::binary) << "x";
+      // The stub libQnnSystem reports the first 4 bytes as the SoC id: 57 is SM8650.
+      std::ofstream out(dir / b, std::ios::binary);
+      const uint32_t soc = 57;
+      out.write(reinterpret_cast<const char*>(&soc), 4);
+      out << std::string(64, 'x');
     }
     std::ofstream(dir / "tokens.txt") << "<blk> 0\na 1\n";
     if (!info.empty()) std::ofstream(dir / "info.txt") << info;

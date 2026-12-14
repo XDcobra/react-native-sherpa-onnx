@@ -15,7 +15,12 @@
  *   iOS 15.1),
  * - the execution providers ONNX Runtime lists (`not_compiled`),
  * - the config file and a scratch append of the keys on throw-away session
- *   options (`options_rejected`).
+ *   options (`options_rejected`; for `qnn` in a sherpa-onnx engine: only the key
+ *   `htp_perf_mode`),
+ * - the model files (EngineTraits::model): files that only one provider can build
+ *   (QNN context binaries) with another provider, `qnn` on ONNX files, and QNN
+ *   context binaries for another SoC than the device's (`model_mismatch`); the QNN
+ *   runtime libraries missing on a device whose SoC could run them (`runtime_missing`).
  * An attempt that passes is built (`build`, guarded): created, or `failed` /
  * `create_failed`. Out of memory ends the list (`failed` / `out_of_memory`,
  * ProviderLadderResult::out_of_memory).
@@ -32,6 +37,7 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,18 +52,46 @@ namespace sherpa_onnx {
 /** Which layer builds the engine: sherpa-onnx's own session code or the SDK's ONNX Runtime sessions. */
 enum class EngineKind { kSherpa, kOwnSession };
 
+/** What the QNN System API says about the context binaries an engine is about to load. */
+struct QnnTargetFacts {
+  /** `ok`, or why there is no SoC: library_missing, symbol_missing, no_provider (the runtime),
+   *  unreadable_file, info_failed, soc_not_in_binary_info, mixed_soc (the files). */
+  std::string status;
+  std::string detail;
+  /** The SoC of the SDK's table the binaries target ("" when the id is outside the table). */
+  std::string soc;
+  /** The raw Qnn_SocModel_t id, 0 when unknown. */
+  uint32_t soc_id = 0;
+};
+
 /**
- * What the pre-check needs to know about the engine an attempt builds: its kind and
+ * Facts of the model files an attempt loads, read from the files, never from names: the only
+ * provider that can build them, and (for QNN context binaries) what the QNN System API says about
+ * exactly these binaries. Empty for ONNX files (any provider) and for the SDK's own sessions.
+ */
+struct ModelFacts {
+  /** "qnn" for QNN context binaries; "" for ONNX files. */
+  std::string required_provider;
+  /** For required_provider "qnn": reads the binaries' target, at most once, only when the pre-check needs it. */
+  std::function<QnnTargetFacts()> qnn_target;
+};
+
+/**
+ * What the pre-check needs to know about the engine an attempt builds: its kind,
  * whether sherpa-onnx has a QNN implementation for it (offline and online speech
- * recognition, for some model kinds). These are facts of the linked code, not policy.
+ * recognition, for some model kinds), and the facts of its model files. These are
+ * facts of the linked code and the files, not policy.
  */
 struct EngineTraits {
   // NOLINTNEXTLINE(google-explicit-constructor): every engine names its kind.
   EngineTraits(EngineKind k) : kind(k) {}
   EngineTraits(EngineKind k, bool sherpa_qnn_path) : kind(k), qnn(sherpa_qnn_path) {}
+  EngineTraits(EngineKind k, bool sherpa_qnn_path, ModelFacts files)
+      : kind(k), qnn(sherpa_qnn_path), model(std::move(files)) {}
   EngineKind kind;
   /** sherpa-onnx builds this engine with `provider == "qnn"` (without it sherpa-onnx exits or runs cpu). */
   bool qnn = false;
+  ModelFacts model;
 };
 
 inline constexpr std::size_t kMaxProviderMessage = 400;
@@ -73,7 +107,7 @@ struct ProviderAttemptInfo {
   std::string model;
   /** `created`, `unavailable`, `failed`. */
   std::string outcome;
-  /** `unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`, `create_failed`, `out_of_memory`; "" when created. */
+  /** `unknown_provider`, `platform`, `not_compiled`, `runtime_missing`, `os_version`, `options_rejected`, `model_mismatch`, `create_failed`, `out_of_memory`; "" when created. */
   std::string reason;
   /** One line, at most kMaxProviderMessage bytes; "" when none. */
   std::string message;

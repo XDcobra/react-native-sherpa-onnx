@@ -239,6 +239,47 @@ describe('sdkInitError', () => {
       attempts: [],
     });
   });
+
+  it('carries the model facts of the pre-check (QNN pack) as attempt reasons', () => {
+    const raw = {
+      providerAttempts: [
+        {
+          provider: 'qnn',
+          outcome: 'unavailable',
+          reason: 'model_mismatch',
+          message: 'QNN context binaries for SM8650; this device is SM8750',
+          durationMs: 0,
+        },
+        {
+          provider: 'cpu',
+          outcome: 'unavailable',
+          reason: 'model_mismatch',
+          durationMs: 0,
+        },
+      ],
+    };
+    const err = sdkInitError('STT_INIT_FAILED', 'x', raw);
+    expect(err.code).toBe('STT_INIT_FAILED');
+    expect(err.userInfo?.attempts?.map((a) => a.reason)).toEqual([
+      'model_mismatch',
+      'model_mismatch',
+    ]);
+    const missing = sdkInitError('STT_PROVIDER_FAILED', 'x', {
+      providerAttempts: [
+        {
+          provider: 'qnn',
+          outcome: 'unavailable',
+          reason: 'runtime_missing',
+          durationMs: 0,
+        },
+      ],
+    });
+    expect(missing.userInfo).toMatchObject({
+      provider: 'qnn',
+      phase: 'init',
+      attempts: [{ reason: 'runtime_missing' }],
+    });
+  });
 });
 
 describe('error mapping', () => {

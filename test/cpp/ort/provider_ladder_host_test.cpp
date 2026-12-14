@@ -22,6 +22,7 @@
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
+#include "ort/QnnRuntime.h"
 
 namespace fs = std::filesystem;
 using namespace sherpa_onnx;
@@ -73,6 +74,38 @@ HostFacts Ios(int major, int minor = 0) {
   return f;
 }
 
+
+/** A sherpa-onnx engine whose model files are QNN context binaries for SM8650 (System API: ok). */
+EngineTraits QnnPackEngine() {
+  ModelFacts pack;
+  pack.required_provider = "qnn";
+  pack.qnn_target = [] {
+    QnnTargetFacts t;
+    t.status = "ok";
+    t.soc = "SM8650";
+    t.soc_id = 57;
+    return t;
+  };
+  return EngineTraits(EngineKind::kSherpa, true, pack);
+}
+
+/** While alive (and `on`): an SM8650 device and the stub QNN libraries. */
+struct QnnPackScope {
+  bool on;
+  explicit QnnPackScope(bool o) : on(o) {
+    if (!on) return;
+    SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+    HostFacts f = Android(33);
+    f.soc_manufacturer = "QTI";
+    f.soc_model = "SM8650";
+    SetHostFactsForTesting(f);
+  }
+  ~QnnPackScope() {
+    if (!on) return;
+    SetQnnLibrariesForTesting("", "");
+    SetHostFactsForTesting(Android(33));
+  }
+};
 
 // Restores the process-wide test overrides after each test.
 class ProviderLadderTest : public ::testing::Test {
@@ -186,7 +219,10 @@ TEST_F(ProviderLadderTest, AStringIsStrictlyOneAttempt) {
   for (const char* p : {"xnnpack", "nnapi", "qnn"}) {
     Recorder r;
     r.behaviour[p] = "false";
-    const auto res = r.Run(p);
+    // qnn: an engine whose model files are QNN context binaries of this device's SoC.
+    const bool qnn = std::string(p) == "qnn";
+    QnnPackScope scope(qnn);
+    const auto res = qnn ? r.Run(p, QnnPackEngine()) : r.Run(p);
     EXPECT_FALSE(res.ok) << p;
     EXPECT_EQ(r.built, (V{p})) << p;
     ASSERT_EQ(res.attempts.size(), 1u) << p;
@@ -415,10 +451,28 @@ TEST_F(ProviderLadderTest, QnnIsAnOrdinaryPrecheckedAttempt) {
   {
     // QNN in the build and an engine with a QNN implementation: built, nothing else added.
     SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});  // sherpa-onnx's QNN is not ORT's EP
+    // The engine's model files are QNN context binaries for this device's SoC.
+    SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+    HostFacts snapdragon = Android(33);
+    snapdragon.soc_manufacturer = "QTI";
+    snapdragon.soc_model = "SM8650";
+    SetHostFactsForTesting(snapdragon);
+    ModelFacts pack;
+    pack.required_provider = "qnn";
+    pack.qnn_target = [] {
+      QnnTargetFacts t;
+      t.status = "ok";
+      t.soc = "SM8650";
+      return t;
+    };
     Recorder r;
-    const auto res = r.Run("qnn");
+    const auto res = r.Run("qnn", EngineTraits(EngineKind::kSherpa, true, pack));
     EXPECT_TRUE(res.ok);
     EXPECT_EQ(r.built, (V{"qnn"}));
+    // An ONNX model: qnn has nothing to load.
+    Recorder onnx;
+    EXPECT_EQ(Outcomes(onnx.Run("qnn")), (V{"qnn:unavailable/model_mismatch"}));
+    SetQnnLibrariesForTesting("", "");
   }
 }
 
@@ -588,13 +642,33 @@ TEST_F(ProviderLadderTest, SherpaEnginesGetTheEntryAsPassed) {
 }
 
 TEST_F(ProviderLadderTest, SherpaEnginesGetQnnWithoutItsFile) {
-  // sherpa-onnx takes its QNN path only for exactly `qnn`.
+  // sherpa-onnx takes its QNN path only for exactly `qnn`; the file's htp_perf_mode reaches the
+  // engine's qnn_config (QnnEngineOptionsOf), any other key is rejected before anything is built.
+  SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+  HostFacts snapdragon = Android(34);
+  snapdragon.soc_manufacturer = "QTI";
+  snapdragon.soc_model = "SM8650";
+  SetHostFactsForTesting(snapdragon);
+  ModelFacts pack;
+  pack.required_provider = "qnn";
+  pack.qnn_target = [] {
+    QnnTargetFacts t;
+    t.status = "ok";
+    t.soc = "SM8650";
+    return t;
+  };
+  const EngineTraits engine(EngineKind::kSherpa, true, pack);
   TempDir dir;
-  const std::string file = dir.Write("qnn.config", "backend_path=libQnnHtp.so\n");
+  const std::string file = dir.Write("qnn.config", "htp_perf_mode=1\n");
   Recorder r;
-  ASSERT_TRUE(r.Run("qnn:" + file).ok);
+  ASSERT_TRUE(r.Run("qnn:" + file, engine).ok);
   EXPECT_EQ(r.built, (V{"qnn"}));
-  EXPECT_EQ(r.Run("qnn:" + file).attempts[0].provider, "qnn:" + file);
+  EXPECT_EQ(r.Run("qnn:" + file, engine).attempts[0].provider, "qnn:" + file);
+  const std::string ort = dir.Write("ort.config", "backend_path=libQnnHtp.so\n");
+  Recorder rejected;
+  EXPECT_EQ(Outcomes(rejected.Run("qnn:" + ort, engine)), (V{"qnn:" + ort + ":failed/options_rejected"}));
+  EXPECT_TRUE(rejected.built.empty());
+  SetQnnLibrariesForTesting("", "");
 }
 
 // ---- out of memory and device memory ---------------------------------------------
@@ -952,4 +1026,115 @@ TEST(QnnEngineOptions, TheStepCarriesTheFileValue) {
   EXPECT_TRUE(QnnEngineOptionsOf(step).htp_perf_mode);
   spec.ep_options.clear();
   EXPECT_FALSE(QnnEngineOptionsOf(MakeProviderStep(spec, EngineTraits(EngineKind::kSherpa, true))).htp_perf_mode);
+}
+
+// ---- The model files in the pre-check (Q6): model_mismatch, runtime_missing -------------------
+// The matrix {qnn, cpu, xnnpack, nnapi, coreml} x {ONNX model, QNN set} x device x what the QNN
+// System API says about the binaries: exactly one outcome and reason per cell, nothing built
+// unless the cell says created.
+
+namespace {
+
+HostFacts Device(const char* man, const char* model, HostPlatform p = HostPlatform::kAndroid) {
+  HostFacts f;
+  f.platform = p;
+  if (p == HostPlatform::kAndroid) f.android_api = 34;
+  if (p == HostPlatform::kIos) f.os_major = 17;
+  f.soc_manufacturer = man;
+  f.soc_model = model;
+  return f;
+}
+
+ModelFacts QnnSet(const std::string& status, const std::string& soc, int* reads) {
+  ModelFacts m;
+  m.required_provider = "qnn";
+  m.qnn_target = [status, soc, reads] {
+    ++*reads;
+    QnnTargetFacts t;
+    t.status = status;
+    t.soc = soc;
+    t.soc_id = soc == "SM8650" ? 57 : soc == "SM8750" ? 69 : 0;
+    return t;
+  };
+  return m;
+}
+
+std::string Cell(const std::string& provider, const ModelFacts& model) {
+  Recorder r;
+  const auto res = r.Run(provider, EngineTraits(EngineKind::kSherpa, true, model));
+  const auto& a = res.attempts.at(0);
+  return a.outcome + (a.reason.empty() ? "" : "/" + a.reason);
+}
+
+}  // namespace
+
+TEST_F(ProviderLadderTest, ModelFilesDecideBeforeAnythingIsBuilt) {
+  SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+  const HostFacts snapdragon = Device("QTI", "SM8650");
+  const HostFacts otherSoc = Device("QTI", "SM8750");
+  const HostFacts unisoc = Device("Spreadtrum", "SC9863A");
+  const HostFacts noSoc = Device("", "");
+  const HostFacts ios = Device("", "", HostPlatform::kIos);
+  int reads = 0;
+
+  struct Row {
+    HostFacts host;
+    std::string status;  // what the System API says ("" = ONNX model)
+    std::string qnn, cpu, xnnpack, nnapi, coreml;
+  };
+  const std::string M = "unavailable/model_mismatch";
+  const std::vector<Row> rows = {
+      // ONNX model: qnn is a mismatch where it gets that far; the others as before.
+      {snapdragon, "", M, "created", "created", "created", "unavailable/platform"},
+      {ios, "", "unavailable/platform", "created", "created", "unavailable/platform", "created"},
+      // QNN set: only qnn, and only on the SoC the binaries name, with the runtime there.
+      {snapdragon, "ok", "created", M, M, M, M},
+      {otherSoc, "ok", M, M, M, M, M},
+      {unisoc, "ok", M, M, M, M, M},
+      {noSoc, "ok", M, M, M, M, M},
+      {ios, "ok", "unavailable/platform", M, M, M, M},
+      {snapdragon, "library_missing", "unavailable/runtime_missing", M, M, M, M},
+      {snapdragon, "symbol_missing", "unavailable/runtime_missing", M, M, M, M},
+      {unisoc, "library_missing", M, M, M, M, M},  // not eligible: no library needed to say no
+      {snapdragon, "mixed_soc", M, M, M, M, M},
+      {snapdragon, "soc_not_in_binary_info", M, M, M, M, M},
+      {snapdragon, "info_failed", M, M, M, M, M},
+  };
+  for (const Row& row : rows) {
+    SetHostFactsForTesting(row.host);
+    const ModelFacts model = row.status.empty() ? ModelFacts{} : QnnSet(row.status, "SM8650", &reads);
+    const std::string label = row.host.soc_model + "/" + (row.status.empty() ? "onnx" : row.status);
+    EXPECT_EQ(Cell("qnn", model), row.qnn) << label;
+    EXPECT_EQ(Cell("cpu", model), row.cpu) << label;
+    EXPECT_EQ(Cell("xnnpack", model), row.xnnpack) << label;
+    EXPECT_EQ(Cell("nnapi", model), row.nnapi) << label;
+    EXPECT_EQ(Cell("coreml", model), row.coreml) << label;
+  }
+  SetQnnLibrariesForTesting("", "");
+}
+
+TEST_F(ProviderLadderTest, TheBinariesAreReadOnlyWhenTheQnnRulesNeedThem) {
+  SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+  int reads = 0;
+  SetHostFactsForTesting(Device("Spreadtrum", "SC9863A"));
+  Cell("qnn", QnnSet("ok", "SM8650", &reads));
+  Cell("cpu", QnnSet("ok", "SM8650", &reads));
+  EXPECT_EQ(reads, 0);  // a device that cannot run QNN and a cpu attempt read nothing
+  SetHostFactsForTesting(Device("QTI", "SM8650"));
+  Cell("qnn", QnnSet("ok", "SM8650", &reads));
+  EXPECT_EQ(reads, 1);
+  SetQnnLibrariesForTesting("", "");
+}
+
+TEST_F(ProviderLadderTest, QnnPackWithCpuFallbackEndsAsInitFailed) {
+  SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+  SetHostFactsForTesting(Device("QTI", "SM8750"));
+  int reads = 0;
+  Recorder r;
+  const auto res = r.Run("qnn\ncpu", EngineTraits(EngineKind::kSherpa, true, QnnSet("ok", "SM8650", &reads)));
+  EXPECT_EQ(Outcomes(res), (V{"qnn:unavailable/model_mismatch", "cpu:unavailable/model_mismatch"}));
+  EXPECT_TRUE(r.built.empty());
+  EXPECT_FALSE(res.provider_failed);  // the last attempt was cpu: <MODULE>_INIT_FAILED
+  EXPECT_NE(res.ReportJson().find("\"kind\":\"init_failed\""), std::string::npos);
+  SetQnnLibrariesForTesting("", "");
 }

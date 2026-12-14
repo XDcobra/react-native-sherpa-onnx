@@ -1,10 +1,13 @@
 #include "sherpa-onnx-stt-qnn-config.h"
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "ort/QnnRuntime.h"
 #include "sherpa-onnx-stt-qnn.h"
+#include "sherpa-onnx-qnn-binary-info.h"
 
 namespace sherpaonnx {
 
@@ -63,6 +66,29 @@ void ApplyQnnModelConfig(OnlineSttModelKind kind, const SttQnnPaths& qnn,
     if (qnn.Empty() || q == nullptr) return;
     Fill(q, OnlineSttQnnRoles(kind), qnn);
     if (kind == OnlineSttModelKind::kNemoTransducer) config->model_type = "nemo_transducer";
+}
+
+sherpa_onnx::ModelFacts SttQnnModelFacts(const std::vector<SttQnnRole>& roles, const SttQnnPaths& qnn) {
+    sherpa_onnx::ModelFacts facts;
+    if (qnn.Empty()) return facts;
+    facts.required_provider = "qnn";
+    const std::vector<std::string> binaries = SttQnnContextBinaries(roles, qnn);
+    auto cache = std::make_shared<std::optional<sherpa_onnx::QnnTargetFacts>>();
+    facts.qnn_target = [binaries, cache]() {
+        if (!*cache) {
+            const model_detect::QnnBinariesTarget t = model_detect::ReadQnnBinariesTarget(binaries);
+            sherpa_onnx::QnnTargetFacts f;
+            f.status = t.status;
+            f.detail = t.detail;
+            if (t.socModelId) {
+                f.soc_id = *t.socModelId;
+                if (const sherpa_onnx::QnnSoc* soc = sherpa_onnx::FindQnnSocById(*t.socModelId)) f.soc = soc->name;
+            }
+            *cache = f;
+        }
+        return **cache;
+    };
+    return facts;
 }
 
 void SetQnnHtpPerfMode(SttModelKind kind, bool on, sherpa_onnx::cxx::OfflineModelConfig* config) {

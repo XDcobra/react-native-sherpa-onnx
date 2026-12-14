@@ -140,10 +140,11 @@ namespace {
  * Sets the result's report, error, error code and provider; returns whether one was created.
  */
 bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, SttModelKind kind,
-                             bool qnnSet, const std::optional<std::string>& provider,
+                             const SttQnnPaths& qnn, const std::optional<std::string>& provider,
                              std::optional<sherpa_onnx::cxx::OfflineRecognizer>& recognizerOut,
                              SttInitializeResult& result, const char* logWhat) {
     const std::string requestedProvider = provider.value_or("cpu");
+    const bool qnnSet = !qnn.Empty();
     try {
         const auto ladder = sherpa_onnx::RunProviderLadder(
             requestedProvider, "stt",
@@ -171,7 +172,8 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
                 recognizerOut = std::move(created);
                 return true;
             },
-            sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, SttHasQnnPath(kind)));
+            sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, SttHasQnnPath(kind),
+                                      SttQnnModelFacts(SttQnnRoles(kind), qnn)));
         result.providerReport = ladder.ReportJson();
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
@@ -278,8 +280,7 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
              config.model_config.cohere_transcribe.language.c_str());
     }
 
-    if (!CreateOfflineRecognizer(config, kind, !paths.qnn.Empty(), provider, pImpl->recognizer, result,
-                                 logWhat)) {
+    if (!CreateOfflineRecognizer(config, kind, paths.qnn, provider, pImpl->recognizer, result, logWhat)) {
         return result;
     }
     pImpl->executionProvider = result.executionProvider;

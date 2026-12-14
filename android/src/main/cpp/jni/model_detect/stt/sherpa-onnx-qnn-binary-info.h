@@ -43,6 +43,17 @@ QnnBinaryInfo ReadQnnBinaryInfo(const std::string& path);
 /** The same for several binaries, loading the library and the interface once. */
 std::vector<QnnBinaryInfo> ReadQnnBinaryInfos(const std::vector<std::string>& paths);
 
+/** What several binaries say together: one SoC id when every binary states the same. */
+struct QnnBinariesTarget {
+    /** "ok"; "mixed_soc" when the binaries disagree; else the first failure's status. */
+    std::string status = "library_missing";
+    std::string detail;
+    std::optional<uint32_t> socModelId;  // when status == "ok"
+};
+
+/** ReadQnnBinaryInfos of `paths`, combined (the one rule of the pack info and the pre-check). */
+QnnBinariesTarget ReadQnnBinariesTarget(const std::vector<std::string>& paths);
+
 /** Test hook: the library to load instead of kQnnSystemLibrary (a stub, in host tests). "" restores it. */
 void SetQnnSystemLibraryForTesting(const std::string& name);
 

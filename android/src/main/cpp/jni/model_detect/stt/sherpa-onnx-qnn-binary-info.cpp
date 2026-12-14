@@ -195,6 +195,38 @@ std::vector<QnnBinaryInfo> ReadQnnBinaryInfos(const std::vector<std::string>& pa
 
 QnnBinaryInfo ReadQnnBinaryInfo(const std::string& path) { return ReadQnnBinaryInfos({path})[0]; }
 
+QnnBinariesTarget ReadQnnBinariesTarget(const std::vector<std::string>& paths) {
+    QnnBinariesTarget out;
+    std::optional<uint32_t> id;
+    std::string status, detail;
+    bool mixed = false;
+    // One library load and one interface lookup for all binaries.
+    for (const QnnBinaryInfo& b : ReadQnnBinaryInfos(paths)) {
+        if (b.status != "ok" || !b.socModelId) {
+            if (status.empty()) {
+                status = b.status == "ok" ? "info_failed" : b.status;
+                detail = b.detail;
+            }
+            continue;
+        }
+        if (!id) {
+            id = b.socModelId;
+        } else if (*id != *b.socModelId) {
+            mixed = true;
+        }
+    }
+    if (mixed) {
+        out.status = "mixed_soc";
+    } else if (id && status.empty()) {
+        out.status = "ok";
+        out.socModelId = id;
+    } else {
+        out.status = status.empty() ? "info_failed" : status;
+        out.detail = detail;
+    }
+    return out;
+}
+
 }  // namespace model_detect
 }  // namespace sherpaonnx
 

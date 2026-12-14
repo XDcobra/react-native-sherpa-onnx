@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ort/OrtProviderLog.h"
+#include "ort/QnnRuntime.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -95,6 +96,77 @@ void AppendJsonString(std::string* out, const std::string& raw) {
     }
   }
   out->push_back('"');
+}
+
+PrecheckResult Mismatch(std::string message) {
+  return Unavailable("model_mismatch", std::move(message));
+}
+
+/** Why the device cannot run any QNN context binary: its SoC is not one of the table. */
+std::string DeviceSocDescription(const HostFacts& host) {
+  if (host.soc_model.empty() || host.soc_manufacturer.empty()) {
+    return "this device reports no SoC model (Android below 12)";
+  }
+  std::string d = "this device is " + host.soc_manufacturer + " " + host.soc_model;
+  if (!IsQualcommSocManufacturer(host.soc_manufacturer)) return d + ", not a Qualcomm SoC";
+  return d + ", a Qualcomm SoC outside the SDK's QNN table";
+}
+
+// The QNN rules (see the file comment), in this order: platform, the engine has a QNN path,
+// the file's keys, the model is QNN context binaries, the device has a SoC of the table, the
+// runtime libraries are there, the binaries' SoC (QNN System API) is the device's.
+PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine, const HostFacts& host) {
+  // sherpa-onnx runs QNN through its own QNN code (not ONNX Runtime's EP), for some
+  // engines only; elsewhere it exits the process or runs cpu. The SDK adds no QNN.
+  if (host.platform != HostPlatform::kAndroid) {
+    return Unavailable("platform", "QNN is for Android only, not " + PlatformName(host.platform));
+  }
+  if (engine.kind == EngineKind::kOwnSession) {
+    return Unavailable("not_compiled", "The SDK's own sessions have no QNN path");
+  }
+  if (!engine.qnn) {
+    return Unavailable("not_compiled",
+                       "sherpa-onnx has no QNN implementation for this engine and model");
+  }
+  std::string error;
+  if (!ParseQnnEngineOptions(spec.ep_options, spec.session_keys, nullptr, &error)) {
+    return Rejected(error);
+  }
+  if (engine.model.required_provider != "qnn") {
+    return Mismatch("Provider qnn needs QNN context binaries; these model files are ONNX");
+  }
+  if (host.soc.empty()) {
+    return Mismatch("QNN context binaries need a Qualcomm SoC with an HTP; " + DeviceSocDescription(host));
+  }
+  const QnnTargetFacts target = engine.model.qnn_target ? engine.model.qnn_target() : QnnTargetFacts{};
+  if (target.status == "library_missing" || target.status == "symbol_missing" ||
+      target.status == "no_provider") {
+    return Unavailable("runtime_missing", "The QNN runtime is not usable in this app (" + QnnSystemLibrary() +
+                                              ": " + target.detail + ")");
+  }
+  std::string load_error;
+  if (!PinQnnLibrary(QnnBackendLibrary(), &load_error)) {
+    return Unavailable("runtime_missing",
+                       "The QNN runtime is not usable in this app (" + QnnBackendLibrary() + ": " + load_error + ")");
+  }
+  if (target.status == "mixed_soc") {
+    return Mismatch("The QNN context binaries target different SoCs");
+  }
+  if (target.status == "soc_not_in_binary_info") {
+    return Mismatch("Cannot verify the SoC of the QNN context binaries: their binary info states none (" +
+                    target.detail + ")");
+  }
+  if (target.status != "ok") {
+    return Mismatch("The QNN runtime cannot read these context binaries (" + target.status +
+                    (target.detail.empty() ? "" : ": " + target.detail) + ")");
+  }
+  if (target.soc != host.soc) {
+    const std::string pack = target.soc.empty() ? "SoC id " + std::to_string(target.soc_id) +
+                                                      " (outside the SDK's QNN table)"
+                                                : target.soc;
+    return Mismatch("QNN context binaries for " + pack + "; this device is " + host.soc);
+  }
+  return PrecheckResult{};
 }
 
 }  // namespace
@@ -221,24 +293,16 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& en
   // Every provider's file is checked, cpu's too: sherpa-onnx exits the process on an
   // unreadable `<name>:<file>` or an empty path (`cpu:`).
   if (!spec.error.empty()) return Rejected(spec.error);
+  // Model files only one provider can build (QNN context binaries): every other provider.
+  const std::string& required = engine.model.required_provider;
+  if (!required.empty() && name != required) {
+    return Unavailable("model_mismatch", "These model files are QNN context binaries; only provider " +
+                                             required + " can load them, not " + name);
+  }
   if (name == "cpu") return PrecheckResult{};
 
   const HostFacts host = CurrentHostFacts();
-  if (name == "qnn") {
-    // sherpa-onnx runs QNN through its own QNN code (not ONNX Runtime's EP), for some
-    // engines only; elsewhere it exits the process or runs cpu. The SDK adds no QNN.
-    if (host.platform != HostPlatform::kAndroid) {
-      return Unavailable("platform", "QNN is for Android only, not " + PlatformName(host.platform));
-    }
-    if (engine.kind == EngineKind::kOwnSession) {
-      return Unavailable("not_compiled", "The SDK's own sessions have no QNN path");
-    }
-    if (!engine.qnn) {
-      return Unavailable("not_compiled",
-                         "sherpa-onnx has no QNN implementation for this engine and model");
-    }
-    return PrecheckResult{};
-  }
+  if (name == "qnn") return PrecheckQnn(spec, engine, host);
   if (name == "coreml") {
     if (!IsApple(host.platform)) {
       return Unavailable("platform", "Core ML is for Apple platforms only, not " +
