@@ -1,3 +1,4 @@
+import SherpaOnnx from '../NativeSherpaOnnx';
 import { sdkError } from '../sdkError';
 
 /** The live pipeline an engine runs: the shared pipeline handle. */
@@ -21,6 +22,25 @@ export type EngineLifecycle = {
    * it), so `destroyOnce()` can stop it. Returns `handle`.
    */
   trackPipeline<T extends TrackedPipeline>(handle: T): T;
+  /**
+   * Starts a live pipeline with the busy check: rejects with `code`
+   * (`<MODULE>_PIPELINE_ALREADY_RUNNING`) while this engine's last pipeline still runs or
+   * another start is in flight, without a native call for the second start. The slot is taken
+   * synchronously, before the status of the last pipeline is awaited; `start` runs when the
+   * engine is free, its handle is tracked, and the slot is given back when `start` settles.
+   * A status call that rejects with a `*_PIPELINE_NOT_FOUND` code counts as not running.
+   */
+  startPipeline<T extends TrackedPipeline>(
+    options: {
+      /** The module's `<MODULE>_PIPELINE_ALREADY_RUNNING` catalog code. */
+      code: string;
+      /** What the message calls the pipeline, for example `STT`. */
+      label: string;
+      /** Status of the pipeline. Default: the shared `getStreamingPipelineStatus`. */
+      getStatus?: (pipelineId: string) => Promise<{ isRunning: boolean }>;
+    },
+    start: () => Promise<T>
+  ): Promise<T>;
   /**
    * Destroys the engine once. New calls throw from now on; the active pipeline is stopped first
    * (a stop that fails because the pipeline is already gone is ignored), then `destroyNative`
@@ -46,8 +66,12 @@ export function createEngineLifecycle(options: {
   let destroyed = false;
   let destroyPromise: Promise<void> | undefined;
   let active: TrackedPipeline | null = null;
+  let starting = false;
 
-  return {
+  const alreadyRunning = (code: string, what: string) =>
+    sdkError(code, `${what} pipeline already running for engine ${instanceId}`);
+
+  const lifecycle: EngineLifecycle = {
     instanceId,
     get destroyed() {
       return destroyed;
@@ -67,12 +91,48 @@ export function createEngineLifecycle(options: {
       return active?.pipelineId ?? null;
     },
     trackPipeline(handle) {
+      if (destroyed) {
+        // The engine was destroyed while this pipeline started: nothing would stop it later.
+        handle.stop().catch(() => undefined);
+        return handle;
+      }
       active = handle;
       const clear = () => {
         if (active === handle) active = null;
       };
       handle.completed.then(clear, clear);
       return handle;
+    },
+    async startPipeline(startOptions, start) {
+      if (starting) throw alreadyRunning(startOptions.code, startOptions.label);
+      starting = true;
+      try {
+        const last = active;
+        if (last) {
+          let running = true;
+          try {
+            const getStatus =
+              startOptions.getStatus ??
+              ((id: string) => SherpaOnnx.getStreamingPipelineStatus(id));
+            running = (await getStatus(last.pipelineId)).isRunning;
+          } catch (error) {
+            const code = (error as { code?: unknown } | null)?.code;
+            if (
+              typeof code !== 'string' ||
+              !code.endsWith('PIPELINE_NOT_FOUND')
+            ) {
+              throw error;
+            }
+            running = false;
+          }
+          if (running)
+            throw alreadyRunning(startOptions.code, startOptions.label);
+          if (active === last) active = null;
+        }
+        return lifecycle.trackPipeline(await start());
+      } finally {
+        starting = false;
+      }
     },
     destroyOnce(destroyNative) {
       if (destroyPromise === undefined) {
@@ -99,6 +159,7 @@ export function createEngineLifecycle(options: {
       return destroyPromise;
     },
   };
+  return lifecycle;
 }
 
 /** @internal one style for instance ids: `${prefix}_${n}`, counting per prefix owner. */

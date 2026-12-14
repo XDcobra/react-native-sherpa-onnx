@@ -19,7 +19,6 @@ import { detachSegmentationEngine } from '../../segment';
 import { createStreamingPipelineCompletionPromise } from '../../audiobuffer/streamingPipelineCompletion';
 import { resetFinishedStreamingPipelinesForTests } from '../../audiobuffer/streamingPipelineControl';
 import {
-  assertNoActivePipeline,
   createLivePipelineHandle,
   type CreateLivePipelineHandleOptions,
 } from '../pipelineHandle';
@@ -61,7 +60,7 @@ describe('createLivePipelineHandle: the attached engine is detached once', () =>
   it.each([
     ['completed', true],
     ['outputFinalized', true],
-    ['stopped', true],
+    ['stopped', false],
   ])('after a natural completion (%s)', async (reason, flushFinal) => {
     const { handle, settle } = startHandle();
     settle.resolve(reason);
@@ -88,17 +87,34 @@ describe('createLivePipelineHandle: the attached engine is detached once', () =>
     expect(detach).toHaveBeenCalledWith('eng1', { flushFinal: false });
   });
 
-  it('after a successful stop()', async () => {
+  it('after a successful stop(), which waits for the completion and cancels without a final flush', async () => {
     const { handle, settle } = startHandle();
-    await handle.stop();
+    let stopped = false;
+    const stopping = handle.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
     expect(native.stopStreamingPipeline).toHaveBeenCalledWith('p1');
-    expect(detach).toHaveBeenCalledTimes(1);
-    expect(detach).toHaveBeenCalledWith('eng1', { flushFinal: true });
-    // The native completion that follows does not detach again.
+    // The native stop resolved, the completion has not arrived: nothing is cleaned up yet.
+    expect(stopped).toBe(false);
+    expect(detach).not.toHaveBeenCalled();
     settle.resolve('stopped');
+    await stopping;
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(detach).toHaveBeenCalledWith('eng1', { flushFinal: false });
     await handle.completed;
     await handle.stop();
     expect(detach).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a successful stop() whose completion is an error', async () => {
+    const { handle, settle } = startHandle();
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    settle.reject(new Error('late failure'));
+    await expect(stopping).resolves.toBeUndefined();
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(detach).toHaveBeenCalledWith('eng1', { flushFinal: false });
   });
 
   it('after a failed stop(), which still rejects', async () => {
@@ -111,8 +127,11 @@ describe('createLivePipelineHandle: the attached engine is detached once', () =>
 
   it('does not let a failing detach mask the stop', async () => {
     detach.mockRejectedValueOnce(new Error('detach failed'));
-    const { handle } = startHandle();
-    await expect(handle.stop()).resolves.toBeUndefined();
+    const { handle, settle } = startHandle();
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    settle.resolve('stopped');
+    await expect(stopping).resolves.toBeUndefined();
   });
 
   it('does nothing without an attached engine', async () => {
@@ -121,8 +140,10 @@ describe('createLivePipelineHandle: the attached engine is detached once', () =>
       pipelineId: 'p1',
       attachedEngineId: undefined,
     });
-    await handle.stop();
-    settle.resolve('completed');
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    settle.resolve('stopped');
+    await stopping;
     await handle.completed;
     expect(detach).not.toHaveBeenCalled();
   });
@@ -147,51 +168,5 @@ describe('createLivePipelineHandle: the attached engine is detached once', () =>
     await new Promise((resolve) => setTimeout(resolve, 5));
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
-  });
-});
-
-describe('assertNoActivePipeline', () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it('asks for the status only when the engine has a pipeline', async () => {
-    await assertNoActivePipeline({
-      code: 'STT_PIPELINE_ALREADY_RUNNING',
-      instanceId: 'inst',
-      activePipelineId: null,
-      label: 'STT',
-    });
-    expect(native.getStreamingPipelineStatus).not.toHaveBeenCalled();
-  });
-
-  it('rejects with the coded error while the pipeline runs', async () => {
-    native.getStreamingPipelineStatus!.mockResolvedValueOnce({
-      isRunning: true,
-    });
-    await expect(
-      assertNoActivePipeline({
-        code: 'STT_PIPELINE_ALREADY_RUNNING',
-        instanceId: 'inst',
-        activePipelineId: 'p1',
-        label: 'STT',
-      })
-    ).rejects.toMatchObject({
-      code: 'STT_PIPELINE_ALREADY_RUNNING',
-      message:
-        'STT_PIPELINE_ALREADY_RUNNING: STT pipeline already running for engine inst',
-    });
-  });
-
-  it('resolves when the pipeline ended', async () => {
-    native.getStreamingPipelineStatus!.mockResolvedValueOnce({
-      isRunning: false,
-    });
-    await expect(
-      assertNoActivePipeline({
-        code: 'STT_PIPELINE_ALREADY_RUNNING',
-        instanceId: 'inst',
-        activePipelineId: 'p1',
-        label: 'STT',
-      })
-    ).resolves.toBeUndefined();
   });
 });

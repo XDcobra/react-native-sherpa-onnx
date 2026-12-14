@@ -84,7 +84,8 @@ describe('VAD live pipeline errors', () => {
 
   it('settles completed after stop() with the worker summary that follows the native completion', async () => {
     const { instanceId, handle } = await startLive();
-    await handle.stop();
+    // The stop waits for the completion, which waits for the worker's summary.
+    const stopping = handle.stop();
     // Speech-state and error vadEvents are dropped after stop(); the summary is still taken.
     emit({
       type: 'pipeline.error',
@@ -126,6 +127,7 @@ describe('VAD live pipeline errors', () => {
       segmentCount: 1,
       speechDurationUs: 320000,
     });
+    await stopping;
     expect(mockListeners.some((l) => l.name === 'vadEvent')).toBe(false);
   });
 
@@ -133,7 +135,7 @@ describe('VAD live pipeline errors', () => {
     jest.useFakeTimers();
     try {
       const { handle } = await startLive();
-      await handle.stop();
+      const stopping = handle.stop();
       emit(
         {
           pipelineId: 'vad-p1',
@@ -156,6 +158,7 @@ describe('VAD live pipeline errors', () => {
         segmentCount: 0,
         speechDurationUs: 0,
       });
+      await stopping;
     } finally {
       jest.useRealTimers();
     }

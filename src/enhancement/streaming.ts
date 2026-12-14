@@ -180,7 +180,7 @@ export async function createStreamingEnhancement<
       } catch (err) {
         if (attachedSegmentationEngineId) {
           await detachSegmentationEngine(attachedSegmentationEngineId, {
-            flushFinal: true,
+            flushFinal: false,
           }).catch(() => undefined);
         }
         throw err;

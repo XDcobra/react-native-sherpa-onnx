@@ -234,7 +234,9 @@ describe('offline punctuation live overload', () => {
       },
     })) as unknown as PunctuationPipelineHandle;
 
-    await handle.stop();
+    const stopping = handle.stop();
+    completionResolve?.({ reason: 'stopped' });
+    await stopping;
     expect(mockNative.stopStreamingPipeline).toHaveBeenCalledWith(
       'punc_pipe_1'
     );

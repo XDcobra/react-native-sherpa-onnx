@@ -2,10 +2,7 @@ import {
   createInstanceIdFactory,
   createEngineLifecycle,
 } from '../engine/engineLifecycle';
-import {
-  createLivePipelineHandle,
-  assertNoActivePipeline,
-} from '../livePipeline/pipelineHandle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
@@ -230,69 +227,65 @@ export async function createKws(
     ): Promise<StreamingPipelineHandle & { instanceId: string }> {
       guard();
 
-      await assertNoActivePipeline({
-        code: KwsErrorCode.PIPELINE_ALREADY_RUNNING,
-        instanceId,
-        activePipelineId: lifecycle.activePipelineId,
-        label: 'Keyword spotting',
-      });
+      return lifecycle.startPipeline(
+        {
+          code: KwsErrorCode.PIPELINE_ALREADY_RUNNING,
+          label: 'Keyword spotting',
+        },
+        async () => {
+          const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
+          const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
 
-      const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
-      const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
+          const sessionKeywords =
+            pipelineOptions?.keywords?.trim() || keywordsPathOverride;
+          const started = await SherpaOnnx.startKwsPipeline(
+            instanceId,
+            audioInLiveBufferId,
+            textOutLiveBufferId,
+            pipelineOptions?.chunkSize,
+            sessionKeywords
+          );
+          logKwsPipelineStart({
+            pipelineId: started.pipelineId,
+            chunkSize: pipelineOptions?.chunkSize,
+            audioInLiveBufferId,
+            textOutLiveBufferId,
+          });
 
-      const sessionKeywords =
-        pipelineOptions?.keywords?.trim() || keywordsPathOverride;
-      const started = await SherpaOnnx.startKwsPipeline(
-        instanceId,
-        audioInLiveBufferId,
-        textOutLiveBufferId,
-        pipelineOptions?.chunkSize,
-        sessionKeywords
-      );
-      logKwsPipelineStart({
-        pipelineId: started.pipelineId,
-        chunkSize: pipelineOptions?.chunkSize,
-        audioInLiveBufferId,
-        textOutLiveBufferId,
-      });
-
-      let unsubscribeKeyword: (() => void) | null = null;
-      if (pipelineOptions?.onKeyword) {
-        const onKeyword = pipelineOptions.onKeyword;
-        unsubscribeKeyword = subscribeLiveTextBufferEvents(
-          textOutLiveBufferId,
-          {
-            onSegment: (event) => {
-              readLiveTextSegment(event, {
-                includeTokens: true,
-                includeTimestamps: true,
-                includeMeta: true,
-              })
-                .then((segment) => {
-                  if (!segment) return;
-                  const mapped = mapSegmentToKeywordDetection(event, segment);
-                  if (mapped) {
-                    onKeyword(mapped);
-                  }
-                })
-                .catch(() => undefined);
-            },
+          let unsubscribeKeyword: (() => void) | null = null;
+          if (pipelineOptions?.onKeyword) {
+            const onKeyword = pipelineOptions.onKeyword;
+            unsubscribeKeyword = subscribeLiveTextBufferEvents(
+              textOutLiveBufferId,
+              {
+                onSegment: (event) => {
+                  readLiveTextSegment(event, {
+                    includeTokens: true,
+                    includeTimestamps: true,
+                    includeMeta: true,
+                  })
+                    .then((segment) => {
+                      if (!segment) return;
+                      const mapped = mapSegmentToKeywordDetection(
+                        event,
+                        segment
+                      );
+                      if (mapped) {
+                        onKeyword(mapped);
+                      }
+                    })
+                    .catch(() => undefined);
+                },
+              }
+            );
           }
-        );
-      }
 
-      const pipelineId = started.pipelineId;
-      return lifecycle.trackPipeline(
-        createLivePipelineHandle({
-          instanceId,
-          pipelineId,
-          removeListeners: unsubscribeKeyword ? [unsubscribeKeyword] : [],
-          beforeFlush: () => {
-            if (typeof __DEV__ !== 'undefined' && __DEV__) {
-              console.log('[SherpaOnnx:kws] flush', { pipelineId });
-            }
-          },
-        })
+          return createLivePipelineHandle({
+            instanceId,
+            pipelineId: started.pipelineId,
+            removeListeners: unsubscribeKeyword ? [unsubscribeKeyword] : [],
+          });
+        }
       );
     },
 

@@ -90,28 +90,77 @@ describe('engine lifecycle parity', () => {
     }
   });
 
-  it('stops the live pipeline of the engines that start one on destroy', () => {
-    const withPipelines = [
-      'stt/index.ts',
-      'stt/streaming.ts',
-      'tts/index.ts',
-      'punctuation/offline.ts',
-      'punctuation/streaming.ts',
-      'enhancement/index.ts',
-      'enhancement/streaming.ts',
-      'separation/index.ts',
-      'language-identification/createLanguageId.ts',
-      'audio-tagging/createAudioTagging.ts',
-      'speaker-identification/index.ts',
-      'kws/createKws.ts',
-      'diarization/streaming.ts',
-      'vad/engine.ts',
-    ];
-    for (const file of withPipelines) {
-      expect({
-        file,
-        tracked: /\blifecycle\.trackPipeline\(/.test(read(file)),
-      }).toEqual({ file, tracked: true });
+  it('tracks every live start path through the engine lifecycle', () => {
+    // file -> the call(s) that start a live pipeline; each must sit inside the argument list of
+    // lifecycle.trackPipeline(...) or lifecycle.startPipeline(...).
+    const starts: Record<string, RegExp[]> = {
+      'stt/index.ts': [/\btranscribeLiveOverload\(/],
+      'tts/index.ts': [/\bsynthesizeLiveOverload\(/],
+      'punctuation/offline.ts': [/\bpunctuateLiveOverload\(/],
+      'enhancement/index.ts': [/\benhanceLiveOverload\(/],
+      'enhancement/streaming.ts': [/\bcreateLivePipelineHandle\(/],
+      'punctuation/streaming.ts': [/\bcreateLivePipelineHandle\(/],
+      'separation/index.ts': [/\bseparateLiveOverload\(/],
+      'language-identification/createLanguageId.ts': [
+        /\bidentifyLiveOverload\(/,
+      ],
+      'audio-tagging/createAudioTagging.ts': [/\btagLiveOverload\(/],
+      'speaker-identification/index.ts': [/await labelLiveSegments\(/],
+      'diarization/streaming.ts': [/\bcreateLivePipelineHandle\(/],
+      'stt/streaming.ts': [/\bSherpaOnnx\.startSttPipeline\(/],
+      'kws/createKws.ts': [/\bSherpaOnnx\.startKwsPipeline\(/],
+      'vad/engine.ts': [/\bSherpaOnnx\.startVadPipeline\(/],
+    };
+    const wrapper =
+      /\blifecycle\.(?:trackPipeline|startPipeline)(?:<[^>]*>)?\(/g;
+    const enclosed = (text: string, at: number): boolean => {
+      for (const m of text.matchAll(wrapper)) {
+        const open = m.index! + m[0].length - 1;
+        if (open > at) break;
+        let depth = 0;
+        for (let i = open; i < text.length; i++) {
+          if (text[i] === '(') depth++;
+          else if (text[i] === ')' && --depth === 0) {
+            if (i > at) return true;
+            break;
+          }
+        }
+      }
+      return false;
+    };
+    for (const [file, patterns] of Object.entries(starts)) {
+      const text = read(file);
+      for (const pattern of patterns) {
+        const global = new RegExp(pattern.source, 'g');
+        // Calls, not the definition of the helper.
+        const calls = [...text.matchAll(global)].filter(
+          (m) => !/function\s+$/.test(text.slice(0, m.index))
+        );
+        expect({
+          file,
+          pattern: String(pattern),
+          calls: calls.length > 0,
+        }).toEqual({ file, pattern: String(pattern), calls: true });
+        for (const call of calls) {
+          expect({
+            file,
+            pattern: String(pattern),
+            tracked: enclosed(text, call.index!),
+          }).toEqual({ file, pattern: String(pattern), tracked: true });
+        }
+      }
     }
+  });
+
+  it('bans a hand-written destroyed flag under any name', () => {
+    const offenders = sources().filter(
+      (rel) =>
+        rel !== 'engine/engineLifecycle.ts' &&
+        !(rel in OWN_DESTROY_FLAG) &&
+        /\b(?:let|var|private|readonly)\s+_?\w*(?:destroyed|released)\w*\b|\bthis\.\w*(?:destroyed|released)\w*\s*=/i.test(
+          read(rel)
+        )
+    );
+    expect(offenders).toEqual([]);
   });
 });

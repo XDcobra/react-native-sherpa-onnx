@@ -150,12 +150,7 @@ async function separateLiveOverload(
     throw err;
   }
 
-  const handle = createLivePipelineHandle({
-    instanceId,
-    pipelineId,
-    attachedEngineId: attached.engineId,
-  });
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     const stem0OutId = outIds[0];
@@ -163,11 +158,16 @@ async function separateLiveOverload(
       const unsub = subscribeLiveAudioBufferEvents(stem0OutId, {
         onSegment: (event) => cb(liveAudioNotifyToSpeechSegment(event)),
       });
-      handle.completed.then(unsub, unsub);
+      removeListeners.push(unsub);
     }
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 function readNonEmptyPath(value: unknown): string | undefined {

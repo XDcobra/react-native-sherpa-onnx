@@ -105,6 +105,19 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
     resetFinishedStreamingPipelinesForTests();
     jest.clearAllMocks();
     emitter = new NativeEventEmitter();
+    // Like native: the stop resolves first, the completion (reason 'stopped') follows.
+    native.stopStreamingPipeline.mockImplementation(async (pipelineId) => {
+      setTimeout(
+        () =>
+          emitter.emit('streamingPipelineCompleted', {
+            pipelineId,
+            reason: 'stopped',
+            unitsRead: 0,
+            unitsWritten: 0,
+          }),
+        0
+      );
+    });
 
     // Default success mocks for initialization
     native.detectSttModel.mockResolvedValue({
@@ -351,7 +364,10 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
     }
   });
 
-  it('X-4: Detach-on-stop parity — should invoke detachSegmentationEngine on handle.stop()', async () => {
+  // flushFinal policy: "stop = cancel + detach, flush = detach(flushFinal: true) + drain". A
+  // stopped pipeline was cancelled, so its last open segment is dropped (flushFinal: false) on
+  // every module; only a pipeline that ended by itself commits it (see the detach unit test).
+  it('X-4: Detach-on-stop parity — should invoke detachSegmentationEngine without a final flush on handle.stop()', async () => {
     for (const { name, create } of factories) {
       const engine: any = await create();
       const { method, arg1, arg2, policy } = liveOverloadArgs(name);
@@ -372,7 +388,7 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
       );
       expect(native.detachSegmentationEngine).toHaveBeenCalledWith(
         `eng_${name}`,
-        true
+        false
       );
     }
   });
@@ -407,7 +423,7 @@ describe('Cross-Feature Live Overload Parity (X-1 to X-4)', () => {
       );
       expect(native.detachSegmentationEngine).toHaveBeenCalledWith(
         `eng_${name}`,
-        true
+        false
       );
       expect((native as any)[destroyers[name]!]).toHaveBeenCalledTimes(1);
       await expect(

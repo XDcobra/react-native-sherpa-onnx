@@ -14,6 +14,7 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
   createStreamingPipelineCompletionPromise: jest.fn(),
 }));
 
+import SherpaOnnx from '../../NativeSherpaOnnx';
 import { detachSegmentationEngine } from '../../segment';
 import { createStreamingPipelineCompletionPromise } from '../../audiobuffer/streamingPipelineCompletion';
 import { resetFinishedStreamingPipelinesForTests } from '../../audiobuffer/streamingPipelineControl';
@@ -43,8 +44,10 @@ describe('createLivePipelineHandle: listeners and module cleanup', () => {
     const a = jest.fn();
     const b = jest.fn();
     const { handle, finish } = start({ removeListeners: [a, b] });
-    await handle.stop();
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
     finish('stopped');
+    await stopping;
     await handle.completed;
     await handle.stop();
     expect(a).toHaveBeenCalledTimes(1);
@@ -70,24 +73,85 @@ describe('createLivePipelineHandle: listeners and module cleanup', () => {
     expect(good).toHaveBeenCalledTimes(1);
   });
 
-  it('runs onCleanup once, after the detach, with the flushFinal that was used', async () => {
+  it('runs the cleanup in order after a stop: native stop, completion, listeners removed, detach, onCleanup', async () => {
     const order: string[] = [];
+    (SherpaOnnx.stopStreamingPipeline as jest.Mock).mockImplementationOnce(
+      async () => {
+        order.push('native stop');
+      }
+    );
     detach.mockImplementationOnce(async () => {
       order.push('detach');
     });
     const onCleanup = jest.fn(async () => {
-      order.push('cleanup');
+      order.push('onCleanup');
     });
-    const { handle, finish } = start({ attachedEngineId: 'eng', onCleanup });
-    await handle.stop();
+    const removeListener = jest.fn(() => {
+      order.push('listener removed');
+    });
+    const { handle, finish } = start({
+      attachedEngineId: 'eng',
+      onCleanup,
+      removeListeners: [removeListener],
+    });
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    order.push('completion');
     finish('stopped');
-    await handle.completed;
+    await stopping;
+    expect(order).toEqual([
+      'native stop',
+      'completion',
+      'listener removed',
+      'detach',
+      'onCleanup',
+    ]);
     expect(onCleanup).toHaveBeenCalledTimes(1);
     expect(onCleanup).toHaveBeenCalledWith({
-      flushFinal: true,
+      flushFinal: false,
       reason: 'stopped',
     });
-    expect(order).toEqual(['detach', 'cleanup']);
+  });
+
+  it('keeps the listeners until the tail events arrived (an iOS-like native whose stop resolves first)', async () => {
+    // Fake iOS native: stop() resolves at once, the tail segment events and the completion
+    // follow later.
+    const received: string[] = [];
+    const listeners = new Set<(segment: string) => void>();
+    const emitTail = (segment: string) =>
+      listeners.forEach((listener) => listener(segment));
+    const listener = (segment: string) => received.push(segment);
+    listeners.add(listener);
+    const removeListener = jest.fn(() => listeners.delete(listener));
+    const { handle, finish } = start({
+      attachedEngineId: 'eng',
+      removeListeners: [removeListener],
+    });
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(removeListener).not.toHaveBeenCalled();
+    emitTail('tail 1');
+    emitTail('tail 2');
+    finish('stopped');
+    await stopping;
+    emitTail('after the end');
+    expect(received).toEqual(['tail 1', 'tail 2']);
+    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(detach).toHaveBeenCalledWith('eng', { flushFinal: false });
+  });
+
+  it('releases the listeners and the engine at once when the native stop fails', async () => {
+    (SherpaOnnx.stopStreamingPipeline as jest.Mock).mockRejectedValueOnce(
+      new Error('no stop')
+    );
+    const removeListener = jest.fn();
+    const { handle } = start({
+      attachedEngineId: 'eng',
+      removeListeners: [removeListener],
+    });
+    await expect(handle.stop()).rejects.toThrow('no stop');
+    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(detach).toHaveBeenCalledWith('eng', { flushFinal: false });
   });
 
   it('keeps a completion that has no reason as completed', async () => {
@@ -109,25 +173,25 @@ describe('createLivePipelineHandle: listeners and module cleanup', () => {
   });
 
   it('uses the native overrides of a module with its own controls', async () => {
-    const flushNative = jest.fn(() => Promise.resolve());
-    const resetNative = jest.fn(() => Promise.resolve());
-    const stopNative = jest.fn(() => Promise.resolve());
-    const getStatusNative = jest.fn(() => Promise.resolve({ ok: true }));
+    const flush = jest.fn(() => Promise.resolve());
+    const reset = jest.fn(() => Promise.resolve());
+    const stop = jest.fn(() => Promise.resolve());
+    const getStatus = jest.fn(() => Promise.resolve({ ok: true }));
     const beforeStop = jest.fn();
-    const { handle } = start({
-      flushNative,
-      resetNative,
-      stopNative,
-      getStatusNative,
+    const { handle, finish } = start({
+      natives: { flush, reset, stop, getStatus },
       beforeStop,
     });
     await handle.flush();
     await handle.reset();
-    await handle.stop();
+    const stopping = handle.stop();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    finish('stopped');
+    await stopping;
     expect(await handle.getStatus()).toEqual({ ok: true });
-    expect(flushNative).toHaveBeenCalledWith('p1');
-    expect(resetNative).toHaveBeenCalledWith('p1');
-    expect(stopNative).toHaveBeenCalledWith('p1');
+    expect(flush).toHaveBeenCalledWith('p1');
+    expect(reset).toHaveBeenCalledWith('p1');
+    expect(stop).toHaveBeenCalledWith('p1');
     expect(beforeStop).toHaveBeenCalledTimes(1);
   });
 });

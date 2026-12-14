@@ -1,3 +1,9 @@
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: { getStreamingPipelineStatus: jest.fn() },
+}));
+
+import SherpaOnnx from '../../NativeSherpaOnnx';
 import {
   createEngineLifecycle,
   createInstanceIdFactory,
@@ -115,6 +121,136 @@ describe('createEngineLifecycle', () => {
     await lifecycle.destroyOnce(() => Promise.resolve());
     expect(older.stop).not.toHaveBeenCalled();
     expect(newer.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops, and does not track, a pipeline whose start finished after the destroy began', async () => {
+    const lifecycle = make();
+    let finishStart!: () => void;
+    const late = pipeline();
+    const starting = lifecycle.startPipeline(
+      { code: 'STT_PIPELINE_ALREADY_RUNNING', label: 'STT' },
+      () =>
+        new Promise<ReturnType<typeof pipeline>>(
+          (resolve) => (finishStart = () => resolve(late))
+        )
+    );
+    await lifecycle.destroyOnce(() => Promise.resolve());
+    finishStart();
+    await starting;
+    expect(late.stop).toHaveBeenCalledTimes(1);
+    expect(lifecycle.activePipeline).toBeNull();
+  });
+});
+
+describe('createEngineLifecycle.startPipeline', () => {
+  const status = SherpaOnnx.getStreamingPipelineStatus as jest.Mock;
+  const options = { code: 'STT_PIPELINE_ALREADY_RUNNING', label: 'STT' };
+  beforeEach(() => status.mockReset());
+
+  it('starts and tracks the first pipeline without a status call', async () => {
+    const lifecycle = make();
+    const handle = pipeline();
+    await expect(
+      lifecycle.startPipeline(options, async () => handle)
+    ).resolves.toBe(handle);
+    expect(status).not.toHaveBeenCalled();
+    expect(lifecycle.activePipeline).toBe(handle);
+  });
+
+  it('rejects the second of two concurrent starts without a native call', async () => {
+    const lifecycle = make();
+    let finish!: () => void;
+    const first = pipeline();
+    const startNative = jest.fn(
+      () =>
+        new Promise<ReturnType<typeof pipeline>>(
+          (r) => (finish = () => r(first))
+        )
+    );
+    const a = lifecycle.startPipeline(options, startNative);
+    const secondNative = jest.fn(async () => pipeline());
+    await expect(
+      lifecycle.startPipeline(options, secondNative)
+    ).rejects.toMatchObject({
+      code: 'STT_PIPELINE_ALREADY_RUNNING',
+      message:
+        'STT_PIPELINE_ALREADY_RUNNING: STT pipeline already running for engine stt_1',
+    });
+    expect(secondNative).not.toHaveBeenCalled();
+    finish();
+    await a;
+    expect(startNative).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects while the last pipeline still runs and starts when it ended', async () => {
+    const lifecycle = make();
+    lifecycle.trackPipeline(pipeline());
+    status.mockResolvedValueOnce({ isRunning: true });
+    await expect(
+      lifecycle.startPipeline(options, async () => pipeline())
+    ).rejects.toMatchObject({ code: 'STT_PIPELINE_ALREADY_RUNNING' });
+    status.mockResolvedValueOnce({ isRunning: false });
+    const next = pipeline();
+    await expect(
+      lifecycle.startPipeline(options, async () => next)
+    ).resolves.toBe(next);
+    expect(lifecycle.activePipeline).toBe(next);
+  });
+
+  it('gives the slot back when the start fails', async () => {
+    const lifecycle = make();
+    await expect(
+      lifecycle.startPipeline(options, () =>
+        Promise.reject(new Error('no start'))
+      )
+    ).rejects.toThrow('no start');
+    const next = pipeline();
+    await expect(
+      lifecycle.startPipeline(options, async () => next)
+    ).resolves.toBe(next);
+  });
+
+  it('counts a status that rejects with a pipeline-not-found code as not running', async () => {
+    const lifecycle = make();
+    lifecycle.trackPipeline(pipeline());
+    status.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { code: 'PIPELINE_NOT_FOUND' })
+    );
+    const next = pipeline();
+    await expect(
+      lifecycle.startPipeline(options, async () => next)
+    ).resolves.toBe(next);
+    status.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { code: 'VAD_PIPELINE_NOT_FOUND' })
+    );
+    const after = pipeline();
+    await expect(
+      lifecycle.startPipeline(options, async () => after)
+    ).resolves.toBe(after);
+  });
+
+  it('passes on any other status failure and gives the slot back', async () => {
+    const lifecycle = make();
+    lifecycle.trackPipeline(pipeline());
+    status.mockRejectedValueOnce(new Error('status failed'));
+    await expect(
+      lifecycle.startPipeline(options, async () => pipeline())
+    ).rejects.toThrow('status failed');
+    status.mockResolvedValueOnce({ isRunning: false });
+    await expect(
+      lifecycle.startPipeline(options, async () => pipeline())
+    ).resolves.toBeDefined();
+  });
+
+  it('does not ask the status of a pipeline that stopped: the cleared id needs no call', async () => {
+    const lifecycle = make();
+    const handle = pipeline();
+    lifecycle.trackPipeline(handle);
+    handle.settle();
+    await handle.completed;
+    await Promise.resolve();
+    await lifecycle.startPipeline(options, async () => pipeline());
+    expect(status).not.toHaveBeenCalled();
   });
 });
 

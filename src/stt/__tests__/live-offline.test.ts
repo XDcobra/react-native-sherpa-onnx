@@ -237,7 +237,9 @@ describe('stt live offline overload', () => {
       },
     })) as unknown as SttPipelineHandle;
 
-    await handle.stop();
+    const stopping = handle.stop();
+    completionResolve?.({ reason: 'stopped' });
+    await stopping;
     expect(mockNative.stopStreamingPipeline).toHaveBeenCalledWith('pipe_1');
   });
 

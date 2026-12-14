@@ -12,7 +12,6 @@ import type {
   StreamingPipelineStatus,
 } from '../audiobuffer/streamingPipelineTypes';
 import { detachSegmentationEngine } from '../segment';
-import { sdkError } from '../sdkError';
 
 /** Why the shared cleanup runs: the completion reason, or `'reject'` (a failed `stop()`, a rejected `completed`). */
 export type LivePipelineCleanupReason =
@@ -20,15 +19,17 @@ export type LivePipelineCleanupReason =
   | 'reject';
 
 /**
- * The default `flushFinal` of the segmentation detach: the pipeline ended without an error
- * (completed, output finalized, stopped), so the last open segment is committed. After a failure
- * (`'error'`, a rejected `completed`, a failed `stop()`) the pipeline cannot use that last
- * segment, so it is dropped.
+ * The one `flushFinal` policy of the segmentation detach. "stop = cancel + detach, flush =
+ * detach(flushFinal: true) + drain": the last open segment is committed only when the pipeline
+ * ended by itself (`'completed'`, `'outputFinalized'`: its input ended or its output was
+ * finalized). A stopped pipeline (`'stopped'`, a stop is a cancel) and a failed one (`'error'`, a
+ * rejected `completed`, a failed `stop()`) drop it: a cancelled run has no use for a half
+ * segment, and after a failure the pipeline cannot process it.
  */
 export function defaultFlushFinalFor(
   reason: LivePipelineCleanupReason
 ): boolean {
-  return reason !== 'error' && reason !== 'reject';
+  return reason === 'completed' || reason === 'outputFinalized';
 }
 
 /** What every live / streaming pipeline handle offers (`StreamingPipelineHandle` with the owning instance). */
@@ -60,19 +61,23 @@ export type CreateLivePipelineHandleOptions<
    * (`createStreamingPipelineCompletionPromise`). A module with its own completion value passes it.
    */
   completed?: Promise<TCompletion>;
-  /** How `completed` ended, for the detach. Default: `completion.reason` (`'completed'` when it has none). */
-  reasonOf?: (completion: TCompletion) => StreamingPipelineCompletionReason;
-  /** Native stop. Default: `SherpaOnnx.stopStreamingPipeline`. */
-  stopNative?: (pipelineId: string) => Promise<void>;
-  /** Native flush / reset / status of a module whose pipelines do not use the shared natives. */
-  flushNative?: (pipelineId: string) => Promise<void>;
-  resetNative?: (pipelineId: string) => Promise<void>;
-  getStatusNative?: (pipelineId: string) => Promise<TStatus>;
+  /**
+   * The natives of a module whose pipelines do not use the shared streaming-pipeline natives
+   * (the VAD pipeline). All four go together. Default: the shared natives.
+   */
+  natives?: {
+    stop: (pipelineId: string) => Promise<void>;
+    flush: (pipelineId: string) => Promise<void>;
+    reset: (pipelineId: string) => Promise<void>;
+    getStatus: (pipelineId: string) => Promise<TStatus>;
+  };
   /** Runs at the start of `stop()`, before the native stop. */
   beforeStop?: () => void;
-  /** Runs at the start of `flush()`. */
-  beforeFlush?: () => void;
-  /** Unsubscribes (event listeners): each is called once, at the start of the cleanup. */
+  /**
+   * Unsubscribes (event listeners, for example an `onSegment` callback): each is called once,
+   * at the start of the cleanup, that is when the pipeline has ended (its completion), not when
+   * `stop()` returns, so the events of the tail of the pipeline still arrive.
+   */
   removeListeners?: Array<() => void>;
   /**
    * Module side effects of the cleanup (clear the engine's active pipeline, finalize an output).
@@ -87,11 +92,13 @@ export type CreateLivePipelineHandleOptions<
 /**
  * @internal the one pipeline handle of every live and streaming pipeline.
  *
- * The cleanup (listeners removed, `onCleanup`, the attached segmentation engine detached) runs
- * once, on the first terminal path: the pipeline completes, `completed` rejects, `stop()`
- * succeeds or fails, or the engine stops it on destroy. It never leaves an attached engine
- * behind. `completed` is marked as handled, so a failed pipeline whose handle nobody awaits
- * raises no unhandled rejection.
+ * The cleanup runs once, in this order: listeners removed, the attached segmentation engine
+ * detached, `onCleanup`. It starts on the first terminal path: the pipeline completes (also
+ * after a successful `stop()`, which waits for that completion), `completed` rejects, or
+ * `stop()` fails (then at once, no completion is to be expected). It never leaves an attached
+ * engine behind. `onCleanup` must not call the engine's `destroy()`: the destroy stops this
+ * pipeline and waits for its completion, which waits for the cleanup. `completed` is marked
+ * as handled, so a failed pipeline whose handle nobody awaits raises no unhandled rejection.
  */
 export function createLivePipelineHandle(
   options: CreateLivePipelineHandleOptions
@@ -105,15 +112,13 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
 export function createLivePipelineHandle<TCompletion, TStatus>(
   options: CreateLivePipelineHandleOptions<TCompletion, TStatus>
 ): LivePipelineHandle<TCompletion, TStatus> {
-  const { instanceId, pipelineId, attachedEngineId } = options;
+  const { instanceId, pipelineId, attachedEngineId, natives } = options;
   const flushFinalFor = options.flushFinalFor ?? defaultFlushFinalFor;
-  const stopNative =
-    options.stopNative ?? ((id) => SherpaOnnx.stopStreamingPipeline(id));
-  const reasonOf =
-    options.reasonOf ??
-    ((completion: TCompletion): StreamingPipelineCompletionReason =>
-      (completion as { reason?: StreamingPipelineCompletionReason } | null)
-        ?.reason ?? 'completed');
+  const reasonOf = (
+    completion: TCompletion
+  ): StreamingPipelineCompletionReason =>
+    (completion as { reason?: StreamingPipelineCompletionReason } | null)
+      ?.reason ?? 'completed';
 
   let cleanup: Promise<void> | undefined;
   const runCleanup = (reason: LivePipelineCleanupReason): Promise<void> => {
@@ -169,19 +174,25 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
       options.beforeStop?.();
       try {
         await runStreamingPipelineStop(pipelineId, () =>
-          stopNative(pipelineId)
+          natives
+            ? natives.stop(pipelineId)
+            : SherpaOnnx.stopStreamingPipeline(pipelineId)
         );
       } catch (error) {
-        // A failed stop still releases the segmentation engine and the listeners.
+        // A failed stop leaves no completion to wait for: release the listeners and the
+        // segmentation engine now.
         await runCleanup('reject');
         throw error;
       }
-      await runCleanup('stopped');
+      // The stop worked: the completion (reason 'stopped') drives the cleanup, so the events
+      // of the tail of the pipeline (an iOS stop resolves before them) still reach the
+      // listeners and the engine is detached after them. A rejected completion has already
+      // cleaned up.
+      await completed.catch(() => undefined);
     },
     async flush(): Promise<void> {
-      options.beforeFlush?.();
-      if (options.flushNative) {
-        await options.flushNative(pipelineId);
+      if (natives) {
+        await natives.flush(pipelineId);
         return;
       }
       await runStreamingPipelineFlush(pipelineId, () =>
@@ -189,8 +200,8 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
       );
     },
     async reset(): Promise<void> {
-      if (options.resetNative) {
-        await options.resetNative(pipelineId);
+      if (natives) {
+        await natives.reset(pipelineId);
         return;
       }
       await runStreamingPipelineControl(pipelineId, () =>
@@ -198,39 +209,10 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
       );
     },
     async getStatus(): Promise<TStatus> {
-      if (options.getStatusNative) return options.getStatusNative(pipelineId);
+      if (natives) return natives.getStatus(pipelineId);
       return SherpaOnnx.getStreamingPipelineStatus(
         pipelineId
       ) as unknown as Promise<TStatus>;
     },
   };
-}
-
-/**
- * @internal rejects a live start with `code` (`<MODULE>_PIPELINE_ALREADY_RUNNING`) while this
- * engine's last pipeline still runs. One status call, only when the engine has a pipeline id.
- */
-export async function assertNoActivePipeline(options: {
-  /** The module's `<MODULE>_PIPELINE_ALREADY_RUNNING` catalog code. */
-  code: string;
-  instanceId: string;
-  /** The pipeline the engine started last, `null` when it has none. */
-  activePipelineId: string | null;
-  /** What the message calls the pipeline, for example `STT`. */
-  label: string;
-  /** Status of the pipeline. Default: the shared `getStreamingPipelineStatus`. */
-  getStatus?: (pipelineId: string) => Promise<{ isRunning: boolean }>;
-}): Promise<void> {
-  const { activePipelineId } = options;
-  if (!activePipelineId) return;
-  const status = await (
-    options.getStatus ??
-    ((id: string) => SherpaOnnx.getStreamingPipelineStatus(id))
-  )(activePipelineId);
-  if (status.isRunning) {
-    throw sdkError(
-      options.code,
-      `${options.label} pipeline already running for engine ${options.instanceId}`
-    );
-  }
 }

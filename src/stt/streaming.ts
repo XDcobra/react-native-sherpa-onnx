@@ -2,10 +2,7 @@ import {
   createInstanceIdFactory,
   createEngineLifecycle,
 } from '../engine/engineLifecycle';
-import {
-  createLivePipelineHandle,
-  assertNoActivePipeline,
-} from '../livePipeline/pipelineHandle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
@@ -160,39 +157,29 @@ export async function createStreamingStt(
     ): Promise<SttPipelineHandle> {
       guard();
 
-      await assertNoActivePipeline({
-        code: SttErrorCode.PIPELINE_ALREADY_RUNNING,
-        instanceId,
-        activePipelineId: lifecycle.activePipelineId,
-        label: 'STT',
-      });
+      return lifecycle.startPipeline(
+        { code: SttErrorCode.PIPELINE_ALREADY_RUNNING, label: 'STT' },
+        async () => {
+          const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
+          const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
 
-      const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
-      const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
-
-      const started = await SherpaOnnx.startSttPipeline(
-        instanceId,
-        audioInLiveBufferId,
-        textOutLiveBufferId,
-        pipelineOptions?.chunkSize
-      );
-      logSttPipelineStart({
-        pipelineId: started.pipelineId,
-        chunkSize: pipelineOptions?.chunkSize,
-        audioInLiveBufferId,
-        textOutLiveBufferId,
-      });
-      const pipelineId = started.pipelineId;
-      return lifecycle.trackPipeline(
-        createLivePipelineHandle({
-          instanceId,
-          pipelineId,
-          beforeFlush: () => {
-            if (typeof __DEV__ !== 'undefined' && __DEV__) {
-              console.warn('[SherpaOnnx:SttPipeline] flush', { pipelineId });
-            }
-          },
-        })
+          const started = await SherpaOnnx.startSttPipeline(
+            instanceId,
+            audioInLiveBufferId,
+            textOutLiveBufferId,
+            pipelineOptions?.chunkSize
+          );
+          logSttPipelineStart({
+            pipelineId: started.pipelineId,
+            chunkSize: pipelineOptions?.chunkSize,
+            audioInLiveBufferId,
+            textOutLiveBufferId,
+          });
+          return createLivePipelineHandle({
+            instanceId,
+            pipelineId: started.pipelineId,
+          });
+        }
       );
     },
 

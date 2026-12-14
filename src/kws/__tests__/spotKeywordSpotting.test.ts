@@ -44,6 +44,7 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => {
 });
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
+import { createStreamingPipelineCompletionPromise } from '../../audiobuffer/streamingPipelineCompletion';
 import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import {
   readLiveTextSegment,
@@ -220,6 +221,15 @@ describe('KwsEngine.spot', () => {
       unitsRead: 1,
       unitsWritten: 0,
       error: null,
+    });
+    let settle!: (completion: unknown) => void;
+    (
+      createStreamingPipelineCompletionPromise as jest.Mock
+    ).mockImplementationOnce(
+      () => new Promise((resolve) => (settle = resolve))
+    );
+    native.stopStreamingPipeline.mockImplementationOnce(async () => {
+      settle({ pipelineId: 'pipe-1', reason: 'stopped' });
     });
     const engine = await createEngine();
     await engine.spot('live_audio', 'live_text');

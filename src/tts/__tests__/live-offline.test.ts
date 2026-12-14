@@ -275,8 +275,9 @@ describe('tts live offline overload', () => {
     })) as unknown as TtsPipelineHandle;
 
     await handle.flush();
-    await handle.stop();
-    completionResolve?.({ reason: 'completed' });
+    const stopping = handle.stop();
+    completionResolve?.({ reason: 'stopped' });
+    await stopping;
     await handle.completed;
 
     expect(mockNative.flushStreamingPipeline).toHaveBeenCalledWith(

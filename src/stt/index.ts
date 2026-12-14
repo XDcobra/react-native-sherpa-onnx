@@ -176,12 +176,7 @@ async function transcribeLiveOverload(
     throw err;
   }
 
-  const handle = createLivePipelineHandle({
-    instanceId,
-    pipelineId,
-    attachedEngineId: attached.engineId,
-  });
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     let previousEndOffset = 0;
@@ -205,10 +200,15 @@ async function transcribeLiveOverload(
           .catch(() => undefined);
       },
     });
-    handle.completed.then(unsub, unsub);
+    removeListeners.push(unsub);
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 function normalizeOfflineBufferInput(

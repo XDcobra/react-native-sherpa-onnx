@@ -266,12 +266,7 @@ async function synthesizeLiveOverload(
     throw err;
   }
 
-  const handle = createLivePipelineHandle({
-    instanceId,
-    pipelineId,
-    attachedEngineId: attached.engineId,
-  });
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     const unsub = subscribeLiveAudioBufferEvents(audioOut, {
@@ -279,10 +274,15 @@ async function synthesizeLiveOverload(
         cb(liveAudioNotifyToSpeechSegment(event));
       },
     });
-    handle.completed.then(unsub, unsub);
+    removeListeners.push(unsub);
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 /**

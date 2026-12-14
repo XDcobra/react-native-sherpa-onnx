@@ -406,7 +406,7 @@ describe('labelLiveSegments', () => {
     expect(native.stopStreamingPipeline).toHaveBeenCalledWith(PIPELINE_ID);
     expect(segs.finalizeLiveSegmentBuffer).toHaveBeenCalledWith(SEGS_OUT);
     expect(seg.detachSegmentationEngine).toHaveBeenCalledWith(ENGINE_ID, {
-      flushFinal: true,
+      flushFinal: false,
     });
 
     const status = await handle.getStatus();
