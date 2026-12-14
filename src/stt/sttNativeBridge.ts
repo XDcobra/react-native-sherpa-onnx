@@ -143,6 +143,9 @@ export async function buildStreamingSttInitBridgeOptions(
   return {
     initMode: 'auto',
     modelDir,
+    ...(options.quantization !== undefined
+      ? { quantization: options.quantization }
+      : {}),
     modelType: resolvedModelType,
     ...shared,
   };
