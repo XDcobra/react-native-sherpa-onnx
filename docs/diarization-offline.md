@@ -306,6 +306,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `DIARIZATION_NOT_INITIALIZED` | Operation on uninitialized engine/instance |
 | `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel via `cancelDiarization` without the signal resolves with `status: 'cancelled'`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |
+| `DIARIZATION_BUFFER_KIND_MISMATCH` | The audio input is not an offline audio buffer (`off_*`), or the segment output is not an offline segment buffer (`seg_off_*`). |
+| `DIARIZATION_BUFFER_EMPTY` | The audio input buffer holds no samples. |
 | `DIARIZATION_OUT_OF_MEMORY` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or pack layout invalid |
 | `DIARIZATION_DESTROY_FAILED` | The native release (`destroy`) failed (both platforms, also the streaming engine). |

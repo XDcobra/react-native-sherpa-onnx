@@ -11,6 +11,7 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 ## Table of contents
 
 - [Buffer and composition glossary](#buffer-and-composition-glossary)
+- [Offline run checks](#offline-run-checks)
 - [STT offline patterns](#stt-offline-patterns)
 - [STT streaming patterns](#stt-streaming-patterns)
 - [TTS offline patterns](#tts-offline-patterns)
@@ -42,6 +43,18 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 | `OfflineSegmentBuffer` (`seg_off_*`) | offline alignment output, offline VAD/segmentation outputs, SID `labelOfflineSegments` | subtitle/timestamp export, anchor input for advanced alignment modes | Segment metadata for post-processing |
 | `LiveSegmentBuffer` (`seg_live_*`) | streaming VAD output, live segmentation attachments, SID `labelLiveSegments` | gating, timeline UI, downstream orchestration | Event-driven segment stream |
 | Segmentation engine (`react-native-sherpa-onnx/segment`) | attached to text/audio streams or offline orchestrators | STT/TTS/enhancement/separation/punctuation/alignment chunk orchestration | Use to bound peak memory on offline-heavy workloads |
+
+## Offline run checks
+
+An offline run on an offline audio buffer (STT, audio tagging, language identification, speaker embedding, separation, enhancement, diarization, TTS reference audio, VAD, alignment) checks its buffers in one order, the same on both platforms:
+
+1. the engine exists;
+2. the audio input is an offline audio buffer (another kind: `<MODULE>_BUFFER_KIND_MISMATCH`);
+3. it exists and its range is valid (`<MODULE>_BUFFER_NOT_FOUND`, `AUDIO_INVALID_ARGUMENT`, `AUDIO_BUFFER_SOURCE_MODIFIED`);
+4. it holds samples (`<MODULE>_BUFFER_EMPTY`; `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` for language identification);
+5. an audio output is an empty in-memory offline buffer (`ENHANCEMENT_OUTPUT_NOT_EMPTY`, `SEPARATION_OUTPUT_NOT_EMPTY`, `TTS_AUDIO_OUT_ALREADY_POPULATED`): a buffer that maps a file is refused as well.
+
+Text and segment outputs are checked after these.
 
 ## STT offline patterns
 
