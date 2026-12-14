@@ -543,7 +543,15 @@ set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
-# Cancel registry and chunked feed (header-only, no sherpa C-API).
+# The one cancel registry (common/SoCancel.h, header-only).
+add_executable(so_cancel_test "${CMAKE_CURRENT_SOURCE_DIR}/common/so_cancel_test.cpp")
+target_include_directories(so_cancel_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(so_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
+add_test(NAME so_cancel_test COMMAND $<TARGET_FILE:so_cancel_test>)
+
+# Chunked feed of the speaker-embedding extraction (header-only, no sherpa C-API).
 add_executable(speaker_embedding_cancel_test
   "${SPEAKER_EMBEDDING_TEST_DIR}/speaker_embedding_cancel_test.cpp"
 )
