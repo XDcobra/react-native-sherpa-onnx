@@ -427,9 +427,13 @@ OnlineSttWrapper::~OnlineSttWrapper() { unload(); }
 
 OnlineSttInitResult OnlineSttWrapper::initialize(const std::string& modelDir,
                                                  const OnlineSttInitRequest& request) {
-  const OnlineSttInitSettings settings = ResolveOnlineSttInit(request);
-  const std::string& modelType = settings.modelType;
+  OnlineSttInitSettings settings;
   OnlineSttInitResult result;
+  if (!ResolveOnlineSttInit(request, &settings, &result.error)) {
+    LOGE("%s", result.error.c_str());
+    return result;
+  }
+  const std::string& modelType = settings.modelType;
   if (pImpl->initialized) {
     result.error = "Already initialized";
     return result;
@@ -459,9 +463,13 @@ OnlineSttInitResult OnlineSttWrapper::initialize(const std::string& modelDir,
 
 OnlineSttInitResult OnlineSttWrapper::initializeCustom(const OnlineSttModelPaths& paths,
                                                        const OnlineSttInitRequest& request) {
-  const OnlineSttInitSettings settings = ResolveOnlineSttInit(request);
-  const std::string& modelType = settings.modelType;
+  OnlineSttInitSettings settings;
   OnlineSttInitResult result;
+  if (!ResolveOnlineSttInit(request, &settings, &result.error)) {
+    LOGE("%s", result.error.c_str());
+    return result;
+  }
+  const std::string& modelType = settings.modelType;
   if (pImpl->initialized) {
     result.error = "Already initialized";
     return result;

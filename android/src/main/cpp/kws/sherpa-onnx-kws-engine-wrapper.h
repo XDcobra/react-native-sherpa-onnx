@@ -1,6 +1,8 @@
 #ifndef SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 
+#include "sherpa-onnx-kws-init-defaults.h"
+
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -56,13 +58,7 @@ class KwsEngineWrapper {
       const std::string& joiner,
       const std::string& tokens,
       const std::string& keywordsFile,
-      float keywordsScore,
-      float keywordsThreshold,
-      int32_t numTrailingBlanks,
-      int32_t maxActivePaths,
-      int32_t numThreads,
-      const std::string& provider,
-      bool debug);
+      const KwsInitRequest& request);
 
   void unload();
   bool isInitialized() const;

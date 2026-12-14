@@ -1,7 +1,9 @@
 /**
  * The streaming STT / KWS defaults the TS docs state (streamingTypes.ts, kws/types.ts) equal the
- * shared C++ defaults (OnlineSttInitDefaults.h, KwsInitDefaults.h), which both bridges use. A
- * default changed on one side only fails here instead of drifting again.
+ * shared C++ defaults (sherpa-onnx-online-stt-init-defaults.h, sherpa-onnx-kws-init-defaults.h),
+ * which both bridges use. A default changed on one side only fails here instead of drifting
+ * again, and no bridge (Kotlin, ObjC++, the TS bridge builders, the pipeline workers) keeps a
+ * literal of its own.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -9,8 +11,12 @@ import { join } from 'path';
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
-const HEADER = read('android/src/main/cpp/stt/OnlineSttInitDefaults.h');
-const KWS_HEADER = read('android/src/main/cpp/kws/KwsInitDefaults.h');
+const HEADER = read(
+  'android/src/main/cpp/stt/sherpa-onnx-online-stt-init-defaults.h'
+);
+const KWS_HEADER = read(
+  'android/src/main/cpp/kws/sherpa-onnx-kws-init-defaults.h'
+);
 const TYPES = read('src/stt/streamingTypes.ts');
 const KWS_TYPES = read('src/kws/types.ts');
 
@@ -91,24 +97,79 @@ describe('online STT init defaults: TS docs equal the C++ defaults', () => {
     );
   });
 
-  it('the bridges keep no default of their own', () => {
-    const bridges = [
-      read(
-        'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOnlineSttHelper.kt'
-      ),
-      read(
-        'android/src/main/java/com/sherpaonnx/stt/config/OnlineSttInitOptionsParser.kt'
-      ),
-      read('ios/stt/bridge/SherpaOnnx+OnlineSTT.mm'),
-    ].join('\n');
-    expect(bridges).not.toMatch(/greedy_search|2\.4f|1\.4f|1\.2f|6400/);
-    expect(read('ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm')).not.toMatch(
-      /\b1600\b/
+  it('KWS init scalar defaults', () => {
+    const kwsConst = (name: string) => {
+      const m = KWS_HEADER.match(new RegExp(`${name}\\s*=\\s*([^;]+);`));
+      expect(m).not.toBeNull();
+      return (m as RegExpMatchArray)[1]!.trim().replace(/"/g, '');
+    };
+    const docDefaultOf = (name: string) => {
+      const m = docOf(KWS_TYPES, name).match(
+        /[Dd]efaults? (?:to )?`?'?([\w.]+)/
+      );
+      expect(m).not.toBeNull();
+      return (m as RegExpMatchArray)[1]!;
+    };
+    expect(num(docDefaultOf('keywordsScore'))).toBe(
+      num(kwsConst('kKeywordsScore'))
     );
+    expect(num(docDefaultOf('keywordsThreshold'))).toBe(
+      num(kwsConst('kKeywordsThreshold'))
+    );
+    expect(num(docDefaultOf('numTrailingBlanks'))).toBe(
+      num(kwsConst('kNumTrailingBlanks'))
+    );
+    expect(num(docDefaultOf('maxActivePaths'))).toBe(
+      num(kwsConst('kMaxActivePaths'))
+    );
+    expect(num(docDefaultOf('numThreads'))).toBe(num(kwsConst('kNumThreads')));
+    expect(docOf(KWS_TYPES, 'provider')).toContain(
+      `default \`'${kwsConst('kProvider')}'\``
+    );
+  });
+
+  it('the bridges keep no default of their own', () => {
+    const online = [
+      'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOnlineSttHelper.kt',
+      'android/src/main/java/com/sherpaonnx/stt/config/OnlineSttInitOptionsParser.kt',
+      'android/src/main/java/com/sherpaonnx/stt/pipeline/SttPipelineWorker.kt',
+      'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm',
+      'ios/stt/pipeline/SttPipelineWorker.h',
+      'ios/stt/pipeline/SttPipelineWorker.mm',
+    ]
+      .map(read)
+      .join('\n');
+    expect(online).not.toMatch(/greedy_search|2\.4f|1\.4f|1\.2f|\b6400\b/);
+    const kws = [
+      'android/src/main/java/com/sherpaonnx/kws/facade/SherpaOnnxKwsHelper.kt',
+      'android/src/main/java/com/sherpaonnx/kws/pipeline/KwsStreamingPipelineWorker.kt',
+      'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm',
+      'ios/kws/pipeline/KwsStreamingPipelineWorker.h',
+      'ios/kws/pipeline/KwsStreamingPipelineWorker.mm',
+      'src/kws/kwsNativeBridge.ts',
+    ]
+      .map(read)
+      .join('\n');
+    expect(kws).not.toMatch(/\b1600\b|\b1\.5f?\b|\b0\.25f?\b/);
+    // The pipeline workers take the already resolved chunk size: no default argument.
     expect(
       read(
-        'android/src/main/java/com/sherpaonnx/kws/facade/SherpaOnnxKwsHelper.kt'
+        'android/src/main/java/com/sherpaonnx/stt/pipeline/SttPipelineWorker.kt'
       )
-    ).not.toMatch(/\b1600\b/);
+    ).toMatch(/private val chunkSize: Int,/);
+    expect(read('ios/stt/pipeline/SttPipelineWorker.h')).not.toMatch(
+      /chunkSize_\s*=\s*\d/
+    );
+    expect(read('ios/kws/pipeline/KwsStreamingPipelineWorker.h')).not.toMatch(
+      /chunkSize_\s*=\s*\d/
+    );
+  });
+
+  it('Kotlin forwards the init options without a key list', () => {
+    const parser = read(
+      'android/src/main/java/com/sherpaonnx/stt/config/OnlineSttInitOptionsParser.kt'
+    );
+    expect(parser).not.toMatch(/SCALAR_KEYS|rule1MinTrailingSilenceMs/);
+    expect(parser).toContain('typedOptionMap');
   });
 });

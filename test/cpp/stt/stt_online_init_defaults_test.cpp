@@ -3,13 +3,28 @@
 #include <cmath>
 #include <limits>
 
-#include "KwsInitDefaults.h"
-#include "OnlineSttInitDefaults.h"
+#include "sherpa-onnx-online-stt-init-defaults.h"
 
 namespace {
 
 using sherpaonnx::OnlineSttInitRequest;
-using sherpaonnx::ResolveOnlineSttInit;
+using sherpaonnx::OnlineSttInitSettings;
+
+/** The resolved settings; the request must be accepted. */
+OnlineSttInitSettings ResolveOnlineSttInit(const OnlineSttInitRequest& q) {
+  OnlineSttInitSettings s;
+  std::string err;
+  const bool ok = sherpaonnx::ResolveOnlineSttInit(q, &s, &err);
+  EXPECT_TRUE(ok) << err;
+  return s;
+}
+
+/** The error of a rejected request ("" when it was accepted). */
+std::string ResolveError(const OnlineSttInitRequest& q) {
+  OnlineSttInitSettings s;
+  std::string err;
+  return sherpaonnx::ResolveOnlineSttInit(q, &s, &err) ? "" : err;
+}
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kInf = std::numeric_limits<double>::infinity();
@@ -73,8 +88,12 @@ TEST(OnlineSttInitDefaults, NegativeAndNonFiniteNumbersAreUnset) {
     q.rule2MinUtteranceLengthMs = bad;
     q.rule3MinTrailingSilenceMs = bad;
     q.rule3MinUtteranceLengthMs = bad;
-    q.maxActivePaths = bad;
-    q.numThreads = bad;
+    // A fraction is rejected (see WholeNumberOptions...); the whole-number options are unset only
+    // when negative whole or not finite.
+    if (!std::isfinite(bad) || bad == std::trunc(bad)) {
+      q.maxActivePaths = bad;
+      q.numThreads = bad;
+    }
     q.dither = bad;
     q.hotwordsScore = std::isfinite(bad) ? 0.0 : bad;
     q.blankPenalty = std::isfinite(bad) ? 0.0 : bad;
@@ -120,13 +139,83 @@ TEST(OnlineSttInitDefaults, BlankStringsAreUnset) {
 }
 
 TEST(OnlineSttInitDefaults, ChunkSizeUnsetOrNonPositiveGetsTheDefault) {
-  for (double bad : {0.0, -1.0, -6400.0, kNaN, kInf, 3e10}) {
-    EXPECT_EQ(sherpaonnx::ResolveOnlineSttChunkSize(bad), 6400) << bad;
-    EXPECT_EQ(sherpaonnx::ResolveKwsChunkSize(bad), 1600) << bad;
+  int32_t out = 0;
+  for (double unset : {0.0, -1.0, -6400.0}) {
+    ASSERT_TRUE(sherpaonnx::ResolveOnlineSttChunkSize(unset, 16000, &out)) << unset;
+    EXPECT_EQ(out, 6400) << unset;
   }
-  EXPECT_EQ(sherpaonnx::ResolveOnlineSttChunkSize(3200), 3200);
-  EXPECT_EQ(sherpaonnx::ResolveKwsChunkSize(800), 800);
-  EXPECT_EQ(sherpaonnx::ResolveKwsChunkSize(1), 1);
+  ASSERT_TRUE(sherpaonnx::ResolveOnlineSttChunkSize(3200, 16000, &out));
+  EXPECT_EQ(out, 3200);
+  ASSERT_TRUE(sherpaonnx::ResolveOnlineSttChunkSize(1, 16000, &out));
+  EXPECT_EQ(out, 1);
+}
+
+TEST(OnlineSttInitDefaults, ChunkSizeNonWholeOrTooLargeIsRejected) {
+  int32_t out = 123;
+  for (double bad : {1.5, 6400.5, -0.5, kNaN, kInf, -kInf, 3e10, 480001.0}) {
+    EXPECT_FALSE(sherpaonnx::ResolveOnlineSttChunkSize(bad, 16000, &out)) << bad;
+  }
+  EXPECT_EQ(out, 123);  // untouched
+  // The cap is 30 s of audio at the feature's rate.
+  EXPECT_EQ(sherpaonnx::StreamingChunkSizeLimit(16000), 480000);
+  EXPECT_EQ(sherpaonnx::StreamingChunkSizeLimit(48000), 1440000);
+  EXPECT_TRUE(sherpaonnx::ResolveOnlineSttChunkSize(480000, 16000, &out));
+  EXPECT_EQ(out, 480000);
+  EXPECT_FALSE(sherpaonnx::ResolveOnlineSttChunkSize(480001, 16000, &out));
+  EXPECT_TRUE(sherpaonnx::ResolveOnlineSttChunkSize(480001, 24000, &out));
+  EXPECT_NE(sherpaonnx::StreamingChunkSizeMessage(16000).find("480000"), std::string::npos);
+}
+
+TEST(OnlineSttInitDefaults, WholeNumberOptionsRejectFractionsAndHugeValues) {
+  for (double bad : {1.5, 4.0000001, 2.5e-1, 3e9}) {
+    OnlineSttInitRequest q;
+    q.maxActivePaths = bad;
+    const std::string err = ResolveError(q);
+    EXPECT_NE(err.find("maxActivePaths"), std::string::npos) << bad << ": " << err;
+    EXPECT_NE(err.find("must be a whole number"), std::string::npos) << bad << ": " << err;
+    OnlineSttInitRequest t;
+    t.numThreads = bad;
+    EXPECT_NE(ResolveError(t).find("numThreads"), std::string::npos) << bad;
+  }
+  OnlineSttInitRequest ok;
+  ok.maxActivePaths = 8.0;
+  ok.numThreads = 2.0;
+  const auto s = ResolveOnlineSttInit(ok);
+  EXPECT_EQ(s.maxActivePaths, 8);
+  EXPECT_EQ(s.numThreads, 2);
+}
+
+TEST(OnlineSttInitDefaults, NumbersBeyondTheFloatRangeAreRejected) {
+  OnlineSttInitRequest q;
+  q.hotwordsScore = 1e39;
+  EXPECT_NE(ResolveError(q).find("hotwordsScore"), std::string::npos);
+  OnlineSttInitRequest b;
+  b.blankPenalty = -1e39;
+  EXPECT_NE(ResolveError(b).find("blankPenalty"), std::string::npos);
+  OnlineSttInitRequest d;
+  d.dither = 1e39;
+  EXPECT_NE(ResolveError(d).find("dither"), std::string::npos);
+  OnlineSttInitRequest r;
+  r.rule1MinTrailingSilenceMs = 1e43;  // seconds still beyond FLT_MAX
+  EXPECT_NE(ResolveError(r).find("rule1MinTrailingSilenceMs"), std::string::npos);
+}
+
+TEST(OnlineSttInitDefaults, NegativeHotwordsScoreAndBlankPenaltyPassThrough) {
+  OnlineSttInitRequest q;
+  q.hotwordsScore = -2.5;
+  q.blankPenalty = -0.5;
+  const auto s = ResolveOnlineSttInit(q);
+  EXPECT_FLOAT_EQ(s.hotwordsScore, -2.5f);
+  EXPECT_FLOAT_EQ(s.blankPenalty, -0.5f);
+}
+
+TEST(OnlineSttInitDefaults, ModelingUnitAndBpeVocabAreTrimmedOnce) {
+  OnlineSttInitRequest q;
+  q.modelingUnit = "  bpe\n";
+  q.bpeVocab = "\t/path/bpe.vocab ";
+  const auto s = ResolveOnlineSttInit(q);
+  EXPECT_EQ(s.modelingUnit, "bpe");
+  EXPECT_EQ(s.bpeVocab, "/path/bpe.vocab");
 }
 
 TEST(OnlineSttInitDefaults, ParseRequestFromTypedMap) {
@@ -158,6 +247,28 @@ TEST(OnlineSttInitDefaults, ParseRequestRejectsAWronglyTypedValue) {
   std::string err;
   EXPECT_FALSE(sherpaonnx::ParseOnlineSttInitRequest(m, &q, &err));
   EXPECT_NE(err.find("numThreads"), std::string::npos) << err;
+}
+
+TEST(OnlineSttInitDefaults, ParseRequestRejectsAnUnsupportedEntryLikeIos) {
+  using sherpaonnx::OptionValue;
+  sherpaonnx::OptionMap m;
+  m["maxActivePaths"] = OptionValue::Unsupported();
+  OnlineSttInitRequest q;
+  std::string err;
+  EXPECT_FALSE(sherpaonnx::ParseOnlineSttInitRequest(m, &q, &err));
+  EXPECT_EQ(err, "option 'maxActivePaths' has an unsupported value type");
+}
+
+TEST(OnlineSttInitDefaults, ParseRequestIgnoresUnknownKeys) {
+  using sherpaonnx::OptionValue;
+  sherpaonnx::OptionMap m;
+  m["initMode"] = OptionValue::String("auto");
+  m["modelDir"] = OptionValue::String("/m");
+  m["notAnOption"] = OptionValue::Number(7);
+  OnlineSttInitRequest q;
+  std::string err;
+  ASSERT_TRUE(sherpaonnx::ParseOnlineSttInitRequest(m, &q, &err)) << err;
+  EXPECT_FALSE(q.maxActivePaths.has_value());
 }
 
 }  // namespace

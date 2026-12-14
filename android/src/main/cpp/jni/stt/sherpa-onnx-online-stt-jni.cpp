@@ -139,7 +139,7 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result
 extern "C" {
 
 // Init options cross as one typed map of only the keys the caller set (String / Double / Boolean);
-// the defaults are applied once in C++ (OnlineSttInitDefaults.h).
+// the defaults are applied once in C++ (sherpa-onnx-online-stt-init-defaults.h).
 static jobject InitFailure(JNIEnv* env, const std::string& message) {
   sherpaonnx::OnlineSttInitResult result;
   result.error = message;
@@ -213,11 +213,20 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
   return InitResultMap(env, result);
 }
 
-// The samples one pipeline worker drains per step: 0 (unset) or less gives the shared default.
+// The samples one pipeline worker drains per step (StreamingChunkSize.h): the raw request
+// (0 = unset) in, the chunk size out, -1 when the request is rejected.
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResolveChunkSize(
-    JNIEnv* /* env */, jclass /* clazz */, jint requested) {
-  return sherpaonnx::ResolveOnlineSttChunkSize(requested);
+    JNIEnv* /* env */, jclass /* clazz */, jdouble requested, jint sampleRate) {
+  int32_t chunkSize = 0;
+  if (!sherpaonnx::ResolveOnlineSttChunkSize(requested, sampleRate, &chunkSize)) return -1;
+  return chunkSize;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeChunkSizeMessage(
+    JNIEnv* env, jclass /* clazz */, jint sampleRate) {
+  return sherpaonnx::NewJStringUtf8(env, sherpaonnx::StreamingChunkSizeMessage(sampleRate));
 }
 
 JNIEXPORT jboolean JNICALL

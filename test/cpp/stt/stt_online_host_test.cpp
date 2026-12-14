@@ -644,6 +644,22 @@ TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
       << report;
 }
 
+// A whole-number option that is not whole rejects the init (no rounding), naming the option; the
+// init code stays the default (init failed), not an invalid-argument code.
+TEST(SttOnlineHost, InitRejectsANonWholeNumberOption) {
+  for (const char* option : {"maxActivePaths", "numThreads"}) {
+    sherpaonnx::OnlineSttWrapper stt;
+    auto q = TestInitRequest("transducer", "greedy_search", "cpu", "", "");
+    if (std::string(option) == "maxActivePaths") q.maxActivePaths = 1.5; else q.numThreads = 1.5;
+    const auto r = stt.initializeCustom(FakeTransducerPaths(), q);
+    EXPECT_FALSE(r.success) << option;
+    EXPECT_NE(r.error.find(option), std::string::npos) << r.error;
+    EXPECT_NE(r.error.find("must be a whole number"), std::string::npos) << r.error;
+    EXPECT_TRUE(r.errorCode.empty()) << r.errorCode;
+    EXPECT_FALSE(stt.isInitialized());
+  }
+}
+
 // ---- QNN streaming transducers (Q6) -------------------------------------------------------------
 #include "sherpa-onnx-stt-config-capture.h"
 #include "sherpa-onnx-online-stt-tail-padding.h"

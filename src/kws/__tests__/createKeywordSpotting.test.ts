@@ -151,10 +151,6 @@ describe('createKws', () => {
       joiner: '/models/kws/joiner.onnx',
       tokens: '/models/kws/tokens.txt',
       keywords: '/models/kws/keywords.txt',
-      keywordsScore: 1.5,
-      keywordsThreshold: 0.25,
-      numTrailingBlanks: 2,
-      maxActivePaths: 4,
     });
 
     await engine.destroy();

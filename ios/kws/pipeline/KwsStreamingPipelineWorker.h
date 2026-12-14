@@ -56,7 +56,7 @@ class KwsStreamingPipelineWorker : public StreamingPipelineWorker {
   std::string streamId_;
   std::shared_ptr<PaLiveEntry> inputEntry_;
   std::shared_ptr<TxtLiveEntry> outputEntry_;
-  int chunkSize_ = 1600;
+  int chunkSize_{};  // set by the constructor, from the shared resolve
 
   std::thread workerThread_;
   std::mutex mtx_;

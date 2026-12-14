@@ -1,5 +1,5 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
-#include "SttModelOptions.h"
+#include "sherpa-onnx-stt-model-options.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
@@ -173,13 +173,20 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
   // The option blocks cross as typed maps (String / Double / Boolean); an empty block is absent.
   sherpaonnx::SttModelOptionBlocks blocks;
   std::string optionError;
+  // A conversion error names its block, like the parse errors do ("modelOptions.<block>: ...").
+  auto readBlock = [&](const char* name, jobject map, sherpaonnx::OptionMap* out) {
+    std::string error;
+    if (sherpaonnx::JavaMapToOptionMap(env, map, out, &error)) return true;
+    optionError = std::string("modelOptions.") + name + ": " + error;
+    return false;
+  };
   const bool optionsRead =
-      sherpaonnx::JavaMapToOptionMap(env, whisperMap, &blocks.whisper, &optionError) &&
-      sherpaonnx::JavaMapToOptionMap(env, senseVoiceMap, &blocks.senseVoice, &optionError) &&
-      sherpaonnx::JavaMapToOptionMap(env, canaryMap, &blocks.canary, &optionError) &&
-      sherpaonnx::JavaMapToOptionMap(env, funasrMap, &blocks.funasrNano, &optionError) &&
-      sherpaonnx::JavaMapToOptionMap(env, qwen3Map, &blocks.qwen3Asr, &optionError) &&
-      sherpaonnx::JavaMapToOptionMap(env, cohereMap, &blocks.cohereTranscribe, &optionError);
+      readBlock("whisper", whisperMap, &blocks.whisper) &&
+      readBlock("senseVoice", senseVoiceMap, &blocks.senseVoice) &&
+      readBlock("canary", canaryMap, &blocks.canary) &&
+      readBlock("funasrNano", funasrMap, &blocks.funasrNano) &&
+      readBlock("qwen3Asr", qwen3Map, &blocks.qwen3Asr) &&
+      readBlock("cohereTranscribe", cohereMap, &blocks.cohereTranscribe);
   sherpaonnx::ParsedSttModelOptions modelOptions;
   if (!optionsRead || !sherpaonnx::ParseSttModelOptions(blocks, &modelOptions, &optionError)) {
     LOGE("nativeInitializeCustom bad modelOptions id=%s: %s", id.c_str(), optionError.c_str());

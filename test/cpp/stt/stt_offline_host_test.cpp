@@ -1,4 +1,5 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-offline-config.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-online-guard.h"
 #include "ort/OomInjection.h"
@@ -84,6 +85,26 @@ std::string MetadataOnlyOnnx(
 }
 
 }  // namespace
+
+// A hotword needs a letter; a letter is an ASCII letter or any non-ASCII character, so a Chinese,
+// accented or Cyrillic hotword is valid (a digits-only line still is not).
+TEST(SttOfflineHost, HotwordsFileAcceptsNonAsciiLetters) {
+  const auto dir = std::filesystem::temp_directory_path() / "sherpa_stt_hotwords_host_test";
+  std::filesystem::create_directories(dir);
+  auto write = [&](const char* name, const std::string& text) {
+    const auto path = (dir / name).string();
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    return path;
+  };
+  EXPECT_FALSE(sherpaonnx::ValidateSttHotwordsFile(write("zh.txt", "\xE6\xB7\xB1\xE5\xBA\xA6\xE5\xAD\xA6\xE4\xB9\xA0\n")).has_value());
+  EXPECT_FALSE(sherpaonnx::ValidateSttHotwordsFile(write("zh_score.txt", "\xE6\xB7\xB1\xE5\xBA\xA6\xE5\xAD\xA6\xE4\xB9\xA0 :2.5\nM\xC3\xBCller\n")).has_value());
+  EXPECT_FALSE(sherpaonnx::ValidateSttHotwordsFile(write("ascii.txt", "hello world\n")).has_value());
+  const auto digits = sherpaonnx::ValidateSttHotwordsFile(write("digits.txt", "12345\n"));
+  ASSERT_TRUE(digits.has_value());
+  EXPECT_NE(digits->find("at least one letter"), std::string::npos) << *digits;
+  std::filesystem::remove_all(dir);
+}
 
 TEST(SttOfflineHost, NotInitializedUntilCreate) {
   sherpaonnx::SttWrapper stt;

@@ -4,7 +4,8 @@
  * NSDictionary -> the typed OptionMap of the shared C++ (android/src/main/cpp/common/OptionMap.h),
  * the iOS twin of the Android JNI map reader: NSString stays a string, a boolean NSNumber a bool,
  * any other NSNumber a double (never printed to text), NSNull is skipped (unset). Any other value
- * type, or a non-string key, fails the conversion with a message naming the key.
+ * type (an array, a dictionary, ...) becomes an "unsupported" entry that the shared parsers reject;
+ * a non-string key fails the conversion.
  */
 
 #pragma once
@@ -36,8 +37,9 @@ static inline bool SoOptionMapFromDictionary(NSDictionary *dict, sherpaonnx::Opt
         (*out)[name] = sherpaonnx::OptionValue::Number([(NSNumber *)value doubleValue]);
       }
     } else {
-      if (error) *error = "option '" + name + "' has an unsupported value type";
-      return false;
+      // An array, a dictionary, ...: kept as an unsupported entry, which the shared parsers
+      // reject with one message, exactly like the Android converter.
+      (*out)[name] = sherpaonnx::OptionValue::Unsupported();
     }
   }
   return true;

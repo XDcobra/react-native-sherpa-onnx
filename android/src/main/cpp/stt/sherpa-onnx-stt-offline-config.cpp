@@ -219,9 +219,11 @@ std::optional<std::string> ValidateSttHotwordsFile(const std::string& filePath) 
         std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         f.close();
         if (content.find('\0') != std::string::npos) return "Hotwords file contains null bytes (not a valid text file).";
+        // A letter is an ASCII letter or any byte of a multi-byte UTF-8 character (a lead or
+        // continuation byte >= 0x80), so "深度学习" or "Müller" is a valid hotword.
         auto hasLetter = [](const std::string& s) -> bool {
             for (unsigned char uc : s) {
-                if (std::isalpha(uc)) return true;
+                if (uc >= 0x80 || std::isalpha(uc)) return true;
             }
             return false;
         };

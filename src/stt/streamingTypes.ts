@@ -105,8 +105,8 @@ export interface StreamingSttInitializeOptionsBase {
   /** Path(s) to rule FARs for ITN. */
   ruleFars?: string;
   /**
-   * Feature extraction dither. **Android:** applied natively. **iOS:** ignored (C/CXX API has no
-   * `dither` on `FeatureConfig`); library default applies.
+   * Feature extraction dither. Accepted; currently has no effect on either platform (the
+   * sherpa-onnx C/CXX API has no `dither` on `FeatureConfig`, so the library default applies).
    */
   dither?: number;
   /** Blank penalty. */
@@ -145,7 +145,11 @@ export type StreamingSttInitializeOptions =
 
 /** Options for starting a native **streaming (online)** STT pipeline worker. */
 export interface SttPipelineOptions {
-  /** Samples drained per worker loop. Default: 6400; a value <= 0 also gives 6400. Not used by offline live-overload STT. */
+  /**
+   * Samples drained per worker loop. Default: 6400; a value <= 0 also gives 6400. A value that is
+   * not a whole number, or above 30 s of audio at the model rate, rejects the start with
+   * `STT_INVALID_ARGUMENT`. Not used by offline live-overload STT.
+   */
   chunkSize?: number;
 }
 

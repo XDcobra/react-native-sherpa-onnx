@@ -573,7 +573,7 @@ export interface Spec extends TurboModule {
    * Initialize OnlineRecognizer for streaming STT (single options object to avoid iOS TurboModule marshalling crash with many args).
    * @param instanceId - Unique ID for this engine instance (from createStreamingStt)
    * @param options - All init options (modelDir, modelType, enableEndpoint, decodingMethod, maxActivePaths, and optional endpoint/rule params).
-   *   `options.dither`: **Android** only; **iOS** ignores it (native `FeatureConfig` has no dither field).
+   *   `options.dither`: accepted; currently has no effect on either platform (native `FeatureConfig` has no dither field).
    * @returns `{ success: true }` on success, or `{ success: false, error?: string }` on structured native failure.
    */
   initializeStreamingStt(

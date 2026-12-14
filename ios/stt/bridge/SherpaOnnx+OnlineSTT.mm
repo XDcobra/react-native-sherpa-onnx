@@ -116,7 +116,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     std::string instanceIdStr = [instanceId UTF8String];
     std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
 
-    // Only what the caller set goes down; the shared C++ applies every default (OnlineSttInitDefaults.h).
+    // Only what the caller set goes down; the shared C++ applies every default (sherpa-onnx-online-stt-init-defaults.h).
     sherpaonnx::OnlineSttInitRequest request;
     if (modelType != nil && [modelType length] > 0) request.modelType = std::string([modelType UTF8String]);
     request.enableEndpoint = enableEndpoint;
@@ -246,6 +246,18 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         return;
     }
 
+    // The raw request goes to the shared rule (unset or <= 0 gives the default, a fractional or
+    // too large value is rejected), before any buffer is acquired.
+    int32_t resolvedChunkSize = 0;
+    if (!sherpaonnx::ResolveOnlineSttChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0,
+                                               modelSampleRate, &resolvedChunkSize)) {
+        reject(@"STT_INVALID_ARGUMENT",
+               [NSString stringWithUTF8String:sherpaonnx::StreamingChunkSizeMessage(modelSampleRate).c_str()],
+               nil);
+        return;
+    }
+    const int safeChunkSize = resolvedChunkSize;
+
     // Buffers, in one shared check (lookup, moved, kind, state, rate) that also opens the input
     // cursor. It holds no lock when it returns, so the reject below runs under none.
     const BufSpec specs[] = {
@@ -298,8 +310,6 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         std::lock_guard<std::mutex> lock(g_online_stt_mutex);
         g_online_stt_instance_to_pipeline.erase(instanceKey);
     }
-
-    const int safeChunkSize = sherpaonnx::ResolveOnlineSttChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0);
 
     std::string streamId = std::string("stt_pipeline_stream_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());

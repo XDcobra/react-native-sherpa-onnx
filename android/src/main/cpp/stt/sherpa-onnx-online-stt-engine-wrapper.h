@@ -9,7 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
-#include "OnlineSttInitDefaults.h"
+#include "sherpa-onnx-online-stt-init-defaults.h"
 #include "sherpa-onnx-online-stt-tail-padding.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-validate-online-stt.h"

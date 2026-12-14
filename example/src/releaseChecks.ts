@@ -4724,9 +4724,12 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
  * Whisper tiny:
  * - `tailPaddings: 12345678` (a number the old text round trip turned into 1 on Android) creates the
  *   engine and it transcribes the clip;
- * - an empty block `whisper: {}` is the same as none;
- * - a value of the wrong type, and a whole number outside the 32-bit range, reject the init with
- *   `STT_INIT_FAILED` that names the key.
+ * - an empty block `whisper: {}` is the same as none (the transcript equals a run without a block);
+ * - a value of the wrong type, an integer option that is not a whole number (1.5), a whole number
+ *   outside the 32-bit range and an array value reject the init with `STT_INIT_FAILED` that names
+ *   the key.
+ * The large-number row is a smoke test only (the engine accepts it and runs): that the value arrives
+ * unchanged is proven by the host test `stt_model_options_host_test` (seed 123456789).
  */
 async function sttModelOptionsChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
@@ -4772,17 +4775,20 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
     }
   };
   try {
+    // Smoke only: the host test proves the value fidelity of large whole numbers.
     const large = await transcribeClip({ whisper: { tailPaddings: 12345678 } });
     cases.push({
-      name: 'stt_model_options_large_whole_number_creates_and_transcribes',
+      name: 'stt_model_options_large_whole_number_smoke',
       ok: large.trim().length > 0,
       text: large,
     });
+    const none = await transcribeClip(undefined);
     const empty = await transcribeClip({ whisper: {} });
     cases.push({
       name: 'stt_model_options_empty_block_is_the_same_as_none',
-      ok: empty.trim().length > 0,
+      ok: none.trim().length > 0 && empty === none,
       text: empty,
+      textWithoutBlock: none,
     });
   } catch (e) {
     cases.push({
@@ -4799,6 +4805,24 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
       wrongType.code === 'STT_INIT_FAILED' &&
       wrongType.message.includes('tailPaddings'),
     ...wrongType,
+  });
+  const fractional = await rejection({ whisper: { tailPaddings: 1.5 } });
+  cases.push({
+    name: 'stt_model_options_fractional_integer_rejects_the_init',
+    ok:
+      fractional.code === 'STT_INIT_FAILED' &&
+      fractional.message.includes('tailPaddings') &&
+      fractional.message.includes('must be a whole number'),
+    ...fractional,
+  });
+  const arrayValue = await rejection({ whisper: { language: ['en'] } });
+  cases.push({
+    name: 'stt_model_options_array_value_rejects_the_init',
+    ok:
+      arrayValue.code === 'STT_INIT_FAILED' &&
+      arrayValue.message.includes('language') &&
+      arrayValue.message.includes('unsupported value type'),
+    ...arrayValue,
   });
   const outOfRange = await rejection({ whisper: { tailPaddings: 3e9 } });
   cases.push({
@@ -4821,8 +4845,11 @@ const STREAMING_STT_DEFAULTS_MODEL =
  *   utterances (clip, 2 s of silence, clip: at least two segments), and the same input with
  *   `enableEndpoint: false` stays one segment;
  * - a pipeline `chunkSize` of 0 (and a negative one) uses the native default and still gives text;
- * - a keyword spotting session started with `chunkSize: 0` runs to its end (it used to allocate a
- *   zero-length drain buffer on Android).
+ *   a chunkSize that is not a whole number (1.5) or above 30 s of audio rejects the start with
+ *   `STT_INVALID_ARGUMENT`;
+ * - a keyword spotting session started with `chunkSize: 0` or `-1` runs to its end (it used to
+ *   allocate a zero-length drain buffer on Android), within a timeout, and a fractional one rejects
+ *   the start with `KWS_INVALID_ARGUMENT`.
  */
 async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
@@ -4844,9 +4871,10 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
       clip.info.numSamples
     );
     const speech = all.slice(0, Math.min(Math.round(4 * 16000), all.length));
-    const twice = new Float32Array(speech.length * 2 + 2 * 16000);
+    // 3 s of silence between the two utterances: longer than every endpoint rule needs.
+    const twice = new Float32Array(speech.length * 2 + 3 * 16000);
     twice.set(speech, 0);
-    twice.set(speech, speech.length + 2 * 16000);
+    twice.set(speech, speech.length + 3 * 16000);
     const byDefault = await streamingSttRun(modelSource, twice);
     const noEndpoint = await streamingSttRun(modelSource, twice, {
       enableEndpoint: false,
@@ -4870,6 +4898,22 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
         text: run.text,
       });
     }
+    for (const chunkSize of [1.5, 10_000_000]) {
+      const rejected = await streamingSttRun(modelSource, speech, {
+        chunkSize,
+      }).then(
+        () => 'resolved',
+        (e) => `${codeOf(e)}`
+      );
+      cases.push({
+        name: `stt_stream_chunk_size_${
+          chunkSize === 1.5 ? 'fractional' : 'above_30s'
+        }_rejects_the_start`,
+        ok: rejected.startsWith('STT_INVALID_ARGUMENT'),
+        model: STREAMING_STT_DEFAULTS_MODEL,
+        result: rejected,
+      });
+    }
   } catch (e) {
     cases.push({
       name: 'stt_stream_defaults_setup',
@@ -4881,45 +4925,68 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
     if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
   }
 
-  let kws: Awaited<ReturnType<typeof createKws>> | undefined;
-  let audioIn:
-    | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
-    | undefined;
-  let textOut:
-    | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
-    | undefined;
-  try {
-    kws = await createKws({
-      modelSource: getBundledModelFileSource(
-        'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
-      ),
-    });
-    audioIn = await createEmptyLiveAudioBuffer({
-      sampleRate: 16000,
-      channelCount: 1,
-    });
-    textOut = await createEmptyLiveTextBuffer({ maxSegments: 16 });
-    const pipeline = await kws.spot(audioIn, textOut, { chunkSize: 0 });
-    for (let at = 0; at < 10; at++) {
-      appendSamplesToLiveAudioBuffer(audioIn, new Float32Array(1600), 16000);
+  // KWS: a chunkSize of 0 / -1 runs to its end (within 20 s, so a stuck worker fails the row
+  // instead of hanging the run); a fractional one rejects the start.
+  const kwsRun = async (chunkSize: number): Promise<string> => {
+    let kws: Awaited<ReturnType<typeof createKws>> | undefined;
+    let audioIn:
+      | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
+      | undefined;
+    let textOut:
+      | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
+      | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      kws = await createKws({
+        modelSource: getBundledModelFileSource(
+          'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
+        ),
+      });
+      audioIn = await createEmptyLiveAudioBuffer({
+        sampleRate: 16000,
+        channelCount: 1,
+      });
+      textOut = await createEmptyLiveTextBuffer({ maxSegments: 16 });
+      const pipeline = await kws.spot(audioIn, textOut, { chunkSize });
+      for (let at = 0; at < 10; at++) {
+        appendSamplesToLiveAudioBuffer(audioIn, new Float32Array(1600), 16000);
+      }
+      await finalizeLiveAudioBuffer(audioIn);
+      const outcome = await Promise.race([
+        pipeline.completed.then(() => 'completed'),
+        new Promise<string>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), 20000);
+        }),
+      ]);
+      if (outcome === 'timeout') await pipeline.stop().catch(() => undefined);
+      return outcome;
+    } catch (e) {
+      return codeOf(e);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (textOut)
+        await releasePipelineTextBuffer(textOut).catch(() => undefined);
+      if (audioIn)
+        await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
+      await kws?.destroy().catch(() => undefined);
     }
-    await finalizeLiveAudioBuffer(audioIn);
-    await pipeline.completed;
-    cases.push({ name: 'kws_chunk_size_zero_runs_to_its_end', ok: true });
-  } catch (e) {
+  };
+  for (const chunkSize of [0, -1]) {
+    const outcome = await kwsRun(chunkSize);
     cases.push({
-      name: 'kws_chunk_size_zero_runs_to_its_end',
-      ok: false,
-      code: codeOf(e),
-      message: e instanceof Error ? e.message : String(e),
+      name: `kws_chunk_size_${
+        chunkSize < 0 ? 'negative' : 'zero'
+      }_runs_to_its_end`,
+      ok: outcome === 'completed',
+      result: outcome,
     });
-  } finally {
-    if (textOut)
-      await releasePipelineTextBuffer(textOut).catch(() => undefined);
-    if (audioIn)
-      await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
-    await kws?.destroy().catch(() => undefined);
   }
+  const kwsFractional = await kwsRun(1.5);
+  cases.push({
+    name: 'kws_chunk_size_fractional_rejects_the_start',
+    ok: kwsFractional === 'KWS_INVALID_ARGUMENT',
+    result: kwsFractional,
+  });
   return cases;
 }
 

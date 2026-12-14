@@ -132,7 +132,7 @@ else()
     message(STATUS "lexbor disabled (default). Set sherpaOnnxEnableLexbor=true to link document HTML extract.")
 endif()
 
-# Source files by domain (see docs/NATIVE_NAMING_CONVENTION.md). model_detect: subdirs common/stt/tts/enhancement/alignment; flat #includes via multiple include paths below.
+# Source files by domain (files in a feature directory are named sherpa-onnx-<feature>-<part>; the shared helpers in common/ use their own names). model_detect: subdirs common/stt/tts/enhancement/alignment; flat #includes via multiple include paths below.
 set(SOURCES
     ort/ApplyOrtProvider.cpp
     ort/CoreMlConfig.cpp
@@ -245,7 +245,7 @@ set(SOURCES
     kws/sherpa-onnx-kws-engine-wrapper.cpp
     jni/kws/sherpa-onnx-kws-jni.cpp
     stt/sherpa-onnx-stt-engine-wrapper.cpp
-    stt/SttModelOptions.cpp
+    stt/sherpa-onnx-stt-model-options.cpp
     stt/sherpa-onnx-stt-offline-config.cpp
     stt/sherpa-onnx-stt-qnn-config.cpp
     jni/stt/sherpa-onnx-stt-jni.cpp

@@ -23,7 +23,7 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../pipeline/SttOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
-#include "SttModelOptions.h"
+#include "sherpa-onnx-stt-model-options.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-detect.h"
@@ -257,7 +257,10 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             for (const BlockRef &ref : blockRefs) {
                 id block = blocksDict[ref.name];
                 if (![block isKindOfClass:[NSDictionary class]]) continue;
-                if (!SoOptionMapFromDictionary((NSDictionary *)block, ref.map, &optionError)) {
+                std::string blockError;
+                if (!SoOptionMapFromDictionary((NSDictionary *)block, ref.map, &blockError)) {
+                    // Like the Android reader: the error names its block.
+                    optionError = std::string("modelOptions.") + [ref.name UTF8String] + ": " + blockError;
                     optionsRead = false;
                     break;
                 }

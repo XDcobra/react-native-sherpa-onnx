@@ -2,7 +2,7 @@
 
 #include <limits>
 
-#include "SttModelOptions.h"
+#include "sherpa-onnx-stt-model-options.h"
 
 namespace {
 
@@ -183,6 +183,74 @@ TEST(SttModelOptions, UnknownKeysAreIgnored) {
   ASSERT_TRUE(Parse(b, &p));
   ASSERT_TRUE(p.whisper.has_value());  // a non-empty block: present, nothing set
   EXPECT_FALSE(p.whisper->language.has_value());
+}
+
+TEST(SttModelOptions, FractionalIntegerOptionsAreRejectedNotRounded) {
+  for (double bad : {1.5, 0.4, 123456789.5, -2.5}) {
+    SttModelOptionBlocks b;
+    b.funasrNano["seed"] = OptionValue::Number(bad);
+    ParsedSttModelOptions p;
+    std::string err;
+    EXPECT_FALSE(Parse(b, &p, &err)) << bad;
+    EXPECT_NE(err.find("modelOptions.funasrNano"), std::string::npos) << err;
+    EXPECT_NE(err.find("seed"), std::string::npos) << err;
+    EXPECT_NE(err.find("must be a whole number"), std::string::npos) << err;
+  }
+  SttModelOptionBlocks w;
+  w.whisper["tailPaddings"] = OptionValue::Number(1.5);
+  ParsedSttModelOptions p;
+  std::string err;
+  EXPECT_FALSE(Parse(w, &p, &err));
+  EXPECT_NE(err.find("modelOptions.whisper"), std::string::npos) << err;
+  EXPECT_NE(err.find("tailPaddings"), std::string::npos) << err;
+  // Floats keep their fractions.
+  SttModelOptionBlocks f;
+  f.qwen3Asr["temperature"] = OptionValue::Number(0.75);
+  ASSERT_TRUE(Parse(f, &p, &err)) << err;
+  EXPECT_FLOAT_EQ(*p.qwen3Asr->temperature, 0.75f);
+}
+
+TEST(SttModelOptions, FloatsBeyondTheFloatRangeAreRejected) {
+  for (double bad : {1e39, -1e39}) {
+    SttModelOptionBlocks b;
+    b.funasrNano["topP"] = OptionValue::Number(bad);
+    ParsedSttModelOptions p;
+    std::string err;
+    EXPECT_FALSE(Parse(b, &p, &err)) << bad;
+    EXPECT_NE(err.find("topP"), std::string::npos) << err;
+  }
+}
+
+TEST(SttModelOptions, UnsupportedEntriesAreRejectedLikeIos) {
+  SttModelOptionBlocks b;
+  b.cohereTranscribe["language"] = OptionValue::Unsupported();
+  ParsedSttModelOptions p;
+  std::string err;
+  EXPECT_FALSE(Parse(b, &p, &err));
+  EXPECT_EQ(err, "modelOptions.cohereTranscribe: option 'language' has an unsupported value type");
+  // A key the parser does not read is rejected too (the bridge could not type it).
+  SttModelOptionBlocks c;
+  c.whisper["somethingElse"] = OptionValue::Unsupported();
+  EXPECT_FALSE(Parse(c, &p, &err));
+  EXPECT_NE(err.find("somethingElse"), std::string::npos) << err;
+}
+
+TEST(SttModelOptions, Qwen3HotwordsNormaliserTrimsUnicodeSpacesAndSplitsFullWidthComma) {
+  using sherpaonnx::NormalizeQwen3HotwordsCsv;
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv("  alpha ,\nbeta\r\n gamma "), "alpha,beta,gamma");
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv(""), "");
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv(" , ,\n"), "");
+  // U+3000 ideographic space and U+00A0 no-break space around a hotword.
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv("\xE3\x80\x80" "alpha" "\xE3\x80\x80,\xC2\xA0" "beta\xC2\xA0"),
+            "alpha,beta");
+  // Other Unicode spaces: U+2003 em space, U+202F narrow no-break space, U+205F.
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv("\xE2\x80\x83x\xE2\x80\xAF,\xE2\x81\x9Fy"), "x,y");
+  // The full-width comma U+FF0C separates like ','.
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv("\xE6\xB7\xB1\xE5\xBA\xA6\xEF\xBC\x8C" "\xE5\xAD\xA6\xE4\xB9\xA0"),
+            "\xE6\xB7\xB1\xE5\xBA\xA6,\xE5\xAD\xA6\xE4\xB9\xA0");
+  // Inner spaces and multi-byte characters that share lead bytes with spaces stay.
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv(" two words "), "two words");
+  EXPECT_EQ(NormalizeQwen3HotwordsCsv("\xE3\x81\x82,\xE3\x80\x82"), "\xE3\x81\x82,\xE3\x80\x82");
 }
 
 }  // namespace

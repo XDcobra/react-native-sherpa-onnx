@@ -37,7 +37,7 @@ export type KwsInitializeOptionsShared = {
   numTrailingBlanks?: number;
   /** Maximum active decoding paths. Defaults to 4. */
   maxActivePaths?: number;
-  /** Native inference thread count. */
+  /** Native inference thread count. Defaults to 1. */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -94,7 +94,11 @@ export interface KeywordDetection {
 
 /** Options for a single `spot(...)` streaming session. */
 export interface KwsPipelineOptions {
-  /** Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz); a value <= 0 also gives 1600. */
+  /**
+   * Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz); a value
+   * <= 0 also gives 1600. A value that is not a whole number, or above 30 s of audio at the model
+   * rate, rejects the start with `KWS_INVALID_ARGUMENT`.
+   */
   chunkSize?: number;
   /**
    * Optional per-session keywords override (sherpa `createStream(keywords)`).

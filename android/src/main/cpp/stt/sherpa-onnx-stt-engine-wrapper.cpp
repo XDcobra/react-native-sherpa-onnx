@@ -60,33 +60,6 @@ bool HasLiveRecognizerHandle(
     return recognizer.has_value() && recognizer->Get() != nullptr;
 }
 
-/** Qwen3-ASR reads hotwords from the stream option "hotwords" (comma-separated), not from hotwords_file. */
-static std::string NormalizeQwen3HotwordsCsv(const std::string& s) {
-    if (s.empty()) return "";
-    std::string flat;
-    flat.reserve(s.size());
-    for (unsigned char uc : s) {
-        char c = static_cast<char>(uc);
-        if (c == '\n' || c == '\r') flat += ',';
-        else flat += c;
-    }
-    std::vector<std::string> parts;
-    std::istringstream iss(flat);
-    std::string part;
-    while (std::getline(iss, part, ',')) {
-        size_t a = part.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        size_t b = part.find_last_not_of(" \t");
-        parts.push_back(part.substr(a, b - a + 1));
-    }
-    std::string out;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i) out += ',';
-        out += parts[i];
-    }
-    return out;
-}
-
 }  // namespace
 
 class SttWrapper::Impl {

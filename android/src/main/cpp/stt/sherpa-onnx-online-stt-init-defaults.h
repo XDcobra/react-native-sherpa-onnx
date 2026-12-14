@@ -1,12 +1,12 @@
 /**
- * OnlineSttInitDefaults.h
+ * sherpa-onnx-online-stt-init-defaults.h
  *
  * The single source of the streaming (online) STT init defaults. The bridges (Kotlin, ObjC++)
  * pass only what the caller set (an OnlineSttInitRequest: absent = unset) and the wrapper calls
  * ResolveOnlineSttInit once, so Android and iOS cannot drift. The TS docs (streamingTypes.ts)
  * state the same values; a jest guard compares them with this file. Header-only.
  *
- * Unset rules:
+ * Unset rules (a modelingUnit or bpeVocab is trimmed here, once, for both platforms):
  * - a field the caller did not set takes its default;
  * - a number that is not finite takes its default, and so does a negative number where a
  *   negative value has no meaning (every rule time, maxActivePaths, numThreads, dither);
@@ -14,6 +14,13 @@
  *   because sherpa-onnx has no "off" for them (a 0 s rule would end a segment on any silence);
  * - an empty or blank string takes its default.
  * Rule times cross the bridge in milliseconds and are converted once here.
+ *
+ * Errors (ResolveOnlineSttInit returns false with a message naming the option):
+ * - maxActivePaths and numThreads accept whole numbers only: 1.5 is rejected (no rounding), and
+ *   so is a whole number outside the 32-bit range;
+ * - a number a float cannot hold (beyond FLT_MAX) is rejected as out of range.
+ * hotwordsScore and blankPenalty are passed through as given, negative values included (the
+ * online recognizer accepts them).
  *
  * The sherpa-onnx CXX API applies only enableEndpoint, rule1_min_trailing_silence,
  * rule2_min_trailing_silence and rule3_min_utterance_length; the other rule fields are accepted
@@ -30,6 +37,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace sherpaonnx {
 
@@ -58,9 +66,9 @@ struct OnlineSttInitDefaults {
 /** Samples per drain of a streaming STT pipeline. */
 constexpr int32_t kOnlineSttChunkSizeDefault = 6400;
 
-/** The chunk size a pipeline start uses; unset or <= 0 gives the default. */
-inline int32_t ResolveOnlineSttChunkSize(double requested) {
-  return ResolveStreamingChunkSize(requested, kOnlineSttChunkSizeDefault);
+/** The chunk size a pipeline start uses (see StreamingChunkSize.h); false when rejected. */
+inline bool ResolveOnlineSttChunkSize(double requested, int32_t sampleRate, int32_t* out) {
+  return ResolveStreamingChunkSize(requested, kOnlineSttChunkSizeDefault, sampleRate, out);
 }
 
 /** What the caller set: a nullopt field is unset. Paths and the modeling unit are plain strings ("" = none). */
@@ -140,67 +148,125 @@ inline std::optional<double> Usable(const std::optional<double>& v, double minim
   return v;
 }
 
-inline float SecondsOr(const std::optional<double>& ms, float fallback, bool zeroIsUnset) {
-  const std::optional<double> u = Usable(ms, 0.0);
-  if (!u.has_value() || (zeroIsUnset && *u <= 0.0)) return fallback;
-  return static_cast<float>(*u / 1000.0);
+inline std::string OutOfRange(const char* key) { return std::string("option '") + key + "' is out of range"; }
+
+/** A whole-number option: unset, not finite or below `minimum` gives `fallback`; a non-whole one is an error. */
+inline bool WholeOr(const char* key, const std::optional<double>& v, int32_t minimum, int32_t fallback,
+                    int32_t* out, std::string* error) {
+  if (!v.has_value() || !std::isfinite(*v)) {
+    *out = fallback;
+    return true;
+  }
+  if (!IsWholeInt32(*v)) {
+    *error = std::string("option '") + key + "' must be a whole number in the 32-bit range";
+    return false;
+  }
+  *out = *v < static_cast<double>(minimum) ? fallback : static_cast<int32_t>(*v);
+  return true;
 }
 
-inline OnlineSttEndpointRuleSettings ResolveRule(const std::optional<bool>& mustContain,
-                                                 const std::optional<double>& trailingMs,
-                                                 const std::optional<double>& utteranceMs,
-                                                 const OnlineSttEndpointRuleDefaults& d,
-                                                 bool trailingZeroIsUnset,
-                                                 bool utteranceZeroIsUnset) {
-  OnlineSttEndpointRuleSettings r;
-  r.mustContainNonSilence = mustContain.value_or(d.mustContainNonSilence);
-  r.minTrailingSilenceSeconds = SecondsOr(trailingMs, d.minTrailingSilenceSeconds, trailingZeroIsUnset);
-  r.minUtteranceLengthSeconds = SecondsOr(utteranceMs, d.minUtteranceLengthSeconds, utteranceZeroIsUnset);
-  return r;
+/** A float option that keeps negative values: unset or not finite gives `fallback`. */
+inline bool FloatOr(const char* key, const std::optional<double>& v, float fallback, float* out,
+                    std::string* error) {
+  if (!v.has_value() || !std::isfinite(*v)) {
+    *out = fallback;
+    return true;
+  }
+  if (!FitsFloat(*v)) {
+    *error = OutOfRange(key);
+    return false;
+  }
+  *out = static_cast<float>(*v);
+  return true;
+}
+
+/** A float option that needs >= 0: unset, not finite or negative gives `fallback`. */
+inline bool NonNegativeFloatOr(const char* key, const std::optional<double>& v, float fallback,
+                               float* out, std::string* error) {
+  return FloatOr(key, Usable(v, 0.0), fallback, out, error);
+}
+
+/** Rule time in ms -> seconds; unset, negative, not finite (and 0 when `zeroIsUnset`) gives `fallback`. */
+inline bool SecondsOr(const char* key, const std::optional<double>& ms, float fallback, bool zeroIsUnset,
+                      float* out, std::string* error) {
+  const std::optional<double> u = Usable(ms, 0.0);
+  if (!u.has_value() || (zeroIsUnset && *u <= 0.0)) {
+    *out = fallback;
+    return true;
+  }
+  const double seconds = *u / 1000.0;
+  if (!FitsFloat(seconds)) {
+    *error = OutOfRange(key);
+    return false;
+  }
+  *out = static_cast<float>(seconds);
+  return true;
+}
+
+inline bool ResolveRule(const char* trailingKey, const char* utteranceKey,
+                        const std::optional<bool>& mustContain, const std::optional<double>& trailingMs,
+                        const std::optional<double>& utteranceMs, const OnlineSttEndpointRuleDefaults& d,
+                        bool trailingZeroIsUnset, bool utteranceZeroIsUnset,
+                        OnlineSttEndpointRuleSettings* out, std::string* error) {
+  out->mustContainNonSilence = mustContain.value_or(d.mustContainNonSilence);
+  return SecondsOr(trailingKey, trailingMs, d.minTrailingSilenceSeconds, trailingZeroIsUnset,
+                   &out->minTrailingSilenceSeconds, error) &&
+         SecondsOr(utteranceKey, utteranceMs, d.minUtteranceLengthSeconds, utteranceZeroIsUnset,
+                   &out->minUtteranceLengthSeconds, error);
 }
 
 }  // namespace online_stt_init_detail
 
-inline OnlineSttInitSettings ResolveOnlineSttInit(const OnlineSttInitRequest& q) {
+/**
+ * Applies the defaults. True with `*out` filled; false with `*error` set when a whole-number
+ * option is not whole (or outside the 32-bit range) or a number is beyond the float range.
+ */
+inline bool ResolveOnlineSttInit(const OnlineSttInitRequest& q, OnlineSttInitSettings* out,
+                                 std::string* error) {
   using namespace online_stt_init_detail;
   using D = OnlineSttInitDefaults;
   OnlineSttInitSettings s;
+  std::string err;
   s.modelType = TextOr(q.modelType, D::kModelType);
   s.enableEndpoint = q.enableEndpoint.value_or(D::kEnableEndpoint);
   s.decodingMethod = TextOr(q.decodingMethod, D::kDecodingMethod);
-  const auto paths = Usable(q.maxActivePaths, 1.0);
-  s.maxActivePaths = paths.has_value() && *paths <= 2147483647.0 ? static_cast<int32_t>(std::llround(*paths))
-                                                                 : D::kMaxActivePaths;
-  const auto score = q.hotwordsScore;
-  s.hotwordsScore = score.has_value() && std::isfinite(*score) ? static_cast<float>(*score) : D::kHotwordsScore;
-  const auto threads = Usable(q.numThreads, 1.0);
-  s.numThreads = threads.has_value() && *threads <= 2147483647.0 ? static_cast<int32_t>(std::llround(*threads))
-                                                                 : D::kNumThreads;
   s.provider = TextOr(q.provider, D::kProvider);
-  const auto dither = Usable(q.dither, 0.0);
-  s.dither = dither.has_value() ? static_cast<float>(*dither) : D::kDither;
-  const auto blank = q.blankPenalty;
-  s.blankPenalty = blank.has_value() && std::isfinite(*blank) ? static_cast<float>(*blank) : D::kBlankPenalty;
   s.debug = q.debug.value_or(D::kDebug);
-  s.rule1 = ResolveRule(q.rule1MustContainNonSilence, q.rule1MinTrailingSilenceMs, q.rule1MinUtteranceLengthMs,
-                        D::kRule1, /*trailingZeroIsUnset=*/true, /*utteranceZeroIsUnset=*/false);
-  s.rule2 = ResolveRule(q.rule2MustContainNonSilence, q.rule2MinTrailingSilenceMs, q.rule2MinUtteranceLengthMs,
-                        D::kRule2, /*trailingZeroIsUnset=*/true, /*utteranceZeroIsUnset=*/false);
-  s.rule3 = ResolveRule(q.rule3MustContainNonSilence, q.rule3MinTrailingSilenceMs, q.rule3MinUtteranceLengthMs,
-                        D::kRule3, /*trailingZeroIsUnset=*/false, /*utteranceZeroIsUnset=*/true);
+  const bool ok =
+      WholeOr("maxActivePaths", q.maxActivePaths, 1, D::kMaxActivePaths, &s.maxActivePaths, &err) &&
+      FloatOr("hotwordsScore", q.hotwordsScore, D::kHotwordsScore, &s.hotwordsScore, &err) &&
+      WholeOr("numThreads", q.numThreads, 1, D::kNumThreads, &s.numThreads, &err) &&
+      NonNegativeFloatOr("dither", q.dither, D::kDither, &s.dither, &err) &&
+      FloatOr("blankPenalty", q.blankPenalty, D::kBlankPenalty, &s.blankPenalty, &err) &&
+      ResolveRule("rule1MinTrailingSilenceMs", "rule1MinUtteranceLengthMs", q.rule1MustContainNonSilence,
+                  q.rule1MinTrailingSilenceMs, q.rule1MinUtteranceLengthMs, D::kRule1,
+                  /*trailingZeroIsUnset=*/true, /*utteranceZeroIsUnset=*/false, &s.rule1, &err) &&
+      ResolveRule("rule2MinTrailingSilenceMs", "rule2MinUtteranceLengthMs", q.rule2MustContainNonSilence,
+                  q.rule2MinTrailingSilenceMs, q.rule2MinUtteranceLengthMs, D::kRule2,
+                  /*trailingZeroIsUnset=*/true, /*utteranceZeroIsUnset=*/false, &s.rule2, &err) &&
+      ResolveRule("rule3MinTrailingSilenceMs", "rule3MinUtteranceLengthMs", q.rule3MustContainNonSilence,
+                  q.rule3MinTrailingSilenceMs, q.rule3MinUtteranceLengthMs, D::kRule3,
+                  /*trailingZeroIsUnset=*/false, /*utteranceZeroIsUnset=*/true, &s.rule3, &err);
+  if (!ok) {
+    if (error) *error = err;
+    return false;
+  }
   s.hotwordsFile = q.hotwordsFile;
   s.ruleFsts = q.ruleFsts;
   s.ruleFars = q.ruleFars;
-  s.modelingUnit = q.modelingUnit;
-  s.bpeVocab = q.bpeVocab;
-  return s;
+  s.modelingUnit = Trimmed(q.modelingUnit);
+  s.bpeVocab = Trimmed(q.bpeVocab);
+  *out = std::move(s);
+  return true;
 }
 
 /**
  * Builds the request from an OptionMap (the Android bridge: only the keys the caller set are in
- * the map). Keys are the TS option names; false with `error` set on a wrongly typed value.
+ * the map). Keys are the TS option names; a key it does not know (the init mode, the model
+ * directory, ...) is ignored. False with `error` set on an unsupported or wrongly typed value.
  */
 inline bool ParseOnlineSttInitRequest(const OptionMap& map, OnlineSttInitRequest* out, std::string* error) {
+  if (!RejectUnsupportedOptions(map, error)) return false;
   OptionReader r(map);
   OnlineSttInitRequest q;
   q.modelType = r.str("modelType");

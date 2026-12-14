@@ -11,6 +11,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.kws.core.KwsErrorCodes
@@ -72,13 +73,9 @@ internal class SherpaOnnxKwsHelper(
     }
 
     try {
-      val keywordsScore = optionFloat(options, "keywordsScore", 1.5f)
-      val keywordsThreshold = optionFloat(options, "keywordsThreshold", 0.25f)
-      val maxActivePaths = optionInt(options, "maxActivePaths", 4)
-      val numTrailingBlanks = optionInt(options, "numTrailingBlanks", 2)
-      val numThreads = optionInt(options, "numThreads", 1).coerceAtLeast(1)
-      val debug = optionBoolean(options, "debug", false)
-      val provider = optionString(options, "provider", "cpu")
+      // Only what the caller set goes down; the shared C++ applies every default
+      // (sherpa-onnx-kws-init-defaults.h).
+      val initOptions = typedOptionMap(options, KWS_PATH_KEYS)
 
       @Suppress("UNCHECKED_CAST")
       val raw = nativeInitialize(
@@ -88,13 +85,7 @@ internal class SherpaOnnxKwsHelper(
         paths.getValue("joiner"),
         paths.getValue("tokens"),
         paths.getValue("keywords"),
-        keywordsScore,
-        keywordsThreshold,
-        numTrailingBlanks,
-        maxActivePaths,
-        numThreads,
-        provider,
-        debug,
+        initOptions,
       ) as? HashMap<String, Any>
       val ok = raw?.get("success") as? Boolean ?: false
       if (!ok) {
@@ -138,8 +129,7 @@ internal class SherpaOnnxKwsHelper(
         TAG,
         "$PREFIX initialized instanceId=$instanceId " +
           "keywordsFile=$keywordsFilePath keywordsFileLines=$keywordsFileLines " +
-          "keywordsScore=$keywordsScore keywordsThreshold=$keywordsThreshold " +
-          "maxActivePaths=$maxActivePaths numTrailingBlanks=$numTrailingBlanks",
+          "options=${initOptions.keys.sorted()}",
       )
       promise.resolve(
         Arguments.createMap().apply {
@@ -161,7 +151,7 @@ internal class SherpaOnnxKwsHelper(
     instanceId: String,
     audioInLiveBufferId: String,
     textOutLiveBufferId: String,
-    chunkSize: Int?,
+    chunkSize: Double?,
     keywords: String?,
     promise: Promise,
   ) {
@@ -172,6 +162,13 @@ internal class SherpaOnnxKwsHelper(
           "KWS_PIPELINE_INSTANCE_NOT_FOUND",
           "Keyword spotting instance not found: $instanceId",
         )
+        return
+      }
+      // The raw request goes to the shared native rule (unset or <= 0 gives the default, a
+      // fractional or too large value is rejected); nothing here narrows it first.
+      val resolvedChunkSize = nativeResolveChunkSize(chunkSize ?: 0.0, inst.sampleRate)
+      if (resolvedChunkSize <= 0) {
+        promise.reject("KWS_INVALID_ARGUMENT", nativeChunkSizeMessage(inst.sampleRate))
         return
       }
 
@@ -228,8 +225,6 @@ internal class SherpaOnnxKwsHelper(
           return
         }
         val labels = extractKeywordLabels(keywordsOverride)
-        // The shared native default applies when the caller gave none or a value <= 0.
-        val resolvedChunkSize = nativeResolveChunkSize(chunkSize ?: 0)
 
         val worker = KwsStreamingPipelineWorker(
           pipelineId = pipelineId,
@@ -379,22 +374,6 @@ internal class SherpaOnnxKwsHelper(
     }
   }
 
-  private fun optionString(options: ReadableMap, key: String, fallback: String): String =
-    if (options.hasKey(key) && !options.isNull(key)) {
-      options.getString(key)?.trim().orEmpty().ifEmpty { fallback }
-    } else {
-      fallback
-    }
-
-  private fun optionInt(options: ReadableMap, key: String, fallback: Int): Int =
-    if (options.hasKey(key) && !options.isNull(key)) options.getDouble(key).toInt() else fallback
-
-  private fun optionFloat(options: ReadableMap, key: String, fallback: Float): Float =
-    if (options.hasKey(key) && !options.isNull(key)) options.getDouble(key).toFloat() else fallback
-
-  private fun optionBoolean(options: ReadableMap, key: String, fallback: Boolean): Boolean =
-    if (options.hasKey(key) && !options.isNull(key)) options.getBoolean(key) else fallback
-
   companion object {
     /** Live audio in (cursor, spotter rate) and live text out, both recording. */
     private val KWS_START =
@@ -413,6 +392,9 @@ internal class SherpaOnnxKwsHelper(
     private const val ERROR_INIT = "KWS_INIT_FAILED"
     private const val ERROR_INTERNAL = "KWS_INTERNAL_ERROR"
 
+    /** The model paths of the init options; every other key is forwarded to the native init. */
+    private val KWS_PATH_KEYS = setOf("encoder", "decoder", "joiner", "tokens", "keywords")
+
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
@@ -421,13 +403,7 @@ internal class SherpaOnnxKwsHelper(
       joiner: String,
       tokens: String,
       keywordsFile: String,
-      keywordsScore: Float,
-      keywordsThreshold: Float,
-      numTrailingBlanks: Int,
-      maxActivePaths: Int,
-      numThreads: Int,
-      provider: String,
-      debug: Boolean,
+      options: HashMap<String, Any>,
     ): HashMap<String, Any>?
 
     @JvmStatic
@@ -466,9 +442,16 @@ internal class SherpaOnnxKwsHelper(
     @JvmStatic
     external fun nativeReleaseStream(instanceId: String, streamId: String)
 
-    /** The samples a pipeline worker drains per step; unset (0) or less gives the shared default. */
+    /**
+     * The samples a pipeline worker drains per step from the raw request (0 = unset): the shared
+     * default for 0 or less, -1 when the request is rejected.
+     */
     @JvmStatic
-    private external fun nativeResolveChunkSize(requested: Int): Int
+    private external fun nativeResolveChunkSize(requested: Double, sampleRate: Int): Int
+
+    /** The text of a rejected chunk size. */
+    @JvmStatic
+    private external fun nativeChunkSizeMessage(sampleRate: Int): String
 
     @JvmStatic
     private external fun nativeHasInstance(instanceId: String): Boolean

@@ -51,10 +51,19 @@ export function buildKwsInitBridgeOptions(
     joiner: required.joiner!,
     tokens: required.tokens!,
     keywords: required.keywords!,
-    keywordsScore: options.keywordsScore ?? 1.5,
-    keywordsThreshold: options.keywordsThreshold ?? 0.25,
-    numTrailingBlanks: options.numTrailingBlanks ?? 2,
-    maxActivePaths: options.maxActivePaths ?? 4,
+    // Only what the caller set crosses: the native defaults are applied once, in shared C++.
+    ...(options.keywordsScore !== undefined
+      ? { keywordsScore: options.keywordsScore }
+      : {}),
+    ...(options.keywordsThreshold !== undefined
+      ? { keywordsThreshold: options.keywordsThreshold }
+      : {}),
+    ...(options.numTrailingBlanks !== undefined
+      ? { numTrailingBlanks: options.numTrailingBlanks }
+      : {}),
+    ...(options.maxActivePaths !== undefined
+      ? { maxActivePaths: options.maxActivePaths }
+      : {}),
     ...(options.numThreads !== undefined
       ? { numThreads: options.numThreads }
       : {}),

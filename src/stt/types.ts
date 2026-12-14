@@ -86,6 +86,10 @@ export interface SttInitializeOptionsBase {
   provider?: ProviderRequest;
   ruleFsts?: FileSource | readonly FileSource[];
   ruleFars?: FileSource | readonly FileSource[];
+  /**
+   * Feature extraction dither. Accepted; currently has no effect on either platform (the
+   * sherpa-onnx C/CXX API has no `dither` on `FeatureConfig`).
+   */
   dither?: number;
   modelOptions?: SttModelOptions;
 }

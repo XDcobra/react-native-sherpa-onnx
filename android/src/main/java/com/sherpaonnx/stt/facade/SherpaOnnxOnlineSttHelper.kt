@@ -135,7 +135,7 @@ internal class SherpaOnnxOnlineSttHelper(
       put("hotwordsFile", hotwordsFile)
       put("ruleFsts", ruleFsts)
       put("ruleFars", ruleFars)
-      put("modelingUnit", parsed.modelingUnit?.trim().orEmpty())
+      parsed.modelingUnit?.let { put("modelingUnit", it) }
       put("bpeVocab", bpeVocab)
     }
 
@@ -225,7 +225,7 @@ internal class SherpaOnnxOnlineSttHelper(
     instanceId: String,
     audioInLiveBufferId: String,
     textOutLiveBufferId: String,
-    chunkSize: Int?,
+    chunkSize: Double?,
     promise: Promise
   ) {
     try {
@@ -236,6 +236,13 @@ internal class SherpaOnnxOnlineSttHelper(
       }
 
       val recognizerSampleRate = inst.sampleRate
+      // The raw request goes to the shared native rule (unset or <= 0 gives the default, a
+      // fractional or too large value is rejected); nothing here narrows it first.
+      val resolvedChunkSize = nativeResolveChunkSize(chunkSize ?: 0.0, recognizerSampleRate)
+      if (resolvedChunkSize <= 0) {
+        promise.reject(SttErrorCodes.INVALID_ARGUMENT, nativeChunkSizeMessage(recognizerSampleRate))
+        return
+      }
       promise.withLiveStart(
         STT_START,
         arrayOf(audioInLiveBufferId, textOutLiveBufferId),
@@ -276,7 +283,7 @@ internal class SherpaOnnxOnlineSttHelper(
           inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
           input = lease.liveAudioInput(0, audioInLiveBufferId),
           outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
-          chunkSize = nativeResolveChunkSize(chunkSize ?: 0),
+          chunkSize = resolvedChunkSize,
           onSegmentCommitted = { segment, totalSegments ->
             emitLiveTextSegmentEvent(textOutLiveBufferId, segment, totalSegments)
           },
@@ -376,9 +383,16 @@ internal class SherpaOnnxOnlineSttHelper(
       options: HashMap<String, Any>,
     ): HashMap<String, Any>?
 
-    /** The samples a pipeline worker drains per step; unset (0) or less gives the shared default. */
+    /**
+     * The samples a pipeline worker drains per step from the raw request (0 = unset): the shared
+     * default for 0 or less, -1 when the request is rejected.
+     */
     @JvmStatic
-    private external fun nativeResolveChunkSize(requested: Int): Int
+    private external fun nativeResolveChunkSize(requested: Double, sampleRate: Int): Int
+
+    /** The text of a rejected chunk size. */
+    @JvmStatic
+    private external fun nativeChunkSizeMessage(sampleRate: Int): String
 
     @JvmStatic
     external fun nativeCreateStream(

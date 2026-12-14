@@ -40,14 +40,13 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
     const std::string& joiner,
     const std::string& tokens,
     const std::string& keywordsFile,
-    float keywordsScore,
-    float keywordsThreshold,
-    int32_t numTrailingBlanks,
-    int32_t maxActivePaths,
-    int32_t numThreads,
-    const std::string& provider,
-    bool debug) {
+    const KwsInitRequest& request) {
   KwsEngineInitResult result;
+  KwsInitSettings settings;
+  if (!ResolveKwsInit(request, &settings, &result.error)) {
+    KWS_LOGE("init fail: %s", result.error.c_str());
+    return result;
+  }
   if (spotter_ != nullptr) {
     result.error = "Keyword spotter is already initialized";
     KWS_LOGE("init fail: %s", result.error.c_str());
@@ -69,16 +68,16 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.model_config.transducer.decoder = decoder.c_str();
   config.model_config.transducer.joiner = joiner.c_str();
   config.model_config.tokens = tokens.c_str();
-  config.model_config.num_threads = std::max<int32_t>(1, numThreads);
-  config.model_config.debug = debug ? 1 : 0;
+  config.model_config.num_threads = settings.numThreads;
+  config.model_config.debug = settings.debug ? 1 : 0;
   config.model_config.model_type = "zipformer2";
-  config.max_active_paths = maxActivePaths;
-  config.num_trailing_blanks = numTrailingBlanks;
-  config.keywords_score = keywordsScore;
-  config.keywords_threshold = keywordsThreshold;
+  config.max_active_paths = settings.maxActivePaths;
+  config.num_trailing_blanks = settings.numTrailingBlanks;
+  config.keywords_score = settings.keywordsScore;
+  config.keywords_threshold = settings.keywordsThreshold;
   config.keywords_file = keywordsFile.c_str();
 
-  const std::string requestedProvider = provider.empty() ? "cpu" : provider;
+  const std::string& requestedProvider = settings.provider;
   const auto ladder = sherpa_onnx::RunProviderLadder(
       requestedProvider, "keyword spotting",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {

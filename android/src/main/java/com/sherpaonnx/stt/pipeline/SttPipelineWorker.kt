@@ -41,7 +41,7 @@ class SttPipelineWorker internal constructor(
    */
   private val input: LiveAudioInput,
   private val outputEntry: LiveTextEntry,
-  private val chunkSize: Int = 6400,
+  private val chunkSize: Int,
   private val onSegmentCommitted: ((segment: TextSegment, totalSegments: Int) -> Unit)? = null,
 ) : StreamingPipelineWorker {
 

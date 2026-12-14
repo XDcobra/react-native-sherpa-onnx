@@ -43,7 +43,7 @@ class KwsStreamingPipelineWorker internal constructor(
   private val input: LiveAudioInput,
   private val outputEntry: LiveTextEntry,
   private val sampleRate: Int,
-  /** Samples per drain, already resolved by the native (KwsInitDefaults.h). */
+  /** Samples per drain, already resolved by the native (sherpa-onnx-kws-init-defaults.h). */
   private val chunkSize: Int,
 ) : StreamingPipelineWorker {
 

@@ -1,7 +1,7 @@
 /**
  * The per-model STT switches cross the bridge under their public names and are parsed in one
- * place, the shared C++ (`SttModelOptions.cpp`), on both platforms. The key lists below come
- * from the public interfaces, so a key the parser does not read (it would be silently ignored
+ * place, the shared C++ (`sherpa-onnx-stt-model-options.cpp`), on both platforms. The key lists
+ * below come from the public interfaces, so a key the parser does not read (it would be silently ignored
  * on device) or a native reader that bypasses the shared parse fails here.
  */
 import { readFileSync } from 'fs';
@@ -18,12 +18,17 @@ jest.mock('../../detect/resolveModelInput', () => ({
 
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
-const PARSER = read('android/src/main/cpp/stt/SttModelOptions.cpp');
+const PARSER = read(
+  'android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp'
+);
 const TYPES = read('src/stt/types.ts');
 const JNI = read('android/src/main/cpp/jni/stt/sherpa-onnx-stt-jni.cpp');
 const IOS = read('ios/stt/bridge/SherpaOnnx+STT.mm');
 const KOTLIN = read(
   'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxSttHelper.kt'
+);
+const KOTLIN_WIRE = read(
+  'android/src/main/java/com/sherpaonnx/bridge/TypedOptionMap.kt'
 );
 
 // modelOptions block -> (public interface, parser block name).
@@ -52,9 +57,7 @@ function parserKeys(block: string): Set<string> {
   const start = PARSER.indexOf(`ParseBlock("${block}"`);
   expect(start).toBeGreaterThan(-1);
   const body = PARSER.slice(start, PARSER.indexOf('}, &present)', start));
-  return new Set(
-    [...body.matchAll(/(?:r\.\w+|Float\(r,)\s*\(?"(\w+)"/g)].map((x) => x[1]!)
-  );
+  return new Set([...body.matchAll(/r\.\w+\s*\("(\w+)"/g)].map((x) => x[1]!));
 }
 
 describe('STT model options on the wire', () => {
@@ -113,6 +116,10 @@ describe('STT model options on the wire', () => {
     expect(KOTLIN).not.toMatch(
       /normalizeQwen3HotwordsCsv|validateHotwordsFile|supportsHotwords/
     );
+    // Android: no key list in the generic converter, and an array or map is forwarded as an
+    // unsupported entry (not dropped) so the shared parse rejects it like iOS.
+    expect(KOTLIN_WIRE).toContain('UnsupportedOptionValue');
+    expect(KOTLIN_WIRE).not.toMatch(/"(seed|tailPaddings|maxNewTokens)"/);
     // iOS: a generic dictionary conversion, no per-key reads.
     expect(IOS).toContain('ParseSttModelOptions');
     expect(IOS).not.toMatch(

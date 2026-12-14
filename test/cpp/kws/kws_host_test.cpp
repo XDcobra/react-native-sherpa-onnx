@@ -46,14 +46,8 @@ sherpaonnx::KwsEngineInitResult InitWith(
     const std::string& joiner,
     const std::string& tokens,
     const std::string& keywords) {
-  return kws->initialize(encoder, decoder, joiner, tokens, keywords,
-                         /*keywordsScore=*/1.5f,
-                         /*keywordsThreshold=*/0.25f,
-                         /*numTrailingBlanks=*/2,
-                         /*maxActivePaths=*/4,
-                         /*numThreads=*/1,
-                         /*provider=*/"cpu",
-                         /*debug=*/false);
+  // Every option unset: the shared defaults apply.
+  return kws->initialize(encoder, decoder, joiner, tokens, keywords, sherpaonnx::KwsInitRequest{});
 }
 
 }  // namespace

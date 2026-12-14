@@ -10,7 +10,7 @@
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
-#include "KwsInitDefaults.h"
+#include "sherpa-onnx-kws-init-defaults.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../pipeline/KwsStreamingPipelineWorker.h"
 
@@ -131,11 +131,6 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
   }
 
   const std::string key = [instanceId UTF8String];
-  const std::string provider =
-      providerValue != nil && [providerValue length] > 0
-          ? std::string([providerValue UTF8String])
-          : "cpu";
-
   try {
     // The model load below takes seconds; g_kws_mutex is held only for the lookup before
     // and the insert after it, so other instances stay reachable.
@@ -151,21 +146,17 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     }
 
     auto wrapper = std::make_unique<sherpaonnx::KwsEngineWrapper>();
-    const auto result = wrapper->initialize(
-        encoder,
-        decoder,
-        joiner,
-        tokens,
-        keywords,
-        keywordsScore.has_value() ? (float)keywordsScore.value() : 1.5f,
-        keywordsThreshold.has_value() ? (float)keywordsThreshold.value() : 0.25f,
-        numTrailingBlanks.has_value()
-            ? (int32_t)numTrailingBlanks.value() : 2,
-        maxActivePaths.has_value() ? (int32_t)maxActivePaths.value() : 4,
-        numThreads.has_value()
-            ? std::max<int32_t>(1, (int32_t)numThreads.value()) : 1,
-        provider,
-        debug.has_value() && debug.value());
+    // Only what the caller set goes down; the shared C++ applies every default
+    // (sherpa-onnx-kws-init-defaults.h).
+    sherpaonnx::KwsInitRequest request;
+    request.keywordsScore = keywordsScore;
+    request.keywordsThreshold = keywordsThreshold;
+    request.numTrailingBlanks = numTrailingBlanks;
+    request.maxActivePaths = maxActivePaths;
+    request.numThreads = numThreads;
+    if (providerValue != nil) request.provider = std::string([providerValue UTF8String]);
+    request.debug = debug;
+    const auto result = wrapper->initialize(encoder, decoder, joiner, tokens, keywords, request);
     if (!result.success) {
       NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
       if (result.outOfMemory) {
@@ -246,6 +237,18 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
+  // The raw request goes to the shared rule (unset or <= 0 gives the default, a fractional or
+  // too large value is rejected), before any buffer is acquired.
+  int32_t resolvedChunkSize = 0;
+  if (!sherpaonnx::ResolveKwsChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0,
+                                       modelSampleRate, &resolvedChunkSize)) {
+    reject(@"KWS_INVALID_ARGUMENT",
+           [NSString stringWithUTF8String:sherpaonnx::StreamingChunkSizeMessage(modelSampleRate).c_str()],
+           nil);
+    return;
+  }
+  const int safeChunkSize = resolvedChunkSize;
+
   // Buffers, in one shared check (lookup, moved, kind, state, rate) that also opens the input
   // cursor. It holds no lock when it returns, so the reject below runs under none.
   const BufSpec specs[] = {
@@ -300,8 +303,6 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     std::lock_guard<std::mutex> lock(g_kws_mutex);
     g_kws_instance_to_pipeline.erase(instanceKey);
   }
-
-  const int safeChunkSize = sherpaonnx::ResolveKwsChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0);
 
   const std::string keywordsOverride = NormalizeCreateStreamKeywords(
       keywords != nil ? std::string([keywords UTF8String]) : "");

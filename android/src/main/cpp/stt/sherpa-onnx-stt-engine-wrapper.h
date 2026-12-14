@@ -3,7 +3,7 @@
 
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
-#include "SttModelOptions.h"
+#include "sherpa-onnx-stt-model-options.h"
 #include <cstdint>
 #include <memory>
 #include <optional>

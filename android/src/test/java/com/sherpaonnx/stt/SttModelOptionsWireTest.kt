@@ -1,6 +1,9 @@
 package com.sherpaonnx.stt
 
+import com.facebook.react.bridge.JavaOnlyArray
 import com.facebook.react.bridge.JavaOnlyMap
+import com.sherpaonnx.bridge.UnsupportedOptionValue
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.stt.core.typedModelOptionsBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,5 +50,36 @@ class SttModelOptionsWireTest {
     val onlyNull = JavaOnlyMap()
     onlyNull.putNull("language")
     assertNull(typedModelOptionsBlock(onlyNull))
+  }
+
+  @Test
+  fun arraysAndMapsAreForwardedAsUnsupportedNotDropped() {
+    val map = JavaOnlyMap.of(
+      "seed", 7.0,
+      "hotwords", JavaOnlyArray.of("a", "b"),
+      "nested", JavaOnlyMap.of("x", 1.0),
+    )
+    val block = typedModelOptionsBlock(map)!!
+    assertEquals(7.0, block["seed"])
+    assertTrue(block["hotwords"] === UnsupportedOptionValue)
+    assertTrue(block["nested"] === UnsupportedOptionValue)
+    // A block that holds only such a value is not empty: the native parse must see and reject it.
+    val only = typedModelOptionsBlock(JavaOnlyMap.of("language", JavaOnlyArray.of("de")))
+    assertEquals(setOf("language"), only!!.keys)
+  }
+
+  @Test
+  fun typedOptionMapForwardsEveryScalarGenericallyAndSkipsTheNamedKeys() {
+    val map = JavaOnlyMap.of(
+      "anyFutureKey", 3.0,
+      "flag", true,
+      "name", "x",
+      "modelPaths", JavaOnlyMap.of("encoder", "/e"),
+      "modelDir", "/m",
+    )
+    val out = typedOptionMap(map, setOf("modelPaths", "modelDir"))
+    assertEquals(setOf("anyFutureKey", "flag", "name"), out.keys)
+    assertEquals(3.0, out["anyFutureKey"])
+    assertTrue(typedOptionMap(null).isEmpty())
   }
 }

@@ -3,14 +3,17 @@
  *
  * Converts a java.util.Map<String, Object> (values String / Double / Boolean, and the other
  * boxed numbers) to the typed OptionMap of common/OptionMap.h. No value is printed to text on
- * the way, so a number keeps its exact binary value. A null value is skipped (unset); any other
- * value type fails the conversion with a message naming the key.
+ * the way, so a number keeps its exact binary value; strings are read as standard UTF-8. A null
+ * value is skipped (unset); any other value type (an array, a map, ...) becomes an "unsupported"
+ * entry that the shared parsers reject, exactly like the iOS converter. A JNI call that leaves a
+ * pending Java exception fails the conversion (the exception is cleared).
  */
 
 #ifndef SHERPA_ONNX_JNI_OPTION_MAP_H
 #define SHERPA_ONNX_JNI_OPTION_MAP_H
 
 #include "OptionMap.h"
+#include "jni/jni_utf8.h"
 
 #include <jni.h>
 
@@ -18,27 +21,18 @@
 
 namespace sherpaonnx {
 
-namespace jni_option_map_detail {
-
-inline std::string Utf8(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-}  // namespace jni_option_map_detail
-
 /**
- * `map` may be null (empty result, true). Returns false with `error` set when a value has an
- * unsupported type or a JNI call failed.
+ * `map` may be null (empty result, true). Returns false with `error` set when a JNI call failed.
  */
 inline bool JavaMapToOptionMap(JNIEnv* env, jobject map, OptionMap* out, std::string* error) {
   if (map == nullptr) return true;
+  auto fail = [&](const char* message) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (error) *error = message;
+    return false;
+  };
   jclass mapClass = env->GetObjectClass(map);
-  jmethodID entrySet = env->GetMethodID(mapClass, "entrySet", "()Ljava/util/Set;");
+  jmethodID entrySet = mapClass ? env->GetMethodID(mapClass, "entrySet", "()Ljava/util/Set;") : nullptr;
   jobject set = entrySet ? env->CallObjectMethod(map, entrySet) : nullptr;
   jclass setClass = set ? env->GetObjectClass(set) : nullptr;
   jmethodID iteratorId = setClass ? env->GetMethodID(setClass, "iterator", "()Ljava/util/Iterator;") : nullptr;
@@ -55,33 +49,42 @@ inline bool JavaMapToOptionMap(JNIEnv* env, jobject map, OptionMap* out, std::st
   jmethodID doubleValue = numberClass ? env->GetMethodID(numberClass, "doubleValue", "()D") : nullptr;
   jmethodID booleanValue = booleanClass ? env->GetMethodID(booleanClass, "booleanValue", "()Z") : nullptr;
 
-  bool ok = hasNext && next && getKey && getValue && stringClass && doubleValue && booleanValue;
-  if (!ok) {
-    if (error) *error = "option map: JNI lookup failed";
+  bool ok = true;
+  if (!(hasNext && next && getKey && getValue && stringClass && numberClass && booleanClass &&
+        doubleValue && booleanValue) ||
+      env->ExceptionCheck()) {
+    ok = fail("option map: JNI lookup failed");
   }
-  while (ok && env->CallBooleanMethod(iter, hasNext)) {
-    jobject entry = env->CallObjectMethod(iter, next);
-    jobject keyObj = env->CallObjectMethod(entry, getKey);
-    jobject valObj = env->CallObjectMethod(entry, getValue);
+  while (ok) {
+    const jboolean more = env->CallBooleanMethod(iter, hasNext);
     if (env->ExceptionCheck()) {
-      env->ExceptionClear();
-      if (error) *error = "option map: reading an entry failed";
-      ok = false;
+      ok = fail("option map: reading an entry failed");
+      break;
+    }
+    if (!more) break;
+    jobject entry = env->CallObjectMethod(iter, next);
+    jobject keyObj = nullptr;
+    jobject valObj = nullptr;
+    if (!env->ExceptionCheck() && entry) {
+      keyObj = env->CallObjectMethod(entry, getKey);
+      if (!env->ExceptionCheck()) valObj = env->CallObjectMethod(entry, getValue);
+    }
+    if (env->ExceptionCheck() || entry == nullptr) {
+      ok = fail("option map: reading an entry failed");
     } else if (keyObj == nullptr || !env->IsInstanceOf(keyObj, stringClass)) {
-      if (error) *error = "option map: a key is not a string";
-      ok = false;
+      ok = fail("option map: a key is not a string");
     } else if (valObj != nullptr) {
-      const std::string key = jni_option_map_detail::Utf8(env, static_cast<jstring>(keyObj));
+      const std::string key = JStringToUtf8(env, static_cast<jstring>(keyObj));
       if (env->IsInstanceOf(valObj, stringClass)) {
-        (*out)[key] = OptionValue::String(jni_option_map_detail::Utf8(env, static_cast<jstring>(valObj)));
+        (*out)[key] = OptionValue::String(JStringToUtf8(env, static_cast<jstring>(valObj)));
       } else if (env->IsInstanceOf(valObj, booleanClass)) {
         (*out)[key] = OptionValue::Bool(env->CallBooleanMethod(valObj, booleanValue) == JNI_TRUE);
       } else if (env->IsInstanceOf(valObj, numberClass)) {
         (*out)[key] = OptionValue::Number(env->CallDoubleMethod(valObj, doubleValue));
       } else {
-        if (error) *error = "option '" + key + "' has an unsupported value type";
-        ok = false;
+        (*out)[key] = OptionValue::Unsupported();
       }
+      if (env->ExceptionCheck()) ok = fail("option map: reading a value failed");
     }
     if (entry) env->DeleteLocalRef(entry);
     if (keyObj) env->DeleteLocalRef(keyObj);

@@ -2598,6 +2598,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(kws_host_test PRIVATE
     "${KWS_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_KWS}"
   )
@@ -2644,6 +2645,7 @@ if(_SLID_HAS_C_API)
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_host_detect_stubs.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_config_capture_test.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
+    "${STT_CPP_ROOT}/sherpa-onnx-stt-model-options.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-offline-config.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_qnn_engine_host_test.cpp"
@@ -2657,6 +2659,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(stt_offline_host_test PRIVATE
     "${STT_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${STT_DETECT_ROOT}/common"
     "${STT_DETECT_ROOT}/stt"
     "${_SHERPA_HOST_INCLUDE}"
@@ -2727,6 +2730,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(stt_online_host_test PRIVATE
     "${STT_ONLINE_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${STT_ONLINE_DETECT_ROOT}/common"
     "${STT_ONLINE_DETECT_ROOT}/stt"
     "${_SHERPA_HOST_INCLUDE}"
@@ -2861,8 +2865,8 @@ add_test(NAME stt_online_tail_padding_host_test COMMAND $<TARGET_FILE:stt_online
 
 # The shared parse of the STT model option blocks (typed values; links no sherpa library).
 add_executable(stt_model_options_host_test
-  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_model_options_host_test.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/SttModelOptions.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_model_options_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp"
 )
 target_include_directories(stt_model_options_host_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
@@ -2871,9 +2875,9 @@ target_include_directories(stt_model_options_host_test PRIVATE
 target_link_libraries(stt_model_options_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_options_host_test>)
 
-# Online STT init defaults, unset rules and the chunk size defaults (header-only).
+# Online STT init defaults, unset rules, whole-number checks and the chunk size rule (header-only).
 add_executable(online_stt_init_defaults_host_test
-  "${CMAKE_CURRENT_SOURCE_DIR}/stt/online_stt_init_defaults_host_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_init_defaults_test.cpp"
 )
 target_include_directories(online_stt_init_defaults_host_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
@@ -2882,6 +2886,17 @@ target_include_directories(online_stt_init_defaults_host_test PRIVATE
 )
 target_link_libraries(online_stt_init_defaults_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME online_stt_init_defaults_host_test COMMAND $<TARGET_FILE:online_stt_init_defaults_host_test>)
+
+# Keyword-spotting init defaults, unset rules and the chunk size rule (header-only).
+add_executable(kws_init_defaults_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/kws/kws_init_defaults_test.cpp"
+)
+target_include_directories(kws_init_defaults_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(kws_init_defaults_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME kws_init_defaults_host_test COMMAND $<TARGET_FILE:kws_init_defaults_host_test>)
 
 # Which FFmpeg build is linked: a local prebuilt only when its version matches
 # the branch's (Android CMake), and an installed iOS framework only when its

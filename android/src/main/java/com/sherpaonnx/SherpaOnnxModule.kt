@@ -1137,7 +1137,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         instanceId = instanceId,
         audioInLiveBufferId = audioInLiveBufferId,
         textOutLiveBufferId = textOutLiveBufferId,
-        chunkSize = chunkSize?.toInt(),
+        chunkSize = chunkSize,
         promise = promise,
       )
     }
@@ -8426,7 +8426,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         instanceId,
         audioInLiveBufferId,
         textOutLiveBufferId,
-        chunkSize?.toInt(),
+        chunkSize,
         keywords,
         promise,
       )

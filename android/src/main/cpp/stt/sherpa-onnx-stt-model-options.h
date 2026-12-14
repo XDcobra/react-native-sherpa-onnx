@@ -1,5 +1,5 @@
 /**
- * SttModelOptions.h
+ * sherpa-onnx-stt-model-options.h
  *
  * The per-model STT switches (`modelOptions.{whisper,senseVoice,canary,funasrNano,qwen3Asr,
  * cohereTranscribe}` of the public API) and their one parser. Both bridges hand over a typed
@@ -9,8 +9,10 @@
  *
  * - A block that is absent or empty (`{}`) is the same: no options (std::nullopt).
  * - Only the keys that are present are set; the engine applies the upstream defaults for the rest.
- * - A key of the wrong type, a non-finite number, or a whole number outside the 32-bit range is an
- *   error that names the block and the key.
+ * - A key of the wrong type, a value the bridge could not type (an array, a map), a number that is
+ *   not finite or beyond the float range, or an integer option that is not a whole number inside
+ *   the 32-bit range (1.5 is rejected, not rounded) is an error that names the block and the key.
+ * - Keys the parser does not know are ignored.
  * - Text values are kept as they are (the Qwen3 hotword list is normalised by the engine).
  */
 
@@ -110,6 +112,14 @@ inline const T* SttOptionsPtr(const std::optional<T>& block) {
  */
 bool ParseSttModelOptions(const SttModelOptionBlocks& blocks, ParsedSttModelOptions* out,
                           std::string* error);
+
+/**
+ * The Qwen3 hotword list as the stream option wants it: phrases separated by ',' (the full-width
+ * comma U+FF0C and line breaks also separate), each trimmed of ASCII and common Unicode spaces
+ * (U+00A0, U+2000..U+200A, U+202F, U+205F, U+3000), empty parts dropped. The one normaliser of
+ * both platforms; the engine applies it, the bridges pass the text as given.
+ */
+std::string NormalizeQwen3HotwordsCsv(const std::string& text);
 
 }  // namespace sherpaonnx
 

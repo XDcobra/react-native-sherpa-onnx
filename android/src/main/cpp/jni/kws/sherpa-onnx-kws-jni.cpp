@@ -1,7 +1,8 @@
-#include "KwsInitDefaults.h"
+#include "sherpa-onnx-kws-init-defaults.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
+#include "jni/jni_option_map.h"
 #include "sherpa-onnx-detect-jni-common.h"
 
 #include <android/log.h>
@@ -88,6 +89,24 @@ bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
+// The init result handed to Kotlin; the spotter's input rate is set on success only.
+jobject KwsInitResultMap(JNIEnv* env, const sherpaonnx::KwsEngineInitResult& result,
+                         int32_t sampleRate) {
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
+  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  // The spotter's input rate: a pipeline start checks its live audio input against it.
+  if (result.success) PutLong(env, map, mapPut, "sampleRate", sampleRate);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
+  return map;
+}
+
 std::shared_ptr<sherpaonnx::KwsEngineWrapper> Lookup(const std::string& id) {
   std::lock_guard<std::mutex> lock(g_kws_mutex);
   auto it = g_kws.find(id);
@@ -113,15 +132,28 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring encoder,
     jstring decoder, jstring joiner, jstring tokens, jstring keywordsFile,
-    jfloat keywordsScore, jfloat keywordsThreshold, jint numTrailingBlanks,
-    jint maxActivePaths, jint numThreads, jstring provider, jboolean debug) {
+    jobject options) {
   const std::string id = CopyRequiredJstring(env, instanceId);
   const std::string enc = CopyRequiredJstring(env, encoder);
   const std::string dec = CopyRequiredJstring(env, decoder);
   const std::string joi = CopyRequiredJstring(env, joiner);
   const std::string tok = CopyRequiredJstring(env, tokens);
   const std::string kw = CopyRequiredJstring(env, keywordsFile);
-  const std::string prov = CopyRequiredJstring(env, provider);
+
+  // Only the keys the caller set cross (String / Double / Boolean); the defaults are applied in
+  // C++ (sherpa-onnx-kws-init-defaults.h).
+  sherpaonnx::KwsInitRequest request;
+  {
+    sherpaonnx::OptionMap map;
+    std::string error;
+    if (!sherpaonnx::JavaMapToOptionMap(env, options, &map, &error) ||
+        !sherpaonnx::ParseKwsInitRequest(map, &request, &error)) {
+      LOGE("nativeInitialize bad options id=%s: %s", id.c_str(), error.c_str());
+      sherpaonnx::KwsEngineInitResult bad;
+      bad.error = error;
+      return KwsInitResultMap(env, bad, 0);
+    }
+  }
 
   sherpaonnx::KwsEngineInitResult result;
   int32_t sampleRate = 0;
@@ -129,10 +161,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
     std::lock_guard<std::mutex> lock(g_kws_mutex);
     g_kws.erase(id);
     auto inst = std::make_shared<sherpaonnx::KwsEngineWrapper>();
-    result = inst->initialize(
-        enc, dec, joi, tok, kw, keywordsScore, keywordsThreshold,
-        numTrailingBlanks, maxActivePaths, numThreads,
-        prov.empty() ? "cpu" : prov, debug == JNI_TRUE);
+    result = inst->initialize(enc, dec, joi, tok, kw, request);
     if (!result.success) {
       LOGE("nativeInitialize failed id=%s: %s", id.c_str(),
            result.error.c_str());
@@ -143,19 +172,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
     }
   }
 
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  // The spotter's input rate: a pipeline start checks its live audio input against it.
-  if (result.success) PutLong(env, map, mapPut, "sampleRate", sampleRate);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
+  return KwsInitResultMap(env, result, sampleRate);
 }
 
 JNIEXPORT jboolean JNICALL
@@ -297,11 +314,20 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeReleaseStream(
   }
 }
 
-// The samples one pipeline worker drains per step: 0 (unset) or less gives the shared default.
+// The samples one pipeline worker drains per step (StreamingChunkSize.h): the raw request
+// (0 = unset) in, the chunk size out, -1 when the request is rejected.
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeResolveChunkSize(
-    JNIEnv* /* env */, jclass /* clazz */, jint requested) {
-  return sherpaonnx::ResolveKwsChunkSize(requested);
+    JNIEnv* /* env */, jclass /* clazz */, jdouble requested, jint sampleRate) {
+  int32_t chunkSize = 0;
+  if (!sherpaonnx::ResolveKwsChunkSize(requested, sampleRate, &chunkSize)) return -1;
+  return chunkSize;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeChunkSizeMessage(
+    JNIEnv* env, jclass /* clazz */, jint sampleRate) {
+  return sherpaonnx::NewJStringUtf8(env, sherpaonnx::StreamingChunkSizeMessage(sampleRate));
 }
 
 JNIEXPORT jboolean JNICALL
