@@ -118,6 +118,7 @@ import {
   createStreamingDiarization,
 } from 'react-native-sherpa-onnx/diarization';
 import { getBundledModelFileSource } from './modelConfig';
+import { bundledEnUsTtsLexicon } from './utils/enUsTtsLexicon';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 // The text orchestrator has no public entry point of its own (punctuation
 // needs a model); the check drives it straight from the library sources.
@@ -5495,36 +5496,65 @@ async function archiveChecks(): Promise<CaseResult[]> {
     // A model-shaped tree: nested directories, a larger file, a symlink and a hard link inside it.
     {
       const c = await caseDir('model_tree');
-      await writeTar(c.archive, [
+      const treeEntries: TarEntry[] = [
         { path: 'model/', type: 'dir' },
         { path: 'model/data/', type: 'dir' },
         { path: 'model/model.onnx', data: 'w'.repeat(40_000) },
         { path: 'model/tokens.txt', data: 'a 0\nb 1\n' },
         { path: 'model/data/en_dict', data: 'dict' },
         { path: 'model/link.txt', type: 'symlink', link: 'tokens.txt' },
-        { path: 'model/hard.txt', type: 'hardlink', link: 'model/tokens.txt' },
-      ]);
+      ];
+      const hardEntry: TarEntry = {
+        path: 'model/hard.txt',
+        type: 'hardlink',
+        link: 'model/tokens.txt',
+      };
+      await writeTar(c.archive, [...treeEntries, hardEntry]);
       const probe = await native.probeArchive(c.archive, null);
       const r = await extract(c.archive, c.target);
-      const sha = await native.computeFileSha256(c.archive);
-      const dict = await read(`${c.target}/model/data/en_dict`);
-      const viaLink = await read(`${c.target}/model/link.txt`);
-      const viaHard = await read(`${c.target}/model/hard.txt`);
-      cases.push({
-        name: 'archive_extract_model_tree',
-        ok:
-          probe.ok === true &&
-          r.success === true &&
-          r.paused === false &&
-          r.sha256 === sha &&
-          dict === 'dict' &&
-          viaLink === 'a 0\nb 1\n' &&
-          viaHard === 'a 0\nb 1\n',
-        probeOk: probe.ok,
-        success: r.success,
-        sha256Matches: r.sha256 === sha,
-        reason: r.reason,
-      });
+      // Android app storage can refuse link(2) (SELinux denies it for untrusted_app on
+      // app_data_file: EACCES / EPERM), so an archive with a hard link cannot be extracted
+      // there; real model archives hold none. The row reports that platform denial as skipped
+      // only when the same tree without the hard link extracts cleanly.
+      let hardLinkDenied = false;
+      if (
+        Platform.OS === 'android' &&
+        r.success === false &&
+        /hard\.txt/.test(r.reason ?? '')
+      ) {
+        const control = await caseDir('model_tree_without_hard_link');
+        await writeTar(control.archive, treeEntries);
+        hardLinkDenied = (await extract(control.archive, control.target))
+          .success;
+      }
+      if (hardLinkDenied) {
+        cases.push(
+          skippedCase(
+            'archive_extract_model_tree',
+            `Android app storage refused to create the hard link (${r.reason}); the same tree without it extracts`
+          )
+        );
+      } else {
+        const sha = await native.computeFileSha256(c.archive);
+        const dict = await read(`${c.target}/model/data/en_dict`);
+        const viaLink = await read(`${c.target}/model/link.txt`);
+        const viaHard = await read(`${c.target}/model/hard.txt`);
+        cases.push({
+          name: 'archive_extract_model_tree',
+          ok:
+            probe.ok === true &&
+            r.success === true &&
+            r.paused === false &&
+            r.sha256 === sha &&
+            dict === 'dict' &&
+            viaLink === 'a 0\nb 1\n' &&
+            viaHard === 'a 0\nb 1\n',
+          probeOk: probe.ok,
+          success: r.success,
+          sha256Matches: r.sha256 === sha,
+          reason: r.reason,
+        });
+      }
     }
 
     // A symlink an archive created inside the target is kept and resolves inside it. A later
@@ -5953,10 +5983,13 @@ function offlineRunRows(): OfflineRunRow[] {
       name: 'tts',
       module: 'TTS',
       empty: null,
+      // A piper pack has no text frontend of its own: the app passes the bundled en-US lexicon
+      // (read in place, as on every platform), so plain text is accepted the same on both.
       create: () =>
         createTts({
           modelSource: src('vits-piper-en_US-lessac-low'),
           modelType: 'vits',
+          lexicon: bundledEnUsTtsLexicon(),
         }),
       run: async (e, input, outs) =>
         e.synthesize(await outs.textFilled('hello'), input as any),
@@ -6090,6 +6123,14 @@ async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
           () => output.run(engine, populated, validIn, outs),
           output.code,
         ]);
+      }
+      if (row.name === 'tts') {
+        // The text frontend the runs above rely on: the lexicon passed at init turns it on.
+        cases.push({
+          name: 'offline_run_tts_accepts_text',
+          ok: engine.acceptsText === true,
+          acceptsText: engine.acceptsText,
+        });
       }
       for (const [what, run, want] of rows) {
         const got = await codeOfRun(run);
