@@ -57,7 +57,10 @@ std::string JsonString(const std::string& s) {
 // Libraries loaded for the rest of the process, by the name they were asked for. Never dlclosed
 // here, and loaded with RTLD_NODELETE: ONNX Runtime's QNN EP dlcloses libQnnHtp.so once more than
 // it opened it when its interface check fails, which would otherwise unload the library under
-// this handle (dlsym then fails with "invalid handle").
+// this handle (dlsym then fails with "invalid handle"). The flag is set by the dlopen that loads
+// the image: it holds when the SDK is the first to load the library (every SDK path goes through
+// PinQnnLibrary before an engine is created), not when another party mapped it earlier without
+// the flag. The simulation (debug builds) answers without loading or pinning any library.
 std::mutex g_lib_mutex;
 std::map<std::string, void*> g_libs;
 

@@ -27,6 +27,19 @@ export type QnnDeviceReason =
   /** A Qualcomm SoC outside the table (no known HTP, or no QNN model packs). */
   | 'unsupported_soc';
 
+const QNN_DEVICE_REASONS: readonly string[] = [
+  'ok',
+  'platform',
+  'soc_unknown',
+  'not_qualcomm',
+  'unsupported_soc',
+];
+
+/** True for a reason the type names (the native judgement's values). @internal */
+export function isQnnDeviceReason(value: unknown): value is QnnDeviceReason {
+  return typeof value === 'string' && QNN_DEVICE_REASONS.includes(value);
+}
+
 /**
  * What the device reports, before any judgement (native, read once: the same facts the provider
  * pre-check reads). `soc` and `htpArch` come from the SDK's one native SoC table.
@@ -90,7 +103,7 @@ export function evaluateQnnDevice(facts: QnnDeviceFacts): QnnDeviceInfo {
     reason,
   });
   if (facts.reason !== 'ok') return fail(facts.reason);
-  if (!facts.soc || !facts.htpArch) return fail('unsupported_soc');
+  // Native said ok: the SoC and its HTP generation are the native table's, taken as they are.
   return {
     ...base,
     soc: facts.soc,

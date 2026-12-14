@@ -39,6 +39,19 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
+describe('a native reason this SDK does not know', () => {
+  it('is an error, not a device', async () => {
+    native.getQnnDeviceFacts!.mockResolvedValue({
+      ...snapdragon,
+      reason: 'brand_new_reason',
+    });
+    await expect(probeQnnRuntime()).rejects.toMatchObject({
+      code: 'PROVIDER_QNN_DEVICE_INFO_FAILED',
+    });
+    expect(native.probeQnnRuntime).not.toHaveBeenCalled();
+  });
+});
+
 describe('on a device that is not an eligible Qualcomm phone', () => {
   it('probe answers the device reason and loads nothing', async () => {
     native.getQnnDeviceFacts!.mockResolvedValue(unisoc);

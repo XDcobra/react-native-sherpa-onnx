@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "image_mapped.h"
 #include "onnx_test_models.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
@@ -659,6 +660,12 @@ TEST_F(ProviderProbeTest, QnnPreChecksKeepTheirOwnRules) {
 // stays false without touching libQnnHtp.so).
 TEST_F(ProviderProbeTest, QnnRefusesADeviceThatIsNoEligibleQualcommPhoneBeforeAnyLibrary) {
   ListAll();
+  // A copy of the stub under a name nothing else in this process uses: it is loaded only if the
+  // probe touches the QNN libraries.
+  const std::filesystem::path stub = std::filesystem::temp_directory_path() /
+                                     ("qnn_probe_refusal_" + std::to_string(getpid()) + ".stub");
+  std::filesystem::copy_file(QNN_STUB_LIB, stub, std::filesystem::copy_options::overwrite_existing);
+  SetQnnLibrariesForTesting(stub.string(), stub.string());
   const struct {
     HostFacts facts;
     const char* reason;
@@ -682,6 +689,10 @@ TEST_F(ProviderProbeTest, QnnRefusesADeviceThatIsNoEligibleQualcommPhoneBeforeAn
   EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), "platform");
   SetHostFactsForTesting(AndroidSoc(34, "QTI", "SM8650"));
   EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), "ok");
+  // None of the refusals loaded or pinned a QNN library.
+  EXPECT_FALSE(sherpa_onnx_test::IsImageMapped(stub));
+  SetQnnLibrariesForTesting("", "");
+  std::filesystem::remove(stub);
 }
 
 // ---- result JSON --------------------------------------------------------------------------

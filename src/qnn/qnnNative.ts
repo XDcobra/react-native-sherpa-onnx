@@ -3,6 +3,7 @@ import { sdkError } from '../sdkError';
 import {
   evaluateQnnDevice,
   isQnnHtpArch,
+  isQnnDeviceReason,
   type QnnDeviceInfo,
   type QnnDeviceReason,
 } from './qnnDevice';
@@ -14,10 +15,19 @@ import {
  * facts the provider pre-check compares a QNN pack with), never a file name. It
  * does not say that the QNN runtime libraries are present: see `probeQnnRuntime`.
  *
- * @throws {Error} `PROVIDER_QNN_DEVICE_INFO_FAILED` - the native read failed.
+ * @throws {Error} `PROVIDER_QNN_DEVICE_INFO_FAILED` - the native read failed or answered a reason
+ * this SDK does not know.
  */
 export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
   const facts = await SherpaOnnx.getQnnDeviceFacts();
+  if (!isQnnDeviceReason(facts.reason)) {
+    throw sdkError(
+      'PROVIDER_QNN_DEVICE_INFO_FAILED',
+      `The native device check answered an unknown reason (${String(
+        facts.reason
+      )}).`
+    );
+  }
   return evaluateQnnDevice({
     platform: facts.platform === 'android' ? 'android' : 'ios',
     androidApi: typeof facts.androidApi === 'number' ? facts.androidApi : 0,
@@ -26,7 +36,7 @@ export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
     soc: facts.soc ?? null,
     htpArch: isQnnHtpArch(facts.htpArch) ? facts.htpArch : null,
     isQualcomm: facts.isQualcomm === true,
-    reason: facts.reason as QnnDeviceReason,
+    reason: facts.reason,
     simulated: facts.simulated === true,
   });
 }

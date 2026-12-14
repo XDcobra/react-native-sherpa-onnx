@@ -2,11 +2,14 @@
 // stage, the ADSP_LIBRARY_PATH composition and the prepare call. No Qualcomm library is involved.
 #include "ort/QnnRuntime.h"
 #include "ort/CoreMlConfig.h"
+#include "image_mapped.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
 #include <stdlib.h>
+#include <unistd.h>
 
+#include <filesystem>
 #include <string>
 
 #ifndef QNN_STUB_LIB
@@ -121,6 +124,30 @@ TEST_F(QnnRuntimeProbeTest, SimulationAnswersWithoutTouchingALibrary) {
   EXPECT_TRUE(p.simulated);
   SetQnnRuntimeSimulation("");
   EXPECT_EQ(ProbeQnnRuntime(o).reason, "library_missing");
+}
+
+// ONNX Runtime's QNN EP dlcloses libQnnHtp.so once more than it opened it when its interface check
+// fails. A library the SDK loaded first is pinned (RTLD_NODELETE), so it stays mapped through that.
+TEST_F(QnnRuntimeProbeTest, PinnedLibrarySurvivesAnExtraDlclose) {
+#ifdef __APPLE__
+  // dyld does not keep an image that a later plain dlopen shares with the RTLD_NODELETE one; the
+  // device loaders (bionic, glibc) do, and only they matter for the QNN libraries.
+  GTEST_SKIP() << "RTLD_NODELETE is not honoured like the Android loader on macOS";
+#endif
+  // A copy of the stub no other test in this process has opened.
+  const std::filesystem::path copy =
+      std::filesystem::temp_directory_path() / ("qnn_pin_survives_" + std::to_string(getpid()) + ".stub");
+  std::filesystem::copy_file(QNN_STUB_LIB, copy, std::filesystem::copy_options::overwrite_existing);
+  std::string error;
+  void* pinned = PinQnnLibrary(copy.string(), &error);
+  ASSERT_NE(pinned, nullptr) << error;
+  void* second = dlopen(copy.c_str(), RTLD_NOW);
+  ASSERT_NE(second, nullptr);
+  // Every reference the SDK or anyone else holds is closed: without the pin the image is gone.
+  dlclose(second);
+  dlclose(pinned);
+  EXPECT_TRUE(sherpa_onnx_test::IsImageMapped(copy)) << "the pinned library was unloaded";
+  std::filesystem::remove(copy);
 }
 
 TEST(QnnAdspPath, PrependsAndKeepsTheSystemEntries) {

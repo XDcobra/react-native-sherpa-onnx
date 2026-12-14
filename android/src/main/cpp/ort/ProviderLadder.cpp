@@ -102,16 +102,16 @@ PrecheckResult Mismatch(std::string message) {
   return Unavailable("model_mismatch", std::move(message));
 }
 
-/** Why the device cannot run any QNN context binary: its SoC is not one of the table. */
-std::string DeviceSocDescription(const HostFacts& host) {
-  if (host.soc_model.empty() || host.soc_manufacturer.empty()) {
+/** The message of a QnnDeviceReason other than "ok" and "platform" (the one judgement of the device). */
+std::string DeviceSocDescription(const std::string& reason, const HostFacts& host) {
+  if (reason == "soc_unknown") {
     return host.android_api > 0 && host.android_api < 31
                ? "this device reports no SoC model (Android below 12)"
                : "this device reports no SoC model (ro.soc.manufacturer / ro.soc.model are empty)";
   }
-  std::string d = "this device is " + host.soc_manufacturer + " " + host.soc_model;
-  if (!IsQualcommSocManufacturer(host.soc_manufacturer)) return d + ", not a Qualcomm SoC";
-  return d + ", a Qualcomm SoC outside the SDK's QNN table";
+  const std::string d = "this device is " + host.soc_manufacturer + " " + host.soc_model;
+  if (reason == "not_qualcomm") return d + ", not a Qualcomm SoC";
+  return d + ", a Qualcomm SoC outside the SDK's QNN table";  // unsupported_soc
 }
 
 // The QNN rules (see the file comment), in this order: platform, the engine has a QNN path,
@@ -138,8 +138,10 @@ PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine,
   if (engine.model.required_provider != "qnn") {
     return Mismatch("Provider qnn needs QNN context binaries; these model files are ONNX");
   }
-  if (host.soc.empty()) {
-    return Mismatch("QNN context binaries need a Qualcomm SoC with an HTP; " + DeviceSocDescription(host));
+  const std::string device_reason = QnnDeviceReason(host);
+  if (device_reason != "ok") {
+    return Mismatch("QNN context binaries need a Qualcomm SoC with an HTP; " +
+                    DeviceSocDescription(device_reason, host));
   }
   const QnnTargetFacts target = engine.model.qnn_target ? engine.model.qnn_target() : QnnTargetFacts{};
   if (target.status == "library_missing" || target.status == "symbol_missing" ||

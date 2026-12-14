@@ -1,5 +1,6 @@
 import {
   evaluateQnnDevice,
+  isQnnDeviceReason,
   isQnnHtpArch,
   type QnnDeviceFacts,
 } from '../qnnDevice';
@@ -26,6 +27,23 @@ describe('isQnnHtpArch', () => {
     }
     for (const v of ['V70', 'v75', '', null, undefined, 75]) {
       expect(isQnnHtpArch(v)).toBe(false);
+    }
+  });
+});
+
+describe('isQnnDeviceReason', () => {
+  it('accepts the native reasons and nothing else', () => {
+    for (const v of [
+      'ok',
+      'platform',
+      'soc_unknown',
+      'not_qualcomm',
+      'unsupported_soc',
+    ]) {
+      expect(isQnnDeviceReason(v)).toBe(true);
+    }
+    for (const v of ['OK', 'unknown', '', null, undefined, 1]) {
+      expect(isQnnDeviceReason(v)).toBe(false);
     }
   });
 });
@@ -130,6 +148,16 @@ describe('evaluateQnnDevice', () => {
       eligible: false,
       reason: 'platform',
       androidApi: null,
+    });
+  });
+
+  it('trusts the native ok and does not judge the SoC again', () => {
+    const d = evaluateQnnDevice(facts({ soc: 'SM9999', htpArch: null }));
+    expect(d).toMatchObject({
+      eligible: true,
+      reason: 'ok',
+      soc: 'SM9999',
+      htpArch: null,
     });
   });
 
