@@ -6,6 +6,7 @@
 #include "OcrEngine.h"
 #include "OcrTextPopulate.h"
 #include "OcrTypes.h"
+#include "SoCancel.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -199,14 +200,6 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeUnload(JNIEnv* env, jclass /*clazz*/,
   LOGI("unload instance=%s", id.c_str());
 }
 
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeCancelRecognize(JNIEnv* env,
-                                                        jclass /*clazz*/,
-                                                        jstring operationId) {
-  sherpa_onnx::ocr::OcrCancelRegistry::Instance().RequestCancel(
-      sherpaonnx::JStringToUtf8(env, operationId));
-}
-
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
                                                jstring modelDir,
@@ -352,11 +345,10 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     }
   }
 
+  // Registered on this worker thread: a cancel that came first still applies (common/SoCancel.h).
+  sherpaonnx::cancel::ScopedCancel cancelScope(opId, sherpaonnx::cancel::Early::kHonour);
   if (!opId.empty()) {
-    sherpa_onnx::ocr::OcrCancelRegistry::Instance().Begin(opId);
-    opts.cancel = [opId]() {
-      return sherpa_onnx::ocr::OcrCancelRegistry::Instance().IsCancelled(opId);
-    };
+    opts.cancel = [token = cancelScope.token()]() { return token->IsCancelled(); };
   }
 
   JavaVM* jvm = nullptr;
@@ -394,9 +386,6 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
 
   auto outcome = engine->RecognizeMulti(imageId, opts);
   if (globalClass) env->DeleteGlobalRef(globalClass);
-  if (!opId.empty()) {
-    sherpa_onnx::ocr::OcrCancelRegistry::Instance().End(opId);
-  }
 
   // Shared with iOS: text, spans with frame metadata, OCR layout.
   if (outcome.ok && !textId.empty()) {

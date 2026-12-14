@@ -11,6 +11,7 @@
 #include "sherpa-onnx-tts-generate-error.h"
 #include "AudioRegistry.h"
 #include "OfflineAudioViewError.h"
+#include "SoCancel.h"
 #include "SoReject.h"
 #include "TextRegistry.h"
 
@@ -24,40 +25,6 @@
 #import "../../provider/SherpaProviderErrors.h"
 
 namespace {
-
-/** Cancel flags of running synthesizeTts calls, keyed by operationId. */
-class TtsSynthesisCancellation {
-public:
-    static TtsSynthesisCancellation &Instance() {
-        static TtsSynthesisCancellation inst;
-        return inst;
-    }
-
-    std::shared_ptr<std::atomic<bool>> Begin(const std::string &operationId) {
-        if (operationId.empty()) return nullptr;
-        auto flag = std::make_shared<std::atomic<bool>>(false);
-        std::lock_guard<std::mutex> lock(mutex_);
-        flags_[operationId] = flag;
-        return flag;
-    }
-
-    void Cancel(const std::string &operationId) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = flags_.find(operationId);
-        if (it != flags_.end() && it->second) it->second->store(true);
-    }
-
-    void End(const std::string &operationId, const std::shared_ptr<std::atomic<bool>> &flag) {
-        if (operationId.empty()) return;
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = flags_.find(operationId);
-        if (it != flags_.end() && it->second == flag) flags_.erase(it);
-    }
-
-private:
-    std::mutex mutex_;
-    std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> flags_;
-};
 
 std::string TtsOperationIdFromOptions(NSDictionary *options) {
     id raw = options != nil ? options[@"operationId"] : nil;
@@ -119,17 +86,19 @@ static dispatch_queue_t TtsSynthesisQueue() {
 {
     // Registered here, on the module queue, so a later cancelTtsSynthesis call always finds it.
     std::string operationId = TtsOperationIdFromOptions(options);
-    std::shared_ptr<std::atomic<bool>> cancelFlag =
-        TtsSynthesisCancellation::Instance().Begin(operationId);
+    std::shared_ptr<sherpaonnx::cancel::ScopedCancel> cancelScope;
+    if (!operationId.empty()) {
+        cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+            operationId, sherpaonnx::cancel::Early::kIgnore);
+    }
     dispatch_async(TtsSynthesisQueue(), ^{
         [self so_synthesizeTtsNow:instanceId
                    textInBufferId:textInBufferId
                   audioOutBufferId:audioOutBufferId
                            options:options
-                       cancelFlag:cancelFlag
+                       cancelScope:cancelScope
                            resolve:resolve
                             reject:reject];
-        TtsSynthesisCancellation::Instance().End(operationId, cancelFlag);
     });
 }
 
@@ -145,7 +114,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
     NSString *trimmed = [operationId ?: @"" stringByTrimmingCharactersInSet:
                          [NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length > 0) {
-        TtsSynthesisCancellation::Instance().Cancel(std::string([trimmed UTF8String]));
+        sherpaonnx::cancel::Cancel(std::string([trimmed UTF8String]));
     }
     resolve(nil);
 }
@@ -154,11 +123,11 @@ static dispatch_queue_t TtsSynthesisQueue() {
              textInBufferId:(NSString *)textInBufferId
             audioOutBufferId:(NSString *)audioOutBufferId
                      options:(NSDictionary *)options
-                  cancelFlag:(std::shared_ptr<std::atomic<bool>>)cancelFlag
+                  cancelScope:(std::shared_ptr<sherpaonnx::cancel::ScopedCancel>)cancelScope
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
-    auto isCancelled = [cancelFlag]() { return cancelFlag != nullptr && cancelFlag->load(); };
+    auto isCancelled = [cancelScope]() { return cancelScope != nullptr && cancelScope->IsCancelled(); };
     if (isCancelled()) {
         reject(kTtsCancelledCode, @"TTS synthesis was cancelled", nil);
         return;

@@ -96,20 +96,5 @@ class OcrEngineRegistry {
   std::unordered_map<std::string, std::shared_ptr<OcrEngine>> engines_;
 };
 
-/** Cancel flags for in-flight recognize operations (operationId). */
-class OcrCancelRegistry {
- public:
-  static OcrCancelRegistry& Instance();
-
-  void Begin(const std::string& operation_id);
-  void RequestCancel(const std::string& operation_id);
-  bool IsCancelled(const std::string& operation_id) const;
-  void End(const std::string& operation_id);
-
- private:
-  mutable std::mutex mutex_;
-  std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> flags_;
-};
-
 }  // namespace ocr
 }  // namespace sherpa_onnx

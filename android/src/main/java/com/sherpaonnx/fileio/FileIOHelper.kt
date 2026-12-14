@@ -12,6 +12,7 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.cancel.NativeCancel
 import java.io.File
 import java.io.FileInputStream
 import java.io.OutputStream
@@ -39,7 +40,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
     operationId: String,
     promise: Promise,
   ) {
-    val cancelFlag = FileIOStreamCopy.registerOperation(operationId)
+    val cancelLease = NativeCancel.lease(operationId)
     try {
       val readHandle = resolver.resolveSource(source)
       val writeHandle = resolver.resolveDestination(
@@ -59,7 +60,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
                     input,
                     output,
                     totalBytes,
-                    cancelFlag,
+                    cancelLease,
                   ) { transferred, total, percent ->
                     emitProgress(operationId, transferred, total, percent)
                   }
@@ -72,7 +73,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
                     input,
                     output,
                     totalBytes,
-                    cancelFlag,
+                    cancelLease,
                   ) { transferred, total, percent ->
                     emitProgress(operationId, transferred, total, percent)
                   }
@@ -84,7 +85,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
                   rh.inputStream,
                   output,
                   totalBytes,
-                  cancelFlag,
+                  cancelLease,
                 ) { transferred, total, percent ->
                   emitProgress(operationId, transferred, total, percent)
                 }
@@ -126,7 +127,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
       Log.e(logTag, "copyFile error", e)
       promise.reject(FileIOErrorCodes.READ_FAILED, e.message, e)
     } finally {
-      FileIOStreamCopy.unregisterOperation(operationId)
+      cancelLease.close()
     }
   }
 
@@ -355,7 +356,7 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
   }
 
   fun cancelFileIO(operationId: String, promise: Promise) {
-    FileIOStreamCopy.cancelOperation(operationId)
+    NativeCancel.cancel(operationId)
     promise.resolve(null)
   }
 

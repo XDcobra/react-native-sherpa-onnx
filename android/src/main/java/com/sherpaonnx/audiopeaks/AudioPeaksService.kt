@@ -121,7 +121,7 @@ internal object AudioPeaksService {
   }
 
   fun cancel(operationId: String) {
-    AudioPeaksNative.nativeCancel(operationId)
+    com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
   }
 
   fun release(peaksId: String, promise: Promise) {

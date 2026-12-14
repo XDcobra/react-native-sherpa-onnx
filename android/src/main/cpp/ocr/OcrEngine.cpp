@@ -415,40 +415,5 @@ bool OcrEngineRegistry::Destroy(const std::string& instance_id) {
   return true;
 }
 
-OcrCancelRegistry& OcrCancelRegistry::Instance() {
-  static OcrCancelRegistry inst;
-  return inst;
-}
-
-void OcrCancelRegistry::Begin(const std::string& operation_id) {
-  if (operation_id.empty()) return;
-  std::lock_guard<std::mutex> lock(mutex_);
-  flags_[operation_id] = std::make_shared<std::atomic<bool>>(false);
-}
-
-void OcrCancelRegistry::RequestCancel(const std::string& operation_id) {
-  if (operation_id.empty()) return;
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = flags_.find(operation_id);
-  if (it != flags_.end() && it->second) {
-    it->second->store(true);
-    OCR_LOGI("cancel requested op=%s", operation_id.c_str());
-  }
-}
-
-bool OcrCancelRegistry::IsCancelled(const std::string& operation_id) const {
-  if (operation_id.empty()) return false;
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = flags_.find(operation_id);
-  if (it == flags_.end() || !it->second) return false;
-  return it->second->load();
-}
-
-void OcrCancelRegistry::End(const std::string& operation_id) {
-  if (operation_id.empty()) return;
-  std::lock_guard<std::mutex> lock(mutex_);
-  flags_.erase(operation_id);
-}
-
 }  // namespace ocr
 }  // namespace sherpa_onnx

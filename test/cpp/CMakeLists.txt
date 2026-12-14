@@ -557,6 +557,7 @@ add_executable(speaker_embedding_cancel_test
 )
 target_include_directories(speaker_embedding_cancel_test PRIVATE
   "${SPEAKER_EMBEDDING_CORE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
 target_link_libraries(speaker_embedding_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
 add_test(NAME speaker_embedding_cancel_test COMMAND $<TARGET_FILE:speaker_embedding_cancel_test>)

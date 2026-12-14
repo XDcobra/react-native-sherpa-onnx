@@ -228,21 +228,14 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   return map;
 }
 
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeCancelCompute(
-    JNIEnv* env, jclass /* clazz */, jstring operationId) {
-  sherpaonnx::speaker_embedding::CancelRegistry::Instance().Cancel(
-      sherpaonnx::JStringToUtf8(env, operationId));
-}
-
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeComputeEmbeddingFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint startSample, jint endSampleExclusive, jstring operationId) {
   const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   // An empty operation id registers nothing and can never be cancelled.
-  sherpaonnx::speaker_embedding::ScopedOperation operation(
-      sherpaonnx::JStringToUtf8(env, operationId));
+  sherpaonnx::cancel::ScopedCancel operation(sherpaonnx::JStringToUtf8(env, operationId),
+                                             sherpaonnx::cancel::Early::kHonour);
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -274,7 +267,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   } else {
     embedding = extractor->computeFromSamples(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-        view.sampleRate, operation.token());
+        view.sampleRate, operation.token().get());
     if (embedding.empty()) {
       error = extractor->lastError().empty()
                   ? "Speaker embedding compute failed"

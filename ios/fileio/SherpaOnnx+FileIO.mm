@@ -7,6 +7,9 @@
 #import "SherpaOnnx.h"
 #import "FileIOResolver.h"
 #import "FileIOStreamCopy.h"
+#include <memory>
+#include <string>
+#include "SoCancel.h"
 #import <React/RCTLog.h>
 #import <React/RCTUtils.h>
 #import <UIKit/UIKit.h>
@@ -64,14 +67,16 @@ createParentDirectories:(BOOL)createParentDirectories
          resolve:(RCTPromiseResolveBlock)resolve
           reject:(RCTPromiseRejectBlock)reject
 {
-  [FileIOStreamCopy registerOperation:operationId];
+  // Registered here, before the work is queued; the block owns the registration (common/SoCancel.h).
+  auto cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+      std::string([operationId UTF8String]), sherpaonnx::cancel::Early::kIgnore);
 
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    (void)cancelScope;  // held for the whole copy
     NSString *errCode = nil, *errMsg = nil;
 
     FileIOReadHandle *rh = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
     if (!rh) {
-      [FileIOStreamCopy unregisterOperation:operationId];
       reject(errCode, errMsg, nil);
       return;
     }
@@ -81,7 +86,6 @@ createParentDirectories:(BOOL)createParentDirectories
                                                          error:&errCode message:&errMsg];
     if (!wh) {
       [rh cleanup];
-      [FileIOStreamCopy unregisterOperation:operationId];
       reject(errCode, errMsg, nil);
       return;
     }
@@ -94,7 +98,6 @@ createParentDirectories:(BOOL)createParentDirectories
     if (![wh prepareForOverwriteWithError:&errCode message:&errMsg]) {
       [rh cleanup];
       [wh cleanup];
-      [FileIOStreamCopy unregisterOperation:operationId];
       reject(errCode, errMsg, nil);
       return;
     }
@@ -129,7 +132,6 @@ createParentDirectories:(BOOL)createParentDirectories
 
     [rh cleanup];
     [wh cleanup];
-    [FileIOStreamCopy unregisterOperation:operationId];
 
     if (bytesCopied < 0) {
       reject(errCode ?: kFIOErrReadError, errMsg ?: @"Copy failed", nil);
@@ -325,7 +327,7 @@ createParentDirectories:(BOOL)createParentDirectories
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject
 {
-  [FileIOStreamCopy cancelOperation:operationId];
+  sherpaonnx::cancel::Cancel(std::string([operationId UTF8String]));
   resolve(nil);
 }
 

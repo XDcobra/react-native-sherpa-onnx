@@ -64,8 +64,6 @@ internal object OcrNative {
     textOutBufferId: String,
   ): HashMap<String, Any>?
 
-  @JvmStatic external fun nativeCancelRecognize(operationId: String)
-
   @JvmStatic
   external fun nativeDetect(
     modelDir: String,

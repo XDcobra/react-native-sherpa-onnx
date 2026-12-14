@@ -5,6 +5,7 @@
 #import "SherpaOnnx.h"
 #import "../fileio/FileIOResolver.h"
 
+#include "SoCancel.h"
 #include "peaks/PeaksBridge.h"
 #include "peaks/PeaksFile.h"
 
@@ -137,7 +138,7 @@ bool ResolveFile(NSDictionary *source, std::string *path, std::string *temp,
 - (void)cancelAudioPeaks:(NSString *)operationId
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject {
-  peaksbridge::Cancel(operationId ? [operationId UTF8String] : "");
+  sherpaonnx::cancel::Cancel(operationId ? [operationId UTF8String] : "");
   resolve(nil);
 }
 

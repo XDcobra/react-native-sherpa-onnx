@@ -5,6 +5,7 @@
 #include "AudioRegistry.h"
 #include "OfflineAudioViewError.h"
 #include "SegmentRegistry.h"
+#include "SoCancel.h"
 #include "SoReject.h"
 #include "../core/SpeakerEmbeddingBridgeState.h"
 #include "../core/SpeakerEmbeddingBridgeUtils.h"
@@ -261,7 +262,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   const std::string operationIdStr =
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
   dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
-  sherpaonnx::speaker_embedding::ScopedOperation operation(operationIdStr);
+  sherpaonnx::cancel::ScopedCancel operation(operationIdStr, sherpaonnx::cancel::Early::kHonour);
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -308,7 +309,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
     std::vector<float> embedding = extractor->computeFromSamples(
         pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate,
-        operation.token());
+        operation.token().get());
     if (embedding.empty()) {
       const std::string &computeError = extractor->lastError();
       const std::string &computeErrorCode = extractor->lastErrorCode();
@@ -340,8 +341,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                         reject:(RCTPromiseRejectBlock)reject
 {
   if (operationId != nil && [operationId length] > 0) {
-    sherpaonnx::speaker_embedding::CancelRegistry::Instance().Cancel(
-        std::string([operationId UTF8String]));
+    sherpaonnx::cancel::Cancel(std::string([operationId UTF8String]));
   }
   resolve(nil);
 }

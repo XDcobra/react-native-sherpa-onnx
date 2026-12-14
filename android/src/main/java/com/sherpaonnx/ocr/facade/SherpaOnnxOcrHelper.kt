@@ -220,7 +220,7 @@ class SherpaOnnxOcrHelper(
 
   fun cancelOcrRecognize(operationId: String, promise: Promise) {
     try {
-      OcrNative.nativeCancelRecognize(operationId)
+      com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject(OcrErrorCodes.INTERNAL_ERROR, e.message, e)

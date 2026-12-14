@@ -6454,7 +6454,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun cancelOfflineImageBufferCreate(operationId: String, promise: Promise) {
     try {
-      com.sherpaonnx.image.ImageBufferService.requestCancel(operationId)
+      com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)

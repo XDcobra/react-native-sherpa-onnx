@@ -266,7 +266,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
   fun cancelSpeakerEmbedding(operationId: String, promise: Promise) {
     try {
-      nativeCancelCompute(operationId)
+      com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject(COMPUTE_FAILED, e.message, e)
@@ -1109,9 +1109,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
     @JvmStatic
     private external fun nativeHasManager(managerId: String): Boolean
-
-    @JvmStatic
-    private external fun nativeCancelCompute(operationId: String)
 
     @JvmStatic
     private external fun nativeUnloadExtractor(instanceId: String)

@@ -8,16 +8,7 @@
  */
 @interface FileIOStreamCopy : NSObject
 
-/** Register an operation for cancellation. */
-+ (void)registerOperation:(NSString *)operationId;
-
-/** Cancel a running operation. */
-+ (void)cancelOperation:(NSString *)operationId;
-
-/** Unregister an operation (cleanup). */
-+ (void)unregisterOperation:(NSString *)operationId;
-
-/** Check if an operation has been cancelled. */
+/** Whether the operation was cancelled (the one native cancel registry, common/SoCancel.h). */
 + (BOOL)isCancelled:(NSString *)operationId;
 
 /**

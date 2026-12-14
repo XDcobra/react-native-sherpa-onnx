@@ -1,6 +1,7 @@
 package com.sherpaonnx.image
 
 import android.app.ActivityManager
+import com.sherpaonnx.cancel.NativeCancel
 import com.sherpaonnx.errors.NativeCodedException
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,8 +10,6 @@ import android.os.Build
 import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -22,7 +21,6 @@ internal object ImageBufferService {
   private const val TAG = "SherpaOnnx:image"
   private const val DEFAULT_MAX_SIDE = 4096
 
-  private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
   @Volatile private var initialized = false
   @Volatile private var appContext: Context? = null
 
@@ -40,19 +38,6 @@ internal object ImageBufferService {
       initialized = true
       Log.i(TAG, "ImageBufferService initialized cacheDir=${cacheDir.absolutePath}")
     }
-  }
-
-  fun requestCancel(operationId: String) {
-    cancelFlags.getOrPut(operationId) { AtomicBoolean(false) }.set(true)
-  }
-
-  fun clearCancel(operationId: String) {
-    cancelFlags.remove(operationId)
-  }
-
-  private fun isCancelled(operationId: String?): Boolean {
-    if (operationId.isNullOrEmpty()) return false
-    return cancelFlags[operationId]?.get() == true
   }
 
   fun createEmpty(): Map<String, Any> {
@@ -194,13 +179,11 @@ internal object ImageBufferService {
     if (paths.isEmpty()) {
       throw NativeCodedException("IMAGE_INVALID_ARGUMENT", "no paths")
     }
-    if (!operationId.isNullOrEmpty()) {
-      cancelFlags[operationId] = AtomicBoolean(false)
-    }
+    val cancelLease = if (operationId.isNullOrEmpty()) null else NativeCancel.lease(operationId)
     try {
       val total = paths.size
       paths.forEachIndexed { index, _ ->
-        if (isCancelled(operationId)) {
+        if (cancelLease?.isCancelled == true) {
           throw NativeCodedException("IMAGE_CANCELLED", "cancelled")
         }
         onProgress?.invoke(index, total, "index")
@@ -220,7 +203,7 @@ internal object ImageBufferService {
       Log.i(TAG, "createFromFiles lazy frames=$total hotFrames=$hotFrames")
       return result
     } finally {
-      if (!operationId.isNullOrEmpty()) clearCancel(operationId)
+      cancelLease?.close()
     }
   }
 
@@ -238,13 +221,11 @@ internal object ImageBufferService {
     if (blobs.isEmpty()) {
       throw NativeCodedException("IMAGE_INVALID_ARGUMENT", "no blobs")
     }
-    if (!operationId.isNullOrEmpty()) {
-      cancelFlags[operationId] = AtomicBoolean(false)
-    }
+    val cancelLease = if (operationId.isNullOrEmpty()) null else NativeCancel.lease(operationId)
     try {
       val total = blobs.size
       blobs.forEachIndexed { index, bytes ->
-        if (isCancelled(operationId)) {
+        if (cancelLease?.isCancelled == true) {
           throw NativeCodedException("IMAGE_CANCELLED", "cancelled")
         }
         if (bytes.isEmpty()) {
@@ -268,7 +249,7 @@ internal object ImageBufferService {
       Log.i(TAG, "createFromBytes lazy frames=$total hotFrames=$hotFrames fileOrigin=$fileOrigin")
       return result
     } finally {
-      if (!operationId.isNullOrEmpty()) clearCancel(operationId)
+      cancelLease?.close()
     }
   }
 

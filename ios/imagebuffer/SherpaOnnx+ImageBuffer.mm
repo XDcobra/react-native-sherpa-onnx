@@ -7,6 +7,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 
 #include "PaFileIdentity.h"
+#include "SoCancel.h"
 #include "ImageFrameEncoder.h"
 #include "ImageRegistry.h"
 #include "codec/CodecCatalog.h"
@@ -15,6 +16,7 @@
 #include "decode/ImageDecoder.h"
 #include "ImageIODecodeBackend.h"
 
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -31,27 +33,18 @@ using sherpa_onnx::image::RgbFrame;
 
 namespace {
 
-std::mutex gCancelMu;
-std::unordered_map<std::string, bool> gCancelFlags;
+/** The create's registration in the one native cancel registry (common/SoCancel.h), or null. */
+std::unique_ptr<sherpaonnx::cancel::ScopedCancel> BeginCancel(NSString *operationId) {
+  if (operationId.length == 0) return nullptr;
+  return std::make_unique<sherpaonnx::cancel::ScopedCancel>(
+      std::string([operationId UTF8String]), sherpaonnx::cancel::Early::kIgnore);
+}
 
-bool IsCancelled(NSString *operationId) {
-  if (operationId.length == 0) return false;
-  std::lock_guard<std::mutex> lock(gCancelMu);
-  auto it = gCancelFlags.find([operationId UTF8String]);
-  return it != gCancelFlags.end() && it->second;
+bool IsCancelled(const std::unique_ptr<sherpaonnx::cancel::ScopedCancel> &scope) {
+  return scope != nullptr && scope->IsCancelled();
 }
 
 bool DecodeHeicToRgb(NSData *data, int maxSide, RgbFrame &out, NSString **errOut);
-
-void SetCancel(NSString *operationId, bool value) {
-  if (operationId.length == 0) return;
-  std::lock_guard<std::mutex> lock(gCancelMu);
-  if (value) {
-    gCancelFlags[[operationId UTF8String]] = true;
-  } else {
-    gCancelFlags.erase([operationId UTF8String]);
-  }
-}
 
 void EnsureImageRegistryInit() {
   static std::once_flag once;
@@ -444,15 +437,14 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     int maxSide = MaxSideFromOptions(options);
     int hotFrames = HotFramesFromOptions(options);
     NSString *operationId = options[@"operationId"];
-    if (operationId.length > 0) SetCancel(operationId, false);
+    auto cancelScope = BeginCancel(operationId);
 
     NSInteger total = sources.count;
     std::vector<std::string> paths;
     std::vector<std::vector<uint8_t>> blobs;
     BOOL allFiles = YES;
     for (NSInteger i = 0; i < total; ++i) {
-      if (IsCancelled(operationId)) {
-        SetCancel(operationId, false);
+      if (IsCancelled(cancelScope)) {
         reject(@"IMAGE_CANCELLED", @"cancelled", nil);
         return;
       }
@@ -549,11 +541,9 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     }
     if (!created.ok) {
       reject(@(created.errorCode.c_str()), @(created.errorMessage.c_str()), nil);
-      SetCancel(operationId, false);
       return;
     }
     EmitProgress(self, operationId, (int)total, (int)total, @"done");
-    SetCancel(operationId, false);
     resolve(InfoDict(created.info));
   });
 }
@@ -570,14 +560,13 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   int maxSide = MaxSideFromOptions(options);
   int hotFrames = HotFramesFromOptions(options);
   NSString *operationId = options[@"operationId"];
-  if (operationId.length > 0) SetCancel(operationId, false);
+  auto cancelScope = BeginCancel(operationId);
 
   NSInteger total = base64List.count;
   std::vector<std::vector<uint8_t>> blobs;
   blobs.reserve(static_cast<size_t>(total));
   for (NSInteger i = 0; i < total; ++i) {
-    if (IsCancelled(operationId)) {
-      SetCancel(operationId, false);
+    if (IsCancelled(cancelScope)) {
       reject(@"IMAGE_CANCELLED", @"cancelled", nil);
       return;
     }
@@ -599,11 +588,9 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       blobs, opts, ImageThresholdPathType::HeapOrigin);
   if (!created.ok) {
     reject(@(created.errorCode.c_str()), @(created.errorMessage.c_str()), nil);
-    SetCancel(operationId, false);
     return;
   }
   EmitProgress(self, operationId, (int)total, (int)total, @"done");
-  SetCancel(operationId, false);
   resolve(InfoDict(created.info));
 }
 
@@ -667,7 +654,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
 - (void)cancelOfflineImageBufferCreate:(NSString *)operationId
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject {
-  SetCancel(operationId, true);
+  sherpaonnx::cancel::Cancel(operationId ? std::string([operationId UTF8String]) : std::string());
   resolve(nil);
 }
 

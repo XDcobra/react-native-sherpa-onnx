@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.cancel.NativeCancel
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -17,10 +18,8 @@ import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal class TtsBatchGenerationService(
   private val repository: TtsEngineRepository,
@@ -49,17 +48,17 @@ internal class TtsBatchGenerationService(
   ) {
     // Registered here, on the module thread, so a later cancelTtsSynthesis call always finds it.
     val operationId = operationIdOf(options)
-    TtsSynthesisCancellation.begin(operationId)
+    val cancelLease = if (operationId.isEmpty()) null else NativeCancel.lease(operationId)
     try {
       synthesisExecutor.execute {
         try {
           synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise)
         } finally {
-          TtsSynthesisCancellation.end(operationId)
+          cancelLease?.close()
         }
       }
     } catch (e: RejectedExecutionException) {
-      TtsSynthesisCancellation.end(operationId)
+      cancelLease?.close()
       promise.reject("TTS_GENERATE_FAILED", "TTS is shutting down", e)
     }
   }
@@ -70,7 +69,7 @@ internal class TtsBatchGenerationService(
    * [CANCELLED_CODE] instead of keeping partial audio.
    */
   fun cancelTtsSynthesis(operationId: String, promise: Promise) {
-    TtsSynthesisCancellation.cancel(operationId.trim())
+    NativeCancel.cancel(operationId.trim())
     promise.resolve(null)
   }
 
@@ -157,7 +156,7 @@ internal class TtsBatchGenerationService(
       val sid = TtsGenerationOptionsParser.getSid(options)
       val speed = TtsGenerationOptionsParser.getSpeed(options)
       val operationId = operationIdOf(options)
-      if (TtsSynthesisCancellation.isCancelled(operationId)) {
+      if (NativeCancel.isCancelled(operationId)) {
         rejectCancelled(promise)
         return
       }
@@ -315,7 +314,7 @@ internal class TtsBatchGenerationService(
       }
 
       // A cancelled run may still return the chunks made before it stopped: drop them.
-      if (TtsSynthesisCancellation.isCancelled(operationId)) {
+      if (NativeCancel.isCancelled(operationId)) {
         rejectCancelled(promise)
         return
       }
@@ -349,7 +348,7 @@ internal class TtsBatchGenerationService(
 
   /** Rejects with the reason native gave for a result without audio. */
   private fun rejectGenerateError(promise: Promise, raw: HashMap<String, Any>?, operationId: String) {
-    if (TtsSynthesisCancellation.isCancelled(operationId)) {
+    if (NativeCancel.isCancelled(operationId)) {
       rejectCancelled(promise)
       return
     }
@@ -375,7 +374,7 @@ internal class TtsBatchGenerationService(
     return TtsGenerateProgressCallback { progress ->
       emitGenerateProgress(operationId, progress)
       // 0 tells the model to stop after this chunk.
-      if (TtsSynthesisCancellation.isCancelled(operationId)) 0 else 1
+      if (NativeCancel.isCancelled(operationId)) 0 else 1
     }
   }
 
@@ -391,26 +390,6 @@ internal class TtsBatchGenerationService(
     } catch (_: Exception) {
       // Bridge may already be tearing down.
     }
-  }
-}
-
-/** Cancel flags of running synthesizeTts calls, keyed by operationId. */
-internal object TtsSynthesisCancellation {
-  private val flags = ConcurrentHashMap<String, AtomicBoolean>()
-
-  fun begin(operationId: String) {
-    if (operationId.isNotEmpty()) flags[operationId] = AtomicBoolean(false)
-  }
-
-  fun cancel(operationId: String) {
-    flags[operationId]?.set(true)
-  }
-
-  fun isCancelled(operationId: String): Boolean =
-    operationId.isNotEmpty() && flags[operationId]?.get() == true
-
-  fun end(operationId: String) {
-    if (operationId.isNotEmpty()) flags.remove(operationId)
   }
 }
 

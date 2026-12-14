@@ -1,9 +1,8 @@
 package com.sherpaonnx.fileio
 
+import com.sherpaonnx.cancel.NativeCancel
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Stream copy engine with progress reporting and cancellation.
@@ -13,31 +12,11 @@ internal object FileIOStreamCopy {
 
   private const val BUFFER_SIZE = 65536 // 64 KB
 
-  /** Active cancellation flags, keyed by operationId. */
-  private val cancelledOps = ConcurrentHashMap<String, AtomicBoolean>()
-
-  /** Register an operation for cancellation support. */
-  fun registerOperation(operationId: String): AtomicBoolean {
-    val flag = AtomicBoolean(false)
-    cancelledOps[operationId] = flag
-    return flag
-  }
-
-  /** Cancel a running operation. */
-  fun cancelOperation(operationId: String) {
-    cancelledOps[operationId]?.set(true)
-  }
-
-  /** Unregister an operation (cleanup). */
-  fun unregisterOperation(operationId: String) {
-    cancelledOps.remove(operationId)
-  }
-
   /**
    * Copy from [input] to [output] with progress and cancellation.
    *
    * @param totalBytes Total bytes if known, 0 otherwise.
-   * @param cancelFlag Checked per buffer read.
+   * @param cancelLease The operation's registration in the native cancel registry, checked per buffer read.
    * @param onProgress Called per buffer with (bytesTransferred, totalBytes, percent).
    * @return Total bytes copied.
    */
@@ -45,7 +24,7 @@ internal object FileIOStreamCopy {
     input: InputStream,
     output: OutputStream,
     totalBytes: Long = 0,
-    cancelFlag: AtomicBoolean? = null,
+    cancelLease: NativeCancel.Lease? = null,
     onProgress: ((bytesTransferred: Long, totalBytes: Long, percent: Int) -> Unit)? = null,
   ): Long {
     val buffer = ByteArray(BUFFER_SIZE)
@@ -53,7 +32,7 @@ internal object FileIOStreamCopy {
 
     var bytesRead = input.read(buffer)
     while (bytesRead > 0) {
-      if (cancelFlag?.get() == true) {
+      if (cancelLease?.isCancelled == true) {
         throw FileIOException(FileIOErrorCodes.CANCELLED, "Operation cancelled")
       }
       output.write(buffer, 0, bytesRead)
