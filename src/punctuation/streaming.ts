@@ -1,12 +1,5 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-  markPipelineCompletionHandled,
-} from '../audiobuffer/streamingPipelineControl';
-import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
 import {
@@ -31,59 +24,6 @@ import {
 } from '../provider';
 
 let streamingPunctuationInstanceCounter = 0;
-
-function createPunctuationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedSegmentationEngineId?: string
-): PunctuationPipelineHandle {
-  let detached = false;
-  const detachIfNeeded = async () => {
-    if (!attachedSegmentationEngineId || detached) return;
-    detached = true;
-    try {
-      await detachSegmentationEngine(attachedSegmentationEngineId, {
-        flushFinal: true,
-      });
-    } catch {
-      // Best-effort cleanup; pipeline completion remains authoritative.
-    }
-  };
-
-  const completed = markPipelineCompletionHandled(
-    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
-  );
-
-  return {
-    instanceId,
-    get pipelineId() {
-      return pipelineId;
-    },
-    completed,
-    async stop(): Promise<void> {
-      try {
-        await runStreamingPipelineStop(pipelineId, () =>
-          SherpaOnnx.stopStreamingPipeline(pipelineId)
-        );
-      } finally {
-        await detachIfNeeded();
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
 
 /**
  * Create an online punctuation engine. Call `destroy()` when finished.
@@ -196,11 +136,11 @@ export async function createStreamingPunctuation(
           outputId,
           textInputNormalization
         );
-        return createPunctuationPipelineHandle(
+        return createLivePipelineHandle({
           instanceId,
-          raw.pipelineId,
-          attachedSegmentationEngineId
-        );
+          pipelineId: raw.pipelineId,
+          attachedEngineId: attachedSegmentationEngineId,
+        });
       } catch (err) {
         if (attachedSegmentationEngineId) {
           await detachSegmentationEngine(attachedSegmentationEngineId, {

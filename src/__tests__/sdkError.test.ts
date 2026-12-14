@@ -136,6 +136,8 @@ describe('sdkError', () => {
     /** Files whose `sdkError(...)` first argument is a variable, each with the reason. */
     const DYNAMIC_CODE_FILES: Record<string, string> = {
       'sdkError.ts': 'the builder itself and its thin wrappers',
+      'livePipeline/pipelineHandle.ts':
+        'assertNoActivePipeline takes the module code of the caller',
       'provider.ts': 'sdkInitError / sdkRunError take the code of the caller',
       'nativeBridge/nativeErrors.ts': 'the code of a native rejection',
       'reader/api.ts': 'readerError takes the code of the caller',

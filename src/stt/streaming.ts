@@ -1,3 +1,7 @@
+import {
+  createLivePipelineHandle,
+  assertNoActivePipeline,
+} from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
@@ -9,12 +13,6 @@ import type {
   SttPipelineHandle,
 } from './streamingTypes';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import { resolvePipelineTextBufferId } from '../textbuffer';
 import { sdkError } from '../sdkError';
 import {
@@ -164,17 +162,12 @@ export async function createStreamingStt(
     ): Promise<SttPipelineHandle> {
       guard();
 
-      if (activePipelineId) {
-        const status = await SherpaOnnx.getStreamingPipelineStatus(
-          activePipelineId
-        );
-        if (status.isRunning) {
-          throw sdkError(
-            SttErrorCode.PIPELINE_ALREADY_RUNNING,
-            `STT pipeline already running for engine ${instanceId}`
-          );
-        }
-      }
+      await assertNoActivePipeline({
+        code: SttErrorCode.PIPELINE_ALREADY_RUNNING,
+        instanceId,
+        activePipelineId,
+        label: 'STT',
+      });
 
       const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
       const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
@@ -192,58 +185,19 @@ export async function createStreamingStt(
         textOutLiveBufferId,
       });
       activePipelineId = started.pipelineId;
-      const completed = createStreamingPipelineCompletionPromise(
-        started.pipelineId
-      );
-
-      completed.then(
-        () => {
-          if (activePipelineId === started.pipelineId) {
-            activePipelineId = null;
-          }
-        },
-        () => {
-          if (activePipelineId === started.pipelineId) {
-            activePipelineId = null;
-          }
-        }
-      );
-
-      const handle: SttPipelineHandle = {
+      const pipelineId = started.pipelineId;
+      return createLivePipelineHandle({
         instanceId,
-        get pipelineId() {
-          return started.pipelineId;
-        },
-        completed,
-        async stop(): Promise<void> {
-          await runStreamingPipelineStop(started.pipelineId, () =>
-            SherpaOnnx.stopStreamingPipeline(started.pipelineId)
-          );
-          if (activePipelineId === started.pipelineId) {
-            activePipelineId = null;
-          }
-        },
-        async flush(): Promise<void> {
+        pipelineId,
+        beforeFlush: () => {
           if (typeof __DEV__ !== 'undefined' && __DEV__) {
-            console.warn('[SherpaOnnx:SttPipeline] flush', {
-              pipelineId: started.pipelineId,
-            });
+            console.warn('[SherpaOnnx:SttPipeline] flush', { pipelineId });
           }
-          await runStreamingPipelineFlush(started.pipelineId, () =>
-            SherpaOnnx.flushStreamingPipeline(started.pipelineId)
-          );
         },
-        async reset(): Promise<void> {
-          await runStreamingPipelineControl(started.pipelineId, () =>
-            SherpaOnnx.resetStreamingPipeline(started.pipelineId)
-          );
+        onCleanup: () => {
+          if (activePipelineId === pipelineId) activePipelineId = null;
         },
-        async getStatus() {
-          return SherpaOnnx.getStreamingPipelineStatus(started.pipelineId);
-        },
-      };
-
-      return handle;
+      });
     },
 
     async destroy(): Promise<void> {

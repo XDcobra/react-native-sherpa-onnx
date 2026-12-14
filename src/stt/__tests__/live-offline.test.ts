@@ -241,6 +241,39 @@ describe('stt live offline overload', () => {
     expect(mockNative.stopStreamingPipeline).toHaveBeenCalledWith('pipe_1');
   });
 
+  it('L-7b detaches the attached segmentation engine on natural completion and on a failed stop', async () => {
+    const stt = await createStt({
+      modelSource: { kind: 'fs', path: '/models/stt' },
+    });
+    const start = async () =>
+      (await stt.transcribe('live_audio_1', 'txt_live_1', {
+        segmentation: {
+          mode: 'auto',
+          policy: { evaluator: 'speech_energy_silence' },
+        },
+      })) as unknown as SttPipelineHandle;
+
+    const finished = await start();
+    mockDetachSegmentationEngine.mockClear();
+    completionResolve?.({ pipelineId: 'pipe_1', reason: 'completed' });
+    await finished.completed;
+    expect(mockDetachSegmentationEngine).toHaveBeenCalledTimes(1);
+    expect(mockDetachSegmentationEngine).toHaveBeenCalledWith('seg_1', {
+      flushFinal: true,
+    });
+
+    const failing = await start();
+    mockDetachSegmentationEngine.mockClear();
+    mockNative.stopStreamingPipeline.mockRejectedValueOnce(
+      new Error('no stop')
+    );
+    await expect(failing.stop()).rejects.toThrow('no stop');
+    expect(mockDetachSegmentationEngine).toHaveBeenCalledTimes(1);
+    expect(mockDetachSegmentationEngine).toHaveBeenCalledWith('seg_1', {
+      flushFinal: false,
+    });
+  });
+
   it('L-8 forwards committed text segments to onSegment callback and unsubscribes on completion', async () => {
     const unsubscribe = jest.fn();
     let onSegmentCb: ((event: unknown) => void) | undefined;

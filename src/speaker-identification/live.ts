@@ -1,20 +1,10 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  markPipelineCompletionHandled,
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import type {
   LiveAudioBufferIdSource,
   LiveAudioBufferRef,
   PipelineAudioBufferIdSource,
 } from '../audiobuffer/types';
-import type {
-  StreamingPipelineCompletion,
-  StreamingPipelineStatus,
-} from '../audiobuffer/streamingPipelineTypes';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -134,82 +124,21 @@ function mapAppendedEventToLabeled(
  */
 const segmentsOutOwners = new Map<string, symbol>();
 
-function createSpeakerIdentificationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId: string,
+function subscribeLabeledSegments(
   segmentsOutId: string,
-  ownerToken: symbol,
   onLabeled?: (event: SpeakerIdentificationLiveLabeledSegmentEvent) => void
-): SpeakerIdentificationPipelineHandle {
-  let unsubEvents: (() => void) | null = null;
-  if (onLabeled) {
-    unsubEvents = subscribeLiveSegmentBufferEvents(segmentsOutId, {
-      onSegmentAppended: (event) => {
-        readLiveSegment(event)
-          .then((meta) => {
-            const labeled = mapAppendedEventToLabeled(event, meta);
-            if (labeled) onLabeled(labeled);
-          })
-          .catch(() => undefined);
-      },
-    });
-  }
-
-  let cleanedUp = false;
-  const cleanup = async (flushFinal: boolean): Promise<void> => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    unsubEvents?.();
-    unsubEvents = null;
-    await detachSegmentationEngine(attachedEngineId, { flushFinal }).catch(
-      () => undefined
-    );
-    // A pipeline that a newer start on the same segments-out buffer replaced leaves the buffer
-    // open: the newer pipeline writes to it.
-    if (segmentsOutOwners.get(segmentsOutId) === ownerToken) {
-      segmentsOutOwners.delete(segmentsOutId);
-      await finalizeLiveSegmentBuffer(segmentsOutId).catch(() => undefined);
-    }
-  };
-
-  const rawCompleted = createStreamingPipelineCompletionPromise(pipelineId);
-  const completed: Promise<StreamingPipelineCompletion> = rawCompleted.then(
-    async (completion) => {
-      await cleanup(completion.reason !== 'error');
-      return completion;
+): (() => void) | null {
+  if (!onLabeled) return null;
+  return subscribeLiveSegmentBufferEvents(segmentsOutId, {
+    onSegmentAppended: (event) => {
+      readLiveSegment(event)
+        .then((meta) => {
+          const labeled = mapAppendedEventToLabeled(event, meta);
+          if (labeled) onLabeled(labeled);
+        })
+        .catch(() => undefined);
     },
-    async (err) => {
-      await cleanup(false);
-      throw err;
-    }
-  );
-  markPipelineCompletionHandled(completed);
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      await completed.catch(() => undefined);
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
+  });
 }
 
 /**
@@ -305,12 +234,22 @@ export async function labelLiveSegments(
     throw err;
   }
 
-  return createSpeakerIdentificationPipelineHandle(
-    embeddingEngine.instanceId,
-    pipelineId,
-    attached.engineId,
+  const unsubEvents = subscribeLabeledSegments(
     segmentsOutId,
-    ownerToken,
     options.onLabeled
   );
+  return createLivePipelineHandle({
+    instanceId: embeddingEngine.instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners: unsubEvents ? [unsubEvents] : [],
+    // A pipeline that a newer start on the same segments-out buffer replaced leaves the buffer
+    // open: the newer pipeline writes to it.
+    onCleanup: async () => {
+      if (segmentsOutOwners.get(segmentsOutId) === ownerToken) {
+        segmentsOutOwners.delete(segmentsOutId);
+        await finalizeLiveSegmentBuffer(segmentsOutId).catch(() => undefined);
+      }
+    },
+  });
 }

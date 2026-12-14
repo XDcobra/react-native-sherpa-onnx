@@ -1,13 +1,7 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolvePipelineSegmentBufferId } from '../segmentbuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
-import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
 import {
   assertDiarizationCustomConfig,
   resolveDiarizationCustomConfigPaths,
@@ -43,39 +37,6 @@ function diarizationCode(code: unknown, fallback: string): string {
   return typeof code === 'string' && code.startsWith('DIARIZATION_')
     ? code
     : fallback;
-}
-
-function createDiarizationPipelineHandle(
-  instanceId: string,
-  pipelineId: string
-): DiarizationPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-
-  return {
-    instanceId,
-    get pipelineId() {
-      return pipelineId;
-    },
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
 }
 
 /**
@@ -212,7 +173,10 @@ export async function createStreamingDiarization(
         pipelineOptions as unknown as Record<string, unknown>
       );
 
-      return createDiarizationPipelineHandle(instanceId, res.pipelineId);
+      return createLivePipelineHandle({
+        instanceId,
+        pipelineId: res.pipelineId,
+      });
     },
 
     async feed(

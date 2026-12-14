@@ -4,6 +4,7 @@
  * Offline batch separation via `createSeparation` + `engine.separate(audioIn, audioOuts)`.
  */
 
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
@@ -25,13 +26,6 @@ import {
   releasePipelineAudioBuffer,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-  markPipelineCompletionHandled,
-} from '../audiobuffer/streamingPipelineControl';
 import type {
   LiveAudioBufferIdSource,
   LiveAudioBufferRef,
@@ -85,57 +79,6 @@ function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
     return true;
   }
   return false;
-}
-
-function createSeparationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): SeparationPipelineHandle {
-  let detached = false;
-  const detachIfNeeded = async () => {
-    if (!attachedEngineId || detached) return;
-    detached = true;
-    try {
-      await detachSegmentationEngine(attachedEngineId, {
-        flushFinal: true,
-      });
-    } catch {
-      // Best effort: segmentation detach must not mask pipeline shutdown.
-    }
-  };
-
-  const completed = markPipelineCompletionHandled(
-    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
-  );
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      try {
-        await runStreamingPipelineStop(pipelineId, () =>
-          SherpaOnnx.stopStreamingPipeline(pipelineId)
-        );
-      } finally {
-        await detachIfNeeded();
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
 }
 
 async function separateLiveOverload(
@@ -203,11 +146,11 @@ async function separateLiveOverload(
     throw err;
   }
 
-  const handle = createSeparationPipelineHandle(
+  const handle = createLivePipelineHandle({
     instanceId,
     pipelineId,
-    attached.engineId
-  );
+    attachedEngineId: attached.engineId,
+  });
 
   if (options.onSegment) {
     const cb = options.onSegment;

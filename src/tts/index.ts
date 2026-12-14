@@ -1,3 +1,4 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { TtsErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -74,12 +75,6 @@ import {
   detachSegmentationEngine,
   getSegmentationEngineInfo,
 } from '../segment';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
 import {
   executionProviderOf,
@@ -115,40 +110,6 @@ function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
     return true;
   }
   return false;
-}
-
-function createTtsPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): TtsPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      if (attachedEngineId) {
-        await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
 }
 
 function toNativeOfflineLivePipelineOptions(
@@ -301,11 +262,11 @@ async function synthesizeLiveOverload(
     throw err;
   }
 
-  const handle = createTtsPipelineHandle(
+  const handle = createLivePipelineHandle({
     instanceId,
     pipelineId,
-    attached.engineId
-  );
+    attachedEngineId: attached.engineId,
+  });
 
   if (options.onSegment) {
     const cb = options.onSegment;

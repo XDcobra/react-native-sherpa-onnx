@@ -39,6 +39,7 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 jest.mock('../customConfig', () => ({
+  ...jest.requireActual('../customConfig'),
   resolveKwsCustomConfigPaths: jest.fn(),
 }));
 

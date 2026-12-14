@@ -1,3 +1,4 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { VadErrorCode } from './customConfig';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -8,10 +9,7 @@ import {
   normalizeErrorBuffer,
   normalizeErrorProvider,
 } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  markPipelineCompletionHandled,
-  pipelineFailureError,
-} from '../audiobuffer/streamingPipelineControl';
+import { pipelineFailureError } from '../audiobuffer/streamingPipelineControl';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -497,42 +495,37 @@ export async function createStreamingVad(
             removeVadEvent = null;
           };
         });
-        // A failed pipeline whose handle nobody awaits raises no unhandled rejection.
-        markPipelineCompletionHandled(completed);
-
-        const handle: VadPipelineHandle = {
+        const handle = createLivePipelineHandle<VadSummary, VadPipelineStatus>({
           instanceId,
           pipelineId,
-          get onSpeechStateChanged() {
-            return onSpeechStateChanged;
+          // Its own completion: the worker's summary, or the native completion.
+          completed,
+          // The summary has no reason of its own; it never drives a detach (no segmentation).
+          reasonOf: () => 'completed',
+          stopNative: (id) => SherpaOnnx.stopVadPipeline(id),
+          flushNative: (id) => SherpaOnnx.flushVad(id),
+          resetNative: (id) => SherpaOnnx.resetVad(id),
+          getStatusNative: async (id) =>
+            toStatus(await SherpaOnnx.getVadPipelineStatus(id)),
+          // Speech-state and error vadEvents are dropped from now on; `completed` settles from
+          // the native streamingPipelineCompleted (reason 'stopped') with the worker's summary.
+          beforeStop: () => {
+            stopping = true;
           },
-          set onSpeechStateChanged(
-            h: VadPipelineHandle['onSpeechStateChanged'] | undefined
-          ) {
+          // The vadEvent listener stays until the worker's summary arrived (it is removed when
+          // `completed` settles): stop() must not drop it.
+          onCleanup: () => {
+            if (activePipelineId === pipelineId) activePipelineId = null;
+          },
+        });
+        Object.defineProperty(handle, 'onSpeechStateChanged', {
+          enumerable: true,
+          get: () => onSpeechStateChanged,
+          set: (h: VadPipelineHandle['onSpeechStateChanged'] | undefined) => {
             onSpeechStateChanged = h;
           },
-          completed,
-          async stop() {
-            // Speech-state and error vadEvents are dropped from now on; `completed` settles from
-            // the native streamingPipelineCompleted (reason 'stopped') with the worker's summary.
-            stopping = true;
-            // Native stop is synchronous wrt worker teardown.
-            await SherpaOnnx.stopVadPipeline(pipelineId);
-            if (activePipelineId === pipelineId) {
-              activePipelineId = null;
-            }
-          },
-          async flush() {
-            await SherpaOnnx.flushVad(pipelineId);
-          },
-          async reset() {
-            await SherpaOnnx.resetVad(pipelineId);
-          },
-          async getStatus() {
-            return toStatus(await SherpaOnnx.getVadPipelineStatus(pipelineId));
-          },
-        };
-        return handle;
+        });
+        return handle as VadPipelineHandle;
       }
 
       const offlineOptions = (input as VadOfflineProcessInput).options ?? {};

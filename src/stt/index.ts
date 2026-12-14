@@ -1,3 +1,4 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -45,12 +46,6 @@ import {
   detachSegmentationEngine,
   getSegmentationEngineInfo,
 } from '../segment';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import type { SttPipelineHandle } from './streamingTypes';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
@@ -112,40 +107,6 @@ function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
     return true;
   }
   return false;
-}
-
-function createSttPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): SttPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      if (attachedEngineId) {
-        await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
 }
 
 async function transcribeLiveOverload(
@@ -211,11 +172,11 @@ async function transcribeLiveOverload(
     throw err;
   }
 
-  const handle = createSttPipelineHandle(
+  const handle = createLivePipelineHandle({
     instanceId,
     pipelineId,
-    attached.engineId
-  );
+    attachedEngineId: attached.engineId,
+  });
 
   if (options.onSegment) {
     const cb = options.onSegment;

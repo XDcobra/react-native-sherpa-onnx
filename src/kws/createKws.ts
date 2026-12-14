@@ -1,12 +1,10 @@
+import {
+  createLivePipelineHandle,
+  assertNoActivePipeline,
+} from '../livePipeline/pipelineHandle';
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
@@ -232,17 +230,12 @@ export async function createKws(
     ): Promise<StreamingPipelineHandle & { instanceId: string }> {
       guard();
 
-      if (activePipelineId) {
-        const status = await SherpaOnnx.getStreamingPipelineStatus(
-          activePipelineId
-        );
-        if (status.isRunning) {
-          throw sdkError(
-            KwsErrorCode.PIPELINE_ALREADY_RUNNING,
-            `Keyword spotting pipeline already running for engine ${instanceId}`
-          );
-        }
-      }
+      await assertNoActivePipeline({
+        code: KwsErrorCode.PIPELINE_ALREADY_RUNNING,
+        instanceId,
+        activePipelineId,
+        label: 'Keyword spotting',
+      });
 
       const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
       const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
@@ -289,53 +282,20 @@ export async function createKws(
         );
       }
 
-      const completed = createStreamingPipelineCompletionPromise(
-        started.pipelineId
-      ).finally(() => {
-        unsubscribeKeyword?.();
-        unsubscribeKeyword = null;
-        if (activePipelineId === started.pipelineId) {
-          activePipelineId = null;
-        }
-      });
-
-      const handle: StreamingPipelineHandle & { instanceId: string } = {
+      const pipelineId = started.pipelineId;
+      return createLivePipelineHandle({
         instanceId,
-        get pipelineId() {
-          return started.pipelineId;
-        },
-        completed,
-        async stop(): Promise<void> {
-          await runStreamingPipelineStop(started.pipelineId, () =>
-            SherpaOnnx.stopStreamingPipeline(started.pipelineId)
-          );
-          unsubscribeKeyword?.();
-          unsubscribeKeyword = null;
-          if (activePipelineId === started.pipelineId) {
-            activePipelineId = null;
-          }
-        },
-        async flush(): Promise<void> {
+        pipelineId,
+        removeListeners: unsubscribeKeyword ? [unsubscribeKeyword] : [],
+        beforeFlush: () => {
           if (typeof __DEV__ !== 'undefined' && __DEV__) {
-            console.log('[SherpaOnnx:kws] flush', {
-              pipelineId: started.pipelineId,
-            });
+            console.log('[SherpaOnnx:kws] flush', { pipelineId });
           }
-          await runStreamingPipelineFlush(started.pipelineId, () =>
-            SherpaOnnx.flushStreamingPipeline(started.pipelineId)
-          );
         },
-        async reset(): Promise<void> {
-          await runStreamingPipelineControl(started.pipelineId, () =>
-            SherpaOnnx.resetStreamingPipeline(started.pipelineId)
-          );
+        onCleanup: () => {
+          if (activePipelineId === pipelineId) activePipelineId = null;
         },
-        async getStatus() {
-          return SherpaOnnx.getStreamingPipelineStatus(started.pipelineId);
-        },
-      };
-
-      return handle;
+      });
     },
 
     async destroy(): Promise<void> {

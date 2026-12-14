@@ -1,10 +1,5 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
 import {
   attachSegmentationEngine,
@@ -62,41 +57,6 @@ function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
     return true;
   }
   return false;
-}
-
-function createPunctuationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): PunctuationPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      if (attachedEngineId) {
-        await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
 }
 
 async function punctuateLiveOverload(
@@ -168,11 +128,11 @@ async function punctuateLiveOverload(
     throw err;
   }
 
-  const handle = createPunctuationPipelineHandle(
+  const handle = createLivePipelineHandle({
     instanceId,
     pipelineId,
-    attached.engineId
-  );
+    attachedEngineId: attached.engineId,
+  });
 
   if (options.onSegment) {
     const cb = options.onSegment;
