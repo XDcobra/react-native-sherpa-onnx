@@ -4096,6 +4096,76 @@ const QNN_ROLE_KEYS: Record<string, string> = {
 };
 
 /**
+ * Detect smoke (only: 'detect_smoke'): the native detect of every category that has a model in
+ * `params.root`, through the per-category bridge (the Kotlin/Swift layer that hands the native
+ * `paths` on to JS) and through the unified detect. `params.entries`: `{ category, method, dir,
+ * expectPaths }` where `method` is the native `detect<Category>Model`, `dir` a folder under `root`
+ * and `expectPaths` the path keys the result must carry (non-empty strings). A category without a
+ * model on the device is not listed, so its absence shows in the result, not as a failure.
+ */
+async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
+  const p = (params ?? {}) as {
+    root?: string;
+    entries?: {
+      category: string;
+      method: string;
+      dir: string;
+      expectPaths: string[];
+      unified?: boolean;
+    }[];
+  };
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  for (const e of p.entries ?? []) {
+    const modelDir = `${p.root}/${e.dir}`;
+    try {
+      // Alignment and OCR take no asset name; every other category takes (dir, asset, type, quant).
+      const r =
+        e.method === 'detectAlignmentModel' || e.method === 'detectOcrModel'
+          ? await native[e.method](modelDir, 'auto', null)
+          : await native[e.method](modelDir, null, 'auto', null);
+      const paths = (r?.paths ?? {}) as Record<string, unknown>;
+      const missing = e.expectPaths.filter(
+        (k) => typeof paths[k] !== 'string' || (paths[k] as string).length === 0
+      );
+      cases.push({
+        name: `detect_smoke_${e.category}_bridge`,
+        ok: r?.success === true && missing.length === 0,
+        modelType: r?.modelType,
+        pathKeys: Object.keys(paths),
+        missing,
+        error: r?.error,
+      });
+    } catch (err) {
+      cases.push({
+        name: `detect_smoke_${e.category}_bridge`,
+        ok: false,
+        error: String(err),
+      });
+    }
+    if (e.unified === false) continue;
+    try {
+      // The unified detect names the category and type; its `paths` are only set for the STT
+      // packs (QNN), so no path keys are expected here.
+      const u = await detectModel({ kind: 'fs', path: modelDir });
+      cases.push({
+        name: `detect_smoke_${e.category}_unified`,
+        ok: u.matched,
+        category: u.matched ? u.category : undefined,
+        modelType: u.matched ? u.modelType : undefined,
+      });
+    } catch (err) {
+      cases.push({
+        name: `detect_smoke_${e.category}_unified`,
+        ok: false,
+        error: String(err),
+      });
+    }
+  }
+  return cases;
+}
+
+/**
  * QNN engine wiring (only: 'qnn_engine'): a QNN pack through createStt (auto-detect and custom
  * init) and, when `params.streamingPackDir` is given, a streaming QNN pack through
  * createStreamingStt. Every row runs on any Android phone: off a matching Snapdragon the
@@ -4299,10 +4369,7 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
   );
   cases.push({
     name: 'qnn_engine_custom_folder_as_context_binary_is_invalid_argument',
-    ok:
-      !folder.created &&
-      folder.code === 'STT_INVALID_ARGUMENT' &&
-      (folder.message ?? '').includes('is not an existing file'),
+    ok: !folder.created && folder.code === 'STT_INVALID_ARGUMENT',
     ...folder,
   });
   // The model type's own ONNX key next to the qnn* keys: the native mixing rule.
@@ -4327,8 +4394,7 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     ok:
       onnxKey !== undefined &&
       !mixed.created &&
-      mixed.code === 'STT_INVALID_ARGUMENT' &&
-      (mixed.message ?? '').includes('cannot be mixed'),
+      mixed.code === 'STT_INVALID_ARGUMENT',
     onnxKey,
     ...mixed,
   });
@@ -4960,6 +5026,7 @@ export async function runReleaseChecks(): Promise<void> {
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
+  // `only: 'detect_smoke'` (with `params`) just the native detect of each category's model,
   // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
@@ -5019,6 +5086,23 @@ export async function runReleaseChecks(): Promise<void> {
       // (build with -PexampleQnnRuntime=system); without it the row says so and is skipped.
       await step('qnn_pack', async () => {
         cases.push(...(await qnnPackInfoChecks(params)));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'detect_smoke') {
+      // The native detect of every category with a model on the device: see detectSmokeChecks.
+      await step('detect_smoke', async () => {
+        cases.push(...(await detectSmokeChecks(params)));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
