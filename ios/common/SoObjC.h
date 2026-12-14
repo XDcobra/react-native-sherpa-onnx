@@ -11,6 +11,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include <cstring>
 #include <map>
 #include <optional>
 #include <string>
@@ -34,7 +35,11 @@ static inline NSString *NSStringFromUtf8(std::string_view value) {
 static inline std::string Utf8FromNSString(NSString *value) {
   if (value == nil) return std::string();
   const char *utf8 = [value UTF8String];
-  if (utf8 != nullptr) return std::string(utf8);
+  // UTF8String stops at an embedded NUL: take the fast path only when it covers the whole string,
+  // else convert unit by unit (which keeps the NUL, as the JNI conversion does).
+  if (utf8 != nullptr && std::strlen(utf8) == [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) {
+    return std::string(utf8);
+  }
   const NSUInteger n = [value length];
   std::u16string units(n, u'\0');
   [value getCharacters:reinterpret_cast<unichar *>(units.data()) range:NSMakeRange(0, n)];

@@ -36,6 +36,15 @@ describe('removeFileTree', () => {
     expect(native.removeFileTree).toHaveBeenCalledWith('/models/stt/m');
   });
 
+  it('refuses a path with a NUL character before the native call', async () => {
+    await expect(removeFileTree('/models/stt/m\0/../..')).rejects.toMatchObject(
+      {
+        code: 'FILEIO_INVALID_ARGUMENT',
+      }
+    );
+    expect(native.removeFileTree).not.toHaveBeenCalled();
+  });
+
   it('passes a native failure on', async () => {
     native.removeFileTree.mockRejectedValueOnce(
       Object.assign(new Error('denied'), { code: 'FILEIO_PERMISSION_DENIED' })

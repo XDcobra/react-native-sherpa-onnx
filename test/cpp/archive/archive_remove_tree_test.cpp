@@ -3,6 +3,8 @@
 #include "sherpa-onnx-archive-remove-tree.h"
 
 #include <gtest/gtest.h>
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -113,6 +115,58 @@ TEST_F(RemoveTreeTest, ReportsAFailureWithACode) {
   EXPECT_FALSE(r.ok);
   EXPECT_EQ(r.code, "FILEIO_PERMISSION_DENIED") << r.message;
   EXPECT_NE(r.message.find("model"), std::string::npos) << r.message;
+}
+
+/** Lowers the descriptor soft limit for the life of the object. */
+class FdLimit {
+ public:
+  explicit FdLimit(rlim_t soft) {
+    ::getrlimit(RLIMIT_NOFILE, &old_);
+    rlimit lim = old_;
+    lim.rlim_cur = soft;
+    ::setrlimit(RLIMIT_NOFILE, &lim);
+  }
+  ~FdLimit() { ::setrlimit(RLIMIT_NOFILE, &old_); }
+
+ private:
+  rlimit old_{};
+};
+
+/** `depth` nested directories d/d/d... under `base`, built relative to descriptors (no long path). */
+void MakeDeepTree(const fs::path& base, int depth, bool with_files) {
+  int fd = ::open(base.c_str(), O_RDONLY | O_DIRECTORY);
+  ASSERT_GE(fd, 0);
+  for (int i = 0; i < depth; ++i) {
+    ASSERT_EQ(::mkdirat(fd, "d", 0755), 0) << "level " << i;
+    if (with_files) {
+      const int f = ::openat(fd, "f", O_WRONLY | O_CREAT, 0644);
+      if (f >= 0) ::close(f);
+    }
+    const int next = ::openat(fd, "d", O_RDONLY | O_DIRECTORY);
+    ::close(fd);
+    ASSERT_GE(next, 0);
+    fd = next;
+  }
+  ::close(fd);
+}
+
+TEST_F(RemoveTreeTest, RemovesATreeDeeperThanTheDescriptorLimit) {
+  const FdLimit limit(256);
+  MakeDeepTree(tree_, 600, /*with_files=*/true);
+  const RemoveTreeResult r = RemoveTreeNoFollow(tree_.string());
+  EXPECT_TRUE(r.ok) << r.message;
+  EXPECT_TRUE(r.removed);
+  EXPECT_FALSE(fs::exists(fs::symlink_status(tree_)));
+  ExpectOutsideUntouched();
+}
+
+TEST_F(RemoveTreeTest, RefusesAPathWithANulCharacter) {
+  Write(tree_ / "keep", "x");
+  const std::string nul_path = tree_.string() + std::string(1, '\0') + "/ignored";
+  const RemoveTreeResult r = RemoveTreeNoFollow(nul_path);
+  EXPECT_FALSE(r.ok);
+  EXPECT_EQ(r.code, "FILEIO_INVALID_ARGUMENT");
+  EXPECT_TRUE(fs::exists(tree_ / "keep"));  // the part before the NUL was not deleted
 }
 
 }  // namespace

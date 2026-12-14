@@ -9,7 +9,8 @@
  * unlinked, never descended into, so a link an archive left behind cannot make a delete reach outside
  * the tree. Directories are opened with O_NOFOLLOW relative to their parent's descriptor, so a
  * directory swapped for a link during the walk is not followed either. Only the parents of the path
- * itself are resolved normally.
+ * itself are resolved normally. The walk is iterative: no depth limit, and it holds one directory
+ * descriptor of the tree at a time, so a deeply nested tree cannot exhaust the descriptor limit.
  */
 struct RemoveTreeResult {
   bool ok = false;
@@ -21,6 +22,7 @@ struct RemoveTreeResult {
 /**
  * Removes a file, a symbolic link or a directory with everything below it, without following links.
  * A missing path is not an error. Keeps going after a failing entry and reports the first failure.
- * A path that is empty or ends in "." / ".." is refused (FILEIO_INVALID_ARGUMENT).
+ * A path that is empty, ends in "." / ".." or contains a NUL character is refused
+ * (FILEIO_INVALID_ARGUMENT).
  */
 RemoveTreeResult RemoveTreeNoFollow(const std::string& path);

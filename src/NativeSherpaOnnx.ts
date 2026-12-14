@@ -3645,7 +3645,10 @@ export interface Spec extends TurboModule {
    * Remove a file, a symbolic link or a directory with everything below it, never following a
    * symbolic link (a link is removed, not what it points to). The SDK's one delete of model and
    * download paths. Resolves also when nothing is there; rejects with FILEIO_INVALID_ARGUMENT,
-   * FILEIO_PERMISSION_DENIED or FILEIO_WRITE_FAILED (the first failing entry).
+   * FILEIO_PERMISSION_DENIED or FILEIO_WRITE_FAILED (the first failing entry). A path with a NUL
+   * character, or an empty one, or one ending in `.` / `..`, rejects with FILEIO_INVALID_ARGUMENT.
+   *
+   * @internal Used by the SDK's own download code; not part of the public API.
    */
   removeFileTree(path: string): Promise<void>;
 
