@@ -63,10 +63,15 @@ export type VadSummary = {
 };
 
 export type VadRuntimeTuningOptions = {
+  /** Speech probability threshold. Default: 0.5 (a negative value is 0). */
   scoreThreshold?: number;
+  /** Silence that ends a segment, in whole ms. Default: 250 */
   minSilenceDurationMs?: number;
+  /** Speech needed to start a segment, in whole ms. Default: 250 */
   minSpeechDurationMs?: number;
+  /** Longest segment before it is split, in ms. Default: 5000 */
   maxSpeechDurationMs?: number;
+  /** Samples per detector window (whole number). Default: 512 for silero_vad, 256 for ten_vad */
   windowSize?: number;
 };
 
@@ -84,6 +89,7 @@ export type VadRuntimeOptions = SileroVadRuntimeOptions | TenVadRuntimeOptions;
 
 /** Shared VAD init fields for auto and custom modes. */
 export type VadInitializeOptionsShared = {
+  /** Model sample rate in Hz (whole number). Default: 16000 */
   sampleRate?: number;
   runtimeOptions?: VadRuntimeOptions;
   /**
@@ -92,7 +98,9 @@ export type VadInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 };
 
