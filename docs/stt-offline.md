@@ -185,6 +185,12 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | `cohere_transcribe` | cohere encoder / decoder, `tokens.txt` | family-specific keys |
 | `fire_red_asr`, `canary` | encoder, decoder | family-specific keys |
 | `moonshine`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
+| QNN pack of `sense_voice`, `zipformer_ctc` / `ctc`, `nemo_ctc` | `model.bin`, `tokens.txt` | `qnnModel`, `tokens` |
+| QNN pack of `paraformer` | `encoder.bin`, `predictor.bin`, `decoder.bin`, `tokens.txt` | `qnnEncoder`, `qnnPredictor`, `qnnDecoder`, `tokens` |
+| QNN pack of `transducer`, `nemo_transducer` | `encoder.bin`, `decoder.bin`, `joiner.bin`, `tokens.txt` | `qnnEncoder`, `qnnDecoder`, `qnnJoiner`, `tokens` |
+| QNN pack of `whisper`, `moonshine` | `encoder.bin`, `decoder.bin`, `tokens.txt` | `qnnEncoder`, `qnnDecoder`, `tokens` |
+
+The `qnn*` keys take the QNN context binaries of a QNN pack instead of the model type's ONNX keys (they are optional in `getCustomModelPathRequirements`; when one is given, the QNN set replaces the ONNX set). Mixing them with ONNX keys, a key the model type does not take, or a file that does not exist rejects with `STT_INVALID_ARGUMENT` before anything is created. Such an engine runs only with `provider: ['qnn']`: see [Running a QNN pack](execution-providers.md#running-a-qnn-pack).
 
 Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 
@@ -201,6 +207,19 @@ const engine = await createStt({
     tokens: { kind: 'fs', path: '/data/models/tokens.txt' },
   },
   hotwordsFile: { kind: 'fs', path: '/data/hotwords.txt' },
+});
+```
+
+```ts
+// A QNN pack (sherpa-onnx-qnn-<SoC>-binary-...), custom init: the same configuration as auto-detect.
+const qnnEngine = await createStt({
+  initMode: 'custom',
+  modelType: 'sense_voice',
+  customConfig: {
+    qnnModel: { kind: 'fs', path: `${packDir}/model.bin` },
+    tokens: { kind: 'fs', path: `${packDir}/tokens.txt` },
+  },
+  provider: ['qnn'],
 });
 ```
 

@@ -15,6 +15,11 @@ import type {
   SttCustomInitFormState,
 } from '../components/modelInit';
 import { fillSttCustomConfigFromModelFolder } from '../utils/sttCustomInitFill';
+import {
+  attemptLines,
+  providerForSttCustomConfig,
+  providerForSttModel,
+} from '../utils/qnnSttProvider';
 import { useSttModelCatalog } from './useSttModelCatalog';
 
 const STT_NUM_THREADS = 2;
@@ -147,9 +152,12 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
         await releaseCurrentEngine();
 
         const modelPath = resolveModelPath(modelFolder);
+        // A QNN pack runs only with provider qnn (decided from its files).
+        const provider = await providerForSttModel(modelPath);
         const engine = await createStt({
           modelSource: modelPath,
           numThreads: STT_NUM_THREADS,
+          ...(provider ? { provider } : {}),
         });
 
         const detectResult = await detectSttModel(modelPath);
@@ -186,7 +194,7 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
             modelFolder
           )}\nDetected models: ${normalizedDetected
             .map((m) => m.type)
-            .join(', ')}`
+            .join(', ')}\nExecution provider: ${engine.executionProvider}`
         );
         setSttCache(
           engine,
@@ -197,9 +205,12 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
       } catch (err) {
         console.error('STT Initialization error:', err);
         const errorMessage = formatSttInitError(err);
+        const attempts = attemptLines(err);
         setError(errorMessage);
         setInitResult(
-          `Initialization failed: ${errorMessage}\n\nThe error has been reported. We will address it as soon as possible in the next app update.`
+          `Initialization failed: ${errorMessage}${
+            attempts ? `\nAttempts:\n${attempts}` : ''
+          }\n\nThe error has been reported. We will address it as soon as possible in the next app update.`
         );
       } finally {
         setLoading(false);
@@ -225,11 +236,15 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
       } as SttCustomConfig;
       assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
 
+      const provider = await providerForSttCustomConfig(
+        customConfig as unknown as Record<string, unknown>
+      );
       const engine = await createStt({
         initMode: 'custom',
         modelType: customInitForm.modelType,
         customConfig,
         numThreads: STT_NUM_THREADS,
+        ...(provider ? { provider } : {}),
       });
 
       engineRef.current = engine;
@@ -245,8 +260,13 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
     } catch (err) {
       console.error('STT custom initialization error:', err);
       const errorMessage = formatSttInitError(err);
+      const attempts = attemptLines(err);
       setError(errorMessage);
-      setInitResult(`Custom initialization failed: ${errorMessage}`);
+      setInitResult(
+        `Custom initialization failed: ${errorMessage}${
+          attempts ? `\nAttempts:\n${attempts}` : ''
+        }`
+      );
     } finally {
       setLoading(false);
     }

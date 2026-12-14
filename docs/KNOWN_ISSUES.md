@@ -61,3 +61,16 @@ The **full** GitHub tarball **`sherpa-onnx-zipvoice-zh-en-emilia.tar.bz2`** (`tt
 **Upstream:** [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
 
 ---
+
+## QNN packs: limits of the speech recognizers' QNN path
+
+- **Only a Snapdragon of the pack's SoC runs a pack.** The pre-check refuses everything else before any library is loaded (`model_mismatch`, `runtime_missing`); see [Running a QNN pack](execution-providers.md#running-a-qnn-pack).
+- **A binary that does not state its SoC is refused.** Binary info versions 1 and 2 carry no SoC id, so the SDK cannot verify the pack and answers `model_mismatch` ("cannot verify the SoC").
+- **A QNN version mismatch is only seen at create.** A pack built with a QAIRT version your runtime cannot load passes the pre-check and ends `failed` / `create_failed` (the process stays alive).
+- **Not every sherpa-onnx error is caught.** The SDK's sherpa-onnx build throws instead of exiting on its fatal errors (`SHERPA_ONNX_EXIT`) and keeps QNN backend or device creation failures and failed frees as results; `SHERPA_ONNX_CHECK` / `LOG(FATAL)` sites inside the QNN runtime still abort.
+- **No QNN keyword spotting, no QNN in the other engines.** sherpa-onnx has no QNN keyword spotter; `qnn` there is `not_compiled`.
+- **Paraformer packs need all three binaries.** sherpa-onnx v2.0.4 takes a QNN paraformer only as `encoder.bin`, `predictor.bin` and `decoder.bin`; a single `model.bin` paraformer is refused by the validation.
+
+**Upstream:** the SDK builds sherpa-onnx with local patches for the QNN configuration of the C/C++ API and for these failure paths ([patches](../third_party/sherpa-onnx-prebuilt/patches/README.md)).
+
+---

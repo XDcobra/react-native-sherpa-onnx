@@ -39,6 +39,8 @@ export type SttCatalogSnapshot = {
   padModelsPath: string | null;
   bundledSttFolders: string[];
   downloadedSttIds: string[];
+  /** QNN context-binary packs downloaded in the Qnn category (created with provider `qnn`). */
+  downloadedQnnIds?: string[];
 };
 
 export type SttStreamingCatalogSnapshot = SttCatalogSnapshot & {
@@ -90,6 +92,7 @@ export type SttModelPathContext = {
   bundledFolders: string[];
   downloadedIds: Set<string>;
   filesystemSttIds: Set<string>;
+  qnnIds?: Set<string>;
 };
 
 /** Resolve a discovered folder id to the FileSource shape used by detectSttModel / createStt. */
@@ -104,6 +107,9 @@ export function getSttModelPathConfig(
   }
   if (ctx.downloadedIds.has(modelId) || ctx.filesystemSttIds.has(modelId)) {
     return getFileModelPath(modelId, ModelCategory.Stt);
+  }
+  if (ctx.qnnIds?.has(modelId)) {
+    return getFileModelPath(modelId, ModelCategory.Qnn);
   }
   if (ctx.bundledFolders.includes(modelId)) {
     return getBundledModelFileSource(modelId);
@@ -124,6 +130,7 @@ export function createSttModelPathContext(
     bundledFolders: snapshot.bundledSttFolders,
     downloadedIds: new Set(snapshot.downloadedSttIds),
     filesystemSttIds: new Set(filesystemSttIds),
+    qnnIds: new Set(snapshot.downloadedQnnIds ?? []),
   };
 }
 
@@ -134,6 +141,13 @@ export async function loadSttModelCatalog(): Promise<SttCatalogSnapshot> {
     .map((model) => model.folder);
   const downloadedModels = await listDownloadedModels(ModelCategory.Stt);
   const downloadedIds = downloadedModels.map((model) => model.id);
+  // QNN packs are speech recognizers too: they run with provider `qnn` (useSttModelInit).
+  const qnnModels = await listDownloadedModels(ModelCategory.Qnn).catch(
+    () => []
+  );
+  const downloadedQnnIds = qnnModels
+    .map((model) => model.id)
+    .filter((id) => !downloadedIds.includes(id));
 
   let padIds: string[] = [];
   let padModelsPath: string | null = null;
@@ -158,11 +172,14 @@ export async function loadSttModelCatalog(): Promise<SttCatalogSnapshot> {
     ...downloadedIds.filter(
       (id) => !padIds.includes(id) && !bundledIds.includes(id)
     ),
+    ...downloadedQnnIds,
   ];
 
   const entries = prioritizeEntries(
     mergedIds.map((id) => {
-      const downloaded = downloadedModels.find((model) => model.id === id);
+      const downloaded =
+        downloadedModels.find((model) => model.id === id) ??
+        qnnModels.find((model) => model.id === id);
       return {
         id,
         label: downloaded ? getModelLabel(downloaded) : getModelDisplayName(id),
@@ -177,6 +194,7 @@ export async function loadSttModelCatalog(): Promise<SttCatalogSnapshot> {
     padModelsPath,
     bundledSttFolders: bundledIds,
     downloadedSttIds: downloadedIds,
+    downloadedQnnIds,
   };
 }
 
@@ -199,6 +217,7 @@ export async function loadSttStreamingModelCatalog(): Promise<SttStreamingCatalo
     bundledFolders: base.bundledSttFolders,
     downloadedIds: new Set(base.downloadedSttIds),
     filesystemSttIds: new Set(filesystemSttIds),
+    qnnIds: new Set(base.downloadedQnnIds ?? []),
   };
 
   const metaById = new Map(

@@ -84,7 +84,12 @@ import {
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import { createKws } from 'react-native-sherpa-onnx/kws';
 import { createTts } from 'react-native-sherpa-onnx/tts';
-import { createStreamingStt, createStt } from 'react-native-sherpa-onnx/stt';
+import {
+  createStreamingStt,
+  createStt,
+  type SttConcreteModelType,
+  type SttCustomConfig,
+} from 'react-native-sherpa-onnx/stt';
 import {
   createEnhancement,
   createStreamingEnhancement,
@@ -3998,6 +4003,388 @@ async function qnnPackInfoChecks(params: unknown): Promise<CaseResult[]> {
   ];
 }
 
+/** A create call: the engine's provider and attempts, or the failure's code and attempts. */
+type CreateOutcome = {
+  created: boolean;
+  code?: string;
+  executionProvider?: string;
+  attempts: string[];
+  reasons: string[];
+  message?: string;
+};
+
+async function createOutcome(
+  create: () => Promise<{
+    executionProvider?: string;
+    providerAttempts?: readonly ProviderAttempt[];
+    destroy: () => Promise<void>;
+  }>
+): Promise<CreateOutcome> {
+  const text = (a: ProviderAttempt) =>
+    `${a.provider} ${a.outcome}${a.reason ? `/${a.reason}` : ''}${
+      a.message ? `: ${a.message.slice(0, 160)}` : ''
+    }`;
+  try {
+    const engine = await create();
+    const attempts = engine.providerAttempts ?? [];
+    await engine.destroy().catch(() => undefined);
+    return {
+      created: true,
+      executionProvider: engine.executionProvider,
+      attempts: attempts.map(text),
+      reasons: attempts.map((a) => a.reason ?? a.outcome),
+    };
+  } catch (e) {
+    const err = e as {
+      userInfo?: { attempts?: readonly ProviderAttempt[] };
+      message?: string;
+    };
+    const attempts = err?.userInfo?.attempts ?? [];
+    return {
+      created: false,
+      code: codeOf(e),
+      attempts: attempts.map(text),
+      reasons: attempts.map((a) => a.reason ?? a.outcome),
+      message: String(err?.message ?? e).slice(0, 300),
+    };
+  }
+}
+
+const QNN_RUNTIME_MISSING_STATUS = [
+  'library_missing',
+  'symbol_missing',
+  'no_provider',
+];
+/** A QNN SoC of the SDK's table other than `soc` (for a wrong-SoC injection). */
+const otherQnnSoc = (soc: string) => (soc === 'SM8650' ? 'SM8750' : 'SM8650');
+
+/** Role keys of a QNN pack for a customConfig, by the file names of its context binaries. */
+const QNN_ROLE_KEYS: Record<string, string> = {
+  'model.bin': 'qnnModel',
+  'encoder.bin': 'qnnEncoder',
+  'predictor.bin': 'qnnPredictor',
+  'decoder.bin': 'qnnDecoder',
+  'joiner.bin': 'qnnJoiner',
+};
+
+/**
+ * QNN engine wiring (only: 'qnn_engine'): a QNN pack through createStt (auto-detect and custom
+ * init) and, when `params.streamingPackDir` is given, a streaming QNN pack through
+ * createStreamingStt. Every row runs on any Android phone: off a matching Snapdragon the
+ * pre-check refuses the pack before anything is loaded (`model_mismatch`, `runtime_missing`),
+ * and the debug simulation of the pack's SoC makes the create really load the QNN runtime the
+ * app ships (-PexampleQnnRuntime=full) and fail cleanly on a phone without an HTP; the process
+ * stays alive (each later row is the proof). Params: `packDir` (an offline QNN pack folder),
+ * `expectSoc` (the pack's SoC when libQnnSystem.so is not in the build; default SM8650),
+ * `repeat` (simulated creates, default 5), `streamingPackDir`.
+ */
+async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
+  const p = (params ?? {}) as {
+    packDir?: unknown;
+    expectSoc?: unknown;
+    repeat?: unknown;
+    streamingPackDir?: unknown;
+  };
+  if (typeof p.packDir !== 'string' || p.packDir.length === 0) {
+    return [
+      skippedCase(
+        'qnn_engine',
+        'request params.packDir (a downloaded QNN pack folder) is missing'
+      ),
+    ];
+  }
+  const packDir = p.packDir;
+  const repeat =
+    typeof p.repeat === 'number' && p.repeat > 0 ? Math.min(p.repeat, 20) : 5;
+  const cases: CaseResult[] = [];
+  const pack: FileSource = { kind: 'fs', path: packDir };
+  const onnx = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const android = Platform.OS === 'android';
+
+  const hit = await detectModel(pack);
+  const qnn = hit.matched ? hit.qnn : undefined;
+  const modelType = hit.matched ? hit.modelType : 'unknown';
+  cases.push({
+    name: 'qnn_engine_pack_detects_its_context_binaries',
+    ok: hit.matched && qnn !== undefined && qnn.contextBinaries.length > 0,
+    modelType,
+    qnn,
+  });
+  if (!qnn) return cases;
+  const packSoc =
+    qnn.socModel ?? (typeof p.expectSoc === 'string' ? p.expectSoc : 'SM8650');
+  const runtimeMissing = QNN_RUNTIME_MISSING_STATUS.includes(qnn.binaryInfo);
+  const device = await getQnnDeviceInfo();
+
+  const stt = (provider: ProviderRequest) => () =>
+    createStt({ modelSource: pack, numThreads: 1, provider });
+
+  // The real device, ['qnn']: a refusal before anything is loaded unless this is a Snapdragon
+  // of the pack's SoC with the runtime in the app.
+  const real = await createOutcome(stt(['qnn']));
+  const realExpected = !android
+    ? 'platform'
+    : !device.eligible
+    ? 'model_mismatch'
+    : runtimeMissing
+    ? 'runtime_missing'
+    : qnn.socModel !== undefined && qnn.socModel !== device.soc
+    ? 'model_mismatch'
+    : undefined;
+  cases.push({
+    name: 'qnn_engine_qnn_on_the_pack_follows_the_device',
+    ok:
+      realExpected === undefined
+        ? real.created || real.reasons[0] === 'create_failed'
+        : !real.created &&
+          real.code === 'STT_PROVIDER_FAILED' &&
+          real.reasons[0] === realExpected,
+    expected:
+      realExpected ?? 'created or create_failed (a matching Snapdragon)',
+    device: `${device.reason} ${device.soc ?? device.socModel ?? ''}`,
+    ...real,
+  });
+
+  const cpu = await createOutcome(stt('cpu'));
+  cases.push({
+    name: 'qnn_engine_cpu_on_the_pack_is_model_mismatch',
+    ok:
+      !cpu.created &&
+      cpu.code === 'STT_INIT_FAILED' &&
+      cpu.reasons.length === 1 &&
+      cpu.reasons[0] === 'model_mismatch',
+    ...cpu,
+  });
+  const list = await createOutcome(stt(['qnn', 'cpu']));
+  cases.push({
+    name: 'qnn_engine_qnn_then_cpu_on_the_pack_ends_init_failed',
+    ok:
+      realExpected !== undefined
+        ? !list.created &&
+          list.code === 'STT_INIT_FAILED' &&
+          list.reasons.length === 2 &&
+          list.reasons[1] === 'model_mismatch'
+        : true,
+    ...list,
+  });
+
+  const onnxQnn = await createOutcome(() =>
+    createStt({
+      modelSource: onnx,
+      quantization: 'int8',
+      numThreads: 1,
+      provider: ['qnn'],
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_qnn_on_an_onnx_model_is_model_mismatch',
+    ok:
+      !onnxQnn.created &&
+      onnxQnn.code === 'STT_PROVIDER_FAILED' &&
+      onnxQnn.reasons[0] === (android ? 'model_mismatch' : 'platform'),
+    ...onnxQnn,
+  });
+
+  // Custom init with the qnn* keys of the same files: the same attempts as the auto-detect.
+  const customConfig: Record<string, FileSource> = {};
+  for (const bin of qnn.contextBinaries) {
+    const key = QNN_ROLE_KEYS[bin.split('/').pop()!.toLowerCase()];
+    if (key) customConfig[key] = { kind: 'fs', path: bin };
+  }
+  const tokensDir = qnn.contextBinaries[0]!.replace(/\/[^/]+$/, '');
+  customConfig.tokens = { kind: 'fs', path: `${tokensDir}/tokens.txt` };
+  const concreteType = modelType as SttConcreteModelType;
+  const custom = await createOutcome(() =>
+    createStt({
+      initMode: 'custom',
+      modelType: concreteType,
+      customConfig: customConfig as unknown as SttCustomConfig,
+      numThreads: 1,
+      provider: ['qnn'],
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_custom_init_gives_the_attempts_of_the_auto_detect',
+    ok:
+      custom.created === real.created &&
+      custom.code === real.code &&
+      JSON.stringify(custom.reasons) === JSON.stringify(real.reasons),
+    customKeys: Object.keys(customConfig),
+    ...custom,
+  });
+  const firstKey = Object.keys(customConfig).find((k) => k.startsWith('qnn'))!;
+  const missing = await createOutcome(() =>
+    createStt({
+      initMode: 'custom',
+      modelType: concreteType,
+      customConfig: {
+        ...customConfig,
+        [firstKey]: { kind: 'fs', path: `${tokensDir}/missing.bin` },
+      } as unknown as SttCustomConfig,
+      numThreads: 1,
+      provider: ['qnn'],
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_custom_missing_context_binary_is_invalid_argument',
+    ok: !missing.created && missing.code === 'STT_INVALID_ARGUMENT',
+    ...missing,
+  });
+  const mixed = await createOutcome(() =>
+    createStt({
+      initMode: 'custom',
+      modelType: concreteType,
+      customConfig: {
+        ...customConfig,
+        encoder: customConfig.tokens,
+        ctcModel: customConfig.tokens,
+        whisperEncoder: customConfig.tokens,
+      } as unknown as SttCustomConfig,
+      numThreads: 1,
+      provider: ['qnn'],
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_custom_qnn_and_onnx_keys_mixed_is_invalid_argument',
+    ok: !mixed.created && mixed.code === 'STT_INVALID_ARGUMENT',
+    ...mixed,
+  });
+
+  if (android) {
+    const dir = baseDir();
+    await mkdir(dir).catch(() => undefined);
+    const badCfg = `${dir}/qnn_bad_htp.cfg`;
+    await writeFile(badCfg, 'htp_perf_mode=fast\n', 'utf8');
+    const bad = await createOutcome(stt([`qnn:${badCfg}`]));
+    cases.push({
+      name: 'qnn_engine_bad_htp_perf_mode_is_options_rejected',
+      ok: !bad.created && bad.reasons[0] === 'options_rejected',
+      ...bad,
+    });
+  }
+
+  // The device simulated as the pack's SoC (debuggable builds): the pre-check passes the SoC.
+  try {
+    const available =
+      android &&
+      (await setDebugQnnSimulation({
+        soc: packSoc,
+        manufacturer: 'QTI',
+        api: 34,
+      }));
+    if (!available) {
+      cases.push(
+        skippedCase(
+          'qnn_engine_simulated_snapdragon',
+          'the QNN simulation is not available in this build'
+        )
+      );
+    } else {
+      const probe = await probeQnnRuntime();
+      // Without libQnnSystem.so the pack's SoC cannot be read, without libQnnHtp.so the engine
+      // cannot be built: runtime_missing. With both, the create loads the real runtime.
+      const expectRuntimeMissing =
+        runtimeMissing ||
+        ['library_missing', 'symbol_missing', 'no_provider'].includes(
+          probe.reason
+        );
+      for (let i = 1; i <= repeat; i++) {
+        const sim = await createOutcome(stt(['qnn']));
+        cases.push({
+          name: `qnn_engine_simulated_${packSoc}_create#${i}`,
+          ok: expectRuntimeMissing
+            ? !sim.created && sim.reasons[0] === 'runtime_missing'
+            : sim.created ||
+              (sim.code === 'STT_PROVIDER_FAILED' &&
+                sim.reasons[0] === 'create_failed'),
+          expected: expectRuntimeMissing
+            ? 'runtime_missing'
+            : 'create_failed (no HTP)',
+          probe: probe.reason,
+          ...sim,
+        });
+      }
+      if (!runtimeMissing) {
+        await setDebugQnnSimulation({
+          soc: otherQnnSoc(packSoc),
+          manufacturer: 'QTI',
+          api: 34,
+        });
+        const wrong = await createOutcome(stt(['qnn']));
+        cases.push({
+          name: 'qnn_engine_simulated_other_soc_is_model_mismatch',
+          ok:
+            !wrong.created &&
+            wrong.reasons[0] === 'model_mismatch' &&
+            wrong.attempts[0]!.includes(`for ${packSoc}`),
+          ...wrong,
+        });
+      }
+    }
+  } finally {
+    await setDebugQnnSimulation(null).catch(() => false);
+  }
+
+  // The process lives on and a CPU engine still works after the QNN attempts.
+  const after = await createOutcome(() =>
+    createStt({
+      modelSource: onnx,
+      quantization: 'int8',
+      numThreads: 1,
+      provider: 'cpu',
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_cpu_engine_works_after_the_qnn_attempts',
+    ok: after.created && after.executionProvider === 'cpu',
+    ...after,
+  });
+
+  // A streaming QNN pack (createStreamingStt, streaming auto-detect).
+  if (typeof p.streamingPackDir === 'string' && p.streamingPackDir.length > 0) {
+    const sPack: FileSource = { kind: 'fs', path: p.streamingPackDir };
+    const sHit = await detectModel(sPack);
+    const sQnn = sHit.matched ? sHit.qnn : undefined;
+    cases.push({
+      name: 'qnn_engine_streaming_pack_detects_as_streaming',
+      ok:
+        sHit.matched &&
+        sHit.isStreaming === true &&
+        sQnn !== undefined &&
+        sQnn.contextBinaries.length === 3,
+      modelType: sHit.matched ? sHit.modelType : undefined,
+      qnn: sQnn,
+    });
+    const streaming = (provider: ProviderRequest) => () =>
+      createStreamingStt({
+        modelSource: sPack,
+        modelType: 'auto',
+        enableEndpoint: false,
+        provider,
+      });
+    const sReal = await createOutcome(streaming(['qnn']));
+    cases.push({
+      name: 'qnn_engine_streaming_qnn_follows_the_device',
+      ok: !android
+        ? sReal.reasons[0] === 'platform'
+        : !device.eligible
+        ? sReal.reasons[0] === 'model_mismatch'
+        : sReal.created ||
+          ['runtime_missing', 'model_mismatch', 'create_failed'].includes(
+            sReal.reasons[0] ?? ''
+          ),
+      ...sReal,
+    });
+    const sCpu = await createOutcome(streaming('cpu'));
+    cases.push({
+      name: 'qnn_engine_streaming_cpu_on_the_pack_is_model_mismatch',
+      ok: !sCpu.created && sCpu.reasons[0] === 'model_mismatch',
+      ...sCpu,
+    });
+  }
+  return cases;
+}
+
 async function providerChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const available = await getAvailableProviders();
@@ -4544,6 +4931,24 @@ export async function runReleaseChecks(): Promise<void> {
       // (build with -PexampleQnnRuntime=system); without it the row says so and is skipped.
       await step('qnn_pack', async () => {
         cases.push(...(await qnnPackInfoChecks(params)));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'qnn_engine') {
+      // The QNN engine wiring with a downloaded QNN pack (`params.packDir`, optionally
+      // `expectSoc`, `repeat`, `streamingPackDir`): see qnnEngineChecks.
+      await step('qnn_engine', async () => {
+        cases.push(...(await qnnEngineChecks(params)));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(

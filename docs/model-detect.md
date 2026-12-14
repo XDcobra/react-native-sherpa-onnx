@@ -348,7 +348,7 @@ When you **know** the target feature, use that feature's `detect*Model` — avoi
 
 ## QNN and ModelCategory
 
-QNN release packs are **STT** models with a specific naming convention. A pack is built for one SoC, and the SDK does not run QNN packs yet (see [Execution providers](execution-providers.md#qnn-status-and-runtime-libraries)). Unified detect sets:
+QNN release packs are **STT** models with a specific naming convention. A pack is built for one SoC and runs with the provider `qnn` (see [Running a QNN pack](execution-providers.md#running-a-qnn-pack)). Unified detect sets:
 
 - `category: ModelCategory.Stt`
 - `supportsQnn: true` when the asset name matches the QNN binary pattern (`isQnnModelName`). This is a catalog hint from the name, nothing more
@@ -371,10 +371,12 @@ type QnnPackInfo = {
   contextBinaries: string[]; // model.bin, or encoder/predictor/decoder/joiner .bin, in that order
   socModel?: string;         // 'SM8650'
   socModelId?: number;       // the raw Qnn_SocModel_t id
-  htpArch?: QnnHtpArch;      // 'V75', looked up from socModel in the SDK's SoC table
+  htpArch?: QnnHtpArch;      // 'V75', from the SDK's native SoC table
   binaryInfo: string;        // 'ok', or why there is no SoC
   inputWindowSec?: number;   // from info.txt num_seconds
   inputFrames?: number;      // from info.txt num_frames
+  streaming?: boolean;       // info.txt states a chunk size: a streaming pack
+  chunkMs?: number;          // from info.txt chunk_size=160ms / chunk_size_ms=160ms
 };
 ```
 
@@ -382,12 +384,15 @@ type QnnPackInfo = {
 | --- | --- |
 | `contextBinaries` | the pack structure, which needs no runtime: `.bin` files with the role names the export workflows use (`model.bin`, `encoder.bin`, `predictor.bin`, `decoder.bin`, `joiner.bin`), or any `.bin` next to an `info.txt`. The folder itself, or the one folder directly below it. A path with a comma is left out (the paths cross the bridge comma-joined) |
 | `socModel`, `socModelId` | the QNN System API only: `libQnnSystem.so` (the CPU-only part of the QNN runtime your app ships) maps each binary (a private mapping, the file is never modified) and `QnnSystemContext_getBinaryInfo` reports its `socModel` (binary info version 3), an id of `Qnn_SocModel_t`; the SDK maps the id to a name. The bytes of the file are never interpreted. Without the library (none shipped, iOS) there is no SoC and `binaryInfo` says `library_missing`. Other values: `symbol_missing`, `no_provider`, `unreadable_file`, `info_failed`, `soc_not_in_binary_info` (an older binary info version has no SoC id), `mixed_soc` (the binaries of one pack disagree). An id with no name in the SDK's table keeps `socModelId` and has no `socModel` |
-| `htpArch` | looked up from `socModel` in the SDK's one SoC table (`QNN_SOCS`) |
+| `htpArch` | the HTP generation of `socModel` in the SDK's one SoC table (native; the same table names the device's SoC) |
 | `inputWindowSec`, `inputFrames` | `info.txt` in the pack folder (read up to 64 KiB): `num_seconds=5s` or `num_frames=100`. Frames are not converted to seconds. A pack without `info.txt` reports no window. The tensor shapes in the binary info are not used: the window cannot be derived from them without knowing the model's feature front end |
+| `streaming`, `chunkMs` | `info.txt` of a streaming pack (`chunk_size=32`, `chunk_size=160ms` or `chunk_size_ms=160ms`): the result's `isStreaming` is then true for a transducer, and `chunkMs` is set when the size is in milliseconds |
 
 `qnnPackMatchesDevice(pack, device)` compares `pack.socModel` with `getQnnDeviceInfo().soc`: `true` when equal, `false` when they differ or the device cannot run QNN, `null` when the pack names no SoC or the device SoC cannot be read. The SDK does not filter or switch models for you.
 
-Limits: detection still needs a recognizable model layout, so a folder with only `encoder.bin` and `decoder.bin` (Moonshine, Whisper) is not matched yet and returns no `qnn`. The file set is returned for use by the engine wiring; today no engine runs QNN packs. Reading the SoC loads `libQnnSystem.so` into the process (kept loaded); detect of a QNN pack on a device without it still answers, with `binaryInfo: 'library_missing'`.
+The model type comes from the usual rules (the folder name hints and the role files: `model.bin` is a single-model kind, `encoder.bin` + `decoder.bin` + `joiner.bin` a transducer, `encoder.bin` + `predictor.bin` + `decoder.bin` a paraformer, `encoder.bin` + `decoder.bin` Whisper or Moonshine). The result's `paths` then holds the context binaries in the QNN keys (`qnnModel`, `qnnEncoder`, `qnnPredictor`, `qnnDecoder`, `qnnJoiner`) and `tokens`, never in the ONNX keys: the same keys a [custom init](stt-offline.md) takes, so both end in the same engine configuration. No ONNX check runs on a QNN pack.
+
+Reading the SoC loads `libQnnSystem.so` into the process (kept loaded); detect of a QNN pack on a device without it still answers, with `binaryInfo: 'library_missing'`.
 
 ---
 
@@ -587,5 +592,5 @@ The download module uses unified batch detection internally. App catalog code sh
 - [Model languages](model-languages.md) — language pickers
 - [Ship model delivery (PAD & ODR)](model-delivery-pad-odr.md)
 - [Memory & models](memory-and-models.md) — detect before heavy init
-- [Execution providers](execution-providers.md) — what QNN does and does not do today
+- [Execution providers](execution-providers.md) — running QNN packs, the pre-check reasons, the QNN runtime
 - [File I/O](fileio.md) — `FileSource` type reference

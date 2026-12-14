@@ -311,6 +311,76 @@ function mapCandidatesToCustomConfig(
   return out;
 }
 
+/** The QNN context binaries of a model type, in role order (sherpa-onnx-stt-qnn.h). */
+const QNN_ROLES: Partial<
+  Record<SttConcreteModelType, ReadonlyArray<[SttCustomPathKey, string]>>
+> = {
+  sense_voice: [['qnnModel', 'model.bin']],
+  zipformer_ctc: [['qnnModel', 'model.bin']],
+  ctc: [['qnnModel', 'model.bin']],
+  nemo_ctc: [['qnnModel', 'model.bin']],
+  paraformer: [
+    ['qnnEncoder', 'encoder.bin'],
+    ['qnnPredictor', 'predictor.bin'],
+    ['qnnDecoder', 'decoder.bin'],
+  ],
+  transducer: [
+    ['qnnEncoder', 'encoder.bin'],
+    ['qnnDecoder', 'decoder.bin'],
+    ['qnnJoiner', 'joiner.bin'],
+  ],
+  nemo_transducer: [
+    ['qnnEncoder', 'encoder.bin'],
+    ['qnnDecoder', 'decoder.bin'],
+    ['qnnJoiner', 'joiner.bin'],
+  ],
+  whisper: [
+    ['qnnEncoder', 'encoder.bin'],
+    ['qnnDecoder', 'decoder.bin'],
+  ],
+  moonshine: [
+    ['qnnEncoder', 'encoder.bin'],
+    ['qnnDecoder', 'decoder.bin'],
+  ],
+};
+
+/**
+ * A QNN pack (its role files `model.bin`, `encoder.bin`, ...): the qnn* keys and `tokens`, and
+ * the keys of the role set that are missing. `undefined` for a folder without QNN role files.
+ */
+function mapQnnPackToCustomConfig(
+  modelType: SttConcreteModelType,
+  files: string[],
+  tokens: string
+):
+  | {
+      customConfig: Partial<Record<SttCustomPathKey, FileSource>>;
+      missing: string[];
+    }
+  | undefined {
+  const byName = new Map(files.map((f) => [basename(f).toLowerCase(), f]));
+  const anyRole = [
+    'model.bin',
+    'encoder.bin',
+    'predictor.bin',
+    'decoder.bin',
+    'joiner.bin',
+  ].some((n) => byName.has(n));
+  if (!anyRole) return undefined;
+  const customConfig: Partial<Record<SttCustomPathKey, FileSource>> = {};
+  const missing: string[] = [];
+  for (const [key, name] of QNN_ROLES[modelType] ?? []) {
+    const path = byName.get(name);
+    const source = path ? toFsSource(path) : undefined;
+    if (source) customConfig[key] = source;
+    else missing.push(key);
+  }
+  const tokensSource = toFsSource(tokens);
+  if (tokensSource) customConfig.tokens = tokensSource;
+  else missing.push('tokens');
+  return { customConfig, missing };
+}
+
 function isConcreteSttModelType(value: string): value is SttConcreteModelType {
   return value !== 'auto';
 }
@@ -347,6 +417,15 @@ export async function fillSttCustomConfigFromModelFolder(
   const modelDir = await resolveFileSourceForModelInit(modelSource);
   const files = await listFilesRecursive(modelDir);
   const candidate = buildCandidatePaths(files, quantization);
+  const qnnPack = mapQnnPackToCustomConfig(modelType, files, candidate.tokens);
+  if (qnnPack) {
+    return {
+      modelType,
+      customConfig: qnnPack.customConfig,
+      missingKeys: qnnPack.missing,
+      modelDir,
+    };
+  }
   const customConfig = mapCandidatesToCustomConfig(modelType, candidate);
 
   const missingKeys = requiredCustomModelPathFieldKeys(
