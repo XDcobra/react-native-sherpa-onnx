@@ -66,29 +66,34 @@ class Registry {
   explicit Registry(Clock clock = [] { return std::chrono::steady_clock::now(); })
       : clock_(std::move(clock)) {}
 
+  /** Never destroyed: a native thread that still cancels or unregisters at process exit is safe. */
   static Registry& Instance() {
-    static Registry registry;
-    return registry;
+    static auto* registry = new Registry;
+    return *registry;
   }
 
-  /** An empty id gets a private token that no Cancel can reach. */
+  /**
+   * An empty id gets a private token that no Cancel can reach. Registering an id that is already
+   * active joins that registration: it shares the running token and keeps its group, whatever
+   * `early` and `group` say (a pending cancel was consumed when the id became active, so there is
+   * nothing left to honour or drop).
+   */
   TokenPtr Register(const std::string& id, Early early, Group group = Group::kNone) {
     if (id.empty()) return std::make_shared<CancelToken>();
     std::lock_guard<std::mutex> lock(mu_);
-    auto it = active_.find(id);
-    if (it != active_.end()) {
-      ++it->second.refs;
-      return it->second.token;
-    }
-    auto token = std::make_shared<CancelToken>();
-    PrunePendingLocked();
-    auto pending = FindPendingLocked(id);
-    if (pending != pending_.end()) {
-      pending_.erase(pending);
-      if (early == Early::kHonour) token->Cancel();
-    }
-    active_.emplace(id, Entry{token, 1, group});
-    return token;
+    return RegisterLocked(id, early, group);
+  }
+
+  /**
+   * Registers `id` only when it is not active (one atomic step); returns whether it did. A caller
+   * that finds the id active leaves that registration to its owner.
+   */
+  bool RegisterIfAbsent(const std::string& id, Early early, Group group = Group::kNone) {
+    if (id.empty()) return false;
+    std::lock_guard<std::mutex> lock(mu_);
+    if (active_.find(id) != active_.end()) return false;
+    RegisterLocked(id, early, group);
+    return true;
   }
 
   /** The token of an active id (no new registration), or null. */
@@ -154,6 +159,23 @@ class Registry {
   }
 
  private:
+  TokenPtr RegisterLocked(const std::string& id, Early early, Group group) {
+    auto it = active_.find(id);
+    if (it != active_.end()) {
+      ++it->second.refs;
+      return it->second.token;
+    }
+    auto token = std::make_shared<CancelToken>();
+    PrunePendingLocked();
+    auto pending = FindPendingLocked(id);
+    if (pending != pending_.end()) {
+      pending_.erase(pending);
+      if (early == Early::kHonour) token->Cancel();
+    }
+    active_.emplace(id, Entry{token, 1, group});
+    return token;
+  }
+
   struct Entry {
     TokenPtr token;
     int refs = 0;
@@ -186,6 +208,9 @@ class Registry {
 inline TokenPtr Register(const std::string& id, Early early, Group group = Group::kNone) {
   return Registry::Instance().Register(id, early, group);
 }
+inline bool RegisterIfAbsent(const std::string& id, Early early, Group group = Group::kNone) {
+  return Registry::Instance().RegisterIfAbsent(id, early, group);
+}
 inline TokenPtr Lookup(const std::string& id) { return Registry::Instance().Lookup(id); }
 inline void Unregister(const std::string& id) { Registry::Instance().Unregister(id); }
 inline bool Cancel(const std::string& id) { return Registry::Instance().Cancel(id); }
@@ -217,6 +242,16 @@ class ScopedCancel {
 struct Lease {
   std::string id;
   TokenPtr token;
+  std::atomic<bool> released{false};
+
+  /** Ends the registration once; later calls do nothing. */
+  void Release() {
+    if (!released.exchange(true, std::memory_order_acq_rel)) Unregister(id);
+  }
+  /** A released lease no longer reports a cancel. */
+  bool IsCancelled() const {
+    return !released.load(std::memory_order_acquire) && token->IsCancelled();
+  }
 };
 
 inline int64_t AcquireLease(const std::string& id, Early early, Group group = Group::kNone) {
@@ -224,10 +259,14 @@ inline int64_t AcquireLease(const std::string& id, Early early, Group group = Gr
   return reinterpret_cast<int64_t>(lease);
 }
 
+/**
+ * Ends the lease's registration and frees it. The handle is invalid afterwards, so the Kotlin
+ * `Lease` hands it over exactly once (its `close` is idempotent).
+ */
 inline void ReleaseLease(int64_t handle) {
   if (handle == 0) return;
   auto* lease = reinterpret_cast<Lease*>(handle);
-  Unregister(lease->id);
+  lease->Release();
   delete lease;
 }
 

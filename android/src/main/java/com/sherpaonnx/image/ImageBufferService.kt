@@ -173,13 +173,17 @@ internal object ImageBufferService {
     hotFrames: Int = 0,
     operationId: String? = null,
     decodePolicy: String? = null,
+    callerLease: NativeCancel.Lease? = null,
     onProgress: ((done: Int, total: Int, phase: String) -> Unit)? = null,
   ): Map<String, Any> {
     ensureInitialized(context)
     if (paths.isEmpty()) {
       throw NativeCodedException("IMAGE_INVALID_ARGUMENT", "no paths")
     }
-    val cancelLease = if (operationId.isNullOrEmpty()) null else NativeCancel.lease(operationId)
+    // A caller that registered the operation before it queued this work passes its lease
+    // ([callerLease], it closes it); otherwise the call registers here.
+    val ownLease = if (callerLease != null || operationId.isNullOrEmpty()) null else NativeCancel.lease(operationId)
+    val cancelLease = callerLease ?: ownLease
     try {
       val total = paths.size
       paths.forEachIndexed { index, _ ->
@@ -203,7 +207,7 @@ internal object ImageBufferService {
       Log.i(TAG, "createFromFiles lazy frames=$total hotFrames=$hotFrames")
       return result
     } finally {
-      cancelLease?.close()
+      ownLease?.close()
     }
   }
 
@@ -215,13 +219,15 @@ internal object ImageBufferService {
     fileOrigin: Boolean = false,
     hotFrames: Int = 0,
     decodePolicy: String? = null,
+    callerLease: NativeCancel.Lease? = null,
     onProgress: ((done: Int, total: Int, phase: String) -> Unit)? = null,
   ): Map<String, Any> {
     ensureInitialized(context)
     if (blobs.isEmpty()) {
       throw NativeCodedException("IMAGE_INVALID_ARGUMENT", "no blobs")
     }
-    val cancelLease = if (operationId.isNullOrEmpty()) null else NativeCancel.lease(operationId)
+    val ownLease = if (callerLease != null || operationId.isNullOrEmpty()) null else NativeCancel.lease(operationId)
+    val cancelLease = callerLease ?: ownLease
     try {
       val total = blobs.size
       blobs.forEachIndexed { index, bytes ->
@@ -249,7 +255,7 @@ internal object ImageBufferService {
       Log.i(TAG, "createFromBytes lazy frames=$total hotFrames=$hotFrames fileOrigin=$fileOrigin")
       return result
     } finally {
-      cancelLease?.close()
+      ownLease?.close()
     }
   }
 

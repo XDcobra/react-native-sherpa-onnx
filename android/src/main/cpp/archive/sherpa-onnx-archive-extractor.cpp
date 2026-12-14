@@ -54,12 +54,12 @@ void ArchiveHelper::EndOperation(const std::string& operation_id) {
   sherpaonnx::cancel::Unregister(operation_id);
 }
 
-void ArchiveHelper::StartOperation(const std::string& operation_id) {
-  // Takes the registration of BeginOperation over (with any cancel that arrived meanwhile); a
-  // direct call without one registers the id itself.
-  if (sherpaonnx::cancel::Lookup(operation_id) == nullptr) {
-    sherpaonnx::cancel::Register(operation_id, sherpaonnx::cancel::Early::kIgnore);
-  }
+bool ArchiveHelper::StartOperation(const std::string& operation_id) {
+  // Every wrapper registers with BeginOperation before it queues the extraction; that one
+  // registration is the extraction's own (it ends in FinishOperation), so an active id is left
+  // alone. A direct call without one registers the id here, in one step with the check, and ends
+  // that registration only.
+  return sherpaonnx::cancel::RegisterIfAbsent(operation_id, sherpaonnx::cancel::Early::kIgnore);
 }
 
 void ArchiveHelper::FinishOperation(const std::string& operation_id) {

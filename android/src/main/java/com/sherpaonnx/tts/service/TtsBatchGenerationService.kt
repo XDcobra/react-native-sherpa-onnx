@@ -53,7 +53,7 @@ internal class TtsBatchGenerationService(
     try {
       synthesisExecutor.execute {
         try {
-          synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise)
+          synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise, cancelLease)
         } finally {
           cancelLease?.close()
         }
@@ -90,7 +90,8 @@ internal class TtsBatchGenerationService(
     textInBufferId: String,
     audioOutBufferId: String,
     options: ReadableMap?,
-    promise: Promise
+    promise: Promise,
+    cancelLease: NativeCancel.Lease?,
   ) {
     if (instanceId.isBlank()) {
       promise.reject("TTS_INVALID_ARGUMENT", "instanceId is required")
@@ -149,11 +150,11 @@ internal class TtsBatchGenerationService(
       val sid = TtsGenerationOptionsParser.getSid(options)
       val speed = TtsGenerationOptionsParser.getSpeed(options)
       val operationId = operationIdOf(options)
-      if (NativeCancel.isCancelled(operationId)) {
+      if (cancelLease?.isCancelled == true) {
         rejectCancelled(promise)
         return
       }
-      val progressCallback = makeProgressCallback(operationId)
+      val progressCallback = makeProgressCallback(operationId, cancelLease)
 
       val gateKey = inst.gateKey()
       if (!NativeInstanceGate.beginUse(gateKey)) {
@@ -223,7 +224,7 @@ internal class TtsBatchGenerationService(
           }
           TtsNative.readAudioResult(raw)
             ?: run {
-              rejectGenerateError(promise, raw, operationId)
+              rejectGenerateError(promise, raw, cancelLease)
               return
             }
         } else if (inst.isPocket) {
@@ -269,7 +270,7 @@ internal class TtsBatchGenerationService(
           }
           TtsNative.readAudioResult(raw)
             ?: run {
-              rejectGenerateError(promise, raw, operationId)
+              rejectGenerateError(promise, raw, cancelLease)
               return
             }
         } else {
@@ -287,7 +288,7 @@ internal class TtsBatchGenerationService(
           }
           TtsNative.readAudioResult(raw)
             ?: run {
-              rejectGenerateError(promise, raw, operationId)
+              rejectGenerateError(promise, raw, cancelLease)
               return
             }
         }
@@ -296,7 +297,7 @@ internal class TtsBatchGenerationService(
       }
 
       // A cancelled run may still return the chunks made before it stopped: drop them.
-      if (NativeCancel.isCancelled(operationId)) {
+      if (cancelLease?.isCancelled == true) {
         rejectCancelled(promise)
         return
       }
@@ -329,8 +330,8 @@ internal class TtsBatchGenerationService(
   }
 
   /** Rejects with the reason native gave for a result without audio. */
-  private fun rejectGenerateError(promise: Promise, raw: HashMap<String, Any>?, operationId: String) {
-    if (NativeCancel.isCancelled(operationId)) {
+  private fun rejectGenerateError(promise: Promise, raw: HashMap<String, Any>?, cancelLease: NativeCancel.Lease?) {
+    if (cancelLease?.isCancelled == true) {
       rejectCancelled(promise)
       return
     }
@@ -351,12 +352,12 @@ internal class TtsBatchGenerationService(
     const val CANCELLED_CODE = "TTS_CANCELLED"
   }
 
-  private fun makeProgressCallback(operationId: String): TtsGenerateProgressCallback? {
+  private fun makeProgressCallback(operationId: String, cancelLease: NativeCancel.Lease?): TtsGenerateProgressCallback? {
     if (operationId.isEmpty()) return null
     return TtsGenerateProgressCallback { progress ->
       emitGenerateProgress(operationId, progress)
       // 0 tells the model to stop after this chunk.
-      if (NativeCancel.isCancelled(operationId)) 0 else 1
+      if (cancelLease?.isCancelled == true) 0 else 1
     }
   }
 

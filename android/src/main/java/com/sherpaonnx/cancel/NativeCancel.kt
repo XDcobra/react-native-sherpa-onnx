@@ -35,13 +35,24 @@ object NativeCancel {
   /** Cancels every active operation of [group]. */
   fun cancelGroup(group: Int) = nativeCancelGroup(group)
 
-  class Lease internal constructor(private val handle: Long) : AutoCloseable {
+  class Lease internal constructor(handle: Long) : AutoCloseable {
+    private val handle = java.util.concurrent.atomic.AtomicLong(handle)
+
     /** The native `std::atomic<bool>` the long native loops read, as a pointer for JNI. */
     val address: Long = nativeFlagAddress(handle)
 
-    val isCancelled: Boolean get() = nativeIsCancelled(handle)
+    /** False once the lease is closed. */
+    val isCancelled: Boolean
+      get() {
+        val h = handle.get()
+        return h != 0L && nativeIsCancelled(h)
+      }
 
-    override fun close() = nativeRelease(handle)
+    /** Ends the registration; closing a lease again does nothing. */
+    override fun close() {
+      val h = handle.getAndSet(0L)
+      if (h != 0L) nativeRelease(h)
+    }
   }
 
   @JvmStatic external fun nativeAcquire(operationId: String, honourEarlyCancel: Boolean, group: Int): Long

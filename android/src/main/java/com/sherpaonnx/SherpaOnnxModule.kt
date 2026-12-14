@@ -1232,6 +1232,24 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  /**
+   * Queues [block] on the decode pool. A pool that refuses it (the module is shutting down)
+   * would leave the operation's cancel lease registered for good, so the lease is closed here
+   * and [onRejected] reports the failure.
+   */
+  private fun executeOrRelease(
+    cancelLease: com.sherpaonnx.cancel.NativeCancel.Lease?,
+    onRejected: (java.util.concurrent.RejectedExecutionException) -> Unit,
+    block: () -> Unit,
+  ) {
+    try {
+      decodeExecutor.execute { block() }
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+      cancelLease?.close()
+      onRejected(e)
+    }
+  }
+
   private data class FileIngestStatus(
     @Volatile var isRunning: Boolean = true,
     @Volatile var framesIngested: Long = 0,
@@ -2244,7 +2262,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     // Registered before the work is queued: a cancel that comes while it waits is honoured.
     val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("DECODE_INTERNAL_ERROR", "module is shutting down", it) }) {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
       var tempSourceFile: File? = null
 
@@ -2593,7 +2611,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     resultMap.putString("ingestId", ingestId)
     promise.resolve(resultMap)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, {
+      status.isRunning = false
+      status.error = "module is shutting down"
+      ingestingLiveBuffers.remove(liveBufferId)
+    }) {
       val cancelFlagAddr = cancelLease.address
 
       var srcSampleRate = 0
@@ -3630,7 +3652,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val fmt = format.lowercase()
     val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("AUDIO_SAVE_ENCODE_FAILED", "module is shutting down", it) }) {
       var dest: ResolvedDestination? = null
       // Null until the encoder is about to open the output: a request that fails its checks
       // must leave a file that is already at the destination alone. Afterwards it records what
@@ -3813,7 +3835,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     val fmt = format.lowercase()
     val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("AUDIO_SAVE_ENCODE_FAILED", "module is shutting down", it) }) {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
       var dest: ResolvedDestination? = null
       // Null until the encoder is about to open the output (see saveAudioBufferToFile).
@@ -5124,7 +5146,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         16000
       }
     val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("VIDEO_INTERNAL_ERROR", "module is shutting down", it) }) {
       val cancelFlagAddr = cancelLease.address
       // Deleted in finally unless an mmap buffer took it over (also on exceptions/cancel).
       var pendingTmp: java.io.File? = null
@@ -5147,20 +5169,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (raw == null) {
           tmpF32.delete()
           promise.reject("VIDEO_INTERNAL_ERROR", "null extract result")
-          return@execute
+          return@executeOrRelease
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
           tmpF32.delete()
           promise.reject(err, raw["errorMessage"] as? String ?: err)
-          return@execute
+          return@executeOrRelease
         }
         val numSamples = (raw["numSamples"] as? Long)?.toInt() ?: 0
         val sampleRate = (raw["sampleRate"] as? Long)?.toInt() ?: targetRate
         if (numSamples <= 0) {
           tmpF32.delete()
           promise.reject("VIDEO_AUDIO_DECODE_FAILED", "no samples in range")
-          return@execute
+          return@executeOrRelease
         }
         val rawSize = numSamples.toLong() * 4
         val threshold = com.sherpaonnx.audio.pipeline.MmapThresholdPolicy.thresholdBytes(
@@ -5689,7 +5711,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       return
     }
     val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, {
+      overlaySources.forEach { s -> runCatching { s.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject("VIDEO_INTERNAL_ERROR", "module is shutting down", it)
+    }) {
       val cancelFlagAddr = cancelLease.address
       // A content-URI destination is copied after the encode: hold 100 % until then.
       val copiesAfterEncode = dest.tmpFile != null
@@ -5741,7 +5767,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             "exportVideo null result op=$operationId",
           )
           promise.reject("VIDEO_INTERNAL_ERROR", "null export result")
-          return@execute
+          return@executeOrRelease
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
@@ -5756,7 +5782,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             "exportVideo err op=$operationId code=$err$codecDetail",
           )
           promise.reject(err, errMsg)
-          return@execute
+          return@executeOrRelease
         }
         copyTmpToStreamIfNeeded(dest)
         if (copiesAfterEncode) {
@@ -6114,7 +6140,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
     val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("VIDEO_INTERNAL_ERROR", "module is shutting down", it) }) {
       val cancelFlagAddr = cancelLease.address
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
@@ -6130,12 +6156,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         ) as? HashMap<String, Any>
         if (raw == null) {
           promise.reject("VIDEO_INTERNAL_ERROR", "null image-from-video result")
-          return@execute
+          return@executeOrRelease
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
-          return@execute
+          return@executeOrRelease
         }
         promise.resolve(videoInfoToWritableMap(raw))
       } catch (e: Exception) {
@@ -6203,15 +6229,27 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
+    // Registered here, before the work is queued, so a cancelOfflineImageBufferCreate call that
+    // comes while it waits finds it (a cancel that came before this call is stale and dropped).
+    val earlyOperationId =
+      if (options != null && options.hasKey("operationId") && !options.isNull("operationId")) options.getString("operationId") else null
+    val cancelLease = if (earlyOperationId.isNullOrEmpty()) null else com.sherpaonnx.cancel.NativeCancel.lease(earlyOperationId)
     // Reads and indexes every file: off the module queue, so other calls (and
     // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
-    decodeExecutor.execute { createOfflineImageBufferFromFilesOnWorker(sources, options, promise) }
+    executeOrRelease(cancelLease, { promise.reject("IMAGE_INTERNAL_ERROR", "module is shutting down", it) }) {
+      try {
+        createOfflineImageBufferFromFilesOnWorker(sources, options, promise, cancelLease)
+      } finally {
+        cancelLease?.close()
+      }
+    }
   }
 
   private fun createOfflineImageBufferFromFilesOnWorker(
     sources: ReadableArray,
     options: ReadableMap?,
-    promise: Promise
+    promise: Promise,
+    cancelLease: com.sherpaonnx.cancel.NativeCancel.Lease?
   ) {
     try {
       if (sources.size() == 0) {
@@ -6258,6 +6296,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           hotFrames,
           operationId,
           decodePolicy,
+          callerLease = cancelLease,
         ) { done, total, phase -> emitImageProgress(operationId, done, total, phase) }
       } else {
         blobs.clear()
@@ -6282,6 +6321,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           fileOrigin = true,
           hotFrames = hotFrames,
           decodePolicy = decodePolicy,
+          callerLease = cancelLease,
         ) { done, total, phase -> emitImageProgress(operationId, done, total, phase) }
       }
       promise.resolve(imageInfoToWritableMap(info))
@@ -9484,7 +9524,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String,
     promise: Promise,
   ) {
-    fileIOHelper.copyFile(source, destination, overwrite, createParentDirectories, operationId, promise)
+    // Registered here, before the copy is queued, and run off the module thread so a
+    // cancelFileIO call is answered while it copies.
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
+    executeOrRelease(cancelLease, { promise.reject(com.sherpaonnx.fileio.FileIOErrorCodes.READ_FAILED, "module is shutting down", it) }) {
+      fileIOHelper.copyFile(source, destination, overwrite, createParentDirectories, operationId, cancelLease, promise)
+    }
   }
 
   override fun readText(source: ReadableMap, encoding: String, promise: Promise) {

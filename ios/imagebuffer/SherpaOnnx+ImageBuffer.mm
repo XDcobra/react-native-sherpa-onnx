@@ -34,13 +34,13 @@ using sherpa_onnx::image::RgbFrame;
 namespace {
 
 /** The create's registration in the one native cancel registry (common/SoCancel.h), or null. */
-std::unique_ptr<sherpaonnx::cancel::ScopedCancel> BeginCancel(NSString *operationId) {
+std::shared_ptr<sherpaonnx::cancel::ScopedCancel> BeginCancel(NSString *operationId) {
   if (operationId.length == 0) return nullptr;
-  return std::make_unique<sherpaonnx::cancel::ScopedCancel>(
+  return std::make_shared<sherpaonnx::cancel::ScopedCancel>(
       std::string([operationId UTF8String]), sherpaonnx::cancel::Early::kIgnore);
 }
 
-bool IsCancelled(const std::unique_ptr<sherpaonnx::cancel::ScopedCancel> &scope) {
+bool IsCancelled(const std::shared_ptr<sherpaonnx::cancel::ScopedCancel> &scope) {
   return scope != nullptr && scope->IsCancelled();
 }
 
@@ -426,6 +426,10 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                   options:(NSDictionary *)options
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject {
+  // Registered here, before the work is queued, so a cancelOfflineImageBufferCreate call that
+  // comes while it waits finds it (a cancel that came before this call is stale and dropped).
+  NSString *operationId = options[@"operationId"];
+  auto cancelScope = BeginCancel(operationId);
   // Reads and indexes every file: off the module queue, so other calls (and
   // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -436,8 +440,6 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     }
     int maxSide = MaxSideFromOptions(options);
     int hotFrames = HotFramesFromOptions(options);
-    NSString *operationId = options[@"operationId"];
-    auto cancelScope = BeginCancel(operationId);
 
     NSInteger total = sources.count;
     std::vector<std::string> paths;

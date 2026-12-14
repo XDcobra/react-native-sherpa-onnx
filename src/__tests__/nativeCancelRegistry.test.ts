@@ -149,4 +149,111 @@ describe('one native cancel registry', () => {
     expect(header).toContain('kMaxEarlyPending = 64');
     expect(header).toContain('kEarlyTtl{60}');
   });
+
+  /**
+   * A cancellable operation registers on the calling (method) thread BEFORE its work is queued:
+   * a cancel that arrives while the work waits for its worker then finds the id. The check reads
+   * the sources: in every Kotlin / Objective-C++ function that takes a registration of
+   * `Early::kIgnore` (`NativeCancel.lease(` without an early-cancel honour, `BeginCancel(`,
+   * `ScopedCancel>(... kIgnore)`), the registration comes before the first dispatch call.
+   */
+  it('registers every cancellable operation before it dispatches its work', () => {
+    const functionsOf = (text: string, start: RegExp) => {
+      const starts = [...text.matchAll(start)].map((m) => m.index!);
+      return starts.map((from, i) =>
+        text.slice(from, starts[i + 1] ?? text.length)
+      );
+    };
+    const checked: string[] = [];
+    const late: string[] = [];
+
+    const kotlinFiles = walk('android/src/main/java', /\.kt$/);
+    for (const file of kotlinFiles) {
+      const text = read(file);
+      for (const fn of functionsOf(
+        text,
+        /^\s*(?:override |private |internal )*fun \w+\(/gm
+      )) {
+        const reg = fn.search(/NativeCancel\.lease\(/);
+        if (reg < 0) continue;
+        const name = /fun (\w+)\(/.exec(fn)![1];
+        const dispatch = fn.search(
+          /decodeExecutor\.execute|executeOrRelease\(|synthesisExecutor\.execute|computeExecutor\.execute|Executor\.execute/
+        );
+        checked.push(`${file}:${name}`);
+        if (dispatch >= 0 && dispatch < reg) late.push(`${file}:${name}`);
+      }
+    }
+
+    const objcFiles = walk('ios', /\.mm$/);
+    for (const file of objcFiles) {
+      const text = read(file);
+      for (const fn of functionsOf(text, /^- \(\w+\)/gm)) {
+        const reg = fn.search(
+          /BeginCancel\(|make_shared<sherpaonnx::cancel::ScopedCancel>\(|ScopedCancel>\(/
+        );
+        if (reg < 0) continue;
+        // A registration that honours an early cancel is made on a worker thread by design.
+        if (/Early::kHonour/.test(fn.slice(reg, reg + 300))) continue;
+        const name = /^- \(\w+\)(\w+)/.exec(fn)![1];
+        const dispatch = fn.search(
+          /dispatch_async\(|dispatch_sync\(|SherpaOnnxRunInference\(/
+        );
+        checked.push(`${file}:${name}`);
+        if (dispatch >= 0 && dispatch < reg) late.push(`${file}:${name}`);
+      }
+    }
+
+    expect(late).toEqual([]);
+    // The check reads real registrations: the image create, file copy, decode, save, video and TTS ones.
+    for (const needle of [
+      'SherpaOnnxModule.kt:createOfflineImageBufferFromFiles',
+      'SherpaOnnxModule.kt:decodeFileToOfflineBuffer',
+      'SherpaOnnxModule.kt:copyFile',
+      'TtsBatchGenerationService.kt:synthesizeTts',
+      'SherpaOnnx+ImageBuffer.mm:createOfflineImageBufferFromFiles',
+      'SherpaOnnx+VideoBuffer.mm:createOfflineAudioBufferFromVideo',
+      'SherpaOnnx+FileIO.mm:copyFile',
+    ]) {
+      expect(checked.some((c) => c.endsWith(needle))).toBe(true);
+    }
+    expect(checked.length).toBeGreaterThanOrEqual(14);
+    // The file-backed image create takes the lease of the method thread; the service only registers
+    // for a call that did not (the base64 create runs on the method thread itself).
+    const module = read(
+      'android/src/main/java/com/sherpaonnx/SherpaOnnxModule.kt'
+    );
+    expect(module.match(/callerLease = cancelLease/g)?.length).toBe(2);
+  });
+
+  it('closes the lease of a call whose queue refuses the work', () => {
+    const module = read(
+      'android/src/main/java/com/sherpaonnx/SherpaOnnxModule.kt'
+    );
+    expect(module).toContain('private fun executeOrRelease(');
+    const helper = module.slice(
+      module.indexOf('private fun executeOrRelease(')
+    );
+    expect(helper.slice(0, 700)).toContain('RejectedExecutionException');
+    expect(helper.slice(0, 700)).toContain('cancelLease?.close()');
+    // Every decode-pool call that holds a lease goes through it.
+    const bare = [...module.matchAll(/decodeExecutor\.execute\s*\{/g)].filter(
+      (m) => {
+        const before = module.slice(Math.max(0, m.index! - 700), m.index!);
+        return /NativeCancel\.lease\(/.test(
+          before.slice(before.lastIndexOf('fun '))
+        );
+      }
+    );
+    expect(bare.length).toBe(0);
+  });
+
+  it('keeps Lease.close idempotent on both sides', () => {
+    const kotlin = read(
+      'android/src/main/java/com/sherpaonnx/cancel/NativeCancel.kt'
+    );
+    expect(kotlin).toContain('getAndSet(0L)');
+    const header = read('android/src/main/cpp/common/SoCancel.h');
+    expect(header).toContain('released.exchange(true');
+  });
 });

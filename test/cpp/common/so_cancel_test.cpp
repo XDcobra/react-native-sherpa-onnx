@@ -180,6 +180,37 @@ TEST(SoCancel, LeaseKeepsTheFlagAliveAndReleasesTheId) {
   ReleaseLease(0);
 }
 
+TEST(SoCancel, ClosingALeaseTwiceEndsItsRegistrationOnce) {
+  // Two leases of one id: a repeated close of the first must not end the second one's.
+  auto* first = new Lease{"twice-op", Register("twice-op", Early::kIgnore)};
+  const int64_t second = AcquireLease("twice-op", Early::kIgnore);
+  first->Release();
+  first->Release();  // idempotent: the registration of `second` stays
+  EXPECT_NE(Lookup("twice-op"), nullptr);
+  ReleaseLease(second);
+  EXPECT_EQ(Lookup("twice-op"), nullptr);
+  delete first;
+}
+
+TEST(SoCancel, AReleasedLeaseNoLongerReportsACancel) {
+  const int64_t handle = AcquireLease("closed-op", Early::kIgnore);
+  auto* lease = reinterpret_cast<Lease*>(handle);
+  Cancel("closed-op");
+  EXPECT_TRUE(lease->IsCancelled());
+  lease->Release();
+  EXPECT_FALSE(lease->IsCancelled());
+  ReleaseLease(handle);
+}
+
+TEST(SoCancel, RegisterIfAbsentLeavesAnActiveIdToItsOwner) {
+  Registry r;
+  EXPECT_TRUE(r.RegisterIfAbsent("once-op", Early::kIgnore));
+  EXPECT_FALSE(r.RegisterIfAbsent("once-op", Early::kIgnore));
+  r.Unregister("once-op");  // the one registration made
+  EXPECT_EQ(r.Lookup("once-op"), nullptr);
+  EXPECT_FALSE(r.RegisterIfAbsent("", Early::kIgnore));
+}
+
 TEST(SoCancel, ConcurrentRegisterCancelUnregisterOfDistinctIds) {
   Registry r;
   constexpr int kThreads = 8;

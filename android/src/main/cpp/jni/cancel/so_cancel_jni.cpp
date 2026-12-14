@@ -35,8 +35,8 @@ JNIEXPORT jlong JNICALL Java_com_sherpaonnx_cancel_NativeCancel_nativeFlagAddres
 
 JNIEXPORT jboolean JNICALL Java_com_sherpaonnx_cancel_NativeCancel_nativeIsCancelled(JNIEnv*, jclass,
                                                                                      jlong handle) {
-  const auto* flag = sherpaonnx::cancel::LeaseFlag(static_cast<int64_t>(handle));
-  return flag != nullptr && flag->load(std::memory_order_acquire);
+  const auto* lease = reinterpret_cast<const sherpaonnx::cancel::Lease*>(static_cast<int64_t>(handle));
+  return lease != nullptr && lease->IsCancelled();
 }
 
 JNIEXPORT jboolean JNICALL Java_com_sherpaonnx_cancel_NativeCancel_nativeIsOperationCancelled(

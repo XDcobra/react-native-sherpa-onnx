@@ -32,15 +32,20 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
 
   fun isNofdCachePath(path: String): Boolean = resolver.isNofdCachePath(path)
 
+  /**
+   * Copies the source; blocks until it is done, so call it from a background thread. The caller
+   * registers the operation ([cancelLease], taken on the calling thread before the work is queued,
+   * so `cancelFileIO` reaches it); this call closes the lease.
+   */
   fun copyFile(
     source: ReadableMap,
     destination: ReadableMap,
     overwrite: Boolean,
     createParentDirectories: Boolean,
     operationId: String,
+    cancelLease: NativeCancel.Lease,
     promise: Promise,
   ) {
-    val cancelLease = NativeCancel.lease(operationId)
     try {
       val readHandle = resolver.resolveSource(source)
       val writeHandle = resolver.resolveDestination(

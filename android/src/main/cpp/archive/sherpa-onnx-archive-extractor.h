@@ -151,8 +151,11 @@ class ArchiveHelper {
       std::string* out_sha256);
 
  private:
-  /** Extraction start: takes a registration of BeginOperation over or registers the id. */
-  static void StartOperation(const std::string& operation_id);
-  /** Extraction end: ends that registration. */
+  /**
+   * Extraction start: the registration of BeginOperation is the extraction's own; a direct call
+   * without one registers the id itself. True when the call registered.
+   */
+  static bool StartOperation(const std::string& operation_id);
+  /** Extraction end: ends the extraction's one registration (the one StartOperation relied on). */
   static void FinishOperation(const std::string& operation_id);
 };
