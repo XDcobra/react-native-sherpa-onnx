@@ -124,6 +124,7 @@ Bridge fields for VAD init:
 | `initMode: 'custom'` | `initMode`, `modelPaths`, `modelType` | No `modelDir`; single key `model` |
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
 | `runtimeOptions.*` | `threshold`, `silenceDurationMs`, `speechDurationMs`, `minSpeechDurationMs`, `maxSpeechDurationS`, `windowSize` | Flattened scalars |
+| `quantization`, `sampleRate`, `numThreads`, `provider`, `debug` | same names | Only the keys the caller set cross; native applies the defaults and range rules once for both platforms (see `docs/vad-streaming.md`) |
 
 Bridge fields for Enhancement init:
 
