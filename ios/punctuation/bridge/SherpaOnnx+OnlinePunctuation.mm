@@ -670,19 +670,8 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   // The worker owns the cursor from here on (it releases it even if it never runs).
   lease.claimCursor(0);
   std::string pid = worker->pipelineId;
-  {
-    std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
-    g_streaming_pipelines[pid] = worker;
-  }
-  try {
-    worker->start();
-  } catch (...) {
-    // A worker that did not start leaves no pipeline behind.
-    std::lock_guard<std::mutex> pipeLock(g_streaming_pipeline_mutex);
-    g_streaming_pipelines.erase(pid);
-    throw;
-  }
-  so_start_streaming_pipeline_completion_watcher(self, pid, worker);
+  // Registered, started and watched in one step: a watcher that cannot start stops the worker again.
+  so_register_and_start_streaming_pipeline(self, pid, worker);
   StreamingPunctuationPipelines().track(instanceIdStr, pid);
   resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
   });

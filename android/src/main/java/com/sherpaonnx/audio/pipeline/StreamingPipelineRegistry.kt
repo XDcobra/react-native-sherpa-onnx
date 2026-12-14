@@ -4,6 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 private const val PIPELINE_COMPLETION_POLL_MS = 20L
 
@@ -108,6 +110,17 @@ object StreamingPipelineRegistry {
     completionPoster = defaultCompletionPoster
   }
 
+  /**
+   * One daemon thread per running pipeline for its completion watcher (it polls until the worker
+   * ended). The common ForkJoinPool is not used: it has few threads (cores - 1), so as many
+   * concurrently running pipelines would keep every thread asleep in a watcher and a further
+   * pipeline's watcher would wait in the queue, so its completion event would not come until
+   * another pipeline ended and a `stop()` of it would wait for nothing.
+   */
+  private val watcherExecutor: Executor = Executors.newCachedThreadPool { runnable ->
+    Thread(runnable, "pipeline-completion-watcher").apply { isDaemon = true }
+  }
+
   fun registerAndStart(
     worker: StreamingPipelineWorker,
     onStarted: (() -> Unit)? = null,
@@ -146,7 +159,7 @@ object StreamingPipelineRegistry {
   }
 
   private fun watchCompletion(worker: StreamingPipelineWorker) {
-    CompletableFuture.runAsync {
+    CompletableFuture.runAsync({
       while (worker.isRunning) {
         try {
           Thread.sleep(PIPELINE_COMPLETION_POLL_MS)
@@ -214,7 +227,7 @@ object StreamingPipelineRegistry {
           stopRequested.remove(worker.pipelineId)
         }
       }
-    }
+    }, watcherExecutor)
   }
 
   fun get(pipelineId: String): StreamingPipelineWorker? = pipelines[pipelineId]

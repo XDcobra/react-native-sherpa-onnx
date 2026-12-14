@@ -55,6 +55,25 @@ class StreamingPipelineRegistryCompletionTest {
   }
 
   @Test
+  fun aPipelineCompletesWhileManyOthersRun_noWatcherWaitsForAFreeThread() {
+    // More running pipelines than the common ForkJoinPool has threads: each watcher polls until its
+    // worker ends, so a shared pool would leave the last watcher queued and its completion unsent.
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val running = (1..(Runtime.getRuntime().availableProcessors() * 4 + 8)).map {
+      RunningWorker("pipe_running_$it")
+    }
+    running.forEach { StreamingPipelineRegistry.registerAndStart(it) }
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.registerAndStart(RunningWorker("pipe_last")) { completion ->
+      assertEquals("stopped", completion.reason)
+      done.countDown()
+    }
+    StreamingPipelineRegistry.stop("pipe_last")
+    assertTrue("a completion waited behind the running pipelines", done.await(3, TimeUnit.SECONDS))
+    running.forEach { StreamingPipelineRegistry.stop(it.pipelineId) }
+  }
+
+  @Test
   fun controlCallsAfterCompletion_stopStatusAndFlushResolve_resetRejects() {
     val done = CountDownLatch(1)
     StreamingPipelineRegistry.completionPoster = { block -> block() }

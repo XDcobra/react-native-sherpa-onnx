@@ -252,20 +252,8 @@ SoInstancePipelines &DiarizationLivePipelines() {
     lease.claimCursor(0);
     worker->pipelineId = pipelineId;
 
-    {
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines[pipelineId] = worker;
-    }
-
-    try {
-      worker->start();
-    } catch (...) {
-      // A worker that did not start leaves no pipeline behind.
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines.erase(pipelineId);
-      throw;
-    }
-    so_start_streaming_pipeline_completion_watcher(self, pipelineId, worker);
+    // Registered, started and watched in one step: a watcher that cannot start stops the worker again.
+    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
     DiarizationLivePipelines().track(instId, pipelineId);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
