@@ -80,6 +80,16 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         return
       }
 
+      // Same two checks, same codes as iOS: a missing extractor and a missing manager are told apart.
+      if (!embeddingHelper.hasExtractor(instanceId)) {
+        promise.reject(ERR_INSTANCE_NOT_FOUND, "Speaker embedding extractor not initialized")
+        return
+      }
+      if (!embeddingHelper.hasManager(managerId)) {
+        promise.reject(ERR_MANAGER_NOT_FOUND, "Speaker embedding manager not found")
+        return
+      }
+
       promise.withLiveStart(
         SPEAKER_IDENTIFICATION_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, segmentsOutLiveBufferId),
@@ -127,6 +137,8 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
 
   companion object {
     private const val ERR_INVALID = "SPEAKER_IDENTIFICATION_INVALID_ARGUMENT"
+    private const val ERR_INSTANCE_NOT_FOUND = "SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND"
+    private const val ERR_MANAGER_NOT_FOUND = "SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND"
 
     /**
      * Live audio in (recording), the live segment buffer the attached segmentation engine commits

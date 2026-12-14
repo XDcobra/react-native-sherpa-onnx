@@ -31,6 +31,13 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   // deliver a cancel while one is computing.
   private val computeExecutor = Executors.newCachedThreadPool()
   private val activeExtractorIds = ConcurrentHashMap.newKeySet<String>()
+  private val activeManagerIds = ConcurrentHashMap.newKeySet<String>()
+
+  /** Whether an extractor of this id is initialized and not destroyed. */
+  fun hasExtractor(instanceId: String): Boolean = activeExtractorIds.contains(instanceId)
+
+  /** Whether a manager of this id was created and not destroyed. */
+  fun hasManager(managerId: String): Boolean = activeManagerIds.contains(managerId)
 
   private fun extractorGateKey(instanceId: String): String = "speaker-emb:$instanceId"
 
@@ -38,6 +45,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     computeExecutor.shutdownNow()
     val ids = activeExtractorIds.toList()
     activeExtractorIds.clear()
+    activeManagerIds.clear()
     for (id in ids) {
       NativeInstanceGate.releaseWhenIdle(extractorGateKey(id)) {
         try {
@@ -589,6 +597,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         promise.reject(MANAGER_FAILED, error)
         return
       }
+      activeManagerIds.add(managerId)
       val out = Arguments.createMap()
       out.putBoolean("success", true)
       promise.resolve(out)
@@ -737,6 +746,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   }
 
   fun destroySpeakerEmbeddingManager(managerId: String, promise: Promise) {
+    activeManagerIds.remove(managerId)
     nativeDestroyManager(managerId)
     promise.resolve(null)
   }
