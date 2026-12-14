@@ -6,8 +6,18 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
 
+/** First poll interval of a completion watcher; it doubles up to [PIPELINE_COMPLETION_POLL_MAX_MS]. */
 private const val PIPELINE_COMPLETION_POLL_MS = 20L
+
+/**
+ * Longest wait between two polls: a pipeline that runs for hours (a recording) is not polled 50
+ * times a second. A stop wakes its watcher at once, so the cap only delays a worker that ended by
+ * itself.
+ */
+private const val PIPELINE_COMPLETION_POLL_MAX_MS = 250L
 
 /** The id is neither live nor finished: it never existed (module code `PIPELINE_NOT_FOUND`). */
 class PipelineNotFoundException(pipelineId: String) :
@@ -54,6 +64,9 @@ object StreamingPipelineRegistry {
   private val pipelines = ConcurrentHashMap<String, StreamingPipelineWorker>()
   private val completionCallbacks =
     ConcurrentHashMap<String, (StreamingPipelineCompletion) -> Unit>()
+
+  /** The watcher thread of each running pipeline, woken by [stop] so a stop is seen at once. */
+  private val watcherThreads = ConcurrentHashMap<String, Thread>()
   /**
    * Stop requests with the worker error that existed when the stop was requested.
    * An error recorded before the stop wins over "stopped" in the completion.
@@ -160,12 +173,17 @@ object StreamingPipelineRegistry {
 
   private fun watchCompletion(worker: StreamingPipelineWorker) {
     CompletableFuture.runAsync({
-      while (worker.isRunning) {
-        try {
-          Thread.sleep(PIPELINE_COMPLETION_POLL_MS)
-        } catch (_: InterruptedException) {
-          break
+      watcherThreads[worker.pipelineId] = Thread.currentThread()
+      var waitMs = PIPELINE_COMPLETION_POLL_MS
+      try {
+        while (worker.isRunning) {
+          // Parked, never spinning; [stop] unparks it. A spurious wake-up only polls once more.
+          LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(waitMs))
+          if (Thread.interrupted()) break
+          waitMs = (waitMs * 2).coerceAtMost(PIPELINE_COMPLETION_POLL_MAX_MS)
         }
+      } finally {
+        watcherThreads.remove(worker.pipelineId, Thread.currentThread())
       }
 
       val status = try {
@@ -252,7 +270,11 @@ object StreamingPipelineRegistry {
       // registry (release, clear) but still runs still reads the request when it ends.
       if (isCompletionHandled(worker)) stopRequested.remove(pipelineId)
     }
-    worker.stop()
+    try {
+      worker.stop()
+    } finally {
+      watcherThreads[pipelineId]?.let { LockSupport.unpark(it) }
+    }
   }
 
   fun flush(pipelineId: String): CompletableFuture<Unit> {
@@ -335,6 +357,7 @@ object StreamingPipelineRegistry {
     pipelines.values.forEach { it.release() }
     pipelines.clear()
     completionCallbacks.clear()
+    watcherThreads.values.forEach { LockSupport.unpark(it) }
     stopRequested.clear()
     synchronized(finishedPipelines) { finishedPipelines.clear() }
   }
