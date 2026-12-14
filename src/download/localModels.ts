@@ -9,6 +9,7 @@ import { rederiveCatalogFields } from './catalogHints';
 import { emitModelsListUpdated } from './downloadEvents';
 import { clearFailedDownload } from './failedDownload';
 import {
+  assertSafeModelId,
   getCachePath,
   getCacheDir,
   getDownloadStatePath,
@@ -352,6 +353,7 @@ export async function deleteModel(
   id: string,
   source = 'default'
 ): Promise<void> {
+  assertSafeModelId(id); // before anything is resolved or deleted
   const sourceId = await resolveInstalledSourceId(category, id, source);
   const modelDir = getModelDir(category, id, sourceId);
   const legacyArchivePath = `${getSourceModelsBaseDir(
