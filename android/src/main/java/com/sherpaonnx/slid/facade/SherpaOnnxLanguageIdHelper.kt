@@ -388,11 +388,11 @@ internal class SherpaOnnxLanguageIdHelper {
       )
       return
     }
-    if (segmentsOutEntry.snapshotSegments().isNotEmpty()) {
-      promise.reject(
-        LanguageIdErrorCodes.INVALID_ARGUMENT,
-        "segmentsOut must be an empty offline segment buffer: $segmentsOutId"
-      )
+    // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise).
+    try {
+      OfflineRun.preflight(OfflineRun.LANGUAGE_ID, "", segmentOutBufferId = segmentsOutId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 

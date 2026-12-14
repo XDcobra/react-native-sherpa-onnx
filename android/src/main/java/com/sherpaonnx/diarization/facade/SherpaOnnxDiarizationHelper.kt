@@ -233,13 +233,8 @@ internal class SherpaOnnxDiarizationHelper(
           )
           return@run
         }
-        if (offlineOut.snapshotSegments().isNotEmpty()) {
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_FAILED,
-            "segmentOut must be an empty offline segment buffer",
-          )
-          return@run
-        }
+        // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise).
+        OfflineRun.preflight(OfflineRun.DIARIZATION, "", segmentOutBufferId = segmentsOutBufferId)
 
         Log.i(
           DiarizationErrorCodes.TAG,

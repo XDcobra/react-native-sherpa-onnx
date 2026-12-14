@@ -568,7 +568,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_INVALID_ARGUMENT` | invalid or missing `segmentOutBufferId` |
 | `SEGMENT_BUFFER_NOT_FOUND` | output segment buffer id not found |
 | `SEGMENT_BUFFER_KIND_MISMATCH` | expected `seg_off_*` output buffer |
-| `SEGMENT_INVALID_STATE` | output segment buffer already populated |
+| `SEGMENT_INVALID_STATE` | output segment buffer already populated (checked before the run) |
 | `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
 | `ALIGNMENT_DESTROYED` | a call after `engine.destroy()` |
 | `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: releasing the native resources failed (Android only: also when the module is shutting down; the iOS release always resolves) |

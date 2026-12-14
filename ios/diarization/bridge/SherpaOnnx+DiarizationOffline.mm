@@ -268,12 +268,11 @@ NSDictionary *ProcessResultToDictWritten(
              nil);
       return;
     }
-    if (!it->second->segments.empty()) {
-      reject(@"DIARIZATION_FAILED",
-             @"segmentOut must be an empty offline segment buffer",
-             nil);
-      return;
-    }
+  }
+  // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise), taken
+  // outside the registry lock.
+  if (SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kDiarization, segmentsOutId), reject)) {
+    return;
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
