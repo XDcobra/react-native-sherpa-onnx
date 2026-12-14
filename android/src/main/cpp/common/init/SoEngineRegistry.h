@@ -14,8 +14,10 @@
  *   1. another init of the id runs -> kBusy at once (per-id in-progress flag);
  *   2. the slot is marked closing: new leases fail;
  *   3. `quiesce()` runs (outside every lock): the bridge stops the live pipeline of the id;
- *   4. the leases drain (condition variable, at most kSoEngineDrainTimeout). Timeout: nothing is
- *      released or loaded, the slot opens again, the old engine stays usable -> kBusy;
+ *   4. the leases drain, and the deferred releases of destroyed ids of this registry end (one
+ *      condition variable, one shared deadline of at most kSoEngineDrainTimeout: a model of a
+ *      destroyed id still being freed must not sit in memory next to the new load). Timeout:
+ *      nothing is released or loaded, the slot opens again, the old engine stays usable -> kBusy;
  *   5. the old engine is released (release first, then load: a second copy of a large model
  *      next to the old one would double the peak memory a low-RAM phone has to hold);
  *   6. `load(Engine&)` runs under the feature load mutex: one model load at a time per feature
@@ -34,6 +36,9 @@
  * remove(id, quiesce) - destroy, deferred-free: the id is gone at once (every new acquire is
  * kNotFound, a new init of the id starts a fresh slot), `quiesce()` stops the live pipeline of
  * the id, and the engine is released when the last lease ends - at once when nobody leases it.
+ * A release that has not ended is "pending": an init / reinit of this registry waits for the
+ * pending releases (bounded, step 4 above) before it loads, so a destroyed model never overlaps
+ * the next one in memory.
  * No drain wait and never kBusy: a destroy answers immediately, also during a held lease or a
  * running init of the id (that init's engine is released when it finishes and its reinit
  * answers kNotFound). removeAll() is the shutdown (it drains).
@@ -101,6 +106,7 @@ struct SoEngineSlot {
   /** The engine of a destroyed slot that still has leases. */
   std::shared_ptr<Engine> deferred;
 };
+
 
 /** An RAII lease on an engine: while it lives, the engine is neither released nor replaced. */
 template <class Engine>
@@ -186,7 +192,14 @@ class SoEngineRegistry {
       slot = entry;
     }
     std::shared_ptr<Engine> old;
-    if (!closeAndDrain(slot, quiesce, &old)) return SoRegistryStatus::kBusy;
+    if (!closeAndDrain(slot, quiesce, &old)) {
+      if (!existed) {  // a first init that timed out leaves no empty slot behind
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = map_.find(id);
+        if (it != map_.end() && it->second == slot && !slot->engine) map_.erase(it);
+      }
+      return SoRegistryStatus::kBusy;
+    }
     if (old) {
       old->release();
       old.reset();
@@ -232,6 +245,7 @@ class SoEngineRegistry {
       } else {
         slot->deferred = std::move(slot->engine);
       }
+      if (now || slot->deferred) ++pendingReleases_;  // a load of this registry waits for it
     }
     std::exception_ptr failure;
     try {
@@ -239,7 +253,10 @@ class SoEngineRegistry {
     } catch (...) {
       failure = std::current_exception();
     }
-    if (now) now->release();
+    if (now) {
+      PendingReleaseEnd end(this);  // also when release() throws
+      now->release();
+    }
     if (failure) std::rethrow_exception(failure);
     return SoRegistryStatus::kOk;
   }
@@ -296,9 +313,10 @@ class SoEngineRegistry {
   using Slot = SoEngineSlot<Engine>;
 
   /**
-   * Runs `quiesce`, then waits for the leases of `slot` (closing already set). True with the
-   * old engine taken out of the slot; false (busy) after the timeout, the slot open again and
-   * the engine left in it.
+   * Runs `quiesce`, then waits for the leases of `slot` (closing already set) and for the
+   * pending deferred releases of the registry, under one deadline. True with the old engine taken
+   * out of the slot; false (busy) after the timeout, the slot open again and the engine left in
+   * it.
    */
   template <class Quiesce>
   bool closeAndDrain(const std::shared_ptr<Slot>& slot, Quiesce& quiesce, std::shared_ptr<Engine>* old) {
@@ -309,7 +327,7 @@ class SoEngineRegistry {
       throw;
     }
     std::unique_lock<std::mutex> lock(mutex_);
-    if (!drained_.wait_for(lock, drainTimeout_, [&] { return slot->leases == 0; })) {
+    if (!drained_.wait_for(lock, drainTimeout_, [&] { return slot->leases == 0 && pendingReleases_ == 0; })) {
       if (!slot->removed) slot->closing = false;
       slot->operation = false;
       return false;
@@ -361,7 +379,28 @@ class SoEngineRegistry {
       if (--slot->leases == 0 && slot->deferred) last = std::move(slot->deferred);
     }
     drained_.notify_all();
-    if (last) last->release();  // the destroyed id's engine, freed by its last user
+    if (last) {
+      PendingReleaseEnd end(this);
+      last->release();  // the destroyed id's engine, freed by its last user
+    }
+  }
+
+  /** Ends one pending deferred release when it leaves scope. */
+  struct PendingReleaseEnd {
+    explicit PendingReleaseEnd(SoEngineRegistry* r) : registry(r) {}
+    PendingReleaseEnd(const PendingReleaseEnd&) = delete;
+    PendingReleaseEnd& operator=(const PendingReleaseEnd&) = delete;
+    ~PendingReleaseEnd() { registry->finishPendingRelease(); }
+    SoEngineRegistry* registry;
+  };
+
+  /** A deferred release ended: the loads that wait for it may go on. */
+  void finishPendingRelease() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      --pendingReleases_;
+    }
+    drained_.notify_all();
   }
 
   const std::chrono::milliseconds drainTimeout_;
@@ -372,6 +411,8 @@ class SoEngineRegistry {
   std::unordered_map<std::string, std::shared_ptr<Slot>> map_;
   /** Counts the shutdowns (removeAll): an init started before one does not publish after it. */
   uint64_t generation_ = 0;
+  /** Releases of destroyed ids that have not ended (waiting for a lease, or running). */
+  int pendingReleases_ = 0;
 };
 
 template <class Engine>
