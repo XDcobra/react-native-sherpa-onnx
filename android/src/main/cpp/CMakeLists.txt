@@ -256,7 +256,7 @@ set(SOURCES
     audiobuffer/AudioRegistry.cpp
     audiobuffer/ByteBufferPool.cpp
     audiobuffer/PaResample.cpp
-    jni/audiobuffer/SherpaOnnxJSI.cpp
+    audiobuffer/SherpaOnnxJSI.cpp
     jni/audiobuffer/SherpaOnnxJSIInstall.cpp
     jni/audiobuffer/sherpa-onnx-audiobuffer-jni.cpp
     textbuffer/TextRegistry.cpp
