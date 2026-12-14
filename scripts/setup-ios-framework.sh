@@ -406,6 +406,24 @@ install_local_sherpa_onnx() {
     echo "$hint" >&2
     exit 1
   fi
+  # The patches (name + sha256) of the build and the throw-on-fatal define must be the current ones, not only the commit.
+  local patch_dir="$SHERPA_PREBUILT_DIR/patches" want have defines
+  want=$(for f in "$patch_dir"/*.patch; do [ -f "$f" ] && echo "patch=$(basename "$f") sha256=$(shasum -a 256 "$f" | cut -d' ' -f1)"; done | sort)
+  have=$(grep '^patch=' "$src/BUILD_INFO.txt" | tr -d '\r' | sort)
+  defines=$(sed -n 's/^defines=//p' "$src/BUILD_INFO.txt" | head -1 | tr -d '\r\n')
+  if [ "$want" != "$have" ]; then
+    echo -e "${RED}Error: $src was not built with the current patches of $patch_dir (BUILD_INFO.txt patch= lines differ).${NC}" >&2
+    echo "  expected:" >&2; echo "$want" | sed 's/^/    /' >&2
+    echo "  recorded:" >&2; echo "$have" | sed 's/^/    /' >&2
+    echo "$hint" >&2
+    exit 1
+  fi
+  case " ${defines//,/ } " in
+    *" SHERPA_ONNX_THROW_ON_FATAL "*) ;;
+    *) echo -e "${RED}Error: $src does not record defines=SHERPA_ONNX_THROW_ON_FATAL (a fatal model or QNN error would end the app process).${NC}" >&2
+       echo "$hint" >&2
+       exit 1 ;;
+  esac
   rm -f "$FRAMEWORKS_DIR/.framework-version-sherpa-onnx" "$FRAMEWORKS_DIR/.framework-version"
   if [ -f "$dest/BUILD_INFO.txt" ] && cmp -s "$src/BUILD_INFO.txt" "$dest/BUILD_INFO.txt" && framework_valid sherpa-onnx "$dest" \
      && cmp -s "$src/ios-arm64/SherpaOnnxC.framework/SherpaOnnxC" "$dest/ios-arm64/SherpaOnnxC.framework/SherpaOnnxC"; then

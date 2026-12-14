@@ -341,6 +341,34 @@ def recordedSherpaOnnxCommit = {
   } catch (Exception e) { return null }
 }
 
+/**
+ * What a BUILD_INFO.txt of build_sherpa_onnx.sh must record besides the commit: the sha256 of every file of
+ * third_party/sherpa-onnx-prebuilt/patches (name and hash, nothing more, nothing less) and
+ * defines=SHERPA_ONNX_THROW_ON_FATAL. Returns a description of the first mismatch, or null when it is the build
+ * of the current patches.
+ */
+def sherpaBuildInfoMismatch = { File info ->
+  def patchDir = new File(thirdPartyDir, "sherpa-onnx-prebuilt/patches")
+  def want = [:]
+  (patchDir.listFiles() ?: new File[0]).findAll { it.name.endsWith('.patch') }.each { f ->
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    want[f.name] = md.digest(f.bytes).collect { String.format('%02x', it) }.join()
+  }
+  def have = [:]
+  info.readLines().each { line ->
+    def m = (line =~ /^patch=(\S+) sha256=([0-9a-f]+)\s*$/)
+    if (m.matches()) have[m.group(1)] = m.group(2)
+  }
+  if (have != want) {
+    return "it records the patches ${have.keySet()} (name + sha256) but third_party/sherpa-onnx-prebuilt/patches has ${want.keySet()} with other content or names"
+  }
+  def defines = (readBuildInfoValue(info, "defines") ?: "").split(/[ ,]+/) as List
+  if (!defines.contains("SHERPA_ONNX_THROW_ON_FATAL")) {
+    return "it does not record defines=SHERPA_ONNX_THROW_ON_FATAL (a fatal model or QNN error would end the app process)"
+  }
+  return null
+}
+
 /** Local sherpa-onnx build: <abi>/lib/ (build_sherpa_onnx.sh output) or jni/<abi>/ (release layout). */
 def sherpaLocalSoDirForAbi = { String abi ->
   def abiLibDir = new File(thirdPartySherpaDir, "${abi}/lib")
@@ -443,6 +471,11 @@ project.tasks.register("downloadNativeLibsIfNeeded") {
         throw new RuntimeException(
           "The local sherpa-onnx prebuilts in ${thirdPartySherpaDir} were built from sherpa-onnx " +
           "${builtCommit ?: '(unknown: BUILD_INFO.txt has no sherpa_onnx_commit)'}, but this SDK records ${recordedCommit}. " + buildHint)
+      }
+      def infoMismatch = sherpaBuildInfoMismatch(buildInfo)
+      if (infoMismatch != null) {
+        throw new RuntimeException(
+          "The local sherpa-onnx prebuilts in ${thirdPartySherpaDir} were not built with the current patches: ${infoMismatch}. " + buildHint)
       }
       def localStamp = buildInfo.text.trim()
       def stampOk = storedSherpaVersion == localStamp && sherpaLibsOk && sherpaHdrsOk

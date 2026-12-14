@@ -46,6 +46,29 @@ prepare_sherpa_source() {
     mkdir -p "$(dirname "$work")"
     git clone -q --no-checkout "$src" "$work" || return 1
   fi
+  # An unchanged scratch tree (same commit, same patch files, completed earlier) is kept as it is:
+  # re-applying the patches would rewrite the patched files and force a recompile of everything that
+  # includes them on every incremental build.
+  local key_file="$work/.git/sherpa-prepared-state" key p
+  key="$sha"
+  for p in "$patch_dir"/*.patch; do
+    [ -f "$p" ] && key="$key $(basename "$p"):$(shasum -a 256 "$p" | cut -d' ' -f1)"
+  done
+  key="$key define:SHERPA_ONNX_THROW_ON_FATAL"
+  SHERPA_PREPARED_COMMIT="$sha"
+  SHERPA_PREPARED_PATCHES=""
+  SHERPA_BUILD_DEFINES="SHERPA_ONNX_THROW_ON_FATAL"
+  for p in "$patch_dir"/*.patch; do
+    [ -f "$p" ] && SHERPA_PREPARED_PATCHES="$SHERPA_PREPARED_PATCHES $p"
+  done
+  if [ -f "$key_file" ] && [ "$(cat "$key_file")" = "$key" ] \
+     && grep -q '^add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL)' "$work/CMakeLists.txt"; then
+    echo "sherpa-onnx source: $work (unchanged: submodule commit $sha plus the patches of patches/)"
+    return 0
+  fi
+  rm -f "$key_file"
+  SHERPA_PREPARED_PATCHES=""
+
   # Re-create the source tree at the submodule commit; build directories (untracked,
   # named build*) stay for incremental rebuilds, files a patch added are removed.
   git -C "$work" fetch -q "$src" "$sha" 2>/dev/null || true
@@ -54,9 +77,6 @@ prepare_sherpa_source() {
   git -C "$work" clean -fdq -e 'build*' -e '*.zip'
 
   local applied=""
-  SHERPA_PREPARED_COMMIT="$sha"
-  SHERPA_PREPARED_PATCHES=""
-  local p
   for p in "$patch_dir"/*.patch; do
     [ -f "$p" ] || continue
     if ! git -C "$work" apply --check "$p" 2>/dev/null; then
@@ -76,10 +96,12 @@ prepare_sherpa_source() {
   # model or QNN error then throws std::runtime_error instead of ending the process with _Exit.
   # The define is added to the scratch copy's top-level CMakeLists.txt, so it reaches every
   # target, platform and generator (the environment's CXXFLAGS are not honoured by the toolchains).
+  grep -q '^add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL)' "$work/CMakeLists.txt" || \
   perl -0pi -e 's/^(project\(.*?\)[^\n]*\n)/$1add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL)\n/m' "$work/CMakeLists.txt"
   grep -q '^add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL)' "$work/CMakeLists.txt" \
     || { echo "Error: could not add SHERPA_ONNX_THROW_ON_FATAL to $work/CMakeLists.txt" >&2; return 1; }
   SHERPA_BUILD_DEFINES="SHERPA_ONNX_THROW_ON_FATAL"
+  echo "$key" > "$key_file"
 }
 
 # write_sherpa_build_info <file> [key=value ...]

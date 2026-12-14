@@ -169,6 +169,12 @@ echo "===== Copying XCFramework to output (sherpa_onnx.xcframework) ====="
 rm -rf "$OUTPUT_XCFRAMEWORK"
 cp -R "$BUILD_IOS_DIR/$FRAMEWORK_NAME" "$OUTPUT_XCFRAMEWORK"
 
+# SHERPA_ONNX_THROW_ON_FATAL (patch 0003): its error text must be in the engine code of every slice.
+for slice_bin in "$OUTPUT_XCFRAMEWORK"/*/SherpaOnnxC.framework/SherpaOnnxC; do
+  "$SCRIPT_DIR/../../.github/scripts/verify-sherpa-throw-on-fatal.sh" "$slice_bin" \
+    || { echo "Error: $slice_bin was built without SHERPA_ONNX_THROW_ON_FATAL." >&2; exit 1; }
+done
+
 # scripts/setup-ios-framework.sh verifies this record (commit = the one the SDK records) before it installs the framework.
 write_sherpa_build_info "$OUTPUT_XCFRAMEWORK/BUILD_INFO.txt" "platform=ios" "onnxruntime=$ORT_VERSION"
 

@@ -90,10 +90,10 @@ fi
 QNN_HEADERS_FILE="$SCRIPT_DIR/QNN_HEADERS"
 QNN_HEADERS_VERSION_USED=""
 if [ "$ENABLE_QNN" = ON ]; then
+    [ -f "$QNN_HEADERS_FILE" ] || { echo "Error: --qnn needs $QNN_HEADERS_FILE (the version the QNN support is built against)."; exit 1; }
+    # shellcheck disable=SC1090
+    . "$QNN_HEADERS_FILE"
     if [ -z "${QNN_SDK_ROOT}" ]; then
-        [ -f "$QNN_HEADERS_FILE" ] || { echo "Error: --qnn needs QNN_SDK_ROOT or $QNN_HEADERS_FILE."; exit 1; }
-        # shellcheck disable=SC1090
-        . "$QNN_HEADERS_FILE"
         QNN_CACHE_DIR="${SHERPA_QNN_HEADERS_CACHE:-$SCRIPT_DIR/build_android_work/qnn-headers}"
         QNN_ARCHIVE="$QNN_CACHE_DIR/$QNN_HEADERS_ASSET"
         mkdir -p "$QNN_CACHE_DIR"
@@ -110,8 +110,22 @@ if [ "$ENABLE_QNN" = ON ]; then
         rm -rf "$QNN_CACHE_DIR/extracted"
         mkdir -p "$QNN_CACHE_DIR/extracted"
         tar -xjf "$QNN_ARCHIVE" -C "$QNN_CACHE_DIR/extracted"
-        QNN_SDK_ROOT="$(dirname "$(dirname "$(dirname "$(find "$QNN_CACHE_DIR/extracted" -path '*/include/QNN/QnnInterface.h' -type f | head -1)")")")"
+        QNN_INTERFACE_H="$(find "$QNN_CACHE_DIR/extracted" -path '*/include/QNN/QnnInterface.h' -type f | head -1)"
+        if [ -z "$QNN_INTERFACE_H" ]; then
+            rm -f "$QNN_ARCHIVE"
+            echo "Error: $QNN_HEADERS_ASSET has no include/QNN/QnnInterface.h (unexpected archive layout; removed, run again to download it again)."
+            exit 1
+        fi
+        QNN_SDK_ROOT="$(dirname "$(dirname "$(dirname "$QNN_INTERFACE_H")")")"
         QNN_HEADERS_VERSION_USED="$QNN_HEADERS_VERSION"
+    else
+        # An own header set: the QNN support is then not built against the version this SDK pins and tests.
+        QNN_ROOT_VERSION="$(sed -n 's/^version: *//p' "$QNN_SDK_ROOT/sdk.yaml" 2>/dev/null | head -1)"
+        if [ "${QNN_ROOT_VERSION:-unknown}" != "$QNN_HEADERS_VERSION" ]; then
+            echo "WARNING: QNN_SDK_ROOT=$QNN_SDK_ROOT has QAIRT version '${QNN_ROOT_VERSION:-unknown (no sdk.yaml)}', not the $QNN_HEADERS_VERSION this SDK pins (QNN_HEADERS)." >&2
+            echo "WARNING: the QNN support is compiled against those headers (struct layouts differ between QAIRT versions) and BUILD_INFO.txt records qairt=${QNN_ROOT_VERSION:-unknown}." >&2
+            echo "WARNING: unset QNN_SDK_ROOT to build against the pinned QNN_HEADERS archive." >&2
+        fi
     fi
     if [ ! -d "${QNN_SDK_ROOT}" ] || [ ! -f "${QNN_SDK_ROOT}/include/QNN/QnnInterface.h" ]; then
         echo "Error: --qnn needs QNN_SDK_ROOT to contain include/QNN/QnnInterface.h (or leave it unset to use the QNN_HEADERS archive)."
@@ -354,6 +368,9 @@ build_abi() {
         "$REPO_ROOT/.github/scripts/verify-android-nnapi.sh" "$DST_LIB/libsherpa-onnx-jni.so" "$DST_LIB/libsherpa-onnx-c-api.so" \
             || { echo "Error: $ABI sherpa-onnx libraries were built without NNAPI."; exit 1; }
     fi
+    # SHERPA_ONNX_THROW_ON_FATAL (patch 0003): its error text must be in the engine libraries.
+    "$REPO_ROOT/.github/scripts/verify-sherpa-throw-on-fatal.sh" "$DST_LIB/libsherpa-onnx-jni.so" "$DST_LIB/libsherpa-onnx-c-api.so" \
+        || { echo "Error: $ABI sherpa-onnx libraries were built without SHERPA_ONNX_THROW_ON_FATAL."; exit 1; }
     echo "Copied stripped .so files to $DST_LIB"
     echo "Copied unstripped .so files to $DST_SYMBOLS"
 
