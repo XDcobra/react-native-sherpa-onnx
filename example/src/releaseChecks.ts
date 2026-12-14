@@ -9,6 +9,7 @@ import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
   appendFile,
+  copyFile,
   exists,
   mkdir,
   moveFile,
@@ -5591,11 +5592,19 @@ async function sttInitChecks(): Promise<CaseResult[]> {
  *   (`getTtsSampleRate`, `updateTtsParams`, `synthesizeTts`, a live start) answers
  *   `TTS_INSTANCE_NOT_FOUND`, and a
  *   later successful init of the same id works again; a blank id is `TTS_INVALID_ARGUMENT`;
- * - a re-init or destroy while a synthesis runs waits for it (the run holds a lease) or answers
- *   `TTS_INSTANCE_BUSY`, and the synthesis ends normally: no use after free;
+ * - a re-init while a synthesis runs (started by its first progress event, not by a clock) waits
+ *   for it (the run holds a lease) or answers `TTS_INSTANCE_BUSY`, and the synthesis ends
+ *   normally: no use after free; a destroy during a synthesis resolves at once, the synthesis
+ *   finishes, and a later use is `TTS_INSTANCE_NOT_FOUND`;
+ * - an update never stops a live pipeline: it is `TTS_INSTANCE_BUSY` at once while one runs; a
+ *   destroy ends that pipeline as stopped;
+ * - quantization on an auto init is deterministic: a temporary copy of the bundled piper pack
+ *   with the real model as `model.int8.onnx` and a 1-byte `model.onnx` loads with
+ *   `quantization: 'int8'` and fails (`TTS_INIT_FAILED`) without it;
  * - generation options: `silenceScale` + `lang` on the plain path and an `extra` with numbers
- *   resolve; a negative `silenceScale` is `TTS_INVALID_ARGUMENT`; `numSteps` on VITS is
- *   `TTS_NUM_STEPS_UNSUPPORTED`.
+ *   resolve; a `silenceScale` / `speed` / `numSteps` / `lengthScale` out of range is
+ *   `TTS_INVALID_ARGUMENT`; `numSteps` on VITS is `TTS_NUM_STEPS_UNSUPPORTED`; `silenceScale` is
+ *   observable (a longer value gives longer audio on multi-sentence text), per call and at init.
  * The same codes on both platforms.
  */
 async function ttsInitChecks(): Promise<CaseResult[]> {
@@ -5673,7 +5682,10 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
   const invalid: Array<[string, Record<string, unknown>]> = [
     ['num_threads_not_whole', { numThreads: 1.5 }],
     ['negative_silence_scale', { silenceScale: -1 }],
+    ['zero_silence_scale', { silenceScale: 0 }],
+    ['too_large_silence_scale', { silenceScale: 11 }],
     ['negative_length_scale', { modelOptions: { vits: { lengthScale: -1 } } }],
+    ['zero_length_scale', { modelOptions: { vits: { lengthScale: 0 } } }],
   ];
   for (const [name, extra] of invalid) {
     await rejects(
@@ -5700,18 +5712,75 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
     ok: wrongType === 'TTS_INVALID_ARGUMENT',
     got: wrongType,
   });
-  // Quantization reaches the detection of an auto init (on both platforms): a pack without that
-  // file answers a coded failure, or loads when the pack has it; it is never ignored on one platform.
-  await rejects(
-    'tts_init_quantization_is_honoured_on_auto_init',
-    () =>
-      createTts({
-        modelSource: source,
+  // Quantization reaches the detection of an auto init (on both platforms): a temporary copy of the
+  // bundled pack holds the real model as model.int8.onnx and a 1-byte model.onnx. With 'int8' the
+  // int8 file is chosen and loads; without it the 1-byte model.onnx is chosen and the init fails.
+  const quantRoot = `${baseDir()}/tts-quantization-pack`;
+  try {
+    const detectedPack = await detectTtsModel(source, { modelType: 'vits' });
+    const realModel = detectedPack.paths?.ttsModel;
+    if (!realModel) throw new Error('the bundled pack has no model path');
+    const packDir = realModel.slice(0, realModel.lastIndexOf('/'));
+    await unlink(quantRoot).catch(() => undefined);
+    await mkdir(quantRoot);
+    // Everything of the pack but its model (tokens, the espeak data, ...), by a readDir loop.
+    const copyTree = async (from: string, to: string, top: boolean) => {
+      for (const entry of await readDir(from)) {
+        if (top && entry.name.endsWith('.onnx')) continue;
+        if (entry.isDirectory()) {
+          await mkdir(`${to}/${entry.name}`);
+          await copyTree(entry.path, `${to}/${entry.name}`, false);
+        } else {
+          await copyFile(entry.path, `${to}/${entry.name}`);
+        }
+      }
+    };
+    await copyTree(packDir, quantRoot, true);
+    await copyFile(realModel, `${quantRoot}/model.int8.onnx`);
+    await writeFile(`${quantRoot}/model.onnx`, 'x', 'utf8');
+    const quantSource = { kind: 'fs', path: quantRoot } as FileSource;
+    let int8: string = 'resolved';
+    let plain: string = 'resolved';
+    let int8Engine: Awaited<ReturnType<typeof createTts>> | undefined;
+    let plainEngine: Awaited<ReturnType<typeof createTts>> | undefined;
+    try {
+      int8Engine = await createTts({
+        modelSource: quantSource,
         modelType: 'vits',
         quantization: 'int8',
-      } as Parameters<typeof createTts>[0]),
-    ['resolved', 'TTS_INIT_FAILED']
-  );
+      });
+      if ((await int8Engine.getSampleRate()) <= 0) int8 = 'no sample rate';
+    } catch (e) {
+      int8 = codeOf(e);
+    } finally {
+      await int8Engine?.destroy().catch(() => undefined);
+    }
+    try {
+      plainEngine = await createTts({
+        modelSource: quantSource,
+        modelType: 'vits',
+      });
+    } catch (e) {
+      plain = codeOf(e);
+    } finally {
+      await plainEngine?.destroy().catch(() => undefined);
+    }
+    cases.push({
+      name: 'tts_init_quantization_is_honoured_on_auto_init',
+      ok: int8 === 'resolved' && plain === 'TTS_INIT_FAILED',
+      int8,
+      plain,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'tts_init_quantization_is_honoured_on_auto_init',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await unlink(quantRoot).catch(() => undefined);
+  }
 
   // Re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
   let engine: Awaited<ReturnType<typeof createTts>> | undefined;
@@ -5803,32 +5872,102 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
     });
 
     // A synthesis holds the engine: a re-init during it waits (or is busy) and nothing is freed under it.
+    // The re-init and the destroy start at the first progress event of the synthesis, not after a clock.
     const sampleRate = await engine.getSampleRate();
     const longText = 'The quick brown fox jumps over the lazy dog. '.repeat(40);
-    const textBuf = await createOfflineTextBufferFromText(longText);
-    const audioBuf = await createEmptyOfflineAudioBuffer(sampleRate);
-    try {
-      const running = outcome(engine.synthesize(textBuf, audioBuf));
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      const duringReinit = await outcome(
-        native.initializeTts(id, custom(modelPaths ?? {}))
+    const idOf = (buffer: unknown) => (buffer as any).bufferId ?? buffer;
+    const settled = (p: Promise<string>) =>
+      p.then((code) => ({ code, at: Date.now() }));
+    const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
+    const duringSynthesis = async (
+      targetId: string,
+      action: () => Promise<string>
+    ) => {
+      const textBuf = await createOfflineTextBufferFromText(longText);
+      const audioBuf = await createEmptyOfflineAudioBuffer(sampleRate);
+      const operationId = `tts_release_check_${Date.now()}`;
+      const state: { triggered?: ReturnType<typeof settled> } = {};
+      let synthesisSettledAt = 0;
+      const subscription = emitter.addListener(
+        'ttsGenerateProgress',
+        (event: any) => {
+          if (event?.operationId === operationId && !state.triggered) {
+            state.triggered = settled(action());
+          }
+        }
       );
-      const synthesis = await running;
-      const after = await outcome(native.getTtsSampleRate(id));
+      try {
+        const synthesis = await settled(
+          outcome(
+            native.synthesizeTts(targetId, idOf(textBuf), idOf(audioBuf), {
+              operationId,
+            })
+          )
+        );
+        synthesisSettledAt = synthesis.at;
+        const performed = state.triggered ? await state.triggered : undefined;
+        return {
+          synthesis,
+          action: performed,
+          synthesisSettledAt,
+          started: state.triggered !== undefined,
+        };
+      } finally {
+        subscription.remove();
+        await releasePipelineTextBuffer(textBuf).catch(() => undefined);
+        await releasePipelineAudioBuffer(audioBuf).catch(() => undefined);
+      }
+    };
+    const reinitRun = await duringSynthesis(id, () =>
+      outcome(native.initializeTts(id, custom(modelPaths ?? {})))
+    );
+    const afterReinit = await outcome(native.getTtsSampleRate(id));
+    cases.push({
+      name: 'tts_reinit_during_a_synthesis_waits_or_is_busy',
+      ok:
+        reinitRun.started &&
+        reinitRun.synthesis.code === 'resolved' &&
+        afterReinit === 'resolved' &&
+        (reinitRun.action?.code === 'TTS_INSTANCE_BUSY' ||
+          (reinitRun.action?.code === 'resolved' &&
+            reinitRun.action.at >= reinitRun.synthesisSettledAt)),
+      started: reinitRun.started,
+      synthesis: reinitRun.synthesis.code,
+      reinit: reinitRun.action?.code,
+      reinitAfterSynthesis:
+        reinitRun.action !== undefined &&
+        reinitRun.action.at >= reinitRun.synthesisSettledAt,
+      after: afterReinit,
+    });
+
+    // A destroy during a synthesis resolves at once; the synthesis finishes on the engine it holds;
+    // a later use of the id is TTS_INSTANCE_NOT_FOUND.
+    const doomed = await createTts({ modelSource: source, modelType: 'vits' });
+    try {
+      const destroyRun = await duringSynthesis(doomed.instanceId, () =>
+        outcome(native.destroyTts(doomed.instanceId))
+      );
+      const laterUse = await outcome(
+        native.getTtsSampleRate(doomed.instanceId)
+      );
       cases.push({
-        name: 'tts_reinit_during_a_synthesis_waits_or_is_busy',
+        name: 'tts_destroy_during_a_synthesis_resolves_at_once_and_the_synthesis_finishes',
         ok:
-          (duringReinit === 'resolved' ||
-            duringReinit === 'TTS_INSTANCE_BUSY') &&
-          synthesis === 'resolved' &&
-          after === 'resolved',
-        duringReinit,
-        synthesis,
-        after,
+          destroyRun.started &&
+          destroyRun.action?.code === 'resolved' &&
+          destroyRun.action.at <= destroyRun.synthesisSettledAt &&
+          destroyRun.synthesis.code === 'resolved' &&
+          laterUse === 'TTS_INSTANCE_NOT_FOUND',
+        started: destroyRun.started,
+        destroy: destroyRun.action?.code,
+        destroyBeforeSynthesisEnd:
+          destroyRun.action !== undefined &&
+          destroyRun.action.at <= destroyRun.synthesisSettledAt,
+        synthesis: destroyRun.synthesis.code,
+        laterUse,
       });
     } finally {
-      await releasePipelineTextBuffer(textBuf).catch(() => undefined);
-      await releasePipelineAudioBuffer(audioBuf).catch(() => undefined);
+      await doomed.destroy().catch(() => undefined);
     }
 
     // Generation options: the same parser on every platform.
@@ -5869,6 +6008,18 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       { silenceScale: -1 },
       'TTS_INVALID_ARGUMENT'
     );
+    for (const [name, rangeOptions] of [
+      ['zero_speed', { speed: 0 }],
+      ['zero_silence_scale', { silenceScale: 0 }],
+      ['too_large_silence_scale', { silenceScale: 11 }],
+      ['zero_num_steps', { numSteps: 0 }],
+    ] as Array<[string, Record<string, unknown>]>) {
+      await generate(
+        `tts_generate_${name}_rejects`,
+        rangeOptions,
+        'TTS_INVALID_ARGUMENT'
+      );
+    }
     await generate(
       'tts_generate_num_steps_on_vits_is_unsupported',
       { numSteps: 4 },
@@ -5885,6 +6036,150 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       ok: updated === 'resolved',
       got: updated,
     });
+
+    // silenceScale is observable: multi-sentence text is longer with 3 than with 0.2, per call and
+    // at init (the init level also applies to a call with `extra`, which takes the GenerationConfig path).
+    const sentences = 'Hello there. How are you today. I am fine thank you.';
+    const lengthWith = async (
+      targetId: string,
+      generationOptions: Record<string, unknown>
+    ): Promise<number> => {
+      const text = await createOfflineTextBufferFromText(sentences);
+      const audio = await createEmptyOfflineAudioBuffer(sampleRate);
+      try {
+        await native.synthesizeTts(
+          targetId,
+          idOf(text),
+          idOf(audio),
+          generationOptions
+        );
+        const info = await getPipelineAudioBufferInfo(idOf(audio));
+        return (info as { numSamples?: number }).numSamples ?? 0;
+      } finally {
+        await releasePipelineTextBuffer(text).catch(() => undefined);
+        await releasePipelineAudioBuffer(audio).catch(() => undefined);
+      }
+    };
+    const margin = sampleRate / 4;
+    const callLong = await lengthWith(id, { silenceScale: 3 });
+    const callShort = await lengthWith(id, { silenceScale: 0.2 });
+    cases.push({
+      name: 'tts_silence_scale_per_call_changes_the_output_length',
+      ok: callShort > 0 && callLong > callShort + margin,
+      callLong,
+      callShort,
+    });
+    const initLong = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      silenceScale: 3,
+    });
+    const initShort = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      silenceScale: 0.2,
+    });
+    try {
+      for (const [path, generationOptions] of [
+        ['plain', {}],
+        ['extra', { extra: { temperature: 0.5 } }],
+      ] as Array<[string, Record<string, unknown>]>) {
+        const longer = await lengthWith(initLong.instanceId, generationOptions);
+        const shorter = await lengthWith(
+          initShort.instanceId,
+          generationOptions
+        );
+        cases.push({
+          name: `tts_init_silence_scale_changes_the_output_length_on_the_${path}_path`,
+          ok: shorter > 0 && longer > shorter + margin,
+          longer,
+          shorter,
+        });
+      }
+    } finally {
+      await initLong.destroy().catch(() => undefined);
+      await initShort.destroy().catch(() => undefined);
+    }
+
+    // An update never stops a live pipeline: it is busy at once while one runs; a destroy of the
+    // instance ends that pipeline as stopped (no error).
+    const liveCleanup: Array<() => Promise<unknown>> = [];
+    const liveCompletions = new Map<
+      string,
+      { reason: string; errorCode?: string }
+    >();
+    const liveSubscription = emitter.addListener(
+      'streamingPipelineCompleted',
+      (event: any) => {
+        if (typeof event?.pipelineId === 'string') {
+          liveCompletions.set(event.pipelineId, {
+            reason: String(event.reason),
+            errorCode:
+              typeof event.errorCode === 'string' ? event.errorCode : undefined,
+          });
+        }
+      }
+    );
+    try {
+      const textIn = await prepareStarterBuffer(
+        'text',
+        'valid',
+        sampleRate,
+        liveCleanup
+      );
+      const segIn = await prepareStarterBuffer(
+        'seg',
+        'valid',
+        sampleRate,
+        liveCleanup
+      );
+      const audioOut = await prepareStarterBuffer(
+        'audio',
+        'valid',
+        sampleRate,
+        liveCleanup
+      );
+      const started = await native.startTtsOfflineLivePipeline(
+        id,
+        textIn,
+        audioOut,
+        {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: segIn,
+        }
+      );
+      const pipelineId: string = started.pipelineId;
+      const updateWhileLive = await outcome(
+        native.updateTtsParams(id, 1, 1, 1)
+      );
+      const usableWhileLive = await outcome(native.getTtsSampleRate(id));
+      const destroyWhileLive = await outcome(native.destroyTts(id));
+      let ended: { reason: string; errorCode?: string } | undefined;
+      for (let i = 0; i < 50 && !ended; i++) {
+        ended = liveCompletions.get(pipelineId);
+        if (!ended) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const afterDestroy = await outcome(native.getTtsSampleRate(id));
+      cases.push({
+        name: 'tts_update_refuses_while_a_live_pipeline_runs_and_a_destroy_stops_it',
+        ok:
+          updateWhileLive === 'TTS_INSTANCE_BUSY' &&
+          usableWhileLive === 'resolved' &&
+          destroyWhileLive === 'resolved' &&
+          ended?.reason === 'stopped' &&
+          afterDestroy === 'TTS_INSTANCE_NOT_FOUND',
+        updateWhileLive,
+        usableWhileLive,
+        destroyWhileLive,
+        ended: ended
+          ? `${ended.reason} ${ended.errorCode ?? ''}`.trim()
+          : 'no end',
+        afterDestroy,
+      });
+    } finally {
+      liveSubscription.remove();
+      for (const c of liveCleanup.reverse()) await c().catch(() => undefined);
+    }
   } catch (e) {
     cases.push({
       name: 'tts_reinit_setup',
