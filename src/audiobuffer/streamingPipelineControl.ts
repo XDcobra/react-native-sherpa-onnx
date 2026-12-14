@@ -35,24 +35,21 @@ export function pipelineFailureError(completion: StreamingPipelineCompletion) {
     ? { code, provider: completion.errorProvider ?? 'unknown' }
     : undefined;
   const buffer = completion.errorBuffer ?? undefined;
-  return sdkError(
-    // The module code of the failure; PIPELINE_FAILED only when native sent none.
-    provider?.code ?? code ?? PipelineErrorCode.FAILED,
-    message,
-    {
-      assign: { completion },
-      userInfo: provider
-        ? { provider: provider.provider, phase: 'run' as const }
-        : buffer
-        ? ({
-            // An output that went away: the buffer, like a start rejection's userInfo.
-            bufferId: buffer.bufferId,
-            bufferRole: buffer.bufferRole,
-            bufferKind: buffer.bufferKind,
-          } as NonNullable<SdkError['userInfo']>)
-        : undefined,
-    }
-  );
+  // The module code of the failure; PIPELINE_FAILED only when native sent none.
+  const failureCode = provider?.code ?? code ?? PipelineErrorCode.FAILED;
+  return sdkError(failureCode, message, {
+    assign: { completion },
+    userInfo: provider
+      ? { provider: provider.provider, phase: 'run' as const }
+      : buffer
+      ? ({
+          // An output that went away: the buffer, like a start rejection's userInfo.
+          bufferId: buffer.bufferId,
+          bufferRole: buffer.bufferRole,
+          bufferKind: buffer.bufferKind,
+        } as NonNullable<SdkError['userInfo']>)
+      : undefined,
+  });
 }
 
 /**

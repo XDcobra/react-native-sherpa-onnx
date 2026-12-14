@@ -996,7 +996,8 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_CANCEL_FAILED` | Cancelling a foreground download failed. |
 | `DOWNLOAD_CHECKSUM_FAILED` | The checksum of a downloaded file could not be computed. |
 | `DOWNLOAD_CHECKSUM_MISMATCH` | The checksum of a downloaded file differs from the expected one. |
-| `DOWNLOAD_FILES_MISSING` | Files the model needs are missing after the download. |
+| `DOWNLOAD_ASSETS_INCOMPLETE` | Some files of the model failed to download; the retry downloads only those. |
+| `DOWNLOAD_FILES_MISSING` | Files the model needs are missing after the extraction (the validation, or the archive that was to be extracted). |
 | `DOWNLOAD_INTERNAL_ERROR` | An unexpected native failure of the download or extraction. |
 | `DOWNLOAD_INVALID_ARGUMENT` | The download needs an id, a URL and a destination. |
 | `DOWNLOAD_INVALID_URL` | The download URL is not valid. |

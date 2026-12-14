@@ -1669,12 +1669,8 @@ export async function ingestFileToLiveAudioBuffer(
             autoFinalized: event.autoFinalized ?? false,
           });
         } else {
-          reject(
-            sdkError(
-              event.errorCode ?? 'DECODE_INTERNAL_ERROR',
-              event.error ?? 'File ingest failed'
-            )
-          );
+          const code = event.errorCode ?? 'DECODE_INTERNAL_ERROR';
+          reject(sdkError(code, event.error ?? 'File ingest failed'));
         }
       });
 

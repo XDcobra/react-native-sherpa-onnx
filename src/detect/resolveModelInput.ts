@@ -145,13 +145,11 @@ function toFileIOResolveError(error: unknown): Error {
       return error;
     }
 
-    return sdkError(
+    const resolvedCode =
       typeof code === 'string' && code.length > 0
         ? code
-        : FileIOErrorCode.RESOLVE_FAILED,
-      error.message,
-      { cause: error }
-    );
+        : FileIOErrorCode.RESOLVE_FAILED;
+    return sdkError(resolvedCode, error.message, { cause: error });
   }
 
   return sdkError(FileIOErrorCode.RESOLVE_FAILED, String(error));

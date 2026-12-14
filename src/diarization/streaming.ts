@@ -118,8 +118,12 @@ export async function createStreamingDiarization(
   );
 
   if (!initResult.success) {
+    const code = diarizationCode(
+      initResult.errorCode,
+      DiarizationErrorCode.INIT_FAILED
+    );
     throw sdkInitError(
-      diarizationCode(initResult.errorCode, DiarizationErrorCode.INIT_FAILED),
+      code,
       initResult.error ??
         'Failed to initialize streaming diarization native engine',
       initResult
@@ -194,8 +198,12 @@ export async function createStreamingDiarization(
         audioInId
       );
       if (!res.success) {
+        const code = diarizationCode(
+          res.errorCode,
+          DiarizationErrorCode.FAILED
+        );
         throw sdkRunError(
-          diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
+          code,
           res.error ?? 'Feed streaming diarization failed',
           executionProvider
         );
@@ -210,8 +218,12 @@ export async function createStreamingDiarization(
       throwIfOrchestrationAborted(flushOptions?.signal);
       const res = await SherpaOnnx.flushStreamingDiarization(instanceId);
       if (!res.success) {
+        const code = diarizationCode(
+          res.errorCode,
+          DiarizationErrorCode.FAILED
+        );
         throw sdkRunError(
-          diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
+          code,
           res.error ?? 'Flush streaming diarization failed',
           executionProvider
         );

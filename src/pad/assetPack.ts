@@ -502,8 +502,9 @@ function normalizeAssetPackDeliveryError(
         ? code
         : null) ?? `On-demand delivery failed for "${packName}"`;
     const hasCode = typeof code === 'string' && code.length > 0;
+    const failureCode = hasCode ? code : PadErrorCode.DELIVERY_FAILED;
     return sdkError(
-      hasCode ? code : PadErrorCode.DELIVERY_FAILED,
+      failureCode,
       text,
       hasCode ? { assign: { name: code } } : undefined
     );

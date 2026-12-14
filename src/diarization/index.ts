@@ -448,10 +448,9 @@ export async function createDiarization(
         computeConfidence
       );
       if (!nativeResult.success) {
-        throw sdkError(
-          nativeResult.errorCode ?? DiarizationErrorCode.INVALID_ARGUMENT,
-          nativeResult.error?.trim() || 'recluster failed'
-        );
+        const code =
+          nativeResult.errorCode ?? DiarizationErrorCode.INVALID_ARGUMENT;
+        throw sdkError(code, nativeResult.error?.trim() || 'recluster failed');
       }
       // Recluster updates native cache only — caller re-reads via a fresh
       // diarize() into a new empty segment buffer, or uses getClusterEmbeddings.

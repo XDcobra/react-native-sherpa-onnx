@@ -25,6 +25,8 @@ export const DOWNLOAD_ERROR_CODES = {
  * source-contract codes (`DOWNLOAD_ERROR_CODES` above stays the frozen set of `DownloadError`).
  */
 export const DownloadTaskErrorCode = {
+  /** Some files of the model failed to download: the retry downloads only those. */
+  ASSETS_INCOMPLETE: 'DOWNLOAD_ASSETS_INCOMPLETE',
   CANCEL_FAILED: 'DOWNLOAD_CANCEL_FAILED',
   CHECKSUM_FAILED: 'DOWNLOAD_CHECKSUM_FAILED',
   CHECKSUM_MISMATCH: 'DOWNLOAD_CHECKSUM_MISMATCH',
@@ -61,7 +63,8 @@ export class DownloadError extends Error {
     message: string,
     metadata?: DownloadErrorMetadata
   ) {
-    super(message);
+    // `CODE: detail`, like every coded error (the prefix is not added twice).
+    super(sdkError(code, message).message);
     this.name = 'DownloadError';
     this.code = code;
     this.source = metadata?.source;
@@ -90,10 +93,12 @@ export function nativeDownloadFailure(
   error: unknown,
   errorCode: unknown
 ): SdkError {
-  return sdkError(
+  const code =
     typeof errorCode === 'string' && errorCode.length > 0
       ? errorCode
-      : DownloadTaskErrorCode.INTERNAL_ERROR,
+      : DownloadTaskErrorCode.INTERNAL_ERROR;
+  return sdkError(
+    code,
     typeof error === 'string' ? error : String(errorCode ?? error)
   );
 }

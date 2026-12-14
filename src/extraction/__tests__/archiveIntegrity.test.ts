@@ -58,7 +58,8 @@ describe('probeArchiveIntegrity (JS → native)', () => {
     await expect(probeArchiveIntegrity('/tmp/a.tar.zst')).rejects.toMatchObject(
       {
         code: DOWNLOAD_ERROR_CODES.INTEGRITY_TRUNCATED,
-        message: 'Archive is truncated (10/99 bytes)',
+        message:
+          'DOWNLOAD_INTEGRITY_TRUNCATED: Archive is truncated (10/99 bytes)',
       }
     );
   });

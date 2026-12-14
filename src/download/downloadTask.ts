@@ -713,7 +713,7 @@ async function downloadModelOnce(
           'utf8'
         );
         throw sdkError(
-          DownloadTaskErrorCode.FILES_MISSING,
+          DownloadTaskErrorCode.ASSETS_INCOMPLETE,
           `Download incomplete: ${failedIndices.size} file(s) failed. Tap retry to download only failed files.`
         );
       }
@@ -729,7 +729,7 @@ async function downloadModelOnce(
       // Failed files keep the temp dir and the state, so a retry downloads only those.
       if (
         (error as { code?: unknown } | null)?.code ===
-        DownloadTaskErrorCode.FILES_MISSING
+        DownloadTaskErrorCode.ASSETS_INCOMPLETE
       ) {
         throw error;
       }

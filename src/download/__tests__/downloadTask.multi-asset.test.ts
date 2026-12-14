@@ -481,7 +481,10 @@ describe('downloadTask multi-asset folder flow', () => {
 
     await expect(
       downloadModel(category, modelId, { source: sourceId })
-    ).rejects.toThrow('Download incomplete: 1 file(s) failed');
+    ).rejects.toMatchObject({
+      code: 'DOWNLOAD_ASSETS_INCOMPLETE',
+      message: expect.stringContaining('Download incomplete: 1 file(s) failed'),
+    });
 
     const rawState = mockFsEntries.get(statePath);
     expect(rawState?.type).toBe('file');

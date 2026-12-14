@@ -40,7 +40,7 @@ export type SdkErrorExtras = {
   cause?: unknown;
   /** Native details, see {@link SdkError.userInfo}. */
   userInfo?: SdkError['userInfo'];
-  /** Extra fields copied onto the error (for example a pipeline `completion`). */
+  /** Extra fields copied onto the error (for example a pipeline `completion`); `code` and `message` are ignored. */
   assign?: Record<string, unknown>;
 };
 
@@ -62,7 +62,14 @@ export function sdkError(
       (err as Error & { cause?: unknown }).cause = extras.cause;
     }
     if (extras.userInfo !== undefined) err.userInfo = extras.userInfo;
-    if (extras.assign) Object.assign(err, extras.assign);
+    if (extras.assign) {
+      // The code and the message are the contract of the error: extras never replace them.
+      for (const [key, value] of Object.entries(extras.assign)) {
+        if (key !== 'code' && key !== 'message') {
+          (err as unknown as Record<string, unknown>)[key] = value;
+        }
+      }
+    }
   }
   return err;
 }

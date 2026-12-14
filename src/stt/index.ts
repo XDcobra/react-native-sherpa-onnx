@@ -581,7 +581,8 @@ export async function createStt(
           'STT segmented transcription failed';
         const failedCode = orchestrated.failedSegment?.code;
         // Keep the native rejection code on the thrown error, as a native rejection has it.
-        throw sdkError(failedCode ?? SttErrorCode.TRANSCRIBE_FAILED, message);
+        const code = failedCode ?? SttErrorCode.TRANSCRIBE_FAILED;
+        throw sdkError(code, message);
       }
 
       let linkMap = batchOptions?.linkMap;
