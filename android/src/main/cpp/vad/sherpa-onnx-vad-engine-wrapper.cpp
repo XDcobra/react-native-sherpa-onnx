@@ -1,5 +1,7 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 
+#include "sherpa-onnx-model-detect.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -53,13 +55,16 @@ class VadEngineWrapper::Impl {
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
-    if (config.modelType != "silero_vad" && config.modelType != "ten_vad") {
+    // One parse of the model type at the entry (the model kind table rule); the canonical string
+    // is used from here on.
+    const VadModelKind kind = ParseVadModelType(config.modelType);
+    if (kind == VadModelKind::kUnknown) {
       out.error = "modelType must be silero_vad or ten_vad";
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
 
-    modelType_ = config.modelType;
+    modelType_ = VadModelKindToString(kind);
     modelPath_ = config.modelPath;
     provider_ = config.provider.empty() ? "cpu" : config.provider;
     requestedProvider_ = provider_;

@@ -1,5 +1,6 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 #include "../ort/OomInjection.h"
+#include "sherpa-onnx-model-detect.h"
 
 #include <cstdio>
 #include <cstring>
@@ -48,13 +49,16 @@ class AudioTaggingWrapper::Impl {
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
-    if (modelType != "ced" && modelType != "zipformer") {
+    // One parse of the model type at the entry (the model kind table rule); the canonical string
+    // is used from here on.
+    const AudioTaggingModelKind kind = ParseAudioTaggingModelType(modelType);
+    if (kind == AudioTaggingModelKind::kUnknown) {
       out.error = "modelType must be ced or zipformer";
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
 
-    modelType_ = modelType;
+    modelType_ = AudioTaggingModelKindToString(kind);
     modelPath_ = modelPath;
     labelsPath_ = labelsPath;
     provider_ = provider.empty() ? "cpu" : provider;

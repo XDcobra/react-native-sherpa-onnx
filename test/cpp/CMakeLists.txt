@@ -484,6 +484,7 @@ add_executable(diarization_core_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
 )
 target_include_directories(diarization_core_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
   "${DIARIZATION_CORE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
@@ -1270,6 +1271,7 @@ add_executable(segengine_host_test
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
 )
 target_include_directories(segengine_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
   "${SEGMENTBUFFER_CPP_ROOT}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}"
   "${TEXTBUFFER_CPP_ROOT_SEG}"
@@ -3032,9 +3034,11 @@ target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
 
 # OcrTypes.h (OcrLoadOptions.paths) names the OcrModelPaths of sherpa-onnx-model-detect.h, the one
-# type of the OCR detect result and custom init; every OCR host test sees its folder.
+# type of the OCR detect result and custom init; every OCR host test sees its folder. The VAD and
+# audio tagging engine wrappers parse their model type with the same kind tables.
 foreach(_ocr_target ocr_instruction_host_test ppocr_host_test ocr_backend_load_host_test
-                    doctr_host_test doc_vlm_host_test nemotron_parse_host_test paddleocr_vl_host_test)
+                    doctr_host_test doc_vlm_host_test nemotron_parse_host_test paddleocr_vl_host_test
+                    audio_tagging_host_test vad_host_test native_run_exception_test)
   if(TARGET ${_ocr_target})
     target_include_directories(${_ocr_target} PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common")

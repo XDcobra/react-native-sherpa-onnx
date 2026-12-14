@@ -172,6 +172,20 @@ TEST(VadHost, InitRejectsBadModelType) {
   EXPECT_FALSE(vad.isInitialized());
 }
 
+TEST(VadHost, InitReadsTheModelTypeWithTheKindTableRule) {
+  // Mixed case and spacing pass the type check (the failure is the missing file); a wrong type
+  // keeps its own message.
+  for (const char* type : {"SILERO_VAD", " Ten_Vad "}) {
+    sherpaonnx::VadEngineWrapper vad;
+    const auto r = vad.initialize(MakeConfig(type, "/no/such/vad.onnx"));
+    EXPECT_FALSE(r.success) << type;
+    EXPECT_EQ(r.error.find("modelType must be"), std::string::npos) << type << ": " << r.error;
+  }
+  sherpaonnx::VadEngineWrapper vad;
+  const auto bad = vad.initialize(MakeConfig("whisper", "/no/such/vad.onnx"));
+  EXPECT_NE(bad.error.find("modelType must be"), std::string::npos);
+}
+
 TEST(VadHost, InitRejectsMissingFile) {
   sherpaonnx::VadEngineWrapper vad;
   const auto r =

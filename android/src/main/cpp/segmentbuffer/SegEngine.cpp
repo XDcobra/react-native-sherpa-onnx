@@ -9,6 +9,7 @@
 #include "pyannote-segmentation-session.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #endif
+#include "sherpa-onnx-model-detect.h"
 #include "../common/BufAccess.h"
 #include "../common/LiveStartCodes.h"
 #include "../ort/NativeRunGuard.h"
@@ -598,11 +599,13 @@ bool seg_init_vad_runtime(const std::shared_ptr<SegEngine> &engine, int sampleRa
     }
     return false;
   }
-  const std::string &mt = engine->policy.modelType;
-  if (mt != "silero_vad" && mt != "ten_vad") {
+  // The model kind table is the one parse rule (trimmed, case-insensitive, aliases).
+  const sherpaonnx::VadModelKind vadKind = sherpaonnx::ParseVadModelType(engine->policy.modelType);
+  if (vadKind == sherpaonnx::VadModelKind::kUnknown) {
     if (errorOut) *errorOut = "speech_vad_model requires modelType silero_vad or ten_vad";
     return false;
   }
+  const std::string mt = sherpaonnx::VadModelKindToString(vadKind);
 
 #if defined(SHERPA_SEG_ENGINE_STUB_INFERENCE)
   if (errorOut) *errorOut = "speech_vad_model runtime is unavailable";

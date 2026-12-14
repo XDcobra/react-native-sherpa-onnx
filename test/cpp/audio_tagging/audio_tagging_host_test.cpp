@@ -63,6 +63,16 @@ TEST(AudioTaggingHost, InitRejectsBadModelType) {
   EXPECT_FALSE(tagger.isInitialized());
 }
 
+TEST(AudioTaggingHost, InitReadsTheModelTypeWithTheKindTableRule) {
+  for (const char* type : {"CED", " Zipformer "}) {
+    sherpaonnx::AudioTaggingWrapper tagger;
+    const auto r = tagger.initialize(type, "/no/such/model.onnx", "/no/such/labels.txt", 5, 1,
+                                     "cpu", false);
+    EXPECT_FALSE(r.success) << type;
+    EXPECT_EQ(r.error.find("modelType must be"), std::string::npos) << type << ": " << r.error;
+  }
+}
+
 TEST(AudioTaggingHost, InitRejectsMissingFiles) {
   sherpaonnx::AudioTaggingWrapper tagger;
   const auto r = tagger.initialize(

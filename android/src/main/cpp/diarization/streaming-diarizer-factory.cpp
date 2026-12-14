@@ -1,31 +1,21 @@
 #include "streaming-diarizer-factory.h"
 
+#include "sherpa-onnx-model-detect.h"
 #include "sortformer-streaming-model.h"
 
-#include <algorithm>
-#include <cctype>
+#include <stdexcept>
 
 namespace sherpaonnx::diarization {
-namespace {
-
-std::string CanonicalStreamingType(std::string type) {
-  std::transform(type.begin(), type.end(), type.begin(),
-                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  std::replace(type.begin(), type.end(), '-', '_');
-  if (type.empty() || type == "auto" || type == "nemotron" ||
-      type == "nemotron3" || type == "nemotron_3") {
-    return "sortformer";
-  }
-  return type;
-}
-
-}  // namespace
 
 std::unique_ptr<IStreamingDiarizer> CreateStreamingDiarizer(
     const std::string& model_type) {
-  const std::string type = CanonicalStreamingType(model_type);
-  // Nemotron-3 and Sortformer v2.1 share SortformerStreamingModel.
-  (void)type;
+  // The model kind table is the one parse rule (trimmed, case-insensitive, "auto" sentinel).
+  // Sortformer is the only streaming contract: Nemotron-3 and Sortformer v2.1 share
+  // SortformerStreamingModel.
+  if (!model_kinds::IsAutoModelType(model_type) &&
+      ParseDiarizationModelType(model_type) != DiarizationModelKind::kSortformer) {
+    throw std::invalid_argument("Unsupported streaming diarization modelType: " + model_type);
+  }
   return std::make_unique<SortformerStreamingModel>();
 }
 
