@@ -1,6 +1,6 @@
 import { AlignmentErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import {
   getOfflineSegmentBufferSegments,
@@ -228,7 +228,7 @@ export async function runAlignTextToAudio(
   }
 
   const textInBufferId = resolvePipelineTextBufferId(textIn);
-  const audioInBufferId = resolvePipelineAudioBufferId(audioIn);
+  const audioInBufferId = resolveOfflineRunAudioBufferId(audioIn);
   const segmentOutBufferId = resolveOfflineSegmentBufferId(segmentOut);
 
   const nativeOptions = buildNativeOptions(options);

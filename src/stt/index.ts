@@ -8,6 +8,7 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
+  resolveOfflineRunAudioBufferId,
 } from '../audiobuffer';
 import {
   getOfflineTextBufferTextSlice,
@@ -215,7 +216,7 @@ function normalizeOfflineBufferInput(
   buffer: OfflineAudioBufferRef | OfflineBufferHandle | string
 ): string {
   const rawId = typeof buffer === 'string' ? buffer : buffer.bufferId;
-  return resolvePipelineAudioBufferId(rawId);
+  return resolveOfflineRunAudioBufferId(rawId);
 }
 
 /**

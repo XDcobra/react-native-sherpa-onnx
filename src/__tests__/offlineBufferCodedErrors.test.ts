@@ -411,4 +411,64 @@ describe('one rejection and no JS pre-check for the offline run preflight', () =
       expect(rows).toContain(call);
     }
   });
+
+  /**
+   * The TypeScript wrappers of an offline run judge neither the kind nor the existence of the
+   * audio buffer: only the argument shape (a non-empty id string or a ref) is checked, and the id
+   * goes to the native preflight, which answers `<MODULE>_BUFFER_KIND_MISMATCH` / `_BUFFER_NOT_FOUND`.
+   */
+  describe('the offline run wrappers leave kind and existence to the native preflight', () => {
+    const wrappers: Array<[string, string]> = [
+      ['src/stt/index.ts', 'function normalizeOfflineBufferInput('],
+      ['src/language-identification/createLanguageId.ts', 'const identifyImpl'],
+      ['src/audio-tagging/createAudioTagging.ts', 'let audioBufferId: string;'],
+      ['src/speaker-identification/index.ts', 'async identify('],
+      ['src/enhancement/index.ts', 'const startedAtMs = Date.now();'],
+      ['src/separation/index.ts', '      const numStems = await'],
+      ['src/diarization/index.ts', 'async diarize('],
+      ['src/vad/engine.ts', 'async process('],
+      ['src/alignment/alignTextToAudio.ts', 'const textInBufferId ='],
+      ['src/tts/index.ts', 'const audioOutId = '],
+    ];
+
+    it.each(wrappers)(
+      '%s resolves the offline audio id by shape only',
+      (file, anchor) => {
+        const src = read(file);
+        const from = src.indexOf(anchor);
+        expect(from).toBeGreaterThanOrEqual(0);
+        const body = src.slice(from, from + 1800);
+        expect(body).toContain('resolveOfflineRunAudioBufferId(');
+        expect(body).not.toContain('resolvePipelineAudioBufferId(');
+      }
+    );
+
+    it('the shape resolver has no id pattern and no lookup', () => {
+      const src = read('src/audiobuffer/index.ts');
+      const from = src.indexOf('function resolveOfflineRunAudioBufferId(');
+      expect(from).toBeGreaterThanOrEqual(0);
+      const body = src.slice(
+        from,
+        src.indexOf('function getFloat32ArrayBuffer(')
+      );
+      expect(body).not.toMatch(
+        /_PATTERN|startsWith|getPipelineAudioBufferInfo|NativeSherpaOnnx/
+      );
+    });
+
+    it('diarization and VAD make no audio kind or existence lookup of their own before the run', () => {
+      const diarize = read('src/diarization/index.ts');
+      const diarizeBody = diarize.slice(
+        diarize.indexOf('async diarize('),
+        diarize.indexOf('async diarize(') + 1500
+      );
+      expect(diarizeBody).not.toContain('getPipelineAudioBufferInfo(');
+      expect(diarizeBody).not.toContain('offlinePcmBuffer');
+      // VAD reads the channel count of a buffer it can read; a failing lookup falls through.
+      const vad = read('src/vad/engine.ts');
+      expect(vad).toMatch(
+        /getPipelineAudioBufferInfo\(\s*audioInBufferId\s*\)\.catch\(/
+      );
+    });
+  });
 });

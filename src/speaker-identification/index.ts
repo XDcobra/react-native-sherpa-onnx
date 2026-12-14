@@ -5,7 +5,7 @@ import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import {
   appendLiveSegment,
   createEmptyLiveSegmentBuffer,
@@ -381,7 +381,7 @@ export async function createSpeakerIdentification(
         );
       }
       const audioBufferIds = buffers.map((buffer) =>
-        resolvePipelineAudioBufferId(buffer)
+        resolveOfflineRunAudioBufferId(buffer)
       );
       const result = await SherpaOnnx.enrollSpeakerOffline(
         engine.instanceId,
@@ -407,7 +407,7 @@ export async function createSpeakerIdentification(
       guard();
       assertSegmentOptions(segmentOptions);
       const signal = segmentOptions?.signal;
-      const audioBufferId = resolvePipelineAudioBufferId(audioIn);
+      const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
       resolveOfflineSegmentBufferId(segmentsIn);
       throwIfOrchestrationAborted(signal);
       const spans = collectSpeechSpans(
@@ -496,7 +496,7 @@ export async function createSpeakerIdentification(
       thresholdOptions?: SpeakerIdentificationIdentifyOptions
     ): Promise<SpeakerIdentificationIdentifyResult> {
       guard();
-      const bufferId = resolvePipelineAudioBufferId(audio);
+      const bufferId = resolveOfflineRunAudioBufferId(audio);
       const threshold = resolveThreshold(thresholdOptions);
       const signal = thresholdOptions?.signal;
       const result =
@@ -559,7 +559,7 @@ export async function createSpeakerIdentification(
     ): Promise<SpeakerIdentificationLabelResult> {
       guard();
       assertLabelOptions(segmentOptions);
-      const audioBufferId = resolvePipelineAudioBufferId(audioIn);
+      const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
       const segmentsInId = resolveOfflineSegmentBufferId(segmentsIn);
       const segmentsOutId = resolveOfflineSegmentBufferId(segmentsOut);
       const threshold = resolveThreshold(segmentOptions);
@@ -697,7 +697,7 @@ export async function createSpeakerIdentification(
       const result = await SherpaOnnx.verifySpeakerOffline(
         engine.instanceId,
         manager.managerId,
-        resolvePipelineAudioBufferId(audio),
+        resolveOfflineRunAudioBufferId(audio),
         name,
         resolveThreshold(thresholdOptions),
         null,
@@ -714,7 +714,7 @@ export async function createSpeakerIdentification(
       guard();
       assertVerifyOptions(verifyOptions);
       const signal = verifyOptions?.signal;
-      const audioBufferId = resolvePipelineAudioBufferId(audioIn);
+      const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
       resolveOfflineSegmentBufferId(segmentsIn);
       const threshold = resolveThreshold(verifyOptions);
       throwIfOrchestrationAborted(signal);

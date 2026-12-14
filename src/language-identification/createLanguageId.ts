@@ -2,7 +2,7 @@ import { createEngineLifecycle } from '../engine/engineLifecycle';
 import SherpaOnnx, {
   type LanguageIdProcessNativeResult,
 } from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   LiveAudioBufferIdSource,
@@ -136,7 +136,7 @@ export async function createLanguageId(
 
     let audioBufferId: string;
     try {
-      audioBufferId = resolvePipelineAudioBufferId(audioOrLive);
+      audioBufferId = resolveOfflineRunAudioBufferId(audioOrLive);
     } catch (e: any) {
       throw sdkError(
         LanguageIdErrorCode.INVALID_ARGUMENT,

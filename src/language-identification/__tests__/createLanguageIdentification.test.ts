@@ -240,8 +240,20 @@ describe('createLanguageId', () => {
       await expect(
         engine.identify('live_33333333-3333-3333-3333-333333333333' as any)
       ).rejects.toThrow(LanguageIdErrorCode.INVALID_ARGUMENT);
-      await expect(engine.identify('not_even_an_id' as any)).rejects.toThrow(
+      await expect(engine.identify('' as any)).rejects.toThrow(
         LanguageIdErrorCode.INVALID_ARGUMENT
+      );
+    });
+
+    it('passes an id of any form to the native preflight, which names its kind and existence', async () => {
+      await engine.identify(
+        'txt_off_44444444-4444-4444-4444-444444444444' as any
+      );
+      expect(SherpaOnnx.identifyLanguageOffline).toHaveBeenCalledWith(
+        engine.instanceId,
+        'txt_off_44444444-4444-4444-4444-444444444444',
+        null,
+        null
       );
     });
 

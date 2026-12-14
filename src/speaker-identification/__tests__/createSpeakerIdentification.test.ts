@@ -40,6 +40,7 @@ jest.mock('../../audiobuffer', () => ({
   })),
   releasePipelineAudioBuffer: jest.fn(async () => undefined),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
+  resolveOfflineRunAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../../segmentbuffer', () => ({

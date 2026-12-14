@@ -41,6 +41,11 @@ jest.mock('../../audiobuffer', () => ({
     if (source?.id) return source.id;
     throw new Error('invalid buffer source');
   }),
+  resolveOfflineRunAudioBufferId: jest.fn((source: any) => {
+    if (typeof source === 'string') return source;
+    if (source?.id) return source.id;
+    throw new Error('invalid buffer source');
+  }),
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';

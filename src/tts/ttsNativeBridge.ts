@@ -12,7 +12,7 @@ import type {
 } from './types';
 import { encodeProviderRequest } from '../provider';
 import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
@@ -303,7 +303,7 @@ export function toNativeSynthesisOptions(
   }
   if (options.voiceClone != null) {
     const vc = options.voiceClone;
-    const refBufferId = resolvePipelineAudioBufferId(
+    const refBufferId = resolveOfflineRunAudioBufferId(
       vc.referenceAudio as OfflineAudioBufferIdSource
     );
     out.referenceAudioBufferId = refBufferId;

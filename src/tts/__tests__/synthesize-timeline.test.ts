@@ -30,6 +30,9 @@ jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((value: any) =>
     typeof value === 'string' ? value : value?.bufferId ?? String(value)
   ),
+  resolveOfflineRunAudioBufferId: jest.fn((value: any) =>
+    typeof value === 'string' ? value : value?.bufferId ?? String(value)
+  ),
   releasePipelineAudioBuffer: jest.fn(async () => undefined),
   getPipelineAudioBufferInfo: jest.fn(),
 }));

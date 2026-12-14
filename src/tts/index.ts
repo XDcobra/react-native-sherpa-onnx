@@ -47,6 +47,7 @@ import {
   liveAudioNotifyToSpeechSegment,
   releasePipelineAudioBuffer,
   resolvePipelineAudioBufferId,
+  resolveOfflineRunAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
 import {
@@ -137,7 +138,7 @@ function toNativeOfflineLivePipelineOptions(
   }
   if (options.voiceClone != null) {
     const vc = options.voiceClone;
-    out.referenceAudioBufferId = resolvePipelineAudioBufferId(
+    out.referenceAudioBufferId = resolveOfflineRunAudioBufferId(
       vc.referenceAudio
     );
     if (vc.kind === 'zipvoice') {
@@ -559,7 +560,7 @@ export async function createTts(
       const textInId = resolvePipelineTextBufferId(
         textIn as OfflineTextBufferRef | OfflineTextBufferHandle
       );
-      const audioOutId = resolvePipelineAudioBufferId(
+      const audioOutId = resolveOfflineRunAudioBufferId(
         audioOut as OfflineAudioBufferRef | OfflineBufferHandle
       );
 

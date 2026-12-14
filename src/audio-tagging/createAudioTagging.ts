@@ -1,6 +1,6 @@
 import { createEngineLifecycle } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   LiveAudioBufferIdSource,
@@ -154,7 +154,7 @@ export async function createAudioTagging(
 
     let audioBufferId: string;
     try {
-      audioBufferId = resolvePipelineAudioBufferId(audioOrLive);
+      audioBufferId = resolveOfflineRunAudioBufferId(audioOrLive);
     } catch (e: any) {
       throw sdkError(
         AudioTaggingErrorCode.INVALID_ARGUMENT,

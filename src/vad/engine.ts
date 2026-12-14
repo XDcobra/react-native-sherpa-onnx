@@ -25,7 +25,7 @@ import {
   getOfflineAudioBufferSamplesSlice,
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
-  resolvePipelineAudioBufferId,
+  resolveOfflineRunAudioBufferId,
 } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { monoInputError } from '../pipeline/monoInput';
@@ -313,7 +313,7 @@ export async function createStreamingVad(
       input: VadLiveProcessInput | VadOfflineProcessInput
     ): Promise<VadPipelineHandle | VadOfflineResult> {
       ensureUsable();
-      const audioInBufferId = resolvePipelineAudioBufferId(input.audioIn);
+      const audioInBufferId = resolveOfflineRunAudioBufferId(input.audioIn);
       const segmentOutBufferId = resolvePipelineSegmentBufferId(
         input.segmentOut
       );
@@ -571,10 +571,15 @@ export async function createStreamingVad(
       const signal = offlineOptions.signal;
       throwIfOrchestrationAborted(signal);
 
-      const monoError = monoInputError(
-        await getPipelineAudioBufferInfo(audioInBufferId),
-        'offline VAD'
+      // Only a buffer that can be read is judged for its channel count: a missing one or one of
+      // another kind is answered by the native preflight (VAD_BUFFER_NOT_FOUND / _KIND_MISMATCH).
+      const audioInfo = await getPipelineAudioBufferInfo(audioInBufferId).catch(
+        () => undefined
       );
+      const monoError =
+        audioInfo != null
+          ? monoInputError(audioInfo, 'offline VAD')
+          : undefined;
       if (monoError) {
         throw sdkError('AUDIO_INVALID_ARGUMENT', monoError);
       }

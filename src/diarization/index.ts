@@ -11,10 +11,7 @@ import {
 } from '../engine/engineLifecycle';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import {
-  getPipelineAudioBufferInfo,
-  resolvePipelineAudioBufferId,
-} from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import {
   getPipelineSegmentBufferInfo,
   resolveOfflineSegmentBufferId,
@@ -356,16 +353,9 @@ export async function createDiarization(
       }
 
       const startedAtMs = Date.now();
-      const audioInBufferId = resolvePipelineAudioBufferId(audioIn);
+      const audioInBufferId = resolveOfflineRunAudioBufferId(audioIn);
       const segmentOutBufferId = resolveOfflineSegmentBufferId(segmentOut);
 
-      const audioInfo = await getPipelineAudioBufferInfo(audioInBufferId);
-      if (audioInfo.kind !== 'offlinePcmBuffer') {
-        throw sdkError(
-          DiarizationErrorCode.INVALID_ARGUMENT,
-          `audioIn must be an offline audio buffer`
-        );
-      }
       const segmentOutInfo = asOfflineSegmentBufferInfo(
         await getPipelineSegmentBufferInfo(segmentOutBufferId),
         'segmentOut'

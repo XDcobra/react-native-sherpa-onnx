@@ -22,6 +22,7 @@ import {
   liveAudioNotifyToSpeechSegment,
   releasePipelineAudioBuffer,
   resolvePipelineAudioBufferId,
+  resolveOfflineRunAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
 import type {
@@ -314,10 +315,10 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
       }
 
       const startedAtMs = Date.now();
-      const inId = resolvePipelineAudioBufferId(
+      const inId = resolveOfflineRunAudioBufferId(
         audioIn as OfflineAudioBufferIdSource
       );
-      const outId = resolvePipelineAudioBufferId(
+      const outId = resolveOfflineRunAudioBufferId(
         audioOut as OfflineAudioBufferIdSource
       );
 

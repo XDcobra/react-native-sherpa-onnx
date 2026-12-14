@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { segmentOfflineBuffer } from '../segment';
@@ -142,7 +142,7 @@ export async function runOfflineLanguageIdSegmentation(
   audioIn: OfflineAudioBufferIdSource,
   options?: LanguageIdOptions
 ): Promise<SegmentedLanguageIdResult> {
-  const audioBufferId = resolvePipelineAudioBufferId(audioIn);
+  const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
   const segmentation = validateSegmentationConfig({
     mode: options?.segmentation?.mode,
     policy: options?.segmentation?.policy,
@@ -333,7 +333,7 @@ export async function runOfflineLanguageIdLabeling(
   segmentsOut: OfflineSegmentBufferIdSource,
   options?: LanguageIdLabelOptions
 ): Promise<LanguageIdLabelResult> {
-  const audioBufferId = resolvePipelineAudioBufferId(audioIn);
+  const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
   const segmentsInId = resolveOfflineSegmentBufferId(segmentsIn);
   const segmentsOutId = resolveOfflineSegmentBufferId(segmentsOut);
   const signal = options?.signal;

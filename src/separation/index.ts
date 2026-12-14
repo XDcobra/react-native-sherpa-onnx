@@ -27,6 +27,7 @@ import {
   getPipelineAudioBufferInfo,
   liveAudioNotifyToSpeechSegment,
   resolvePipelineAudioBufferId,
+  resolveOfflineRunAudioBufferId,
   releasePipelineAudioBuffer,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
@@ -339,9 +340,9 @@ export async function createSeparation(
         );
       }
 
-      const inId = resolvePipelineAudioBufferId(audioIn);
+      const inId = resolveOfflineRunAudioBufferId(audioIn);
       for (const out of audioOuts) {
-        resolvePipelineAudioBufferId(out);
+        resolveOfflineRunAudioBufferId(out);
       }
 
       if (mode !== 'off') {
