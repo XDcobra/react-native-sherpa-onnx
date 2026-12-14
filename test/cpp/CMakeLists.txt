@@ -95,7 +95,9 @@ add_executable(model_detect_test
   # The shared TTS init (rows, envelope, detect + lexicon + acceptsText per model family) and the
   # per-call generation options (scalars, lang / extra, silence scale, model type policy).
   "${CMAKE_CURRENT_SOURCE_DIR}/tts/tts_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/tts/tts_generation_options_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-init.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-generation-options.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}

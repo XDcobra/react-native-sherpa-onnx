@@ -810,3 +810,161 @@ TEST(SttRegistries, ThreadedUsesAndReinitsNeverShareAReleasedEngine) {
   EXPECT_GT(uses.load(), 0);
   EXPECT_LE(FakeEngine::loadedNow.load(), 1);
 }
+
+// ---- TTS registry usage ----------------------------------------------------------------------
+// The TTS bridges (JNI, ObjC++) use one registry for the batch synthesis, the streaming run, the
+// live pipeline and updateTtsParams: a run holds a lease for its whole duration, a live pipeline
+// one lease for its run, an update copies the running config under a lease and then re-inits.
+
+// A batch synthesis (one lease for the whole run) makes a re-init or destroy wait for it; a run
+// that outlasts the drain wait makes both answer busy and the engine answers on.
+TEST(TtsRegistry, AGenerationRunHoldsItsLeaseForTheWholeRun) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(300));
+  ASSERT_EQ(reg.reinit("tts", Load("big")), SoRegistryStatus::kOk);
+  std::atomic<bool> running{false};
+  std::atomic<bool> finish{false};
+  std::atomic<bool> usedWhileReleasing{false};
+  std::thread run([&] {
+    Registry::Lease lease = reg.acquire("tts");
+    ASSERT_TRUE(lease);
+    running = true;
+    while (!finish.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    usedWhileReleasing = lease->loaded;
+  });
+  while (!running.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  // Busy: the run outlasts the drain wait, nothing is released, the engine still answers.
+  EXPECT_EQ(reg.reinit("tts", Load("next")), SoRegistryStatus::kBusy);
+  EXPECT_EQ(reg.remove("tts"), SoRegistryStatus::kBusy);
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 1);
+  EXPECT_EQ(reg.acquire("tts")->tag, "big");
+  // A run that ends within the wait: the re-init waits for it, never frees the engine under it.
+  std::thread ender([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    finish = true;
+  });
+  EXPECT_EQ(reg.reinit("tts", Load("next")), SoRegistryStatus::kOk);
+  ender.join();
+  run.join();
+  EXPECT_TRUE(usedWhileReleasing.load());
+  EXPECT_EQ(reg.acquire("tts")->tag, "next");
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 1);
+}
+
+// The live pipeline of an id holds one lease for its run and ends when the quiesce hook says so;
+// the segments in between acquire nothing more (the pipeline lease covers them).
+TEST(TtsRegistry, ALivePipelineHoldsOneLeasePerRun) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("tts", Load("one")), SoRegistryStatus::kOk);
+  std::atomic<bool> stop{false};
+  std::atomic<int> segments{0};
+  std::thread pipeline([&] {
+    Registry::Lease run = reg.acquire("tts");
+    ASSERT_TRUE(run);
+    while (!stop.load()) {
+      EXPECT_TRUE(run->loaded);
+      ++segments;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  });
+  while (segments.load() < 3) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  EXPECT_EQ(reg.reinit("tts", Load("two"), [&] { stop = true; }), SoRegistryStatus::kOk);
+  pipeline.join();
+  EXPECT_EQ(reg.acquire("tts")->tag, "two");
+  // Destroy stops the pipeline the same way and answers ok; a second destroy of the id is unknown.
+  std::atomic<bool> stop2{false};
+  std::thread again([&] {
+    Registry::Lease run = reg.acquire("tts");
+    while (!stop2.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  EXPECT_EQ(reg.remove("tts", [&] { stop2 = true; }), SoRegistryStatus::kOk);
+  again.join();
+  EXPECT_EQ(reg.remove("tts"), SoRegistryStatus::kNotFound);
+}
+
+// updateTtsParams: the running config is copied under a lease, the lease is dropped, then the
+// re-init drains and reloads. A failed load leaves every use "no usable engine" until the next init.
+TEST(TtsRegistry, UpdateCopiesTheConfigThenReinitsAndAFailedLoadLeavesNoEngine) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("tts", Load("noise=0.3")), SoRegistryStatus::kOk);
+  std::string running;
+  {
+    Registry::Lease lease = reg.acquire("tts");
+    ASSERT_TRUE(lease);
+    running = lease->tag;
+  }  // the lease ends before the re-init, which would wait for it
+  EXPECT_EQ(reg.reinit("tts", Load((running + ",length=1.2").c_str())), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.acquire("tts")->tag, "noise=0.3,length=1.2");
+  EXPECT_EQ(reg.reinit("tts", Fail()), SoRegistryStatus::kLoadFailed);
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  EXPECT_FALSE(reg.acquire("tts", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  const SoInitError e = SoRegistryError(status, "TTS", "tts");
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInstance);
+  EXPECT_NE(e.message.find("no usable TTS engine for instance 'tts'"), std::string::npos) << e.message;
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 0);  // release before load: nothing stays loaded
+  EXPECT_EQ(reg.reinit("tts", Load("again")), SoRegistryStatus::kOk);
+}
+
+// The largest models: two ids of the feature never load at the same time (peak RAM), and the
+// old model of an id is gone before its replacement loads.
+TEST(TtsRegistry, OneModelLoadsAtATimeAndTheOldOneIsReleasedFirst) {
+  FakeEngine::Reset();
+  Registry reg;
+  ASSERT_EQ(reg.reinit("a", Load("a1")), SoRegistryStatus::kOk);
+  std::atomic<int> loadedWhileLoading{-1};
+  auto first = std::async(std::launch::async, [&] {
+    return reg.reinit("a", [&](FakeEngine& e) {
+      loadedWhileLoading = FakeEngine::loadedNow.load();
+      return e.load("a2", std::chrono::milliseconds(120));
+    });
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  auto second = std::async(std::launch::async, [&] { return reg.reinit("b", Load("b1", std::chrono::milliseconds(60))); });
+  EXPECT_EQ(first.get(), SoRegistryStatus::kOk);
+  EXPECT_EQ(second.get(), SoRegistryStatus::kOk);
+  EXPECT_EQ(loadedWhileLoading.load(), 0);
+  EXPECT_EQ(FakeEngine::maxLoading.load(), 1);
+  EXPECT_EQ(FakeEngine::loadedNow.load(), 2);
+}
+
+// Generation runs, queries and updates of one id at the same time: an engine is never released
+// under a run (every run sees a loaded engine for its whole lease).
+TEST(TtsRegistry, ThreadedRunsAndUpdatesNeverShareAReleasedEngine) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(2000));
+  ASSERT_EQ(reg.reinit("tts", Load("seed")), SoRegistryStatus::kOk);
+  std::atomic<bool> stop{false};
+  std::atomic<int> runs{0};
+  std::atomic<bool> bad{false};
+  std::vector<std::thread> users;
+  for (int i = 0; i < 3; ++i) {
+    users.emplace_back([&] {
+      while (!stop.load()) {
+        Registry::Lease lease = reg.acquire("tts");
+        if (!lease) continue;  // between a release and the next publish
+        if (!lease->loaded) bad = true;
+        ++runs;
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+        if (!lease->loaded) bad = true;
+      }
+    });
+  }
+  while (runs.load() == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  for (int round = 0; round < 15; ++round) {
+    std::string tag;
+    {
+      Registry::Lease lease = reg.acquire("tts");
+      if (lease) tag = lease->tag;
+    }
+    const SoRegistryStatus s = reg.reinit("tts", Load("update", std::chrono::milliseconds(1)));
+    EXPECT_TRUE(s == SoRegistryStatus::kOk || s == SoRegistryStatus::kBusy) << round;
+  }
+  stop = true;
+  for (auto& t : users) t.join();
+  EXPECT_FALSE(bad.load());
+  EXPECT_LE(FakeEngine::loadedNow.load(), 1);
+}
