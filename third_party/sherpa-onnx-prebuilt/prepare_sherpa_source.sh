@@ -12,8 +12,8 @@
 # the build: the submodule moved past what the patch expects, or upstream already
 # contains it (delete the patch file then).
 #
-# prepare_sherpa_source also exports CFLAGS/CXXFLAGS with -DSHERPA_ONNX_THROW_ON_FATAL (patches/0003),
-# so the cmake configure of the calling script defines it; BUILD_INFO records it as defines=.
+# prepare_sherpa_source also adds add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL) (patches/0003) to the
+# scratch copy's CMakeLists.txt, so every target defines it; BUILD_INFO records it as defines=.
 #
 # After a successful prepare, write_sherpa_build_info <file> [key=value ...] records the
 # commit and the applied patches (name and sha256) in <file>, which the Gradle build and
@@ -74,9 +74,11 @@ prepare_sherpa_source() {
 
   # Every prebuilt of the SDK is built with SHERPA_ONNX_THROW_ON_FATAL (patch 0003): a fatal
   # model or QNN error then throws std::runtime_error instead of ending the process with _Exit.
-  # CMake takes CFLAGS/CXXFLAGS of the environment as the initial flags of the first configure.
-  export CFLAGS="${CFLAGS:+$CFLAGS }-DSHERPA_ONNX_THROW_ON_FATAL"
-  export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-DSHERPA_ONNX_THROW_ON_FATAL"
+  # The define is added to the scratch copy's top-level CMakeLists.txt, so it reaches every
+  # target, platform and generator (the environment's CXXFLAGS are not honoured by the toolchains).
+  perl -0pi -e 's/^(project\(.*?\)[^\n]*\n)/$1add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL)\n/m' "$work/CMakeLists.txt"
+  grep -q '^add_compile_definitions(SHERPA_ONNX_THROW_ON_FATAL)' "$work/CMakeLists.txt" \
+    || { echo "Error: could not add SHERPA_ONNX_THROW_ON_FATAL to $work/CMakeLists.txt" >&2; return 1; }
   SHERPA_BUILD_DEFINES="SHERPA_ONNX_THROW_ON_FATAL"
 }
 
