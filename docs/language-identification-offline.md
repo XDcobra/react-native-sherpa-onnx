@@ -345,6 +345,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Identify / label path failed. |
 | `LANGUAGE_ID_DESTROYED` | Call after `destroy()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
+| `SEGMENT_INVALID_STATE` | `segmentsOut` already holds segments; checked before the run, the same on both platforms. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
 | `LANGUAGE_ID_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
 | `LANGUAGE_ID_DETECT_FAILED` | `detectLanguageIdModel`: native model detection failed. |

@@ -13,8 +13,11 @@
  *  5. an audio output buffer is an offline audio buffer, exists, is in memory and is still empty
  *     (`outputNotEmpty`), the same on both platforms.
  *
- * Text and segment outputs keep their own checks after these (`buf_check_offline_text`, the
- * segment registry). src/__tests__/offlineBufferCodedErrors.test.ts keeps every row in step with
+ * 6. a segment output is an offline segment buffer (`bufferKindMismatch`), exists
+ *    (`bufferNotFound`) and is still empty (`SEGMENT_INVALID_STATE`, the code of the segment
+ *    registry's own populate, the same on both platforms): `so_check_offline_segment_out`.
+ *
+ * A text output keeps its own check after these (`buf_check_offline_text`). src/__tests__/offlineBufferCodedErrors.test.ts keeps every row in step with
  * the TypeScript error catalog.
  */
 
@@ -176,14 +179,51 @@ inline SoError so_check_offline_audio_out(const OfflineRunCodes &codes, const st
   return SoError{};
 }
 
+/** The code of a segment output that is already populated (the registry's populate uses it too). */
+inline constexpr const char *kSegmentOutNotEmptyCode = "SEGMENT_INVALID_STATE";
+
 /**
- * Steps 2-5 for a bridge that only needs the verdict before it starts (the Android helpers take
- * the view again inside the JNI run). An empty `audioInId` / `audioOutId` skips that buffer.
+ * Step 6: a segment output of the run. It must be an offline segment buffer that exists and holds
+ * no segments yet, before the run starts (a run that fills it later cannot be undone).
+ */
+inline SoError so_check_offline_segment_out(const OfflineRunCodes &codes,
+                                            const std::string &bufferId) {
+  std::shared_ptr<SegOfflineEntry> entry;
+  const BufFail fail = buf_check_offline_seg(bufferId, &entry);
+  if (fail == BufFail::KindMismatch) {
+    SoError err = so_offline_run_detail::Fail(
+        fail, codes.bufferKindMismatch,
+        "Expected an offline segment buffer, got a buffer of another kind: " + bufferId, bufferId,
+        "output");
+    err.bufferKind = so_actual_kind_name(bufferId, sobuf::BufKind::OfflineSeg);
+    return err;
+  }
+  if (fail != BufFail::None) {
+    SoError err = so_offline_run_detail::Fail(
+        BufFail::NotFound, codes.bufferNotFound, "Offline segment buffer not found: " + bufferId,
+        bufferId, "output");
+    err.bufferKind = "offlineSegment";
+    return err;
+  }
+  if (entry->populated || !entry->segments.empty()) {
+    SoError err = so_offline_run_detail::Fail(
+        BufFail::OutputNotEmpty, kSegmentOutNotEmptyCode,
+        "Offline segment buffer already populated: " + bufferId, bufferId, "output");
+    err.bufferKind = "offlineSegment";
+    return err;
+  }
+  return SoError{};
+}
+
+/**
+ * Steps 2-6 for a bridge that only needs the verdict before it starts (the Android helpers take
+ * the view again inside the JNI run). An empty `audioInId` / `audioOutId` / `segmentOutId` skips that buffer.
  */
 inline SoError so_preflight_offline_audio(const OfflineRunCodes &codes,
                                           const std::string &audioInId, int startSample,
                                           int endSampleExclusive, const std::string &audioOutId,
-                                          bool outRequireInMemory) {
+                                          bool outRequireInMemory,
+                                          const std::string &segmentOutId = std::string()) {
   if (!audioInId.empty()) {
     PaOfflineSampleView view;
     SoError err = so_acquire_offline_input(codes, audioInId, startSample, endSampleExclusive, &view);
@@ -191,6 +231,10 @@ inline SoError so_preflight_offline_audio(const OfflineRunCodes &codes,
   }
   if (!audioOutId.empty()) {
     SoError err = so_check_offline_audio_out(codes, audioOutId, outRequireInMemory);
+    if (err) return err;
+  }
+  if (!segmentOutId.empty()) {
+    SoError err = so_check_offline_segment_out(codes, segmentOutId);
     if (err) return err;
   }
   return SoError{};

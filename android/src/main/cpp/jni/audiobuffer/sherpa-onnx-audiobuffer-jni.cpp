@@ -212,13 +212,14 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLive(
 
 /**
  * The preflight of an offline feature run (common/OfflineRunCodes.h), one call before the helper
- * starts: input kind / existence / range / empty, then an audio output. Throws the module's
+ * starts: input kind / existence / range / empty, then an audio output, then a segment output. Throws the module's
  * coded error; an empty id skips that buffer.
  */
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePreflightOfflineRun(
     JNIEnv *env, jclass, jint runId, jstring audioInBufferId, jint startSample,
-    jint endSampleExclusive, jstring audioOutBufferId, jboolean outRequireInMemory) {
+    jint endSampleExclusive, jstring audioOutBufferId, jboolean outRequireInMemory,
+    jstring segmentOutBufferId) {
   const OfflineRunCodes *codes = so_offline_run_codes_for(static_cast<int>(runId));
   if (codes == nullptr) {
     sherpaonnx::JniThrowCoded(env, "AUDIO_INVALID_ARGUMENT", "Unknown offline run id");
@@ -228,7 +229,8 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePreflightOfflineRun(
                           *codes, sherpaonnx::JStringToUtf8(env, audioInBufferId),
                           static_cast<int>(startSample), static_cast<int>(endSampleExclusive),
                           sherpaonnx::JStringToUtf8(env, audioOutBufferId),
-                          outRequireInMemory == JNI_TRUE));
+                          outRequireInMemory == JNI_TRUE,
+                          sherpaonnx::JStringToUtf8(env, segmentOutBufferId)));
 }
 
 JNIEXPORT jlong JNICALL

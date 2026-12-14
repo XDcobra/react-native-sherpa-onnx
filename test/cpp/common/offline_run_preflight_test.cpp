@@ -31,6 +31,7 @@ class OfflineRunFixture : public ::testing::Test {
   }
   void TearDown() override {
     for (const auto &id : audio_) pa_release_buffer(id);
+    for (const auto &id : seg_) seg_release_buffer(id);
     std::error_code ec;
     fs::remove_all(dir_, ec);
   }
@@ -59,6 +60,7 @@ class OfflineRunFixture : public ::testing::Test {
 
   fs::path dir_;
   std::vector<std::string> audio_;
+  std::vector<std::string> seg_;
 };
 
 const OfflineRunCodes &Codes() { return so_offline_run::kEnhancement; }
@@ -202,4 +204,60 @@ TEST_F(OfflineRunFixture, TheInputIsCheckedBeforeTheOutput) {
   // A run without an output or without an input skips that buffer.
   EXPECT_FALSE(so_preflight_offline_audio(Codes(), Offline(160), -1, -1, "", false));
   EXPECT_FALSE(so_preflight_offline_audio(so_offline_run::kTts, "", -1, -1, Offline(0), true));
+}
+
+TEST_F(OfflineRunFixture, AnEmptyOfflineSegmentOutputPasses) {
+  std::string id, err;
+  ASSERT_TRUE(seg_create_empty_offline("", &id, &err)) << err;
+  seg_.push_back(id);
+  EXPECT_FALSE(so_check_offline_segment_out(so_offline_run::kVad, id));
+}
+
+TEST_F(OfflineRunFixture, APopulatedSegmentOutputIsRejectedWithTheSegmentStateCode) {
+  std::string id, err;
+  ASSERT_TRUE(seg_create_empty_offline("", &id, &err)) << err;
+  seg_.push_back(id);
+  ASSERT_TRUE(seg_offline_populate(id, {}, &err)) << err;
+  // Populated with no segments is populated too (the run filled it, even if with nothing).
+  SoError out = so_check_offline_segment_out(so_offline_run::kVad, id);
+  ASSERT_TRUE(out);
+  EXPECT_STREQ(out.code, "SEGMENT_INVALID_STATE");
+  EXPECT_EQ(out.fail, BufFail::OutputNotEmpty);
+  EXPECT_STREQ(out.bufferRole, "output");
+  EXPECT_STREQ(out.bufferKind, "offlineSegment");
+  // The same row for every module that has a segment output.
+  for (const OfflineRunCodes *row :
+       {&so_offline_run::kDiarization, &so_offline_run::kLanguageId,
+        &so_offline_run::kSpeakerEmbedding, &so_offline_run::kAlignment}) {
+    out = so_check_offline_segment_out(*row, id);
+    ASSERT_TRUE(out);
+    EXPECT_STREQ(out.code, "SEGMENT_INVALID_STATE");
+  }
+}
+
+TEST_F(OfflineRunFixture, ASegmentOutputOfAnotherKindOrMissingUsesTheModulesCodes) {
+  SoError out = so_check_offline_segment_out(so_offline_run::kVad, Offline(0));
+  ASSERT_TRUE(out);
+  EXPECT_STREQ(out.code, "VAD_BUFFER_KIND_MISMATCH");
+  EXPECT_STREQ(out.bufferKind, "offlineAudio");
+  out = so_check_offline_segment_out(so_offline_run::kVad, "seg_off_nope");
+  ASSERT_TRUE(out);
+  EXPECT_STREQ(out.code, "VAD_BUFFER_NOT_FOUND");
+}
+
+TEST_F(OfflineRunFixture, ThePreflightChecksTheSegmentOutputAfterTheAudioOutput) {
+  std::string seg, err;
+  ASSERT_TRUE(seg_create_empty_offline("", &seg, &err)) << err;
+  seg_.push_back(seg);
+  EXPECT_FALSE(so_preflight_offline_audio(so_offline_run::kVad, Offline(160), -1, -1, "", false, seg));
+  ASSERT_TRUE(seg_offline_populate(seg, {}, &err)) << err;
+  const SoError out =
+      so_preflight_offline_audio(so_offline_run::kVad, Offline(160), -1, -1, "", false, seg);
+  ASSERT_TRUE(out);
+  EXPECT_STREQ(out.code, "SEGMENT_INVALID_STATE");
+  // The input is still checked first.
+  const SoError in =
+      so_preflight_offline_audio(so_offline_run::kVad, Offline(0), -1, -1, "", false, seg);
+  ASSERT_TRUE(in);
+  EXPECT_STREQ(in.code, "VAD_BUFFER_EMPTY");
 }

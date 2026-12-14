@@ -360,9 +360,15 @@ class SherpaOnnxVadHelper(
       rejectCoded(promise, e)
       return
     }
-    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    // One shared preflight (the input: kind, existence, not empty; an offline segment output:
+    // kind, existence, still empty), the same on both platforms. A live segment output is
+    // appended to and not checked here.
     try {
-      OfflineRun.preflight(OfflineRun.VAD, audioInBufferId)
+      OfflineRun.preflight(
+        OfflineRun.VAD,
+        audioInBufferId,
+        segmentOutBufferId = if (segmentOutBufferId.startsWith("seg_live_")) "" else segmentOutBufferId,
+      )
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return

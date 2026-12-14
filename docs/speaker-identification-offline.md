@@ -488,6 +488,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID` | Malformed `SpeakerEnrollmentBundle` (version, speakers, embeddings). |
 | `SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH` | Bundle `dim` ≠ current manager dim. |
 | `SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH` | Bundle `modelKey` ≠ this SID instance's model key. |
+| `SEGMENT_INVALID_STATE` | `segmentsOut` already holds segments; checked before the run, the same on both platforms. |
 | `SEGMENT_INVALID_ARGUMENT` | Bad segment buffer id or invalid speech payload during staging. |
 | `SEGMENT_BUFFER_NOT_FOUND` | Segment In/Out or staging live buffer id missing from the segment registry. |
 | `FILEIO_*` | File / URI resolution for `FileSource` before or during detect/init. |

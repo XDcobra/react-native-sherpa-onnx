@@ -312,12 +312,11 @@ namespace {
              nil);
       return;
     }
-    if (!itOut->second->segments.empty()) {
-      reject(@"LANGUAGE_ID_INVALID_ARGUMENT",
-             [NSString stringWithFormat:@"segmentsOut must be an empty offline segment buffer: %@", segmentsOutId],
-             nil);
-      return;
-    }
+  }
+  // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise), taken
+  // outside the registry lock.
+  if (SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kLanguageId, segmentsOutIdStr), reject)) {
+    return;
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{

@@ -405,6 +405,8 @@ internal class SherpaOnnxAlignmentHelper {
           )
           return@runOnInstance
         }
+        // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise).
+        OfflineRun.preflight(OfflineRun.ALIGNMENT, "", segmentOutBufferId = segmentOutId)
 
         val normalizedMode = AlignmentOptionParsers.normalizeMode(mode)
         val normalizedGranularity = AlignmentOptionParsers.normalizeGranularity(granularity)

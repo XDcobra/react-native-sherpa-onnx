@@ -778,11 +778,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.reject(BUFFER_NOT_FOUND, "Offline segment buffer not found: $segmentsOutId")
       return
     }
-    if (segmentsOutEntry.snapshotSegments().isNotEmpty()) {
-      promise.reject(
-        INVALID_ARGUMENT,
-        "segmentsOut must be an empty offline segment buffer: $segmentsOutId"
-      )
+    // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise).
+    try {
+      OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, "", segmentOutBufferId = segmentsOutId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 

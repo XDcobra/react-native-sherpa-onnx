@@ -1154,7 +1154,7 @@ const DOC_EXTRA_TABLES: Record<string, string[]> = {
   'audiobuffer-offline.md': ['OrchestrationErrorCode'],
   'audiobuffer-streaming.md': ['DecodeErrorCode'],
   'audiomix.md': ['VideoBufferErrorCode', 'VideoPreviewErrorCode'],
-  'diarization-offline.md': ['ProviderErrorCode'],
+  'diarization-offline.md': ['PipelineSegmentErrorCode', 'ProviderErrorCode'],
   'diarization-streaming.md': ['PipelineAudioErrorCode', 'ProviderErrorCode'],
   'enhancement-offline.md': [
     'OrchestrationErrorCode',
@@ -1181,6 +1181,7 @@ const DOC_EXTRA_TABLES: Record<string, string[]> = {
   ],
   'language-identification-offline.md': [
     'OrchestrationErrorCode',
+    'PipelineSegmentErrorCode',
     'ProviderErrorCode',
   ],
   'ocr-offline.md': ['ProviderErrorCode'],
@@ -1238,6 +1239,7 @@ const DOC_EXTRA_TABLES: Record<string, string[]> = {
     'OrchestrationErrorCode',
     'PipelineAudioErrorCode',
     'PipelineErrorCode',
+    'PipelineSegmentErrorCode',
     'ProviderErrorCode',
   ],
   'videobuffer-offline.md': ['VideoPreviewErrorCode'],

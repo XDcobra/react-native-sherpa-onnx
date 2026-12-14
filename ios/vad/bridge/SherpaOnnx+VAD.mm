@@ -468,6 +468,14 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                        reject)) {
     return;
   }
+  // The segment output (an empty offline segment buffer) is checked before the run, as on
+  // Android; a live segment output is appended to.
+  if (![segmentOutBufferId hasPrefix:@"seg_live_"] &&
+      SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kVad,
+                                                    [segmentOutBufferId UTF8String] ?: ""),
+                       reject)) {
+    return;
+  }
   const int sampleRate = pcmView.sampleRate > 0 ? pcmView.sampleRate : vad.sampleRate();
   const int frameSize = vad.windowSize();
   int segmentCount = 0;

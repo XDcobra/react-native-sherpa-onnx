@@ -20,7 +20,8 @@ internal object OfflineRun {
 
   /**
    * Checks the audio input of [runId] (`audioInBufferId`, the whole buffer or a sample range) and
-   * an audio output that the run fills ([audioOutBufferId], required in memory). Throws
+   * an audio output that the run fills ([audioOutBufferId], required in memory) and an offline segment output ([segmentOutBufferId], it must exist and be
+   * empty). Throws
    * [com.sherpaonnx.errors.NativeCodedException]; an empty id skips that buffer.
    */
   fun preflight(
@@ -29,6 +30,7 @@ internal object OfflineRun {
     startSample: Int = -1,
     endSampleExclusive: Int = -1,
     audioOutBufferId: String = "",
+    segmentOutBufferId: String = "",
   ) {
     AudioBufferNative.nativePreflightOfflineRun(
       runId,
@@ -37,6 +39,7 @@ internal object OfflineRun {
       endSampleExclusive,
       audioOutBufferId,
       audioOutBufferId.isNotEmpty(),
+      segmentOutBufferId,
     )
   }
 }

@@ -505,6 +505,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         }
         outputEntry = segIt->second;
       }
+      // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise),
+      // taken outside the registry lock.
+      if (SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kAlignment, segmentOutId),
+                           reject)) {
+        return;
+      }
 
       std::string modeStr = sherpaonnx::alignment::bridge::NormalizeMode(mode);
       std::string granularityStr = sherpaonnx::alignment::bridge::NormalizeGranularity(granularity);
