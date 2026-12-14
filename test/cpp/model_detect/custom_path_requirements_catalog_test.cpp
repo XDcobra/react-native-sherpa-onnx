@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <vector>
@@ -185,27 +186,37 @@ const FieldList kTtsSupertonicFields = {
     {"voiceStyle", true, false},
 };
 
+/** The fields plus the optional QNN alternative keys (sherpa-onnx-stt-qnn.h). */
+FieldList WithQnn(FieldList fields, std::initializer_list<const char*> qnnKeys) {
+    for (const char* k : qnnKeys) fields.push_back({k, false, std::nullopt});
+    return fields;
+}
+
 }  // namespace
 
 TEST(CustomPathRequirementsCatalog, OfflineSttTransducerFamily) {
-    ExpectRequirementsMatch("stt", "transducer", kSttTransducerFields);
-    ExpectRequirementsMatch("stt", "nemo_transducer", kSttTransducerFields);
+    const FieldList withQnn = WithQnn(kSttTransducerFields, {"qnnEncoder", "qnnDecoder", "qnnJoiner"});
+    ExpectRequirementsMatch("stt", "transducer", withQnn);
+    ExpectRequirementsMatch("stt", "nemo_transducer", withQnn);
 }
 
 TEST(CustomPathRequirementsCatalog, OfflineSttCtcFamily) {
-    for (const char* modelType :
-         {"nemo_ctc", "wenet_ctc", "sense_voice", "zipformer_ctc", "ctc", "tone_ctc"}) {
+    for (const char* modelType : {"nemo_ctc", "sense_voice", "zipformer_ctc", "ctc"}) {
+        ExpectRequirementsMatch("stt", modelType, WithQnn(kSttCtcFields, {"qnnModel"}));
+    }
+    for (const char* modelType : {"wenet_ctc", "tone_ctc"}) {
         ExpectRequirementsMatch("stt", modelType, kSttCtcFields);
     }
 }
 
 TEST(CustomPathRequirementsCatalog, OfflineSttDistinctLayouts) {
-    ExpectRequirementsMatch("stt", "paraformer", kSttParaformerOfflineFields);
-    ExpectRequirementsMatch("stt", "whisper", kSttWhisperFields);
+    ExpectRequirementsMatch("stt", "paraformer",
+                            WithQnn(kSttParaformerOfflineFields, {"qnnEncoder", "qnnPredictor", "qnnDecoder"}));
+    ExpectRequirementsMatch("stt", "whisper", WithQnn(kSttWhisperFields, {"qnnEncoder", "qnnDecoder"}));
     ExpectRequirementsMatch("stt", "funasr_nano", kSttFunAsrNanoFields);
     ExpectRequirementsMatch("stt", "qwen3_asr", kSttQwen3AsrFields);
     ExpectRequirementsMatch("stt", "cohere_transcribe", kSttCohereFields);
-    ExpectRequirementsMatch("stt", "moonshine", kSttMoonshineV1Fields);
+    ExpectRequirementsMatch("stt", "moonshine", WithQnn(kSttMoonshineV1Fields, {"qnnEncoder", "qnnDecoder"}));
     ExpectRequirementsMatch("stt", "moonshine_v2", kSttMoonshineV2Fields);
     ExpectRequirementsMatch("stt", "fire_red_asr", kSttEncoderDecoderTokensFields);
     ExpectRequirementsMatch("stt", "canary", {
@@ -229,8 +240,10 @@ TEST(CustomPathRequirementsCatalog, OfflineSttDistinctLayouts) {
 }
 
 TEST(CustomPathRequirementsCatalog, StreamingSttLayouts) {
-    ExpectRequirementsMatch("stt_streaming", "transducer", kStreamingTransducerFields);
-    ExpectRequirementsMatch("stt_streaming", "nemo_transducer", kStreamingTransducerFields);
+    const FieldList transducerWithQnn =
+        WithQnn(kStreamingTransducerFields, {"qnnEncoder", "qnnDecoder", "qnnJoiner"});
+    ExpectRequirementsMatch("stt_streaming", "transducer", transducerWithQnn);
+    ExpectRequirementsMatch("stt_streaming", "nemo_transducer", transducerWithQnn);
     ExpectRequirementsMatch("stt_streaming", "paraformer", kStreamingParaformerFields);
     for (const char* modelType : {"zipformer2_ctc", "nemo_ctc", "tone_ctc"}) {
         ExpectRequirementsMatch("stt_streaming", modelType, kStreamingSingleModelFields);

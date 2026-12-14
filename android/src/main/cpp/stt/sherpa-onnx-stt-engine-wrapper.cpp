@@ -15,6 +15,7 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
+#include "sherpa-onnx-stt-qnn.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -107,6 +108,10 @@ namespace {
 // recognizer. Check the encoder first and return a coded error instead.
 bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::string& error) {
     if (kind != SttModelKind::kTransducer && kind != SttModelKind::kNemoTransducer) {
+        return true;
+    }
+    // QNN context binaries are no ONNX models: there is no metadata to check.
+    if (!paths.qnn.Empty()) {
         return true;
     }
     const auto guard =
@@ -230,6 +235,16 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
                                                 const char* logWhat) {
     SttInitializeResult result;
     result.success = false;
+
+    if (!paths.qnn.Empty()) {
+        // Before anything is created: every context binary is an existing file.
+        const std::string files = CheckSttQnnFiles(SttQnnRoles(kind), paths.qnn);
+        if (!files.empty()) {
+            result.error = "STT_INVALID_ARGUMENT: " + files;
+            LOGE("%s", result.error.c_str());
+            return result;
+        }
+    }
 
     if (!GuardOfflineTransducer(kind, paths, result.error)) {
         LOGE("%s", result.error.c_str());

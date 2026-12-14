@@ -213,6 +213,22 @@ enum class AudioTaggingModelKind {
     kCed
 };
 
+/**
+ * QNN context binaries of a speech recognizer, by role (customConfig keys qnnModel, qnnEncoder,
+ * qnnPredictor, qnnDecoder, qnnJoiner). Which roles a model kind takes, and in which order, is the
+ * one table of sherpa-onnx-stt-qnn.h. When any is set, the QNN set replaces the kind's ONNX files.
+ */
+struct SttQnnPaths {
+    std::string model;
+    std::string encoder;
+    std::string predictor;
+    std::string decoder;
+    std::string joiner;
+    bool Empty() const {
+        return model.empty() && encoder.empty() && predictor.empty() && decoder.empty() && joiner.empty();
+    }
+};
+
 struct SttModelPaths {
     std::string encoder;
     std::string decoder;
@@ -253,10 +269,14 @@ struct SttModelPaths {
     std::string fireRedDecoder;
     std::string canaryEncoder;
     std::string canaryDecoder;
+    /** QNN context binaries; when set, they replace the ONNX model files above (tokens stay). */
+    SttQnnPaths qnn;
 };
 
 /** All candidate paths gathered before model kind selection (used by STT detection steps). */
 struct SttCandidatePaths {
+    /** The directory holds a QNN context-binary pack (the slots below then name its .bin files). */
+    bool qnnPack = false;
     std::string encoder;
     std::string decoder;
     std::string joiner;

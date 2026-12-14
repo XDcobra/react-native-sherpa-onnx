@@ -34,6 +34,11 @@ export const STT_CUSTOM_PATH_LABELS: Record<SttCustomPathKey, string> = {
   omnilingualModel: 'Omnilingual model',
   medasrModel: 'MedASR model',
   telespeechCtcModel: 'TeleSpeech CTC model',
+  qnnModel: 'QNN model (model.bin)',
+  qnnEncoder: 'QNN encoder (encoder.bin)',
+  qnnPredictor: 'QNN predictor (predictor.bin)',
+  qnnDecoder: 'QNN decoder (decoder.bin)',
+  qnnJoiner: 'QNN joiner (joiner.bin)',
 };
 
 export function labelForSttCustomPathKey(key: SttCustomPathKey): string {

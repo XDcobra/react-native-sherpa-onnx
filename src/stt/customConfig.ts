@@ -39,9 +39,54 @@ export type SttCustomPathKey =
   | 'dolphinModel'
   | 'omnilingualModel'
   | 'medasrModel'
-  | 'telespeechCtcModel';
+  | 'telespeechCtcModel'
+  | SttQnnCustomPathKey;
+
+/**
+ * QNN context binaries (`.bin` files of a QNN pack), by role. A model type with a QNN path takes
+ * them instead of its ONNX files: `qnnModel` (sense_voice, zipformer_ctc, nemo_ctc),
+ * `qnnEncoder` + `qnnPredictor` + `qnnDecoder` (paraformer), `qnnEncoder` + `qnnDecoder` +
+ * `qnnJoiner` (transducer, nemo_transducer), `qnnEncoder` + `qnnDecoder` (whisper, moonshine),
+ * always with `tokens`. Mixing them with the ONNX keys is `STT_INVALID_ARGUMENT`; every file must
+ * exist. Such an engine is created only with the provider `qnn`.
+ */
+export type SttQnnCustomPathKey =
+  | 'qnnModel'
+  | 'qnnEncoder'
+  | 'qnnPredictor'
+  | 'qnnDecoder'
+  | 'qnnJoiner';
 
 type SttCustomConfigBase = Partial<Record<SttCustomPathKey, FileSource>>;
+
+/** The QNN set of a single-model kind: `qnnModel` + `tokens`. */
+export interface SttQnnSingleModelCustomConfig extends SttCustomConfigBase {
+  qnnModel: FileSource;
+  tokens: FileSource;
+}
+
+/** The QNN set of a paraformer: encoder, predictor and decoder context binaries + `tokens`. */
+export interface SttQnnParaformerCustomConfig extends SttCustomConfigBase {
+  qnnEncoder: FileSource;
+  qnnPredictor: FileSource;
+  qnnDecoder: FileSource;
+  tokens: FileSource;
+}
+
+/** The QNN set of a transducer: encoder, decoder and joiner context binaries + `tokens`. */
+export interface SttQnnTransducerCustomConfig extends SttCustomConfigBase {
+  qnnEncoder: FileSource;
+  qnnDecoder: FileSource;
+  qnnJoiner: FileSource;
+  tokens: FileSource;
+}
+
+/** The QNN set of Whisper and Moonshine: encoder and decoder context binaries + `tokens`. */
+export interface SttQnnEncoderDecoderCustomConfig extends SttCustomConfigBase {
+  qnnEncoder: FileSource;
+  qnnDecoder: FileSource;
+  tokens: FileSource;
+}
 
 export interface SttTransducerCustomConfig extends SttCustomConfigBase {
   encoder: FileSource;
@@ -123,21 +168,21 @@ export interface SttSingleModelCustomConfig extends SttCustomConfigBase {
 }
 
 export type SttCustomConfigByModelType = {
-  transducer: SttTransducerCustomConfig;
-  nemo_transducer: SttTransducerCustomConfig;
-  paraformer: SttParaformerCustomConfig;
-  nemo_ctc: SttCtcCustomConfig;
+  transducer: SttTransducerCustomConfig | SttQnnTransducerCustomConfig;
+  nemo_transducer: SttTransducerCustomConfig | SttQnnTransducerCustomConfig;
+  paraformer: SttParaformerCustomConfig | SttQnnParaformerCustomConfig;
+  nemo_ctc: SttCtcCustomConfig | SttQnnSingleModelCustomConfig;
   wenet_ctc: SttCtcCustomConfig;
-  sense_voice: SttCtcCustomConfig;
-  zipformer_ctc: SttCtcCustomConfig;
-  ctc: SttCtcCustomConfig;
+  sense_voice: SttCtcCustomConfig | SttQnnSingleModelCustomConfig;
+  zipformer_ctc: SttCtcCustomConfig | SttQnnSingleModelCustomConfig;
+  ctc: SttCtcCustomConfig | SttQnnSingleModelCustomConfig;
   tone_ctc: SttCtcCustomConfig;
-  whisper: SttWhisperCustomConfig;
+  whisper: SttWhisperCustomConfig | SttQnnEncoderDecoderCustomConfig;
   funasr_nano: SttFunAsrNanoCustomConfig;
   qwen3_asr: SttQwen3AsrCustomConfig;
   cohere_transcribe: SttCohereTranscribeCustomConfig;
   fire_red_asr: SttFireRedAsrCustomConfig;
-  moonshine: SttMoonshineCustomConfig;
+  moonshine: SttMoonshineCustomConfig | SttQnnEncoderDecoderCustomConfig;
   moonshine_v2: SttMoonshineV2CustomConfig;
   dolphin: SttSingleModelCustomConfig & { dolphinModel: FileSource };
   canary: SttCanaryCustomConfig;

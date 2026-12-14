@@ -14,6 +14,7 @@
 #include "sherpa-onnx-validate-punctuation.h"
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-validate-online-stt.h"
+#include "sherpa-onnx-stt-qnn.h"
 #include "sherpa-onnx-validate-tts.h"
 #include "sherpa-onnx-validate-vad.h"
 
@@ -145,6 +146,11 @@ CustomModelValidationResult ValidateCustomModelPaths(
         SttModelPaths sttPaths;
         FillSttModelPathsFromStringMap(paths, sttPaths);
         const auto vr = ValidateSttPaths(kind, sttPaths, contextLabel);
+        if (vr.ok && !sttPaths.qnn.Empty()) {
+            // QNN context binaries must exist as files: checked before any create.
+            const std::string files = CheckSttQnnFiles(SttQnnRoles(kind), sttPaths.qnn);
+            if (!files.empty()) return FromValidation(false, {}, files);
+        }
         return FromValidation(vr.ok, vr.missingRequired, vr.error);
     }
 
@@ -160,6 +166,10 @@ CustomModelValidationResult ValidateCustomModelPaths(
         OnlineSttModelPaths onlinePaths;
         FillOnlineSttModelPathsFromStringMap(paths, onlinePaths);
         const auto vr = ValidateOnlineSttPaths(kind, onlinePaths, contextLabel);
+        if (vr.ok && !onlinePaths.qnn.Empty()) {
+            const std::string files = CheckSttQnnFiles(OnlineSttQnnRoles(kind), onlinePaths.qnn);
+            if (!files.empty()) return FromValidation(false, {}, files);
+        }
         return FromValidation(vr.ok, vr.missingRequired, vr.error);
     }
 

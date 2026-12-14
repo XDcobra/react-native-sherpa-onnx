@@ -18,11 +18,14 @@
 #include "onnx-model-metadata.h"
 #include "sherpa-onnx-validate-online-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
+#include "sherpa-onnx-qnn-pack-info.h"
+#include "sherpa-onnx-stt-qnn.h"
 
 #include "sherpa-onnx/c-api/cxx-api.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -75,7 +78,19 @@ std::unordered_map<std::string, std::string> scanOnlineModelPaths(
     std::string dec = firstOnnx({"decoder"});
     std::string join = firstOnnx({"joiner"});
     if (enc.empty() || dec.empty() || join.empty()) {
-      return {};
+      // A streaming QNN context-binary pack: encoder.bin, decoder.bin, joiner.bin (the same pack
+      // finder as the detection). Its ONNX slots stay empty.
+      const QnnPackInfo pack = FindQnnPack(files, modelDir);
+      const SttQnnPaths roles = QnnPackRolePaths(pack);
+      if (!pack.Found() || roles.encoder.empty() || roles.decoder.empty() || roles.joiner.empty()) {
+        return {};
+      }
+      out["qnnEncoder"] = roles.encoder;
+      out["qnnDecoder"] = roles.decoder;
+      out["qnnJoiner"] = roles.joiner;
+      out["tokens"] = tokensPath;
+      if (pack.chunkMs) out["qnnChunkMs"] = std::to_string(*pack.chunkMs);
+      return out;
     }
     out["encoder"] = enc;
     out["decoder"] = dec;
@@ -114,7 +129,7 @@ std::unordered_map<std::string, std::string> scanOnlineModelPaths(
 
 static std::unordered_map<std::string, std::string> onlinePathsToMap(
     const OnlineSttModelPaths& paths) {
-  return {
+  std::unordered_map<std::string, std::string> out = {
       {"encoder", paths.encoder},
       {"decoder", paths.decoder},
       {"joiner", paths.joiner},
@@ -122,6 +137,27 @@ static std::unordered_map<std::string, std::string> onlinePathsToMap(
       {"model", paths.model},
       {"bpeVocab", paths.bpeVocab},
   };
+  if (!paths.qnn.Empty()) {
+    out["qnnEncoder"] = paths.qnn.encoder;
+    out["qnnDecoder"] = paths.qnn.decoder;
+    out["qnnJoiner"] = paths.qnn.joiner;
+  }
+  return out;
+}
+
+static std::string mapValue(const std::unordered_map<std::string, std::string>& paths,
+                            const char* key) {
+  auto it = paths.find(key);
+  return it == paths.end() ? std::string() : it->second;
+}
+
+/** The QNN role group of the paths map (empty when the paths are ONNX files). */
+static SttQnnPaths qnnPathsOf(const std::unordered_map<std::string, std::string>& paths) {
+  SttQnnPaths q;
+  q.encoder = mapValue(paths, "qnnEncoder");
+  q.decoder = mapValue(paths, "qnnDecoder");
+  q.joiner = mapValue(paths, "qnnJoiner");
+  return q;
 }
 
 /**
@@ -194,6 +230,16 @@ static bool applyOnlineModelPathsToConfig(
     const std::unordered_map<std::string, std::string>& paths,
     const std::string& modelType,
     sherpa_onnx::cxx::OnlineRecognizerConfig& config, std::string& error) {
+  const SttQnnPaths qnn = qnnPathsOf(paths);
+  if (!qnn.Empty()) {
+    const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
+    if (!OnlineSttHasQnnPath(kind)) {
+      error = "Streaming STT " + modelType + " has no QNN path (QNN streaming models are transducers)";
+      return false;
+    }
+    // The ONNX slots stay empty: sherpa-onnx selects its QNN implementation by the context binaries.
+    return true;
+  }
   if (modelType == "transducer") {
     config.model_config.transducer.encoder = paths.at("encoder");
     config.model_config.transducer.decoder = paths.at("decoder");
@@ -261,6 +307,16 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   config.model_config.tokens =
       paths.count("tokens") ? paths.at("tokens") : "";
 
+  const SttQnnPaths qnn = qnnPathsOf(paths);
+  if (!qnn.Empty()) {
+    const std::string files =
+        CheckSttQnnFiles(OnlineSttQnnRoles(ParseOnlineSttModelType(modelType)), qnn);
+    if (!files.empty()) {
+      result.error = "STT_INVALID_ARGUMENT: " + files;
+      LOGE("%s", result.error.c_str());
+      return result;
+    }
+  }
   if (!applyOnlineModelPathsToConfig(paths, modelType, config, result.error)) {
     return result;
   }
@@ -273,8 +329,13 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   // Upstream calls exit(-1) when the encoder metadata does not match the model
   // class it picks. Check the metadata first and return a coded error instead.
   int32_t encoderChunkFrames = 0;
-  if ((modelType == "transducer" || modelType == "nemo_transducer") &&
-      !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
+  // A QNN set runs no ONNX guard: its files are context binaries. Its chunk size (info.txt,
+  // milliseconds) gives the tail padding; without one the default 0.8 s is used.
+  if (!qnn.Empty()) {
+    const std::string chunkMs = mapValue(paths, "qnnChunkMs");
+    if (!chunkMs.empty()) encoderChunkFrames = std::atoi(chunkMs.c_str()) / 10;
+  } else if ((modelType == "transducer" || modelType == "nemo_transducer") &&
+             !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
     LOGE("%s", result.error.c_str());
     return result;
   }

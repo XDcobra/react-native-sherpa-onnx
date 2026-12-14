@@ -7,6 +7,12 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-qnn-binary-info.h"
 #include "sherpa-onnx-qnn-pack-info.h"
+#include "sherpa-onnx-model-path-fill.h"
+#include "sherpa-onnx-stt-qnn.h"
+#include "sherpa-onnx-validate-custom.h"
+#include "sherpa-onnx-validate-online-stt.h"
+#include "sherpa-onnx-validate-stt.h"
+#include "model_detect_test_utils.h"
 #include "ort/QnnRuntime.h"
 
 #include <gtest/gtest.h>
@@ -206,7 +212,9 @@ TEST_F(QnnPackInfoTest, DetectPutsModelBinIntoTheSlotAndReportsFacts) {
   std::ofstream(dir / "tokens.txt") << "<blk> 0\na 1\n";
   const SttDetectResult r = DetectSttModel(std::optional<std::string>(dir.string()), std::optional<std::string>(), std::string("auto"), std::string(""));
   EXPECT_TRUE(r.ok) << r.error;
-  EXPECT_NE(r.paths.ctcModel.find("model.bin"), std::string::npos);
+  // The QNN role group, never the ONNX slot.
+  EXPECT_NE(r.paths.qnn.model.find("model.bin"), std::string::npos);
+  EXPECT_TRUE(r.paths.ctcModel.empty());
   EXPECT_EQ(r.qnn.at("socModel"), "SM8650");
   EXPECT_EQ(r.qnn.at("htpArch"), "V75");
   EXPECT_EQ(r.qnn.at("binaryInfo"), "ok");
@@ -234,7 +242,7 @@ TEST_F(QnnPackInfoTest, DetectFindsAPackOneFolderBelow) {
   const SttDetectResult r = DetectSttModel(std::optional<std::string>(dir.string()), std::optional<std::string>(), std::string("auto"), std::string(""));
   EXPECT_EQ(r.qnn.at("socModel"), "SM8650");
   EXPECT_EQ(r.qnn.at("inputFrames"), "100");
-  EXPECT_FALSE(r.paths.ctcModel.empty());
+  EXPECT_FALSE(r.paths.qnn.model.empty());
 }
 
 TEST_F(QnnPackInfoTest, DetectIgnoresAnUnrelatedBin) {
@@ -246,6 +254,233 @@ TEST_F(QnnPackInfoTest, DetectIgnoresAnUnrelatedBin) {
   const SttDetectResult r = DetectSttModel(std::optional<std::string>(dir.string()), std::optional<std::string>(), std::string("auto"), std::string(""));
   EXPECT_TRUE(r.qnn.empty());
   EXPECT_TRUE(r.paths.ctcModel.empty());
+}
+
+// ---- Q6: the QNN role group, from detection and from customConfig ------------------------------
+
+/** Detects a pack written to `dir` (role files with SoC 57, tokens, optional info.txt). */
+SttDetectResult DetectPack(const fs::path& dir, const std::vector<std::string>& bins,
+                           const std::string& infoTxt) {
+  for (const auto& b : bins) WriteBinary(dir / b, 57);
+  std::ofstream(dir / "tokens.txt") << "<blk> 0\na 1\n";
+  if (!infoTxt.empty()) std::ofstream(dir / "info.txt") << infoTxt;
+  return DetectSttModel(std::optional<std::string>(dir.string()), std::optional<std::string>(),
+                        std::string("auto"), std::string(""));
+}
+
+/** The customConfig a user writes for the same files: the qnn* keys + tokens. */
+SttModelPaths CustomPathsLike(const SttDetectResult& r) {
+  std::map<std::string, std::string> m = {{"tokens", r.paths.tokens}};
+  for (SttQnnRole role : SttQnnRoles(r.selectedKind)) {
+    m[SttQnnRoleKey(role)] = SttQnnRolePath(r.paths.qnn, role);
+  }
+  SttModelPaths p;
+  FillSttModelPathsFromStringMap(m, p);
+  return p;
+}
+
+void ExpectSameAsCustom(const SttDetectResult& r) {
+  const SttModelPaths custom = CustomPathsLike(r);
+  EXPECT_EQ(SttModelPathsToStringMap(r.paths), SttModelPathsToStringMap(custom));
+  EXPECT_TRUE(ValidateSttPaths(r.selectedKind, custom, "custom").ok);
+  EXPECT_EQ(CheckSttQnnFiles(SttQnnRoles(r.selectedKind), custom.qnn), "");
+}
+
+struct PackCase {
+  const char* folder;
+  std::vector<std::string> bins;
+  const char* info;
+  SttModelKind kind;
+  std::vector<std::string> order;  // role file names in context-binary order
+  bool streaming;
+};
+
+TEST_F(QnnPackInfoTest, DetectFillsTheRoleGroupOfEveryFamilyInSherpaOrder) {
+  const PackCase cases[] = {
+      {"sherpa-onnx-qnn-SM8650-binary-10-seconds-sense-voice-zh-en-ja-ko-yue-int8", {"model.bin"},
+       "num_seconds=10s\n", SttModelKind::kSenseVoice, {"model.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-5-seconds-zipformer-ctc-zh-int8", {"model.bin"},
+       "num_seconds=5s\n", SttModelKind::kZipformerCtc, {"model.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-parakeet-ctc-0.6b-5s", {"model.bin"}, "num_seconds=5s\n",
+       SttModelKind::kNemoCtc, {"model.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-10-seconds-paraformer-zh-int8",
+       {"decoder.bin", "predictor.bin", "encoder.bin"}, "num_seconds=10s\n",
+       SttModelKind::kParaformer, {"encoder.bin", "predictor.bin", "decoder.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-reazonspeech-zipformer-transducer-ja-10s",
+       {"joiner.bin", "encoder.bin", "decoder.bin"}, "num_seconds=10s\n",
+       SttModelKind::kTransducer, {"encoder.bin", "decoder.bin", "joiner.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-parakeet-tdt-0.6b-v2-10s",
+       {"encoder.bin", "decoder.bin", "joiner.bin"}, "num_seconds=10s\n",
+       SttModelKind::kNemoTransducer, {"encoder.bin", "decoder.bin", "joiner.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-x-asr-streaming-zipformer-transducer-zh-en-chunk-size-160ms",
+       {"encoder.bin", "decoder.bin", "joiner.bin"}, "chunk_size=160ms\n",
+       SttModelKind::kTransducer, {"encoder.bin", "decoder.bin", "joiner.bin"}, true},
+      {"sherpa-onnx-qnn-SM8650-binary-nemotron-speech-streaming-en-0.6b-160ms",
+       {"encoder.bin", "decoder.bin", "joiner.bin"}, "chunk_size_ms=160ms\n",
+       SttModelKind::kNemoTransducer, {"encoder.bin", "decoder.bin", "joiner.bin"}, true},
+      {"sherpa-onnx-qnn-SM8650-binary-whisper-tiny", {"decoder.bin", "encoder.bin"}, "",
+       SttModelKind::kWhisper, {"encoder.bin", "decoder.bin"}, false},
+      {"sherpa-onnx-qnn-SM8650-binary-moonshine-tiny-en-5s", {"encoder.bin", "decoder.bin"},
+       "num_seconds=5s\n", SttModelKind::kMoonshine, {"encoder.bin", "decoder.bin"}, false},
+  };
+  for (const auto& c : cases) {
+    TempDir parent(std::string("family-") + std::to_string(static_cast<int>(c.kind)) +
+                   (c.streaming ? "-s" : ""));
+    const SttDetectResult r = DetectPack(parent.path / c.folder, c.bins, c.info);
+    ASSERT_TRUE(r.ok) << c.folder << ": " << r.error;
+    EXPECT_EQ(static_cast<int>(r.selectedKind), static_cast<int>(c.kind)) << c.folder;
+    const auto binaries = SttQnnContextBinaries(SttQnnRoles(r.selectedKind), r.paths.qnn);
+    ASSERT_EQ(binaries.size(), c.order.size()) << c.folder;
+    for (size_t i = 0; i < c.order.size(); ++i) {
+      EXPECT_EQ(fs::path(binaries[i]).filename().string(), c.order[i]) << c.folder;
+    }
+    // No ONNX slot carries a context binary.
+    const auto map = SttModelPathsToStringMap(r.paths);
+    for (const auto& kv : map) {
+      if (kv.first.rfind("qnn", 0) == 0 || kv.first == "tokens") continue;
+      ADD_FAILURE() << c.folder << ": ONNX slot " << kv.first << " = " << kv.second;
+    }
+    EXPECT_EQ(r.isStreaming, c.streaming) << c.folder;
+    EXPECT_EQ(r.qnn.count("streaming") == 1, c.streaming) << c.folder;
+    ExpectSameAsCustom(r);
+  }
+}
+
+TEST_F(QnnPackInfoTest, InfoTxtStreamingChunk) {
+  EXPECT_TRUE(ParseQnnInfoTxt("chunk_size=32\n").streaming);
+  EXPECT_FALSE(ParseQnnInfoTxt("chunk_size=32\n").chunkMs.has_value());
+  EXPECT_EQ(ParseQnnInfoTxt("chunk_size=160ms\n").chunkMs.value_or(0), 160);
+  EXPECT_EQ(ParseQnnInfoTxt("chunk_size_ms=480ms\ntarget=SM8650\n").chunkMs.value_or(0), 480);
+  EXPECT_FALSE(ParseQnnInfoTxt("num_seconds=5s\n").streaming);
+}
+
+TEST(SttQnnPaths, ValidationTakesTheQnnSetInsteadOfTheOnnxSet) {
+  SttModelPaths p;
+  p.qnn.model = "/m/model.bin";
+  p.tokens = "/m/tokens.txt";
+  EXPECT_TRUE(ValidateSttPaths(SttModelKind::kSenseVoice, p, "custom").ok);
+  // Mixing with an ONNX key of the kind.
+  SttModelPaths mixed = p;
+  mixed.ctcModel = "/m/model.onnx";
+  auto v = ValidateSttPaths(SttModelKind::kSenseVoice, mixed, "custom");
+  EXPECT_FALSE(v.ok);
+  EXPECT_NE(v.error.find("cannot be mixed"), std::string::npos) << v.error;
+  // A role the kind does not take.
+  SttModelPaths extra = p;
+  extra.qnn.joiner = "/m/joiner.bin";
+  v = ValidateSttPaths(SttModelKind::kSenseVoice, extra, "custom");
+  EXPECT_FALSE(v.ok);
+  EXPECT_NE(v.error.find("qnnJoiner"), std::string::npos) << v.error;
+  // A kind without a QNN path.
+  v = ValidateSttPaths(SttModelKind::kWenetCtc, p, "custom");
+  EXPECT_FALSE(v.ok);
+  EXPECT_NE(v.error.find("no QNN path"), std::string::npos) << v.error;
+  // Missing roles and tokens are listed.
+  SttModelPaths partial;
+  partial.qnn.encoder = "/m/encoder.bin";
+  v = ValidateSttPaths(SttModelKind::kParaformer, partial, "custom");
+  EXPECT_FALSE(v.ok);
+  EXPECT_EQ(v.missingRequired,
+            (std::vector<std::string>{"qnnPredictor", "qnnDecoder", "tokens"}));
+  // A single model.bin is no paraformer set (sherpa-onnx needs encoder, predictor and decoder).
+  SttModelPaths single = p;
+  v = ValidateSttPaths(SttModelKind::kParaformer, single, "custom");
+  EXPECT_FALSE(v.ok);
+}
+
+TEST(SttQnnPaths, SchemaOffersTheQnnKeysAsOptional) {
+  const auto specs = GetSttPathRequirements(SttModelKind::kTransducer);
+  std::vector<std::string> qnn;
+  for (const auto& s : specs) {
+    if (std::string(s.key).rfind("qnn", 0) == 0) {
+      qnn.push_back(s.key);
+      EXPECT_FALSE(s.required) << s.key;
+    }
+  }
+  EXPECT_EQ(qnn, (std::vector<std::string>{"qnnEncoder", "qnnDecoder", "qnnJoiner"}));
+  for (const auto& s : GetSttPathRequirements(SttModelKind::kWenetCtc)) {
+    EXPECT_NE(std::string(s.key).rfind("qnn", 0), 0u) << s.key;
+  }
+  std::vector<std::string> online;
+  for (const auto& s : GetOnlineSttPathRequirements(OnlineSttModelKind::kNemoTransducer)) {
+    if (std::string(s.key).rfind("qnn", 0) == 0) online.push_back(s.key);
+  }
+  EXPECT_EQ(online, (std::vector<std::string>{"qnnEncoder", "qnnDecoder", "qnnJoiner"}));
+}
+
+TEST(SttQnnPaths, CustomValidationNeedsEveryContextBinaryAsAFile) {
+  TempDir d("custom-files");
+  WriteBinary(d.path / "model.bin", 57);
+  std::ofstream(d.path / "tokens.txt") << "<blk> 0\n";
+  std::map<std::string, std::string> m = {{"qnnModel", (d.path / "model.bin").string()},
+                                          {"tokens", (d.path / "tokens.txt").string()}};
+  EXPECT_TRUE(ValidateCustomModelPaths("stt", "sense_voice", m, "custom").ok);
+  m["qnnModel"] = (d.path / "missing.bin").string();
+  auto v = ValidateCustomModelPaths("stt", "sense_voice", m, "custom");
+  EXPECT_FALSE(v.ok);
+  EXPECT_NE(v.error.find("not an existing file"), std::string::npos) << v.error;
+  m["qnnModel"] = d.path.string();  // a directory is no context binary
+  EXPECT_FALSE(ValidateCustomModelPaths("stt", "sense_voice", m, "custom").ok);
+  // Streaming: the online transducer set.
+  for (const char* b : {"encoder.bin", "decoder.bin", "joiner.bin"}) WriteBinary(d.path / b, 57);
+  std::map<std::string, std::string> o = {{"qnnEncoder", (d.path / "encoder.bin").string()},
+                                          {"qnnDecoder", (d.path / "decoder.bin").string()},
+                                          {"qnnJoiner", (d.path / "joiner.bin").string()},
+                                          {"tokens", (d.path / "tokens.txt").string()}};
+  EXPECT_TRUE(ValidateCustomModelPaths("stt_streaming", "transducer", o, "custom").ok);
+  o["encoder"] = (d.path / "encoder.onnx").string();
+  EXPECT_FALSE(ValidateCustomModelPaths("stt_streaming", "transducer", o, "custom").ok);
+  o.erase("encoder");
+  EXPECT_FALSE(ValidateCustomModelPaths("stt_streaming", "zipformer2_ctc", o, "custom").ok);
+}
+
+TEST(SttQnnPaths, RoleTableFollowsSherpaOnnxSplitOrder) {
+  using R = SttQnnRole;
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kSenseVoice), (std::vector<R>{R::kModel}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kZipformerCtc), (std::vector<R>{R::kModel}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kNemoCtc), (std::vector<R>{R::kModel}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kParaformer),
+            (std::vector<R>{R::kEncoder, R::kPredictor, R::kDecoder}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kTransducer),
+            (std::vector<R>{R::kEncoder, R::kDecoder, R::kJoiner}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kNemoTransducer),
+            (std::vector<R>{R::kEncoder, R::kDecoder, R::kJoiner}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kWhisper), (std::vector<R>{R::kEncoder, R::kDecoder}));
+  EXPECT_EQ(SttQnnRoles(SttModelKind::kMoonshine), (std::vector<R>{R::kEncoder, R::kDecoder}));
+  for (SttModelKind k : {SttModelKind::kWenetCtc, SttModelKind::kMoonshineV2, SttModelKind::kCanary,
+                         SttModelKind::kFunAsrNano, SttModelKind::kToneCtc}) {
+    EXPECT_FALSE(SttHasQnnPath(k));
+  }
+  EXPECT_TRUE(OnlineSttHasQnnPath(OnlineSttModelKind::kTransducer));
+  EXPECT_TRUE(OnlineSttHasQnnPath(OnlineSttModelKind::kNemoTransducer));
+  EXPECT_FALSE(OnlineSttHasQnnPath(OnlineSttModelKind::kParaformer));
+  EXPECT_FALSE(OnlineSttHasQnnPath(OnlineSttModelKind::kZipformer2Ctc));
+}
+
+TEST(SttQnnPaths, EveryUpstreamQnnPackStructureDetectsItsKindWithTheQnnRoles) {
+  const std::string dir = std::string(QNN_FIXTURE_DIR) + "/..";
+  std::string err;
+  auto blocks = model_detect_test::ParseAsrStructureFile(dir + "/qnn-asr-models-structure.txt", &err);
+  ASSERT_TRUE(err.empty()) << err;
+  auto expected = model_detect_test::ParseAsrExpectedCsv(dir + "/qnn-asr-models-expected.csv", &err);
+  ASSERT_TRUE(err.empty()) << err;
+  int checked = 0;
+  for (const auto& block : blocks) {
+    auto it = expected.find(block.assetName);
+    if (it == expected.end()) continue;
+    const SttModelKind kind = model_detect_test::SttKindFromString(it->second);
+    auto files = model_detect_test::BuildFileEntriesFromPathLines(block.modelDir, block.pathLines);
+    auto r = DetectSttModelFromFileList(files, block.modelDir, "auto", std::nullopt);
+    ASSERT_TRUE(r.ok) << block.assetName << ": " << r.error;
+    EXPECT_EQ(static_cast<int>(r.selectedKind), static_cast<int>(kind)) << block.assetName;
+    for (SttQnnRole role : SttQnnRoles(r.selectedKind)) {
+      EXPECT_FALSE(SttQnnRolePath(r.paths.qnn, role).empty()) << block.assetName << " " << SttQnnRoleKey(role);
+    }
+    EXPECT_TRUE(r.paths.ctcModel.empty() && r.paths.paraformerModel.empty() && r.paths.encoder.empty())
+        << block.assetName;
+    ++checked;
+  }
+  EXPECT_GT(checked, 900);
 }
 
 }  // namespace

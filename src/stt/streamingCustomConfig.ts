@@ -12,7 +12,10 @@ export type StreamingSttCustomPathKey =
   | 'joiner'
   | 'tokens'
   | 'bpeVocab'
-  | 'model';
+  | 'model'
+  | 'qnnEncoder'
+  | 'qnnDecoder'
+  | 'qnnJoiner';
 
 export interface StreamingTransducerCustomConfig {
   encoder: FileSource;
@@ -21,6 +24,17 @@ export interface StreamingTransducerCustomConfig {
   tokens: FileSource;
   /** Optional BPE vocabulary for hotwords with `modelingUnit` `'bpe'` / `'cjkchar+bpe'`. */
   bpeVocab?: FileSource;
+}
+
+/**
+ * A streaming transducer as QNN context binaries (`encoder.bin`, `decoder.bin`, `joiner.bin` of a
+ * streaming QNN pack) instead of ONNX files. Created only with the provider `qnn`.
+ */
+export interface StreamingQnnTransducerCustomConfig {
+  qnnEncoder: FileSource;
+  qnnDecoder: FileSource;
+  qnnJoiner: FileSource;
+  tokens: FileSource;
 }
 
 export interface StreamingParaformerCustomConfig {
@@ -35,8 +49,12 @@ export interface StreamingSingleModelCustomConfig {
 }
 
 export type StreamingSttCustomConfigByModelType = {
-  transducer: StreamingTransducerCustomConfig;
-  nemo_transducer: StreamingTransducerCustomConfig;
+  transducer:
+    | StreamingTransducerCustomConfig
+    | StreamingQnnTransducerCustomConfig;
+  nemo_transducer:
+    | StreamingTransducerCustomConfig
+    | StreamingQnnTransducerCustomConfig;
   paraformer: StreamingParaformerCustomConfig;
   zipformer2_ctc: StreamingSingleModelCustomConfig;
   nemo_ctc: StreamingSingleModelCustomConfig;

@@ -20,15 +20,25 @@
 #include <string>
 #include <vector>
 
+#include "sherpa-onnx-model-detect-helper.h"
+#include "sherpa-onnx-model-detect.h"
+
 namespace sherpaonnx {
 namespace model_detect {
 
 struct QnnInfoTxt {
     std::optional<double> numSeconds;
     std::optional<int> numFrames;
+    /**
+     * The pack is a streaming model: the export workflows of streaming packs write its chunk size
+     * (`chunk_size=32`, `chunk_size=160ms`, `chunk_size_ms=160ms`) instead of an input window.
+     */
+    bool streaming = false;
+    /** The chunk size when it is stated in milliseconds. */
+    std::optional<int> chunkMs;
 };
 
-/** `key=value` lines; `num_seconds=5s` / `num_seconds=5`, `num_frames=100`. */
+/** `key=value` lines; `num_seconds=5s` / `num_seconds=5`, `num_frames=100`, `chunk_size=...`, `chunk_size_ms=...`. */
 QnnInfoTxt ParseQnnInfoTxt(const std::string& text);
 
 struct QnnPackInfo {
@@ -46,6 +56,10 @@ struct QnnPackInfo {
     std::string binaryInfoDetail;
     std::optional<double> inputWindowSec;
     std::optional<int> inputFrames;
+    /** info.txt states a chunk size: a streaming pack (QnnInfoTxt::streaming). */
+    bool streaming = false;
+    /** The chunk size in milliseconds, when info.txt states it so. */
+    std::optional<int> chunkMs;
 
     bool Found() const { return !contextBinaries.empty(); }
 };
@@ -57,7 +71,17 @@ struct QnnPackInfo {
  */
 QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, const std::string& infoTxtPath);
 
-/** Strings for the bridges: socModel, htpArch, socModelId, binaryInfo, binaryInfoDetail, inputWindowSec, inputFrames, contextBinaries (',' joined). */
+/**
+ * The QNN pack of a model directory: the `.bin` files of the directory itself, or (as an archive
+ * that unpacks into one folder gives) of exactly one directory directly below it. Not Found() when
+ * there is none, or more than one below.
+ */
+QnnPackInfo FindQnnPack(const std::vector<FileEntry>& files, const std::string& modelDir);
+
+/** The pack's context binaries by role, from their file names (model.bin, encoder.bin, ...). */
+SttQnnPaths QnnPackRolePaths(const QnnPackInfo& info);
+
+/** Strings for the bridges: socModel, htpArch, socModelId, binaryInfo, binaryInfoDetail, inputWindowSec, inputFrames, streaming, chunkMs, contextBinaries (',' joined). */
 std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info);
 
 }  // namespace model_detect

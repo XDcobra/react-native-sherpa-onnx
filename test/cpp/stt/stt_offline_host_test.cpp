@@ -314,3 +314,28 @@ TEST(SttOfflineHost, AStringProviderIsOneAttemptAndAnUnknownOneIsUnavailable) {
   EXPECT_NE(report.find("\"kind\":\"provider_failed\""), std::string::npos) << report;
   EXPECT_EQ(report.find("\"provider\":\"cpu\""), std::string::npos) << report;
 }
+
+// QNN context binaries in a custom init: the QNN set replaces the ONNX set, every binary must exist.
+TEST(SttOfflineHost, InitCustomQnnSetNeedsExistingContextBinaries) {
+  sherpaonnx::SttWrapper stt;
+  sherpaonnx::SttModelPaths paths;
+  paths.qnn.model = "/nonexistent/model.bin";
+  paths.tokens = "/nonexistent/tokens.txt";
+  const auto r = stt.initializeCustom("sense_voice", paths, false, std::nullopt, std::nullopt,
+                                      std::nullopt, std::string("qnn"));
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("STT_INVALID_ARGUMENT"), std::string::npos) << r.error;
+  EXPECT_NE(r.error.find("qnnModel"), std::string::npos) << r.error;
+  EXPECT_TRUE(r.providerReport.empty()) << "nothing was attempted: " << r.providerReport;
+}
+
+TEST(SttOfflineHost, InitCustomQnnSetCannotBeMixedWithOnnxFiles) {
+  sherpaonnx::SttWrapper stt;
+  sherpaonnx::SttModelPaths paths;
+  paths.qnn.model = "/nonexistent/model.bin";
+  paths.ctcModel = "/nonexistent/model.onnx";
+  paths.tokens = "/nonexistent/tokens.txt";
+  const auto r = stt.initializeCustom("sense_voice", paths);
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("cannot be mixed"), std::string::npos) << r.error;
+}

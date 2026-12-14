@@ -5,9 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 
 #include "sherpa-onnx-qnn-binary-info.h"
 #include "ort/QnnRuntime.h"
+#include "sherpa-onnx-stt-qnn.h"
 
 namespace sherpaonnx {
 namespace model_detect {
@@ -61,6 +63,17 @@ QnnInfoTxt ParseQnnInfoTxt(const std::string& text) {
             char* e = nullptr;
             const long v = std::strtol(value.c_str(), &e, 10);
             if (e != value.c_str() && *e == '\0' && v > 0 && v < 10000000) out.numFrames = static_cast<int>(v);
+        } else if (key == "chunk_size" || key == "chunk_size_ms") {
+            out.streaming = true;
+            bool ms = key == "chunk_size_ms";
+            if (value.size() > 2 && (value.compare(value.size() - 2, 2, "ms") == 0 ||
+                                     value.compare(value.size() - 2, 2, "MS") == 0)) {
+                value.resize(value.size() - 2);
+                ms = true;
+            }
+            char* e = nullptr;
+            const long v = std::strtol(value.c_str(), &e, 10);
+            if (ms && e != value.c_str() && *e == '\0' && v > 0 && v < 600000) out.chunkMs = static_cast<int>(v);
         }
     }
     return out;
@@ -131,8 +144,53 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
         const QnnInfoTxt parsed = ParseQnnInfoTxt(info_text);
         info.inputWindowSec = parsed.numSeconds;
         info.inputFrames = parsed.numFrames;
+        info.streaming = parsed.streaming;
+        info.chunkMs = parsed.chunkMs;
     }
     return info;
+}
+
+QnnPackInfo FindQnnPack(const std::vector<FileEntry>& files, const std::string& modelDir) {
+    std::string dir = modelDir;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    std::map<std::string, std::vector<std::string>> binsByDir;
+    for (const auto& entry : files) {
+        if (entry.nameLower.size() < 4 || entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") != 0) continue;
+        const size_t slash = entry.path.find_last_of('/');
+        if (slash == std::string::npos) continue;
+        binsByDir[entry.path.substr(0, slash)].push_back(entry.path);
+    }
+    QnnPackInfo info;
+    auto own = binsByDir.find(dir);
+    if (own != binsByDir.end()) info = ReadQnnPackInfo(own->second, dir + "/info.txt");
+    if (info.Found()) return info;
+    int nested = 0;
+    QnnPackInfo nestedInfo;
+    for (const auto& kv : binsByDir) {
+        const size_t slash = kv.first.find_last_of('/');
+        if (slash == std::string::npos || kv.first.substr(0, slash) != dir) continue;
+        QnnPackInfo candidate = ReadQnnPackInfo(kv.second, kv.first + "/info.txt");
+        if (candidate.Found()) {
+            ++nested;
+            nestedInfo = candidate;
+        }
+    }
+    return nested == 1 ? nestedInfo : QnnPackInfo();
+}
+
+SttQnnPaths QnnPackRolePaths(const QnnPackInfo& info) {
+    SttQnnPaths out;
+    for (const std::string& path : info.contextBinaries) {
+        const std::string name = BaseNameLower(path);
+        for (SttQnnRole role : {SttQnnRole::kModel, SttQnnRole::kEncoder, SttQnnRole::kPredictor,
+                                SttQnnRole::kDecoder, SttQnnRole::kJoiner}) {
+            if (name == SttQnnRoleFileName(role)) SttQnnRolePath(out, role) = path;
+        }
+    }
+    // A pack of one context binary without a role name is the model (the structure rule of
+    // ReadQnnPackInfo accepted it through its info.txt).
+    if (out.Empty() && info.contextBinaries.size() == 1) out.model = info.contextBinaries[0];
+    return out;
 }
 
 std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info) {
@@ -149,6 +207,8 @@ std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info) {
         out["inputWindowSec"] = buf;
     }
     if (info.inputFrames) out["inputFrames"] = std::to_string(*info.inputFrames);
+    if (info.streaming) out["streaming"] = "true";
+    if (info.chunkMs) out["chunkMs"] = std::to_string(*info.chunkMs);
     std::string joined;
     for (const std::string& p : info.contextBinaries) {
         if (!joined.empty()) joined += ",";

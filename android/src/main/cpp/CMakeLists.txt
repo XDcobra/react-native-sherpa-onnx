@@ -162,6 +162,7 @@ set(SOURCES
     jni/model_detect/stt/sherpa-onnx-qnn-pack-info.cpp
     jni/model_detect/stt/sherpa-onnx-validate-stt.cpp
     jni/model_detect/stt/sherpa-onnx-validate-online-stt.cpp
+    jni/model_detect/stt/sherpa-onnx-stt-qnn.cpp
     jni/model_detect/stt/sherpa-onnx-stt-wrapper.cpp
     jni/model_detect/stt/sherpa-onnx-stt-online-guard.cpp
     jni/model_detect/stt/sherpa-onnx-stt-online-guard-transducer.cpp

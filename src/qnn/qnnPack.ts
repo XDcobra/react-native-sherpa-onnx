@@ -29,6 +29,13 @@ export type QnnPackInfo = {
   inputWindowSec?: number;
   /** Input window in feature frames, from the pack's `info.txt` (`num_frames`). */
   inputFrames?: number;
+  /**
+   * The pack is a streaming model: its `info.txt` states a chunk size (`chunk_size`,
+   * `chunk_size_ms`) instead of an input window. Create it with `createStreamingStt`.
+   */
+  streaming?: boolean;
+  /** The chunk size in milliseconds, when `info.txt` states it so. */
+  chunkMs?: number;
 };
 
 /** Reads the native `qnn` map of a detect result; `undefined` when it holds no context binary. */
@@ -72,6 +79,15 @@ export function readQnnPackInfo(raw: unknown): QnnPackInfo | undefined {
     frames > 0
   ) {
     out.inputFrames = frames;
+  }
+  if (map.streaming === 'true') out.streaming = true;
+  const chunkMs = Number(map.chunkMs);
+  if (
+    typeof map.chunkMs === 'string' &&
+    Number.isInteger(chunkMs) &&
+    chunkMs > 0
+  ) {
+    out.chunkMs = chunkMs;
   }
   return out;
 }

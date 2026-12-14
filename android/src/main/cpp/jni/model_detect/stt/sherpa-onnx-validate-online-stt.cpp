@@ -1,6 +1,7 @@
 #include "sherpa-onnx-validate-online-stt.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
+#include "sherpa-onnx-stt-qnn.h"
 
 #include <cstddef>
 #include <cstring>
@@ -109,6 +110,24 @@ OnlineSttValidationResult ValidateOnlineSttPaths(
     return result;
   }
 
+  // A QNN set (any qnn* key) replaces the kind's ONNX model files: its roles plus tokens.
+  if (!paths.qnn.Empty()) {
+    std::vector<std::string> onnxKeysSet;
+    for (size_t i = 0; i < count; ++i) {
+      const std::string name = reqs[i].fieldName;
+      if (name == "tokens" || name == "bpeVocab") continue;
+      if (!(paths.*(reqs[i].field)).empty()) onnxKeysSet.push_back(name);
+    }
+    const std::string error = CheckSttQnnSet(
+        std::string("Streaming STT ") + KindToName(kind), OnlineSttQnnRoles(kind), paths.qnn,
+        onnxKeysSet, !paths.tokens.empty(), &result.missingRequired);
+    if (!error.empty()) {
+      result.ok = false;
+      result.error = error + " (" + contextLabel + ")";
+    }
+    return result;
+  }
+
   for (size_t i = 0; i < count; ++i) {
     if (reqs[i].required && (paths.*(reqs[i].field)).empty()) {
       result.missingRequired.push_back(reqs[i].fieldName);
@@ -135,6 +154,10 @@ std::vector<CustomPathFieldSpec> GetOnlineSttPathRequirements(OnlineSttModelKind
   specs.reserve(count);
   for (size_t i = 0; i < count; ++i) {
     specs.push_back({reqs[i].fieldName, reqs[i].required});
+  }
+  // The QNN alternative: optional keys; when one is set, the QNN set replaces the ONNX files.
+  for (SttQnnRole r : OnlineSttQnnRoles(kind)) {
+    specs.push_back({SttQnnRoleKey(r), false});
   }
   return specs;
 }

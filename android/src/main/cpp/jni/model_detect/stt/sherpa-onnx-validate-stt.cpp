@@ -6,6 +6,7 @@
  * edit them when adding a new model type or changing what is required.
  */
 #include "sherpa-onnx-validate-stt.h"
+#include "sherpa-onnx-stt-qnn.h"
 #include <cstddef>
 #include <cstring>
 
@@ -233,6 +234,26 @@ SttValidationResult ValidateSttPaths(
 ) {
     SttValidationResult result;
 
+    // A QNN set (any qnn* key) replaces the kind's ONNX model files: its roles plus tokens.
+    if (!paths.qnn.Empty()) {
+        std::vector<std::string> onnxKeysSet;
+        size_t count = 0;
+        const auto* reqs = GetRequirements(kind, count);
+        for (size_t i = 0; reqs != nullptr && i < count; ++i) {
+            const std::string name = reqs[i].fieldName;
+            if (name == "tokens" || name == "bpeVocab") continue;
+            if (!(paths.*(reqs[i].field)).empty()) onnxKeysSet.push_back(name);
+        }
+        const std::string error = CheckSttQnnSet(
+            std::string("STT ") + SttKindToName(kind), SttQnnRoles(kind), paths.qnn, onnxKeysSet,
+            !paths.tokens.empty(), &result.missingRequired);
+        if (!error.empty()) {
+            result.ok = false;
+            result.error = error + " (" + modelDir + ")";
+        }
+        return result;
+    }
+
     // Detect-only: streaming paraformer uses encoder+decoder (no single model.onnx).
     // Offline custom init / GetSttPathRequirements stay paraformerModel-only.
     if (kind == SttModelKind::kParaformer && acceptStreamingParaformerLayout) {
@@ -280,6 +301,10 @@ std::vector<CustomPathFieldSpec> GetSttPathRequirements(SttModelKind kind) {
     specs.reserve(count);
     for (size_t i = 0; i < count; ++i) {
         specs.push_back({reqs[i].fieldName, reqs[i].required});
+    }
+    // The QNN alternative: optional keys; when one is set, the QNN set replaces the ONNX files.
+    for (SttQnnRole r : SttQnnRoles(kind)) {
+        specs.push_back({SttQnnRoleKey(r), false});
     }
     return specs;
 }

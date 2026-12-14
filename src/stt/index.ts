@@ -811,6 +811,11 @@ export type {
   SttCustomConfig,
   SttCustomConfigByModelType,
   SttCustomPathKey,
+  SttQnnCustomPathKey,
+  SttQnnSingleModelCustomConfig,
+  SttQnnParaformerCustomConfig,
+  SttQnnTransducerCustomConfig,
+  SttQnnEncoderDecoderCustomConfig,
   SttTransducerCustomConfig,
   SttWhisperCustomConfig,
 } from './customConfig';
@@ -823,6 +828,7 @@ export type {
   StreamingSttCustomConfigByModelType,
   StreamingSttCustomPathKey,
   StreamingTransducerCustomConfig,
+  StreamingQnnTransducerCustomConfig,
   StreamingParaformerCustomConfig,
   StreamingSingleModelCustomConfig,
 } from './streamingCustomConfig';

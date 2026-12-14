@@ -14,6 +14,15 @@ void SetPathFromMap(
     }
 }
 
+/** The QNN context binaries of a speech recognizer (sherpa-onnx-stt-qnn.h), one place for every bridge. */
+void SetQnnPathsFromMap(const std::map<std::string, std::string>& m, SttQnnPaths& out) {
+    SetPathFromMap(m, "qnnModel", out.model);
+    SetPathFromMap(m, "qnnEncoder", out.encoder);
+    SetPathFromMap(m, "qnnPredictor", out.predictor);
+    SetPathFromMap(m, "qnnDecoder", out.decoder);
+    SetPathFromMap(m, "qnnJoiner", out.joiner);
+}
+
 }  // namespace
 
 void FillSttModelPathsFromStringMap(
@@ -52,6 +61,7 @@ void FillSttModelPathsFromStringMap(
     SetPathFromMap(paths, "omnilingualModel", out.omnilingualModel);
     SetPathFromMap(paths, "medasrModel", out.medasrModel);
     SetPathFromMap(paths, "telespeechCtcModel", out.telespeechCtcModel);
+    SetQnnPathsFromMap(paths, out.qnn);
 }
 
 void FillTtsModelPathsFromStringMap(
@@ -196,6 +206,7 @@ void FillOnlineSttModelPathsFromStringMap(
     SetPathFromMap(paths, "tokens", out.tokens);
     SetPathFromMap(paths, "model", out.model);
     SetPathFromMap(paths, "bpeVocab", out.bpeVocab);
+    SetQnnPathsFromMap(paths, out.qnn);
 }
 
 void PutPathIfNonEmpty(
@@ -242,6 +253,11 @@ std::map<std::string, std::string> SttModelPathsToStringMap(const SttModelPaths&
     PutPathIfNonEmpty(out, "omnilingualModel", paths.omnilingualModel);
     PutPathIfNonEmpty(out, "medasrModel", paths.medasrModel);
     PutPathIfNonEmpty(out, "telespeechCtcModel", paths.telespeechCtcModel);
+    PutPathIfNonEmpty(out, "qnnModel", paths.qnn.model);
+    PutPathIfNonEmpty(out, "qnnEncoder", paths.qnn.encoder);
+    PutPathIfNonEmpty(out, "qnnPredictor", paths.qnn.predictor);
+    PutPathIfNonEmpty(out, "qnnDecoder", paths.qnn.decoder);
+    PutPathIfNonEmpty(out, "qnnJoiner", paths.qnn.joiner);
     return out;
 }
 

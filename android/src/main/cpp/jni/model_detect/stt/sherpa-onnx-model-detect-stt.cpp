@@ -42,6 +42,7 @@
 #include "sherpa-onnx-stt-online-guard.h"
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-qnn-pack-info.h"
+#include "sherpa-onnx-stt-qnn.h"
 #include <cstdio>
 #include <map>
 #include <vector>
@@ -419,12 +420,12 @@ static SttPathHints GetSttPathHints(const std::string& modelDir) {
 }
 
 /**
- * QNN context-binary pack (asr-models-qnn-binary). A `.bin` file counts only when its header is a QNN
- * context binary (qnn-pack-info.h), so other `.bin` files (voices, embeddings) are never taken as a model.
- * - A single model.bin -> paraformerModel or ctcModel (the family is told apart by the path hints).
- * - Paraformer with encoder.bin + predictor.bin + decoder.bin (no model.bin): paraformerModel is
- *   "encoder.bin path,predictor.bin path,decoder.bin path" (the format sherpa-onnx's
- *   OfflineParaformerModelConfig takes for QNN).
+ * QNN context-binary pack (asr-models-qnn-binary). A `.bin` file counts only as a role file of a
+ * pack (qnn-pack-info.h), so other `.bin` files (voices, embeddings) are never taken as a model.
+ * The pack's role files go into the candidate slots only to select the family with the usual
+ * rules (model.bin as the CTC / paraformer model, encoder.bin + decoder.bin (+ joiner.bin) as a
+ * transducer, Whisper, Moonshine or Paraformer); the final paths are the QNN role group
+ * (SttModelPaths::qnn, see QnnPathsForKind), never the ONNX slots.
  * Returns what the pack's files say (target SoC, input window); empty when there is no context binary.
  * Caller must pass hints from GetSttPathHints (no duplicate call).
  */
@@ -435,69 +436,40 @@ static model_detect::QnnPackInfo ApplyQnnBinaryModel(
     SttCandidatePaths& candidate
 ) {
     using namespace model_detect;
-    std::string dir = modelDir;
-    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    // `.bin` files by directory: the model directory itself, or (as an archive that unpacks into
-    // one folder gives) exactly one directory directly below it.
-    std::map<std::string, std::vector<std::string>> binsByDir;
-    for (const auto& entry : files) {
-        if (entry.nameLower.size() < 4 || entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") != 0) continue;
-        const size_t slash = entry.path.find_last_of('/');
-        if (slash == std::string::npos) continue;
-        binsByDir[entry.path.substr(0, slash)].push_back(entry.path);
-    }
-    QnnPackInfo info;
-    auto own = binsByDir.find(dir);
-    if (own != binsByDir.end()) info = ReadQnnPackInfo(own->second, dir + "/info.txt");
-    if (!info.Found()) {
-        int nested = 0;
-        QnnPackInfo nestedInfo;
-        for (const auto& kv : binsByDir) {
-            const size_t slash = kv.first.find_last_of('/');
-            if (slash == std::string::npos || kv.first.substr(0, slash) != dir) continue;
-            QnnPackInfo candidate = ReadQnnPackInfo(kv.second, kv.first + "/info.txt");
-            if (candidate.Found()) {
-                ++nested;
-                nestedInfo = candidate;
-            }
-        }
-        if (nested != 1) return QnnPackInfo();
-        info = nestedInfo;
-    }
+    QnnPackInfo info = FindQnnPack(files, modelDir);
     if (!info.Found()) return info;
-
-    auto verified = [&](const std::string& nameLower) -> std::string {
-        for (const auto& path : info.contextBinaries) {
-            const size_t slash = path.find_last_of('/');
-            std::string n = slash == std::string::npos ? path : path.substr(slash + 1);
-            for (auto& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (n == nameLower) return path;
-        }
-        return std::string();
-    };
-    std::string modelbin = verified("model.bin");
-    if (modelbin.empty() && info.contextBinaries.size() == 1) {
-        const std::string only = info.contextBinaries[0];
-        const bool part = !verified("encoder.bin").empty() || !verified("decoder.bin").empty() ||
-                          !verified("predictor.bin").empty() || !verified("joiner.bin").empty();
-        if (!part) modelbin = only;
-    }
-    if (!modelbin.empty()) {
+    const SttQnnPaths roles = QnnPackRolePaths(info);
+    candidate.qnnPack = true;
+    if (!roles.model.empty()) {
         if (hints.isLikelyParaformer)
-            candidate.paraformerModel = modelbin;
+            candidate.paraformerModel = roles.model;
         else if (candidate.ctcModel.empty())
-            candidate.ctcModel = modelbin;
+            candidate.ctcModel = roles.model;
         return info;
     }
-    if (hints.isLikelyParaformer) {
-        const std::string enc = verified("encoder.bin");
-        const std::string pred = verified("predictor.bin");
-        const std::string dec = verified("decoder.bin");
-        if (!enc.empty() && !pred.empty() && !dec.empty()) {
-            candidate.paraformerModel = enc + "," + pred + "," + dec;
-        }
+    if (!roles.encoder.empty() && !roles.decoder.empty() && candidate.encoder.empty() && candidate.decoder.empty()) {
+        candidate.encoder = roles.encoder;
+        candidate.decoder = roles.decoder;
+        candidate.joiner = roles.joiner;
     }
     return info;
+}
+
+/** The QNN role group of the selected kind from the pack's files; the ONNX slots stay empty. */
+static void QnnPathsForKind(SttModelKind kind, const model_detect::QnnPackInfo& info, SttModelPaths& paths) {
+    const SttQnnPaths roles = model_detect::QnnPackRolePaths(info);
+    const std::string tokens = paths.tokens;
+    const std::string bpeVocab = paths.bpeVocab;
+    paths = SttModelPaths{};
+    paths.tokens = tokens;
+    paths.bpeVocab = bpeVocab;
+    const std::vector<SttQnnRole>& kindRoles = SttQnnRoles(kind);
+    if (kindRoles.empty()) {
+        // A kind without a QNN path: the pack's files stay visible, and validation says why.
+        paths.qnn = roles;
+        return;
+    }
+    for (SttQnnRole r : kindRoles) SttQnnRolePath(paths.qnn, r) = SttQnnRolePath(roles, r);
 }
 
 /** Error message when model is for unsupported hardware (RK35xx, Ascend, etc.). */
@@ -538,6 +510,11 @@ static SttCapabilities ComputeSttCapabilities(const SttCandidatePaths& paths, co
     c.hasMoonshine = !paths.moonshinePreprocessor.empty() && !paths.moonshineUncachedDecoder.empty() &&
                      !paths.moonshineCachedDecoder.empty() && !paths.moonshineEncoder.empty();
     c.hasMoonshineV2 = !paths.moonshineMergedDecoder.empty() && !paths.encoderForV2.empty() && paths.joiner.empty();
+    // A Moonshine QNN pack is encoder.bin + decoder.bin (the QNN export's two graphs).
+    if (paths.qnnPack && hints.isLikelyMoonshine && hasWhisperEnc && hasWhisperDec && paths.joiner.empty()) {
+        c.hasMoonshine = true;
+        c.hasWhisper = false;
+    }
     // Streaming paraformer uses encoder.onnx + decoder.onnx (no joiner, no single "model.onnx").
     c.hasParaformer = !paths.paraformerModel.empty() ||
         (hints.isLikelyParaformer && hasWhisperEnc && hasWhisperDec && paths.joiner.empty());
@@ -980,6 +957,9 @@ static SttDetectResult DetectSttModelFromFiles(
 
     result.paths.tokens = candidate.tokens;
     result.paths.bpeVocab = candidate.bpeVocab;
+    if (qnnInfo.Found()) {
+        QnnPathsForKind(result.selectedKind, qnnInfo, result.paths);
+    }
 
     auto validation = ValidateSttPaths(
         result.selectedKind, result.paths, modelDir, /*acceptStreamingParaformerLayout=*/true);
@@ -1047,7 +1027,14 @@ static SttDetectResult DetectSttModelFromFiles(
     LOGI("DetectSttModel: tokens=%s (required=%d)", EmptyOrPath(result.paths.tokens), (int)result.tokensRequired);
 
     // ── Online-streaming guard ─────────────────────────────────────────
-    if (sherpaonnx::stt::online_guard::IsStreamingCandidate(result.selectedKind)) {
+    // A QNN pack runs no ONNX guard (its files are no ONNX models): it is streaming when its
+    // info.txt states a chunk size and the kind has a streaming QNN path (transducers).
+    if (qnnInfo.Found()) {
+        result.isStreaming = qnnInfo.streaming &&
+                             (result.selectedKind == SttModelKind::kTransducer ||
+                              result.selectedKind == SttModelKind::kNemoTransducer);
+        LOGI("DetectSttModel: QNN pack, streaming=%d (info.txt)", (int)result.isStreaming);
+    } else if (sherpaonnx::stt::online_guard::IsStreamingCandidate(result.selectedKind)) {
         auto guard = sherpaonnx::stt::online_guard::RunOnlineCompatibilityGuard(
             result.selectedKind, result.paths, modelDir);
         result.isStreaming = guard.passed;

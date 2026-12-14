@@ -44,6 +44,22 @@ describe('readQnnPackInfo', () => {
     });
   });
 
+  it('reads the streaming chunk of a streaming pack', () => {
+    expect(
+      readQnnPackInfo({
+        contextBinaries: '/m/encoder.bin,/m/decoder.bin,/m/joiner.bin',
+        binaryInfo: 'library_missing',
+        streaming: 'true',
+        chunkMs: '160',
+      })
+    ).toEqual({
+      contextBinaries: ['/m/encoder.bin', '/m/decoder.bin', '/m/joiner.bin'],
+      binaryInfo: 'library_missing',
+      streaming: true,
+      chunkMs: 160,
+    });
+  });
+
   it('keeps an id that has no name, and ignores junk', () => {
     expect(
       readQnnPackInfo({
