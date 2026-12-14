@@ -48,7 +48,7 @@ class SherpaOnnxArchiveHelper {
     // Registered here, before the work is queued: a cancel that arrives while the extraction
     // waits for a worker is then honoured (the native extraction returns paused).
     nativeBeginOperation(operationId)
-    extractExecutor.execute {
+    submitExtraction(operationId, promise) {
       val notif = extractionNotification
       var started = false
       try {
@@ -101,7 +101,7 @@ class SherpaOnnxArchiveHelper {
     extractionNotification: SherpaOnnxExtractionNotificationHelper? = null,
   ) {
     nativeBeginOperation(operationId)
-    extractExecutor.execute {
+    submitExtraction(operationId, promise) {
       val notif = extractionNotification
       var started = false
       try {
@@ -129,6 +129,28 @@ class SherpaOnnxArchiveHelper {
       } finally {
         notif?.finish()
       }
+    }
+  }
+
+  /**
+   * Queues an extraction whose operation id was registered with nativeBeginOperation. When the queue
+   * refuses the task (the executor is shut down or saturated) nothing will ever run it: the
+   * registration is dropped here and the promise resolves with a failed result, so the id does not
+   * stay registered for good.
+   */
+  private fun submitExtraction(operationId: String, promise: Promise, task: () -> Unit) {
+    try {
+      extractExecutor.execute(task)
+    } catch (e: Throwable) {
+      nativeEndOperation(operationId)
+      val result = Arguments.createMap()
+      result.putBoolean("success", false)
+      result.putBoolean("paused", false)
+      result.putInt("lastEntryIndex", -1)
+      result.putDouble("bytesExtracted", 0.0)
+      result.putString("lastEntryPath", "")
+      result.putString("reason", "Archive extraction could not be started: ${e.message}")
+      promise.resolve(result)
     }
   }
 

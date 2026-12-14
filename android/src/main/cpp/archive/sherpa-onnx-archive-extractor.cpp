@@ -11,6 +11,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 #endif
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,6 +24,9 @@
 #include <cstring>
 #include <cstdio>
 #include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <vector>
 #include "crypto/sha256.h"
 
@@ -421,6 +425,12 @@ static bool ResolveLinkChain(const std::string& link_path, std::string* out) {
  * whose chain leads outside it, loops or is over the hop limit (all are found first, then removed, so
  * a removal cannot hide a later one). A target that is itself no longer a real directory is removed
  * too. Returns "" when nothing had to go, else the refusal text naming the first such link.
+ *
+ * The walk holds at most one directory descriptor at a time: a directory is read completely and
+ * closed before its subdirectories (an explicit stack, not a recursion or an iterator that keeps one
+ * descriptor per level) are visited, so a deeply nested archive cannot exhaust the descriptor limit.
+ * It fails closed: an entry that cannot be inspected counts as an escaping link, and the links found
+ * so far are removed even when the walk itself fails (a failure then reports the walk error).
  */
 static std::string CheckLinksInsideTarget(const std::string& canonical_target) {
   const std::string root = canonical_target.substr(0, canonical_target.size() - 1);
@@ -431,22 +441,47 @@ static std::string CheckLinksInsideTarget(const std::string& canonical_target) {
     return "Blocked symlink outside the target: .";
   }
   std::vector<std::string> escaping;
-  std::error_code ec;
-  // recursive_directory_iterator does not descend into directory symlinks without follow_directory_symlink.
-  for (auto it = std::filesystem::recursive_directory_iterator(root, ec);
-       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-    std::error_code type_ec;
-    if (!it->is_symlink(type_ec) || type_ec) continue;
-    const std::string link = it->path().string();
-    std::string resolved;
-    if (!ResolveLinkChain(link, &resolved) || !IsInsideRoot(resolved, root)) {
-      escaping.push_back(link);
+  std::string walk_error;
+  std::vector<std::string> stack{root};
+  while (!stack.empty()) {
+    const std::string dir_path = stack.back();
+    stack.pop_back();
+    DIR* dir = ::opendir(dir_path.c_str());
+    if (dir == nullptr) {
+      if (walk_error.empty()) {
+        walk_error = "Failed to check the links of the target: " + dir_path.substr(root.size()) +
+                     ": " + std::strerror(errno);
+      }
+      continue;
+    }
+    std::vector<std::string> names;
+    while (struct dirent* e = ::readdir(dir)) {
+      if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0) continue;
+      names.emplace_back(e->d_name);
+    }
+    ::closedir(dir);  // before the subdirectories are visited: one descriptor at a time
+    for (const std::string& name : names) {
+      const std::string path = dir_path + "/" + name;
+      struct stat st {};
+      if (::lstat(path.c_str(), &st) != 0) {
+        escaping.push_back(path);  // cannot be inspected: not trusted
+        continue;
+      }
+      if (S_ISDIR(st.st_mode)) {
+        stack.push_back(path);
+      } else if (S_ISLNK(st.st_mode)) {
+        std::string resolved;
+        if (!ResolveLinkChain(path, &resolved) || !IsInsideRoot(resolved, root)) {
+          escaping.push_back(path);
+        }
+      }
     }
   }
-  if (ec) return "Failed to check the links of the target: " + ec.message();
-  if (escaping.empty()) return "";
   for (const std::string& link : escaping) ::unlink(link.c_str());
-  return "Blocked symlink outside the target: " + escaping.front().substr(canonical_target.size());
+  if (!escaping.empty()) {
+    return "Blocked symlink outside the target: " + escaping.front().substr(canonical_target.size());
+  }
+  return walk_error;
 }
 
 /**
@@ -874,6 +909,53 @@ ArchiveProbeResult ArchiveHelper::Probe(
 
 namespace {
 
+/**
+ * One extraction at a time per target directory (both platforms): two extractions into the same
+ * canonical target would race on the directory, the link pass and the resume state. The second one
+ * waits here until the first has finished (it still honours a cancel that arrived meanwhile).
+ */
+class TargetLock {
+ public:
+  explicit TargetLock(const std::string& target_path) {
+    std::error_code ec;
+    std::filesystem::path p = std::filesystem::weakly_canonical(target_path, ec);
+    if (ec) p = std::filesystem::path(target_path).lexically_normal();
+    key_ = p.string();
+    while (key_.size() > 1 && key_.back() == '/') key_.pop_back();
+    {
+      std::lock_guard<std::mutex> guard(MapMutex());
+      auto& slot = Locks()[key_];
+      if (!slot) slot = std::make_shared<Slot>();
+      slot_ = slot;
+      ++slot_->users;
+    }
+    slot_->mutex.lock();
+  }
+  ~TargetLock() {
+    slot_->mutex.unlock();
+    std::lock_guard<std::mutex> guard(MapMutex());
+    if (--slot_->users == 0) Locks().erase(key_);
+  }
+  TargetLock(const TargetLock&) = delete;
+  TargetLock& operator=(const TargetLock&) = delete;
+
+ private:
+  struct Slot {
+    std::mutex mutex;
+    int users = 0;  // holders and waiters, guarded by MapMutex()
+  };
+  static std::mutex& MapMutex() {
+    static std::mutex m;
+    return m;
+  }
+  static std::map<std::string, std::shared_ptr<Slot>>& Locks() {
+    static std::map<std::string, std::shared_ptr<Slot>> locks;
+    return locks;
+  }
+  std::string key_;
+  std::shared_ptr<Slot> slot_;
+};
+
 /** A paused result for a cancel that arrived before the extraction started: nothing was touched. */
 ExtractionResult CancelledBeforeStart(int skip_entries) {
   ExtractionResult result;
@@ -1003,11 +1085,14 @@ ExtractionResult ArchiveHelper::Extract(
     const std::string& operation_id,
     bool skip_integrity_probe) {
   StartOperation(operation_id);
-  ExtractionResult result =
-      IsOperationCancelled(operation_id)
-          ? CancelledBeforeStart(skip_entries)
-          : ExtractFile(source_path, target_path, force, skip_entries, std::move(on_progress),
-                        operation_id, skip_integrity_probe);
+  ExtractionResult result;
+  {
+    TargetLock target_lock(target_path);  // a second extraction into this target waits here
+    result = IsOperationCancelled(operation_id)
+                 ? CancelledBeforeStart(skip_entries)
+                 : ExtractFile(source_path, target_path, force, skip_entries,
+                               std::move(on_progress), operation_id, skip_integrity_probe);
+  }
   FinishOperation(operation_id);
   return result;
 }
@@ -1105,11 +1190,14 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
     ProgressCallback on_progress,
     const std::string& operation_id) {
   StartOperation(operation_id);
-  ExtractionResult result =
-      IsOperationCancelled(operation_id)
-          ? CancelledBeforeStart(skip_entries)
-          : ExtractStream(read_cb, read_user_data, target_path, force, skip_entries,
-                          std::move(on_progress), operation_id);
+  ExtractionResult result;
+  {
+    TargetLock target_lock(target_path);  // a second extraction into this target waits here
+    result = IsOperationCancelled(operation_id)
+                 ? CancelledBeforeStart(skip_entries)
+                 : ExtractStream(read_cb, read_user_data, target_path, force, skip_entries,
+                                 std::move(on_progress), operation_id);
+  }
   FinishOperation(operation_id);
   return result;
 }

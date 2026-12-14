@@ -7,11 +7,17 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <gtest/gtest.h>
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -574,6 +580,127 @@ TEST_F(ArchiveExtractTest, ProbeMapsTruncatedAndUnsupported) {
   ArchiveProbeResult missing = ArchiveHelper::Probe((root_ / "nope.tar.gz").string());
   EXPECT_FALSE(missing.ok);
   EXPECT_EQ(missing.error_code, "DOWNLOAD_INTEGRITY_TRUNCATED");
+}
+
+/** Lowers the descriptor soft limit for the life of the object. */
+class FdLimit {
+ public:
+  explicit FdLimit(rlim_t soft) {
+    ::getrlimit(RLIMIT_NOFILE, &old_);
+    rlimit lim = old_;
+    lim.rlim_cur = soft;
+    ::setrlimit(RLIMIT_NOFILE, &lim);
+  }
+  ~FdLimit() { ::setrlimit(RLIMIT_NOFILE, &old_); }
+
+ private:
+  rlimit old_{};
+};
+
+constexpr int kDeepLevels = 447;
+
+/** Entries of the descriptor-limit cases: a link chain that escapes, a model file, deep nesting. */
+std::vector<Spec> DeepEscapingEntries() {
+  std::vector<Spec> entries = {Dir("s/"), Symlink("s/up", ".."), Symlink("esc", "s/up/.."),
+                               File("model.onnx", "weights")};
+  std::string path;
+  for (int i = 0; i < kDeepLevels; ++i) {
+    path += "n/";
+    entries.push_back(Dir(path));
+  }
+  return entries;
+}
+
+TEST_F(ArchiveExtractTest, DeepNestingUnderTheDescriptorLimitStillRemovesTheEscapingLink) {
+  const std::vector<Spec> entries = DeepEscapingEntries();
+  ASSERT_TRUE(WriteArchive(archive_, entries, Filter::kGzip));
+  ExtractionResult r;
+  {
+    const FdLimit limit(256);
+    r = ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "op");
+  }
+  EXPECT_FALSE(r.success);
+  EXPECT_FALSE(r.error.empty());
+  EXPECT_FALSE(fs::exists(fs::symlink_status(target_ / "esc")));
+  ExpectNothingEscaped();
+}
+
+TEST_F(ArchiveExtractTest, ResumeIntoADeepTargetHoldingAnEscapingLinkRemovesIt) {
+  fs::create_directories(target_ / "s");
+  fs::create_directory_symlink("..", target_ / "s" / "up");
+  fs::create_directory_symlink("s/up/..", target_ / "esc");
+  {
+    int fd = ::open((target_ / "n").c_str(), O_RDONLY);  // not there yet: create level by level
+    if (fd >= 0) ::close(fd);
+    ASSERT_EQ(::mkdir((target_ / "n").c_str(), 0755), 0);
+    fd = ::open((target_ / "n").c_str(), O_RDONLY | O_DIRECTORY);
+    ASSERT_GE(fd, 0);
+    for (int i = 1; i < kDeepLevels; ++i) {
+      ASSERT_EQ(::mkdirat(fd, "n", 0755), 0);
+      const int next = ::openat(fd, "n", O_RDONLY | O_DIRECTORY);
+      ::close(fd);
+      ASSERT_GE(next, 0);
+      fd = next;
+    }
+    ::close(fd);
+  }
+  ASSERT_TRUE(WriteArchive(archive_, {File("a.txt", "x")}, Filter::kGzip));
+  ExtractionResult r;
+  {
+    const FdLimit limit(256);
+    r = ArchiveHelper::Extract(archive_.string(), target_.string(), false, 0, nullptr, "op");
+  }
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("Blocked symlink"), std::string::npos) << r.error;
+  EXPECT_FALSE(fs::exists(fs::symlink_status(target_ / "esc")));
+  EXPECT_FALSE(fs::exists(target_ / "a.txt"));
+  ExpectNothingEscaped();
+}
+
+TEST_F(ArchiveExtractTest, TwoExtractionsIntoOneTargetRunOneAfterTheOther) {
+  ASSERT_TRUE(WriteArchive(archive_, {File("a.bin", Pseudo(256 * 1024, 3)), File("b.txt", "b")},
+                           Filter::kNone));
+  std::mutex m;
+  std::condition_variable cv;
+  bool first_inside = false;
+  bool release_first = false;
+  std::atomic<bool> second_started{false};
+  ExtractionResult first, second;
+  std::thread a([&] {
+    bool blocked = false;
+    first = ArchiveHelper::Extract(
+        archive_.string(), target_.string(), false, 0,
+        [&](long long, long long, double, int) {
+          if (blocked) return;
+          blocked = true;
+          std::unique_lock<std::mutex> lock(m);
+          first_inside = true;
+          cv.notify_all();
+          cv.wait(lock, [&] { return release_first; });
+        },
+        "first");
+  });
+  {
+    std::unique_lock<std::mutex> lock(m);
+    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(10), [&] { return first_inside; }));
+  }
+  std::thread b([&] {
+    second = ArchiveHelper::Extract(
+        archive_.string(), (target_.string() + "/"), false, 0,
+        [&](long long, long long, double, int) { second_started = true; }, "second");
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  EXPECT_FALSE(second_started.load()) << "the second extraction ran while the first held the target";
+  {
+    std::lock_guard<std::mutex> lock(m);
+    release_first = true;
+  }
+  cv.notify_all();
+  a.join();
+  b.join();
+  EXPECT_TRUE(first.success) << first.error;
+  EXPECT_TRUE(second.success) << second.error;
+  EXPECT_TRUE(second_started.load());
 }
 
 }  // namespace
