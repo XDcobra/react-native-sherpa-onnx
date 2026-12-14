@@ -309,7 +309,7 @@ internal class SherpaOnnxSttHelper(
         return
       }
       if (!inst.ready || !nativeHasInstance(instanceId)) {
-        promise.reject(SttErrorCodes.NOT_INITIALIZED, "STT not initialized. Call initializeStt first.")
+        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT not initialized. Call initializeStt first.")
         return
       }
       val entry = PipelineAudioRegistry.getOffline(bufferId)
@@ -339,7 +339,7 @@ internal class SherpaOnnxSttHelper(
       }
       val gateKey = "stt:$instanceId"
       if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject(SttErrorCodes.NOT_INITIALIZED, "STT instance released: $instanceId")
+        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT instance released: $instanceId")
         return
       }
       try {
@@ -454,7 +454,7 @@ internal class SherpaOnnxSttHelper(
         return
       }
       if (!inst.ready || !nativeHasInstance(instanceId)) {
-        promise.reject(SttErrorCodes.NOT_INITIALIZED, "STT not initialized. Call initializeStt first.")
+        promise.reject(SttErrorCodes.INSTANCE_NOT_FOUND, "STT not initialized. Call initializeStt first.")
         return
       }
 
