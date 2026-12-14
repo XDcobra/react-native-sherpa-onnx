@@ -8,7 +8,8 @@ namespace sherpaonnx {
 // neither. The static_assert fails the build when a path is added to a struct without a row here
 // (these structs hold nothing but strings).
 #define PATH_FIELD(P, key, expr) \
-    PathField<P> { key, [](P& p) -> std::string& { return p.expr; } }
+    PathField<P> { key, [](P& p) -> std::string& { return p.expr; }, \
+                   [](const P& p) -> const std::string& { return p.expr; } }
 
 #define PATH_TABLE(P, ...)                                                                   \
     template <>                                                                              \
@@ -306,6 +307,10 @@ std::map<std::string, std::string> KwsModelPathsToStringMap(const KwsModelPaths&
 }
 
 std::map<std::string, std::string> AudioTaggingModelPathsToStringMap(const AudioTaggingModelPaths& paths) {
+    return ModelPathsToStringMap(paths);
+}
+
+std::map<std::string, std::string> OnlineSttModelPathsToStringMap(const OnlineSttModelPaths& paths) {
     return ModelPathsToStringMap(paths);
 }
 

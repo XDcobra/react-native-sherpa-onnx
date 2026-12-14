@@ -8,6 +8,7 @@
 #include "OcrTypes.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include <android/log.h>
 #include <jni.h>
@@ -266,71 +267,8 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
     PutString(env, map, put, "error", detect.errorMessage);
   }
 
-  jmethodID pathsPut = nullptr;
-  jobject pathsMap = NewHashMap(env, &pathsPut);
-  if (pathsMap) {
-    if (!detect.detPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "det", detect.detPath);
-    }
-    if (!detect.recPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "rec", detect.recPath);
-    }
-    if (!detect.clsPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "cls", detect.clsPath);
-    }
-    if (!detect.recDictPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "rec_dict", detect.recDictPath);
-    }
-    if (!detect.manifestPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "manifest", detect.manifestPath);
-    }
-    if (!detect.visionEncoderPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "vision_encoder",
-                detect.visionEncoderPath);
-    }
-    if (!detect.visionEncoderDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "vision_encoder_data",
-                detect.visionEncoderDataPath);
-    }
-    if (!detect.embedTokensPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embed_tokens", detect.embedTokensPath);
-    }
-    if (!detect.embedTokensDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embed_tokens_data",
-                detect.embedTokensDataPath);
-    }
-    if (!detect.embeddingPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embedding", detect.embeddingPath);
-    }
-    if (!detect.embeddingDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embedding_data",
-                detect.embeddingDataPath);
-    }
-    if (!detect.decoderPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "decoder", detect.decoderPath);
-    }
-    if (!detect.decoderDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "decoder_data", detect.decoderDataPath);
-    }
-    if (!detect.tokenizerPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "tokenizer", detect.tokenizerPath);
-    }
-    if (!detect.patchEmbedPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "patch_embed", detect.patchEmbedPath);
-    }
-    if (!detect.patchEmbedDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "patch_embed_data",
-                detect.patchEmbedDataPath);
-    }
-    if (!detect.posEmbedPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "pos_embed", detect.posEmbedPath);
-    }
-    jstring key = env->NewStringUTF("paths");
-    if (key) {
-      env->CallObjectMethod(map, put, key, pathsMap);
-      env->DeleteLocalRef(key);
-    }
-  }
+  sherpaonnx::PutPathsMap(env, map, put,
+                          sherpaonnx::OcrModelPathsToStringMap(detect.paths));
 
   jclass arrayListClass = env->FindClass("java/util/ArrayList");
   jmethodID arrayListCtor =

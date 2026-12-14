@@ -37,27 +37,11 @@ OcrDetectResult DetectOcrModel(const std::string& model_dir,
     out.detectionSources.push_back(sherpaonnx::DetectionSourceToLiteral(src));
   }
 
-  out.detPath = native.paths.det;
-  out.recPath = native.paths.rec;
-  out.clsPath = native.paths.cls;
-  out.recDictPath = native.paths.rec_dict;
-  out.manifestPath = native.paths.manifest;
-  out.visionEncoderPath = native.paths.vision_encoder;
-  out.visionEncoderDataPath = native.paths.vision_encoder_data;
-  out.embedTokensPath = native.paths.embed_tokens;
-  out.embedTokensDataPath = native.paths.embed_tokens_data;
-  out.embeddingPath = native.paths.embedding;
-  out.embeddingDataPath = native.paths.embedding_data;
-  out.decoderPath = native.paths.decoder;
-  out.decoderDataPath = native.paths.decoder_data;
-  out.tokenizerPath = native.paths.tokenizer;
-  out.patchEmbedPath = native.paths.patch_embed;
-  out.patchEmbedDataPath = native.paths.patch_embed_data;
-  out.posEmbedPath = native.paths.pos_embed;
-  out.hasDet = !out.detPath.empty();
-  out.hasRec = !out.recPath.empty();
-  out.hasCls = !out.clsPath.empty();
-  out.hasRecYml = !out.recDictPath.empty();
+  out.paths = native.paths;
+  out.hasDet = !out.paths.det.empty();
+  out.hasRec = !out.paths.rec.empty();
+  out.hasCls = !out.paths.cls.empty();
+  out.hasRecYml = !out.paths.rec_dict.empty();
   out.quantization = native.quantization;
   out.sizeTier = native.sizeTier;
 

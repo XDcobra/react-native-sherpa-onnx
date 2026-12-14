@@ -92,13 +92,7 @@ jobject SttDetectResultToJava(JNIEnv* env, const SttDetectResult& result) {
 
   // The one key list of the paths (SttModelPathsToStringMap, which the custom init reads back
   // with FillSttModelPathsFromStringMap): the QNN context binaries included.
-  jobject pathsMap = BuildStringStringMap(env, SttModelPathsToStringMap(result.paths));
-  if (pathsMap) {
-    jstring keyPaths = env->NewStringUTF("paths");
-    env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
-    env->DeleteLocalRef(keyPaths);
-    env->DeleteLocalRef(pathsMap);
-  }
+  PutPathsMap(env, map, mapPut, SttModelPathsToStringMap(result.paths));
   return map;
 }
 

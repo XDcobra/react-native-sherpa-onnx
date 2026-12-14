@@ -1,5 +1,6 @@
 package com.sherpaonnx.punctuation.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
@@ -160,27 +161,7 @@ class SherpaOnnxPunctuationHelper(
         }
         map.putArray("detectionSources", arr)
       }
-      @Suppress("UNCHECKED_CAST")
-      val paths = result["paths"] as? HashMap<*, *>
-      if (paths != null) {
-        val pm = Arguments.createMap()
-        var any = false
-        (paths["ct_transformer"] as? String)?.takeIf { it.isNotEmpty() }?.let {
-          pm.putString("ct_transformer", it)
-          any = true
-        }
-        (paths["cnn_bilstm"] as? String)?.takeIf { it.isNotEmpty() }?.let {
-          pm.putString("cnn_bilstm", it)
-          any = true
-        }
-        (paths["bpe_vocab"] as? String)?.takeIf { it.isNotEmpty() }?.let {
-          pm.putString("bpe_vocab", it)
-          any = true
-        }
-        if (any) {
-          map.putMap("paths", pm)
-        }
-      }
+      DetectPaths.putInto(map, result, omitEmpty = true)
       promise.resolve(map)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "Punctuation detection failed", e)

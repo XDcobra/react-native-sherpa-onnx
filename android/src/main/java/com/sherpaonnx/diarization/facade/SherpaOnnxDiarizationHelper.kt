@@ -1,5 +1,6 @@
 package com.sherpaonnx.diarization.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -623,18 +624,7 @@ internal class SherpaOnnxDiarizationHelper(
       if (arr.size() > 0) map.putArray("detectionSources", arr)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    val paths = result["paths"] as? HashMap<String, Any?>
-    if (paths != null) {
-      val writablePaths = Arguments.createMap()
-      val modelPath = paths["model"] as? String
-      if (!modelPath.isNullOrBlank()) writablePaths.putString("model", modelPath)
-      val metadataPath = paths["metadata"] as? String
-      if (!metadataPath.isNullOrBlank()) writablePaths.putString("metadata", metadataPath)
-      if (writablePaths.toHashMap().isNotEmpty()) {
-        map.putMap("paths", writablePaths)
-      }
-    }
+    DetectPaths.putInto(map, result, omitEmpty = true)
 
     return map
   }

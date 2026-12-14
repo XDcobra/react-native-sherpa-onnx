@@ -9,6 +9,8 @@
 #include "OcrTextPopulate.h"
 #include "OcrTypes.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-model-detect.h"
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-validate-custom.h"
 #include "TextRegistry.h"
@@ -93,86 +95,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
             : "";
     auto detect =
         DetectOcrModel(modelDir ? [modelDir UTF8String] : "", type, quant);
-    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    if (!detect.detPath.empty()) {
-      NSString *p = [NSString stringWithUTF8String:detect.detPath.c_str()];
-      paths[@"det"] = p;
-    }
-    if (!detect.recPath.empty()) {
-      NSString *p = [NSString stringWithUTF8String:detect.recPath.c_str()];
-      paths[@"rec"] = p;
-    }
-    if (!detect.clsPath.empty()) {
-      NSString *p = [NSString stringWithUTF8String:detect.clsPath.c_str()];
-      paths[@"cls"] = p;
-    }
-    if (!detect.recDictPath.empty()) {
-      NSString *p = [NSString stringWithUTF8String:detect.recDictPath.c_str()];
-      paths[@"rec_dict"] = p;
-    }
-    if (!detect.manifestPath.empty()) {
-      NSString *p = [NSString stringWithUTF8String:detect.manifestPath.c_str()];
-      paths[@"manifest"] = p;
-    }
-    if (!detect.visionEncoderPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.visionEncoderPath.c_str()];
-      paths[@"vision_encoder"] = p;
-    }
-    if (!detect.visionEncoderDataPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.visionEncoderDataPath.c_str()];
-      paths[@"vision_encoder_data"] = p;
-    }
-    if (!detect.embedTokensPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.embedTokensPath.c_str()];
-      paths[@"embed_tokens"] = p;
-    }
-    if (!detect.embedTokensDataPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.embedTokensDataPath.c_str()];
-      paths[@"embed_tokens_data"] = p;
-    }
-    if (!detect.embeddingPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.embeddingPath.c_str()];
-      paths[@"embedding"] = p;
-    }
-    if (!detect.embeddingDataPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.embeddingDataPath.c_str()];
-      paths[@"embedding_data"] = p;
-    }
-    if (!detect.decoderPath.empty()) {
-      NSString *p = [NSString stringWithUTF8String:detect.decoderPath.c_str()];
-      paths[@"decoder"] = p;
-    }
-    if (!detect.decoderDataPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.decoderDataPath.c_str()];
-      paths[@"decoder_data"] = p;
-    }
-    if (!detect.tokenizerPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.tokenizerPath.c_str()];
-      paths[@"tokenizer"] = p;
-    }
-    if (!detect.patchEmbedPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.patchEmbedPath.c_str()];
-      paths[@"patch_embed"] = p;
-    }
-    if (!detect.patchEmbedDataPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.patchEmbedDataPath.c_str()];
-      paths[@"patch_embed_data"] = p;
-    }
-    if (!detect.posEmbedPath.empty()) {
-      NSString *p =
-          [NSString stringWithUTF8String:detect.posEmbedPath.c_str()];
-      paths[@"pos_embed"] = p;
-    }
+    NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+        sherpaonnx::OcrModelPathsToStringMap(detect.paths)) ?: @{};
     NSMutableArray *sources = [NSMutableArray array];
     for (const auto &src : detect.detectionSources) {
       [sources addObject:[NSString stringWithUTF8String:src.c_str()] ?: @""];

@@ -83,23 +83,23 @@ bool HasCustomOcrPaths(const OcrLoadOptions& options) {
 }
 
 void CopyDetectPaths(OcrLoadOptions& options, const OcrDetectResult& detect) {
-  options.path_det = detect.detPath;
-  options.path_rec = detect.recPath;
-  options.path_cls = detect.clsPath;
-  options.path_rec_dict = detect.recDictPath;
-  options.path_manifest = detect.manifestPath;
-  options.path_vision_encoder = detect.visionEncoderPath;
-  options.path_vision_encoder_data = detect.visionEncoderDataPath;
-  options.path_embed_tokens = detect.embedTokensPath;
-  options.path_embed_tokens_data = detect.embedTokensDataPath;
-  options.path_decoder = detect.decoderPath;
-  options.path_decoder_data = detect.decoderDataPath;
-  options.path_tokenizer = detect.tokenizerPath;
-  options.path_embedding = detect.embeddingPath;
-  options.path_embedding_data = detect.embeddingDataPath;
-  options.path_patch_embed = detect.patchEmbedPath;
-  options.path_patch_embed_data = detect.patchEmbedDataPath;
-  options.path_pos_embed = detect.posEmbedPath;
+  options.path_det = detect.paths.det;
+  options.path_rec = detect.paths.rec;
+  options.path_cls = detect.paths.cls;
+  options.path_rec_dict = detect.paths.rec_dict;
+  options.path_manifest = detect.paths.manifest;
+  options.path_vision_encoder = detect.paths.vision_encoder;
+  options.path_vision_encoder_data = detect.paths.vision_encoder_data;
+  options.path_embed_tokens = detect.paths.embed_tokens;
+  options.path_embed_tokens_data = detect.paths.embed_tokens_data;
+  options.path_decoder = detect.paths.decoder;
+  options.path_decoder_data = detect.paths.decoder_data;
+  options.path_tokenizer = detect.paths.tokenizer;
+  options.path_embedding = detect.paths.embedding;
+  options.path_embedding_data = detect.paths.embedding_data;
+  options.path_patch_embed = detect.paths.patch_embed;
+  options.path_patch_embed_data = detect.paths.patch_embed_data;
+  options.path_pos_embed = detect.paths.pos_embed;
 }
 
 }  // namespace

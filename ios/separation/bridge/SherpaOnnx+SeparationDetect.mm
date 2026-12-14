@@ -3,6 +3,8 @@
 
 #include "sherpa-onnx-model-detect.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include <optional>
 #include <string>
@@ -60,18 +62,8 @@ NSDictionary *SeparationDetectResultToDict(const sherpaonnx::SeparationDetectRes
     dict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()] ?: @"";
   }
 
-  NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-  if (!result.paths.vocals.empty()) {
-    paths[@"vocals"] = [NSString stringWithUTF8String:result.paths.vocals.c_str()] ?: @"";
-  }
-  if (!result.paths.accompaniment.empty()) {
-    paths[@"accompaniment"] =
-        [NSString stringWithUTF8String:result.paths.accompaniment.c_str()] ?: @"";
-  }
-  if (!result.paths.model.empty()) {
-    paths[@"model"] = [NSString stringWithUTF8String:result.paths.model.c_str()] ?: @"";
-  }
-  if (paths.count > 0) {
+  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+          sherpaonnx::SeparationModelPathsToStringMap(result.paths))) {
     dict[@"paths"] = paths;
   }
 

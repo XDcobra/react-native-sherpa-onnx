@@ -1,5 +1,6 @@
 package com.sherpaonnx
 
+import com.sherpaonnx.detect.DetectPaths
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.media.AudioDeviceInfo
@@ -8225,8 +8226,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val detectedModels = result["detectedModels"] as? ArrayList<*>
           ?: arrayListOf<HashMap<String, String>>()
         val modelTypeStr = result["modelType"] as? String
-        val paths = result["paths"] as? HashMap<*, *>
-
         val resultMap = Arguments.createMap()
         resultMap.putBoolean("success", success)
         resultMap.putBoolean("isStreaming", false)
@@ -8269,14 +8268,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (!quant.isNullOrBlank()) {
           resultMap.putString("quantization", quant)
         }
-        if (paths != null) {
-          val pathsMap = Arguments.createMap()
-          val encoder = paths["encoder"] as? String
-          val decoder = paths["decoder"] as? String
-          if (!encoder.isNullOrBlank()) pathsMap.putString("encoder", encoder)
-          if (!decoder.isNullOrBlank()) pathsMap.putString("decoder", decoder)
-          resultMap.putMap("paths", pathsMap)
-        }
+        DetectPaths.putInto(resultMap, result)
         if (!success) {
           val error = result["error"] as? String
           if (!error.isNullOrBlank()) {
@@ -8342,13 +8334,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
           out.putArray("languages", languages)
         }
-        (result["paths"] as? HashMap<*, *>)?.let { values ->
-          val paths = Arguments.createMap()
-          listOf("encoder", "decoder", "joiner", "tokens", "keywords").forEach { key ->
-            (values[key] as? String)?.takeIf { it.isNotBlank() }?.let { paths.putString(key, it) }
-          }
-          out.putMap("paths", paths)
-        }
+        DetectPaths.putInto(out, result)
         promise.resolve(out)
       } catch (e: Exception) {
         Log.e(NAME, "detectKwsModel failed", e)
@@ -8408,13 +8394,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
           out.putArray("languages", languages)
         }
-        (result["paths"] as? HashMap<*, *>)?.let { values ->
-          val paths = Arguments.createMap()
-          listOf("model", "labels").forEach { key ->
-            (values[key] as? String)?.takeIf { it.isNotBlank() }?.let { paths.putString(key, it) }
-          }
-          out.putMap("paths", paths)
-        }
+        DetectPaths.putInto(out, result)
         promise.resolve(out)
       } catch (e: Exception) {
         Log.e(NAME, "detectAudioTaggingModel failed", e)
@@ -9044,7 +9024,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val detectedModels = result["detectedModels"] as? ArrayList<*>
           ?: arrayListOf<HashMap<String, String>>()
         val modelTypeStr = result["modelType"] as? String
-        val paths = result["paths"] as? HashMap<*, *>
 
         val resultMap = Arguments.createMap()
         resultMap.putBoolean("success", success)
@@ -9062,12 +9041,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (modelTypeStr != null) {
           resultMap.putString("modelType", modelTypeStr)
         }
-        val alignmentModelPath = paths?.get("model") as? String
-        if (!alignmentModelPath.isNullOrBlank()) {
-          val pathsMap = Arguments.createMap()
-          pathsMap.putString("model", alignmentModelPath)
-          resultMap.putMap("paths", pathsMap)
-        }
+        DetectPaths.putInto(resultMap, result, omitEmpty = true)
         if (!success) {
           val error = result["error"] as? String
           if (!error.isNullOrBlank()) {

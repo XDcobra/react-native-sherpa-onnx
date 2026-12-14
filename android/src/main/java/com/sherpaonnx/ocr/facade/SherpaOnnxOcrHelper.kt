@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -463,31 +464,7 @@ class SherpaOnnxOcrHelper(
       map.putString("error", errMsg)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    val pathsRaw = raw["paths"] as? HashMap<String, Any>
-    val docVlmKeys = arrayOf(
-      "vision_encoder",
-      "vision_encoder_data",
-      "embed_tokens",
-      "embed_tokens_data",
-      "embedding",
-      "embedding_data",
-      "decoder",
-      "decoder_data",
-      "tokenizer",
-      "manifest",
-    )
-    val paths = Arguments.createMap()
-    fun putPath(key: String, value: Any?) {
-      val s = value as? String
-      if (!s.isNullOrBlank()) paths.putString(key, s)
-    }
-    for (key in arrayOf("det", "rec", "cls", "rec_dict") + docVlmKeys) {
-      putPath(key, pathsRaw?.get(key))
-    }
-    if (paths.toHashMap().isNotEmpty()) {
-      map.putMap("paths", paths)
-    }
+    DetectPaths.putInto(map, raw, omitEmpty = true)
 
     val sourcesArr = Arguments.createArray()
     @Suppress("UNCHECKED_CAST")

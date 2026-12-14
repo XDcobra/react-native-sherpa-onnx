@@ -10,19 +10,18 @@
 namespace sherpaonnx {
 
 // The one path <-> string-map conversion of every detect result type, shared by Android (the JNI
-// wrappers under jni/model_detect, the custom inits) and iOS (the bridges include this header).
-// Android's wrappers all hand the map to Kotlin through PutPathsMap (sherpa-onnx-detect-jni-common.h)
-// and keep no key list of their own. iOS: the STT bridge detects and inits in one native call (no
-// map), the enhancement bridge converts through this header; the other iOS detect bridges
-// (alignment, audio tagging, diarization, KWS, punctuation, separation, language id, speaker
-// embedding, VAD, OCR) still write their `paths` dictionary key by key and are to be moved to
-// ...ModelPathsToStringMap in the same way (not changed here: iOS cannot be built in this task).
+// wrappers under jni/model_detect and the OCR detect, through PutPathsMap in
+// sherpa-onnx-detect-jni-common.h) and iOS (the bridges include this header and turn the map into
+// their `paths` dictionary with PathsMapToNSDictionary in ios/detect/native). No wrapper or bridge
+// keeps a key list of its own, and Kotlin hands the map on to JS unchanged (DetectPaths.kt). The STT
+// detect and init are one native call on iOS (no map), so its bridge does not convert.
 
 /** One path of a model-paths struct: its key in the string map and its place in the struct. */
 template <typename P>
 struct PathField {
     const char* key;
     std::string& (*ref)(P&);
+    const std::string& (*cref)(const P&);
 };
 
 template <typename P>
@@ -74,8 +73,7 @@ template <typename P>
 std::map<std::string, std::string> ModelPathsToStringMap(const P& paths) {
     std::map<std::string, std::string> out;
     for (const PathField<P>& f : ModelPathFields<P>()) {
-        // The accessor is shared with Fill and takes a mutable struct; nothing is changed here.
-        const std::string& value = f.ref(const_cast<P&>(paths));
+        const std::string& value = f.cref(paths);
         if (!value.empty()) out.emplace(f.key, value);
     }
     return out;
@@ -183,6 +181,8 @@ std::map<std::string, std::string> KwsModelPathsToStringMap(
     const KwsModelPaths& paths);
 std::map<std::string, std::string> AudioTaggingModelPathsToStringMap(
     const AudioTaggingModelPaths& paths);
+std::map<std::string, std::string> OnlineSttModelPathsToStringMap(
+    const OnlineSttModelPaths& paths);
 
 }  // namespace sherpaonnx
 
