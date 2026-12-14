@@ -1133,6 +1133,272 @@ async function finalizedLiveStartChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/** How a live output of a running pipeline goes away (or ends) before the pipeline's next write. */
+type OutputEnd = 'released' | 'moved' | 'finalizedThenReleased' | 'finalized';
+
+/** A pipeline whose live output the rows below take away: an engine, its start and its output. */
+type OutputWriter = {
+  name: string;
+  /** The module prefix of its codes (`<MODULE>_BUFFER_NOT_FOUND`). */
+  module: string;
+  slot: string;
+  /** The kind the pipeline names in `userInfo.bufferKind`. */
+  bufferKind: 'liveAudio' | 'liveText' | 'liveSegment';
+  /** The ends this writer's output gets (a moved output is live audio only). */
+  ends: OutputEnd[];
+  create: () => Promise<{
+    destroy: () => Promise<void>;
+    /** Starts the pipeline on `input` with the buffer under test as its `slot` output. */
+    start: (
+      input: string,
+      out: string,
+      other: string
+    ) => Promise<{
+      completed: Promise<{ reason: string }>;
+      stop: () => Promise<void>;
+    }>;
+  }>;
+  /** Makes the buffer under test (and the second output some writers need). */
+  makeOutput: () => Promise<string>;
+  /** Feeds the input so that the pipeline writes its output (and finishes the input if needed). */
+  feed: (input: string) => Promise<void>;
+};
+
+const OUTPUT_WRITERS: OutputWriter[] = [
+  {
+    // The streaming enhancement writes denoised audio for every chunk it reads.
+    name: 'enhancement_online',
+    module: 'ENHANCEMENT',
+    slot: 'audioOut',
+    bufferKind: 'liveAudio',
+    ends: ['released', 'moved', 'finalizedThenReleased', 'finalized'],
+    create: async () => {
+      const engine = await createStreamingEnhancement({
+        modelSource: getBundledModelFileSource('gtcrn_simple'),
+      });
+      return {
+        destroy: () => engine.destroy(),
+        start: (input, out) => engine.enhance(input, out),
+      };
+    },
+    makeOutput: async () =>
+      (await createEmptyLiveAudioBuffer({ sampleRate: 16000, ringMs: 1000 }))
+        .bufferId,
+    feed: async (input) => {
+      appendSamplesToLiveAudioBuffer(input, outputTone(1), 16000);
+    },
+  },
+  {
+    // Audio tagging writes one text line per committed segment of the attached segmentation.
+    name: 'audio_tagging_live',
+    module: 'AUDIO_TAGGING',
+    slot: 'textOut',
+    bufferKind: 'liveText',
+    ends: ['released', 'finalizedThenReleased', 'finalized'],
+    create: () => createAudioTaggingWriter('text'),
+    makeOutput: async () => (await createEmptyLiveTextBuffer()).bufferId,
+    feed: feedSegmentedTone,
+  },
+  {
+    // The same pipeline annotates a target segment buffer for every committed segment.
+    name: 'audio_tagging_live',
+    module: 'AUDIO_TAGGING',
+    slot: 'targetSegmentOut',
+    bufferKind: 'liveSegment',
+    ends: ['released', 'finalizedThenReleased'],
+    create: () => createAudioTaggingWriter('segment'),
+    makeOutput: async () => (await createEmptyLiveSegmentBuffer()).bufferId,
+    feed: feedSegmentedTone,
+  },
+];
+
+/** A loud 440 Hz tone of `seconds` at 16 kHz: speech to the energy segmentation. */
+function outputTone(seconds: number): Float32Array {
+  const out = new Float32Array(Math.round(16000 * seconds));
+  for (let i = 0; i < out.length; i++) {
+    out[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 16000);
+  }
+  return out;
+}
+
+/** A tone, then silence, then the end of the input: the energy segmentation commits a segment. */
+async function feedSegmentedTone(input: string): Promise<void> {
+  appendSamplesToLiveAudioBuffer(input, outputTone(0.8), 16000);
+  appendSamplesToLiveAudioBuffer(input, new Float32Array(19200), 16000);
+  await finalizeLiveAudioBuffer(input);
+}
+
+async function createAudioTaggingWriter(
+  which: 'text' | 'segment'
+): ReturnType<OutputWriter['create']> {
+  const tagging = await createAudioTagging({
+    modelSource: getBundledModelFileSource(
+      'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
+    ),
+  });
+  return {
+    destroy: () => tagging.destroy(),
+    // `out` is the buffer under test; `other` the second output the pipeline needs.
+    start: (input, out, other) =>
+      tagging.tag(input, which === 'text' ? out : other, {
+        segmentation: { policy: { evaluator: 'speech_energy_silence' } },
+        ...(which === 'segment' ? { targetSegmentBuffer: out } : {}),
+      }),
+  };
+}
+
+/**
+ * A live output of a running pipeline goes away before the pipeline's next write (deterministic:
+ * the pipeline idles until the input is fed after the output changed, so the write that follows
+ * meets the changed output). `completed` rejects with the module's `<MODULE>_BUFFER_NOT_FOUND`
+ * (released, or finalized and then released) or `AUDIO_BUFFER_INVALIDATED` (moved into an offline
+ * buffer), and `userInfo` is `{ bufferId, bufferRole: 'output', bufferKind }`; an output that is
+ * only finalized ends the pipeline normally (`outputFinalized`).
+ */
+async function liveOutputGoneChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  for (const writer of OUTPUT_WRITERS) {
+    let engine: Awaited<ReturnType<OutputWriter['create']>> | undefined;
+    try {
+      engine = await writer.create();
+      for (const end of writer.ends) {
+        cases.push(await liveOutputGoneCase(writer, engine, end));
+      }
+    } catch (e) {
+      cases.push({
+        name: `live_output_${writer.name}_${writer.slot}_setup`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  }
+  return cases;
+}
+
+async function liveOutputGoneCase(
+  writer: OutputWriter,
+  engine: Awaited<ReturnType<OutputWriter['create']>>,
+  end: OutputEnd
+): Promise<CaseResult> {
+  const name = `live_output_${writer.name}_${writer.slot}_${end}_while_running`;
+  const releaseOf = async (id: string) => {
+    if (writer.bufferKind === 'liveAudio') await releasePipelineAudioBuffer(id);
+    else if (writer.bufferKind === 'liveText')
+      await releasePipelineTextBuffer(id);
+    else await releasePipelineSegmentBuffer(id);
+  };
+  const finalizeOf = async (id: string) => {
+    if (writer.bufferKind === 'liveAudio') {
+      appendSamplesToLiveAudioBuffer(id, new Float32Array(1600), 16000);
+      await finalizeLiveAudioBuffer(id);
+    } else if (writer.bufferKind === 'liveText') {
+      await finalizeLiveTextBuffer(id);
+    } else {
+      await finalizeLiveSegmentBuffer(id);
+    }
+  };
+  const cleanup: Array<() => Promise<unknown>> = [];
+  let handle: Awaited<ReturnType<typeof engine.start>> | undefined;
+  let settled = false;
+  let setup: string | undefined;
+  let moveCode: string | undefined;
+  let outId = '';
+  let outcome:
+    | { reason: string }
+    | { code: string; userInfo: Record<string, unknown> | undefined }
+    | undefined;
+  try {
+    const input = (
+      await createEmptyLiveAudioBuffer({
+        sampleRate: 16000,
+        ringMs: 1000,
+        retention: { mode: 'maxDuration', maxMs: 60000 },
+      })
+    ).bufferId;
+    cleanup.push(() => releasePipelineAudioBuffer(input));
+    outId = await writer.makeOutput();
+    // The tagging pipeline needs a text buffer next to a segment target and a segment buffer is
+    // never needed next to a text output; `other` is only read where the writer needs it.
+    const other =
+      writer.bufferKind === 'liveSegment'
+        ? (await createEmptyLiveTextBuffer()).bufferId
+        : '';
+    if (other) cleanup.push(() => releasePipelineTextBuffer(other));
+    cleanup.push(() => releaseOf(outId));
+    handle = await engine.start(input, outId, other);
+    const pending = handle.completed.then(
+      (c) => {
+        settled = true;
+        outcome = { reason: c.reason };
+      },
+      (e) => {
+        settled = true;
+        outcome = {
+          code: codeOf(e),
+          userInfo: (e as { userInfo?: Record<string, unknown> })?.userInfo,
+        };
+      }
+    );
+    // The pipeline is idle (nothing fed yet): change the output now, feed the input after.
+    if (end === 'released') {
+      await releaseOf(outId);
+    } else if (end === 'finalizedThenReleased') {
+      await finalizeOf(outId);
+      await releaseOf(outId);
+    } else if (end === 'finalized') {
+      await finalizeOf(outId);
+    } else {
+      try {
+        const off = await appendAndMove(outId, 16000);
+        cleanup.push(() => releasePipelineAudioBuffer(off));
+      } catch (e) {
+        moveCode = codeOf(e);
+      }
+    }
+    await writer.feed(input);
+    await Promise.race([pending, sleep(20000)]);
+  } catch (e) {
+    setup = codeOf(e);
+  } finally {
+    if (handle && !settled) await handle.stop().catch(() => undefined);
+    for (const c of cleanup.reverse()) await c().catch(() => undefined);
+  }
+  const expectedCode =
+    end === 'moved'
+      ? 'AUDIO_BUFFER_INVALIDATED'
+      : `${writer.module}_BUFFER_NOT_FOUND`;
+  const failed = outcome !== undefined && 'code' in outcome ? outcome : null;
+  const ok =
+    setup === undefined &&
+    moveCode === undefined &&
+    (end === 'finalized'
+      ? outcome !== undefined &&
+        'reason' in outcome &&
+        outcome.reason === 'outputFinalized'
+      : failed !== null &&
+        failed.code === expectedCode &&
+        failed.userInfo?.bufferId === outId &&
+        failed.userInfo?.bufferRole === 'output' &&
+        failed.userInfo?.bufferKind === writer.bufferKind);
+  return {
+    name,
+    ok,
+    expected:
+      end === 'finalized'
+        ? 'completed outputFinalized'
+        : `${expectedCode} output ${writer.bufferKind}`,
+    got: !outcome
+      ? setup ?? 'no end'
+      : 'reason' in outcome
+      ? `completed ${outcome.reason}`
+      : `${outcome.code} ${JSON.stringify(outcome.userInfo ?? null)}`,
+    moveCode,
+  };
+}
+
 /** A buffer kind a live starter takes. */
 type StarterBufKind = 'audio' | 'text' | 'seg';
 
@@ -3949,7 +4215,7 @@ export async function runReleaseChecks(): Promise<void> {
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
-  // `only: 'live_start'` just the start contract of the cursor starters,
+  // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
@@ -4005,6 +4271,9 @@ export async function runReleaseChecks(): Promise<void> {
       // Just the start contract of the cursor starters.
       await step('live_start_contract', async () => {
         cases.push(...(await cursorStarterContractChecks()));
+      });
+      await step('live_output_gone', async () => {
+        cases.push(...(await liveOutputGoneChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -4085,6 +4354,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('live_start_contract', async () => {
       cases.push(...(await cursorStarterContractChecks()));
+    });
+    await step('live_output_gone', async () => {
+      cases.push(...(await liveOutputGoneChecks()));
     });
     await step('stt_stream_tail', async () => {
       cases.push(...(await streamingSttTailChecks()));
