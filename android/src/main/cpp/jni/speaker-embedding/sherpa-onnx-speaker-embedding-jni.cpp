@@ -343,6 +343,20 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   return map;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeHasExtractor(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  const auto extractor = LookupExtractor(CopyRequiredJstring(env, instanceId));
+  return extractor && extractor->isInitialized() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeHasManager(
+    JNIEnv* env, jclass /* clazz */, jstring managerId) {
+  const auto manager = LookupManager(CopyRequiredJstring(env, managerId));
+  return manager && manager->isInitialized() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeUnloadExtractor(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
