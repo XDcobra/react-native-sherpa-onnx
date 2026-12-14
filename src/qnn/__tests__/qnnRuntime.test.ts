@@ -20,6 +20,7 @@ const snapdragon = {
   soc: 'SM8650',
   htpArch: 'V75',
   isQualcomm: true,
+  reason: 'ok',
   simulated: false,
 };
 const unisoc = {
@@ -30,6 +31,7 @@ const unisoc = {
   soc: null,
   htpArch: null,
   isQualcomm: false,
+  reason: 'not_qualcomm',
   simulated: false,
 };
 
@@ -68,6 +70,7 @@ describe('on a device that is not an eligible Qualcomm phone', () => {
       soc: null,
       htpArch: null,
       isQualcomm: false,
+      reason: 'platform',
       simulated: false,
     });
     expect(await probeQnnRuntime()).toMatchObject({ reason: 'platform' });

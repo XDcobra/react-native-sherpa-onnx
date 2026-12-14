@@ -14,6 +14,7 @@ const facts = (over: Partial<QnnDeviceFacts>): QnnDeviceFacts => ({
   soc: 'SM8650',
   htpArch: 'V75',
   isQualcomm: true,
+  reason: 'ok',
   simulated: false,
   ...over,
 });
@@ -67,6 +68,7 @@ describe('evaluateQnnDevice', () => {
           soc: null,
           htpArch: null,
           isQualcomm: false,
+          reason: 'not_qualcomm',
         })
       );
       expect(d).toMatchObject({
@@ -81,7 +83,12 @@ describe('evaluateQnnDevice', () => {
   it('says unsupported_soc for a Qualcomm part outside the table', () => {
     for (const model of ['SM8150', 'SM7325', 'SM8635', 'SDM845']) {
       const d = evaluateQnnDevice(
-        facts({ socModel: model, soc: null, htpArch: null })
+        facts({
+          socModel: model,
+          soc: null,
+          htpArch: null,
+          reason: 'unsupported_soc',
+        })
       );
       expect(d).toMatchObject({
         eligible: false,
@@ -100,6 +107,7 @@ describe('evaluateQnnDevice', () => {
         soc: null,
         htpArch: null,
         isQualcomm: false,
+        reason: 'soc_unknown',
       })
     );
     expect(d).toMatchObject({ eligible: false, reason: 'soc_unknown' });
@@ -115,6 +123,7 @@ describe('evaluateQnnDevice', () => {
         soc: null,
         htpArch: null,
         isQualcomm: false,
+        reason: 'platform',
       })
     );
     expect(d).toMatchObject({

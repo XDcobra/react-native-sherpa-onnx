@@ -3755,6 +3755,8 @@ export interface Spec extends TurboModule {
     soc: string | null;
     htpArch: string | null;
     isQualcomm: boolean;
+    /** Native judgement: `ok`, `platform`, `soc_unknown`, `not_qualcomm` or `unsupported_soc`. */
+    reason: string;
     simulated: boolean;
   }>;
 

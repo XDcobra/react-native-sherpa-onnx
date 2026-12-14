@@ -322,6 +322,14 @@ std::string QnnSocOfDevice(std::string_view manufacturer, std::string_view model
   return soc ? soc->name : "";
 }
 
+std::string QnnDeviceReason(const HostFacts& f) {
+  if (f.platform != HostPlatform::kAndroid) return "platform";
+  if (f.soc_model.empty() || f.soc_manufacturer.empty()) return "soc_unknown";
+  if (!IsQualcommSocManufacturer(f.soc_manufacturer)) return "not_qualcomm";
+  if (f.soc.empty() || !FindQnnSocByName(f.soc)) return "unsupported_soc";
+  return "ok";
+}
+
 std::string QnnDeviceFactsJson() {
   const HostFacts f = CurrentHostFacts();
   const QnnSoc* soc = f.soc.empty() ? nullptr : FindQnnSocByName(f.soc);
@@ -333,6 +341,7 @@ std::string QnnDeviceFactsJson() {
   out += ",\"soc\":" + JsonStringOrNull(f.soc);
   out += ",\"htpArch\":" + (soc ? JsonString(soc->htp_arch) : std::string("null"));
   out += std::string(",\"isQualcomm\":") + (IsQualcommSocManufacturer(f.soc_manufacturer) ? "true" : "false");
+  out += ",\"reason\":" + JsonString(QnnDeviceReason(f));
   out += std::string(",\"simulated\":") + (f.simulated ? "true" : "false");
   return out + "}";
 }

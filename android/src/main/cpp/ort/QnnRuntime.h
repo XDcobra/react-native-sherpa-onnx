@@ -82,9 +82,16 @@ bool IsQualcommSocManufacturer(std::string_view raw);
 // The table entry of a device: a Qualcomm manufacturer and a model in the table; "" otherwise.
 std::string QnnSocOfDevice(std::string_view manufacturer, std::string_view model);
 
+// Whether QNN can be tried on a device, from its facts, before any QNN library is touched: "ok"
+// (a Qualcomm SoC of the table), "platform" (not Android), "soc_unknown" (no SoC model or
+// manufacturer: Android below 12, or empty fields), "not_qualcomm", "unsupported_soc" (a Qualcomm
+// part outside the table). The one judgement: getQnnDeviceInfo, getQnnSupport, probeQnnRuntime
+// and prepareQnnRuntime all answer these reasons.
+std::string QnnDeviceReason(const HostFacts& facts);
+
 // The device facts of the QNN check as JSON, from CurrentHostFacts():
-// {"platform","androidApi","socManufacturer","socModel","soc","htpArch","isQualcomm","simulated"}
-// (absent values are null).
+// {"platform","androidApi","socManufacturer","socModel","soc","htpArch","isQualcomm","reason","simulated"}
+// (absent values are null; reason is QnnDeviceReason).
 std::string QnnDeviceFactsJson();
 
 struct QnnRuntimeProbe {

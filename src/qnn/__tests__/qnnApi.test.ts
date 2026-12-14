@@ -26,6 +26,7 @@ describe('getQnnDeviceInfo', () => {
       soc: 'SM8750',
       htpArch: 'V79',
       isQualcomm: true,
+      reason: 'ok',
       simulated: false,
     });
     expect(await getQnnDeviceInfo()).toMatchObject({
@@ -44,6 +45,7 @@ describe('getQnnDeviceInfo', () => {
       soc: null,
       htpArch: null,
       isQualcomm: false,
+      reason: 'not_qualcomm',
       simulated: false,
     });
     expect(await getQnnDeviceInfo()).toMatchObject({
@@ -61,6 +63,7 @@ describe('getQnnDeviceInfo', () => {
       soc: null,
       htpArch: null,
       isQualcomm: false,
+      reason: 'platform',
       simulated: false,
     });
     expect(await getQnnDeviceInfo()).toMatchObject({

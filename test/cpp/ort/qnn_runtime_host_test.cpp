@@ -249,7 +249,7 @@ TEST(QnnDeviceFacts, SocIsDerivedFromTheRawValues) {
   EXPECT_EQ(CurrentHostFacts().soc, "SM8650");
   EXPECT_EQ(QnnDeviceFactsJson(),
             "{\"platform\":\"android\",\"androidApi\":34,\"socManufacturer\":\"QTI\",\"socModel\":\"SM8650\","
-            "\"soc\":\"SM8650\",\"htpArch\":\"V75\",\"isQualcomm\":true,\"simulated\":false}");
+            "\"soc\":\"SM8650\",\"htpArch\":\"V75\",\"isQualcomm\":true,\"reason\":\"ok\",\"simulated\":false}");
 }
 
 TEST(QnnDeviceFacts, AnotherMakerHasNoSoc) {
@@ -257,7 +257,7 @@ TEST(QnnDeviceFacts, AnotherMakerHasNoSoc) {
   EXPECT_EQ(CurrentHostFacts().soc, "");
   EXPECT_EQ(QnnDeviceFactsJson(),
             "{\"platform\":\"android\",\"androidApi\":33,\"socManufacturer\":\"Spreadtrum\",\"socModel\":\"SC9863A\","
-            "\"soc\":null,\"htpArch\":null,\"isQualcomm\":false,\"simulated\":false}");
+            "\"soc\":null,\"htpArch\":null,\"isQualcomm\":false,\"reason\":\"not_qualcomm\",\"simulated\":false}");
 }
 
 TEST(QnnDeviceFacts, SimulationLaysOverTheRealValues) {

@@ -26,6 +26,7 @@ export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
     soc: facts.soc ?? null,
     htpArch: isQnnHtpArch(facts.htpArch) ? facts.htpArch : null,
     isQualcomm: facts.isQualcomm === true,
+    reason: facts.reason as QnnDeviceReason,
     simulated: facts.simulated === true,
   });
 }

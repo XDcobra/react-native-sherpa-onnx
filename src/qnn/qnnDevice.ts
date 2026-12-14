@@ -45,6 +45,8 @@ export type QnnDeviceFacts = {
   htpArch: QnnHtpArch | null;
   /** The manufacturer is Qualcomm (`QTI`/`Qualcomm`). */
   isQualcomm: boolean;
+  /** The native judgement of the facts (`QnnDeviceReason`): the one place that decides it. */
+  reason: QnnDeviceReason;
   /** True when a test-only simulation (`setDebugQnnSimulation`) replaced the real values. */
   simulated: boolean;
 };
@@ -70,7 +72,7 @@ export type QnnDeviceInfo = {
   simulated: boolean;
 };
 
-/** The judgement about a device from its native facts. Pure; the SoC table is native. */
+/** The device info of a device's native facts. Pure: the judgement (`facts.reason`) and the SoC table are native. */
 export function evaluateQnnDevice(facts: QnnDeviceFacts): QnnDeviceInfo {
   const base = {
     platform: facts.platform,
@@ -87,9 +89,7 @@ export function evaluateQnnDevice(facts: QnnDeviceFacts): QnnDeviceInfo {
     eligible: false,
     reason,
   });
-  if (facts.platform !== 'android') return fail('platform');
-  if (!facts.socModel || !facts.socManufacturer) return fail('soc_unknown');
-  if (!facts.isQualcomm) return fail('not_qualcomm');
+  if (facts.reason !== 'ok') return fail(facts.reason);
   if (!facts.soc || !facts.htpArch) return fail('unsupported_soc');
   return {
     ...base,

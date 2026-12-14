@@ -3612,6 +3612,9 @@ const PROBE_REASONS = [
   'not_compiled',
   'os_version',
   'options_rejected',
+  'soc_unknown',
+  'not_qualcomm',
+  'unsupported_soc',
   'create_failed',
   'out_of_memory',
   'no_nodes',
@@ -3821,6 +3824,16 @@ async function qnnChecks(): Promise<CaseResult[]> {
   });
   const support = await getQnnSupport();
   cases.push({
+    name: 'qnn_support_refuses_an_ineligible_device_with_its_device_reason',
+    ok: info.eligible
+      ? true
+      : !support.canInit &&
+        !support.hasAccelerator &&
+        support.reason === info.reason,
+    deviceReason: info.reason,
+    ...support,
+  });
+  cases.push({
     name: 'qnn_support_has_no_accelerator_without_the_runtime',
     ok: probe.ok ? true : !support.hasAccelerator && !support.canInit,
     probeReason: probe.reason,
@@ -3904,12 +3917,24 @@ async function qnnChecks(): Promise<CaseResult[]> {
         await setDebugQnnSimulation({ soc, manufacturer: man, api: 34 });
         const d = await getQnnDeviceInfo();
         const p = await prepareQnnRuntime();
+        const q = await probeQnnRuntime();
+        const s = await getQnnSupport();
         cases.push({
           name: `qnn_simulated_${reason}_is_refused_before_any_library`,
           ok:
-            !d.eligible && d.reason === reason && !p.ok && p.reason === reason,
+            !d.eligible &&
+            d.reason === reason &&
+            !p.ok &&
+            p.reason === reason &&
+            !q.ok &&
+            q.reason === reason &&
+            !s.canInit &&
+            !s.hasAccelerator &&
+            s.reason === reason,
           device: d,
           prepare: p,
+          probe: q,
+          support: s,
         });
       }
     }

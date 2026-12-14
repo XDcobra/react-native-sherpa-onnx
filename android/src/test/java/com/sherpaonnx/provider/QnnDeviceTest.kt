@@ -12,7 +12,7 @@ class QnnDeviceTest {
   @Test
   fun parseFacts_readsTheNativeJson() {
     val f = QnnDevice.parseFacts(
-      """{"platform":"android","androidApi":34,"socManufacturer":"QTI","socModel":"SM8650","soc":"SM8650","htpArch":"V75","isQualcomm":true,"simulated":false}"""
+      """{"platform":"android","androidApi":34,"socManufacturer":"QTI","socModel":"SM8650","soc":"SM8650","htpArch":"V75","isQualcomm":true,"reason":"ok","simulated":false}"""
     )
     assertEquals("android", f.platform)
     assertEquals(34, f.androidApi)
@@ -21,19 +21,21 @@ class QnnDeviceTest {
     assertEquals("SM8650", f.soc)
     assertEquals("V75", f.htpArch)
     assertTrue(f.isQualcomm)
+    assertEquals("ok", f.reason)
     assertFalse(f.simulated)
   }
 
   @Test
   fun parseFacts_nullAndEmptyAreAbsent() {
     val f = QnnDevice.parseFacts(
-      """{"platform":"android","androidApi":30,"socManufacturer":null,"socModel":"","soc":null,"htpArch":null,"isQualcomm":false,"simulated":true}"""
+      """{"platform":"android","androidApi":30,"socManufacturer":null,"socModel":"","soc":null,"htpArch":null,"isQualcomm":false,"reason":"soc_unknown","simulated":true}"""
     )
     assertNull(f.socManufacturer)
     assertNull(f.socModel)
     assertNull(f.soc)
     assertNull(f.htpArch)
     assertFalse(f.isQualcomm)
+    assertEquals("soc_unknown", f.reason)
     assertTrue(f.simulated)
   }
 

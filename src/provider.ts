@@ -270,6 +270,8 @@ export function sdkInitError(
  *   `'os_version'`).
  * - `'create_failed'`: the session could not be built (or the model could not be read).
  * - `'out_of_memory'`: the process ran out of memory building the session.
+ * - `'soc_unknown'`, `'not_qualcomm'`, `'unsupported_soc'`: QNN only, the reasons of
+ *   `getQnnDeviceInfo` (the device is judged before any QNN library is loaded).
  * - `'no_nodes'`: the session built, but the provider took no node of the model (ONNX Runtime
  *   ran everything on cpu).
  * - `'placement_unknown'`: the session built, but this ONNX Runtime cannot say which provider
@@ -280,6 +282,9 @@ export function sdkInitError(
  */
 export type AccelerationProbeReason =
   | ProviderAttemptReason
+  | 'soc_unknown'
+  | 'not_qualcomm'
+  | 'unsupported_soc'
   | 'no_nodes'
   | 'placement_unknown'
   | 'run_failed'

@@ -338,7 +338,7 @@ function getQnnSupport(modelBase64?: string, provider?: string): Promise<Acceler
 const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
 ```
 
-Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. `hasAccelerator` is the answer of [`probeQnnRuntime`](#probeqnnruntime) (a backend and device can be created), not a symbol lookup. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. The device is judged first, from the same native facts as [`getQnnDeviceInfo`](#getqnndeviceinfo): a device that is no eligible Qualcomm phone answers `canInit: false`, `hasAccelerator: false` and its device reason (`soc_unknown`, `not_qualcomm` or `unsupported_soc`, the reasons of [`probeQnnRuntime`](#probeqnnruntime)), and no QNN library is loaded. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. `hasAccelerator` is the answer of [`probeQnnRuntime`](#probeqnnruntime) (a backend and device can be created), not a symbol lookup. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
 
 ---
 
@@ -454,11 +454,11 @@ All `get*Support()` functions return this shape, answered by one native probe on
 - `modelBase64`: the model whose session is probed (base64 ONNX file). Without it the SDK uses a built-in model.
 - `provider`: `'<name>'` or `'<name>:<file>'`, read by the same parser as the engines. It must name the probed provider, otherwise the call rejects with `PROVIDER_INVALID_REQUEST`. An undecodable `modelBase64` rejects with `PROVIDER_<COREML|NNAPI|XNNPACK|QNN>_PROBE_FAILED`.
 
-`reason` is set exactly when `canInit` is false: one of the pre-check reasons (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`), then `create_failed`, `out_of_memory`, `no_nodes` (the provider took no node: every node runs on cpu), `placement_unknown` (ONNX Runtime cannot report the placement, so the probe never passes silently), `run_failed` and `output_mismatch`.
+`reason` is set exactly when `canInit` is false: one of the pre-check reasons (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`; QNN also `soc_unknown`, `not_qualcomm`, `unsupported_soc`, the reasons of `getQnnDeviceInfo`), then `create_failed`, `out_of_memory`, `no_nodes` (the provider took no node: every node runs on cpu), `placement_unknown` (ONNX Runtime cannot report the placement, so the probe never passes silently), `run_failed` and `output_mismatch`.
 
 ```mermaid
 flowchart TD
-  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file<br/>QNN: its own shorter pre-check}
+  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file<br/>QNN: its own shorter pre-check,<br/>the device judged before any QNN library}
   B -- fails --> X[canInit false, reason from the pre-check]
   B -- passes --> BL[cpu baseline: build, run, keep outputs, destroy]
   BL --> C{provider session builds}
