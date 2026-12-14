@@ -97,7 +97,7 @@ import {
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import { createKws } from 'react-native-sherpa-onnx/kws';
-import { createTts } from 'react-native-sherpa-onnx/tts';
+import { createTts, detectTtsModel } from 'react-native-sherpa-onnx/tts';
 import {
   createStreamingStt,
   createStt,
@@ -2991,12 +2991,12 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
     [
       'tts_sample_rate_unknown',
       () => native.getTtsSampleRate('tts_release_check_none'),
-      'TTS_NOT_INITIALIZED',
+      'TTS_INSTANCE_NOT_FOUND',
     ],
     [
       'tts_num_speakers_unknown',
       () => native.getTtsNumSpeakers('tts_release_check_none'),
-      'TTS_NOT_INITIALIZED',
+      'TTS_INSTANCE_NOT_FOUND',
     ],
     [
       'diarization_stream_flush_unknown',
@@ -5330,6 +5330,326 @@ async function sttInitChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * The shared TTS init and generation options (one C++ resolve and one lease registry for both
+ * platforms), on the bundled piper VITS (lessac low):
+ * - an init with no option, and with every public option set once, loads; the engine echoes
+ *   `acceptsText` and its sample rate;
+ * - an option that is not usable (not whole, negative, wrong type) rejects with
+ *   `TTS_INVALID_ARGUMENT`; `quantization` is honoured on an auto init (a pack without that file
+ *   answers a coded failure on both platforms, never a silent default);
+ * - a re-init with an invalid option leaves the old engine usable (resolved before any release);
+ * - a re-init whose load fails releases first and leaves the id without an engine: every use
+ *   (`getTtsSampleRate`, `updateTtsParams`, `synthesizeTts`, a live start) answers
+ *   `TTS_INSTANCE_NOT_FOUND`, and a
+ *   later successful init of the same id works again; a blank id is `TTS_INVALID_ARGUMENT`;
+ * - a re-init or destroy while a synthesis runs waits for it (the run holds a lease) or answers
+ *   `TTS_INSTANCE_BUSY`, and the synthesis ends normally: no use after free;
+ * - generation options: `silenceScale` + `lang` on the plain path and an `extra` with numbers
+ *   resolve; a negative `silenceScale` is `TTS_INVALID_ARGUMENT`; `numSteps` on VITS is
+ *   `TTS_NUM_STEPS_UNSUPPORTED`.
+ * The same codes on both platforms.
+ */
+async function ttsInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const source = getBundledModelFileSource('vits-piper-en_US-lessac-low');
+
+  const load = async (name: string, extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createTts>> | undefined;
+    try {
+      engine = await createTts({
+        modelSource: source,
+        modelType: 'vits',
+        ...extra,
+      } as Parameters<typeof createTts>[0]);
+      const sampleRate = await engine.getSampleRate();
+      cases.push({
+        name,
+        ok: sampleRate > 0,
+        sampleRate,
+        acceptsText: engine.acceptsText,
+      });
+    } catch (e) {
+      cases.push({
+        name,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const rejects = async (
+    name: string,
+    create: () => Promise<{ destroy(): Promise<void> }>,
+    expected: string[]
+  ) => {
+    let code = 'resolved';
+    let engine: { destroy(): Promise<void> } | undefined;
+    try {
+      engine = await create();
+    } catch (e) {
+      code = codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({ name, ok: expected.includes(code), got: code });
+  };
+
+  await load('tts_init_defaults_loads', {});
+  const options: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['silence_scale', { silenceScale: 0.5 }],
+    ['max_num_sentences', { maxNumSentences: 2 }],
+    [
+      'noise_and_length_scales',
+      {
+        modelOptions: {
+          vits: { noiseScale: 0.5, noiseScaleW: 0.6, lengthScale: 1.1 },
+        },
+      },
+    ],
+  ];
+  for (const [name, extra] of options) {
+    await load(`tts_init_option_${name}_loads`, extra);
+  }
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['negative_silence_scale', { silenceScale: -1 }],
+    ['negative_length_scale', { modelOptions: { vits: { lengthScale: -1 } } }],
+  ];
+  for (const [name, extra] of invalid) {
+    await rejects(
+      `tts_init_${name}_rejects`,
+      () =>
+        createTts({
+          modelSource: source,
+          modelType: 'vits',
+          ...extra,
+        } as Parameters<typeof createTts>[0]),
+      ['TTS_INVALID_ARGUMENT']
+    );
+  }
+  const wrongType = await outcome(
+    native.initializeTts('tts-wrong-type', {
+      initMode: 'custom',
+      modelType: 'vits',
+      modelPaths: { ttsModel: '/x.onnx', tokens: '/t.txt' },
+      numThreads: 'two',
+    })
+  );
+  cases.push({
+    name: 'tts_init_wrong_type_rejects',
+    ok: wrongType === 'TTS_INVALID_ARGUMENT',
+    got: wrongType,
+  });
+  // Quantization reaches the detection of an auto init (on both platforms): a pack without that
+  // file answers a coded failure, or loads when the pack has it; it is never ignored on one platform.
+  await rejects(
+    'tts_init_quantization_is_honoured_on_auto_init',
+    () =>
+      createTts({
+        modelSource: source,
+        modelType: 'vits',
+        quantization: 'int8',
+      } as Parameters<typeof createTts>[0]),
+    ['resolved', 'TTS_INIT_FAILED']
+  );
+
+  // Re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
+  let engine: Awaited<ReturnType<typeof createTts>> | undefined;
+  try {
+    const detected = await detectTtsModel(source, { modelType: 'vits' });
+    const modelPaths = detected.paths;
+    engine = await createTts({ modelSource: source, modelType: 'vits' });
+    const id = engine.instanceId;
+    const custom = (paths: Record<string, string>, extra = {}) => ({
+      initMode: 'custom',
+      modelType: 'vits',
+      modelPaths: paths,
+      ...extra,
+    });
+    const invalidReinit = await outcome(
+      native.initializeTts(id, custom(modelPaths ?? {}, { numThreads: 1.5 }))
+    );
+    const keptAfterInvalid = await outcome(native.getTtsSampleRate(id));
+    cases.push({
+      name: 'tts_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'TTS_INVALID_ARGUMENT' &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      native.initializeTts(
+        id,
+        custom({
+          ttsModel: '/nonexistent/tts-reinit-check/model.onnx',
+          tokens: '/nonexistent/tts-reinit-check/tokens.txt',
+        })
+      )
+    );
+    const rate = await outcome(native.getTtsSampleRate(id));
+    const speakers = await outcome(native.getTtsNumSpeakers(id));
+    const update = await outcome(native.updateTtsParams(id, 1, 1, 1));
+    const run = await outcome(
+      native.synthesizeTts(id, 'txt_off_missing', 'off_missing', {})
+    );
+    const live = await outcome(
+      native.startTtsOfflineLivePipeline(
+        id,
+        'txt_live_missing',
+        'live_missing',
+        {
+          attachedSegmentationEngineId: 'seg_missing',
+          segmentLiveBufferId: 'seg_live_missing',
+        }
+      )
+    );
+    cases.push({
+      name: 'tts_failed_reinit_leaves_the_instance_without_an_engine',
+      ok:
+        failed === 'TTS_INIT_FAILED' &&
+        rate === 'TTS_INSTANCE_NOT_FOUND' &&
+        speakers === 'TTS_INSTANCE_NOT_FOUND' &&
+        update === 'TTS_INSTANCE_NOT_FOUND' &&
+        run === 'TTS_INSTANCE_NOT_FOUND' &&
+        live === 'TTS_INSTANCE_NOT_FOUND',
+      failed,
+      rate,
+      speakers,
+      update,
+      run,
+      live,
+    });
+    const again = await outcome(
+      native.initializeTts(id, custom(modelPaths ?? {}))
+    );
+    const usable = await outcome(native.getTtsSampleRate(id));
+    cases.push({
+      name: 'tts_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    const blank = await outcome(native.getTtsSampleRate('  '));
+    const unknown = await outcome(native.getTtsSampleRate('tts-never-created'));
+    cases.push({
+      name: 'tts_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'TTS_INVALID_ARGUMENT' &&
+        unknown === 'TTS_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+
+    // A synthesis holds the engine: a re-init during it waits (or is busy) and nothing is freed under it.
+    const sampleRate = await engine.getSampleRate();
+    const longText = 'The quick brown fox jumps over the lazy dog. '.repeat(40);
+    const textBuf = await createOfflineTextBufferFromText(longText);
+    const audioBuf = await createEmptyOfflineAudioBuffer(sampleRate);
+    try {
+      const running = outcome(engine.synthesize(textBuf, audioBuf));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const duringReinit = await outcome(
+        native.initializeTts(id, custom(modelPaths ?? {}))
+      );
+      const synthesis = await running;
+      const after = await outcome(native.getTtsSampleRate(id));
+      cases.push({
+        name: 'tts_reinit_during_a_synthesis_waits_or_is_busy',
+        ok:
+          (duringReinit === 'resolved' ||
+            duringReinit === 'TTS_INSTANCE_BUSY') &&
+          synthesis === 'resolved' &&
+          after === 'resolved',
+        duringReinit,
+        synthesis,
+        after,
+      });
+    } finally {
+      await releasePipelineTextBuffer(textBuf).catch(() => undefined);
+      await releasePipelineAudioBuffer(audioBuf).catch(() => undefined);
+    }
+
+    // Generation options: the same parser on every platform.
+    const generate = async (
+      name: string,
+      generationOptions: Record<string, unknown>,
+      expected: string
+    ) => {
+      const text = await createOfflineTextBufferFromText('Hello there.');
+      const audio = await createEmptyOfflineAudioBuffer(sampleRate);
+      try {
+        const got = await outcome(
+          native.synthesizeTts(
+            id,
+            (text as any).bufferId ?? text,
+            (audio as any).bufferId ?? audio,
+            generationOptions
+          )
+        );
+        cases.push({ name, ok: got === expected, got, expected });
+      } finally {
+        await releasePipelineTextBuffer(text).catch(() => undefined);
+        await releasePipelineAudioBuffer(audio).catch(() => undefined);
+      }
+    };
+    await generate(
+      'tts_generate_silence_scale_and_lang_resolve',
+      { silenceScale: 0.5, lang: 'en' },
+      'resolved'
+    );
+    await generate(
+      'tts_generate_extra_numbers_resolve',
+      { extra: { temperature: 0.5, seed: 7, flag: true } },
+      'resolved'
+    );
+    await generate(
+      'tts_generate_negative_silence_scale_rejects',
+      { silenceScale: -1 },
+      'TTS_INVALID_ARGUMENT'
+    );
+    await generate(
+      'tts_generate_num_steps_on_vits_is_unsupported',
+      { numSteps: 4 },
+      'TTS_NUM_STEPS_UNSUPPORTED'
+    );
+    const updated = await outcome(
+      engine.updateParams({
+        modelType: 'vits',
+        modelOptions: { vits: { lengthScale: 1.2 } },
+      })
+    );
+    cases.push({
+      name: 'tts_update_params_reinits_from_the_same_request',
+      ok: updated === 'resolved',
+      got: updated,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'tts_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
  * The shared VAD init (one C++ resolve and one lease registry for both platforms), with the
  * bundled silero_vad_v5:
  * - an init with no option, and with every public option set once, loads;
@@ -7087,6 +7407,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'tts_init') {
+      // The shared TTS init and generation options: defaults, every option, invalid values, both re-init rules.
+      await step('tts_init', async () => {
+        cases.push(...(await ttsInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'vad_init') {
       // The shared VAD init: defaults, every option, invalid values and the failed re-init.
       await step('vad_init', async () => {
@@ -7244,6 +7581,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('stt_init', async () => {
       cases.push(...(await sttInitChecks()));
+    });
+    await step('tts_init', async () => {
+      cases.push(...(await ttsInitChecks()));
     });
     await step('vad_init', async () => {
       cases.push(...(await vadInitChecks()));
