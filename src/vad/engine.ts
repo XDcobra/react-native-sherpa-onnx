@@ -1,3 +1,4 @@
+import { VadErrorCode } from './customConfig';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
@@ -298,7 +299,10 @@ export async function createStreamingVad(
 
   const ensureUsable = () => {
     if (destroyed) {
-      throw new Error(`VAD engine ${instanceId} is destroyed`);
+      throw sdkError(
+        VadErrorCode.DESTROYED,
+        `VAD engine ${instanceId} is destroyed; cannot call methods on it.`
+      );
     }
   };
 
@@ -324,7 +328,7 @@ export async function createStreamingVad(
           );
           if (status.isRunning) {
             throw sdkError(
-              'VAD_INVALID_STATE',
+              VadErrorCode.PIPELINE_ALREADY_RUNNING,
               `VAD pipeline already running for ${instanceId}`
             );
           }

@@ -1,3 +1,4 @@
+import { AlignmentErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
@@ -53,7 +54,8 @@ function assertAlignmentGranularityForMode(
   granularity: AlignmentGranularity
 ): void {
   if (granularity === 'character' && mode !== 'aligned') {
-    throw new Error(
+    throw sdkError(
+      AlignmentErrorCode.GRANULARITY_INVALID,
       "Character granularity is only supported when alignment mode is 'accurate' (CTC)."
     );
   }
@@ -70,7 +72,10 @@ function toNativeMode(
   ) {
     return mode;
   }
-  throw new Error(`Unsupported alignment mode: ${String(mode)}`);
+  throw sdkError(
+    AlignmentErrorCode.OPTIONS_INVALID,
+    `Unsupported alignment mode: ${String(mode)}`
+  );
 }
 
 function emitSingleStepNativeAlignmentStart(

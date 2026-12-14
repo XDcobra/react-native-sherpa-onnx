@@ -1,3 +1,4 @@
+import { TtsErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   isTtsModelType,
@@ -177,7 +178,8 @@ function toNativeOfflineLivePipelineOptions(
     if (vc.kind === 'zipvoice') {
       const referenceText = vc.referenceText?.trim() ?? '';
       if (referenceText.length === 0) {
-        throw new Error(
+        throw sdkError(
+          TtsErrorCode.INVALID_ARGUMENT,
           '[TTS] Zipvoice voice cloning requires a non-empty referenceText in voiceClone options.'
         );
       }
@@ -609,7 +611,7 @@ export async function createTts(
           sentenceBoundary: true,
           maxLengthChars: 500,
         },
-        errorPrefix: 'SEGMENTATION_POLICY_INVALID',
+        errorCode: 'SEGMENTATION_POLICY_INVALID',
       });
 
       if (segmentation.mode === 'off') {

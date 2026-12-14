@@ -1,3 +1,4 @@
+import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { buildStreamingSttInitBridgeOptions } from './sttNativeBridge';
@@ -168,7 +169,8 @@ export async function createStreamingStt(
           activePipelineId
         );
         if (status.isRunning) {
-          throw new Error(
+          throw sdkError(
+            SttErrorCode.PIPELINE_ALREADY_RUNNING,
             `STT pipeline already running for engine ${instanceId}`
           );
         }

@@ -1,3 +1,4 @@
+import { SpeakerIdentificationErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
   LiveAudioBufferIdSource,
@@ -283,7 +284,8 @@ function resolvePerSpanSpeakerNames(
 ): string[] {
   if (Array.isArray(nameOrNames)) {
     if (nameOrNames.length !== speechSpanCount) {
-      throw new Error(
+      throw sdkError(
+        SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
         `${apiLabel}() name list length (${nameOrNames.length}) must match speech span count (${speechSpanCount})`
       );
     }
@@ -292,7 +294,10 @@ function resolvePerSpanSpeakerNames(
       const trimmed =
         typeof nameOrNames[i] === 'string' ? nameOrNames[i]!.trim() : '';
       if (trimmed.length === 0) {
-        throw new Error(`${apiLabel}() names[${i}] must be a non-empty string`);
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
+          `${apiLabel}() names[${i}] must be a non-empty string`
+        );
       }
       out.push(trimmed);
     }
@@ -301,7 +306,10 @@ function resolvePerSpanSpeakerNames(
 
   const trimmed = nameOrNames.trim();
   if (trimmed.length === 0) {
-    throw new Error(`${apiLabel}() requires a non-empty speaker name`);
+    throw sdkError(
+      SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
+      `${apiLabel}() requires a non-empty speaker name`
+    );
   }
   return Array.from({ length: speechSpanCount }, () => trimmed);
 }
@@ -356,16 +364,23 @@ export async function createSpeakerIdentification(
       guard();
       const trimmed = name.trim();
       if (trimmed.length === 0) {
-        throw new Error('enroll() requires a non-empty speaker name');
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
+          'enroll() requires a non-empty speaker name'
+        );
       }
       if (await manager.contains(trimmed)) {
-        throw new Error(
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
           `Speaker '${trimmed}' is already enrolled. Remove them first or choose another name.`
         );
       }
       const buffers = Array.isArray(audio) ? audio : [audio];
       if (buffers.length === 0) {
-        throw new Error('enroll() requires at least one audio buffer');
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
+          'enroll() requires at least one audio buffer'
+        );
       }
       const audioBufferIds = buffers.map((buffer) =>
         resolvePipelineAudioBufferId(buffer)
@@ -379,7 +394,8 @@ export async function createSpeakerIdentification(
         null
       );
       if (!result.ok) {
-        throw new Error(
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
           `Failed to enroll speaker '${trimmed}' (name may already exist)`
         );
       }
@@ -400,7 +416,8 @@ export async function createSpeakerIdentification(
         await getOfflineSegmentBufferSegments(segmentsIn)
       );
       if (spans.length === 0) {
-        throw new Error(
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
           'enrollOfflineSegments() requires at least one non-empty speech span'
         );
       }
@@ -414,7 +431,8 @@ export async function createSpeakerIdentification(
       const uniqueNames = [...new Set(trimmedPerSpan)];
       for (const uniqueName of uniqueNames) {
         if (await manager.contains(uniqueName)) {
-          throw new Error(
+          throw sdkError(
+            SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
             `Speaker '${uniqueName}' is already enrolled. Remove them first or choose another name.`
           );
         }
@@ -459,7 +477,8 @@ export async function createSpeakerIdentification(
             ranges.endSamples
           );
           if (!result.ok) {
-            throw new Error(
+            throw sdkError(
+              SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
               `Failed to enroll speaker '${speakerName}' (name may already exist)`
             );
           }
@@ -516,10 +535,14 @@ export async function createSpeakerIdentification(
     ): Promise<string | null> {
       guard();
       if (!(embedding instanceof Float32Array) || embedding.length === 0) {
-        throw new Error('search() requires a non-empty Float32Array embedding');
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
+          'search() requires a non-empty Float32Array embedding'
+        );
       }
       if (embedding.length !== manager.dim) {
-        throw new Error(
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
           `search() embedding length ${embedding.length} does not match manager dim ${manager.dim}`
         );
       }
@@ -699,7 +722,8 @@ export async function createSpeakerIdentification(
         await getOfflineSegmentBufferSegments(segmentsIn)
       );
       if (spans.length === 0) {
-        throw new Error(
+        throw sdkError(
+          SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
           'verifyOfflineSegments() requires at least one non-empty speech span'
         );
       }
@@ -836,7 +860,8 @@ export async function createSpeakerIdentification(
 
         const ok = await manager.add(trimmed, embeddings);
         if (!ok) {
-          throw new Error(
+          throw sdkError(
+            SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
             `Failed to import speaker '${trimmed}' (name may already exist)`
           );
         }

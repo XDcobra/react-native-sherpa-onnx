@@ -76,27 +76,128 @@ describe('sdkError', () => {
     ).toThrow(expect.objectContaining({ code: 'AUDIO_MIX_INVALID_PLAN' }));
   });
 
-  it('is used for every coded JS error in src (no `new Error("CODE: …")`)', () => {
+  describe('source guards', () => {
     const root = path.join(__dirname, '..');
-    const raw =
-      /new Error\(\s*(['"`][A-Z][A-Z0-9_]{2,}: |`\$\{[A-Z][A-Za-z]+\.[A-Z][A-Z0-9_]+\}: )/;
-    const offenders: string[] = [];
+    const sources: Array<{ rel: string; text: string }> = [];
     const walk = (dir: string) => {
       for (const name of fs.readdirSync(dir)) {
         const p = path.join(dir, name);
         if (fs.statSync(p).isDirectory()) {
           if (name !== '__tests__') walk(p);
-        } else if (/\.tsx?$/.test(name) && name !== 'sdkError.ts') {
-          const text = fs.readFileSync(p, 'utf8');
-          const re = new RegExp(raw.source, 'g');
-          for (let m = re.exec(text); m; m = re.exec(text)) {
-            const line = text.slice(0, m.index).split('\n').length;
-            offenders.push(`${path.relative(root, p)}:${line}`);
-          }
+        } else if (/\.tsx?$/.test(name)) {
+          sources.push({
+            rel: path.relative(root, p),
+            text: stripComments(fs.readFileSync(p, 'utf8')),
+          });
         }
       }
     };
+    /** Removes `//` and block comments (keeps strings; newlines stay so a line is a line). */
+    function stripComments(text: string): string {
+      return text
+        .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+        .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+    }
     walk(root);
-    expect(offenders).toEqual([]);
+
+    /** Files that may build an `Error` themselves, each with its reason. */
+    const NEW_ERROR_EXCEPTIONS: Record<string, string> = {
+      'sdkError.ts': 'the one builder of a coded error',
+      'NativeSherpaOnnx.ts':
+        'TurboModule spec surface: the stand-in module of an environment without the native module',
+    };
+
+    it('builds no Error in src outside sdkError (no `new Error`, `new TypeError`, ...)', () => {
+      const construct =
+        /\bnew\s+(?:Error|TypeError|RangeError|SyntaxError|EvalError|URIError|AggregateError)\s*\(/g;
+      expect(sources.length).toBeGreaterThan(100);
+      const offenders: string[] = [];
+      for (const { rel, text } of sources) {
+        if (rel in NEW_ERROR_EXCEPTIONS) continue;
+        for (let m = construct.exec(text); m; m = construct.exec(text)) {
+          const line = text.slice(0, m.index).split('\n').length;
+          offenders.push(`${rel}:${line}`);
+        }
+      }
+      expect(offenders).toEqual([]);
+    });
+
+    it('keeps the exception list free of files that no longer build an Error', () => {
+      const construct = /\bnew\s+(?:Error|TypeError|RangeError)\s*\(/;
+      for (const name of Object.keys(NEW_ERROR_EXCEPTIONS)) {
+        const file = sources.find((s) => s.rel === name);
+        expect({ name, builds: !!file && construct.test(file.text) }).toEqual({
+          name,
+          builds: true,
+        });
+      }
+    });
+
+    /** Files whose `sdkError(...)` first argument is a variable, each with the reason. */
+    const DYNAMIC_CODE_FILES: Record<string, string> = {
+      'sdkError.ts': 'the builder itself and its thin wrappers',
+      'provider.ts': 'sdkInitError / sdkRunError take the code of the caller',
+      'nativeBridge/nativeErrors.ts': 'the code of a native rejection',
+      'reader/api.ts': 'readerError takes the code of the caller',
+      'detect/resolveModelInput.ts': 'file IO helper that takes the code',
+      'detect/customConfigResolver.ts':
+        'createInvalidArgumentError takes the module code of the caller',
+      'fileio/platformValidation.ts': 'createFileIOError takes the code',
+      'audiobuffer/streamingPipelineControl.ts':
+        'the module code of a failed pipeline, sent by native',
+      'audiobuffer/index.ts': 'the code of a native ingest event',
+      'videobuffer/index.ts': 'the code of a native event',
+      'segment/validation.ts': 'the code the calling feature passes',
+      'pad/assetPack.ts': 'the code of a native delivery failure',
+      'download/sources/errors.ts': 'the code of a native download failure',
+      'diarization/streaming.ts': 'native code mapped by diarizationCode()',
+      'diarization/index.ts': 'native code of the recluster result',
+      'stt/index.ts': 'native code of a failed segment',
+    };
+
+    /** Every table of the catalog: name -> member -> code. */
+    function catalogTables(): Map<string, Record<string, string>> {
+      const tables = new Map<string, Record<string, string>>();
+      const tableRe =
+        /export const (\w*(?:ErrorCode|ERROR_CODES))\s*=\s*\{([\s\S]*?)\n\}\s*as const/g;
+      for (const { text } of sources) {
+        for (const m of text.matchAll(tableRe)) {
+          const entries: Record<string, string> = {};
+          for (const e of m[2]!.matchAll(
+            /(\w+):\s*['"]([A-Z][A-Z0-9_]*)['"]/g
+          )) {
+            entries[e[1]!] = e[2]!;
+          }
+          tables.set(m[1]!, entries);
+        }
+      }
+      return tables;
+    }
+
+    it('gives sdkError / sdkInitError / sdkRunError a catalog code', () => {
+      const tables = catalogTables();
+      expect(tables.size).toBeGreaterThan(40);
+      const catalog = new Set(
+        [...tables.values()].flatMap((t) => Object.values(t))
+      );
+      const call = /\bsdk(?:Init|Run)?Error\(\s*([^,)]+?)\s*[,)]/g;
+      const offenders: string[] = [];
+      for (const { rel, text } of sources) {
+        if (rel in DYNAMIC_CODE_FILES) continue;
+        for (let m = call.exec(text); m; m = call.exec(text)) {
+          const arg = m[1]!;
+          const line = text.slice(0, m.index).split('\n').length;
+          const literal = /^['"`]([A-Z][A-Z0-9_]*)['"`]$/.exec(arg);
+          const member = /^(\w+)\.(\w+)$/.exec(arg);
+          const ok = literal
+            ? catalog.has(literal[1]!)
+            : member
+            ? member[2]! in (tables.get(member[1]!) ?? {})
+            : false;
+          if (!ok) offenders.push(`${rel}:${line} ${arg}`);
+        }
+      }
+      expect(offenders).toEqual([]);
+    });
   });
 });

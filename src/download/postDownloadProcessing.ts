@@ -25,7 +25,11 @@ import {
   getReadyMarkerPath,
 } from './paths';
 import { getArchiveBytes } from './modelBytes';
-import { DOWNLOAD_ERROR_CODES, DownloadError } from './sources/errors';
+import {
+  createDownloadAbortError,
+  DOWNLOAD_ERROR_CODES,
+  DownloadError,
+} from './sources/errors';
 import type { DownloadErrorCode } from './sources/errors';
 import {
   type ChecksumMismatchInfo,
@@ -303,9 +307,7 @@ export async function runPostDownloadProcessing(
 }
 
 function createAbortError(): Error {
-  const abortError = new Error('Operation aborted');
-  abortError.name = 'AbortError';
-  return abortError;
+  return createDownloadAbortError('Operation aborted');
 }
 
 async function runPostDownloadProcessingBody(

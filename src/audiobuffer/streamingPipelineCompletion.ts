@@ -1,3 +1,5 @@
+import { PipelineErrorCode } from '../errors/commonErrorCodes';
+import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -212,7 +214,8 @@ export function createStreamingPipelineCompletionPromise(
 ): Promise<StreamingPipelineCompletion> {
   const trimmedPipelineId = pipelineId.trim();
   if (trimmedPipelineId.length === 0) {
-    throw new Error(
+    throw sdkError(
+      PipelineErrorCode.NOT_FOUND,
       'pipelineId is required to create pipeline completion promise'
     );
   }

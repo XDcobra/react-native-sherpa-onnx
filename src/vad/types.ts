@@ -243,13 +243,13 @@ export interface VadEngine {
   readonly providerAttempts: readonly ProviderAttempt[];
   /**
    * Run VAD on live or offline audio.
-   * @throws {Error} `VAD_INVALID_STATE` — a pipeline is already running.
+   * @throws {Error} `VAD_DESTROYED` — the engine was destroyed.
    * @throws {Error} `VAD_INVALID_OPTIONS` — `onProgress` or `onSegment` is not a function.
    * @throws {Error} `VAD_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `VAD_BUFFER_KIND_MISMATCH` — buffer is not the required kind.
    * @throws {Error} `VAD_BUFFER_NOT_RECORDING` — live path only: the live audio or segment buffer is already finalized.
-   * @throws {Error} `VAD_PIPELINE_ALREADY_RUNNING` — a running pipeline of this engine did not stop in time to be replaced.
+   * @throws {Error} `VAD_PIPELINE_ALREADY_RUNNING` — a live pipeline of this engine is already running (live path), or it did not stop in time to be replaced.
    * @throws {Error} `VAD_SAMPLE_RATE_MISMATCH` — live path only: the input sample rate differs from the model rate.
    * @throws {Error} `VAD_INTERNAL_ERROR` — native VAD failed (offline run, or a live worker failure: `completed` rejects with it).
    * @throws {Error} `VAD_OUT_OF_MEMORY` — native ran out of memory (offline run, or a live pipeline that stops and rejects `completed` with it).

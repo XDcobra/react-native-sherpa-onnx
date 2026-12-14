@@ -83,7 +83,7 @@ export function validateLiveOfflinePipelineOptions(
       domain,
       supportsManual: false,
       supportedEvaluators,
-      errorPrefix: OFFLINE_SEGMENTATION_REQUIRED,
+      errorCode: OFFLINE_SEGMENTATION_REQUIRED,
     });
   } catch (err) {
     const message =

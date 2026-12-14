@@ -1,3 +1,10 @@
+import { sdkError } from '../sdkError';
+import {
+  nativeDownloadFailure,
+  DownloadTaskErrorCode,
+  DownloadError,
+  DOWNLOAD_ERROR_CODES,
+} from './sources/errors';
 import {
   exists,
   mkdir,
@@ -99,7 +106,9 @@ function resolveSourceId(source?: string | 'default'): string {
 let multiAssetParallelLimit = 3;
 
 function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
+  return error instanceof Error
+    ? error
+    : sdkError(DownloadTaskErrorCode.INTERNAL_ERROR, String(error));
 }
 
 async function removeIfExists(path: string): Promise<void> {
@@ -368,11 +377,7 @@ function trackDownloadTask({
         }
 
         removeIfExists(statePath).catch(() => {});
-        safeReject(
-          new Error(
-            typeof error === 'string' ? error : String(errorCode ?? error)
-          )
-        );
+        safeReject(nativeDownloadFailure(error, errorCode));
       });
 
     if (opts?.signal) {
@@ -424,7 +429,10 @@ async function downloadModelOnce(
     source: requestedSourceId,
   });
   if (!model) {
-    throw new Error(`Unknown model id: ${id}`);
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Unknown model id: ${id}`
+    );
   }
 
   const sourceId = resolveSourceId(model.sourceId);
@@ -437,7 +445,10 @@ async function downloadModelOnce(
 
   const primaryAsset = model.assets[0];
   if (!primaryAsset) {
-    throw new Error(`Model ${id} has no downloadable assets`);
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.INVALID_LAYOUT,
+      `Model ${id} has no downloadable assets`
+    );
   }
 
   const baseDir = getSourceModelsBaseDir(category, sourceId);
@@ -462,7 +473,10 @@ async function downloadModelOnce(
 
   const diskSpaceCheck = await checkDiskSpace(model.bytes);
   if (!diskSpaceCheck.success) {
-    throw new Error(`Insufficient disk space: ${diskSpaceCheck.message}`);
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.DISK_SPACE_INSUFFICIENT,
+      `Insufficient disk space: ${diskSpaceCheck.message}`
+    );
   }
 
   if (opts?.overwrite) {
@@ -700,7 +714,8 @@ async function downloadModelOnce(
           }),
           'utf8'
         );
-        throw new Error(
+        throw sdkError(
+          DownloadTaskErrorCode.FILES_MISSING,
           `Download incomplete: ${failedIndices.size} file(s) failed. Tap retry to download only failed files.`
         );
       }
@@ -715,8 +730,11 @@ async function downloadModelOnce(
         throw error;
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.startsWith('Download incomplete:')) {
+      // Failed files keep the temp dir and the state, so a retry downloads only those.
+      if (
+        (error as { code?: unknown } | null)?.code ===
+        DownloadTaskErrorCode.FILES_MISSING
+      ) {
         throw error;
       }
 

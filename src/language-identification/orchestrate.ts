@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
@@ -145,12 +146,9 @@ export async function runOfflineLanguageIdSegmentation(
 ): Promise<SegmentedLanguageIdResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
   if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw new Error(
-      `${
-        LanguageIdErrorCode.INVALID_ARGUMENT
-      }: expected an offline audio buffer (off_...), got ${String(
-        audioBufferId
-      )}`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `expected an offline audio buffer (off_...), got ${String(audioBufferId)}`
     );
   }
 
@@ -346,12 +344,9 @@ export async function runOfflineLanguageIdLabeling(
 ): Promise<LanguageIdLabelResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
   if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw new Error(
-      `${
-        LanguageIdErrorCode.INVALID_ARGUMENT
-      }: expected an offline audio buffer (off_...), got ${String(
-        audioBufferId
-      )}`
+    throw sdkError(
+      LanguageIdErrorCode.INVALID_ARGUMENT,
+      `expected an offline audio buffer (off_...), got ${String(audioBufferId)}`
     );
   }
 

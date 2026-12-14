@@ -1,3 +1,5 @@
+import { DownloadTaskErrorCode } from './sources/errors';
+import { sdkError } from '../sdkError';
 import { exists, stat } from '@dr.pogodin/react-native-fs';
 import {
   deleteIncompleteDownload,
@@ -46,7 +48,10 @@ export async function ensureModel(
     source: sourceId,
   });
   if (!model) {
-    throw new Error(`Unknown model id: ${id}`);
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Unknown model id: ${id}`
+    );
   }
 
   const modelSourceId = model.sourceId;

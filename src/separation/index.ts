@@ -65,7 +65,11 @@ import {
 } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
 
 let separationInstanceCounter = 0;
 
@@ -316,10 +320,12 @@ export async function createSeparation(
 
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      SeparationErrorCode.INIT_FAILED,
       nativeError.length > 0
         ? `Separation initialization failed: ${nativeError}`
-        : `Separation initialization failed for ${instanceId}`
+        : `Separation initialization failed for ${instanceId}`,
+      init
     );
   }
 

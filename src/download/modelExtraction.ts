@@ -1,3 +1,8 @@
+import { sdkError } from '../sdkError';
+import {
+  createDownloadAbortError,
+  DownloadTaskErrorCode,
+} from './sources/errors';
 import {
   exists,
   mkdir,
@@ -81,9 +86,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 function createAbortError(): Error {
-  const abortError = new Error('Extraction aborted');
-  abortError.name = 'AbortError';
-  return abortError;
+  return createDownloadAbortError('Extraction aborted');
 }
 
 async function cleanupCancelledExtraction(
@@ -126,7 +129,10 @@ async function runExtraction(
     source: sourceId,
   });
   if (!model) {
-    throw new Error(`Unknown model id: ${id}`);
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Unknown model id: ${id}`
+    );
   }
 
   if (model.layout.kind !== 'archive') {
@@ -145,7 +151,8 @@ async function runExtraction(
   const statePath = getExtractionStatePath(category, id, sourceId);
 
   if (!(await exists(downloadPath))) {
-    throw new Error(
+    throw sdkError(
+      DownloadTaskErrorCode.FILES_MISSING,
       `Archive not found at ${downloadPath}. Download the model first or ensure the archive is present.`
     );
   }
@@ -153,7 +160,8 @@ async function runExtraction(
   const archiveStat = await stat(downloadPath);
   const archiveBytes = getArchiveBytes(model);
   if (archiveBytes > 0 && archiveStat.size < archiveBytes) {
-    throw new Error(
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.INTEGRITY_TRUNCATED,
       `Archive is truncated (${archiveStat.size}/${archiveBytes} bytes). Re-download or replace the file.`
     );
   }

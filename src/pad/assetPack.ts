@@ -4,6 +4,7 @@
  * Prefer {@link ensureAssetPackReady} over bare {@link fetchAssetPack} for app readiness.
  * @see docs/model-delivery-pad-odr.md
  */
+import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { probePadNativeBridge } from './padDiagnostics';
@@ -267,7 +268,8 @@ export async function ensureAssetPackReady(
   options?: EnsureAssetPackReadyOptions
 ): Promise<AssetPackStateSnapshot> {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
-    throw new Error(
+    throw sdkError(
+      PadErrorCode.PLAY_UNAVAILABLE,
       'On-demand model delivery is only available on Android and iOS'
     );
   }
@@ -299,7 +301,10 @@ export async function ensureAssetPackReady(
         message
       );
     }
-    throw classifyAssetPackDeliveryError(new Error(message), packName);
+    throw classifyAssetPackDeliveryError(
+      sdkError(PadErrorCode.ENSURE_FAILED, message),
+      packName
+    );
   }
 
   try {
@@ -307,11 +312,11 @@ export async function ensureAssetPackReady(
       nativeEnsure(packName, stallTimeoutMs),
       jsEnsureTimeoutMs,
       () => {
-        const err = new Error(
-          `On-demand delivery stalled for "${packName}" (JS timeout ${jsEnsureTimeoutMs}ms)`
+        return sdkError(
+          PadErrorCode.STALLED,
+          `On-demand delivery stalled for "${packName}" (JS timeout ${jsEnsureTimeoutMs}ms)`,
+          { assign: { name: PadErrorCode.STALLED } }
         );
-        (err as AssetPackDeliveryError).name = 'PAD_STALLED';
-        return err;
       }
     );
     const state = normalizeSnapshot(raw);
@@ -496,13 +501,17 @@ function normalizeAssetPackDeliveryError(
         : typeof code === 'string' && code.trim().length > 0
         ? code
         : null) ?? `On-demand delivery failed for "${packName}"`;
-    const wrapped = new Error(text);
-    if (typeof code === 'string' && code.length > 0) {
-      wrapped.name = code;
-    }
-    return wrapped;
+    const hasCode = typeof code === 'string' && code.length > 0;
+    return sdkError(
+      hasCode ? code : PadErrorCode.DELIVERY_FAILED,
+      text,
+      hasCode ? { assign: { name: code } } : undefined
+    );
   }
-  return new Error(`On-demand delivery failed for "${packName}"`);
+  return sdkError(
+    PadErrorCode.DELIVERY_FAILED,
+    `On-demand delivery failed for "${packName}"`
+  );
 }
 
 /** Error codes of iOS On-Demand Resources delivery. */

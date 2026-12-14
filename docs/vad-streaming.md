@@ -397,7 +397,7 @@ getStatus(): Promise<VadPipelineStatus>;
 
 ### `pipeline.completed`
 
-Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). After `stop()`, a replace or `destroy()` it settles from the native `streamingPipelineCompleted` (reason `stopped`), like every pipeline handle, with the worker's own summary (`segmentCount` and `speechDurationUs` included). Only a worker that ended without a summary gives the completion's counts, with `segmentCount` and `speechDurationUs` at `0`. Speech-state callbacks stop at `stop()`. `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_INVALID_STATE`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
+Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). After `stop()`, a replace or `destroy()` it settles from the native `streamingPipelineCompleted` (reason `stopped`), like every pipeline handle, with the worker's own summary (`segmentCount` and `speechDurationUs` included). Only a worker that ended without a summary gives the completion's counts, with `segmentCount` and `speechDurationUs` at `0`. Speech-state callbacks stop at `stop()`. `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_PIPELINE_ALREADY_RUNNING`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
 
 ## Speech payload (`source: 'vad'`)
 
@@ -535,10 +535,10 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_BUFFER_NOT_FOUND` | Input/output buffer id is invalid or released |
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
 | `VAD_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when the live pipeline starts; a streaming pipeline needs both recording, so nothing starts |
-| `VAD_PIPELINE_ALREADY_RUNNING` | The live pipeline that runs on this engine did not stop in time to be replaced (the new start does not run) |
+| `VAD_PIPELINE_ALREADY_RUNNING` | A second live `process` on the same engine while the previous pipeline is still running (checked in JS, before the buffer check), or the live pipeline did not stop in time to be replaced (the new start does not run) |
 | `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |
 | `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs |
-| `VAD_INVALID_STATE` | A second live `process` on the same engine while the previous pipeline is still running |
+| `VAD_DESTROYED` | A call on an engine after `destroy()` |
 | `VAD_INIT_FAILED` | Native model detection/init failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `VAD_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |

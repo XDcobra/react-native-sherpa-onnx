@@ -163,10 +163,9 @@ export async function createAudioTagging(
       typeof audioBufferId !== 'string' ||
       !audioBufferId.startsWith('off_')
     ) {
-      throw new Error(
-        `${
-          AudioTaggingErrorCode.INVALID_ARGUMENT
-        }: expected an offline audio buffer (off_...), got ${String(
+      throw sdkError(
+        AudioTaggingErrorCode.INVALID_ARGUMENT,
+        `expected an offline audio buffer (off_...), got ${String(
           audioBufferId
         )}`
       );

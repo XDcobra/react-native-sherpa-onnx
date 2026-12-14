@@ -447,10 +447,9 @@ export async function createDiarization(
         computeConfidence
       );
       if (!nativeResult.success) {
-        throw new Error(
-          `${
-            nativeResult.errorCode ?? DiarizationErrorCode.INVALID_ARGUMENT
-          }: ${nativeResult.error?.trim() || 'recluster failed'}`
+        throw sdkError(
+          nativeResult.errorCode ?? DiarizationErrorCode.INVALID_ARGUMENT,
+          nativeResult.error?.trim() || 'recluster failed'
         );
       }
       // Recluster updates native cache only — caller re-reads via a fresh

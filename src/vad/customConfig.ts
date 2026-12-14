@@ -7,13 +7,16 @@ import {
 import type { VadConcreteModelType } from './types';
 
 export const VadErrorCode = {
+  /** A call on a destroyed engine. */
+  DESTROYED: 'VAD_DESTROYED',
   INVALID_ARGUMENT: 'VAD_INVALID_ARGUMENT',
   BUFFER_NOT_FOUND: 'VAD_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'VAD_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'VAD_BUFFER_NOT_RECORDING',
   /**
-   * A pipeline start found a running pipeline of this engine that did not stop within the
-   * replace wait (it keeps the engine).
+   * A live `process` found a running pipeline of this engine: JS refuses a second start while
+   * one runs, and a start whose running pipeline did not stop within the replace wait (it keeps
+   * the engine) rejects with it too.
    */
   PIPELINE_ALREADY_RUNNING: 'VAD_PIPELINE_ALREADY_RUNNING',
   SAMPLE_RATE_MISMATCH: 'VAD_SAMPLE_RATE_MISMATCH',
@@ -41,7 +44,6 @@ export const VadErrorCode = {
   FAILED: 'VAD_FAILED',
   INTERNAL_ERROR: 'VAD_INTERNAL_ERROR',
   INVALID_OPTIONS: 'VAD_INVALID_OPTIONS',
-  INVALID_STATE: 'VAD_INVALID_STATE',
   PIPELINE_NOT_FOUND: 'VAD_PIPELINE_NOT_FOUND',
 } as const;
 

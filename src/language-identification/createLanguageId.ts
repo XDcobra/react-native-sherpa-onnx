@@ -145,10 +145,9 @@ export async function createLanguageId(
       typeof audioBufferId !== 'string' ||
       !audioBufferId.startsWith('off_')
     ) {
-      throw new Error(
-        `${
-          LanguageIdErrorCode.INVALID_ARGUMENT
-        }: expected an offline audio buffer (off_...), got ${String(
+      throw sdkError(
+        LanguageIdErrorCode.INVALID_ARGUMENT,
+        `expected an offline audio buffer (off_...), got ${String(
           audioBufferId
         )}`
       );

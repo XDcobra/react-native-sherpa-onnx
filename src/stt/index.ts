@@ -1,3 +1,4 @@
+import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   getPipelineAudioBufferInfo,
@@ -617,7 +618,7 @@ export async function createStt(
           'STT segmented transcription failed';
         const failedCode = orchestrated.failedSegment?.code;
         // Keep the native rejection code on the thrown error, as a native rejection has it.
-        throw failedCode ? sdkError(failedCode, message) : new Error(message);
+        throw sdkError(failedCode ?? SttErrorCode.TRANSCRIBE_FAILED, message);
       }
 
       let linkMap = batchOptions?.linkMap;

@@ -1,3 +1,5 @@
+import { DownloadTaskErrorCode } from './sources/errors';
+import { sdkError } from '../sdkError';
 import {
   DocumentDirectoryPath,
   exists,
@@ -127,7 +129,10 @@ export async function calculateFileChecksum(
 
     return digest.toLowerCase();
   } catch (error) {
-    throw new Error(`Failed to calculate checksum: ${String(error)}`);
+    throw sdkError(
+      DownloadTaskErrorCode.CHECKSUM_FAILED,
+      `Failed to calculate checksum: ${String(error)}`
+    );
   }
 }
 

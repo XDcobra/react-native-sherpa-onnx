@@ -18,7 +18,7 @@ import type {
   LiveTextBufferSegmentEvent,
   LiveTextSegment,
 } from '../textbuffer/types';
-import { resolveKwsCustomConfigPaths } from './customConfig';
+import { resolveKwsCustomConfigPaths, KwsErrorCode } from './customConfig';
 import { detectKwsModel } from './detectKwsModel';
 import { buildKwsInitBridgeOptions } from './kwsNativeBridge';
 import type { KwsDetectedPaths } from './kwsNativeBridge';
@@ -56,7 +56,10 @@ async function loadKeywordsPathOverride(
   try {
     const body = (await readFile(path, 'utf8')).trim();
     if (!body) {
-      throw new Error(`keywordsPath is empty: ${path}`);
+      throw sdkError(
+        KwsErrorCode.INVALID_ARGUMENT,
+        `keywordsPath is empty: ${path}`
+      );
     }
     if (typeof __DEV__ !== 'undefined' && __DEV__) {
       console.log('[SherpaOnnx:kws] keywordsPath deferred to createStream', {
@@ -132,7 +135,8 @@ async function resolveInitPaths(
   }
 
   if (!options.modelSource) {
-    throw new Error(
+    throw sdkError(
+      KwsErrorCode.INVALID_ARGUMENT,
       'Keyword spotting initialization requires a modelSource option (or initMode: "custom")'
     );
   }
@@ -177,7 +181,8 @@ export async function createKws(
   options: KwsInitializeOptions
 ): Promise<KwsEngine> {
   if (options == null || typeof options !== 'object') {
-    throw new Error(
+    throw sdkError(
+      KwsErrorCode.INVALID_ARGUMENT,
       'Keyword spotting initialization requires an options object'
     );
   }
@@ -232,7 +237,8 @@ export async function createKws(
           activePipelineId
         );
         if (status.isRunning) {
-          throw new Error(
+          throw sdkError(
+            KwsErrorCode.PIPELINE_ALREADY_RUNNING,
             `Keyword spotting pipeline already running for engine ${instanceId}`
           );
         }

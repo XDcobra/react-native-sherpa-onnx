@@ -1,3 +1,4 @@
+import { SegmentationErrorCode } from './engine-types';
 import type { FileSource } from '../fileio/types';
 import { sdkError } from '../sdkError';
 import { assertVadCustomConfig } from '../vad/customConfig';
@@ -50,12 +51,13 @@ export interface ValidateSegmentationOptions {
   supportsManual: boolean;
   defaultPolicy?: SegmentationPolicy;
   supportedEvaluators?: string[];
-  errorPrefix?: string;
+  /** Catalog code the checks throw with (default `SEGMENTATION_POLICY_INVALID`). */
+  errorCode?: string;
 }
 
 /**
  * Validate a feature's segmentation mode and policy before attach/create.
- * @throws {Error} `SEGMENTATION_POLICY_INVALID` — mode, evaluator, or policy fields are invalid (or `options.errorPrefix`).
+ * @throws {Error} `SEGMENTATION_POLICY_INVALID` — mode, evaluator, or policy fields are invalid (or `options.errorCode`).
  */
 export function validateSegmentationConfig(
   options: ValidateSegmentationOptions
@@ -66,25 +68,25 @@ export function validateSegmentationConfig(
   const mode = options.mode ?? 'off';
   const { featureName, domain, supportsManual, defaultPolicy } = options;
 
-  const errorPrefix = options.errorPrefix ?? 'SEGMENTATION_POLICY_INVALID';
+  const errorCode = options.errorCode ?? SegmentationErrorCode.POLICY_INVALID;
 
   if (mode === 'manual' && !supportsManual) {
     throw sdkError(
-      errorPrefix,
+      errorCode,
       `${featureName} does not support segmentation.mode=manual`
     );
   }
 
   if (mode === 'off' && options.policy != null) {
     throw sdkError(
-      errorPrefix,
+      errorCode,
       `${featureName} ignores segmentation.policy when segmentation.mode='off'; use mode='auto'`
     );
   }
 
   if (mode === 'manual' && options.policy != null) {
     throw sdkError(
-      errorPrefix,
+      errorCode,
       `${featureName} ignores segmentation.policy when segmentation.mode='manual'; use mode='auto'`
     );
   }
@@ -96,7 +98,7 @@ export function validateSegmentationConfig(
   const policy = options.policy ?? defaultPolicy;
   if (!policy) {
     throw sdkError(
-      errorPrefix,
+      errorCode,
       `${featureName} requires a segmentation policy when mode='auto'`
     );
   }
@@ -106,7 +108,7 @@ export function validateSegmentationConfig(
   if (options.supportedEvaluators) {
     if (!options.supportedEvaluators.includes(evaluator)) {
       throw sdkError(
-        errorPrefix,
+        errorCode,
         `${featureName} supports only ${options.supportedEvaluators.join(
           ', '
         )} policy; received ${evaluator}`
@@ -118,7 +120,7 @@ export function validateSegmentationConfig(
       evaluator !== 'text_punctuation_assisted'
     ) {
       throw sdkError(
-        errorPrefix,
+        errorCode,
         `${featureName} requires a text segmentation evaluator; received ${evaluator}`
       );
     }
@@ -127,7 +129,7 @@ export function validateSegmentationConfig(
       !policy.punctuationInstanceId
     ) {
       throw sdkError(
-        errorPrefix,
+        errorCode,
         `text_punctuation_assisted requires policy.punctuationInstanceId`
       );
     }
@@ -138,7 +140,7 @@ export function validateSegmentationConfig(
       evaluator !== 'speech_pyannote_segmentation'
     ) {
       throw sdkError(
-        errorPrefix,
+        errorCode,
         `${featureName} requires a speech segmentation evaluator; received ${evaluator}`
       );
     }
@@ -149,14 +151,14 @@ export function validateSegmentationConfig(
       evaluator !== 'speech_pyannote_segmentation'
     ) {
       throw sdkError(
-        errorPrefix,
+        errorCode,
         `policy.modelPath is only valid for speech_vad_model or speech_pyannote_segmentation`
       );
     }
     if (evaluator === 'speech_vad_model') {
       const speechVadPolicy = policy as SegmentationPolicy;
       if (!isSpeechVadSegmentationPolicy(speechVadPolicy)) {
-        throw sdkError(errorPrefix, `speech_vad_model policy shape is invalid`);
+        throw sdkError(errorCode, `speech_vad_model policy shape is invalid`);
       }
       if (speechVadPolicy.initMode === 'custom') {
         if (
@@ -164,13 +166,13 @@ export function validateSegmentationConfig(
           speechVadPolicy.modelType !== 'ten_vad'
         ) {
           throw sdkError(
-            errorPrefix,
+            errorCode,
             `speech_vad_model custom mode requires modelType silero_vad or ten_vad`
           );
         }
         if (speechVadPolicy.customConfig == null) {
           throw sdkError(
-            errorPrefix,
+            errorCode,
             `speech_vad_model custom mode requires customConfig with model: FileSource`
           );
         }
@@ -180,13 +182,13 @@ export function validateSegmentationConfig(
           );
         } catch (error) {
           throw sdkError(
-            errorPrefix,
+            errorCode,
             `${error instanceof Error ? error.message : String(error)}`
           );
         }
       } else if (!isFileSource(speechVadPolicy.modelPath)) {
         throw sdkError(
-          errorPrefix,
+          errorCode,
           `speech_vad_model requires policy.modelPath to be a valid FileSource`
         );
       }
@@ -194,13 +196,13 @@ export function validateSegmentationConfig(
     if (evaluator === 'speech_pyannote_segmentation') {
       if (!isSpeechPyannoteSegmentationPolicy(policy)) {
         throw sdkError(
-          errorPrefix,
+          errorCode,
           `speech_pyannote_segmentation policy shape is invalid`
         );
       }
       if (!isFileSource(policy.modelPath)) {
         throw sdkError(
-          errorPrefix,
+          errorCode,
           `speech_pyannote_segmentation requires policy.modelPath to be a valid FileSource`
         );
       }
@@ -212,7 +214,7 @@ export function validateSegmentationConfig(
           policy.windowShiftRatio > 1)
       ) {
         throw sdkError(
-          errorPrefix,
+          errorCode,
           `speech_pyannote_segmentation windowShiftRatio must be in (0, 1]`
         );
       }
@@ -223,7 +225,7 @@ export function validateSegmentationConfig(
           policy.minDurationOnMs < 0)
       ) {
         throw sdkError(
-          errorPrefix,
+          errorCode,
           `speech_pyannote_segmentation minDurationOnMs must be a non-negative number`
         );
       }
@@ -234,7 +236,7 @@ export function validateSegmentationConfig(
           policy.minDurationOffMs < 0)
       ) {
         throw sdkError(
-          errorPrefix,
+          errorCode,
           `speech_pyannote_segmentation minDurationOffMs must be a non-negative number`
         );
       }

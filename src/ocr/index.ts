@@ -118,11 +118,10 @@ function assertNativeCapabilities(
 }
 
 function cancelledError(): Error & { code: typeof OcrErrorCode.CANCELLED } {
-  const err = new Error('OCR recognize cancelled') as Error & {
-    code: typeof OcrErrorCode.CANCELLED;
-  };
-  err.code = OcrErrorCode.CANCELLED;
-  return err;
+  return sdkError(
+    OcrErrorCode.CANCELLED,
+    'OCR recognize cancelled'
+  ) as Error & { code: typeof OcrErrorCode.CANCELLED };
 }
 
 function normalizeSizeTier(raw: string | undefined): SizeTier | undefined {

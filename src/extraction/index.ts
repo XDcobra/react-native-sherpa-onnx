@@ -11,6 +11,11 @@
  * After extraction, use listModelsAtPath and `{ kind: 'fs', path }` from the main package.
  */
 
+import { sdkError } from '../sdkError';
+import {
+  createDownloadAbortError,
+  DOWNLOAD_ERROR_CODES,
+} from '../download/sources/errors';
 import { DeviceEventEmitter, Platform } from 'react-native';
 import { readDir, stat, exists } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -178,9 +183,7 @@ export async function extractArchive(
   const nativeExtra = { skipEntries, operationId };
 
   if (signal?.aborted) {
-    const err = new Error('Extraction aborted');
-    err.name = 'AbortError';
-    throw err;
+    throw createDownloadAbortError('Extraction aborted');
   }
 
   const useAssetStream =
@@ -286,9 +289,7 @@ async function extractFromAsset(
 
     if (!result.success && result.paused) {
       if (signal?.aborted) {
-        const err = new Error(result.reason || 'Extraction aborted');
-        err.name = 'AbortError';
-        throw err;
+        throw createDownloadAbortError(result.reason || 'Extraction aborted');
       }
       return {
         success: false,
@@ -302,11 +303,10 @@ async function extractFromAsset(
 
     if (!result.success) {
       const message = result.reason ?? 'Extraction failed';
-      const error = new Error(message);
       if (signal?.aborted || /cancel/i.test(message)) {
-        error.name = 'AbortError';
+        throw createDownloadAbortError(message);
       }
-      throw error;
+      throw sdkError(DOWNLOAD_ERROR_CODES.EXTRACT_FAILED, message);
     }
     return {
       success: true,

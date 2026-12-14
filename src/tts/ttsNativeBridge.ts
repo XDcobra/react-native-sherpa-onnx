@@ -18,6 +18,7 @@ import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import {
   resolveTtsCustomConfigPaths,
   resolveTtsLexiconSources,
+  TtsErrorCode,
 } from './customConfig';
 import { sdkError } from '../sdkError';
 
@@ -309,7 +310,8 @@ export function toNativeSynthesisOptions(
     if (vc.kind === 'zipvoice') {
       const referenceText = vc.referenceText?.trim() ?? '';
       if (referenceText.length === 0) {
-        throw new Error(
+        throw sdkError(
+          TtsErrorCode.INVALID_ARGUMENT,
           '[TTS] Zipvoice voice cloning requires a non-empty referenceText in voiceClone options.'
         );
       }

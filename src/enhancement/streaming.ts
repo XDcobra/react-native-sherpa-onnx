@@ -209,7 +209,7 @@ export async function createStreamingEnhancement<
           checkpointIntervalMs: 1000,
         },
         supportedEvaluators: ['continuous_frames'],
-        errorPrefix: 'ENHANCEMENT_INVALID_SEGMENTATION',
+        errorCode: 'ENHANCEMENT_INVALID_SEGMENTATION',
       });
 
       let attachedSegmentationEngineId: string | undefined;

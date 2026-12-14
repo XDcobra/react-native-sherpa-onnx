@@ -143,10 +143,9 @@ function assertValidSegmentKind(
 ): SegmentKind {
   const kind = typeof value === 'string' ? value.trim() : '';
   if (SEGMENT_KIND_VALUES.has(kind as SegmentKind)) return kind as SegmentKind;
-  throw new Error(
-    `${
-      PipelineSegmentErrorCode.INVALID_ARGUMENT
-    }: ${sourceName} must be one of "speech", "alignment", or "diarization"; received "${String(
+  throw sdkError(
+    PipelineSegmentErrorCode.INVALID_ARGUMENT,
+    `${sourceName} must be one of "speech", "alignment", or "diarization"; received "${String(
       value
     )}".`
   );
@@ -582,10 +581,9 @@ function normalizeOfflineFromLiveMode(
   if (mode === 'fullIfSpooled' || mode === 'windowSnapshot') {
     return mode;
   }
-  throw new Error(
-    `${
-      PipelineSegmentErrorCode.INVALID_ARGUMENT
-    }: mode must be 'fullIfSpooled' or 'windowSnapshot'; received "${String(
+  throw sdkError(
+    PipelineSegmentErrorCode.INVALID_ARGUMENT,
+    `mode must be 'fullIfSpooled' or 'windowSnapshot'; received "${String(
       mode
     )}".`
   );

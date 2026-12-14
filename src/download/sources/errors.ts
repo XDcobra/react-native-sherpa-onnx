@@ -1,3 +1,4 @@
+import { sdkError, type SdkError } from '../../sdkError';
 import type { ModelCategory } from '../types';
 
 export const DOWNLOAD_ERROR_CODES = {
@@ -69,6 +70,32 @@ export class DownloadError extends Error {
     this.modelId = metadata?.modelId;
     this.cause = metadata?.cause;
   }
+}
+
+/**
+ * @internal the error of a download, extraction or fetch stopped through its `signal`:
+ * `name` is `'AbortError'`, `code` is `DOWNLOAD_CANCELLED`.
+ */
+export function createDownloadAbortError(message: string): SdkError {
+  return sdkError(DOWNLOAD_ERROR_CODES.CANCELLED, message, {
+    assign: { name: 'AbortError' },
+  });
+}
+
+/**
+ * @internal the rejection of a failed native download: the native `errorCode` when it sent one,
+ * else `DOWNLOAD_INTERNAL_ERROR`.
+ */
+export function nativeDownloadFailure(
+  error: unknown,
+  errorCode: unknown
+): SdkError {
+  return sdkError(
+    typeof errorCode === 'string' && errorCode.length > 0
+      ? errorCode
+      : DownloadTaskErrorCode.INTERNAL_ERROR,
+    typeof error === 'string' ? error : String(errorCode ?? error)
+  );
 }
 
 export function isDownloadError(error: unknown): error is DownloadError {

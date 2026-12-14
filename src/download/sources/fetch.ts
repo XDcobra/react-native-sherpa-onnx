@@ -1,4 +1,9 @@
-import { DownloadError, DOWNLOAD_ERROR_CODES, isDownloadError } from './errors';
+import {
+  createDownloadAbortError,
+  DownloadError,
+  DOWNLOAD_ERROR_CODES,
+  isDownloadError,
+} from './errors';
 import type { RequestPolicy, SourceFetchContext } from './types';
 
 export interface SourceFetchOptions {
@@ -86,9 +91,7 @@ async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
     const onAbort = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
-      const abortError = new Error('Operation aborted');
-      abortError.name = 'AbortError';
-      reject(abortError);
+      reject(createDownloadAbortError('Operation aborted'));
     };
 
     signal.addEventListener('abort', onAbort);
