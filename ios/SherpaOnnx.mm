@@ -241,6 +241,20 @@ static void SherpaProbeProvider(NSString *name,
     resolve(@"");
 }
 
+// QNN is Android only: the runtime calls answer `platform` here (JS answers before it gets this far).
+- (void)prepareQnnRuntime:(NSString *)skelDir
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject
+{
+    resolve(@{ @"ok": @NO, @"reason": @"platform", @"simulated": @NO });
+}
+
+- (void)probeQnnRuntime:(RCTPromiseResolveBlock)resolve
+                 reject:(RCTPromiseRejectBlock)reject
+{
+    resolve(@{ @"ok": @NO, @"reason": @"platform", @"simulated": @NO });
+}
+
 // NNAPI is Android-only: the probe answers `platform` here.
 - (void)getNnapiSupport:(NSString *)modelBase64
                provider:(NSString *)provider

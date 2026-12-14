@@ -1,2 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- FastRPC, the link to the Hexagon DSP the QNN HTP backend uses. Every QNN Stub library links
+         it. Android 12+ hides vendor libraries that are not declared here; required=false keeps the
+         app installable on devices without it. -->
+    <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+  </application>
 </manifest>

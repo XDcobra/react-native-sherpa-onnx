@@ -81,3 +81,47 @@ object QnnDevice {
     )
   }
 }
+
+/** The JSON the native QNN runtime calls return (ort/QnnRuntime.h). */
+object QnnRuntime {
+  data class Result(
+    val ok: Boolean,
+    val reason: String,
+    val message: String?,
+    val buildId: String?,
+    val adspLibraryPath: String?,
+    val backendLoaded: Boolean?,
+    val systemLoaded: Boolean?,
+    val simulated: Boolean,
+  )
+
+  /** A result that cannot be read is a failed call, not a silent `ok: false`. */
+  fun parse(json: String?): Result {
+    val o = org.json.JSONObject(json ?: throw IllegalStateException("The native QNN call returned nothing"))
+    fun str(key: String) = o.optString(key, "").takeIf { it.isNotEmpty() }
+    return Result(
+      ok = o.optBoolean("ok", false),
+      reason = o.optString("reason", ""),
+      message = str("message"),
+      buildId = str("buildId"),
+      adspLibraryPath = str("adspLibraryPath"),
+      backendLoaded = if (o.has("backendLoaded")) o.optBoolean("backendLoaded") else null,
+      systemLoaded = if (o.has("systemLoaded")) o.optBoolean("systemLoaded") else null,
+      simulated = o.optBoolean("simulated", false),
+    )
+  }
+
+  /**
+   * The skel directory an app passes: absolute, no `;` (the ADSP_LIBRARY_PATH separator), no line
+   * break. `null` or blank is no directory.
+   */
+  fun skelDirOrNull(skelDir: String?): String? {
+    val d = skelDir?.trim().orEmpty()
+    if (d.isEmpty()) return null
+    require(d.startsWith("/")) { "skelDir must be an absolute path" }
+    require(!d.contains(';') && !d.contains('\n') && !d.contains('\r')) {
+      "skelDir must not contain ';' or a line break"
+    }
+    return d
+  }
+}

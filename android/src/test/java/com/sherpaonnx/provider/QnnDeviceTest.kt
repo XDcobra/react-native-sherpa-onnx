@@ -66,3 +66,44 @@ class QnnDeviceTest {
     assertThrows(IllegalArgumentException::class.java) { QnnDevice.Simulation.parse("color=red") }
   }
 }
+
+class QnnRuntimeTest {
+
+  @Test
+  fun parse_readsAProbeResult() {
+    val r = QnnRuntime.parse("""{"ok":false,"reason":"library_missing","message":"no lib","simulated":false}""")
+    assertFalse(r.ok)
+    assertEquals("library_missing", r.reason)
+    assertEquals("no lib", r.message)
+    assertNull(r.buildId)
+    assertNull(r.backendLoaded)
+    assertFalse(r.simulated)
+  }
+
+  @Test
+  fun parse_readsAPrepareResult() {
+    val r = QnnRuntime.parse(
+      """{"ok":true,"reason":"ok","adspLibraryPath":"/a;/dsp","backendLoaded":true,"systemLoaded":false,"simulated":true}"""
+    )
+    assertTrue(r.ok)
+    assertEquals("/a;/dsp", r.adspLibraryPath)
+    assertEquals(true, r.backendLoaded)
+    assertEquals(false, r.systemLoaded)
+    assertTrue(r.simulated)
+  }
+
+  @Test
+  fun parse_refusesNothing() {
+    assertThrows(IllegalStateException::class.java) { QnnRuntime.parse(null) }
+  }
+
+  @Test
+  fun skelDir_isValidated() {
+    assertNull(QnnRuntime.skelDirOrNull(null))
+    assertNull(QnnRuntime.skelDirOrNull("  "))
+    assertEquals("/data/skel", QnnRuntime.skelDirOrNull(" /data/skel "))
+    assertThrows(IllegalArgumentException::class.java) { QnnRuntime.skelDirOrNull("relative/dir") }
+    assertThrows(IllegalArgumentException::class.java) { QnnRuntime.skelDirOrNull("/a;/b") }
+    assertThrows(IllegalArgumentException::class.java) { QnnRuntime.skelDirOrNull("/a\n/b") }
+  }
+}

@@ -118,6 +118,22 @@ else()
   target_include_directories(model_detect_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
 endif()
 
+# QNN runtime preparation and probe (ort/QnnRuntime) against a stub backend library
+add_library(qnn_runtime_stub SHARED "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_stub.cpp")
+add_executable(qnn_runtime_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_host_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp")
+target_include_directories(qnn_runtime_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
+target_compile_definitions(qnn_runtime_host_test PRIVATE QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
+add_dependencies(qnn_runtime_host_test qnn_runtime_stub)
+if(GTest_FOUND)
+  target_link_libraries(qnn_runtime_host_test PRIVATE GTest::gtest_main ${CMAKE_DL_LIBS})
+else()
+  target_link_libraries(qnn_runtime_host_test PRIVATE gtest_main ${CMAKE_DL_LIBS})
+  target_include_directories(qnn_runtime_host_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
+endif()
+add_test(NAME qnn_runtime_host_test COMMAND $<TARGET_FILE:qnn_runtime_host_test>)
+
 # Lenient UTF-8 -> UTF-16 behind sherpaonnx::NewJStringUtf8 (JNI string safety)
 add_executable(utf8_lenient_test "${CMAKE_CURRENT_SOURCE_DIR}/jni_utf8/utf8_lenient_test.cpp")
 target_include_directories(utf8_lenient_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
@@ -384,6 +400,7 @@ set(SHERPA_ORT_PROVIDER_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
 )
 function(sherpa_add_ort_provider target mode)
@@ -431,6 +448,7 @@ add_executable(diarization_core_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
 )
 target_include_directories(diarization_core_test PRIVATE
@@ -574,6 +592,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(ctc_alignment_host_test PRIVATE
@@ -679,6 +698,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(ppocr_host_test PRIVATE
@@ -732,6 +752,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(ocr_backend_load_host_test PRIVATE
@@ -786,6 +807,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(doctr_host_test PRIVATE
@@ -843,6 +865,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(doc_vlm_host_test PRIVATE
@@ -893,6 +916,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(nemotron_parse_host_test PRIVATE
@@ -939,6 +963,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/AcceleratorProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
   )
   target_include_directories(paddleocr_vl_host_test PRIVATE

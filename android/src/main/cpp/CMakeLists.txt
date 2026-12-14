@@ -137,6 +137,7 @@ set(SOURCES
     ort/ApplyOrtProvider.cpp
     ort/CoreMlConfig.cpp
     ort/AcceleratorProbe.cpp
+    ort/QnnRuntime.cpp
     ort/ProviderProbe.cpp
     ort/ProviderLadder.cpp
     alignment/sherpa_onnx_ctc_alignment.cpp

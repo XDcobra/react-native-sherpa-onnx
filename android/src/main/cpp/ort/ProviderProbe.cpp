@@ -1,4 +1,5 @@
 #include "ort/ProviderProbe.h"
+#include "ort/QnnRuntime.h"
 
 #include <algorithm>
 #include <cctype>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "ort/AcceleratorProbe.h"
+#include "ort/QnnRuntime.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/NativeRunGuard.h"
@@ -520,8 +522,9 @@ ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request) {
       PinNnapiLibrary();
       r.has_accelerator = HasNnapiAccelerator(api_level);
     } else if (name == "qnn" && host.platform == HostPlatform::kAndroid) {
-      PinQnnHtpLibrary();
-      r.has_accelerator = CanInitQnnHtp();
+      // The QNN interface table, backend and device (and so the Skel through FastRPC); the same
+      // library stays loaded for the session below. Never exits (ort/QnnRuntime.h).
+      r.has_accelerator = ProbeQnnRuntime().ok;
     } else if (name == "coreml") {
       r.has_accelerator = request.accelerator_hint > 0;
     }

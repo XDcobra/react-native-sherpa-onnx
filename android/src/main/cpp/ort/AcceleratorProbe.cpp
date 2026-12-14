@@ -12,9 +12,7 @@ namespace sherpa_onnx {
 #if !defined(__ANDROID__)
 
 bool PinNnapiLibrary() { return false; }
-bool PinQnnHtpLibrary() { return false; }
 bool HasNnapiAccelerator(int) { return false; }
-bool CanInitQnnHtp() { return false; }
 
 #else
 
@@ -70,41 +68,9 @@ const NnapiLib& Nnapi() {
   return nnapi;
 }
 
-using QnnCreateFn = int (*)(const char*, const void*, void**);
-using QnnFreeFn = int (*)(void*);
-
-struct QnnLib {
-  void* handle = nullptr;
-  QnnCreateFn create = nullptr;
-  QnnFreeFn free_fn = nullptr;
-};
-
-// Loaded once per process, never dlclose()d (see the header).
-const QnnLib& Qnn() {
-  static const QnnLib qnn = [] {
-    QnnLib lib;
-    lib.handle = dlopen("libQnnHtp.so", RTLD_NOW | RTLD_LOCAL);
-    if (!lib.handle) {
-      __android_log_print(ANDROID_LOG_INFO, kLogTag, "QNN: dlopen(libQnnHtp.so) failed: %s", dlerror());
-      return lib;
-    }
-    lib.create = reinterpret_cast<QnnCreateFn>(dlsym(lib.handle, "QnnBackend_create"));
-    lib.free_fn = reinterpret_cast<QnnFreeFn>(dlsym(lib.handle, "QnnBackend_free"));
-    if (!lib.create || !lib.free_fn) {
-      __android_log_print(ANDROID_LOG_INFO, kLogTag, "QNN: dlsym failed: %s", dlerror());
-      lib.create = nullptr;
-      lib.free_fn = nullptr;
-    }
-    return lib;
-  }();
-  return qnn;
-}
-
 }  // namespace
 
 bool PinNnapiLibrary() { return Nnapi().handle != nullptr; }
-
-bool PinQnnHtpLibrary() { return Qnn().handle != nullptr; }
 
 bool HasNnapiAccelerator(int sdk_int) {
   __android_log_print(ANDROID_LOG_INFO, kLogTag, "NNAPI hasAccelerator: called (runtime SDK=%d)", sdk_int);
@@ -139,18 +105,6 @@ bool HasNnapiAccelerator(int sdk_int) {
   }
   __android_log_print(ANDROID_LOG_INFO, kLogTag, "NNAPI hasAccelerator result=%s", has_accelerator ? "true" : "false");
   return has_accelerator;
-}
-
-bool CanInitQnnHtp() {
-  const QnnLib& qnn = Qnn();
-  if (!qnn.create || !qnn.free_fn) return false;
-  void* backend = nullptr;
-  const int err = qnn.create("QnnHtp", nullptr, &backend);
-  __android_log_print(ANDROID_LOG_INFO, kLogTag, "QNN: QnnBackend_create err=%d backend=%p", err, backend);
-  if (err == 0 && backend) qnn.free_fn(backend);
-  const bool ok = err == 0 && backend;
-  __android_log_print(ANDROID_LOG_INFO, kLogTag, "QNN: canInit=%s", ok ? "true" : "false");
-  return ok;
 }
 
 #endif

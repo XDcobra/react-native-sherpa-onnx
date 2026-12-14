@@ -12,6 +12,7 @@
 
 #include "jni/jni_utf8.h"
 #include "ort/ProviderProbe.h"
+#include "ort/QnnRuntime.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-wrapper.h"
 #include "sherpa-onnx-tts-wrapper.h"
@@ -151,6 +152,31 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
   if (model_bytes != nullptr) env->ReleaseByteArrayElements(j_model, model_bytes, JNI_ABORT);
   // The JSON can carry a caller's path (4-byte characters): NewStringUTF needs Modified UTF-8.
   return sherpaonnx::NewJStringUtf8(env, json);
+}
+
+// The QNN runtime (ort/QnnRuntime.h). Both return JSON; neither throws or exits.
+// Probe: {"ok","reason","message"?,"buildId"?,"simulated"}.
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeQnnRuntime(JNIEnv* env, jobject /* this */) {
+  return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::ProbeQnnRuntime().ToJson());
+}
+
+// Prepare: sets ADSP_LIBRARY_PATH (skelDir and the app's native library dir first) and loads the
+// QNN libraries for the rest of the process.
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativePrepareQnnRuntime(
+    JNIEnv* env, jobject /* this */, jstring j_skel_dir, jstring j_native_library_dir) {
+  sherpa_onnx::QnnPrepareOptions options;
+  if (auto v = OptionalJstring(env, j_skel_dir)) options.skel_dir = *v;
+  if (auto v = OptionalJstring(env, j_native_library_dir)) options.native_library_dir = *v;
+  return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::PrepareQnnRuntime(options).ToJson());
+}
+
+// Debug-only simulated outcome of the two calls above ("" clears). false in release builds.
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeSetQnnRuntimeSimulation(JNIEnv* env, jobject /* this */, jstring j_stage) {
+  const std::string stage = OptionalJstring(env, j_stage).value_or("");
+  return sherpa_onnx::SetQnnRuntimeSimulation(stage) ? JNI_TRUE : JNI_FALSE;
 }
 
 // The execution providers of this ONNX Runtime binary, lower case (ort/ProviderProbe.h).

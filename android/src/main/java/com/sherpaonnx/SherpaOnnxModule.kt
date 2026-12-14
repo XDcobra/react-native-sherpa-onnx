@@ -746,8 +746,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(false)
         return
       }
-      qnnSimulation = com.sherpaonnx.provider.QnnDevice.Simulation.parse(spec)
-      promise.resolve(true)
+      val sim = com.sherpaonnx.provider.QnnDevice.Simulation.parse(spec)
+      qnnSimulation = sim
+      // The runtime part lives in native code (compiled out of release builds).
+      promise.resolve(nativeSetQnnRuntimeSimulation(sim?.runtime ?: ""))
     } catch (e: IllegalArgumentException) {
       promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
     } catch (e: Exception) {
@@ -765,6 +767,54 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         sim.runtime?.let { "runtime=$it" },
       ).joinToString(";")
     )
+  }
+
+  /**
+   * Prepares the process for the QNN runtime: ADSP_LIBRARY_PATH (the app's skel directory, then the
+   * app's native library directory, then the system entries) and the Qualcomm libraries kept
+   * loaded. The device is not judged here (JS does that first). A missing library is a result.
+   */
+  override fun prepareQnnRuntime(skelDir: String?, promise: Promise) {
+    val skel = try {
+      com.sherpaonnx.provider.QnnRuntime.skelDirOrNull(skelDir)
+    } catch (e: IllegalArgumentException) {
+      promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
+      return
+    }
+    runDetect(promise, "PROVIDER_QNN_RUNTIME_FAILED") {
+      try {
+        val json = nativePrepareQnnRuntime(skel, reactApplicationContext.applicationInfo.nativeLibraryDir)
+        promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parse(json)))
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "prepareQnnRuntime failed", e)
+        promise.reject("PROVIDER_QNN_RUNTIME_FAILED", "Failed to prepare the QNN runtime: ${e.message}", e)
+      }
+    }
+  }
+
+  /** Asks the QNN runtime whether a Hexagon HTP backend and device can be created (never exits). */
+  override fun probeQnnRuntime(promise: Promise) {
+    runDetect(promise, "PROVIDER_QNN_RUNTIME_FAILED") {
+      try {
+        promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parse(nativeProbeQnnRuntime())))
+      } catch (e: Exception) {
+        android.util.Log.e(NAME, "probeQnnRuntime failed", e)
+        promise.reject("PROVIDER_QNN_RUNTIME_FAILED", "Failed to probe the QNN runtime: ${e.message}", e)
+      }
+    }
+  }
+
+  private fun qnnRuntimeResultToMap(r: com.sherpaonnx.provider.QnnRuntime.Result): com.facebook.react.bridge.WritableMap {
+    val map = Arguments.createMap()
+    map.putBoolean("ok", r.ok)
+    map.putString("reason", r.reason)
+    r.message?.let { map.putString("message", it) }
+    r.buildId?.let { map.putString("buildId", it) }
+    r.adspLibraryPath?.let { map.putString("adspLibraryPath", it) }
+    r.backendLoaded?.let { map.putBoolean("backendLoaded", it) }
+    r.systemLoaded?.let { map.putBoolean("systemLoaded", it) }
+    map.putBoolean("simulated", r.simulated)
+    return map
   }
 
   /** NNAPI support through the shared native probe (see [probeProvider]); below API 27 canInit is false. */
@@ -9787,6 +9837,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     /** Spec in effect (override, else system property); "" when off or in release builds. */
     @JvmStatic
     private external fun nativeGetDebugOomInjection(): String
+
+    /** QNN runtime calls (ort/QnnRuntime.h): JSON results; the simulation setter returns whether it is compiled in. */
+    @JvmStatic
+    private external fun nativeProbeQnnRuntime(): String
+
+    @JvmStatic
+    private external fun nativePrepareQnnRuntime(skelDir: String?, nativeLibraryDir: String?): String
+
+    @JvmStatic
+    private external fun nativeSetQnnRuntimeSimulation(stage: String): Boolean
 
     /** The execution providers of this ONNX Runtime binary, lower case (`cpu`, `xnnpack`, ...; ort/ProviderProbe.h). */
     @JvmStatic

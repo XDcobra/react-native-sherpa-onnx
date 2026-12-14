@@ -3755,6 +3755,30 @@ export interface Spec extends TurboModule {
 
   /** The QNN simulation in effect; empty when off. */
   getDebugQnnSimulation(): Promise<string>;
+
+  /**
+   * Prepares the process for the QNN runtime: sets ADSP_LIBRARY_PATH (the app's `skelDir`, the
+   * app's native library directory, then the system entries) and keeps the Qualcomm libraries
+   * loaded. Android only; the device is judged in JS first.
+   */
+  prepareQnnRuntime(skelDir: string | null): Promise<{
+    ok: boolean;
+    reason: string;
+    message?: string;
+    adspLibraryPath?: string;
+    backendLoaded?: boolean;
+    systemLoaded?: boolean;
+    simulated: boolean;
+  }>;
+
+  /** Asks the QNN runtime whether a backend and a device can be created. Never exits the process. */
+  probeQnnRuntime(): Promise<{
+    ok: boolean;
+    reason: string;
+    message?: string;
+    buildId?: string;
+    simulated: boolean;
+  }>;
   getNnapiSupport(
     modelBase64?: string,
     provider?: string
