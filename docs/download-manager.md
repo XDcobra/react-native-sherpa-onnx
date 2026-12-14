@@ -991,7 +991,7 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_LEXICON_NOT_FOUND`           | The source publishes no lexicon with that file name |
 | `DOWNLOAD_DISK_SPACE_INSUFFICIENT`     | Available disk is below required threshold       |
 | `DOWNLOAD_CANCELLED`                   | Explicit cancellation/abort                      |
-| `DOWNLOAD_PAUSED`                      | Explicit pause state                             |
+| `DOWNLOAD_PAUSED`                      | Explicit pause state; the `PauseError` of a paused download or extraction carries it as `error.code` |
 | `DOWNLOAD_INVALID_LAYOUT`              | Source returned invalid layout/assets contract   |
 | `DOWNLOAD_CANCEL_FAILED` | Cancelling a foreground download failed. |
 | `DOWNLOAD_CHECKSUM_FAILED` | The checksum of a downloaded file could not be computed. |
