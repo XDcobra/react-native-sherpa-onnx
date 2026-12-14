@@ -107,6 +107,22 @@ jobject BuildStringList(JNIEnv* env, const std::vector<std::string>& strings) {
   return list;
 }
 
+bool PutPathsMap(JNIEnv* env, jobject map, jmethodID putId,
+                 const std::map<std::string, std::string>& paths) {
+  jclass mapClass = env->FindClass("java/util/HashMap");
+  if (!mapClass) return false;
+  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
+  jobject pathsMap = mapInit ? env->NewObject(mapClass, mapInit) : nullptr;
+  env->DeleteLocalRef(mapClass);
+  if (!pathsMap) return false;
+  for (const auto& entry : paths) PutString(env, pathsMap, putId, entry.first.c_str(), entry.second);
+  jstring keyPaths = env->NewStringUTF("paths");
+  env->CallObjectMethod(map, putId, keyPaths, pathsMap);
+  env->DeleteLocalRef(keyPaths);
+  env->DeleteLocalRef(pathsMap);
+  return true;
+}
+
 jobject BuildStringStringMap(
     JNIEnv* env,
     const std::map<std::string, std::string>& strings

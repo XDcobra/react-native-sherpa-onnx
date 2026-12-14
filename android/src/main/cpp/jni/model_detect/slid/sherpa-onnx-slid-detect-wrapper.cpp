@@ -2,6 +2,7 @@
 
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 namespace {
@@ -71,24 +72,7 @@ jobject LanguageIdDetectResultToJava(
   }
   PutString(env, map, mapPut, "quantization", result.quantization);
 
-  jclass hashMapClass = env->FindClass("java/util/HashMap");
-  if (hashMapClass) {
-    jobject pathsMap = env->NewObject(hashMapClass, mapInit);
-    env->DeleteLocalRef(hashMapClass);
-    if (pathsMap) {
-      if (!result.paths.encoder.empty()) {
-        PutString(env, pathsMap, mapPut, "encoder", result.paths.encoder);
-      }
-      if (!result.paths.decoder.empty()) {
-        PutString(env, pathsMap, mapPut, "decoder", result.paths.decoder);
-      }
-      jstring keyPaths = env->NewStringUTF("paths");
-      env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
-      env->DeleteLocalRef(keyPaths);
-      env->DeleteLocalRef(pathsMap);
-    }
-  }
-
+  PutPathsMap(env, map, mapPut, LanguageIdModelPathsToStringMap(result.paths));
   return map;
 }
 
