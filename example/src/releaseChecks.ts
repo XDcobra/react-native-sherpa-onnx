@@ -4253,10 +4253,32 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
       provider: ['qnn'],
     })
   );
+  // A path that does not exist: FILEIO_NOT_FOUND, as for every customConfig file.
   cases.push({
-    name: 'qnn_engine_custom_missing_context_binary_is_invalid_argument',
-    ok: !missing.created && missing.code === 'STT_INVALID_ARGUMENT',
+    name: 'qnn_engine_custom_missing_context_binary_is_file_not_found',
+    ok: !missing.created && missing.code === 'FILEIO_NOT_FOUND',
     ...missing,
+  });
+  // A path that exists but is no regular file (the pack folder): the native QNN file rule.
+  const folder = await createOutcome(() =>
+    createStt({
+      initMode: 'custom',
+      modelType: concreteType,
+      customConfig: {
+        ...customConfig,
+        [firstKey]: { kind: 'fs', path: tokensDir },
+      } as unknown as SttCustomConfig,
+      numThreads: 1,
+      provider: ['qnn'],
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_custom_folder_as_context_binary_is_invalid_argument',
+    ok:
+      !folder.created &&
+      folder.code === 'STT_INVALID_ARGUMENT' &&
+      (folder.message ?? '').includes('is not an existing file'),
+    ...folder,
   });
   // The model type's own ONNX key next to the qnn* keys: the native mixing rule.
   const schema = await getCustomModelPathRequirements('stt', concreteType);
