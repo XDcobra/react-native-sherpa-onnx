@@ -4,6 +4,7 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "PaLiveEntry.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "init/SoEngineRegistry.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -25,7 +26,11 @@ public:
     int vadFrameSize = 512;
     std::string sourceAudioBufferId;
     std::string segmentOutBufferId;
-    std::shared_ptr<sherpaonnx::VadEngineWrapper> runtime;
+    /**
+     * The engine, leased from the registry for the whole run: a re-init or destroy of the id stops
+     * the pipeline and waits for this lease, which the worker thread ends when its loop ends.
+     */
+    sherpaonnx::SoEngineLease<sherpaonnx::VadEngineWrapper> engine;
   };
 
   using EventEmitter = std::function<void(const std::string &, const std::unordered_map<std::string, double> &, const std::unordered_map<std::string, std::string> &, const std::unordered_map<std::string, bool> &)>;

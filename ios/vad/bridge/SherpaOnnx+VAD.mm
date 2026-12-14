@@ -33,30 +33,31 @@
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
 #include "SoOptionMap.h"
-#include "init/SoReinit.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-vad-init.h"
 
 namespace {
-// Instance id -> engine. An id whose (re-)init failed stays registered with no engine
-// (common/init/SoReinit.h); every use then answers like an id that was never initialized.
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every use below holds a
+// lease while it touches the engine; a live pipeline holds one for its run.
 sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> g_vad_engines;
+using VadLease = sherpaonnx::SoEngineLease<sherpaonnx::VadEngineWrapper>;
 
-// What a call needs of an initialized instance; the rate and window are the engine's own
-// (resolved natively at init), the copy holds the engine, so a destroy that follows cannot pull it away.
-struct VadInstanceView {
-  std::shared_ptr<sherpaonnx::VadEngineWrapper> runtime;
-  int sampleRate = 0;
-  int windowSize = 0;
-};
+std::string VadInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
+}
 
-VadInstanceView LookupVadInstance(const std::string &instanceId) {
-  VadInstanceView view;
-  view.runtime = g_vad_engines.get(instanceId);
-  if (view.runtime) {
-    view.sampleRate = view.runtime->sampleRate();
-    view.windowSize = view.runtime->windowSize();
-  }
-  return view;
+/** Rejects with the code of `error` (the VAD code row of the shared C++). */
+void RejectVad(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kVadCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
+
+/** The lease of `iid`, or none after rejecting VAD_INVALID_ARGUMENT / VAD_INSTANCE_NOT_FOUND. */
+VadLease AcquireVadOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  VadLease lease = g_vad_engines.acquire(iid, &status);
+  if (!lease) RejectVad(reject, sherpaonnx::SoRegistryError(status, "VAD", iid));
+  return lease;
 }
 
 struct VadPipelineState {
@@ -230,10 +231,15 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const std::string iid = VadInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kVadCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
   // The codegen options struct only lives for the duration of this call, so it is converted into
-  // owned typed maps here, before the block runs on another queue. A converter only: the shared
-  // C++ owns the init mode rules, the model detection, the defaults and every range check
-  // (vad/sherpa-onnx-vad-init.h); an option the caller did not set is not in the map.
+  // owned typed maps here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the envelope plus the rows of vad/sherpa-onnx-vad-init.h, guarded by
+  // jest against the codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
   const auto putString = [&](const char *key, NSString *value) {
     if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
@@ -245,71 +251,49 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   putString("modelDir", options.modelDir());
   putString("modelType", options.modelType());
   putString("quantization", options.quantization());
-  putString("provider", options.provider());
-  putNumber("sampleRate", options.sampleRate());
   putNumber("numThreads", options.numThreads());
-  putNumber("threshold", options.threshold());
-  putNumber("minSpeechDurationMs", options.minSpeechDurationMs());
-  putNumber("speechDurationMs", options.speechDurationMs());
-  putNumber("silenceDurationMs", options.silenceDurationMs());
-  putNumber("windowSize", options.windowSize());
-  putNumber("maxSpeechDurationS", options.maxSpeechDurationS());
+  putString("provider", options.provider());
   if (const auto debug = options.debug(); debug.has_value()) {
     optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
   }
+  putNumber("sampleRate", options.sampleRate());
+  putNumber("scoreThreshold", options.scoreThreshold());
+  putNumber("minSpeechDurationMs", options.minSpeechDurationMs());
+  putNumber("minSilenceDurationMs", options.minSilenceDurationMs());
+  putNumber("maxSpeechDurationMs", options.maxSpeechDurationMs());
+  putNumber("windowSize", options.windowSize());
   sherpaonnx::OptionMap pathMap;
   std::string pathError;
   id pathsRaw = options.modelPaths();
   if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
       !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
-    reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:pathError.c_str()], nil);
+    SherpaRejectInitFailure(reject, sherpaonnx::kVadCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            "modelPaths: " + pathError, "");
     return;
   }
 
   SherpaOnnxRunModelLifecycle(@"vad", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
-  const std::string instanceIdStr = [instanceId UTF8String];
-
-  // Re-init: the live pipeline of the instance stops first, then the engine is released and the
-  // new one loads (common/init/SoReinit.h); a failed init leaves the id uninitialized.
-  StopVadPipelinesForInstance(instanceIdStr);
-  sherpaonnx::VadEngineInitializeResult init;
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::VadEngineConfig config;
-  std::shared_ptr<sherpaonnx::VadEngineWrapper> loaded;
-  const sherpaonnx::SoReinitResult state = g_vad_engines.reinit(
-      instanceIdStr,
-      [&](sherpaonnx::VadEngineWrapper &engine) {
-        sherpaonnx::VadInitResolved resolved;
-        std::string error;
-        if (!sherpaonnx::ResolveVadInit(optionMap, pathMap, &resolved, &error)) {
-          init.error = error;
-          return false;
-        }
-        config = resolved.config;
-        init = engine.initialize(config);
-        return init.success;
-      },
-      &loaded);
-  if (state == sherpaonnx::SoReinitResult::kDestroyed) {
-    init.success = false;
-    init.error = "VAD instance was destroyed during init";
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveVadInit(optionMap, pathMap, &config);
+  sherpaonnx::VadEngineInitializeResult load;
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = g_vad_engines.reinit(
+        iid,
+        [&](sherpaonnx::VadEngineWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { StopVadPipelinesForInstance(iid); });
+    error = sherpaonnx::SoRegistryError(status, "VAD", iid, sherpaonnx::VadLoadError(load));
   }
-  if (!init.success) {
-    NSString *message = [NSString stringWithUTF8String:(init.error.empty()
-                                                           ? "Failed to create iOS VAD runtime"
-                                                           : init.error.c_str())];
-    if (init.outOfMemory) {
-      SherpaRejectOutOfMemory(reject, @"VAD_OUT_OF_MEMORY", message, init.providerReport);
-    } else {
-      SherpaRejectInit(reject, @"VAD_INIT_FAILED", message, init.providerReport);
-    }
+  if (error.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kVadCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{ @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(init.providerReport) });
+  resolve(@{ @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+      @"providerAttempts": SherpaProviderAttempts(load.providerReport) });
     });
 }
 
@@ -321,24 +305,20 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                   reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunPipelineStart(@"vad", @"VAD_FAILED", reject, ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  std::string iid = VadInstanceIdOf(instanceId);
+  // The instance first: its engine, leased for the whole run of the pipeline.
+  VadLease engine = AcquireVadOrReject(iid, reject);
+  if (!engine) return;
   if (audioInBufferId == nil || [audioInBufferId length] == 0 ||
       segmentOutBufferId == nil || [segmentOutBufferId length] == 0) {
     reject(@"VAD_INVALID_ARGUMENT", @"audioInBufferId and segmentOutBufferId are required", nil);
     return;
   }
-  std::string iid = [instanceId UTF8String];
   std::string aid = [audioInBufferId UTF8String];
   std::string sid = [segmentOutBufferId UTF8String];
   std::shared_ptr<VadPipelineWorker> staleWorker;
-  const VadInstanceView cfg = LookupVadInstance(iid);
-  if (!cfg.runtime) {
-    reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-    return;
-  }
+  const int sampleRate = engine->sampleRate();
+  const int windowSize = engine->windowSize();
 
   if (![audioInBufferId hasPrefix:@"live_"] || ![segmentOutBufferId hasPrefix:@"seg_live_"]) {
     reject(@"VAD_BUFFER_KIND_MISMATCH", @"VAD live pipeline requires live audio + live segment buffers", nil);
@@ -347,7 +327,7 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   // Buffers, in one shared check (lookup, moved, state, the input at the model's rate) that also
   // opens the input cursor. It holds no lock when it returns.
   const BufSpec specs[] = {
-    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {cfg.sampleRate, 0},
+    {sobuf::BufKind::LiveAudio, sobuf::Role::In, sobuf::Need::Recording, {sampleRate, 0},
      /*openCursor=*/true},
     {sobuf::BufKind::LiveSeg, sobuf::Role::Out, sobuf::Need::Recording},
   };
@@ -391,12 +371,12 @@ void StopVadPipelinesForInstance(const std::string &iid) {
     lease.liveAudio(0),
     lease.cursor(0),
     VadPipelineWorker::Config{
-      cfg.sampleRate,
+      sampleRate,
       chunkSize,
-      MAX(1, cfg.windowSize),
+      windowSize,
       aid,
       sid,
-      cfg.runtime,
+      std::move(engine),
     },
     [weakSelf = self, iid](const std::string &type,
                            const std::unordered_map<std::string, double> &numbers,
@@ -472,21 +452,13 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                reject:(RCTPromiseRejectBlock)reject
 {
   (void)options;
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
-
-  std::string iid = [instanceId UTF8String];
-  const VadInstanceView cfgLookup = LookupVadInstance(iid);
-  if (!cfgLookup.runtime) {
-    reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-    return;
-  }
-  // Looked up above on the module queue (a destroy that follows cannot pull the instance
-  // away); the copy holds the runtime, so the run below is off the module queue and safe.
+  // Leased here, on the module queue: a re-init or destroy that follows waits for the run (or
+  // answers busy), so the run below, off the module queue, keeps its engine.
+  VadLease lease = AcquireVadOrReject(VadInstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  auto engine = std::make_shared<VadLease>(std::move(lease));
   SherpaOnnxRunInference(@"vad", instanceId, ^{
-  VadInstanceView cfg = cfgLookup;
+  sherpaonnx::VadEngineWrapper &vad = **engine;
 
   // The one order of the offline runs (common/OfflineRunCodes.h): kind, existence, not empty.
   PaOfflineSampleView pcmView;
@@ -496,8 +468,8 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                        reject)) {
     return;
   }
-  if (pcmView.sampleRate > 0) cfg.sampleRate = pcmView.sampleRate;
-  const int frameSize = MAX(1, cfg.windowSize);
+  const int sampleRate = pcmView.sampleRate > 0 ? pcmView.sampleRate : vad.sampleRate();
+  const int frameSize = vad.windowSize();
   int segmentCount = 0;
   int64_t speechDurationUs = 0;
   int chunksProcessed = 0;
@@ -514,7 +486,7 @@ void StopVadPipelinesForInstance(const std::string &iid) {
       r.sourceAudioBufferId = [audioInBufferId UTF8String];
       r.startSample = sherpaonnx::VadPositionToSegmentSample(segment.startSample);
       r.endSample = sherpaonnx::VadPositionToSegmentSample(segment.endSample);
-      r.sampleRate = cfg.sampleRate;
+      r.sampleRate = sampleRate;
       r.durationUs = segment.durationUs;
       r.hasConfidence = true;
       r.confidence = 1.0;
@@ -529,23 +501,23 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   std::vector<sherpaonnx::VadEngineSegment> finalSegments;
   sherpaonnx::NativeRunFailure vadRunFailure;
   if (!sherpaonnx::GuardNativeRunReport("SherpaOnnxVoiceActivityDetector", &vadRunFailure, [&] {
-        cfg.runtime->reset();
+        vad.reset();
         while (pcmData != nullptr && pcmCount - pcmIndex >= frameSize) {
-          cfg.runtime->acceptWaveform(pcmData + pcmIndex, frameSize);
+          vad.acceptWaveform(pcmData + pcmIndex, frameSize);
           chunksProcessed += 1;
-          appendSegments(cfg.runtime->popSegments());
+          appendSegments(vad.popSegments());
           pcmIndex += frameSize;
         }
         if (pcmData != nullptr && pcmIndex < pcmCount) {
           // A partial last window: the detector keeps it. The flush adds it to an open segment;
           // without one the engine wrapper scores it in a zero-padded window (positions clamped
           // to the real input), so speech starting there is kept.
-          cfg.runtime->acceptWaveform(pcmData + pcmIndex, pcmCount - pcmIndex);
+          vad.acceptWaveform(pcmData + pcmIndex, pcmCount - pcmIndex);
           chunksProcessed += 1;
-          appendSegments(cfg.runtime->popSegments());
+          appendSegments(vad.popSegments());
         }
-        cfg.runtime->flush();
-        finalSegments = cfg.runtime->popSegments();
+        vad.flush();
+        finalSegments = vad.popSegments();
       })) {
     if (vadRunFailure.outOfMemory) {
       reject(@"VAD_OUT_OF_MEMORY",
@@ -567,7 +539,7 @@ void StopVadPipelinesForInstance(const std::string &iid) {
     r.sourceAudioBufferId = [audioInBufferId UTF8String];
     r.startSample = sherpaonnx::VadPositionToSegmentSample(segment.startSample);
     r.endSample = sherpaonnx::VadPositionToSegmentSample(segment.endSample);
-    r.sampleRate = cfg.sampleRate;
+    r.sampleRate = sampleRate;
     r.durationUs = segment.durationUs;
     r.hasConfidence = true;
     r.confidence = 1.0;
@@ -825,12 +797,9 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                     resolve:(RCTPromiseResolveBlock)resolve
                      reject:(RCTPromiseRejectBlock)reject
 {
-  std::string iid = [instanceId UTF8String];
-  const VadInstanceView instance = LookupVadInstance(iid);
-  if (!instance.runtime) {
-    reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-    return;
-  }
+  const std::string iid = VadInstanceIdOf(instanceId);
+  VadLease instance = AcquireVadOrReject(iid, reject);
+  if (!instance) return;
   std::shared_ptr<VadPipelineWorker> worker;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
@@ -846,7 +815,7 @@ void StopVadPipelinesForInstance(const std::string &iid) {
     resolve(@(worker->isSpeechDetectedNow()));
     return;
   }
-  resolve(@(instance.runtime->isSpeechDetected()));
+  resolve(@(instance->isSpeechDetected()));
 }
 
 - (void)destroyVad:(NSString *)instanceId
@@ -854,16 +823,17 @@ void StopVadPipelinesForInstance(const std::string &iid) {
            reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"vad", ^{
-  (void)reject;
-  std::string iid = [instanceId UTF8String];
-  // Drops the id too, so a destroy also clears an id whose re-init failed; the engine goes first,
-  // so a start that follows finds no instance while the pipelines stop.
-  std::shared_ptr<sherpaonnx::VadEngineWrapper> runtimeToClose = g_vad_engines.remove(iid);
-  StopVadPipelinesForInstance(iid);
-  if (runtimeToClose) {
-    runtimeToClose->reset();
+  const std::string iid = VadInstanceIdOf(instanceId);
+  // The registry closes the id (no new use), stops its live pipelines, waits for the uses and
+  // releases the engine; an uninitialized id is dropped too, an unknown one is a no-op. Busy (an
+  // init of the id runs, or a use did not end in time) keeps the engine.
+  const sherpaonnx::SoRegistryStatus status =
+      g_vad_engines.remove(iid, [&] { StopVadPipelinesForInstance(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {
+    resolve(nil);
+    return;
   }
-  resolve(nil);
+  RejectVad(reject, sherpaonnx::SoRegistryError(status, "VAD", iid));
     });
 }
 

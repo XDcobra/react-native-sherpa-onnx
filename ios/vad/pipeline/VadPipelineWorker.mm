@@ -49,10 +49,10 @@ VadPipelineWorker::~VadPipelineWorker() {
 }
 
 void VadPipelineWorker::start() {
-  if (!config_.runtime) {
+  if (!config_.engine) {
     throw std::runtime_error("VAD runtime is not initialized");
   }
-  config_.runtime->reset();
+  config_.engine->reset();
   running.store(true);
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {
     cv_.notify_one();
@@ -160,6 +160,9 @@ void VadPipelineWorker::runLoop() {
     }
     running.store(false);
   }
+  // No command can reach the engine any more: the lease ends with the run, so a re-init or
+  // destroy of the id waiting for it goes on (the worker object may stay for its status).
+  config_.engine.reset();
 }
 
 void VadPipelineWorker::emitCompleted() {
@@ -185,11 +188,11 @@ void VadPipelineWorker::processChunk(const std::vector<float> &chunk) {
   pendingVadSamples_.insert(pendingVadSamples_.end(), chunk.begin(), chunk.end());
   const int frameSize = std::max(1, config_.vadFrameSize);
   while ((int)pendingVadSamples_.size() >= frameSize) {
-    config_.runtime->acceptWaveform(
+    config_.engine->acceptWaveform(
       pendingVadSamples_.data(),
       frameSize
     );
-    const bool detected = config_.runtime->isSpeechDetected();
+    const bool detected = config_.engine->isSpeechDetected();
     const bool prior = speechDetected_.exchange(detected);
     if (prior != detected) {
       emit("vad.stateChanged", {}, {}, {{"isSpeechDetected", detected}});
@@ -221,19 +224,19 @@ void VadPipelineWorker::flushInternal() {
   if (!pendingVadSamples_.empty()) {
     // The detector keeps a partial window. The flush adds it to an open segment; without one
     // the engine wrapper scores it in a zero-padded window (positions clamped to the real input).
-    config_.runtime->acceptWaveform(
+    config_.engine->acceptWaveform(
       pendingVadSamples_.data(),
       static_cast<int32_t>(pendingVadSamples_.size())
     );
     pendingVadSamples_.clear();
   }
-  config_.runtime->flush();
+  config_.engine->flush();
   appendDetectedSegments();
   emit("pipeline.flushed");
 }
 
 void VadPipelineWorker::appendDetectedSegments() {
-  const auto segments = config_.runtime->popSegments();
+  const auto segments = config_.engine->popSegments();
   for (const auto &segment : segments) {
     std::string segmentId;
     int segmentIndex = -1;
@@ -281,7 +284,7 @@ void VadPipelineWorker::processCommands() {
       }
     } else {
       try {
-        config_.runtime->reset();
+        config_.engine->reset();
         speechDetected_.store(false);
         {
           std::lock_guard<std::mutex> sLock(statusMutex_);
