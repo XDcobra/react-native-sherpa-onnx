@@ -52,19 +52,12 @@ void notifyAppended(const std::shared_ptr<SegLiveEntry> &entry, const SegRecord 
   }
   entry->lastSegmentEmitWallMs = now;
   const int total = static_cast<int>(entry->segments.size());
-  // The one place the event default of `kind` lives: both platforms emit what is built here.
-  const SegRecord *emitted = &seg;
-  SegRecord withKind;
-  if (seg.kind.empty()) {
-    withKind = seg;
-    withKind.kind = "speech";
-    emitted = &withKind;
-  }
+  // The record carries its kind: the store (seg_live_append_segment) defaults it to `speech`.
   if (entry->segmentAppendedEmitter) {
-    entry->segmentAppendedEmitter(entry->bufferId, *emitted, idx, total);
+    entry->segmentAppendedEmitter(entry->bufferId, seg, idx, total);
   }
   if (g_seg_appended_emit) {
-    g_seg_appended_emit(entry->bufferId, *emitted, idx, total);
+    g_seg_appended_emit(entry->bufferId, seg, idx, total);
   }
 }
 

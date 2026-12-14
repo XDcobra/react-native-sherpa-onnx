@@ -404,9 +404,9 @@ void CollectKind(const std::string &, const SegRecord &rec, int, int) {
 }
 }  // namespace
 
-// The appended event carries `speech` for a record without a kind, on both emit hooks, so no
-// platform has to default it.
-TEST_F(SegmentRegistryFixture, AppendedEvent_DefaultsEmptyKindToSpeechOnEveryHook) {
+// The kind defaults to `speech` once, at the store: an append without a kind is stored and
+// emitted (both hooks) as `speech`, so no platform defaults it.
+TEST_F(SegmentRegistryFixture, AppendWithEmptyKindStoresAndEmitsSpeech) {
   std::string id;
   std::string err;
   ASSERT_TRUE(seg_create_live("", 100, "off", "", true, 0, true, 0, &id, &err)) << err;
@@ -417,18 +417,16 @@ TEST_F(SegmentRegistryFixture, AppendedEvent_DefaultsEmptyKindToSpeechOnEveryHoo
     g_emitted_kinds.push_back(rec.kind);
   };
   seg_set_appended_emit_fn(&CollectKind);
-  {
-    SegRecord rec;
-    rec.id = "seg_no_kind";
-    rec.sampleRate = 16000;
-    std::lock_guard<std::mutex> lock(entry->lock);
-    entry->segments.push_back(rec);
-  }
-  seg_live_emit_appended(id, "seg_no_kind", 0);
+  std::string segId;
+  int segIndex = -1;
+  const bool ok = seg_live_append_segment(id, "", "a", 0, 100, 16000, 6, false, 0.0,
+                                          "{\"source\":\"manual\"}", &segId, &segIndex, &err,
+                                          true);
   seg_set_appended_emit_fn(nullptr);
+  ASSERT_TRUE(ok) << err;
   ASSERT_EQ(g_emitted_kinds.size(), 2u);
   EXPECT_EQ(g_emitted_kinds[0], "speech");
   EXPECT_EQ(g_emitted_kinds[1], "speech");
-  // The stored record is not rewritten.
-  EXPECT_TRUE(entry->segments[0].kind.empty());
+  ASSERT_EQ(entry->segments.size(), 1u);
+  EXPECT_EQ(entry->segments[0].kind, "speech");
 }
